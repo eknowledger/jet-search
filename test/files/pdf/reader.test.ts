@@ -1,0 +1,314 @@
+import { deflateSync } from "node:zlib";
+import { describe, expect, it } from "vitest";
+import { loadedCidTables } from "../../../src/files/readers/pdf/cid";
+import { pdfDate, pdfReader } from "../../../src/files/readers/pdf/reader";
+import {
+	DEFAULT_LIMITS,
+	ReadError,
+	type FileReadResult,
+	type FileUnit,
+	type ReadContext,
+	type ReadLimits,
+} from "../../../src/files/readers/types";
+import { lines, makePdf, textPdf, type Obj, type Security } from "./make-pdf";
+
+const ctx = (limits: Partial<ReadLimits> = {}, extra: Partial<ReadContext> = {}): ReadContext => ({
+	limits: { ...DEFAULT_LIMITS, ...limits },
+	deadline: performance.now() + 10_000,
+	ext: "pdf",
+	...extra,
+});
+const read = (bytes: Uint8Array, c: ReadContext = ctx()): FileReadResult => pdfReader.read(bytes, c) as FileReadResult;
+const readError = (bytes: Uint8Array, c: ReadContext = ctx()): ReadError => {
+	try {
+		read(bytes, c);
+	} catch (e) {
+		if (e instanceof ReadError) return e;
+		throw e;
+	}
+	throw new Error("expected a ReadError");
+};
+
+describe("pdf reader: text", () => {
+	it("reads one page of text with its label and the document properties", () => {
+		const bytes = textPdf([lines("Hello world", "Second line")], {
+			objects: {
+				9: "<< /Title {{s:Quarterly Notes}} /Author {{s:Hazel Moon}} /CreationDate {{s:D:20240131120000+01'00'}} >>",
+			},
+			trailer: " /Info 9 0 R",
+		});
+		const r = read(bytes);
+		expect(r.kind).toBe("pdf");
+		expect(r.units).toEqual([{ n: 1, label: "page 1", text: "Hello world\nSecond line" }]);
+		expect(r.meta).toEqual({
+			title: "Quarterly Notes",
+			author: "Hazel Moon",
+			created: "2024-01-31T12:00:00+01:00",
+			count: 1,
+		});
+		expect(r.flags).toEqual([]);
+	});
+
+	it("sniffs the header, also after leading junk", () => {
+		const enc = new TextEncoder();
+		expect(pdfReader.sniff!(enc.encode("%PDF-1.4\n"))).toBe(true);
+		expect(pdfReader.sniff!(enc.encode("junk\n%PDF-1.7\n"))).toBe(true);
+		expect(pdfReader.sniff!(enc.encode("PK\u0003\u0004"))).toBe(false);
+	});
+
+	it("returns one unit per page, numbered, and streams them in order", () => {
+		const bytes = textPdf([lines("alpha page"), lines("beta page"), lines("gamma page")]);
+		const seen: FileUnit[] = [];
+		const r = read(bytes, ctx({}, { onUnit: (u) => void seen.push(u) }));
+		expect(r.units.map((u) => [u.n, u.label, u.text])).toEqual([
+			[1, "page 1", "alpha page"],
+			[2, "page 2", "beta page"],
+			[3, "page 3", "gamma page"],
+		]);
+		expect(seen).toEqual(r.units);
+		expect(r.meta.count).toBe(3);
+	});
+
+	it("skips pages without text but keeps the page numbers of the others", () => {
+		const r = read(textPdf([lines("first"), "", lines("third")]));
+		expect(r.units.map((u) => u.n)).toEqual([1, 3]);
+	});
+
+	it("stops when onUnit returns false, and says so", () => {
+		const r = read(textPdf([lines("one"), lines("two"), lines("three")]), ctx({}, { onUnit: (u) => u.n < 2 }));
+		expect(r.units.map((u) => u.n)).toEqual([1, 2]);
+		expect(r.flags).toContain("truncated");
+		expect(r.meta.count).toBe(3);
+	});
+
+	it("reads a file without a cross-reference table", () => {
+		const r = read(textPdf([lines("rebuilt table")], { xref: false }));
+		expect(r.units[0]!.text).toBe("rebuilt table");
+	});
+
+	it("reads Flate-compressed content", () => {
+		const bytes = makePdf({
+			objects: {
+				1: "<< /Type /Catalog /Pages 2 0 R >>",
+				2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> >> /Contents 4 0 R >>",
+				4: { dict: "", data: lines("compressed words"), flate: true },
+				6: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+			},
+		});
+		expect(read(bytes).units[0]!.text).toBe("compressed words");
+	});
+
+	it("keeps the joined halves of a word broken at a line end next to the text", () => {
+		const r = read(textPdf([lines("the ab-", "sorption line")]));
+		expect(r.units[0]!.text).toBe("the ab-\nsorption line");
+		expect(r.units[0]!.extra).toBe("absorption");
+	});
+
+	it("turns PDF dates into ISO dates", () => {
+		expect(pdfDate("D:20240131")).toBe("2024-01-31");
+		expect(pdfDate("D:20240131120501Z")).toBe("2024-01-31T12:05:01Z");
+		expect(pdfDate("D:20240131120501-05'30'")).toBe("2024-01-31T12:05:01-05:30");
+		expect(pdfDate("yesterday")).toBe("yesterday");
+	});
+});
+
+/** A two-byte Identity-H font. With `toUnicode`, codes map through a ToUnicode CMap; without, through the CID tables. */
+const cidPdf = (content: string, opts: { toUnicode?: string; ordering?: string }): Uint8Array => {
+	const objects: Record<number, Obj> = {
+		1: "<< /Type /Catalog /Pages 2 0 R >>",
+		2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> >> /Contents 4 0 R >>",
+		4: { dict: "", data: content },
+		6: `<< /Type /Font /Subtype /Type0 /BaseFont /Walnut-Sans /Encoding /Identity-H /DescendantFonts [7 0 R]${opts.toUnicode ? " /ToUnicode 8 0 R" : ""} >>`,
+		7: `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Walnut-Sans /CIDSystemInfo << /Registry (Adobe) /Ordering (${opts.ordering ?? "Identity"}) /Supplement 0 >> /DW 1000 >>`,
+	};
+	if (opts.toUnicode) objects[8] = { dict: "", data: opts.toUnicode };
+	return makePdf({ objects });
+};
+
+describe("pdf reader: CID fonts", () => {
+	it("maps two-byte codes through a ToUnicode CMap", () => {
+		const cmap = [
+			"/CIDInit /ProcSet findresource begin 12 dict begin begincmap",
+			"1 begincodespacerange <0000> <FFFF> endcodespacerange",
+			"2 beginbfchar <0001> <65E5> <0002> <672C> endbfchar",
+			"1 beginbfrange <0010> <0012> <0041> endbfrange",
+			"endcmap end end",
+		].join("\n");
+		const r = read(
+			cidPdf("BT /F1 12 Tf 72 700 Td <00010002> Tj 0 -20 Td <001000110012> Tj ET", { toUnicode: cmap }),
+		);
+		expect(r.units[0]!.text).toBe("日本\nABC");
+	});
+
+	it("loads a character collection table only when a CID font needs it", () => {
+		read(textPdf([lines("plain Latin text")]));
+		expect(loadedCidTables()).not.toContain("Japan1");
+		// Adobe-Japan1: CID 34 is "A", CID 1125 is the first kanji of the JIS level 1 set, CID 7641 is outside the BMP
+		const r = read(cidPdf("BT /F1 12 Tf 72 700 Td <002204651DD9> Tj ET", { ordering: "Japan1" }));
+		expect(r.units[0]!.text).toBe("A亜\u{28CDD}");
+		expect(loadedCidTables()).toContain("Japan1");
+		expect(loadedCidTables()).not.toContain("GB1");
+	});
+});
+
+describe("pdf reader: encryption with an empty password", () => {
+	const kinds: Security["kind"][] = ["rc4-40", "rc4-128", "aes-128", "aes-256"];
+	for (const kind of kinds)
+		it(`reads ${kind} content and strings`, () => {
+			const bytes = textPdf([lines("secret garden", "behind the wall")], {
+				security: { kind } as Security,
+				objects: { 9: "<< /Title {{s:Atlas of Moonbridge}} >>" },
+				trailer: " /Info 9 0 R",
+			});
+			const r = read(bytes);
+			expect(r.units[0]!.text).toBe("secret garden\nbehind the wall");
+			expect(r.meta.title).toBe("Atlas of Moonbridge");
+			expect(r.flags).toContain("encrypted-open");
+		});
+
+	it("refuses a file that needs a password", () => {
+		const bytes = textPdf([lines("locked")], { security: { kind: "rc4-128-password" } });
+		expect(readError(bytes).code).toBe("encrypted");
+	});
+});
+
+describe("pdf reader: layout", () => {
+	it("reads rotated text along its own direction", () => {
+		const r = read(textPdf(["BT /F1 12 Tf 0 1 -1 0 300 100 Tm (hello) Tj 0 1 -1 0 300 150 Tm (there) Tj ET"]));
+		expect(r.units[0]!.text).toBe("hello there");
+	});
+
+	it("reads a page with /Rotate the same as an upright one", () => {
+		const bytes = makePdf({
+			objects: {
+				1: "<< /Type /Catalog /Pages 2 0 R >>",
+				2: "<< /Type /Pages /Kids [3 0 R] /Count 1 /Rotate 90 >>",
+				3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> >> /Contents 4 0 R >>",
+				4: { dict: "", data: lines("turned page", "second row") },
+				6: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+			},
+		});
+		expect(read(bytes).units[0]!.text).toBe("turned page\nsecond row");
+	});
+
+	it("puts right-to-left text drawn in visual order into reading order", () => {
+		// a simple font whose codes 0x61.. map to Hebrew letters: shalom drawn left to right as final-mem, vav, lamed, shin
+		const cmap = [
+			"begincmap 1 begincodespacerange <00> <FF> endcodespacerange",
+			"4 beginbfchar <61> <05DD> <62> <05D5> <63> <05DC> <64> <05E9> endbfchar endcmap",
+		].join("\n");
+		const bytes = makePdf({
+			objects: {
+				1: "<< /Type /Catalog /Pages 2 0 R >>",
+				2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> >> /Contents 4 0 R >>",
+				4: { dict: "", data: "BT /F1 12 Tf 300 700 Td (abcd) Tj ET" },
+				6: "<< /Type /Font /Subtype /Type1 /BaseFont /Cobalt-Hebrew /ToUnicode 7 0 R >>",
+				7: { dict: "", data: cmap },
+			},
+		});
+		expect(read(bytes).units[0]!.text).toBe("שלום");
+	});
+});
+
+describe("pdf reader: flags", () => {
+	it("flags a scanned page without a text layer for OCR", () => {
+		const bytes = makePdf({
+			objects: {
+				1: "<< /Type /Catalog /Pages 2 0 R >>",
+				2: "<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>",
+				3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im1 7 0 R >> >> /Contents 4 0 R >>",
+				4: { dict: "", data: "q 612 0 0 792 0 0 cm /Im1 Do Q" },
+				5: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> >> /Contents 8 0 R >>",
+				6: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+				7: {
+					dict: "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode",
+					data: "x",
+				},
+				8: { dict: "", data: lines("typed page") },
+			},
+		});
+		const r = read(bytes);
+		expect(r.flags).toContain("needs-ocr");
+		expect(r.ocrPages).toEqual([1]);
+		expect(r.units.map((u) => u.n)).toEqual([2]);
+	});
+
+	it("flags a page of glyph soup as garbled and lists it for OCR", () => {
+		// an unknown font program with no mapping: codes come out as private-use characters
+		const soup = Array.from({ length: 60 }, (_, i) => (0xe000 + i).toString(16).padStart(4, "0")).join("");
+		const r = read(cidPdf(`BT /F1 12 Tf 72 700 Td <${soup}> Tj ET`, {}));
+		expect(r.flags).toContain("garbled");
+		expect(r.ocrPages).toEqual([1]);
+	});
+});
+
+describe("pdf reader: limits", () => {
+	it("refuses input above the size limit", () => {
+		expect(readError(textPdf([lines("x")]), ctx({ maxInputBytes: 100 })).code).toBe("limit");
+	});
+
+	it("refuses bytes that are not a PDF", () => {
+		const junk = new Uint8Array(5000).map((_, i) => (i * 7919) & 255);
+		expect(readError(junk).code).toBe("corrupt");
+	});
+
+	it("stops a Flate bomb at the decompression limit, quickly", () => {
+		const bomb = new Uint8Array(deflateSync(new Uint8Array(64 << 20)));
+		const bytes = makePdf({
+			objects: {
+				1: "<< /Type /Catalog /Pages 2 0 R >>",
+				2: "<< /Type /Pages /Kids [3 0 R 7 0 R] /Count 2 >>",
+				3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> >> /Contents [4 0 R 5 0 R] >>",
+				4: { dict: "/Filter /FlateDecode", data: bomb },
+				5: { dict: "", data: lines("after the bomb") },
+				6: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+				7: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 8 0 R >>",
+				8: { dict: "/Filter /FlateDecode", data: bomb },
+			},
+		});
+		const t0 = performance.now();
+		const r = read(bytes, ctx({ maxInflatedBytes: 1 << 20 }));
+		expect(performance.now() - t0).toBeLessThan(2000);
+		expect(r.flags).toContain("truncated");
+	});
+
+	it("cuts a file cut short and still reads what is there", () => {
+		const full = textPdf([lines("first page words"), lines("second page words"), lines("third page words")]);
+		const cut = full.subarray(0, Math.floor(full.length * 0.6));
+		const r = read(cut);
+		expect(r.units[0]!.text).toBe("first page words");
+	});
+
+	it("stops at the unit limit and at the character limit", () => {
+		const bytes = textPdf(["one", "two", "three", "four", "five"].map((w) => lines(`page ${w}`)));
+		const u = read(bytes, ctx({ maxUnits: 2 }));
+		expect(u.units.length).toBe(2);
+		expect(u.flags).toContain("truncated");
+		const c = read(bytes, ctx({ maxOutputChars: 12 }));
+		expect(c.units.map((x) => x.text).join("")).toBe("page onepage");
+		expect(c.flags).toContain("truncated");
+	});
+
+	it("throws timeout when the deadline has passed", () => {
+		expect(readError(textPdf([lines("late")]), ctx({}, { deadline: performance.now() - 1 })).code).toBe("timeout");
+	});
+
+	it("stops a long page at the deadline", () => {
+		const ops = "BT /F1 12 Tf 72 700 Td " + "(word) Tj 1 0 Td ".repeat(400_000) + "ET";
+		const bytes = textPdf([ops, lines("never reached")]);
+		const t0 = performance.now();
+		let r: FileReadResult | null = null;
+		let err: ReadError | null = null;
+		try {
+			r = read(bytes, ctx({}, { deadline: performance.now() + 30 }));
+		} catch (e) {
+			err = e as ReadError;
+		}
+		expect(performance.now() - t0).toBeLessThan(1500);
+		if (err) expect(err.code).toBe("timeout");
+		else expect(r!.flags).toContain("truncated");
+	});
+});
