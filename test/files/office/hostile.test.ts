@@ -121,6 +121,23 @@ describe("the XML scanner on hostile input", () => {
 		const xml = '<!DOCTYPE x [ <!ENTITY a "v"> <!ELEMENT b ANY> ]><r>Atlas</r>';
 		for (let k = 1; k < xml.length; k++) expect(collect([xml.slice(0, k), xml.slice(k)])).toBe("Atlas");
 	});
+	it("1 MB of unclosed tags, each with an open quote, costs linear time", () => {
+		const evil = '<a "'.repeat(1 << 18);
+		const t0 = performance.now();
+		collect([evil]);
+		collect(['<a "'.repeat(1 << 18) + ">tail"]);
+		expect(performance.now() - t0).toBeLessThan(1000);
+	});
+	it("a tag that ends inside quotes is still read right on normal input", () => {
+		const seen: string[] = [];
+		const sc = new XmlScanner({ open: (n, a) => seen.push(n + a) });
+		sc.write('<p title="a > b">x</p>');
+		expect(seen).toEqual(['p title="a > b"']);
+	});
+	it("checks the deadline while it scans", () => {
+		const sc = new XmlScanner({}, { deadline: performance.now() - 1 });
+		expect(() => sc.write("<b>x</b>".repeat(5000))).toThrow("time budget exceeded");
+	});
 	it("tags that never close in a long text cost linear time", () => {
 		const evil = '<a b="' + '<"x'.repeat(300000) + ">";
 		const t0 = performance.now();

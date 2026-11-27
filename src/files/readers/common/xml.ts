@@ -5,6 +5,8 @@
  * external entities. Handlers get `open(name, attrs, selfClosing)`, `close(name)` and `text(str)`.
  */
 
+import { LimitError } from "./budget";
+
 const ENT = /&(#x[0-9a-fA-F]{1,6}|#[0-9]{1,7}|amp|lt|gt|quot|apos);/g;
 
 const fromCode = (g: string): string => {
@@ -54,7 +56,11 @@ export type XmlHandlers = {
 	text?(text: string): void;
 };
 
-export type XmlOptions = { html?: boolean };
+export type XmlOptions = {
+	html?: boolean;
+	/** `performance.now()` value after which `write` throws a "time" `LimitError`. */
+	deadline?: number;
+};
 
 /** Namespaces whose prefixes are restored to the usual ones, so `<x:sheet>` or `<d3p1:id>` from unusual writers still match. */
 const CANON: Record<string, string> = {
@@ -73,15 +79,19 @@ export class XmlScanner {
 	private readonly html: boolean;
 	private readonly ns: boolean;
 	private rename: Map<string, string> | null = null;
-	/** Characters of the held-back construct (comment, CDATA, instruction, DOCTYPE) already searched for its end. */
+	/** Characters of a held-back CDATA section already searched for its end. */
 	private hold = 0;
-	/** The bracket depth reached in a held-back DOCTYPE. */
-	private holdDepth = 0;
+	/** Inside a comment, instruction or DOCTYPE cut at the end of the last write: its content is not kept. */
+	private skip: "comment" | "pi" | "doctype" | null = null;
+	/** The bracket depth reached in a DOCTYPE cut at the end of the last write. */
+	private skipDepth = 0;
+	private readonly deadline: number;
 
 	constructor(h: XmlHandlers, opts?: XmlOptions) {
 		this.h = h;
 		this.html = !!opts?.html;
 		this.ns = !this.html;
+		this.deadline = opts?.deadline ?? Infinity;
 	}
 
 	private renamed(cn: string): string {
@@ -99,20 +109,56 @@ export class XmlScanner {
 		const h = this.h;
 		const n = s.length;
 		let i = 0;
-		// a construct held back from the last write starts at 0: resume its search where it stopped (no rescans)
+		// a CDATA section held back from the last write starts at 0: resume its search where it stopped
 		const resume = this.hold;
-		const resumeDepth = this.holdDepth;
 		this.hold = 0;
-		this.holdDepth = 0;
 		const from = (lt: number, start: number, back: number): number =>
 			lt === 0 && resume > 0 ? Math.max(start, resume - back) : start;
-		const holdBack = (lt: number): void => {
-			this.buf = s.slice(lt);
-			this.hold = n - lt;
+		/** The end of a comment, instruction or DOCTYPE, searched from `j0`; at the end of the input only a tail is kept. */
+		const skipFrom = (kind: "comment" | "pi" | "doctype", j0: number, depth0: number): number => {
+			if (kind === "doctype") {
+				let depth = depth0;
+				for (let j = j0; j < n; j++) {
+					const c = s.charCodeAt(j);
+					if (c === 91) depth++;
+					else if (c === 93) depth--;
+					else if (c === 62 && depth <= 0) return j + 1;
+				}
+				this.skip = kind;
+				this.skipDepth = depth;
+				this.buf = "";
+				return -1;
+			}
+			const term = kind === "comment" ? "-->" : "?>";
+			const e = s.indexOf(term, j0);
+			if (e >= 0) return e + term.length;
+			this.skip = kind;
+			this.buf = s.slice(Math.max(j0, n - term.length + 1)); // a terminator cut in two
+			return -1;
 		};
-		// bound on the characters spent looking for the end of tags that never end (hostile input)
+		if (this.skip) {
+			const kind = this.skip;
+			this.skip = null;
+			const next = skipFrom(kind, 0, this.skipDepth);
+			if (next < 0) return;
+			i = next;
+		}
+		// Bound on the characters spent looking for the end of tags that never end (hostile input): once it is
+		// spent, a tag ends at the next '>' even inside quotes. The next '>' itself is found once and remembered.
 		let scanLeft = 16 * n + (1 << 20);
+		let gtFrom = -1;
+		let gtAt = -1;
+		const nextGt = (from: number): number => {
+			if (gtFrom < 0 || from < gtFrom || (gtAt >= 0 && from > gtAt)) {
+				gtFrom = from;
+				gtAt = s.indexOf(">", from);
+			}
+			return gtAt;
+		};
+		let steps = 0;
 		for (;;) {
+			if ((++steps & 1023) === 0 && performance.now() > this.deadline)
+				throw new LimitError("time", "time budget exceeded");
 			if (this.raw) {
 				// script or style: raw text until the closing tag (any case)
 				const re = new RegExp("</" + this.raw + "[\\s>]", "ig");
@@ -151,18 +197,16 @@ export class XmlScanner {
 			}
 			if (c1 === 33 /* ! */) {
 				if (s.startsWith("<!--", lt)) {
-					const e = s.indexOf("-->", from(lt, lt + 4, 2));
-					if (e < 0) {
-						holdBack(lt);
-						return;
-					}
-					i = e + 3;
+					const next = skipFrom("comment", lt + 4, 0);
+					if (next < 0) return;
+					i = next;
 					continue;
 				}
 				if (s.startsWith("<![CDATA[", lt)) {
 					const e = s.indexOf("]]>", from(lt, lt + 9, 2));
 					if (e < 0) {
-						holdBack(lt);
+						this.buf = s.slice(lt);
+						this.hold = n - lt;
 						return;
 					}
 					if (h.text) h.text(s.slice(lt + 9, e));
@@ -174,52 +218,39 @@ export class XmlScanner {
 					return;
 				}
 				// DOCTYPE: skip to the matching '>', honouring an internal subset [...]
-				const resumed = lt === 0 && resume > 0;
-				let depth = resumed ? resumeDepth : 0;
-				let j = resumed ? Math.max(lt + 2, resume) : lt + 2;
-				let done = false;
-				for (; j < n; j++) {
-					const c = s.charCodeAt(j);
-					if (c === 91) depth++;
-					else if (c === 93) depth--;
-					else if (c === 62 && depth <= 0) {
-						done = true;
-						break;
-					}
-				}
-				if (!done) {
-					holdBack(lt);
-					this.holdDepth = depth;
-					return;
-				}
-				i = j + 1;
+				const next = skipFrom("doctype", lt + 2, 0);
+				if (next < 0) return;
+				i = next;
 				continue;
 			}
 			if (c1 === 63 /* ? */) {
-				const e = s.indexOf("?>", from(lt, lt + 2, 1));
-				if (e < 0) {
-					holdBack(lt);
-					return;
-				}
-				i = e + 2;
+				const next = skipFrom("pi", lt + 2, 0);
+				if (next < 0) return;
+				i = next;
 				continue;
 			}
 			// a normal tag: the first '>' outside quotes, in one pass
 			let gt = -1;
 			let runaway = false;
-			if (s.indexOf(">", lt + 1) >= 0) {
-				let inq = 0;
-				for (let j = lt + 1; j < n; j++) {
-					const c = s.charCodeAt(j);
-					if (inq) {
-						if (c === inq) inq = 0;
-					} else if (c === 62) {
-						gt = j;
-						break;
-					} else if (c === 34 || c === 39) inq = c;
+			const first = nextGt(lt + 1);
+			if (first >= 0) {
+				if (scanLeft <= 0) gt = first;
+				else {
+					let inq = 0;
+					const stop = Math.min(n, lt + 1 + scanLeft);
+					let j = lt + 1;
+					for (; j < stop; j++) {
+						const c = s.charCodeAt(j);
+						if (inq) {
+							if (c === inq) inq = 0;
+						} else if (c === 62) {
+							gt = j;
+							break;
+						} else if (c === 34 || c === 39) inq = c;
+					}
+					scanLeft -= j - lt;
+					if (gt < 0 && j < n) runaway = true; // the bound was reached before the end
 				}
-				scanLeft -= (gt < 0 ? n : gt) - lt;
-				if (gt < 0 && scanLeft < 0) runaway = true;
 			}
 			if (gt < 0) {
 				if (n - lt > 65536 || runaway) {
@@ -278,6 +309,8 @@ export class XmlScanner {
 
 	end(): void {
 		this.buf = "";
+		this.hold = 0;
+		this.skip = null;
 	}
 }
 

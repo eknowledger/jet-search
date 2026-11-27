@@ -201,7 +201,7 @@ export const mobiReader: FileReader = {
 	read: (bytes, ctx) =>
 		guardSync(bytes, ctx, () => {
 			const r = extractMobi(bytes, { budget: budgetFor(ctx) });
-			const h = htmlToText(r.html);
+			const h = htmlToText(r.html, ctx.deadline);
 			const doc = newDoc("mobi");
 			if (h.title) doc.meta.title = h.title;
 			doc.units.push({ ref: "book", text: h.text });

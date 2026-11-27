@@ -53,7 +53,7 @@ export type HtmlText = { text: string; title: string; headings: string[] };
 export type HtmlSink = { write(s: string): void; end(): HtmlText };
 
 /** A streaming HTML-to-text sink: `write` chunks, then `end` for { text, title, headings (h1 to h3) }. */
-export const htmlSink = ({ alt = true }: { alt?: boolean } = {}): HtmlSink => {
+export const htmlSink = ({ alt = true, deadline }: { alt?: boolean; deadline?: number } = {}): HtmlSink => {
 	// `out` is a rope; never read it back (charCodeAt on a rope flattens it): `last` tracks its last character
 	let out = "";
 	let last = 10;
@@ -147,7 +147,7 @@ export const htmlSink = ({ alt = true }: { alt?: boolean } = {}): HtmlSink => {
 				if (hd !== null) hd += t;
 			},
 		},
-		{ html: true },
+		{ html: true, deadline },
 	);
 	return {
 		write: (s) => sc.write(s),
@@ -158,8 +158,8 @@ export const htmlSink = ({ alt = true }: { alt?: boolean } = {}): HtmlSink => {
 	};
 };
 
-export const htmlToText = (str: string): HtmlText => {
-	const s = htmlSink();
+export const htmlToText = (str: string, deadline?: number): HtmlText => {
+	const s = htmlSink({ deadline });
 	s.write(str);
 	return s.end();
 };
@@ -174,7 +174,7 @@ export const htmlReader: FileReader = {
 			budgetFor(ctx).check();
 			const d = decodeFile(bytes);
 			if (!d) throw new Error("binary");
-			const r = htmlToText(d.text);
+			const r = htmlToText(d.text, ctx.deadline);
 			const doc = newDoc("html");
 			if (r.title) doc.meta.title = r.title;
 			doc.headings = r.headings;
