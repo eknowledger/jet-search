@@ -6,11 +6,14 @@
  *   segments   the index segments, by id
  *   manifest   the live segments in order, their dead files, the next ids, the index version
  *   text       each file's unit text, deflated, in chunks keyed `fileId:chunk` (excerpts, rebuilds)
+ *   vectors    block vectors by meaning, one record per group of files (only while it is on)
  *
  * A commit writes its segment, the manifest, the file rows and their text in one transaction: a crash
  * leaves the old state or the new one, never a mix. Segments the manifest does not name are removed at
  * open.
  */
+
+import type { VectorRecord } from "../meaning/plane";
 
 /** What a file is in the job table. */
 export type FileState = "queued" | "reading" | "indexed" | "failed" | "skipped";
@@ -85,6 +88,11 @@ export type DocStore = {
 	readText(fileId: number): Promise<Uint8Array[]>;
 	/** One stored chunk of a file's text (null when it has no such chunk). */
 	readTextChunk?(fileId: number, chunk: number): Promise<Uint8Array | null>;
+	/** The meaning records (only read while files by meaning is on). */
+	readVectors?(): Promise<VectorRecord[]>;
+	/** Meaning records added and removed, in one transaction. */
+	writeVectors?(put: VectorRecord[], drop: number[]): Promise<void>;
+	clearVectors?(): Promise<void>;
 	clear(): Promise<void>;
 	close(): void;
 };
@@ -102,7 +110,9 @@ const done = (t: IDBTransaction): Promise<void> =>
 		t.onabort = () => reject(t.error ?? new Error("IndexedDB transaction aborted"));
 	});
 
-const STORES = ["files", "segments", "manifest", "text"] as const;
+const STORES = ["files", "segments", "manifest", "text", "vectors"] as const;
+/** 2: the `vectors` store. */
+const DB_VERSION = 2;
 
 /** The key range of one file's text chunks (`12:0`, `12:1`… but not `120:0`). */
 const textRange = (fileId: number): IDBKeyRange => IDBKeyRange.bound(`${fileId}:`, `${fileId}:￿`);
@@ -115,11 +125,11 @@ export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): D
 	let db: Promise<IDBDatabase> | null = null;
 	const get = (): Promise<IDBDatabase> =>
 		(db ??= (() => {
-			const r = factory.open(name, 1);
+			const r = factory.open(name, DB_VERSION);
 			r.onupgradeneeded = () => {
 				const d = r.result;
 				if (!d.objectStoreNames.contains("files")) d.createObjectStore("files", { keyPath: "id" });
-				for (const s of ["segments", "manifest", "text"])
+				for (const s of ["segments", "manifest", "text", "vectors"])
 					if (!d.objectStoreNames.contains(s)) d.createObjectStore(s);
 			};
 			return request(r);
@@ -190,6 +200,26 @@ export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): D
 			);
 			return v ?? null;
 		},
+		async readVectors() {
+			const d = await get();
+			const t = d.transaction("vectors", "readonly");
+			return request(t.objectStore("vectors").getAll() as IDBRequest<VectorRecord[]>);
+		},
+		async writeVectors(put, drop) {
+			if (!put.length && !drop.length) return;
+			const d = await get();
+			const t = d.transaction("vectors", "readwrite");
+			const s = t.objectStore("vectors");
+			for (const id of drop) s.delete(id);
+			for (const r of put) s.put(r, r.id);
+			await done(t);
+		},
+		async clearVectors() {
+			const d = await get();
+			const t = d.transaction("vectors", "readwrite");
+			t.objectStore("vectors").clear();
+			await done(t);
+		},
 		async clear() {
 			const d = await get();
 			const t = d.transaction([...STORES], "readwrite");
@@ -208,6 +238,7 @@ export const memoryDocStore = (): DocStore & {
 	files: Map<number, FileRow>;
 	segments: Map<number, ArrayBuffer>;
 	text: Map<string, Uint8Array>;
+	vectors: Map<number, VectorRecord>;
 	manifest: Manifest | null;
 } => {
 	const m = {
@@ -215,6 +246,7 @@ export const memoryDocStore = (): DocStore & {
 		files: new Map<number, FileRow>(),
 		segments: new Map<number, ArrayBuffer>(),
 		text: new Map<string, Uint8Array>(),
+		vectors: new Map<number, VectorRecord>(),
 		manifest: null as Manifest | null,
 		open() {
 			const live = new Set(m.manifest?.segments ?? []);
@@ -257,10 +289,23 @@ export const memoryDocStore = (): DocStore & {
 		readTextChunk(fileId: number, chunk: number) {
 			return Promise.resolve(m.text.get(`${fileId}:${chunk}`) ?? null);
 		},
+		readVectors() {
+			return Promise.resolve([...m.vectors.values()]);
+		},
+		writeVectors(put: VectorRecord[], drop: number[]) {
+			for (const id of drop) m.vectors.delete(id);
+			for (const r of put) m.vectors.set(r.id, r);
+			return Promise.resolve();
+		},
+		clearVectors() {
+			m.vectors.clear();
+			return Promise.resolve();
+		},
 		clear() {
 			m.files.clear();
 			m.segments.clear();
 			m.text.clear();
+			m.vectors.clear();
 			m.manifest = null;
 			return Promise.resolve();
 		},

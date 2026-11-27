@@ -79,10 +79,20 @@ export class DocClient {
 		return this.call({ op: "docs:open", vaultId, ...(config ? { config } : {}) });
 	}
 
-	/** A query; null when a newer one was asked meanwhile. */
-	async query(text: string, opts: { limit?: number; kinds?: string[] } = {}): Promise<DocQueryReply | null> {
+	/** A query; null when a newer one was asked meanwhile. `meaning: false`: by words only. */
+	async query(
+		text: string,
+		opts: { limit?: number; kinds?: string[]; meaning?: boolean } = {},
+	): Promise<DocQueryReply | null> {
 		const seq = ++this.seq;
-		const r = await this.call({ op: "docs:query", seq, text, limit: opts.limit ?? 20, kinds: opts.kinds });
+		const r = await this.call({
+			op: "docs:query",
+			seq,
+			text,
+			limit: opts.limit ?? 20,
+			kinds: opts.kinds,
+			...(opts.meaning === false ? { meaning: false } : {}),
+		});
 		return r.stale || r.seq !== this.seq ? null : r;
 	}
 

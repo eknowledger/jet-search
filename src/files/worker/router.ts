@@ -13,6 +13,8 @@ import { kindCode, kindName } from "../readers/kinds";
 import type { FileReader, FileReadResult, FileUnit, ReadLimits } from "../readers/types";
 import type { DocExcerpt, DocFileState, DocHitOut, DocItem, DocQueryReply, DocStats, SkippedFile } from "./protocol";
 import type { Commit, DocStore, FileRow, Manifest } from "./store";
+import { wordsFor } from "../meaning/question";
+import { MeaningRoute } from "../meaning/route";
 import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackText } from "./textstore";
 
 /**
@@ -163,6 +165,8 @@ export class DocRouter {
 	/** Pause: no new file starts. */
 	private paused = false;
 	private updatedAt: number | null = null;
+	/** Find files by meaning (nothing while it is off). */
+	readonly meaning: MeaningRoute;
 
 	constructor(deps: DocRouterDeps) {
 		this.d = {
@@ -181,6 +185,25 @@ export class DocRouter {
 		};
 		this.neverPaths = new Set(deps.never ?? []);
 		this.pool = deps.pool ?? this.localPool();
+		// Find files by meaning: nothing while it is off (see `MeaningRoute`).
+		this.meaning = new MeaningRoute({
+			store: {
+				readVectors: () => this.d.store.readVectors?.() ?? Promise.resolve([]),
+				writeVectors: (put, drop) => this.d.store.writeVectors?.(put, drop) ?? Promise.resolve(),
+				clearVectors: () => this.d.store.clearVectors?.() ?? Promise.resolve(),
+			},
+			text: async (id) => unpackText(await this.d.store.readText(id)),
+			indexed: () => [...this.rows.values()].filter((r) => r.state === "indexed"),
+			signature: (id) => {
+				const r = this.rows.get(id);
+				return r?.state === "indexed" ? r.signature : undefined;
+			},
+			busy: () => !!this.working || this.stopped,
+			yieldNow: () => this.d.yieldNow(),
+			now: () => this.d.now(),
+			budgetMs: this.d.budgetMs,
+			writer: this.d.writer,
+		});
 	}
 
 	/** Without a pool: the readers run on this thread, from bytes this router fetches (tests). */
@@ -484,6 +507,8 @@ export class DocRouter {
 			this.working = null;
 			// The work stopped (done, paused or stopped): the window draws the final state.
 			this.d.onProgress?.();
+			// Words first; then the vectors of files whose words are searchable.
+			void this.meaning.kick();
 		}));
 	}
 
@@ -818,9 +843,19 @@ export class DocRouter {
 		await this.commit({ putSegments: put, deleteSegments: [...this.storedSegments].filter((id) => !live.has(id)) });
 	}
 
-	query(text: string, opts: { limit?: number; kinds?: readonly string[]; seq?: number } = {}): DocQueryReply {
+	query(
+		text: string,
+		opts: { limit?: number; kinds?: readonly string[]; seq?: number; meaning?: boolean } = {},
+	): DocQueryReply {
 		const t = this.d.now();
-		const q = parseQuery(text);
+		// A question's words route leaves its stop words out.
+		const words = wordsFor(text);
+		const q = parseQuery(words);
+		const mq = { text, words, limit: opts.limit ?? 50, kinds: opts.kinds, meaning: opts.meaning, seq: opts.seq };
+		const m = this.meaning.on
+			? this.meaning.query(mq, this.engine, q, (id) => this.rows.get(id), this.d.now)
+			: null;
+		if (m && !("info" in m)) return m;
 		const kinds = opts.kinds?.length ? new Set(opts.kinds.map(kindCode)) : undefined;
 		const r = this.engine.query(q, { limit: opts.limit ?? 50, ...(kinds ? { kinds } : {}) });
 		const hits: DocHitOut[] = [];
@@ -836,7 +871,13 @@ export class DocRouter {
 				units: h.units.map((u) => ({ n: u.n, score: u.score })),
 			});
 		}
-		return { seq: opts.seq ?? 0, hits, terms: r.terms, ms: this.d.now() - t };
+		return {
+			seq: opts.seq ?? 0,
+			hits,
+			terms: r.terms,
+			ms: this.d.now() - t,
+			...(m && "info" in m ? { meaning: m.info } : {}),
+		};
 	}
 
 	/**
@@ -904,6 +945,7 @@ export class DocRouter {
 			pool: this.pool.stats(),
 			paused: this.paused,
 			updatedAt: this.updatedAt,
+			...(this.meaning.on ? { meaning: this.meaning.stats() } : {}),
 		};
 		for (const r of this.rows.values()) s[r.state]++;
 		if (this.rebuilding && !s.queued && !s.reading) this.rebuilding = false;
@@ -1130,6 +1172,7 @@ export class DocRouter {
 			this.segIds.clear();
 			this.storedSegments.clear();
 			this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment: 1 };
+			await this.meaning.cleared();
 		});
 	}
 }

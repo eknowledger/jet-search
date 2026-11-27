@@ -7,6 +7,9 @@ import { type Estimate, estimateWork } from "./pool/estimate";
 import { DocClient } from "./worker/doc-client";
 import type { DocConfig, DocExcerpt, DocFileState, DocQueryReply, DocStats, SkippedFile } from "./worker/protocol";
 
+/** Find files by meaning as the plugin has it: the model's id, whether long searches go by meaning, its bytes. */
+export type FilesMeaningSource = { id: string; long: boolean; read: () => Promise<ArrayBuffer | null> };
+
 /**
  * Files: search inside the vault's other files, off by default. This object exists only while Files is
  * on; with it off there is no worker, no database and no listener (the vault handlers' one branch sees
@@ -22,6 +25,10 @@ export class JetFiles {
 	config: () => DocConfig = () => ({});
 	/** Jet's excluded folders and Obsidian's excluded files, read again at each catch-up. */
 	private excluded: ((path: string) => boolean) | null = null;
+	/** Find files by meaning: on (the model to give the worker) or off (null). Asked when the worker opens. */
+	meaningSource: (() => FilesMeaningSource | null) | null = null;
+	/** What this worker was told about meaning ("" off and never on; "off"; or the model and opt-in). */
+	private meaningSent = "";
 
 	constructor(
 		private readonly app: App,
@@ -59,6 +66,7 @@ export class JetFiles {
 		this.client.onStart = () => {
 			this.opened = null;
 			this.caughtUp = null;
+			this.meaningSent = "";
 		};
 		this.client.onCrash = () => {
 			this.opened = null;
@@ -88,7 +96,32 @@ export class JetFiles {
 			this.opened = null;
 			this.caughtUp = null;
 		}
-		return (this.opened ??= this.client.open(this.vaultId, this.config()));
+		return (this.opened ??= this.client.open(this.vaultId, this.config()).then(async (s) => {
+			await this.syncMeaning().catch(() => undefined);
+			return s;
+		}));
+	}
+
+	/**
+	 * Tell the worker whether files go by meaning, when that changed (the setting, search by meaning, or
+	 * long searches). Off and never on: nothing is said or loaded. No worker yet: it is told when it opens.
+	 */
+	async syncMeaning(): Promise<void> {
+		if (!this.client.running) return;
+		const src = this.meaningSource?.() ?? null;
+		const key = src ? `${src.id}:${src.long}` : this.meaningSent && "off";
+		if (key === this.meaningSent) return;
+		const before = this.meaningSent;
+		// Claimed before the read, so two searches in a row do not both send the model.
+		this.meaningSent = key;
+		const buf = src ? await src.read() : null;
+		const model = src && buf ? { buf, id: src.id, long: src.long } : null;
+		if (!model && !before) {
+			this.meaningSent = "";
+			return;
+		}
+		if (!model) this.meaningSent = "off";
+		await this.client.call({ op: "docs:meaning", model });
 	}
 
 	/** The catch-up with the vault, once per worker (the first files search of a session starts it). */
@@ -104,10 +137,16 @@ export class JetFiles {
 		void this.ready().catch(() => undefined);
 	}
 
-	async search(text: string, limit = 20): Promise<DocQueryReply | null> {
+	/**
+	 * A files search. With Find files by meaning on, a question (or a long search, when those go by
+	 * meaning) is answered by words and meaning fused; `meaning: false` asks for words only.
+	 */
+	async search(text: string, limit = 20, opts: { meaning?: boolean } = {}): Promise<DocQueryReply | null> {
 		await this.ready();
 		void this.catchUp().catch(() => undefined);
-		return this.client.query(text, { limit });
+		// A change of "long searches by meaning" reaches the worker here (nothing is sent when nothing changed).
+		await this.syncMeaning().catch(() => undefined);
+		return this.client.query(text, { limit, ...opts });
 	}
 
 	/** One line per hit unit, with "page n of m" (`n`, `of`). Pass the reply's `terms` when you have them. */

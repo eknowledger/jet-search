@@ -6,6 +6,8 @@ import { JetHost } from "./host";
 import { JadeLink } from "./jade-link";
 import { withModes } from "./scopes/model";
 import { Meaning } from "./meaning/control";
+import { readModel } from "./meaning/install";
+import { MODEL } from "./meaning/model";
 import { importJadeSearch } from "./migrate";
 import { Cancelled, Feeder } from "./index/feeder";
 import { indexStatus, rebuild } from "./index-status";
@@ -226,7 +228,7 @@ export default class JetSearchPlugin extends Plugin {
 		this.host.support = () => this.supportInfo(true);
 		this.meaning = new Meaning(
 			this.app,
-			this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`,
+			this.meaningDir,
 			() => this.data,
 			async () => {
 				this.save.cancel();
@@ -284,7 +286,11 @@ export default class JetSearchPlugin extends Plugin {
 			last = Date.now();
 			this.settingTab.progressChanged();
 		};
-		this.meaning.onChange = show;
+		this.meaning.onChange = () => {
+			show();
+			// Search by meaning on or off, or its model gone: files by meaning follows.
+			void this.files?.syncMeaning().catch((e: unknown) => noted("files.meaning", e));
+		};
 		this.feeder.onMeaningProgress = show;
 		this.register(() => later !== null && window.clearTimeout(later));
 		this.built = true;
@@ -682,7 +688,24 @@ export default class JetSearchPlugin extends Plugin {
 			(ext) => wantedExt(ext, { families: s().filesFamilies, textExts: s().filesTextExts }),
 		);
 		files.config = () => this.filesConfig();
+		// Find files by meaning: only with search by meaning on and its model installed.
+		files.meaningSource = () => {
+			if (!s().filesMeaning || !this.meaning.available()) return null;
+			return { id: MODEL.id, long: s().meaningLong, read: () => readModel(this.app, this.meaningDir) };
+		};
 		return files;
+	}
+
+	/** Where the meaning model is kept (Jet's folder). */
+	private get meaningDir(): string {
+		return this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+	}
+
+	/** Find files by meaning turned on or off (the Files settings); the worker follows at once if it runs. */
+	setFilesMeaning(on: boolean): void {
+		this.data.settings.filesMeaning = on;
+		this.save();
+		void this.files?.syncMeaning().catch((e: unknown) => noted("files.meaning", e));
 	}
 
 	/** The settings the files worker follows: size limit, workers by speed, the older formats, Never index. */

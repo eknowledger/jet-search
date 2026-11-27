@@ -203,9 +203,10 @@ export class JetSettingTab extends PluginSettingTab {
 				const n = Number(value);
 				if ((FILES_MAX_MB as readonly number[]).includes(n)) s.filesMaxMB = n;
 			}
-			if (key === "filesMeaning") s.filesMeaning = value === true;
 			if (key === "filesOcr") s.filesOcr = value === true;
-			this.owner.save();
+			// Find files by meaning: saved, and a running files worker told at once.
+			if (key === "filesMeaning") this.owner.setFilesMeaning(value === true);
+			else this.owner.save();
 			if (key === "filesSpeed") this.owner.filesSettingsChanged("speed");
 			if (key === "filesMaxMB") this.owner.filesSettingsChanged("limit");
 			if (key === "filesSpeed") this.redraw();

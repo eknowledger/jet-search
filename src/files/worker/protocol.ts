@@ -1,3 +1,4 @@
+import type { DocMeaningInfo, DocMeaningMark, DocMeaningStats } from "../meaning/types";
 import type { Estimate } from "../pool/estimate";
 import type { PoolStats } from "../pool/pool";
 import type { SkipReason } from "../pool/reasons";
@@ -18,6 +19,8 @@ export type DocHitOut = {
 	pages: number;
 	/** Its best units: number (0 is the name and properties) and score. */
 	units: Array<{ n: number; score: number }>;
+	/** When the search went by meaning: how this file was found ("by meaning" badge), and where. */
+	meaning?: DocMeaningMark;
 };
 
 export type DocStats = {
@@ -39,6 +42,8 @@ export type DocStats = {
 	updatedAt?: number | null;
 	/** The extraction pool: workers, files being read and their progress, watchdog stops. */
 	pool?: PoolStats;
+	/** Files by meaning, when it is on. */
+	meaning?: DocMeaningStats;
 };
 
 /**
@@ -87,7 +92,20 @@ export type DocRequest =
 	| { op: "docs:changed"; items: DocItem[] }
 	| { op: "docs:deleted"; paths: string[] }
 	| { op: "docs:renamed"; from: string; to: DocItem }
-	| { op: "docs:query"; seq: number; text: string; limit: number; kinds?: string[] }
+	| {
+			op: "docs:query";
+			seq: number;
+			text: string;
+			limit: number;
+			kinds?: string[];
+			/** false: words only, whatever the search (the window's words-only mode). */
+			meaning?: boolean;
+	  }
+	/**
+	 * Find files by meaning: the packed meaning model (Jet's file, as the notes worker gets it) turns it
+	 * on, with whether long searches go by meaning too; null turns it off and drops the vectors.
+	 */
+	| { op: "docs:meaning"; model: { buf: ArrayBuffer; id: string; long: boolean } | null }
 	| { op: "docs:excerpts"; text: string; items: Array<{ path: string; n: number }>; terms?: string[] }
 	| { op: "docs:skipped" }
 	| { op: "docs:estimate" }
@@ -102,7 +120,15 @@ export type DocRequest =
 	| { op: "docs:idle" }
 	| { op: "docs:clear" };
 
-export type DocQueryReply = { seq: number; hits: DocHitOut[]; terms: string[]; ms: number; stale?: boolean };
+export type DocQueryReply = {
+	seq: number;
+	hits: DocHitOut[];
+	terms: string[];
+	ms: number;
+	stale?: boolean;
+	/** Meaning's part in the answer, when Find files by meaning is on (Explain). */
+	meaning?: DocMeaningInfo;
+};
 
 export type DocReply<R extends DocRequest> = R extends { op: "docs:query" }
 	? DocQueryReply
@@ -120,7 +146,9 @@ export type DocReply<R extends DocRequest> = R extends { op: "docs:query" }
 							? DocFileState | null
 							: R extends { op: "docs:read-at" }
 								? Array<[string, number]>
-								: { ok: true };
+								: R extends { op: "docs:meaning" }
+									? DocMeaningStats
+									: { ok: true };
 
 /** Main thread to doc worker: a request, or the answer to the worker's own ask. */
 export type DocEnvelope = { id: number; req: DocRequest } | DocAskAnswer;
