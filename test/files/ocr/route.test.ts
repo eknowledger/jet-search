@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { langPlan } from "../../../src/files/ocr/langs";
+import { PAGE_LIMIT, PHOTO_LIMIT, route, routeKey, routePacks } from "../../../src/files/ocr/route";
+
+describe("OCR languages", () => {
+	it("defaults to English and Latin", () => {
+		expect(langPlan()).toEqual({ langs: ["en"], scripts: ["latin"], tess: ["eng"], rec: ["v6"] });
+		expect(langPlan(["xx", ""])).toEqual(langPlan());
+	});
+
+	it("keeps the order, region tags and each model once", () => {
+		const p = langPlan(["fr-CA", "en", "ar", "fa", "ja"]);
+		expect(p.langs).toEqual(["fr", "en", "ar", "fa", "ja"]);
+		expect(p.scripts).toEqual(["latin", "arabic", "japanese"]);
+		expect(p.tess).toEqual(["fra", "eng", "ara", "fas"]);
+		expect(p.rec).toEqual(["v6", "arabic"]);
+	});
+
+	it("has no photo model for Hebrew or Bengali", () => {
+		expect(langPlan(["he", "bn"]).rec).toEqual([]);
+	});
+});
+
+describe("OCR routing", () => {
+	it("sends scanned PDF pages to Tesseract and images through the checker to PP-OCR", () => {
+		const p = langPlan(["en"]);
+		expect(route("pdf-page", p)).toEqual({ lane: "tesseract", langs: ["eng"] });
+		expect(route("image", p)).toEqual({ lane: "ppocr", gate: true, det: "v6", rec: ["v6"], limit: PHOTO_LIMIT });
+	});
+
+	it("sends Chinese, Japanese and Korean scans to PP-OCR, without the checker", () => {
+		expect(route("pdf-page", langPlan(["ja"]))).toEqual({
+			lane: "ppocr",
+			gate: false,
+			det: "v6",
+			rec: ["v6"],
+			limit: PAGE_LIMIT,
+		});
+		expect(route("pdf-page", langPlan(["ko"]))).toMatchObject({ lane: "ppocr", det: "v5", rec: ["korean"] });
+	});
+
+	it("tries the other lane when the vault mixes CJK with other scripts", () => {
+		expect(route("pdf-page", langPlan(["en", "zh"]))).toEqual({
+			lane: "tesseract",
+			langs: ["eng"],
+			fallback: { lane: "ppocr", gate: false, det: "v6", rec: ["v6"], limit: PAGE_LIMIT },
+		});
+		expect(route("pdf-page", langPlan(["zh", "en"]))).toMatchObject({
+			lane: "ppocr",
+			fallback: { lane: "tesseract", langs: ["eng"] },
+		});
+	});
+
+	it("never sends a photo to Tesseract: no photo model, no OCR", () => {
+		expect(route("image", langPlan(["he"]))).toEqual({ lane: "skip", reason: "no-model" });
+		expect(route("pdf-page", langPlan(["he"]))).toEqual({ lane: "tesseract", langs: ["heb"] });
+	});
+
+	it("uses the v5 detector for a script-only photo plan, the v6 one when v6 is in it", () => {
+		expect(route("image", langPlan(["ru"]))).toMatchObject({ det: "v5", rec: ["cyrillic"] });
+		expect(route("image", langPlan(["ru", "en"]))).toMatchObject({ det: "v6", rec: ["cyrillic", "v6"] });
+	});
+
+	it("names the packs a route needs", () => {
+		expect(routePacks(route("pdf-page", langPlan(["en"])))).toEqual(["scan"]);
+		expect(routePacks(route("pdf-page", langPlan(["fr", "en"])))).toEqual(["scan", "scan-fra"]);
+		expect(routePacks(route("image", langPlan(["en"])))).toEqual(["photo", "checker"]);
+		expect(routePacks(route("image", langPlan(["ar"])))).toEqual([
+			"photo",
+			"checker",
+			"photo-det5",
+			"photo-arabic",
+		]);
+		expect(routePacks(route("pdf-page", langPlan(["en", "ja"])))).toEqual(["scan", "photo"]);
+		expect(routePacks(route("image", langPlan(["he"])))).toEqual([]);
+	});
+
+	it("keys a route by its engines and models", () => {
+		const r = route("image", langPlan(["en"]));
+		if (r.lane === "skip") throw new Error("skip");
+		expect(routeKey(r)).toBe("p:v6:v6:1280:g");
+		expect(routeKey({ lane: "tesseract", langs: ["fra", "eng"] })).toBe("t:fra+eng");
+	});
+});
