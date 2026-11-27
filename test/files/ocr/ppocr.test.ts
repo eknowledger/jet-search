@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+import {
+	boxesToImage,
+	ctcDecode,
+	DB_V6,
+	dbBoxes,
+	detShape,
+	detTensorData,
+	gateSaysText,
+	type Line,
+	orderLines,
+	parseDict,
+	ppocr,
+	type Session,
+} from "../../../src/files/ocr/ppocr";
+
+/** A probability map with filled rectangles (x0, y0, x1, y1, value). */
+const map = (w: number, h: number, rects: Array<[number, number, number, number, number]>): Float32Array => {
+	const m = new Float32Array(w * h);
+	for (const [x0, y0, x1, y1, v] of rects)
+		for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) m[y * w + x] = v;
+	return m;
+};
+
+describe("PP-OCR detector input", () => {
+	it("shrinks to the limit in multiples of 32, never grows", () => {
+		expect(detShape(2000, 1000, 1280)).toEqual({ sw: 1280, sh: 640, dw: 1280, dh: 640 });
+		expect(detShape(300, 200, 1280)).toEqual({ sw: 288, sh: 192, dw: 288, dh: 192 });
+	});
+
+	it("pads to a few fixed sizes when asked", () => {
+		expect(detShape(2000, 1000, 1280, true)).toEqual({ sw: 1280, sh: 640, dw: 1280, dh: 640 });
+		expect(detShape(2000, 1300, 1280, true)).toEqual({ sw: 1280, sh: 832, dw: 1280, dh: 960 });
+		expect(detShape(1300, 2000, 1280, true)).toEqual({ sw: 832, sh: 1280, dw: 960, dh: 1280 });
+		const shapes = new Set<string>();
+		for (let w = 100; w < 4000; w += 37)
+			for (const h of [120, 700, 1500, 3000]) {
+				const s = detShape(w, h, 1280, true);
+				shapes.add(`${s.dw}x${s.dh}`);
+			}
+		expect(shapes.size).toBeLessThanOrEqual(24);
+	});
+
+	it("normalises to BGR planes and pads with white", () => {
+		const rgb = new Uint8Array([255, 0, 0, 0, 0, 255]);
+		const t = detTensorData(rgb, { sw: 1, sh: 2, dw: 2, dh: 2 });
+		// pixel (0,0) is red: R plane (index 2) high, B plane (index 0) low
+		expect(t[2 * 4]).toBeGreaterThan(2);
+		expect(t[0]).toBeLessThan(-1.5);
+		// pixel (1,0) is padding: white in all three planes
+		expect(t[1]).toBeGreaterThan(2);
+		expect(t[4 + 1]).toBeGreaterThan(2);
+	});
+});
+
+describe("DB boxes", () => {
+	it("finds one box per text blob, in image pixels, with its score", () => {
+		const m = map(100, 60, [
+			[10, 10, 60, 20, 0.9],
+			[10, 35, 40, 45, 0.7],
+		]);
+		const rects = dbBoxes(m, 100, 60, DB_V6);
+		expect(rects.length).toBe(2);
+		const boxes = boxesToImage(rects, 100, 60, 200, 120);
+		const xs = boxes.map((b) => Math.round(b.tl[0]));
+		expect(Math.min(...xs)).toBeLessThan(20);
+		expect(boxes.every((b) => b.W > b.H)).toBe(true);
+		expect(rects.map((r) => r.score).sort()).toEqual([expect.closeTo(0.7, 1), expect.closeTo(0.9, 1)]);
+	});
+
+	it("drops blobs under the box threshold and specks", () => {
+		const m = map(50, 50, [
+			[5, 5, 30, 12, 0.3],
+			[40, 40, 41, 41, 0.9],
+		]);
+		expect(dbBoxes(m, 50, 50, DB_V6)).toEqual([]);
+	});
+
+	it("says text when at least two boxes score 0.5", () => {
+		const r = { cx: 0, cy: 0, ux: 1, uy: 0, a: 5, b: 2 };
+		expect(gateSaysText([{ ...r, score: 0.9 }])).toBe(false);
+		expect(
+			gateSaysText([
+				{ ...r, score: 0.9 },
+				{ ...r, score: 0.45 },
+			]),
+		).toBe(false);
+		expect(
+			gateSaysText([
+				{ ...r, score: 0.9 },
+				{ ...r, score: 0.5 },
+			]),
+		).toBe(true);
+	});
+});
+
+describe("CTC decoding and order", () => {
+	const dict = parseDict("a\nb\nc\n");
+
+	it("reads the blank-separated best path and merges repeats", () => {
+		expect(dict).toEqual(["<blank>", "a", "b", "c", " "]);
+		// T=6, C=5: a a blank a b space
+		const steps = [1, 1, 0, 1, 2, 4];
+		const data = new Float32Array(6 * 5);
+		steps.forEach((c, t) => (data[t * 5 + c] = 1));
+		expect(ctcDecode(data, 1, 6, 5, dict)[0]).toEqual({ text: "aab ", conf: 1 });
+	});
+
+	it("turns logits into probabilities for the confidence", () => {
+		const data = new Float32Array([0, 5, 0, 0, 0]);
+		const [r] = ctcDecode(data, 1, 1, 5, dict, true);
+		expect(r!.text).toBe("a");
+		expect(r!.conf).toBeGreaterThan(0.9);
+		expect(r!.conf).toBeLessThan(1);
+	});
+
+	it("orders rows top to bottom, left to right, and vertical columns right to left", () => {
+		const l = (text: string, box: [number, number, number, number]): Line => ({ text, conf: 1, mode: "flat", box });
+		expect(
+			orderLines([
+				l("second", [0, 50, 100, 70]),
+				l("right", [120, 10, 200, 30]),
+				l("left", [0, 12, 100, 28]),
+			]).map((x) => x.text),
+		).toEqual(["left", "right", "second"]);
+		const cols = [l("b", [10, 0, 30, 200]), l("a", [60, 0, 80, 200]), l("c", [100, 0, 120, 200])];
+		expect(orderLines(cols).map((x) => x.text)).toEqual(["c", "a", "b"]);
+	});
+});
+
+describe("the PP-OCR pipeline", () => {
+	it("detects, reads each line with every recogniser and keeps the most confident", async () => {
+		// detector: one blob; recognisers: one reads "ab" at 0.6, the other "ac" at 0.9
+		const det: Session = {
+			inputNames: ["x"],
+			outputNames: ["y"],
+			run: async (feeds) => {
+				const dims = (feeds.x as { dims: number[] }).dims;
+				const [, , h, w] = dims as [number, number, number, number];
+				return { y: { data: map(w, h, [[4, 4, 60, 20, 0.95]]), dims: [1, 1, h, w] } };
+			},
+		};
+		const rec = (chars: number[], p: number): Session => ({
+			inputNames: ["x"],
+			outputNames: ["y"],
+			run: async (feeds) => {
+				const B = (feeds.x as { dims: number[] }).dims[0]!;
+				const data = new Float32Array(B * chars.length * 5);
+				for (let k = 0; k < B; k++)
+					chars.forEach((c, t) => {
+						for (let j = 0; j < 5; j++) data[(k * chars.length + t) * 5 + j] = (1 - p) / 4;
+						data[(k * chars.length + t) * 5 + c] = p;
+					});
+				return { y: { data, dims: [B, chars.length, 5] } };
+			},
+		});
+		const dict = parseDict("a\nb\nc");
+		const iw = 64;
+		const ih = 32;
+		const r = await ppocr(
+			{ rgb: new Uint8Array(iw * ih * 3).fill(255), iw, ih, scaled: async (w, h) => new Uint8Array(w * h * 3) },
+			{
+				tensor: (data, dims) => ({ data, dims }),
+				det,
+				db: DB_V6,
+				rec: [
+					{ session: rec([1, 0, 2], 0.6), dict },
+					{ session: rec([1, 0, 3], 0.9), dict },
+				],
+				limit: 1280,
+			},
+		);
+		expect(r.boxes).toBe(1);
+		expect(r.text).toBe("ac");
+		expect(r.conf).toBeCloseTo(0.9, 5);
+	});
+});
