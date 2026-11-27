@@ -1,0 +1,296 @@
+/**
+ * The router with the extraction pool: files read through killable workers, the in-flight marker and
+ * the quarantine of a file that kills its reader, the watchdog's stops, the main thread's fallback read,
+ * pause while typing, reasons for the Skipped files list, Retry and Index anyway, and excerpts that read
+ * one chunk of a file's text.
+ */
+import { describe, expect, it } from "vitest";
+import type { FetchLike } from "../../src/files/pool/bytes";
+import { inProcessWorker } from "../../src/files/pool/local";
+import { ExtractionPool, type PoolWorkerLike } from "../../src/files/pool/pool";
+import { defaultRegistry } from "../../src/files/readers/registry";
+import type { FileReader } from "../../src/files/readers/types";
+import type { DocItem } from "../../src/files/worker/protocol";
+import { catalogOf, DocRouter, type DocRouterDeps } from "../../src/files/worker/router";
+import { type DocStore, memoryDocStore } from "../../src/files/worker/store";
+
+const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
+
+/** A reader for `.slow` files that never finishes (a loop the watchdog must stop), and `.boom` files that kill their worker. */
+const slowReader: FileReader = { id: "slow", version: 1, exts: ["slow"], read: () => new Promise(() => {}) };
+const boomReader: FileReader = { id: "boom", version: 1, exts: ["boom"], read: () => new Promise(() => {}) };
+const readers = (): FileReader[] => [...defaultRegistry().readers, slowReader, boomReader];
+
+class Vault {
+	readonly files = new Map<string, { bytes: Uint8Array; mtime: number }>();
+	private clock = 1000;
+	/** Reads at once, at most, seen by the handler. */
+	maxAtOnce = 0;
+	private atOnce = 0;
+	/** Paths the handler refuses (a fetch that fails). */
+	readonly refuse = new Set<string>();
+	put(path: string, text: string | Uint8Array): this {
+		this.files.set(path, { bytes: typeof text === "string" ? enc(text) : text, mtime: this.clock++ });
+		return this;
+	}
+	item(path: string): DocItem {
+		const f = this.files.get(path);
+		if (!f) throw new Error(`no ${path}`);
+		return { path, size: f.bytes.length, mtime: f.mtime, url: `vault://${path}` };
+	}
+	items(): DocItem[] {
+		return [...this.files.keys()].map((p) => this.item(p));
+	}
+	fetch: FetchLike = async (url) => {
+		const path = url.slice("vault://".length);
+		const f = this.files.get(path);
+		if (!f || this.refuse.has(path)) throw new TypeError("Failed to fetch");
+		this.atOnce++;
+		this.maxAtOnce = Math.max(this.maxAtOnce, this.atOnce);
+		await new Promise((r) => setTimeout(r, 2));
+		this.atOnce--;
+		return new Response(f.bytes.slice(), { status: 200 });
+	};
+}
+
+/** A pool of in-process workers; a `.boom` job makes its worker die (as an out-of-memory would). */
+const pool = (v: Vault, size = 3, over: { graceMs?: number } = {}) => {
+	const rs = readers();
+	const spawn = (): PoolWorkerLike => {
+		const w = inProcessWorker(rs, v.fetch);
+		const post = w.postMessage.bind(w);
+		w.postMessage = (m, t) => {
+			if (m.job.reader === "boom") setTimeout(() => w.onerror?.(new Error("renderer gone")), 1);
+			post(m, t);
+		};
+		return w;
+	};
+	return new ExtractionPool({ spawn, size, graceMs: 5, tickMs: 5, ...over });
+};
+
+const router = async (v: Vault, store: DocStore = memoryDocStore(), over: Partial<DocRouterDeps> = {}) => {
+	const p = over.pool ?? pool(v);
+	return new DocRouter({
+		store,
+		registry: catalogOf(await p.readers()),
+		pool: p,
+		yieldNow: () => Promise.resolve(),
+		limits: { timeMs: 30 },
+		...over,
+	});
+};
+
+const paths = (r: DocRouter, q: string): string[] => r.query(q).hits.map((h) => h.path);
+const row = (r: DocRouter, path: string) => r.files.find((f) => f.path === path);
+
+const many = (n: number): Vault => {
+	const v = new Vault();
+	for (let i = 0; i < n; i++)
+		v.put(`F/file ${i}.txt`, `shared words and uniq${String.fromCharCode(97 + (i % 26))}${i}`);
+	return v;
+};
+
+describe("router with the extraction pool", () => {
+	it("reads files through the pool, several at once, and finds them", async () => {
+		const v = many(12);
+		const r = await router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(r.stats()).toMatchObject({ files: 12, indexed: 12 });
+		expect(paths(r, "uniqc2")).toEqual(["F/file 2.txt"]);
+		expect(v.maxAtOnce).toBeGreaterThan(1);
+		expect(v.maxAtOnce).toBeLessThanOrEqual(3);
+		expect(r.stats().pool).toMatchObject({ running: 0, kills: 0 });
+	});
+
+	it("writes the in-flight marker before the read and clears it after", async () => {
+		const v = many(3);
+		const store = memoryDocStore();
+		const marks: boolean[] = [];
+		const putFiles = store.putFiles.bind(store);
+		store.putFiles = (rows) => {
+			for (const x of rows) if (x.path === "F/file 1.txt" && x.state === "reading") marks.push(!!x.inflight);
+			return putFiles(rows);
+		};
+		const r = await router(v, store);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(marks[0]).toBe(true);
+		const stored = [...store.files.values()].find((x) => x.path === "F/file 1.txt");
+		expect(stored).toMatchObject({ state: "indexed" });
+		expect(stored?.inflight).toBeUndefined();
+	});
+
+	it("stops a file that runs past its budget, tries it once more alone, then leaves it out", async () => {
+		const v = many(4).put("Big/stuck.slow", "x");
+		const r = await router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(row(r, "Big/stuck.slow")).toMatchObject({ state: "skipped", reason: "timeout", attempts: 2 });
+		expect(r.stats()).toMatchObject({ indexed: 4, skipped: 1 });
+		expect(r.stats().pool?.kills).toBe(2);
+		// Its name stays searchable.
+		expect(paths(r, "stuck")).toEqual(["Big/stuck.slow"]);
+	});
+
+	it("leaves out a file that kills its worker twice, as crashed; the others are read", async () => {
+		const v = many(5).put("Bad/killer.boom", "x");
+		const r = await router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(row(r, "Bad/killer.boom")).toMatchObject({ state: "failed", reason: "crashed" });
+		expect(r.stats()).toMatchObject({ indexed: 5, failed: 1 });
+		expect(r.skipped().map((s) => [s.path, s.reason])).toEqual([["Bad/killer.boom", "crashed"]]);
+	});
+
+	it("after the window dies with three files in flight, reads each again alone; only the culprit is left out", async () => {
+		const v = many(3).put("Bad/killer.boom", "x");
+		const store = memoryDocStore();
+		const a = await router(v, store);
+		await a.diff(v.items(), true);
+		await a.idle();
+		// The crash: all four were in flight together (one attempt each).
+		for (const [id, x] of store.files) store.files.set(id, { ...x, state: "reading", inflight: true, attempts: 1 });
+		// Jobs handed to the pool at once (the in-process stand-in cannot stop a dead worker's fetch, so
+		// fetches are not the measure).
+		const p = pool(v);
+		const extract = p.extract.bind(p);
+		let atOnce = 0;
+		let most = 0;
+		p.extract = async (job, o) => {
+			most = Math.max(most, ++atOnce);
+			try {
+				return await extract(job, o);
+			} finally {
+				atOnce--;
+			}
+		};
+		const b = await router(v, store, { pool: p });
+		await b.open();
+		expect(b.files.every((f) => f.state === "queued" && f.solo)).toBe(true);
+		await b.diff(v.items(), true);
+		await b.idle();
+		expect(most).toBe(1);
+		expect(row(b, "Bad/killer.boom")).toMatchObject({ state: "failed", reason: "crashed" });
+		expect(b.stats()).toMatchObject({ indexed: 3, failed: 1 });
+	});
+
+	it("quarantines a file until it changes, or its reader's version does", async () => {
+		const v = many(2).put("Bad/killer.boom", "x");
+		const store = memoryDocStore();
+		const a = await router(v, store);
+		await a.diff(v.items(), true);
+		await a.idle();
+		expect(row(a, "Bad/killer.boom")?.state).toBe("failed");
+		// Opened again, nothing changed: still left out, not tried.
+		const b = await router(v, store);
+		await b.diff(v.items(), true);
+		await b.idle();
+		expect(row(b, "Bad/killer.boom")).toMatchObject({ state: "failed", reason: "crashed" });
+		// A new version of its reader: read again.
+		const p = pool(v);
+		const newer = catalogOf((await p.readers()).map((x) => (x.id === "boom" ? { ...x, version: 2 } : x)));
+		const c = await router(v, store, { pool: p, registry: newer });
+		await c.open();
+		expect(row(c, "Bad/killer.boom")).toMatchObject({ state: "queued", attempts: 0 });
+		// The file changed: read again too.
+		const d = await router(v, store);
+		await d.open();
+		v.put("Bad/killer.boom", "now a different file");
+		await d.changed([v.item("Bad/killer.boom")]);
+		expect(row(d, "Bad/killer.boom")).toMatchObject({ state: "queued", attempts: 0 });
+	});
+
+	it("reads a file the pool could not fetch on the main thread, below 50 MB", async () => {
+		const v = many(2).put("Locked/held.txt", "the moonbridge ledger");
+		v.refuse.add("Locked/held.txt");
+		const asked: string[] = [];
+		const r = await router(v, memoryDocStore(), {
+			readBinary: async (p) => {
+				asked.push(p);
+				return enc("the moonbridge ledger").buffer as ArrayBuffer;
+			},
+		});
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(asked).toEqual(["Locked/held.txt"]);
+		expect(paths(r, "ledger")).toEqual(["Locked/held.txt"]);
+		// Without the fallback it is unreadable.
+		const s = await router(v);
+		await s.diff(v.items(), true);
+		await s.idle();
+		expect(row(s, "Locked/held.txt")).toMatchObject({ state: "failed", reason: "unreadable" });
+	});
+
+	it("gives reasons for files read in part: no text", async () => {
+		const v = many(1).put("Docs/empty.txt", "");
+		const r = await router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(row(r, "Docs/empty.txt")).toMatchObject({ state: "indexed", reason: "no-text" });
+		expect(r.skipped().map((s) => [s.path, s.state, s.reason])).toEqual([["Docs/empty.txt", "indexed", "no-text"]]);
+	});
+
+	it("Retry gives a timed-out file the longer budget; Index anyway lifts the size limit for one file", async () => {
+		const v = many(1).put("Docs/large.txt", `walnut ${"filler ".repeat(200)}`);
+		const r = await router(v, memoryDocStore(), { maxFileBytes: 100 });
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(row(r, "Docs/large.txt")).toMatchObject({ state: "skipped", reason: "over-size" });
+		await r.retry(["Docs/large.txt"]);
+		await r.idle();
+		expect(row(r, "Docs/large.txt")).toMatchObject({ state: "skipped", reason: "over-size" });
+		await r.retry(["Docs/large.txt"], true);
+		await r.idle();
+		expect(row(r, "Docs/large.txt")).toMatchObject({ state: "indexed", anyway: true });
+		expect(paths(r, "walnut")).toEqual(["Docs/large.txt"]);
+	});
+
+	it("reads files over the old size limit when it is raised", async () => {
+		const v = many(1).put("Docs/large.txt", `cobalt ${"filler ".repeat(200)}`);
+		const r = await router(v, memoryDocStore(), { maxFileBytes: 100 });
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(row(r, "Docs/large.txt")?.reason).toBe("over-size");
+		await r.setMaxFileBytes(10_000);
+		await r.idle();
+		expect(row(r, "Docs/large.txt")?.state).toBe("indexed");
+	});
+
+	it("starts no new file while a query holds the pool, and goes on after", async () => {
+		const v = many(6);
+		const r = await router(v);
+		await r.diff(v.items(), true);
+		r.hold(80);
+		const t = performance.now();
+		await r.idle();
+		expect(performance.now() - t).toBeGreaterThanOrEqual(70);
+		expect(r.stats().indexed).toBe(6);
+	});
+
+	it("an excerpt reads only the chunk that holds its page, and says page n of m", async () => {
+		const v = new Vault().put(
+			"Docs/book.txt",
+			Array.from(
+				{ length: 400 },
+				(_, i) => `section ${i} ${i === 377 ? "hazelnut " : ""}${"filler words here ".repeat(30)}`,
+			).join("\n"),
+		);
+		const store = memoryDocStore();
+		const r = await router(v, store);
+		await r.diff(v.items(), true);
+		await r.idle();
+		const hit = r.query("hazelnut").hits[0];
+		expect(hit?.pages).toBeGreaterThan(10);
+		const n = hit?.units[0]?.n ?? 0;
+		let whole = 0;
+		const readText = store.readText.bind(store);
+		store.readText = (id) => (whole++, readText(id));
+		const [x] = await r.excerpts("hazelnut", [{ path: "Docs/book.txt", n }]);
+		expect(x).toMatchObject({ n, of: hit?.pages });
+		expect(x?.text).toContain("hazelnut");
+		expect(x?.label).toMatch(/^lines /);
+		expect(whole).toBe(0);
+		expect(row(r, "Docs/book.txt")?.chunks?.length).toBeGreaterThan(1);
+	});
+});

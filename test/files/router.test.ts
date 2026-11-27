@@ -126,12 +126,12 @@ describe("doc router", () => {
 		const v = sample()
 			.put("Docs/blob.txt", new Uint8Array([1, 0, 2, 0, 3]))
 			.put("Docs/huge.log", "x ".repeat(5000));
-		const r = router(v, memoryDocStore(), { maxReadBytes: 5000 });
+		const r = router(v, memoryDocStore(), { maxFileBytes: 5000 });
 		await r.diff(v.items(), true);
 		await r.idle();
 		const rows = Object.fromEntries(r.files.map((f) => [f.path, [f.state, f.reason]]));
 		expect(rows["Docs/blob.txt"]).toEqual(["failed", "unsupported"]);
-		expect(rows["Docs/huge.log"]).toEqual(["skipped", "size"]);
+		expect(rows["Docs/huge.log"]).toEqual(["skipped", "over-size"]);
 		expect(paths(r, "blob")).toEqual(["Docs/blob.txt"]);
 		expect(paths(r, "huge")).toEqual(["Docs/huge.log"]);
 	});
@@ -169,13 +169,14 @@ describe("doc router", () => {
 				path: "Docs/walnut.txt",
 				n: 1,
 				label: "line 1",
+				of: 1,
 				text: "The walnut orchard ledger for the kiosk.",
 				marks: [[11, 18]],
 			},
 		]);
 	});
 
-	it("after a crash, queues what was being read; a file that crashed it twice is left out", async () => {
+	it("after a crash, reads again alone what was in flight; a file in flight at a second crash is left out", async () => {
 		const v = sample();
 		const store = memoryDocStore();
 		const a = router(v, store);
@@ -183,19 +184,24 @@ describe("doc router", () => {
 		await a.idle();
 		const row = [...store.files.values()].find((f) => f.path === "Docs/walnut.txt");
 		if (!row) throw new Error("no row");
-		// As a crash leaves it: the read started, never committed.
-		store.files.set(row.id, { ...row, state: "reading", attempts: 1, startedAt: 2 });
+		// As a crash leaves it: handed to the pool (in flight), never answered.
+		store.files.set(row.id, { ...row, state: "reading", inflight: true, attempts: 1, startedAt: 2 });
+		// Read but not committed when it happened: not a suspect.
 		const other = [...store.files.values()].find((f) => f.path === "Data/rows.csv");
 		if (!other) throw new Error("no row");
 		store.files.set(other.id, { ...other, state: "reading", attempts: 1, startedAt: 1 });
 		const b = router(v, store);
 		await b.open();
-		expect(b.files.find((f) => f.id === row.id)).toMatchObject({ state: "queued", attempts: 1 });
+		expect(b.files.find((f) => f.id === row.id)).toMatchObject({ state: "queued", attempts: 1, solo: true });
 		expect(b.files.find((f) => f.id === other.id)).toMatchObject({ state: "queued", attempts: 0 });
-		store.files.set(row.id, { ...row, state: "reading", attempts: 2, startedAt: 3 });
+		expect(b.files.find((f) => f.id === other.id)?.solo).toBeUndefined();
+		store.files.set(row.id, { ...row, state: "reading", inflight: true, attempts: 2, startedAt: 3 });
 		const c = router(v, store);
 		await c.open();
 		expect(c.files.find((f) => f.id === row.id)).toMatchObject({ state: "failed", reason: "crashed" });
+		expect(c.skipped()).toEqual([
+			expect.objectContaining({ path: "Docs/walnut.txt", state: "failed", reason: "crashed", kind: "text" }),
+		]);
 	});
 });
 

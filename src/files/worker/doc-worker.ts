@@ -2,16 +2,17 @@
  * The doc worker: the files index off the main thread, apart from the notes worker. Queries are answered
  * at once (an older one waiting behind a newer one is answered as stale); everything else runs in the
  * router, which works in short steps so queries never wait long. One window per vault writes the index
- * (a Web Lock); another only reads it.
+ * (a Web Lock); another only reads it. Files are read by the extraction pool, nested workers started
+ * from the source the main thread sends at open; this worker holds no reader code.
  */
-import { defaultRegistry } from "../readers/registry";
-import type { DocAnswer, DocEnvelope, DocRequest } from "./protocol";
-import { DocRouter } from "./router";
+import { ExtractionPool, type PoolWorkerLike, poolSize } from "../pool/pool";
+import type { DocAnswer, DocAskAnswer, DocConfig, DocEnvelope, DocRequest } from "./protocol";
+import { catalogOf, DocRouter } from "./router";
 import { idbDocStore, memoryDocStore } from "./store";
 
 type Scope = {
 	onmessage: ((e: MessageEvent<DocEnvelope>) => void) | null;
-	postMessage(msg: DocAnswer): void;
+	postMessage(msg: DocAnswer, transfer?: Transferable[]): void;
 	setTimeout(fn: () => void, ms: number): number;
 };
 const scope = self as unknown as Scope;
@@ -34,25 +35,66 @@ const writerLock = (name: string): Promise<boolean> => {
 };
 
 let router: DocRouter | null = null;
+let opening: Promise<DocRouter> | null = null;
 
-const open = async (vaultId: string): Promise<DocRouter> => {
-	if (router) return router;
-	const writer = await writerLock(`jet-docs/${vaultId}`);
-	router = new DocRouter({
-		store: typeof indexedDB === "undefined" ? memoryDocStore() : idbDocStore(vaultId),
-		registry: defaultRegistry(),
-		fetch: async (url) => new Uint8Array(await (await fetch(url)).arrayBuffer()),
-		writer,
+/** Asks of this worker to the main thread, by number. */
+const asks = new Map<number, { resolve: (b: ArrayBuffer) => void; reject: (e: Error) => void }>();
+let nextAsk = 1;
+const readOnMain = (path: string): Promise<ArrayBuffer> =>
+	new Promise((resolve, reject) => {
+		const ask = nextAsk++;
+		asks.set(ask, { resolve, reject });
+		scope.postMessage({ ask, op: "read", path });
 	});
-	await router.open();
-	return router;
+const answered = (a: DocAskAnswer): void => {
+	const w = asks.get(a.answer);
+	if (!w) return;
+	asks.delete(a.answer);
+	if (a.bytes) w.resolve(a.bytes);
+	else w.reject(new Error(a.error ?? "not read"));
 };
 
+/** Extraction workers from their source, as Blob workers nested in this one. */
+const spawner = (code: string): (() => PoolWorkerLike) => {
+	const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+	return () => new Worker(url, { name: "jet-search-extract" }) as unknown as PoolWorkerLike;
+};
+
+const open = (vaultId: string, poolCode: string | undefined, config: DocConfig = {}): Promise<DocRouter> =>
+	(opening ??= (async () => {
+		if (!poolCode || typeof Worker === "undefined")
+			throw new Error("Jet Search: extraction workers cannot start here");
+		const writer = await writerLock(`jet-docs/${vaultId}`);
+		const pool = new ExtractionPool({
+			spawn: spawner(poolCode),
+			size: config.workers ?? poolSize(navigator.hardwareConcurrency),
+		});
+		const r = new DocRouter({
+			store: typeof indexedDB === "undefined" ? memoryDocStore() : idbDocStore(vaultId),
+			registry: catalogOf(await pool.readers()),
+			pool,
+			readBinary: readOnMain,
+			writer,
+			...(config.maxFileBytes !== undefined ? { maxFileBytes: config.maxFileBytes } : {}),
+		});
+		await r.open();
+		router = r;
+		return r;
+	})());
+
 const handle = async (req: DocRequest): Promise<unknown> => {
-	if (req.op === "docs:open") return (await open(req.vaultId)).stats();
+	if (req.op === "docs:open") return (await open(req.vaultId, req.poolCode, req.config)).stats();
 	const r = router;
 	if (!r) throw new Error("Jet Search: the files index is not open");
 	switch (req.op) {
+		case "docs:config":
+			if (req.config.maxFileBytes !== undefined) await r.setMaxFileBytes(req.config.maxFileBytes);
+			return { ok: true };
+		case "docs:skipped":
+			return r.skipped();
+		case "docs:retry":
+			await r.retry(req.paths, req.anyway);
+			return { ok: true };
 		case "docs:diff":
 			await r.diff(req.items, req.done);
 			return { ok: true };
@@ -68,7 +110,7 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 		case "docs:query":
 			return r.query(req.text, { limit: req.limit, kinds: req.kinds, seq: req.seq });
 		case "docs:excerpts":
-			return r.excerpts(req.text, req.items);
+			return r.excerpts(req.text, req.items, req.terms);
 		case "docs:stats":
 			return r.stats();
 		case "docs:idle":
@@ -80,7 +122,8 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 	}
 };
 
-const queue: DocEnvelope[] = [];
+type Request = Extract<DocEnvelope, { req: DocRequest }>;
+const queue: Request[] = [];
 let scheduled = false;
 
 const answer = (id: number, p: Promise<unknown>): void => {
@@ -104,7 +147,11 @@ const drain = (): void => {
 };
 
 scope.onmessage = (e) => {
-	queue.push(e.data);
+	const m = e.data;
+	if ("answer" in m) return answered(m);
+	// A query arriving holds back new reads at once, before it waits its turn.
+	if (m.req.op === "docs:query") router?.hold();
+	queue.push(m);
 	if (scheduled) return;
 	scheduled = true;
 	scope.setTimeout(drain, 0);

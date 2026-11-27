@@ -23,7 +23,10 @@ export class JetFiles {
 		private readonly vaultId: string,
 		excludedFolders: () => readonly string[],
 	) {
-		const adapter = app.vault.adapter as { getResourcePath?: (p: string) => string };
+		const adapter = app.vault.adapter as {
+			getResourcePath?: (p: string) => string;
+			readBinary?: (p: string) => Promise<ArrayBuffer>;
+		};
 		this.feeder = new DocFeeder(
 			{
 				files: () => app.vault.getFiles(),
@@ -41,6 +44,9 @@ export class JetFiles {
 				renamed: (from, to) => this.ready().then(() => this.client.call({ op: "docs:renamed", from, to })),
 			},
 		);
+		// The fallback read of a file the extraction workers could not fetch (the worker asks; below 50 MB).
+		this.client.onRead = (p) =>
+			adapter.readBinary ? adapter.readBinary(p) : Promise.reject(new Error("no readBinary"));
 		// A new worker (first use, or after a crash or sleep) opens the index and catches up again.
 		this.client.onStart = () => {
 			this.opened = null;
@@ -67,7 +73,7 @@ export class JetFiles {
 			this.opened = null;
 			this.caughtUp = null;
 		}
-		return (this.opened ??= this.client.call({ op: "docs:open", vaultId: this.vaultId }));
+		return (this.opened ??= this.client.open(this.vaultId));
 	}
 
 	/** The catch-up with the vault, once per worker (the first files search of a session starts it). */

@@ -19,8 +19,8 @@ const pipe = async (bytes: Uint8Array, stream: CompressionStream | Decompression
 export const deflate = (bytes: Uint8Array): Promise<Uint8Array> => pipe(bytes, new CompressionStream("deflate-raw"));
 export const inflate = (bytes: Uint8Array): Promise<Uint8Array> => pipe(bytes, new DecompressionStream("deflate-raw"));
 
-/** A file's units as stored chunks. */
-export const packText = async (fileId: number, units: readonly FileUnit[]): Promise<Array<[string, Uint8Array]>> => {
+/** A file's units in chunks of about `CHUNK_CHARS` (a unit is never split). */
+const split = (units: readonly FileUnit[]): StoredUnit[][] => {
 	const chunks: StoredUnit[][] = [];
 	let cur: StoredUnit[] = [];
 	let size = 0;
@@ -35,9 +35,24 @@ export const packText = async (fileId: number, units: readonly FileUnit[]): Prom
 		size += text.length;
 	}
 	if (cur.length) chunks.push(cur);
+	return chunks;
+};
+
+/** The first unit number of each stored chunk: which chunk holds a unit, without reading the others. */
+export const chunkStarts = (units: readonly FileUnit[]): number[] => split(units).map((c) => c[0]?.[0] ?? 0);
+
+/** The chunk that holds unit `n`, from the chunk starts (units are stored in order). */
+export const chunkOf = (starts: readonly number[], n: number): number => {
+	let i = 0;
+	while (i + 1 < starts.length && (starts[i + 1] as number) <= n) i++;
+	return i;
+};
+
+/** A file's units as stored chunks. */
+export const packText = async (fileId: number, units: readonly FileUnit[]): Promise<Array<[string, Uint8Array]>> => {
 	const enc = new TextEncoder();
 	return Promise.all(
-		chunks.map(async (c, i): Promise<[string, Uint8Array]> => [
+		split(units).map(async (c, i): Promise<[string, Uint8Array]> => [
 			`${fileId}:${i}`,
 			await deflate(enc.encode(JSON.stringify(c))),
 		]),

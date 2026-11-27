@@ -3,11 +3,16 @@ import { cutExcerpt } from "../../excerpt/excerpt";
 import { DocEngine } from "../engine/engine";
 import { type DocFileInput, DocSegment } from "../engine/segment";
 import { docInput } from "../engine/input";
-import { isFailure, kindCode, kindName, type ReaderRegistry, runReader } from "../readers/registry";
-import { DEFAULT_LIMITS, type FileUnit, type ReadLimits } from "../readers/types";
-import type { DocExcerpt, DocHitOut, DocItem, DocQueryReply, DocStats } from "./protocol";
+import { FALLBACK_MAX_BYTES, limitsFor, sizeLimit } from "../pool/budget";
+import { inProcessWorker } from "../pool/local";
+import { ExtractionPool, type Extractor } from "../pool/pool";
+import type { ExtractOutcome } from "../pool/protocol";
+import { type SkipReason, stateOfReason } from "../pool/reasons";
+import { kindCode, kindName } from "../readers/registry";
+import type { FileReader, FileReadResult, FileUnit, ReadLimits } from "../readers/types";
+import type { DocExcerpt, DocHitOut, DocItem, DocQueryReply, DocStats, SkippedFile } from "./protocol";
 import type { Commit, DocStore, FileRow, Manifest } from "./store";
-import { packText, unpackText } from "./textstore";
+import { chunkOf, chunkStarts, packText, type StoredUnit, unpackText } from "./textstore";
 
 /**
  * The doc worker's logic, without the Worker object (tests drive it directly): the files table and
@@ -15,9 +20,13 @@ import { packText, unpackText } from "./textstore";
  * segments in small steps, and committing each batch in one transaction. Queries are answered from
  * the engine between steps.
  *
- * States: queued → reading → indexed | failed | skipped. A row left "reading" by a crash goes back to
- * queued; the file that was being read when it happened counts the attempt, and after two it is failed
- * ("crashed") until it changes.
+ * States: queued → reading → indexed | failed | skipped. Files are read by the extraction pool, up to
+ * its size at once. Before a file goes to the pool its row is written "in flight" (the write-ahead
+ * marker); the marker is cleared once the pool answers. A row still in flight when the doc worker
+ * opens was being read when the worker, the pool or the whole window died: it is read again alone
+ * (so nothing else is blamed), and a second death leaves it out as "crashed". A file the watchdog
+ * stopped is treated the same way. Left-out files are read again when their size, mtime or reader
+ * version changes, or when the user retries.
  */
 
 /** Bump when the index layout or what goes into it changes: an older index is cleared and rebuilt. */
@@ -25,23 +34,42 @@ export const DOC_INDEX_VERSION = 1;
 /** Files read per segment, and terms, at most: a batch is committed when either is reached. */
 const BATCH_FILES = 64;
 const BATCH_TERMS = 250_000;
-/** Crashes while reading one file before it is left out. */
+/** Crashes (or watchdog stops) while reading one file before it is left out. */
 const MAX_ATTEMPTS = 2;
-/** Until the extraction pool reads big files in its own killable workers, this worker reads files up to this size. */
-export const MAX_READ_BYTES = 8 * 1024 * 1024;
+/** After a query, no new file is started for this long (pause while typing). */
+export const HOLD_MS = 150;
+/** Decoded text chunks kept for excerpts (Tab through a file's pages reads one chunk). */
+const CHUNK_CACHE = 16;
+
+/** What the router needs of the readers: which one takes an extension, and its version. No code. */
+export type ReaderCatalog = { forFile(ext: string): { id: string; version: number } | null };
+
+/** A catalog from the readers' list the extraction workers sent. */
+export const catalogOf = (readers: ReadonlyArray<{ id: string; version: number; exts: readonly string[] }>) => {
+	const byExt = new Map<string, { id: string; version: number }>();
+	for (const r of readers) for (const e of r.exts) if (!byExt.has(e)) byExt.set(e, { id: r.id, version: r.version });
+	return { forFile: (ext: string) => byExt.get(ext.toLowerCase()) ?? null };
+};
 
 export type DocRouterDeps = {
 	store: DocStore;
-	registry: ReaderRegistry;
-	/** The file's bytes, from the URL discovery gave. */
-	fetch: (url: string) => Promise<Uint8Array>;
+	/** The readers by extension. Without a pool it must also hold the readers themselves (`readers`). */
+	registry: ReaderCatalog & { readers?: readonly FileReader[] };
+	/** The extraction pool. Without one, files are read on this thread with `fetch` (tests). */
+	pool?: Extractor;
+	/** The file's bytes, from the URL discovery gave (only without a pool). */
+	fetch?: (url: string) => Promise<Uint8Array>;
+	/** The main thread's read of a file the pool could not fetch (below 50 MB). */
+	readBinary?: (path: string) => Promise<ArrayBuffer>;
 	/** Give the event loop a turn so messages (queries) are answered between steps. */
 	yieldNow?: () => Promise<void>;
 	now?: () => number;
-	limits?: ReadLimits;
+	/** Budget overrides for every file (tests, settings). */
+	limits?: Partial<ReadLimits>;
 	/** Longest stretch of work between turns, in ms. */
 	budgetMs?: number;
-	maxReadBytes?: number;
+	/** "Skip files larger than", in bytes (Infinity: no limit). */
+	maxFileBytes?: number;
 	batchFiles?: number;
 	batchTerms?: number;
 	/** Work steps per build or merge step (smaller: shorter steps). */
@@ -52,12 +80,32 @@ export type DocRouterDeps = {
 
 type Timers = { setTimeout(fn: () => void, ms: number): unknown };
 
-type Parsed = { row: FileRow; input: DocFileInput; units: FileUnit[]; signature: string; textOnly: boolean };
+type Parsed = {
+	row: FileRow;
+	input: DocFileInput;
+	units: FileUnit[];
+	signature: string;
+	textOnly: boolean;
+	/** Indexed in part: why (over-text, no-text, ocr-needed). */
+	reason?: SkipReason;
+	pages: number;
+};
 
 const extOf = (path: string): string => {
 	const name = path.split("/").pop() ?? path;
 	const dot = name.lastIndexOf(".");
 	return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+};
+
+/** The reader part of a signature (`size:mtime:reader@version`). */
+const readerPart = (sig: string): string => sig.split(":").slice(2).join(":");
+
+/** Why a file read well is still only partly searchable. */
+const partReason = (r: FileReadResult): SkipReason | undefined => {
+	if (r.ocrPages?.length || r.flags.includes("needs-ocr")) return "ocr-needed";
+	if (!r.units.some((u) => u.n > 0 && (u.text.trim() || u.extra?.trim()))) return "no-text";
+	if (r.flags.includes("truncated")) return "over-text";
+	return undefined;
 };
 
 const statOf = (row: FileRow) => ({ fileId: row.id, path: row.path, kind: row.kind, mtime: row.mtime, size: row.size });
@@ -83,23 +131,45 @@ export class DocRouter {
 	private working: Promise<void> | null = null;
 	private stopped = false;
 	private sliceStart = 0;
-	private readonly d: Required<Omit<DocRouterDeps, "store" | "registry" | "fetch">> &
-		Pick<DocRouterDeps, "store" | "registry" | "fetch">;
+	private readonly pool: Extractor;
+	/** Reads waiting in the pool or running. */
+	private readonly inflight = new Set<Promise<void>>();
+	/** A crash suspect is being read: nothing else starts. */
+	private soloRunning = false;
+	/** Rows whose in-flight marker was cleared in memory: written with the next marker (or commit). */
+	private cleared: FileRow[] = [];
+	/** No new file starts before this (a query came). */
+	private holdUntil = 0;
+	private wake: (() => void) | null = null;
+	/** Decoded text chunks, most recent last: `fileId:chunk`. */
+	private readonly chunkCache = new Map<string, StoredUnit[]>();
+	private readonly d: Required<Omit<DocRouterDeps, "store" | "registry" | "fetch" | "pool" | "readBinary">> &
+		Pick<DocRouterDeps, "store" | "registry" | "fetch" | "pool" | "readBinary">;
 
 	constructor(deps: DocRouterDeps) {
 		this.d = {
 			// A macrotask, so messages waiting in the worker are handled first (a worker has no window).
 			yieldNow: () => new Promise((r) => (self as unknown as Timers).setTimeout(r, 0)),
 			now: () => performance.now(),
-			limits: DEFAULT_LIMITS,
+			limits: {},
 			budgetMs: 2,
-			maxReadBytes: MAX_READ_BYTES,
+			maxFileBytes: sizeLimit(),
 			batchFiles: BATCH_FILES,
 			batchTerms: BATCH_TERMS,
 			chunk: 20_000,
 			writer: true,
 			...deps,
 		};
+		this.pool = deps.pool ?? this.localPool();
+	}
+
+	/** Without a pool: the readers run on this thread, from bytes this router fetches (tests). */
+	private localPool(): Extractor {
+		const readers = this.d.registry.readers;
+		if (!readers || !this.d.fetch) throw new Error("Jet Search: a router without a pool needs readers and fetch");
+		return new ExtractionPool({
+			spawn: () => inProcessWorker(readers, () => Promise.reject(new Error("bytes are given"))),
+		});
 	}
 
 	/** Work, one piece at a time, behind every other write (one writer, in order). */
@@ -150,21 +220,32 @@ export class DocRouter {
 			this.byPath.set(r.path, r);
 		}
 		if (!this.d.writer) return;
-		// Recovery: rows a crash left reading go back to the queue; the last one started was being read.
+		// Recovery. A row still in flight was being read when everything died: it is a suspect, read
+		// again alone; a second death leaves it out. A row read but not committed is simply queued.
 		const fixed: FileRow[] = [];
-		const reading = o.files.filter((r) => r.state === "reading");
-		const suspect = reading.reduce<FileRow | null>(
-			(a, r) => (!a || (r.startedAt ?? 0) > (a.startedAt ?? 0) ? r : a),
-			null,
-		);
-		for (const r of reading) {
-			if (r === suspect && r.attempts >= MAX_ATTEMPTS) {
-				r.state = "failed";
-				r.reason = "crashed";
+		for (const r of o.files) {
+			if (r.state !== "reading") continue;
+			if (r.inflight) {
+				delete r.inflight;
+				if (r.attempts >= MAX_ATTEMPTS) {
+					this.leaveOut(r, "crashed");
+				} else {
+					r.state = "queued";
+					r.solo = true;
+				}
 			} else {
 				r.state = "queued";
-				if (r !== suspect) r.attempts = Math.max(0, r.attempts - 1);
+				r.attempts = Math.max(0, r.attempts - 1);
 			}
+			fixed.push(r);
+		}
+		// A reader of a new version (or a reader for a kind that had none): its files are read again.
+		for (const r of o.files) {
+			if (r.state === "queued" || r.state === "reading" || !r.signature) continue;
+			if (readerPart(r.signature) === this.signatureOf(extOf(r.path))) continue;
+			r.state = "queued";
+			r.attempts = 0;
+			delete r.solo;
 			fixed.push(r);
 		}
 		// A row marked indexed whose entry is not in the index (or the reverse) is read again or dropped.
@@ -185,6 +266,23 @@ export class DocRouter {
 		const out: number[] = [];
 		for (const s of this.engine.segments) for (let f = 0; f < s.fileCount; f++) out.push(s.fileId[f] as number);
 		return out.filter((id) => this.engine.has(id));
+	}
+
+	/** What stands for a file's reader in its signature: id and version, or "none". */
+	private signatureOf(ext: string): string {
+		const r = this.d.registry.forFile(ext);
+		return r ? `${r.id}@${r.version}` : "none";
+	}
+
+	/** A file left out for a reason, until it changes (its name stays searchable). */
+	private leaveOut(row: FileRow, reason: SkipReason): void {
+		const state = stateOfReason(reason);
+		row.state = state === "indexed" ? "failed" : state;
+		row.reason = reason;
+		row.signature = `${row.size}:${row.mtime}:${this.signatureOf(extOf(row.path))}`;
+		delete row.inflight;
+		delete row.solo;
+		delete row.retry;
 	}
 
 	private newRow(item: DocItem): FileRow {
@@ -227,6 +325,7 @@ export class DocRouter {
 			row.state = "queued";
 			row.attempts = 0;
 			delete row.reason;
+			delete row.solo;
 			put.push(row);
 		}
 		this.queue = null;
@@ -367,6 +466,7 @@ export class DocRouter {
 	/** Stop working (the worker goes to sleep, or a test kills it); a later kick does not restart it. */
 	stop(): void {
 		this.stopped = true;
+		this.wake?.();
 	}
 
 	/** Resolves when no job is left. */
@@ -394,8 +494,13 @@ export class DocRouter {
 		while (!this.stopped) {
 			// New files' names first: searchable before any text is read.
 			if (this.namesFirst && !this.batch.length) await this.locked(() => this.flush());
-			const row = this.next();
-			if (!row) {
+			const held = this.holdUntil - this.d.now();
+			if (held > 0 && !this.inflight.size) {
+				await this.sleep(held);
+				continue;
+			}
+			if (held <= 0) this.fill();
+			if (!this.inflight.size) {
 				if (this.batch.length || this.names.size) await this.locked(() => this.flush());
 				if (this.engine.wantsMerge) await this.locked(() => this.mergeNow());
 				// Work that arrived while the last batch was written.
@@ -403,71 +508,184 @@ export class DocRouter {
 				this.queue = null;
 				continue;
 			}
-			await this.locked(() => this.readOne(row));
+			await Promise.race(this.inflight);
 			if (this.batch.length >= this.d.batchFiles || this.batchTerms >= this.d.batchTerms)
 				await this.locked(() => this.flush());
 			await this.pace();
 		}
 	}
 
-	private async readOne(row: FileRow): Promise<void> {
-		if (this.stopped || row.state !== "queued" || this.rows.get(row.id) !== row) return;
-		const url = this.urls.get(row.path);
-		if (!url) return;
+	/** Wait (a query holds new reads back); a later query can only make it longer, never wake it early. */
+	private sleep(ms: number): Promise<void> {
+		return new Promise((res) => {
+			this.wake = res;
+			(self as unknown as Timers).setTimeout(
+				() => {
+					this.wake = null;
+					res();
+				},
+				Math.max(1, ms),
+			);
+		});
+	}
+
+	/** Hand files to the pool, up to its size; a crash suspect only alone. */
+	private fill(): void {
+		while (!this.stopped && !this.soloRunning && this.inflight.size < this.pool.size) {
+			const row = this.next();
+			if (!row) return;
+			if (row.solo && this.inflight.size) {
+				// After the others finish.
+				this.queue?.push(row.id);
+				return;
+			}
+			const solo = !!row.solo;
+			if (solo) this.soloRunning = true;
+			const p: Promise<void> = this.dispatch(row)
+				.catch(() => undefined)
+				.finally(() => {
+					this.inflight.delete(p);
+					if (solo) this.soloRunning = false;
+				});
+			this.inflight.add(p);
+			if (solo) return;
+		}
+	}
+
+	/** Read one file through the pool: the in-flight marker first, then the read, then its result. */
+	private async dispatch(row: FileRow): Promise<void> {
 		const ext = extOf(row.path);
 		const reader = this.d.registry.forFile(ext);
-		const put = async (state: FileRow["state"], reason?: string): Promise<void> => {
-			row.state = state;
-			if (reason) row.reason = reason;
-			else delete row.reason;
-			// The name stays searchable.
-			this.names.set(row.id, docInput(statOf(row), null));
-			await this.d.store.putFiles([row]);
+		const start = await this.locked(async () => {
+			if (this.stopped || row.state !== "queued" || this.rows.get(row.id) !== row) return null;
+			const url = this.urls.get(row.path);
+			if (!url) return null;
+			const put = async (reason: SkipReason): Promise<null> => {
+				this.leaveOut(row, reason);
+				// The name stays searchable.
+				this.names.set(row.id, docInput(statOf(row), null));
+				await this.d.store.putFiles([row]);
+				return null;
+			};
+			if (!reader) return put("no-reader");
+			if (row.size > sizeLimit({ maxFileBytes: this.d.maxFileBytes, anyway: row.anyway }))
+				return put("over-size");
+			row.state = "reading";
+			row.inflight = true;
+			row.attempts++;
+			row.startedAt = Date.now();
+			// The write-ahead marker, with the markers cleared since the last one.
+			await this.d.store.putFiles([row, ...this.cleared.splice(0).filter((r) => r !== row)]);
+			return { url, reader, size: row.size, mtime: row.mtime, solo: !!row.solo };
+		});
+		if (!start) return;
+		const job = {
+			url: start.url,
+			size: start.size,
+			ext,
+			reader: start.reader.id,
+			limits: limitsFor({
+				maxFileBytes: this.d.maxFileBytes,
+				anyway: row.anyway,
+				retry: row.retry,
+				limits: this.d.limits,
+			}),
 		};
-		if (!reader) return put("skipped", "no-reader");
-		if (row.size > this.d.maxReadBytes) return put("skipped", "size");
-		const stat = { size: row.size, mtime: row.mtime };
-		row.state = "reading";
-		row.attempts++;
-		row.startedAt = Date.now();
-		await this.d.store.putFiles([row]);
-		let bytes: Uint8Array;
+		let outcome: ExtractOutcome;
 		try {
-			bytes = await this.d.fetch(url);
+			outcome = await this.extract(row.path, job, start.solo);
 		} catch {
-			return put("failed", "unreadable");
+			// The pool stopped (the worker is going away): the marker stays, as after a crash.
+			return;
 		}
-		// Changed while it was read (another stat came, or the bytes are not the size it had): read again later.
-		if (
-			row.size !== stat.size ||
-			row.mtime !== stat.mtime ||
-			bytes.length !== row.size ||
-			this.rows.get(row.id) !== row
-		) {
-			if (this.rows.get(row.id) === row) {
+		await this.locked(() => this.finish(row, start, outcome));
+	}
+
+	/** The pool's read; without a pool the bytes are fetched here; a failed fetch falls back to the main thread. */
+	private async extract(
+		path: string,
+		job: Parameters<Extractor["extract"]>[0],
+		solo: boolean,
+	): Promise<ExtractOutcome> {
+		const given = async (read: () => Promise<Uint8Array | ArrayBuffer>): Promise<ExtractOutcome | ArrayBuffer> => {
+			try {
+				const b = await read();
+				if (b instanceof ArrayBuffer) return b;
+				return b.byteOffset === 0 && b.byteLength === b.buffer.byteLength
+					? (b.buffer as ArrayBuffer)
+					: b.slice().buffer;
+			} catch (e) {
+				return {
+					ok: false,
+					reason: "unreadable",
+					message: e instanceof Error ? e.message : "read failed",
+					ms: 0,
+				};
+			}
+		};
+		if (!this.d.pool && this.d.fetch) {
+			const fetch = this.d.fetch;
+			const b = await given(() => fetch(job.url));
+			if (!(b instanceof ArrayBuffer)) return b;
+			return this.pool.extract({ ...job, bytes: b }, { solo });
+		}
+		const o = await this.pool.extract(job, { solo });
+		if (o.ok || !o.fetchFailed || !this.d.readBinary || job.size > FALLBACK_MAX_BYTES) return o;
+		const readBinary = this.d.readBinary;
+		const b = await given(() => readBinary(path));
+		if (!(b instanceof ArrayBuffer)) return b;
+		return this.pool.extract({ ...job, bytes: b }, { solo });
+	}
+
+	/** What the pool said about a file: into the batch, back to the queue, or left out with its reason. */
+	private async finish(
+		row: FileRow,
+		start: { reader: { id: string; version: number }; size: number; mtime: number },
+		o: ExtractOutcome,
+	): Promise<void> {
+		// Deleted, or changed (queued again) while it was read.
+		if (this.rows.get(row.id) !== row || row.state !== "reading") return;
+		delete row.inflight;
+		if (row.size !== start.size || row.mtime !== start.mtime) {
+			row.state = "queued";
+			await this.d.store.putFiles([row]);
+			return;
+		}
+		if (!o.ok) {
+			if (o.reason === "changing") {
+				// Read again when its next stat comes.
 				row.state = "queued";
 				row.reason = "changing";
 				row.attempts = Math.max(0, row.attempts - 1);
+				delete row.solo;
 				this.urls.delete(row.path);
-				await this.d.store.putFiles([row]);
+			} else if (o.killed && row.attempts < MAX_ATTEMPTS) {
+				// Stopped by the watchdog, or its worker died: once more, alone.
+				row.state = "queued";
+				row.solo = true;
+				this.queue = null;
+			} else {
+				this.leaveOut(row, o.killed && o.reason !== "timeout" ? "crashed" : o.reason);
 			}
+			if (row.state !== "queued") this.names.set(row.id, docInput(statOf(row), null));
+			await this.d.store.putFiles([row]);
 			return;
 		}
-		await this.pace();
-		const r = await runReader(reader, bytes, ext, this.d.limits);
-		if (isFailure(r)) return put(r.code === "limit" ? "skipped" : "failed", r.code);
-		await this.pace();
-		row.kind = kindCode(reader.id);
+		const r = o.result;
+		row.kind = kindCode(start.reader.id);
 		const input = docInput(statOf(row), r);
 		let terms = 0;
 		for (const u of input.units) terms += u.terms.length;
 		this.names.delete(row.id);
+		this.cleared.push(row);
 		this.batch.push({
 			row,
 			input,
 			units: r.units,
-			signature: `${row.size}:${row.mtime}:${this.d.registry.signatureOf(reader)}`,
+			signature: `${row.size}:${row.mtime}:${start.reader.id}@${start.reader.version}`,
 			textOnly: false,
+			reason: partReason(r),
+			pages: r.meta.count ?? r.units.filter((u) => u.n > 0).length,
 		});
 		this.batchTerms += terms;
 	}
@@ -482,6 +700,8 @@ export class DocRouter {
 		this.namesFirst = false;
 		// One entry per file: a file read in this batch does not also go in by name.
 		const read = new Set(batch.map((b) => b.row.id));
+		// Their markers are cleared by this commit.
+		this.cleared = this.cleared.filter((r) => !read.has(r.id));
 		const inputs = [...names.filter((n) => !read.has(n.fileId)), ...batch.map((b) => b.input)];
 		if (!inputs.length) return;
 		const before = new Set(this.engine.segments);
@@ -504,9 +724,16 @@ export class DocRouter {
 			row.state = "indexed";
 			row.signature = b.signature;
 			row.attempts = 0;
-			delete row.reason;
+			if (b.reason) row.reason = b.reason;
+			else delete row.reason;
+			delete row.solo;
+			delete row.retry;
+			delete row.inflight;
+			row.pages = b.pages;
+			row.chunks = chunkStarts(b.units);
 			putFiles.push(row);
 			dropText.push(row.id);
+			for (const k of this.chunkCache.keys()) if (k.startsWith(`${row.id}:`)) this.chunkCache.delete(k);
 			putText.push(...(await packText(row.id, b.units)));
 			await this.pace();
 		}
@@ -558,27 +785,55 @@ export class DocRouter {
 		return { seq: opts.seq ?? 0, hits, terms: r.terms, ms: this.d.now() - t };
 	}
 
-	/** One line of text around the query's words in a unit of each file, from the text store. */
-	async excerpts(text: string, items: ReadonlyArray<{ path: string; n: number }>): Promise<DocExcerpt[]> {
+	/**
+	 * One line of text around the query's words in a unit of each file, from the text store, with the
+	 * unit's label and number and the file's page count ("page 37 of 214"). `terms` are the query reply's
+	 * (they save running the query again). Only the chunk that holds the unit is read and inflated.
+	 */
+	async excerpts(
+		text: string,
+		items: ReadonlyArray<{ path: string; n: number }>,
+		terms?: readonly string[],
+	): Promise<DocExcerpt[]> {
 		await this.open();
-		const terms = this.query(text, { limit: 1 }).terms;
+		const words = terms ?? this.query(text, { limit: 1 }).terms;
 		const out: DocExcerpt[] = [];
 		for (const it of items) {
 			const row = this.byPath.get(it.path);
 			if (!row) continue;
-			const units = await unpackText(await this.d.store.readText(row.id));
-			const u = units.find((x) => x[0] === it.n) ?? units[0];
+			const units = await this.unitsNear(row, it.n);
+			const u = units.find((x) => x[0] === it.n) ?? units.find((x) => x[0] > 0) ?? units[0];
 			if (!u) continue;
-			const x = cutExcerpt(u[2], terms);
+			const x = cutExcerpt(u[2], [...words]);
 			out.push({
 				path: it.path,
 				n: u[0],
 				label: u[1],
+				of: row.pages ?? 1,
 				text: x?.text ?? u[2].slice(0, 160),
 				marks: x?.marks ?? [],
 			});
 		}
 		return out;
+	}
+
+	/** The stored units around unit `n` of a file: its chunk alone when the chunk map says where it is. */
+	private async unitsNear(row: FileRow, n: number): Promise<StoredUnit[]> {
+		const read = this.d.store.readTextChunk?.bind(this.d.store);
+		if (row.chunks?.length && read) {
+			const key = `${row.id}:${chunkOf(row.chunks, n)}`;
+			let units = this.chunkCache.get(key);
+			if (units) this.chunkCache.delete(key);
+			else {
+				const c = await read(row.id, chunkOf(row.chunks, n));
+				units = c ? await unpackText([c]) : [];
+			}
+			this.chunkCache.set(key, units);
+			while (this.chunkCache.size > CHUNK_CACHE)
+				this.chunkCache.delete(this.chunkCache.keys().next().value as string);
+			if (units.some((u) => u[0] === n)) return units;
+		}
+		return unpackText(await this.d.store.readText(row.id));
 	}
 
 	stats(): DocStats {
@@ -592,6 +847,7 @@ export class DocRouter {
 			segments: this.engine.segments.length,
 			bytes: this.engine.segments.reduce((a, x) => a + x.buffer.byteLength, 0),
 			writer: this.d.writer,
+			pool: this.pool.stats(),
 		};
 		for (const r of this.rows.values()) s[r.state]++;
 		return s;
@@ -600,6 +856,91 @@ export class DocRouter {
 	/** The rows, for tests and the skipped-files list. */
 	get files(): readonly FileRow[] {
 		return [...this.rows.values()];
+	}
+
+	/** A query came: no new file starts for a moment (pause while typing). Cheap: two numbers. */
+	hold(ms = HOLD_MS): void {
+		this.holdUntil = Math.max(this.holdUntil, this.d.now() + ms);
+		this.pool.hold(ms);
+	}
+
+	/**
+	 * Every file that is not fully searchable, with its reason: left out (failed, skipped) and read in
+	 * part (over-text, no-text, ocr-needed). The Skipped files list.
+	 */
+	skipped(): SkippedFile[] {
+		const out: SkippedFile[] = [];
+		for (const r of this.rows.values()) {
+			if (
+				!r.reason ||
+				r.reason === "changing" ||
+				(r.state !== "failed" && r.state !== "skipped" && r.state !== "indexed")
+			)
+				continue;
+			out.push({
+				path: r.path,
+				size: r.size,
+				mtime: r.mtime,
+				kind: kindName(r.kind),
+				state: r.state,
+				reason: r.reason as SkipReason,
+			});
+		}
+		return out.sort((a, b) => a.path.localeCompare(b.path));
+	}
+
+	/**
+	 * Retry from the Skipped files list: the files are queued again, with the longer time budget; with
+	 * `anyway`, the size limit is lifted for them (Index anyway).
+	 */
+	retry(paths: readonly string[], anyway = false): Promise<void> {
+		return this.open()
+			.then(() =>
+				this.locked(async () => {
+					if (!this.d.writer) return;
+					const put: FileRow[] = [];
+					for (const p of paths) {
+						const r = this.byPath.get(p);
+						if (!r || (r.state !== "failed" && r.state !== "skipped" && !r.reason)) continue;
+						r.state = "queued";
+						r.attempts = 0;
+						r.retry = true;
+						if (anyway) r.anyway = true;
+						delete r.reason;
+						delete r.solo;
+						put.push(r);
+					}
+					this.queue = null;
+					await this.d.store.putFiles(put);
+				}),
+			)
+			.then(() => {
+				void this.kick();
+			});
+	}
+
+	/** A new "Skip files larger than": files over the old limit and under the new one are read now. */
+	setMaxFileBytes(bytes: number): Promise<void> {
+		return this.open()
+			.then(() =>
+				this.locked(async () => {
+					this.d.maxFileBytes = bytes;
+					if (!this.d.writer) return;
+					const put: FileRow[] = [];
+					for (const r of this.rows.values())
+						if (r.reason === "over-size" && r.size <= sizeLimit({ maxFileBytes: bytes })) {
+							r.state = "queued";
+							r.attempts = 0;
+							delete r.reason;
+							put.push(r);
+						}
+					this.queue = null;
+					await this.d.store.putFiles(put);
+				}),
+			)
+			.then(() => {
+				void this.kick();
+			});
 	}
 
 	clear(): Promise<void> {

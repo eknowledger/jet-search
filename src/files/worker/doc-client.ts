@@ -1,5 +1,16 @@
 import code from "worker:./doc-worker";
-import type { DocAnswer, DocQueryReply, DocReply, DocRequest } from "./protocol";
+import extractCode from "worker:../pool/extract-worker";
+import type {
+	DocAnswer,
+	DocAsk,
+	DocConfig,
+	DocExcerpt,
+	DocQueryReply,
+	DocReply,
+	DocRequest,
+	DocStats,
+	SkippedFile,
+} from "./protocol";
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 
@@ -7,6 +18,22 @@ type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
  * The main thread's end of the doc worker, a second worker apart from the notes one. Created only
  * when Files is on; the worker starts on the first call. Queries carry their own sequence numbers: an
  * answer older than the latest query is dropped.
+ *
+ * API for the window and the settings (all answers come from the worker; nothing here reads files):
+ *
+ *   open(vaultId, config?)        open the vault's files index; starts the worker and its extraction pool
+ *   query(text, {limit, kinds})   hits, or null when a newer query was asked meanwhile. A hit has `pages`
+ *                                 (M) and its best `units` (n = page, slide, window; 0 = name). A query
+ *                                 also pauses the pool: no new file starts while typing.
+ *   excerpts(text, items, terms)  one line per {path, n}: label ("page 37"), n, of (M), text, marks.
+ *                                 Pass the query reply's `terms` (saves a second query).
+ *   stats()                       counts by state, index size, writer, pool (workers, running, progress, kills)
+ *   skipped()                     the Skipped files list: path, size, mtime, kind, state, reason (SkipReason)
+ *   retry(paths, anyway?)         Retry (longer time budget) or Index anyway (no size limit) from that list
+ *   configure(config)             "Skip files larger than" (maxFileBytes); workers apply at the next open
+ *
+ * Open at a page is on the main thread: `openTarget` / `openFileAt` in ../open.ts. The estimate for the
+ * confirm screen is `estimateWork` in ../pool/estimate.ts (pure; JetFiles.estimate() feeds it the vault).
  */
 export class DocClient {
 	private worker: Worker | null = null;
@@ -18,6 +45,8 @@ export class DocClient {
 	onCrash: ((message: string) => void) | null = null;
 	/** Called when a new worker starts (it needs opening and a catch-up). */
 	onStart: (() => void) | null = null;
+	/** Reads a file the worker could not fetch (the vault adapter's readBinary); below 50 MB only. */
+	onRead: ((path: string) => Promise<ArrayBuffer>) | null = null;
 
 	get running(): boolean {
 		return !!this.worker;
@@ -26,10 +55,16 @@ export class DocClient {
 	call<R extends DocRequest>(req: R): Promise<DocReply<R>> {
 		const worker = this.start();
 		const id = ++this.id;
+		// The extraction pool's source goes with the open: the doc worker starts its workers from it.
+		const msg = req.op === "docs:open" && !req.poolCode ? { ...req, poolCode: extractCode } : req;
 		return new Promise<DocReply<R>>((resolve, reject) => {
 			this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-			worker.postMessage({ id, req });
+			worker.postMessage({ id, req: msg });
 		});
+	}
+
+	open(vaultId: string, config?: DocConfig): Promise<DocStats> {
+		return this.call({ op: "docs:open", vaultId, ...(config ? { config } : {}) });
 	}
 
 	/** A query; null when a newer one was asked meanwhile. */
@@ -37,6 +72,26 @@ export class DocClient {
 		const seq = ++this.seq;
 		const r = await this.call({ op: "docs:query", seq, text, limit: opts.limit ?? 20, kinds: opts.kinds });
 		return r.stale || r.seq !== this.seq ? null : r;
+	}
+
+	excerpts(text: string, items: Array<{ path: string; n: number }>, terms?: string[]): Promise<DocExcerpt[]> {
+		return this.call({ op: "docs:excerpts", text, items, ...(terms ? { terms } : {}) });
+	}
+
+	stats(): Promise<DocStats> {
+		return this.call({ op: "docs:stats" });
+	}
+
+	skipped(): Promise<SkippedFile[]> {
+		return this.call({ op: "docs:skipped" });
+	}
+
+	retry(paths: string[], anyway = false): Promise<unknown> {
+		return this.call({ op: "docs:retry", paths, anyway });
+	}
+
+	configure(config: DocConfig): Promise<unknown> {
+		return this.call({ op: "docs:config", config });
 	}
 
 	stop(): void {
@@ -48,12 +103,28 @@ export class DocClient {
 		this.pending.clear();
 	}
 
+	/** The worker's own ask: a file read on this thread, handed over (transferred). */
+	private ask(worker: Worker, a: DocAsk): void {
+		const read = this.onRead;
+		const reply = (bytes?: ArrayBuffer, error?: string): void => {
+			if (this.worker !== worker) return;
+			if (bytes) worker.postMessage({ answer: a.ask, bytes }, [bytes]);
+			else worker.postMessage({ answer: a.ask, error: error ?? "not read" });
+		};
+		if (!read) return reply(undefined, "no fallback");
+		read(a.path).then(
+			(b) => reply(b),
+			(e: unknown) => reply(undefined, e instanceof Error ? e.message : "not read"),
+		);
+	}
+
 	private start(): Worker {
 		if (this.worker) return this.worker;
 		this.url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
 		const worker = new Worker(this.url, { name: "jet-search-files" });
 		worker.onmessage = (e: MessageEvent<DocAnswer>) => {
 			const m = e.data;
+			if ("ask" in m) return this.ask(worker, m);
 			const p = this.pending.get(m.id);
 			if (!p) return;
 			this.pending.delete(m.id);

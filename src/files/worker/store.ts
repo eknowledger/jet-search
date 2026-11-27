@@ -30,8 +30,20 @@ export type FileRow = {
 	signature: string;
 	/** The kind code of its reader. */
 	kind: number;
-	/** When its last read started (the read a crash interrupted is the last one started). */
+	/** When its last read started. */
 	startedAt?: number;
+	/** The write-ahead marker: handed to the extraction pool and not answered yet. */
+	inflight?: boolean;
+	/** A crash suspect: read alone, so a second crash is its own. */
+	solo?: boolean;
+	/** The user's Retry: the next read gets the longer time budget. */
+	retry?: boolean;
+	/** The user's Index anyway: no size limit for this file. */
+	anyway?: boolean;
+	/** Pages (units) in the file, for "page 37 of 214". */
+	pages?: number;
+	/** The first unit number of each stored text chunk. */
+	chunks?: number[];
 };
 
 export type Manifest = {
@@ -71,6 +83,8 @@ export type DocStore = {
 	deleteSegments(ids: number[]): Promise<void>;
 	/** A file's stored text chunks, in order. */
 	readText(fileId: number): Promise<Uint8Array[]>;
+	/** One stored chunk of a file's text (null when it has no such chunk). */
+	readTextChunk?(fileId: number, chunk: number): Promise<Uint8Array | null>;
 	clear(): Promise<void>;
 	close(): void;
 };
@@ -168,6 +182,14 @@ export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): D
 				.sort((a, b) => a[0] - b[0])
 				.map((x) => x[1]);
 		},
+		async readTextChunk(fileId, chunk) {
+			const d = await get();
+			const t = d.transaction("text", "readonly");
+			const v = await request(
+				t.objectStore("text").get(`${fileId}:${chunk}`) as IDBRequest<Uint8Array | undefined>,
+			);
+			return v ?? null;
+		},
 		async clear() {
 			const d = await get();
 			const t = d.transaction([...STORES], "readwrite");
@@ -231,6 +253,9 @@ export const memoryDocStore = (): DocStore & {
 					.sort((a, b) => chunkNo(a[0]) - chunkNo(b[0]))
 					.map(([, v]) => v),
 			);
+		},
+		readTextChunk(fileId: number, chunk: number) {
+			return Promise.resolve(m.text.get(`${fileId}:${chunk}`) ?? null);
 		},
 		clear() {
 			m.files.clear();
