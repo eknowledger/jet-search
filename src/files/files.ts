@@ -1,0 +1,108 @@
+import { type App, type TAbstractFile, TFile } from "obsidian";
+import { excluder } from "../index/gather";
+import { DocFeeder } from "./discovery/feeder";
+import { DocClient } from "./worker/doc-client";
+import type { DocExcerpt, DocQueryReply, DocStats } from "./worker/protocol";
+
+/**
+ * Files: search inside the vault's other files, off by default. This object exists only while Files is
+ * on; with it off there is no worker, no database and no listener (the vault handlers' one branch sees
+ * null). The worker starts at the first files search (or when Files is turned on); the first search of
+ * a session runs the catch-up, so files changed while Obsidian was closed are found.
+ */
+export class JetFiles {
+	readonly client = new DocClient();
+	readonly feeder: DocFeeder;
+	private opened: Promise<unknown> | null = null;
+	private caughtUp: Promise<void> | null = null;
+	/** Jet's excluded folders and Obsidian's excluded files, read again at each catch-up. */
+	private excluded: ((path: string) => boolean) | null = null;
+
+	constructor(
+		private readonly app: App,
+		private readonly vaultId: string,
+		excludedFolders: () => readonly string[],
+	) {
+		const adapter = app.vault.adapter as { getResourcePath?: (p: string) => string };
+		this.feeder = new DocFeeder(
+			{
+				files: () => app.vault.getFiles(),
+				file: (p) => app.vault.getFileByPath(p),
+				url: (p) => adapter.getResourcePath?.(p) ?? p,
+				excluded: (p) => (this.excluded ??= excluder(app, excludedFolders()))(p),
+				timers: { set: (fn, ms) => window.setTimeout(fn, ms), clear: (h) => window.clearTimeout(h as number) },
+				now: () => Date.now(),
+				yieldNow: () => new Promise((r) => window.setTimeout(r, 0)),
+			},
+			{
+				diff: (items, done) => this.ready().then(() => this.client.call({ op: "docs:diff", items, done })),
+				changed: (items) => this.ready().then(() => this.client.call({ op: "docs:changed", items })),
+				deleted: (paths) => this.ready().then(() => this.client.call({ op: "docs:deleted", paths })),
+				renamed: (from, to) => this.ready().then(() => this.client.call({ op: "docs:renamed", from, to })),
+			},
+		);
+		// A new worker (first use, or after a crash or sleep) opens the index and catches up again.
+		this.client.onStart = () => {
+			this.opened = null;
+			this.caughtUp = null;
+		};
+		this.client.onCrash = () => {
+			this.opened = null;
+			this.caughtUp = null;
+		};
+	}
+
+	/** The vault handlers' branch: a created, modified or deleted file. */
+	touch(f: TAbstractFile, op: "upsert" | "delete"): void {
+		if (f instanceof TFile) this.feeder.touch(f.path, f.extension, op);
+	}
+
+	rename(f: TAbstractFile, old: string): void {
+		if (f instanceof TFile) this.feeder.rename(f.path, f.extension, old);
+	}
+
+	/** The worker started and its index open (once per worker). */
+	private ready(): Promise<unknown> {
+		if (!this.client.running) {
+			this.opened = null;
+			this.caughtUp = null;
+		}
+		return (this.opened ??= this.client.call({ op: "docs:open", vaultId: this.vaultId }));
+	}
+
+	/** The catch-up with the vault, once per worker (the first files search of a session starts it). */
+	catchUp(): Promise<void> {
+		return (this.caughtUp ??= this.ready().then(() => {
+			this.excluded = null;
+			return this.feeder.catchUp();
+		}));
+	}
+
+	/** Warm the worker when the search window opens, so the first files answer does not wait for loading. */
+	warm(): void {
+		void this.ready().catch(() => undefined);
+	}
+
+	async search(text: string, limit = 20): Promise<DocQueryReply | null> {
+		await this.ready();
+		void this.catchUp().catch(() => undefined);
+		return this.client.query(text, { limit });
+	}
+
+	async excerpts(text: string, items: Array<{ path: string; n: number }>): Promise<DocExcerpt[]> {
+		await this.ready();
+		return this.client.call({ op: "docs:excerpts", text, items });
+	}
+
+	async stats(): Promise<DocStats> {
+		await this.ready();
+		return this.client.call({ op: "docs:stats" });
+	}
+
+	stop(): void {
+		this.feeder.stop();
+		this.client.stop();
+		this.opened = null;
+		this.caughtUp = null;
+	}
+}
