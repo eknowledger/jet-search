@@ -129,6 +129,28 @@ describe("files segment", () => {
 		expect(steps).toBeGreaterThan(10);
 		expect(bytes(r.value)).toEqual(bytes(buildDocSegment(files)));
 	});
+	it("sorts and writes many distinct terms in steps, to the same bytes as one sort", () => {
+		// One unit of 40,000 distinct terms (a log full of ids): the term sort and the term table are the work.
+		const r = rng(9);
+		const terms = Array.from({ length: 40_000 }, (_, i) => `id${Math.floor(r() * 1e12).toString(36)}${i}é`);
+		const files: DocFileInput[] = [
+			{ fileId: 1, kind: 1, mtime: 1, size: 1, count: 1, units: [{ n: 1, kind: UnitKind.body, terms }] },
+		];
+		let steps = 0;
+		const g = buildSteps(files, 2000);
+		let x = g.next();
+		while (!x.done) {
+			steps++;
+			x = g.next();
+		}
+		// Runs of 2,048 sorted, merged in five passes, encoded in runs: dozens of steps, not one long one.
+		expect(steps).toBeGreaterThan(60);
+		const once = buildSteps(files, Number.MAX_SAFE_INTEGER);
+		let y = once.next();
+		while (!y.done) y = once.next();
+		expect(bytes(x.value)).toEqual(bytes(y.value));
+		expect(new DocSegment(x.value).terms).toEqual([...terms].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+	});
 });
 
 describe("files merge", () => {

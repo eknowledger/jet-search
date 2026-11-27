@@ -154,8 +154,38 @@ const pack = (strings: readonly string[]): { offsets: Uint32Array; bytes: Uint8A
 	return { offsets, bytes: encoder.encode(strings.join("")) };
 };
 
-const write = (t: Tables): ArrayBuffer => {
-	const terms = pack(t.terms);
+/** Terms encoded this many at a time by `packSteps`. */
+const PACK_RUN = 16_384;
+
+/** `pack` in steps (one run of terms encoded per step): the same offsets and bytes. */
+const packSteps = function* (strings: readonly string[]): Generator<void, { offsets: Uint32Array; bytes: Uint8Array }> {
+	const offsets = new Uint32Array(strings.length + 1);
+	let at = 0;
+	for (let i = 0; i < strings.length; i++) {
+		offsets[i] = at;
+		at += (strings[i] as string).length;
+	}
+	offsets[strings.length] = at;
+	const parts: Uint8Array[] = [];
+	let total = 0;
+	for (let i = 0; i < strings.length; i += PACK_RUN) {
+		// Cut between terms, so the parts' UTF-8 joined is the UTF-8 of the whole.
+		const b = encoder.encode(strings.slice(i, i + PACK_RUN).join(""));
+		parts.push(b);
+		total += b.length;
+		yield;
+	}
+	const bytes = new Uint8Array(total);
+	let o = 0;
+	for (const b of parts) {
+		bytes.set(b, o);
+		o += b.length;
+	}
+	return { offsets, bytes };
+};
+
+const write = (t: Tables, packed?: { offsets: Uint32Array; bytes: Uint8Array }): ArrayBuffer => {
+	const terms = packed ?? pack(t.terms);
 	const sections: ArrayBufferView[] = [];
 	sections[S.termOffsets] = terms.offsets;
 	sections[S.termBytes] = terms.bytes;
@@ -255,6 +285,66 @@ const fileTables = (files: readonly DocFileInput[]) => {
  * postings or terms), so a worker can answer queries between steps. The generator's return value is
  * the segment's buffer. `buildDocSegment` runs it to the end.
  */
+/** Terms sorted in runs this long at a time, then the runs merged two by two, a chunk of work per step. */
+const SORT_RUN = 2048;
+
+/**
+ * The order of `names` (distinct strings) sorted by code unit, in steps of about `chunk` comparisons: sorted
+ * runs, then a bottom-up merge. The same order as one sort of them all.
+ */
+const sortedOrder = function* (names: readonly string[], chunk: number): Generator<void, Int32Array> {
+	const T = names.length;
+	const cmp = (a: number, b: number): number => {
+		const x = names[a] as string;
+		const y = names[b] as string;
+		return x < y ? -1 : x > y ? 1 : 0;
+	};
+	let a = new Int32Array(T);
+	for (let i = 0; i < T; i++) a[i] = i;
+	let work = 0;
+	for (let lo = 0; lo < T; lo += SORT_RUN) {
+		a.subarray(lo, Math.min(T, lo + SORT_RUN)).sort(cmp);
+		// About n log n comparisons per run.
+		work += SORT_RUN * 11;
+		if (work >= chunk) {
+			work = 0;
+			yield;
+		}
+	}
+	if (T <= SORT_RUN) return a;
+	let b = new Int32Array(T);
+	for (let width = SORT_RUN; width < T; width *= 2) {
+		for (let lo = 0; lo < T; lo += 2 * width) {
+			const mid = Math.min(lo + width, T);
+			const hi = Math.min(lo + 2 * width, T);
+			let i = lo;
+			let j = mid;
+			let k = lo;
+			while (i < mid && j < hi) {
+				const x = a[i] as number;
+				const y = a[j] as number;
+				if ((names[x] as string) < (names[y] as string)) {
+					b[k++] = x;
+					i++;
+				} else {
+					b[k++] = y;
+					j++;
+				}
+				if (++work >= chunk) {
+					work = 0;
+					yield;
+				}
+			}
+			while (i < mid) b[k++] = a[i++] as number;
+			while (j < hi) b[k++] = a[j++] as number;
+		}
+		const t = a;
+		a = b;
+		b = t;
+	}
+	return a;
+};
+
 export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_000): Generator<void, ArrayBuffer> {
 	const ids = new Map<string, number>();
 	const names: string[] = [];
@@ -298,21 +388,19 @@ export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_
 			}
 		}
 	const T = names.length;
-	// Sorted order of the terms, and each term's rank in it.
-	const order = Int32Array.from({ length: T }, (_, i) => i);
-	order.sort((a, b) => {
-		const x = names[a] as string;
-		const y = names[b] as string;
-		return x < y ? -1 : x > y ? 1 : 0;
-	});
-	yield;
+	// Sorted order of the terms, and each term's rank in it. In steps: a batch with a big file has
+	// hundreds of thousands of terms, and one sort of them all would hold queries for tens of ms.
+	const order = yield* sortedOrder(names, chunk);
 	const rank = new Uint32Array(T);
 	for (let k = 0; k < T; k++) rank[order[k] as number] = k;
 	const P = pTerm.n;
+	// Postings loops: cheap per item, so a step takes several chunks of them.
+	const step = chunk * 4;
 	const df = new Uint32Array(T);
 	for (let i = 0; i < P; i++) {
 		const r = rank[pTerm.a[i] as number] as number;
 		df[r] = (df[r] as number) + 1;
+		if (i % step === step - 1) yield;
 	}
 	// Counting sort of the postings by term rank; appended in unit order, so each list stays ascending.
 	const start = new Uint32Array(T + 1);
@@ -326,12 +414,15 @@ export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_
 		fill[r] = at + 1;
 		sUnit[at] = pUnit.a[i] as number;
 		sTf[at] = pTf.a[i] as number;
+		if (i % step === step - 1) yield;
 	}
 	yield;
 	const w = new Bytes(P * 2 + 64);
 	const postingOff = new Uint32Array(T + 1);
+	const terms: string[] = [];
 	work = 0;
 	for (let k = 0; k < T; k++) {
+		terms.push(names[order[k] as number] as string);
 		postingOff[k] = w.length;
 		let prev = -1;
 		for (let j = start[k] as number, end = start[k + 1] as number; j < end; j++) {
@@ -346,8 +437,8 @@ export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_
 		}
 	}
 	postingOff[T] = w.length;
-	const terms = Array.from(order, (i) => names[i] as string);
-	return write({ terms, df, postingOff, postings: w.view(), ...fileTables(files) });
+	const packed = yield* packSteps(terms);
+	return write({ terms, df, postingOff, postings: w.view(), ...fileTables(files) }, packed);
 };
 
 const run = <T>(g: Generator<void, T>): T => {
@@ -656,24 +747,28 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 		}
 	}
 	offs.push(w.length);
-	return write({
-		terms,
-		df: dfs.a.slice(0, dfs.n),
-		postingOff: offs.a.slice(0, offs.n),
-		postings: w.view(),
-		unitLen,
-		unitFile,
-		unitNo,
-		unitKind,
-		fileFirst,
-		fileId,
-		fileKind,
-		fileMtime,
-		fileSize,
-		fileCount,
-		fileLen,
-		stats,
-	});
+	const packed = yield* packSteps(terms);
+	return write(
+		{
+			terms,
+			df: dfs.a.slice(0, dfs.n),
+			postingOff: offs.a.slice(0, offs.n),
+			postings: w.view(),
+			unitLen,
+			unitFile,
+			unitNo,
+			unitKind,
+			fileFirst,
+			fileId,
+			fileKind,
+			fileMtime,
+			fileSize,
+			fileCount,
+			fileLen,
+			stats,
+		},
+		packed,
+	);
 };
 
 /** Merge segments at once. */
