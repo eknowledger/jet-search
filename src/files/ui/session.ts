@@ -226,6 +226,11 @@ export class FilesSearch {
 					return [fileItem({ path: h.path, pages: h.pages, units, ...st }, lines, r.terms, now)];
 				});
 			const words = text.split(/\s+/u).filter((w) => w && !w.startsWith("-")).length || 1;
+			const listed = kept.slice(0, FILE_ROWS);
+			const top = {
+				score: listed[0]?.score ?? 1,
+				unit: Math.max(1e-9, ...listed.flatMap((h) => h.units.filter((u) => u.n > 0).map((u) => u.score))),
+			};
 			this.facts = new Map(
 				kept.slice(0, FILE_ROWS).map((h, i) => [
 					h.path,
@@ -238,6 +243,7 @@ export class FilesSearch {
 						pages: h.pages,
 						score: h.score,
 						units: h.units,
+						top,
 					},
 				]),
 			);
@@ -249,6 +255,10 @@ export class FilesSearch {
 			if (!want.length || w.nameOnly) return;
 			const ex = await api.excerpts(text, want).catch(() => []);
 			if (seq !== this.seq || !ex.length) return;
+			for (const x of ex) {
+				const f = this.facts.get(x.path);
+				if (f) f.labels = { ...f.labels, [x.n]: x.label };
+			}
 			show(
 				make(
 					new Map(

@@ -168,6 +168,8 @@ export type HintState = {
 	file?: true;
 	/** Files are in the results, laid out so: the jump key is offered. */
 	files?: FilesLayout;
+	/** The selected file has other pages with the words (⇥ shows them). */
+	morePages?: true;
 };
 
 /** Result order. */
@@ -1250,6 +1252,9 @@ export class JetModal extends Modal {
 				this.filters.some((x) => x.kind === "kind"),
 				(el) => {
 					const m = new Menu();
+					// Lit while its menu is open.
+					el.addClass("is-on");
+					(m as Menu & { onHide?: (f: () => void) => void }).onHide?.(() => this.drawBar());
 					const all = fx.kinds();
 					const on = this.filters.find((x) => x.kind === "kind");
 					all.forEach((k, i) => {
@@ -1474,9 +1479,12 @@ export class JetModal extends Modal {
 		if (this.morePages.has(path)) this.morePages.delete(path);
 		else if (subRows(e as FileItem).length) this.morePages.add(path);
 		else return false;
-		// The file's own row stays selected.
+		// The file's own row stays selected; its pages come into view under it.
 		this.selectedKey = rowKey({ ...e, file: { ...e.file, sub: false } });
 		this.paint(this.lastEntries, this.statusEl.textContent ?? "");
+		const last = this.entries.findLastIndex((x) => x.type === "item" && x.path === path);
+		this.pool[last]?.scrollIntoView({ block: "nearest" });
+		this.pool[this.selected]?.scrollIntoView({ block: "nearest" });
 		return true;
 	}
 
@@ -1689,8 +1697,13 @@ export class JetModal extends Modal {
 	private hintState(): HintState {
 		const st = this.scopeHints();
 		const e = this.entries[this.selected];
-		if (e?.type === "item" && e.file) st.file = true;
-		if (this.entries.some((x) => x.type === "item" && !!x.file)) st.files = this.host.files?.layout() ?? "block";
+		if (e?.type === "item" && e.file) {
+			st.file = true;
+			if (e.file.sub || subRows(e as FileItem).length) st.morePages = true;
+		}
+		// The jump key and the switch, while the Files line is there (files only has none).
+		if (this.entries.some((x) => x.type === "files") && this.entries.some((x) => x.type === "item" && !!x.file))
+			st.files = this.host.files?.layout() ?? "block";
 		return st;
 	}
 

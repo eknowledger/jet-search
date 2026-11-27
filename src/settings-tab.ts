@@ -302,7 +302,10 @@ export class JetSettingTab extends PluginSettingTab {
 			case "files":
 				s.files = value === true;
 				this.owner.setFiles(s.files);
-				break;
+				this.owner.save();
+				// Off: the tab is the one switch again.
+				this.redraw();
+				return;
 			case "exclude":
 				s.exclude = String(value)
 					.split("\n")
@@ -1214,11 +1217,13 @@ export class JetSettingTab extends PluginSettingTab {
 			() => void api.clear().then(() => this.redraw()),
 			"mod-warning",
 		);
-		settingRow(
-			o,
-			"Updated",
-			st.updatedAt ? new Date(st.updatedAt).toLocaleTimeString() : reading ? "Reading now" : "—",
-		);
+		const ago = (at: number): string => {
+			const sec = Math.max(0, Math.round((Date.now() - at) / 1000));
+			if (sec < 5) return "just now";
+			if (sec < 90) return `${sec} s ago`;
+			return sec < 5400 ? `${Math.round(sec / 60)} min ago` : new Date(at).toLocaleString();
+		};
+		settingRow(o, "Updated", st.updatedAt ? ago(st.updatedAt) : reading ? "Reading now" : "—");
 		if (!this.filesAsked) {
 			this.filesAsked = true;
 			void api.refresh().catch(() => undefined);

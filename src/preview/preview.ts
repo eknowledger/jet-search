@@ -252,11 +252,7 @@ export class Preview {
 			this.bodyEl = fresh;
 			this.ticksEl.empty();
 			this.countEl.setText(
-				u && f.pages > 1
-					? `page ${u.n} of ${f.pages.toLocaleString()} · hit ${at + 1} of ${pages.length}`
-					: page === 0
-						? "name only"
-						: "",
+				u ? `${u.label || `page ${u.n}`} · hit ${at + 1} of ${pages.length}` : page === 0 ? "name only" : "",
 			);
 		};
 		draw(page > 0 ? page : (pages[0]?.n ?? 0));

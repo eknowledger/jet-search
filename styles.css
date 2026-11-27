@@ -2542,6 +2542,8 @@ table.jet-set-keys {
 	font-size: 12px;
 	color: var(--text-muted);
 	white-space: nowrap;
+	/* Rows scrolled under it do not show in the list's padding above it. */
+	box-shadow: 0 -7px 0 0 var(--background-primary);
 }
 .jet-modal .fx-strip .fx-si { display: grid; place-items: center; color: var(--text-muted); }
 .jet-modal .fx-strip .fx-si svg { width: 14px; height: 14px; }
@@ -2675,11 +2677,10 @@ table.jet-set-keys {
 .jet-mconfirm .fx-faint { color: var(--text-faint); }
 .jet-mconfirm .fx-foot { margin: 10px 0 0; font-size: 12px; color: var(--text-faint); line-height: 1.45; }
 .jet-mconfirm .fx-link { color: var(--text-accent); cursor: var(--cursor); }
-.jet-mconfirm .fx-choice { margin-top: 12px; }
+.jet-mconfirm .fx-choice { margin-top: 12px; font-size: var(--font-ui-small); }
 
 /* The Skipped files window: Jet's modal and the variables it uses; the list is virtual. */
 .modal.fx-sk { width: 700px; max-width: calc(100vw - 32px); height: 590px; max-height: calc(100vh - 32px); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
-.modal.fx-sk .modal-close-button,
 .modal.fx-sk > .modal-header { display: none; }
 .fx-sk .fx-sk-head { padding: 16px 20px 0; }
 .fx-sk .fx-sk-title { display: flex; align-items: baseline; gap: 10px; }

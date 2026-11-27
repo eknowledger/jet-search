@@ -1086,9 +1086,11 @@ export class JetHost implements ModalHost {
 			return [
 				[k("open"), "Open at page"],
 				[k("openOther"), this.newTab() ? "Same tab" : "New tab"],
-				[k("accept"), "More pages"],
+				...(state.morePages ? [[k("accept"), "More pages"] as [string, string]] : []),
 				[k("copyLink"), "Copy link"],
-				[k("filesLayout"), state.files === "list" ? "Own block" : "One list"],
+				...(state.files
+					? [[k("filesLayout"), state.files === "list" ? "Own block" : "One list"] as [string, string]]
+					: []),
 				["Esc", "Close"],
 			];
 		// A note selected while files are listed: the jump key, second.

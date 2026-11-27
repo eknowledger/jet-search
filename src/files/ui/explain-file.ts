@@ -20,6 +20,10 @@ export type FileFacts = {
 	score: number;
 	/** Its best pages, best first. */
 	units: ReadonlyArray<{ n: number; score: number }>;
+	/** The listed files' best score and best page score: scores are said against them (1 is the best). */
+	top: { score: number; unit: number };
+	/** Each page's own label, once its line came ("lines 40–80", "sheet Plan · rows 1–24"). */
+	labels?: Readonly<Record<number, string>>;
 };
 
 /** A file view's own action buttons (beside Report issue). */
@@ -47,7 +51,8 @@ export const fileSetup = (meaning: boolean): Array<[string, string]> => [
 /** Why this file is in the list. */
 export const listedView = (f: FileFacts): View => {
 	const best = f.units.find((u) => u.n > 0);
-	const where = best ? unitLabel(f.path, best.n, f.pages).replace(/ of \d[\d,]*$/u, "") : "its name";
+	const label = best ? (f.labels?.[best.n] ?? unitLabel(f.path, best.n, f.pages)) : "";
+	const where = best ? label.replace(/ of \d[\d,]*$/u, "") : "its name";
 	const all = f.matched >= f.words;
 	const words =
 		f.words === 1
@@ -58,14 +63,18 @@ export const listedView = (f: FileFacts): View => {
 	const head = all
 		? `Ranked ${ordinal(f.rank)}: ${words} ${best ? `on ${where}` : "in its name"}`
 		: `Ranked ${ordinal(f.rank)}: ${f.matched} of ${f.words} words, best on ${where}`;
-	const others = f.units.filter((u) => u.n > 0 && u !== best).map((u) => String(u.n));
-	const detail = others.length
-		? `${others.length === 1 ? "Page" : "Pages"} ${list(others)} ${others.length === 1 ? "holds" : "hold"} some of them.`
-		: null;
+	const rest = f.units.filter((u) => u.n > 0 && u !== best);
+	const others = rest.map((u) => String(u.n));
+	// Pages by number; other kinds by their own labels when known ("lines 40–80").
+	const named = !/\.pdf$/iu.test(f.path) && rest.every((u) => f.labels?.[u.n]);
+	const what = named
+		? list(rest.map((u) => f.labels?.[u.n] ?? "")).replace(/^./u, (c) => c.toUpperCase())
+		: `${others.length === 1 ? "Page" : "Pages"} ${list(others)}`;
+	const detail = others.length ? `${what} ${others.length === 1 ? "holds" : "hold"} some of them.` : null;
 	const rows = [
-		...(best ? [[{ text: `Best page (${best.n})` }, { text: fixed(best.score) }]] : []),
+		...(best ? [[{ text: `Best page (${best.n})` }, { text: fixed(best.score / (f.top.unit || 1)) }]] : []),
 		...(others.length ? [[{ text: "Other pages with the words" }, { text: String(others.length) }]] : []),
-		[{ text: "Together" }, { text: fixed(f.score) }],
+		[{ text: "Together" }, { text: fixed(f.score / (f.top.score || 1)) }],
 	];
 	return {
 		tone: "ok",

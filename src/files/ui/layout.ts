@@ -90,7 +90,8 @@ export const fileItem = (
 		const l = lines.get(`${h.path}#${u.n}`);
 		return { n: u.n, label: unitLabel(h.path, u.n, h.pages, l?.label ?? ""), text: l?.text, marks: l?.marks };
 	});
-	const best = units[0] ?? { n: 0, label: "name only" };
+	// Its best page; the name only when no page holds the words.
+	const best = units.find((u) => u.n > 0) ?? units[0] ?? { n: 0, label: "name only" };
 	const title = fileTitle(h.path);
 	return {
 		type: "item",

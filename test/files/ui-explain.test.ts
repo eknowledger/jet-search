@@ -13,6 +13,7 @@ describe("Explain, for a file", () => {
 			matched: 3,
 			pages: 12,
 			score: 0.94,
+			top: { score: 1, unit: 1 },
 			units: [
 				{ n: 3, score: 0.91 },
 				{ n: 7, score: 0.4 },

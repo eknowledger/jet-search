@@ -185,10 +185,8 @@ export class SkippedModal extends Modal {
 		const skipped = this.files.length - sync;
 		const head = m.createDiv({ cls: "fx-sk-head" });
 		const title = head.createDiv({ cls: "fx-sk-title" });
+		// Obsidian's own close button sits at the title's right.
 		title.createDiv({ cls: "modal-title", text: "Skipped files" });
-		const x = title.createSpan({ cls: "fx-sk-x", attr: { role: "button", "aria-label": "Close" } });
-		setIcon(x, "x");
-		x.addEventListener("click", () => this.close());
 		head.createDiv({
 			cls: "fx-sk-sub",
 			text:
