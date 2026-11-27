@@ -15,6 +15,8 @@ import { addSliced, finish, readOfficeZip, startSink } from "./zipkind";
 const uri = (s: string | undefined): string => decodeURIComponent(String(s));
 
 const META = /^dc:(title|creator|language|publisher|subject|description)$/;
+/** An element name without its namespace prefix. */
+const local = (n: string): string => n.slice(n.indexOf(":") + 1);
 
 export const epubFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadResult> => {
 	const doc = newDoc("epub");
@@ -23,7 +25,7 @@ export const epubFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 	if (!container) throw new Error("no container");
 	await scanEntry(zip, container, {
 		open(n, a) {
-			if (n === "rootfile" && !opf) opf = attr(a, "full-path");
+			if (local(n) === "rootfile" && !opf) opf = attr(a, "full-path"); // any prefix: "ns0:rootfile" occurs
 		},
 	});
 	if (!opf) throw new Error("no rootfile");
@@ -38,7 +40,7 @@ export const epubFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 	const meta = doc.meta;
 	await scanEntry(zip, opfEntry, {
 		open(n, a) {
-			if (n === "item") {
+			if (local(n) === "item") {
 				const id = attr(a, "id");
 				const href = attr(a, "href");
 				const props = attr(a, "properties") || "";
@@ -46,7 +48,7 @@ export const epubFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 				manifest.set(id, { href: resolve(dir, uri(href)), mt });
 				if (props.split(" ").includes("nav")) nav = resolve(dir, uri(href));
 				if (mt === "application/x-dtbncx+xml") ncx = resolve(dir, uri(href));
-			} else if (n === "itemref") spine.push(attr(a, "idref"));
+			} else if (local(n) === "itemref") spine.push(attr(a, "idref"));
 			else if (META.test(n)) curMeta = n.slice(3);
 		},
 		close() {

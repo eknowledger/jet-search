@@ -33,6 +33,19 @@ describe("epub", () => {
 		expect(r.meta).toMatchObject({ title: "Atlas Voyage", author: "Hazel", language: "en" });
 	});
 
+	it("reads a container and a package whose elements carry a namespace prefix", async () => {
+		const zip = makeZip({
+			mimetype: "application/epub+zip",
+			"META-INF/container.xml":
+				'<ns0:container xmlns:ns0="urn:oasis:names:tc:opendocument:xmlns:container"><ns0:rootfiles><ns0:rootfile full-path="b/content.opf"/></ns0:rootfiles></ns0:container>',
+			"b/content.opf":
+				'<opf:package xmlns:opf="http://www.idpf.org/2007/opf"><opf:manifest><opf:item id="c" href="c.html" media-type="application/xhtml+xml"/></opf:manifest><opf:spine><opf:itemref idref="c"/></opf:spine></opf:package>',
+			"b/c.html": xhtml("<p>Walnut grove chapter</p>"),
+		});
+		const r = await read(epubReader, zip, "epub");
+		expect(r.units.map((u) => u.text)).toEqual(["Walnut grove chapter\n"]);
+	});
+
 	it("cuts a long chapter into slices", async () => {
 		const long = Array.from({ length: 200 }, (_, i) => `<p>Paragraph ${i} of the Walnut chronicle.</p>`).join("");
 		const r = await read(epubReader, book(long), "epub");
