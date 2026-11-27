@@ -174,3 +174,9 @@ export const LEGACY_EXTENSIONS: ReadonlySet<string> = new Set([
 	"key",
 	"numbers",
 ]);
+
+/**
+ * Pictures whose text OCR reads (the formats the OCR worker can decode). Listed only while "Search text in
+ * scans and images" is on: they come into the files index as one unit each, read by OCR, not by a reader.
+ */
+export const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp"]);

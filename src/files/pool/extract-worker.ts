@@ -16,9 +16,9 @@ type Scope = {
 	fetch: typeof fetch;
 };
 const scope = self as unknown as Scope;
-// Every reader, the older formats too: which files come at all is the settings' choice (discovery sends only
-// the extensions that are on), so the worker never needs a second build.
-const registry = defaultRegistry({ legacy: true });
+// Every reader, the older formats and pictures too: which files come at all is the settings' choice (discovery
+// sends only the extensions that are on), so the worker never needs a second build.
+const registry = defaultRegistry({ legacy: true, images: true });
 /** Beats at most this often: enough for the watchdog, cheap for a file of thousands of pages. */
 const BEAT_MS = 250;
 

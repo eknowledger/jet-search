@@ -11,7 +11,17 @@ import type { ExtractOutcome } from "../pool/protocol";
 import { type SkipReason, stateOfReason } from "../pool/reasons";
 import { kindCode, kindName } from "../readers/kinds";
 import type { FileReader, FileReadResult, FileUnit, ReadLimits } from "../readers/types";
-import type { DocExcerpt, DocFileState, DocHitOut, DocItem, DocQueryReply, DocStats, SkippedFile } from "./protocol";
+import type {
+	DocExcerpt,
+	DocFileState,
+	DocHitOut,
+	DocItem,
+	DocQueryReply,
+	DocStats,
+	OcrCommit,
+	OcrTodo,
+	SkippedFile,
+} from "./protocol";
 import type { Commit, DocStore, FileRow, Manifest } from "./store";
 import { wordsFor } from "../meaning/question";
 import { MeaningRoute } from "../meaning/route";
@@ -98,6 +108,17 @@ type Parsed = {
 	/** Indexed in part: why (over-text, no-text, ocr-needed). */
 	reason?: SkipReason;
 	pages: number;
+	/** Pages only OCR reads, those it has done, and the properties kept for indexing again with their text. */
+	ocr?: number[];
+	ocrDone?: number[];
+	meta?: FileRow["meta"];
+};
+
+/** The properties a file with pages for OCR keeps on its row. */
+const keptMeta = (m: FileReadResult["meta"]): FileRow["meta"] => {
+	const out: NonNullable<FileRow["meta"]> = {};
+	for (const k of ["title", "author", "subject", "keywords"] as const) if (m[k]) out[k] = m[k];
+	return out;
 };
 
 const extOf = (path: string): string => {
@@ -781,8 +802,93 @@ export class DocRouter {
 			textOnly: false,
 			reason: partReason(r),
 			pages: r.meta.count ?? r.units.filter((u) => u.n > 0).length,
+			...(r.ocrPages?.length ? { ocr: [...r.ocrPages], meta: keptMeta(r.meta) } : {}),
 		});
 		this.batchTerms += terms;
+	}
+
+	/** Pages OCR still has to read, file by file (indexed files only; a picture is its unit 1). */
+	ocrTodo(): OcrTodo[] {
+		const out: OcrTodo[] = [];
+		const image = kindCode("image");
+		for (const row of this.rows.values()) {
+			if (row.state !== "indexed" || !row.ocr?.length) continue;
+			const done = new Set(row.ocrDone ?? []);
+			const pages = row.ocr.filter((n) => !done.has(n));
+			if (pages.length)
+				out.push({ path: row.path, size: row.size, mtime: row.mtime, pages, image: row.kind === image });
+		}
+		return out.sort((a, b) => a.path.localeCompare(b.path));
+	}
+
+	/**
+	 * OCR's text for some pages of a file: the file is indexed again from its stored units with those pages
+	 * replaced (its old entry answers until the new one is committed), and the pages are marked done. A file
+	 * changed since its pages were listed is left alone (its new read lists them again).
+	 */
+	ocrCommit(c: OcrCommit): Promise<void> {
+		return this.open()
+			.then(() =>
+				this.locked(async () => {
+					const row = this.byPath.get(c.path);
+					if (!this.d.writer || !row || row.state !== "indexed" || !row.ocr?.length) return;
+					if (row.size !== c.size || row.mtime !== c.mtime) return;
+					const marked = new Set(row.ocr);
+					const done = [...new Set([...(row.ocrDone ?? []), ...c.done.filter((n) => marked.has(n))])];
+					const left = row.ocr.some((n) => !done.includes(n));
+					const units = c.units.filter((u) => marked.has(u.n) && u.text.trim());
+					if (!units.length) {
+						// Nothing found on these pages: they are done, the entry stays as it is.
+						row.ocrDone = done;
+						if (!left && row.reason === "ocr-needed") delete row.reason;
+						await this.d.store.putFiles([row]);
+						this.d.onProgress?.();
+						return;
+					}
+					const by = new Map<number, FileUnit>();
+					for (const [n, label, text] of await unpackText(await this.d.store.readText(row.id)))
+						by.set(n, { n, label, text });
+					for (const u of units) by.set(u.n, { n: u.n, label: u.label, text: u.text });
+					const all = [...by.values()].sort((a, b) => a.n - b.n);
+					const r: FileReadResult = {
+						kind: kindName(row.kind),
+						meta: { ...row.meta, ...(row.pages ? { count: row.pages } : {}) },
+						units: all,
+						flags: [],
+					};
+					const g = docInputSteps(statOf(row), r);
+					let step = g.next();
+					while (!step.done) {
+						await this.pace();
+						step = g.next();
+					}
+					if (this.byPath.get(c.path) !== row || row.state !== "indexed") return;
+					let terms = 0;
+					for (const u of step.value.units) terms += u.terms.length;
+					// In the next batch, as a read would be; the old entry answers until it is committed.
+					row.state = "reading";
+					this.batch.push({
+						row,
+						input: step.value,
+						units: all,
+						signature: row.signature,
+						textOnly: false,
+						...(left
+							? { reason: "ocr-needed" as const }
+							: row.reason && row.reason !== "ocr-needed"
+								? { reason: row.reason as SkipReason }
+								: {}),
+						pages: row.pages ?? all.filter((u) => u.n > 0).length,
+						ocr: row.ocr,
+						ocrDone: done,
+						meta: row.meta,
+					});
+					this.batchTerms += terms;
+				}),
+			)
+			.then(() => {
+				void this.kick();
+			});
 	}
 
 	/** Build the batch (and the waiting names) into a segment in steps, then commit it with its rows and text. */
@@ -826,6 +932,15 @@ export class DocRouter {
 			delete row.inflight;
 			row.pages = b.pages;
 			row.chunks = chunkStarts(b.units);
+			if (b.ocr?.length) {
+				row.ocr = b.ocr;
+				row.meta = b.meta ?? {};
+			} else {
+				delete row.ocr;
+				delete row.meta;
+			}
+			if (b.ocrDone?.length) row.ocrDone = b.ocrDone;
+			else delete row.ocrDone;
 			putFiles.push(row);
 			dropText.push(row.id);
 			for (const k of this.chunkCache.keys()) if (k.startsWith(`${row.id}:`)) this.chunkCache.delete(k);
@@ -973,7 +1088,16 @@ export class DocRouter {
 			updatedAt: this.updatedAt,
 			...(this.meaning.on ? { meaning: this.meaning.stats() } : {}),
 		};
-		for (const r of this.rows.values()) s[r.state]++;
+		const ocr = { pages: 0, images: 0, done: 0 };
+		const image = kindCode("image");
+		for (const r of this.rows.values()) {
+			s[r.state]++;
+			if (!r.ocr?.length || (r.state !== "indexed" && r.state !== "reading")) continue;
+			if (r.kind === image) ocr.images += r.ocr.length;
+			else ocr.pages += r.ocr.length;
+			ocr.done += r.ocrDone?.length ?? 0;
+		}
+		if (ocr.pages || ocr.images) s.ocr = ocr;
 		if (this.rebuilding && !s.queued && !s.reading) this.rebuilding = false;
 		s.rebuilding = this.rebuilding;
 		return s;

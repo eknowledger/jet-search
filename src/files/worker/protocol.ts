@@ -2,6 +2,7 @@ import type { DocMeaningInfo, DocMeaningMark, DocMeaningStats } from "../meaning
 import type { Estimate } from "../pool/estimate";
 import type { PoolStats } from "../pool/pool";
 import type { SkipReason } from "../pool/reasons";
+import type { FileUnit } from "../readers/types";
 import type { FileState } from "./store";
 
 /** Messages between the main thread and the doc worker (none are shared with the notes worker). */
@@ -44,6 +45,8 @@ export type DocStats = {
 	pool?: PoolStats;
 	/** Files by meaning, when it is on. */
 	meaning?: DocMeaningStats;
+	/** Pages (of PDFs) and pictures only OCR can read, and how many of them OCR has done. */
+	ocr?: { pages: number; images: number; done: number };
 };
 
 /**
@@ -81,6 +84,12 @@ export type DocConfig = {
 	never?: string[];
 };
 
+/** OCR's text for some pages of a file (or a picture's unit 1), and the pages it has done (text found or not). */
+export type OcrCommit = { path: string; size: number; mtime: number; units: FileUnit[]; done: number[] };
+
+/** A file whose pages wait for OCR: the pages still to read and whether it is a picture (unit 1). */
+export type OcrTodo = { path: string; size: number; mtime: number; pages: number[]; image: boolean };
+
 /** One file's row, for Explain ("A file I expected"). */
 export type DocFileState = { state: FileState; reason?: SkipReason; size: number; pages?: number };
 
@@ -116,6 +125,10 @@ export type DocRequest =
 	/** Read every file again ("all"; the old entries answer meanwhile), or only those that changed. */
 	| { op: "docs:rebuild"; mode: "all" | "changed" }
 	| { op: "docs:pause"; on: boolean }
+	/** Pages and pictures waiting for OCR, file by file. */
+	| { op: "docs:ocr-todo" }
+	/** OCR's text for some pages of a file: indexed with the file, the pages marked done. */
+	| { op: "docs:ocr"; commit: OcrCommit }
 	| { op: "docs:stats" }
 	| { op: "docs:idle" }
 	| { op: "docs:clear" };
@@ -148,7 +161,9 @@ export type DocReply<R extends DocRequest> = R extends { op: "docs:query" }
 								? Array<[string, number]>
 								: R extends { op: "docs:meaning" }
 									? DocMeaningStats
-									: { ok: true };
+									: R extends { op: "docs:ocr-todo" }
+										? OcrTodo[]
+										: { ok: true };
 
 /** Main thread to doc worker: a request, or the answer to the worker's own ask. */
 export type DocEnvelope = { id: number; req: DocRequest } | DocAskAnswer;

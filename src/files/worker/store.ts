@@ -47,6 +47,11 @@ export type FileRow = {
 	pages?: number;
 	/** The first unit number of each stored text chunk. */
 	chunks?: number[];
+	/** Pages (units) only OCR can read, as the reader marked them (a picture is unit 1); and those OCR has done. */
+	ocr?: number[];
+	ocrDone?: number[];
+	/** A file with such pages: the reader's properties, kept so it can be indexed again with its OCR text. */
+	meta?: { title?: string; author?: string; subject?: string; keywords?: string };
 };
 
 export type Manifest = {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DocFeeder, type DiscoveryHost, type FileLike, SETTLE_MS } from "../../src/files/discovery/feeder";
-import { FILE_EXTENSIONS, LEGACY_EXTENSIONS } from "../../src/files/readers/exts";
+import { FILE_EXTENSIONS, IMAGE_EXTENSIONS, LEGACY_EXTENSIONS } from "../../src/files/readers/exts";
 import { defaultRegistry } from "../../src/files/readers/registry";
 import type { DocItem } from "../../src/files/worker/protocol";
 
@@ -165,6 +165,9 @@ describe("files discovery", () => {
 		expect([...FILE_EXTENSIONS].sort()).toEqual(defaultRegistry().extensions.sort());
 		expect([...FILE_EXTENSIONS, ...LEGACY_EXTENSIONS].sort()).toEqual(
 			defaultRegistry({ legacy: true }).extensions.sort(),
+		);
+		expect([...FILE_EXTENSIONS, ...IMAGE_EXTENSIONS].sort()).toEqual(
+			defaultRegistry({ images: true }).extensions.sort(),
 		);
 		expect(FILE_EXTENSIONS.has("md")).toBe(false);
 		expect(["pdf", "docx", "epub", "fodt"].every((e) => FILE_EXTENSIONS.has(e))).toBe(true);

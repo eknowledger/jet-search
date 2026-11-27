@@ -1,3 +1,4 @@
+import { imageReader } from "./image/reader";
 import { ALL_OFFICE_READERS, LEGACY_READERS } from "./office";
 import { pdfReader } from "./pdf/reader";
 import { TEXT_READERS } from "./text";
@@ -67,9 +68,16 @@ export const DEFAULT_READERS: readonly FileReader[] = [...TEXT_READERS, pdfReade
 /** The older formats (doc, xls, ppt, msg, mobi, iWork): built in, off by default. */
 export { LEGACY_READERS };
 
-/** The readers Jet has, in order of preference; the older formats only when asked for. */
-export const defaultRegistry = (opts: { legacy?: boolean } = {}): ReaderRegistry =>
-	new ReaderRegistry(opts.legacy ? [...DEFAULT_READERS, ...LEGACY_READERS] : DEFAULT_READERS);
+/** Pictures, for OCR only (see `imageReader`): listed while scan and image search is on. */
+export { imageReader };
+
+/** The readers Jet has, in order of preference; the older formats and pictures only when asked for. */
+export const defaultRegistry = (opts: { legacy?: boolean; images?: boolean } = {}): ReaderRegistry =>
+	new ReaderRegistry([
+		...DEFAULT_READERS,
+		...(opts.legacy ? LEGACY_READERS : []),
+		...(opts.images ? [imageReader] : []),
+	]);
 
 /** A reader's run that failed: the code, and whether the reader broke its contract (threw something else). */
 export type ReadFailure = { code: ReadError["code"] | "bug"; message: string };
