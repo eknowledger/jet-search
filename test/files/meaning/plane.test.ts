@@ -89,6 +89,19 @@ describe("the vector plane", () => {
 		expect(p.scan(q(1, 0, 0, 0), 10).top).toEqual([]);
 	});
 
+	it("scans a plane that is not 4-byte aligned (as it may come back from the store) the same", () => {
+		const r = makeRecord(1, "m", D, 256, [file(10, "a", [1, 2, 3, 4], [4, 3, 2, 1]), file(11, "b", [-1, 0, 2, 0])]);
+		const raw = new Int8Array(r.data.length + 1);
+		raw.set(r.data, 1);
+		const odd = { ...r, data: raw.subarray(1) };
+		const a = new VectorPlane("m", D, 256);
+		a.add(r);
+		const b = new VectorPlane("m", D, 256);
+		b.add(odd);
+		const x = q(0.2, -0.5, 0.7, 0.1);
+		expect(b.scan(x, 5).top).toEqual(a.scan(x, 5).top);
+	});
+
 	it("wants a multiple of 4 numbers", () => {
 		expect(() => new VectorPlane("m", 6, 256)).toThrow();
 	});

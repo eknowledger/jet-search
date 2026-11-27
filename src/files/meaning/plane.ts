@@ -6,6 +6,9 @@
  * gives the population's mean and spread, which the fusion with words needs. Pure.
  */
 
+/** Whether this machine keeps the low byte first (every platform Obsidian runs on does). */
+const LITTLE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
 /** One stored record: a group of files and their vectors. */
 export type VectorRecord = {
 	id: number;
@@ -290,6 +293,12 @@ export class VectorPlane {
 		this.records.forEach((r, ri) => {
 			const map = slotOf[ri] as Int32Array;
 			const data = r.data;
+			// Four numbers per read where the plane is aligned (little-endian bytes); one at a time otherwise.
+			const words =
+				LITTLE && data.byteOffset % 4 === 0
+					? new Int32Array(data.buffer, data.byteOffset, data.length >> 2)
+					: null;
+			const step = dim >> 2;
 			for (let i = 0; i < r.files.length; i++) {
 				const s = map[i] as number;
 				if (s < 0) continue;
@@ -299,16 +308,27 @@ export class VectorPlane {
 				let top = -Infinity;
 				let at = -1;
 				for (let v = a; v < b; v++) {
-					let o = v * dim;
 					let x0 = 0;
 					let x1 = 0;
 					let x2 = 0;
 					let x3 = 0;
-					for (let j = 0; j < dim; j += 4, o += 4) {
-						x0 += (qq[j] as number) * (data[o] as number);
-						x1 += (qq[j + 1] as number) * (data[o + 1] as number);
-						x2 += (qq[j + 2] as number) * (data[o + 2] as number);
-						x3 += (qq[j + 3] as number) * (data[o + 3] as number);
+					if (words) {
+						let o = v * step;
+						for (let j = 0; j < dim; j += 4, o++) {
+							const w = words[o] as number;
+							x0 += (qq[j] as number) * ((w << 24) >> 24);
+							x1 += (qq[j + 1] as number) * ((w << 16) >> 24);
+							x2 += (qq[j + 2] as number) * ((w << 8) >> 24);
+							x3 += (qq[j + 3] as number) * (w >> 24);
+						}
+					} else {
+						let o = v * dim;
+						for (let j = 0; j < dim; j += 4, o += 4) {
+							x0 += (qq[j] as number) * (data[o] as number);
+							x1 += (qq[j + 1] as number) * (data[o + 1] as number);
+							x2 += (qq[j + 2] as number) * (data[o + 2] as number);
+							x3 += (qq[j + 3] as number) * (data[o + 3] as number);
+						}
 					}
 					const x = x0 + x1 + x2 + x3;
 					if (x > top) {
