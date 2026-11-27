@@ -33,7 +33,11 @@ import { TraceIndicator, tell } from "./diag/trace-ui";
 import { Explainer } from "./explain/explainer";
 import { keepExplained } from "./explain/last";
 import { JetFiles } from "./files/files";
-import { FilesPreviewModal } from "./files/ui/preview-modal";
+import { FilesUiApi } from "./files/ui/api";
+import { FilesSearch } from "./files/ui/session";
+import { SkippedModal } from "./files/ui/skipped";
+import type { FilesLayout } from "./files/ui/layout";
+import { FILE_KINDS, KIND_LABEL, kindOf } from "./files/ui/kinds";
 
 /** The first build starts this long after the layout is ready, the first time (within 5 s). */
 const FIRST_BUILD_DELAY_MS = 3000;
@@ -84,8 +88,12 @@ export default class JetSearchPlugin extends Plugin {
 	private readonly traceIndicator = new TraceIndicator(this);
 	/** The Report issue window, while it is open. */
 	private support: SupportModal | null = null;
-	/** Files (preview), only while it is on: null means no worker, no database and nothing done on vault events. */
+	/** Files, only while it is on: null means no worker, no database and nothing done on vault events. */
 	files: JetFiles | null = null;
+	/** What Files' window, settings and dialogs ask of the files index (it answers nothing while Files is off). */
+	filesApi!: FilesUiApi;
+	/** The layout the window's switch chose, until Obsidian restarts (null: the setting's). */
+	private filesLayoutNow: FilesLayout | null = null;
 	readonly save = debounce(() => void this.saveData(this.data), 1000, true);
 
 	async onload(): Promise<void> {
@@ -212,6 +220,7 @@ export default class JetSearchPlugin extends Plugin {
 			}),
 		);
 		this.host.inNote = () => this.openInNote("");
+		this.wireFiles();
 		this.host.support = () => this.supportInfo(true);
 		this.meaning = new Meaning(
 			this.app,
@@ -237,16 +246,6 @@ export default class JetSearchPlugin extends Plugin {
 		this.addCommand({ id: "open-in-note", name: "Search in this note", callback: () => this.openInNote() });
 		this.addCommand({ id: "support-info", name: "Report issue", callback: () => this.supportInfo() });
 		this.addCommand({ id: "explain", name: "Explain why a note is found", callback: () => this.explainSearch() });
-		this.addCommand({
-			id: "files-search",
-			name: "Search files (preview)",
-			checkCallback: (checking) => {
-				const files = this.files;
-				if (!files) return false;
-				if (!checking) new FilesPreviewModal(this.app, files).open();
-				return true;
-			},
-		});
 		this.addCommand({
 			id: "trace-start",
 			name: "Start recording a trace",
@@ -321,6 +320,7 @@ export default class JetSearchPlugin extends Plugin {
 		this.feeder.stop();
 		this.files?.stop();
 		this.files = null;
+		this.filesApi?.stop();
 		this.watcher.stop();
 		this.jade?.stop();
 		if (this.sleepTimer !== null) window.clearTimeout(this.sleepTimer);
@@ -663,7 +663,108 @@ export default class JetSearchPlugin extends Plugin {
 	}
 
 	private newFiles(): JetFiles {
-		return new JetFiles(this.app, vaultId(this.app), () => this.data.settings.exclude);
+		// Never index rules are left out with the folders (their names come back with the worker's own rule).
+		return new JetFiles(this.app, vaultId(this.app), () => [
+			...this.data.settings.exclude,
+			...this.data.settings.filesNever.map((r) => r.path),
+		]);
+	}
+
+	/** The Skipped files window: why files are not searchable, with Retry and Never index. */
+	openSkipped(): void {
+		const api = this.filesApi;
+		const fe = (): { revealInFolder?(f: TFile): void } | undefined =>
+			(
+				this.app as unknown as {
+					internalPlugins?: {
+						getPluginById(id: string): { instance?: { revealInFolder?(f: TFile): void } } | null;
+					};
+				}
+			).internalPlugins?.getPluginById("file-explorer")?.instance;
+		new SkippedModal(this.app, {
+			load: async () => ({
+				skipped: await api.skipped(),
+				never: api.neverRules(),
+				folders: this.data.settings.exclude,
+			}),
+			retry: (p) => api.retry(p),
+			// The limit lifted for these files comes with the worker's own rule; until then a read again.
+			indexAnyway: (p) => api.retry(p),
+			never: (p) => api.never(p),
+			unnever: (p) => api.unnever(p),
+			reveal: (p) => {
+				const f = this.app.vault.getFileByPath(p);
+				if (f) fe()?.revealInFolder?.(f);
+			},
+			open: (p) => this.host.open(p, "default"),
+			setUpScans: () => this.settingTab.openAt("files"),
+			raiseLimit: () => this.settingTab.openAt("files"),
+			openSettings: () => this.settingTab.openAt("advanced"),
+			maxMB: () => this.data.settings.filesMaxMB,
+			filesIn: (folder) => this.app.vault.getFiles().filter((f) => f.path.startsWith(`${folder}/`)).length,
+		}).open();
+	}
+
+	/** Files' part of the window: its search beside the notes', the layout switch, the Kind menu. */
+	private wireFiles(): void {
+		this.filesApi = new FilesUiApi({
+			app: this.app,
+			files: () => this.files,
+			settings: () => this.data.settings,
+			save: () => this.save(),
+			vaultId: vaultId(this.app),
+			restart: async (clear) => {
+				const f = this.files;
+				if (!f) return;
+				if (clear) await f.client.call({ op: "docs:clear" });
+				f.stop();
+				this.files = this.newFiles();
+				await this.files.catchUp();
+			},
+		});
+		const layout = (): FilesLayout => this.filesLayoutNow ?? this.data.settings.filesLayout;
+		const search = new FilesSearch({
+			api: this.filesApi,
+			layout,
+			stat: (p) => {
+				const f = this.app.vault.getFileByPath(p);
+				return f ? { mtime: f.stat.mtime, ctime: f.stat.ctime, size: f.stat.size } : null;
+			},
+			scopeFolders: (where) => {
+				const ids = Array.isArray(where) ? where : where === undefined ? [] : [where];
+				if (!ids.length) return null;
+				return this.data.scopes
+					.filter((x) => ids.includes(x.id))
+					.flatMap((x) => x.rules.flatMap((r) => (r.kind === "folder" ? [r.path] : [])));
+			},
+			timers: { set: (fn, ms) => window.setTimeout(fn, ms), clear: (h) => window.clearTimeout(h as number) },
+			now: () => Date.now(),
+		});
+		this.host.filesSearch = search;
+		this.host.openFilesSettings = () => this.settingTab.openAt("files");
+		this.host.filesApi = this.filesApi;
+		this.host.files = {
+			layout,
+			setLayout: (l) => (this.filesLayoutNow = l),
+			kinds: () => {
+				const n = new Map<string, number>();
+				for (const f of this.app.vault.getFiles()) {
+					const k = kindOf(f.path);
+					n.set(k, (n.get(k) ?? 0) + 1);
+				}
+				const files = [...n].filter(([k]) => k !== "note").reduce((a, [, c]) => a + c, 0);
+				return [
+					{ want: "files" as const, label: "Files", count: files },
+					...FILE_KINDS.map((k) => ({ want: k, label: KIND_LABEL[k], count: n.get(k) ?? 0 })),
+					{ want: "note" as const, label: "Notes", count: n.get("note") ?? 0 },
+				];
+			},
+		};
+		// A build moving on: the open window's search again (its rows kept), the Files tab drawn again.
+		this.filesApi.onChange = () => {
+			if (this.modal?.shown) search.refresh();
+			this.settingTab?.filesChanged();
+		};
 	}
 
 	/** Files turned on (its first discovery runs now) or off (its worker stops; its index is kept). */

@@ -11,6 +11,17 @@ import { type Candidate, ExplainPane, type Mode as ExplainMode } from "./explain
 import { highlight } from "./format";
 import { closeness } from "../answers/show";
 import { themeMark } from "./theme-mark";
+import {
+	type FileItem,
+	type FilesLayout,
+	type FileUnit,
+	fileMore,
+	keepBelowSelection,
+	type LineView,
+	rowKey,
+	subRows,
+} from "../files/ui/layout";
+import type { Kind, KindWant } from "../files/ui/kinds";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
 
@@ -21,6 +32,8 @@ export type Entry =
 			type: "header";
 			label: string;
 			count?: number;
+			/** The count in words ("3 files", "2 so far"), in place of `count`. */
+			countText?: string;
 			note?: string;
 			sort?: string;
 			/** A label only (the suggestions' "Try instead"): no scope note, no sort control. */
@@ -64,7 +77,13 @@ export type Entry =
 			 * `line` the line as written, for the preview to outline.
 			 */
 			answer?: { strength: number; nums: Ranges; line: string };
+			/** A file (not a note): its kind, pages and the pages that hold the words; `sub` is one of those pages. */
+			file?: FileInfo;
 	  }
+	/** The Files line at the top of the results: drawn in the first paint; only its words change after. */
+	| { type: "files"; line: LineView }
+	/** Files is off and the vault has PDFs or Office files: one quiet line under the notes. */
+	| { type: "files-hint"; lead: string; rest: string }
 	/** A recent search; `parts` shows its scope and filters as chips. */
 	| {
 			type: "search";
@@ -89,6 +108,20 @@ export type Entry =
 	| { type: "widen"; label: string; detail?: string }
 	/** Hand a structural query to Obsidian's own search. */
 	| { type: "core"; query: string; detail?: string };
+
+/** A file row's own facts (pure data the layout and the preview draw from). */
+export type FileInfo = {
+	kind: Kind;
+	/** Pages (or windows, slides) in the file. */
+	pages: number;
+	/** The page the row opens at (its best one, or the page of a `sub` row); 0 is its name. */
+	page: number;
+	/** Its pages that hold the words, best first, with their place and their line when known. */
+	units: ReadonlyArray<FileUnit>;
+	/** One of the row's pages, shown under it with ⇥. */
+	sub?: boolean;
+	size?: number;
+};
 
 /** A scope as the modal shows it: its chip, banner and hints. */
 export type ScopeView = { id: string; name: string; kind: string; members: number };
@@ -133,6 +166,12 @@ export type HintState = {
 	filters?: true;
 	/** Several scopes are on: ⇧↵ creates the note in this one, the first. */
 	create?: string;
+	/** The selected row is a file: its keys (open at page, more pages, the layout switch). */
+	file?: true;
+	/** Files are in the results, laid out so: the jump key is offered. */
+	files?: FilesLayout;
+	/** The selected file has other pages with the words (⇥ shows them). */
+	morePages?: true;
 };
 
 /** Result order. */
@@ -192,10 +231,12 @@ type MeaningNow = { on: boolean; mode: MeaningMode; offered: boolean; auto: "que
 export type OpenHow = "default" | "other" | "split";
 
 /** Where in the note: a line of the open note (search in this note), or a character offset in its text. */
-export type OpenAt = { line: number; ch: number; len: number } | { offset: number; len: number };
+export type OpenAt = { line: number; ch: number; len: number } | { offset: number; len: number } | { page: number };
 
 /** Where a row's note should open: its line, or its first hit in the text. */
 const openAt = (e: Extract<Entry, { type: "item" }>): OpenAt | undefined => {
+	// A file opens at its page (a PDF at `#page=`).
+	if (e.file) return e.file.page > 0 ? { page: e.file.page } : undefined;
 	if (e.at) return e.at;
 	const off = e.hit?.offset;
 	if (off === undefined) return undefined;
@@ -289,6 +330,10 @@ export type ModalHost = {
 		keep(e: Explained): void;
 		/** Show the support info, the explanation in it. */
 		support(): void;
+		/** A file view's own button (Never index, Index anyway, Search again) on that file. */
+		act?(id: string, path: string): Promise<void>;
+		/** Files are searched too: the pane names files where it names notes. */
+		files?(): boolean;
 	};
 	/**
 	 * Your keys in the window, and the double tap as the hints write it (null: off).
@@ -303,6 +348,16 @@ export type ModalHost = {
 		edit(id: string): void;
 		/** Another scope while one is on: added beside it (the default) or in its place. */
 		another?(): "add" | "switch";
+	};
+	/** The hint that files are not searched: Set up Files… (the Files tab) or never again. */
+	filesHint?(what: "setup" | "dismiss"): void;
+	/** Files, while on: this window's layout and its switch, and the Kind menu's counts. */
+	files?: {
+		layout(): FilesLayout;
+		/** For this window and the next until Obsidian restarts; the setting stays the default. */
+		setLayout(l: FilesLayout): void;
+		/** The Kind menu: every file, then each kind, then notes, with counts. */
+		kinds(): Array<{ want: KindWant; label: string; count: number }>;
 	};
 	/** Filters typed in the box or picked in the bar; absent: no filters. */
 	filters?: {
@@ -547,6 +602,8 @@ export class JetModal extends Modal {
 				keep: (e) => ex.keep(e),
 				support: () => ex.support(),
 				back: () => this.closeExplain(),
+				act: ex.act ? (id, path) => ex.act?.(id, path) ?? Promise.resolve() : undefined,
+				files: () => ex.files?.() ?? false,
 			});
 		this.footEl = this.contentEl.createDiv({ cls: "jet-ft" });
 		this.hints = new HintBar(this.footEl);
@@ -593,6 +650,26 @@ export class JetModal extends Modal {
 			if ((e.target as HTMLElement).closest(".jet-nwhy")) {
 				e.stopPropagation();
 				this.toggleExplain();
+				return;
+			}
+			const hint = (e.target as HTMLElement).closest<HTMLElement>(".fx-hint .fx-setup, .fx-hint .fx-hx");
+			if (hint) {
+				e.stopPropagation();
+				const setup = hint.hasClass("fx-setup");
+				this.host.filesHint?.(setup ? "setup" : "dismiss");
+				if (setup) this.close();
+				else
+					this.paint(
+						this.lastEntries.filter((x) => x.type !== "files-hint"),
+						this.statusEl.textContent ?? "",
+					);
+				return;
+			}
+			const fsw = (e.target as HTMLElement).closest<HTMLElement>(".fx-strip [data-files]");
+			if (fsw) {
+				e.stopPropagation();
+				this.setFilesLayout(fsw.dataset.files === "list" ? "list" : "block");
+				this.inputEl.focus();
 				return;
 			}
 			const seg = (e.target as HTMLElement).closest<HTMLElement>(".jet-seg [data-mode]");
@@ -688,6 +765,14 @@ export class JetModal extends Modal {
 			}
 			const file = this.app.vault.getFileByPath(e.path);
 			if (!file) return;
+			if (e.file) {
+				// A file: its pages from the index, at the row's page (its lines may have come since).
+				const key = JSON.stringify([e.path, e.file.page, e.file.units.map((u) => u.text ?? "")]);
+				if (this.preview.path === e.path && this.previewKey === key) return;
+				this.previewKey = key;
+				this.preview.showFile(file, { badge: e.badge ?? "", ...e.file }, e.file.page);
+				return;
+			}
 			// The same note with other words, or the full-text answer: drawn again.
 			const key = JSON.stringify([e.path, e.hit?.terms ?? [], e.hit?.offset ?? null, e.answer?.line ?? null]);
 			if (this.preview.path === e.path && this.previewKey === key) return;
@@ -724,6 +809,10 @@ export class JetModal extends Modal {
 	private answersShown = false;
 	/** You moved the selection in this list (keys or the pointer): a later paint does not take it back. */
 	private moved = false;
+	/** The search (`listSeq`) last painted: a paint for the same one is not its first. */
+	private paintedSeq = -1;
+	/** Files whose other pages ⇥ shows under their row; a new search closes them. */
+	private readonly morePages = new Set<string>();
 
 	paint(entries: Entry[], status = ""): void {
 		// An answer that arrives after Jet closed draws nothing (and loads no preview).
@@ -785,6 +874,16 @@ export class JetModal extends Modal {
 				},
 				...this.fixPreview,
 			];
+		// A file's other pages, under its row, once ⇥ asked for them.
+		if (this.morePages.size)
+			entries = entries.flatMap((e) =>
+				e.type === "item" && e.file && !e.file.sub && this.morePages.has(e.path)
+					? [e, ...subRows(e as FileItem)]
+					: [e],
+			);
+		// After a search's first paint, a file never lands above the selected row: it joins below it.
+		if (this.paintedSeq === this.listSeq) entries = keepBelowSelection(entries, this.entries, this.selectedKey);
+		this.paintedSeq = this.listSeq;
 		this.entries = entries;
 		this.statusEl.setText(status);
 		// The selected note stays selected if it is still listed; else the first row.
@@ -894,6 +993,7 @@ export class JetModal extends Modal {
 		const scope = this.whereArg();
 		this.selectedKey = null;
 		this.moved = false;
+		this.morePages.clear();
 		const seq = ++this.listSeq;
 		// A new list starts at its top: the selected first row is in view.
 		this.listEl.scrollTop = 0;
@@ -1160,6 +1260,37 @@ export class JetModal extends Modal {
 					).map(([t, days]) => [t, () => this.addFilter({ kind: "edited", days })]),
 				),
 		);
+		// Kind: every file, one kind, or notes (with Files on).
+		const fx = this.host.files;
+		if (fx)
+			button(
+				"Kind",
+				"files",
+				this.filters.some((x) => x.kind === "kind"),
+				(el) => {
+					const m = new Menu();
+					// Lit while its menu is open.
+					el.addClass("is-on");
+					(m as Menu & { onHide?: (f: () => void) => void }).onHide?.(() => this.drawBar());
+					const all = fx.kinds();
+					const on = this.filters.find((x) => x.kind === "kind");
+					all.forEach((k, i) => {
+						// Files first, then each kind, then notes: a line between.
+						if (i === 1 || (k.want === "note" && i > 0)) m.addSeparator();
+						m.addItem((it) =>
+							it
+								.setTitle(`${k.label} · ${k.count.toLocaleString()}`)
+								.setChecked(on?.kind === "kind" && on.value === k.want)
+								.onClick(() => {
+									this.filters = this.filters.filter((x) => x.kind !== "kind");
+									this.addFilter({ kind: "kind", value: k.want });
+								}),
+						);
+					});
+					const r = el.getBoundingClientRect();
+					m.showAtPosition({ x: r.left, y: r.bottom + 4 });
+				},
+			);
 		button("Filter", "plus", false, (el) =>
 			menu(
 				el,
@@ -1326,6 +1457,52 @@ export class JetModal extends Modal {
 	private toggleMeaning(): void {
 		const next: Record<MeaningMode, MeaningMode> = { words: "meaning", meaning: "both", both: "words" };
 		this.setMeaningMode(next[this.meaningNow.mode]);
+	}
+
+	/** The Files line's switch, ⌘L or ⌘K: files in their own block or in one list, for this window. */
+	private setFilesLayout(l: FilesLayout): void {
+		const fx = this.host.files;
+		if (!fx || fx.layout() === l) return;
+		fx.setLayout(l);
+		this.refresh();
+	}
+
+	private toggleFilesLayout(): void {
+		const fx = this.host.files;
+		if (fx) this.setFilesLayout(fx.layout() === "list" ? "block" : "list");
+	}
+
+	/** ⌘⇧↓: the first file (their own block), or the next file after the selection (one list). */
+	private jumpToFiles(): void {
+		const isFile = (e: Entry | undefined): boolean => e?.type === "item" && !!e.file && !e.file.sub;
+		const n = this.entries.length;
+		if (!this.entries.some(isFile)) return;
+		let i = this.host.files?.layout() === "list" ? this.selected : -1;
+		for (let k = 0; k < n; k++) {
+			i = (i + 1 + n) % n;
+			if (isFile(this.entries[i])) {
+				this.moved = true;
+				this.select(i);
+				return;
+			}
+		}
+	}
+
+	/** ⇥ on a file with other pages holding the words: they show under its row, or hide. */
+	private toggleMorePages(): boolean {
+		const e = this.entries[this.selected];
+		if (e?.type !== "item" || !e.file) return false;
+		const path = e.path;
+		if (this.morePages.has(path)) this.morePages.delete(path);
+		else if (subRows(e as FileItem).length) this.morePages.add(path);
+		else return false;
+		// The file's own row stays selected; its pages come into view under it.
+		this.selectedKey = rowKey({ ...e, file: { ...e.file, sub: false } });
+		this.paint(this.lastEntries, this.statusEl.textContent ?? "");
+		const last = this.entries.findLastIndex((x) => x.type === "item" && x.path === path);
+		this.pool[last]?.scrollIntoView({ block: "nearest" });
+		this.pool[this.selected]?.scrollIntoView({ block: "nearest" });
+		return true;
 	}
 
 	/** The header's switch, or ⌘J: this search by words, by meaning or both. */
@@ -1535,6 +1712,19 @@ export class JetModal extends Modal {
 	}
 
 	private hintState(): HintState {
+		const st = this.scopeHints();
+		const e = this.entries[this.selected];
+		if (e?.type === "item" && e.file) {
+			st.file = true;
+			if (e.file.sub || subRows(e as FileItem).length) st.morePages = true;
+		}
+		// The jump key and the switch, while the Files line is there (files only has none).
+		if (this.entries.some((x) => x.type === "files") && this.entries.some((x) => x.type === "item" && !!x.file))
+			st.files = this.host.files?.layout() ?? "block";
+		return st;
+	}
+
+	private scopeHints(): HintState {
 		const c = this.chip;
 		if (c) {
 			const st: HintState = { chip: c.name };
@@ -1672,6 +1862,8 @@ export class JetModal extends Modal {
 			meaning: this.lab("meaning"),
 			sort: this.lab("sort"),
 			explain: this.host.explain ? this.lab("explain") : "",
+			jump: this.lab("jumpFiles"),
+			layout: this.lab("filesLayout"),
 		};
 	}
 
@@ -1716,6 +1908,8 @@ export class JetModal extends Modal {
 		this.selectedKey = keyOf(e);
 		this.schedulePreview();
 		this.explainSelect();
+		// A file's keys differ from a note's (open at page, more pages): the footer follows the row.
+		if (!this.actPanel) this.footer(this.inputEl.value);
 		el.addClass("is-selected");
 		el.setAttr("aria-selected", "true");
 		this.inputEl.setAttr("aria-activedescendant", el.id);
@@ -1853,6 +2047,8 @@ export class JetModal extends Modal {
 				this.applyFix();
 				return false;
 			}
+			// A file with other pages that hold the words: ⇥ shows them under it (again: hides them).
+			if (!this.typing.suggest && !this.typing.hint && this.toggleMorePages()) return false;
 			if (this.chip && !this.typing.suggest && !this.typing.hint) {
 				if (this.choices.length < 2) return;
 				this.cycle(1);
@@ -1989,6 +2185,17 @@ export class JetModal extends Modal {
 		});
 		reg("split", () => {
 			this.choose("split");
+			return false;
+		});
+		// ⌘⇧↓: the files (their block), or in one list the next file.
+		reg("jumpFiles", () => {
+			this.jumpToFiles();
+			return false;
+		});
+		// ⌘L: files in their own block or in one list, for this window.
+		reg("filesLayout", () => {
+			if (!this.host.files) return;
+			this.toggleFilesLayout();
 			return false;
 		});
 		// ⌘J: by meaning or by words, for this search.
@@ -2162,8 +2369,18 @@ export class JetModal extends Modal {
 	private openActions(): void {
 		const e = this.entries[this.selected];
 		if (e?.type !== "item" || !this.host.actions) return;
-		const all = this.host.actions(e.path);
+		const all = [...this.host.actions(e.path)];
 		if (!all.length) return;
+		// The layout switch, whenever files are listed: the same as ⌘L.
+		const lay = this.hintState().files;
+		if (lay && this.host.files)
+			all.push({
+				id: "files-layout",
+				label: lay === "list" ? "Show files in their own block" : "Show files in one list",
+				icon: "list",
+				key: this.lab("filesLayout"),
+				group: 9,
+			});
 		const el = this.contentEl.createDiv({ cls: "jet-act" });
 		el.createDiv({ cls: "jet-acth" }).appendText(`Actions for ${e.title}`);
 		const row = el.createDiv({ cls: "jet-actin" });
@@ -2215,6 +2432,11 @@ export class JetModal extends Modal {
 		if (x.id === "explain") {
 			this.closeActions();
 			if (!this.explainPane?.shown) this.toggleExplain();
+			return;
+		}
+		if (x.id === "files-layout") {
+			this.closeActions();
+			this.toggleFilesLayout();
 			return;
 		}
 		const close = this.host.act?.(x.id, a.path) ?? false;
@@ -2271,7 +2493,16 @@ export class JetModal extends Modal {
 }
 
 /** The keys a row shows, as you set them. */
-type RowKeys = { open: string; create: string; accept: string; meaning: string; sort: string; explain: string };
+type RowKeys = {
+	open: string;
+	create: string;
+	accept: string;
+	meaning: string;
+	sort: string;
+	explain: string;
+	jump: string;
+	layout: string;
+};
 
 /** A scope in a list: "Cobalt · [Projects] (34)". */
 export const scopeListLabel = (v: ScopeView): string =>
@@ -2280,15 +2511,16 @@ export const scopeListLabel = (v: ScopeView): string =>
 /** Keys the chip handles itself; any other key unselects it. */
 const CHIP_KEYS = new Set(["Backspace", "ArrowLeft", "Escape", "Tab", "Shift", "Meta", "Alt", "Control"]);
 
-const selectable = (e: Entry): boolean => e.type !== "header" && e.type !== "notice" && e.type !== "scopes";
+const selectable = (e: Entry): boolean =>
+	e.type !== "header" && e.type !== "notice" && e.type !== "scopes" && e.type !== "files" && e.type !== "files-hint";
 const MODE_NAMES: ReadonlyArray<[MeaningMode, string]> = [
 	["words", "Words"],
 	["meaning", "Meaning"],
 	["both", "Both"],
 ];
-const keyOf = (e: Entry): string | null =>
+export const keyOf = (e: Entry): string | null =>
 	e.type === "item"
-		? `n:${e.path}${e.at ? `:${e.at.line}` : ""}`
+		? rowKey(e)
 		: e.type === "search"
 			? `s:${e.query}`
 			: e.type === "create"
@@ -2331,7 +2563,8 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 			s.appendText(e.sort);
 			setIcon(s.createSpan({ cls: "jet-sorti" }), "chevron-down");
 		}
-		if (e.count !== undefined) el.createSpan({ cls: "jet-hs", text: String(e.count) });
+		if (e.countText !== undefined || e.count !== undefined)
+			el.createSpan({ cls: "jet-hs", text: e.countText ?? String(e.count) });
 		return;
 	}
 	if (e.type === "scopes") {
@@ -2413,6 +2646,21 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 		window.requestAnimationFrame(ends);
 		return;
 	}
+	if (e.type === "files") {
+		fillLine(el, e.line, keys);
+		return;
+	}
+	if (e.type === "files-hint") {
+		el.className = "jet-ban fx-hint";
+		el.removeAttribute("role");
+		setIcon(el.createSpan({ cls: "jet-bic" }), "files");
+		const t = el.createSpan({ cls: "jet-bt" });
+		t.createEl("b", { text: e.lead });
+		t.appendText(` ${e.rest}`);
+		el.createSpan({ cls: "jet-bk fx-setup", text: "Set up Files…", attr: { role: "button" } });
+		setIcon(el.createSpan({ cls: "fx-hx", attr: { role: "button", "aria-label": "Do not show this again" } }), "x");
+		return;
+	}
 	if (e.type === "notice") {
 		// Nothing found is red, with an alert icon.
 		el.className = e.info ? "jet-notice" : "jet-notice is-error";
@@ -2472,7 +2720,7 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 		return;
 	}
 	const content = !!e.excerpt;
-	el.className = `${content ? "jet-row jet-rowc" : "jet-row jet-rowt"}${e.dim ? " is-dim" : ""}`;
+	el.className = `${content ? "jet-row jet-rowc" : "jet-row jet-rowt"}${e.dim ? " is-dim" : ""}${e.file?.sub ? " fx-sub" : ""}`;
 	setIcon(el.createSpan({ cls: "jet-ic" }), e.icon);
 	const body = el.createDiv({ cls: "jet-rb" });
 	const l1 = body.createDiv({ cls: "jet-l1" });
@@ -2502,6 +2750,9 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 	const l2 = body.createDiv({ cls: "jet-l2" });
 	if (e.crumb) l2.createSpan({ cls: "jet-cr", text: e.crumb });
 	for (const r of e.reasons ?? []) l2.createSpan({ cls: "jet-rsn", text: r });
+	// A file's other pages with the words: ⇥ shows them under the row.
+	const more = e.file && !e.file.sub ? fileMore(e as FileItem) : "";
+	if (more) l2.createSpan({ cls: "jet-more", text: more });
 	if (e.excerpt) {
 		if (e.excerpt.more) l2.createSpan({ cls: "jet-more", text: `+${e.excerpt.more} more` });
 		const l3 = body.createDiv({ cls: "jet-l3" });
@@ -2529,5 +2780,40 @@ const answerHighlight = (el: HTMLElement, text: string, marks: Ranges, nums: Ran
 		else if (k === 2) el.createSpan({ cls: "jet-num", text: piece });
 		else el.appendText(piece);
 		at = end;
+	}
+};
+
+/**
+ * The Files line: its icon, the count, where the files are, the jump key and the Block | List switch
+ * (Jet's segmented control). The same element is filled again as the answer comes: only its words change.
+ */
+const fillLine = (el: HTMLElement, l: LineView, keys: RowKeys): void => {
+	el.className = `fx-strip${l.cls ? ` ${l.cls}` : ""}`;
+	el.removeAttribute("role");
+	el.setAttr("aria-live", "polite");
+	setIcon(el.createSpan({ cls: "fx-si" }), "files");
+	el.createEl("b", { text: "Files" });
+	if (l.n) el.createSpan({ cls: "fx-n", text: l.n });
+	el.createSpan({ cls: "fx-st", text: l.text });
+	el.createSpan({ cls: "fx-sp" });
+	if (l.key) {
+		const k = el.createSpan({ cls: "fx-sk" });
+		k.createEl("kbd", { text: keys.jump });
+		k.appendText(l.key);
+	}
+	const seg = el.createSpan({
+		cls: "jet-seg",
+		attr: { role: "group", "aria-label": `Files: own block or one list (${keys.layout})` },
+	});
+	for (const [m, name] of [
+		["block", "Block"],
+		["list", "List"],
+	] as const) {
+		const on = (m === "list") === l.list;
+		seg.createSpan({
+			cls: `jet-segb${on ? " is-on" : ""}`,
+			text: name,
+			attr: { role: "button", "data-files": m, "aria-pressed": String(on) },
+		});
 	}
 };

@@ -1,0 +1,207 @@
+import { describe, expect, it } from "vitest";
+import type { Entry } from "../../src/modal/jet-modal";
+import type { FilesApi, IndexState } from "../../src/files/ui/api";
+import { FilesSearch, JOIN_MS, wantsOf } from "../../src/files/ui/session";
+import type { DocQueryReply } from "../../src/files/worker/protocol";
+import { hasFilesCue } from "../../src/files/ui/layout";
+
+/** A clock and timers the test moves by hand. */
+const clock = () => {
+	let now = 0;
+	let id = 0;
+	const due = new Map<number, { at: number; fn: () => void }>();
+	return {
+		set: (fn: () => void, ms: number) => {
+			due.set(++id, { at: now + ms, fn });
+			return id;
+		},
+		clear: (h: unknown) => void due.delete(h as number),
+		async to(t: number) {
+			for (;;) {
+				const next = [...due.entries()].filter(([, x]) => x.at <= t).sort((a, b) => a[1].at - b[1].at)[0];
+				if (!next) break;
+				due.delete(next[0]);
+				now = next[1].at;
+				next[1].fn();
+				await Promise.resolve();
+			}
+			now = t;
+			await new Promise((r) => setTimeout(r, 0));
+		},
+		now: () => now,
+	};
+};
+
+const READY: IndexState = { phase: "ready", files: 3, done: 3, waiting: 0, bytes: 0, skipped: 0, updatedAt: 0 };
+
+const fakeApi = (o: { warm: boolean; answer: () => Promise<DocQueryReply | null>; state?: IndexState }): FilesApi =>
+	({
+		on: () => true,
+		warm: () => o.warm,
+		wake: () => {},
+		state: () => o.state ?? READY,
+		refresh: async () => o.state ?? READY,
+		query: () => o.answer(),
+		excerpts: async () => [],
+		onChange: null,
+	}) as unknown as FilesApi;
+
+const reply = (paths: string[]): DocQueryReply => ({
+	seq: 1,
+	hits: paths.map((path) => ({ path, kind: "pdf", score: 1, matched: 1, pages: 4, units: [{ n: 2, score: 1 }] })),
+	terms: ["tax"],
+	ms: 1,
+});
+
+const NOTES: Entry[] = [
+	{ type: "header", label: "Results", count: 1 },
+	{ type: "item", path: "A.md", title: "A", titleRanges: [], crumb: "", meta: "", icon: "file-text" },
+];
+
+const session = (api: FilesApi, c: ReturnType<typeof clock>) =>
+	new FilesSearch({
+		api,
+		layout: () => "block",
+		stat: () => ({ mtime: 0, ctime: 0, size: 1 }),
+		scopeFolders: () => null,
+		timers: { set: c.set, clear: c.clear },
+		now: c.now,
+	});
+
+const later = (c: ReturnType<typeof clock>, ms: number, v: DocQueryReply) =>
+	new Promise<DocQueryReply>((resolve) => c.set(() => resolve(v), ms));
+
+describe("the notes' first paint and the files", () => {
+	it("a warm worker answering within 6 ms: one paint, the files in it", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		const s = session(fakeApi({ warm: true, answer: () => later(c, 3, reply(["x.pdf"])) }), c);
+		s.run(
+			"tax",
+			[],
+			undefined,
+			(e) => paints.push(e),
+			(p) => p(NOTES),
+		);
+		expect(paints).toEqual([]);
+		await c.to(3);
+		expect(paints.length).toBe(1);
+		expect(paints[0]?.[0]).toMatchObject({ type: "files", line: { n: "1 found" } });
+		expect(paints[0]?.some((e) => e.type === "item" && e.path === "x.pdf")).toBe(true);
+	});
+
+	it("an answer later than 6 ms: the notes at 6 ms with the line searching, the files when they come", async () => {
+		const c = clock();
+		const paints: Array<{ at: number; e: Entry[] }> = [];
+		const s = session(fakeApi({ warm: true, answer: () => later(c, 20, reply(["x.pdf"])) }), c);
+		s.run(
+			"tax",
+			[],
+			undefined,
+			(e) => paints.push({ at: c.now(), e }),
+			(p) => p(NOTES),
+		);
+		await c.to(JOIN_MS);
+		expect(paints.map((p) => p.at)).toEqual([JOIN_MS]);
+		expect(paints[0]?.e[0]).toMatchObject({ type: "files", line: { text: "searching…" } });
+		await c.to(20);
+		expect(paints.length).toBe(2);
+		expect(paints[1]?.e[0]).toMatchObject({ line: { n: "1 found", text: "below the notes" } });
+		expect(paints.every((p) => hasFilesCue(p.e))).toBe(true);
+	});
+
+	it("a cold worker never holds the notes", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		const s = session(fakeApi({ warm: false, answer: () => later(c, 40, reply(["x.pdf"])) }), c);
+		s.run(
+			"tax",
+			[],
+			undefined,
+			(e) => paints.push(e),
+			(p) => p(NOTES),
+		);
+		expect(paints.length).toBe(1);
+		expect(paints[0]?.[0]).toMatchObject({ type: "files", line: { text: "searching…" } });
+	});
+
+	it("an older search's answer draws nothing", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		let n = 0;
+		const s = session(
+			fakeApi({
+				warm: false,
+				answer: () => later(c, ++n === 1 ? 30 : 10, reply([n === 1 ? "old.pdf" : "new.pdf"])),
+			}),
+			c,
+		);
+		s.run(
+			"ta",
+			[],
+			undefined,
+			(e) => paints.push(e),
+			(p) => p(NOTES),
+		);
+		s.run(
+			"tax",
+			[],
+			undefined,
+			(e) => paints.push(e),
+			(p) => p(NOTES),
+		);
+		await c.to(40);
+		const files = paints.flatMap((e) => e.filter((x) => x.type === "item" && x.path.endsWith(".pdf")));
+		expect(files.map((x) => (x as { path: string }).path)).toEqual(["new.pdf"]);
+	});
+
+	it("kind:note is a notes search: no line; kind:files is files only: one block", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		const s = session(fakeApi({ warm: false, answer: () => later(c, 1, reply(["x.pdf", "y.docx"])) }), c);
+		s.run(
+			"tax",
+			[{ kind: "kind", value: "note" }],
+			undefined,
+			(e) => paints.push(e),
+			(p) => p(NOTES),
+		);
+		expect(paints[0]).toEqual(NOTES);
+		paints.length = 0;
+		s.run(
+			"tax",
+			[{ kind: "kind", value: "pdf" }],
+			undefined,
+			(e) => paints.push(e),
+			() => {
+				throw new Error("no notes search");
+			},
+		);
+		await c.to(5);
+		const last = paints.at(-1) ?? [];
+		expect(last[0]).toMatchObject({ type: "header", label: "Results", count: 1 });
+		expect(last.filter((e) => e.type === "item").map((e) => (e as { path: string }).path)).toEqual(["x.pdf"]);
+	});
+});
+
+describe("what the filters say", () => {
+	it("tags and properties are about notes; folders, dates and kinds narrow the files", () => {
+		expect(wantsOf([{ kind: "tag", tag: "#a" }], null, 0).files).toBe(false);
+		expect(wantsOf([], [], 0).files).toBe(false);
+		const w = wantsOf(
+			[
+				{ kind: "path", prefix: "Finance" },
+				{ kind: "ext", value: "pdf" },
+			],
+			["Finance/2025"],
+			0,
+		);
+		expect(w.notes).toBe(false);
+		expect(w.keep("Finance/2025/a.pdf", { mtime: 0, ctime: 0 })).toBe(true);
+		expect(w.keep("Finance/2024/a.pdf", { mtime: 0, ctime: 0 })).toBe(false);
+		expect(w.keep("Finance/2025/a.docx", { mtime: 0, ctime: 0 })).toBe(false);
+		const e = wantsOf([{ kind: "edited", days: 7 }], null, 10 * 86_400_000);
+		expect(e.keep("a.pdf", { mtime: 9 * 86_400_000, ctime: 0 })).toBe(true);
+		expect(e.keep("a.pdf", { mtime: 1, ctime: 0 })).toBe(false);
+	});
+});

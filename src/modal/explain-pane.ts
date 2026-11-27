@@ -19,6 +19,10 @@ export type PaneIo = {
 	support(): void;
 	/** Back to the list (where the pane takes the whole window). */
 	back(): void;
+	/** A view's own button, on the file it explains (then it is explained again). */
+	act?(id: string, path: string): Promise<void>;
+	/** Files are searched too: "A file I expected", and the finder names files. */
+	files?(): boolean;
 };
 
 const TABS: Array<[Tab, string]> = [
@@ -169,7 +173,7 @@ export class ExplainPane {
 		const hadFocus = this.bodyEl.querySelector<HTMLInputElement>(".jet-ex-in") === activeDocument.activeElement;
 		this.tabsEl.empty();
 		for (const t of this.tabs()) {
-			const label = TABS.find(([k]) => k === t)?.[1] ?? "";
+			const label = this.tabName(t);
 			const el = this.tabsEl.createSpan({
 				cls: `jet-ex-tab${t === this.tab ? " is-on" : ""}`,
 				text: label,
@@ -205,12 +209,28 @@ export class ExplainPane {
 		}
 	}
 
+	/** A tab's name: a file selected is "This file"; with Files on the third is "A file I expected". */
+	private tabName(t: Tab): string {
+		if (t === "note" && this.selected && !/\.md$/iu.test(this.selected.path)) return "This file";
+		if (t === "expected" && this.io.files?.()) return "A file I expected";
+		return TABS.find(([k]) => k === t)?.[1] ?? "";
+	}
+
 	private drawFinder(): void {
+		const files = this.io.files?.() ?? false;
 		const field = this.bodyEl.createDiv({ cls: "jet-ex-find" });
-		field.createDiv({ cls: "jet-ex-lab", text: "A note you expected to see" });
+		field.createDiv({
+			cls: "jet-ex-lab",
+			text: files ? "A file you expected to see" : "A note you expected to see",
+		});
 		const input = field.createEl("input", {
 			cls: "jet-ex-in",
-			attr: { type: "text", placeholder: "Start typing a note's name", spellcheck: "false", role: "combobox" },
+			attr: {
+				type: "text",
+				placeholder: files ? "Start typing a note's or file's name" : "Start typing a note's name",
+				spellcheck: "false",
+				role: "combobox",
+			},
 		});
 		input.value = this.expected ? this.expected.name : this.typed;
 		input.addEventListener("input", () => {
@@ -290,8 +310,18 @@ export class ExplainPane {
 		for (const t of view.tables) this.drawTable(t);
 		for (const n of view.notes) this.bodyEl.createDiv({ cls: "jet-ex-note", text: n });
 		this.drawSetup(view.setup);
+		const target = this.tab === "note" ? this.selected : this.expected;
+		for (const a of view.actions ?? []) {
+			const b = this.barEl.createEl("button", { text: a.label, cls: a.cta ? "mod-cta" : "" });
+			b.addEventListener("mousedown", (e) => e.preventDefault());
+			b.addEventListener("click", () => {
+				if (!target || !this.io.act) return;
+				b.disabled = true;
+				void this.io.act(a.id, target.path).finally(() => this.ask(0));
+			});
+		}
 		const btn = this.barEl.createEl("button", {
-			cls: "jet-ex-add mod-cta",
+			cls: view.actions?.length ? "jet-ex-add" : "jet-ex-add mod-cta",
 			text: "Report issue",
 			attr: { "aria-label": "Opens Report issue with this explanation in it" },
 		});

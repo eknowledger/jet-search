@@ -44,7 +44,6 @@ describe("plugin start", () => {
 			"open-in-note",
 			"support-info",
 			"explain",
-			"files-search",
 			"trace-start",
 			"trace-stop",
 		]);
@@ -92,7 +91,8 @@ describe("plugin start", () => {
 		expect(plugin.files).toBeNull();
 		expect(names).not.toContain("jet-search-files");
 		expect(opened).toBe(0);
-		expect(plugin.commands.find((c) => c.id === "files-search")).toBeDefined();
+		// The window's own Files line and block replace the try-out command.
+		expect(plugin.commands.find((c) => c.id === "files-search")).toBeUndefined();
 		plugin.onunload();
 	});
 
@@ -145,7 +145,7 @@ describe("settings tab", () => {
 		return { plugin, tab: tabOf(plugin) };
 	};
 
-	it("is Jade's layout: a header with live numbers, a search box, six tabs, cards", async () => {
+	it("is Jade's layout: a header with live numbers, a search box, seven tabs, cards", async () => {
 		const { tab } = await loaded();
 		tab.display();
 		const el = tab.containerEl;
@@ -157,6 +157,7 @@ describe("settings tab", () => {
 			"Results",
 			"Scopes",
 			"Search by meaning",
+			"Files",
 			"Index",
 			"Advanced",
 		]);
@@ -272,10 +273,10 @@ describe("the keys in the window, in settings", () => {
 		expect(cell().textContent).toBe("⌘C");
 		cell().click();
 		expect(tab.containerEl.querySelector('tr[data-action="copyLink"] .jet-set-rec')).not.toBeNull();
-		key("l", "KeyL", { metaKey: true });
-		expect(plugin.data.settings.keys.copyLink).toEqual({ mods: ["Mod"], key: "l" });
+		key("u", "KeyU", { metaKey: true });
+		expect(plugin.data.settings.keys.copyLink).toEqual({ mods: ["Mod"], key: "u" });
 		expect(tab.containerEl.querySelector('tr[data-action="copyLink"] .jet-set-kbd.is-changed')?.textContent).toBe(
-			"⌘L",
+			"⌘U",
 		);
 		// Another action's key is refused, and the tab says which.
 		tab.containerEl.querySelector<HTMLElement>('tr[data-action="preview"] .jet-set-kbd')?.click();

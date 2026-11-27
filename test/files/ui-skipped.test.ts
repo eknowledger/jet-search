@@ -1,0 +1,140 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "obsidian";
+import type { SkippedFile, SkipReason } from "../../src/files/ui/api";
+import { inView, layoutOf, linesOf, SkippedModal, type SkippedIo, type View } from "../../src/files/ui/skipped";
+
+const sk = (path: string, reason: SkipReason, size = 1000): SkippedFile => ({
+	path,
+	size,
+	mtime: 0,
+	reason,
+	code: reason,
+});
+const VIEW: View = { chip: "all", filter: "", group: "reason", sort: "name", open: new Set() };
+
+const many = (n: number): SkippedFile[] =>
+	Array.from({ length: n }, (_, i) =>
+		sk(`Scans/scan-${String(i).padStart(5, "0")}.pdf`, (["scan", "password", "limit", "damaged"] as const)[i % 4]),
+	);
+
+const io = (files: SkippedFile[], calls: string[] = []): SkippedIo => ({
+	load: async () => ({ skipped: files, never: [], folders: [] }),
+	retry: async (p) => void calls.push(`retry ${p.join(",")}`),
+	indexAnyway: async (p) => void calls.push(`anyway ${p.join(",")}`),
+	never: async (p) => void calls.push(`never ${p.join(",")}`),
+	unnever: async (p) => void calls.push(`unnever ${p.join(",")}`),
+	reveal: () => {},
+	open: () => {},
+	setUpScans: () => {},
+	raiseLimit: () => {},
+	openSettings: () => {},
+	maxMB: () => 200,
+	filesIn: () => 0,
+});
+
+describe("the skipped files list", () => {
+	it("groups by reason in a fixed order, three rows each, then Show N more", () => {
+		const files = [
+			sk("b.pdf", "password"),
+			sk("a.pdf", "password"),
+			sk("c.pdf", "password"),
+			sk("d.pdf", "password"),
+			sk("s.pdf", "scan"),
+		];
+		const l = linesOf(files, VIEW);
+		expect(
+			l.map((x) =>
+				x.type === "row" ? x.file.path : x.type === "group" ? `[${x.reason} ${x.count}]` : `+${x.n}`,
+			),
+		).toEqual(["[scan 1]", "s.pdf", "[password 4]", "a.pdf", "b.pdf", "c.pdf", "+1"]);
+		// Opened, or that reason's chip: all its rows.
+		expect(linesOf(files, { ...VIEW, open: new Set(["password"]) }).filter((x) => x.type === "row")).toHaveLength(
+			5,
+		);
+		expect(linesOf(files, { ...VIEW, chip: "password" }).filter((x) => x.type === "row")).toHaveLength(4);
+		expect(linesOf(files, { ...VIEW, filter: "S." }).filter((x) => x.type === "row")).toHaveLength(1);
+	});
+
+	it("only the lines in view are drawn: the same for 37 rows or 10,000", () => {
+		const big = linesOf(many(10_000), { ...VIEW, chip: "scan" });
+		const { tops, height } = layoutOf(big);
+		expect(big.length).toBe(2501);
+		const [a, b] = inView(tops, height, 50_000, 420);
+		expect(b - a).toBeLessThan(25);
+		expect(tops[a] as number).toBeLessThanOrEqual(50_000);
+	});
+});
+
+describe("the Skipped files window", () => {
+	afterEach(() => document.body.replaceChildren());
+
+	const count = (): number => document.querySelectorAll(".fx-sk-list *").length;
+
+	it("about the same number of elements for 37 skipped files as for 10,000", async () => {
+		const small = new SkippedModal(new App() as never, io(many(37)));
+		small.open();
+		await new Promise((r) => setTimeout(r, 0));
+		const few = count();
+		small.close();
+		const big = new SkippedModal(new App() as never, io(many(10_000)));
+		big.open();
+		await new Promise((r) => setTimeout(r, 0));
+		// Every group open: 10,000 rows in the list, few in the page.
+		document.querySelector<HTMLElement>(".fx-sk-chip:nth-child(2)")?.click();
+		const lots = count();
+		expect(few).toBeGreaterThan(20);
+		expect(lots).toBeLessThan(400);
+		expect(document.querySelector(".fx-sk-space")?.getAttribute("style")).toContain(`height: ${56 + 2500 * 44}px`);
+		big.close();
+	});
+
+	it("tabs with counts, reason chips, a group's buttons; Never index offers Undo", async () => {
+		const calls: string[] = [];
+		const files = [
+			sk("Contracts/NDA.docx", "password"),
+			sk("Taxes/2023-return.pdf", "password"),
+			sk("Archive/Atlas.pdf", "limit", 612e6),
+		];
+		const m = new SkippedModal(new App() as never, io(files, calls));
+		m.open();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(document.querySelector(".fx-sk-sub")?.textContent).toBe("3 skipped.");
+		expect([...document.querySelectorAll(".fx-sk-tab")].map((t) => t.textContent)).toEqual([
+			"Skipped3",
+			"Never indexed0",
+		]);
+		expect([...document.querySelectorAll(".fx-sk-chip")].map((t) => t.textContent)).toEqual([
+			"All3",
+			"Password2",
+			"Over a limit1",
+		]);
+		const grp = [...document.querySelectorAll(".fx-sk-grp")].map((g) =>
+			[...g.querySelectorAll("button")].map((b) => b.textContent),
+		);
+		expect(grp).toEqual([["Retry all 2", "Never index these"], ["Raise limit…"]]);
+		const atlas = [...document.querySelectorAll(".fx-sk-row")].find((r) => r.textContent?.includes("Atlas.pdf"));
+		expect(atlas?.querySelector(".l2")?.textContent).toBe("Limit 200 MB");
+		expect([...(atlas?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual([
+			"Index anyway",
+			"Never index",
+		]);
+		(atlas?.querySelectorAll("button")[1] as HTMLElement | undefined)?.click();
+		await new Promise((r) => setTimeout(r, 0));
+		await new Promise((r) => setTimeout(r, 0));
+		expect(calls).toEqual(["never Archive/Atlas.pdf"]);
+		expect(document.querySelector(".fx-sk-toast")?.textContent).toBe("Atlas.pdf left out.Undo");
+		document.querySelector<HTMLElement>(".fx-sk-toast u")?.click();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(calls).toEqual(["never Archive/Atlas.pdf", "unnever Archive/Atlas.pdf"]);
+		m.close();
+	});
+
+	it("nothing skipped: said so", async () => {
+		const m = new SkippedModal(new App() as never, io([]));
+		m.open();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(document.querySelector(".fx-sk-sub")?.textContent).toBe("All files are searchable.");
+		expect(document.querySelector(".fx-sk-empty")?.textContent).toBe("No skipped files");
+		m.close();
+	});
+});

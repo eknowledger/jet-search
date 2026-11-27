@@ -1,0 +1,220 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { App, Menu, type Scope } from "obsidian";
+import { type Entry, JetModal, type ModalHost, type OpenAt } from "../../src/modal/jet-modal";
+import { composeResults, fileItem, type FilesLayout } from "../../src/files/ui/layout";
+
+const note = (name: string): Extract<Entry, { type: "item" }> => ({
+	type: "item",
+	path: `${name}.md`,
+	title: name,
+	titleRanges: [],
+	crumb: "",
+	meta: "",
+	icon: "file-text",
+});
+const file = (path: string, units = [3, 7, 9]) =>
+	fileItem(
+		{ path, pages: 12, units: units.map((n) => ({ n })), mtime: 0, ctime: 0, size: 1 },
+		new Map(units.map((n) => [`${path}#${n}`, { n, label: `page ${n}`, text: `line of page ${n}`, marks: [] }])),
+		[],
+		0,
+	);
+const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
+	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
+const rows = () =>
+	[...document.querySelectorAll(".jet-list > div")].map((r) =>
+		r.classList.contains("fx-strip") ? "LINE" : (r.querySelector(".jet-rt")?.textContent ?? r.className),
+	);
+const selected = () => document.querySelector(".jet-row.is-selected .jet-rt")?.textContent;
+
+type Painter = (entries: Entry[], status?: string) => void;
+
+const fakeHost = () => {
+	let layout: FilesLayout = "block";
+	let painter: Painter | null = null;
+	const opened: Array<[string, OpenAt | undefined]> = [];
+	const state = {
+		notes: [note("A"), note("B"), note("C")] as Entry[],
+		files: null as ReturnType<typeof file>[] | null,
+	};
+	const draw = () =>
+		painter?.(composeResults({ notes: state.notes, files: state.files, layout, phase: "ready", filesOnly: false }));
+	const host: ModalHost = {
+		placeholder: "",
+		list: (t, paint) => {
+			painter = paint;
+			if (t) draw();
+			else paint([]);
+		},
+		open: (p, _how, at) => opened.push([p, at]),
+		hints: (_t, st) =>
+			st?.file ? [["↵", "Open at page"]] : st?.files ? [["⌘⇧↓", "Jump to files"]] : [["↵", "Open"]],
+		closed: () => {},
+		previewOn: () => false,
+		setPreviewOn: () => {},
+		files: {
+			layout: () => layout,
+			setLayout: (l) => (layout = l),
+			kinds: () => [
+				{ want: "files", label: "Files", count: 3 },
+				{ want: "pdf", label: "PDF", count: 2 },
+				{ want: "note", label: "Notes", count: 3 },
+			],
+		},
+	};
+	return {
+		host,
+		opened,
+		state,
+		draw,
+		get layout() {
+			return layout;
+		},
+	};
+};
+
+const typed = (m: JetModal, text: string) => {
+	m.inputEl.value = text;
+	m.inputEl.dispatchEvent(new Event("input"));
+};
+
+describe("Files in the window", () => {
+	afterEach(() => document.body.replaceChildren());
+
+	it("the line is in the first paint, says searching, then the count; the switch is on it", () => {
+		const h = fakeHost();
+		const m = new JetModal(new App() as never, h.host);
+		m.open();
+		typed(m, "tax");
+		const line = document.querySelector(".fx-strip");
+		expect(line?.textContent).toContain("searching…");
+		expect([...document.querySelectorAll(".fx-strip .jet-segb")].map((b) => b.textContent)).toEqual([
+			"Block",
+			"List",
+		]);
+		expect(document.querySelector(".fx-strip .jet-segb.is-on")?.textContent).toBe("Block");
+		h.state.files = [file("x.pdf"), file("y.pdf", [2])];
+		h.draw();
+		// The same element, its words changed.
+		expect(document.querySelector(".fx-strip")).toBe(line);
+		expect(line?.textContent).toContain("2 found");
+		expect(line?.textContent).toContain("below the notes");
+		expect(rows()).toEqual(["LINE", "A", "B", "C", "jet-h", "x", "y"]);
+		// The first note stays selected when the files come.
+		expect(selected()).toBe("A");
+	});
+
+	it("⌘⇧↓ jumps to the files; ↵ opens at the page; ⇥ shows its other pages, each opens at its page", () => {
+		const h = fakeHost();
+		h.state.files = [file("x.pdf")];
+		const m = new JetModal(new App() as never, h.host);
+		m.open();
+		typed(m, "tax");
+		expect(document.querySelector(".jet-ft")?.textContent).toContain("Jump to files");
+		press(m, "ArrowDown", ["Mod", "Shift"]);
+		expect(selected()).toBe("x");
+		expect(document.querySelector(".jet-ft")?.textContent).toContain("Open at page");
+		expect(document.querySelector(".jet-row.is-selected .jet-more")?.textContent).toBe("+2 more pages");
+		press(m, "Tab");
+		expect(rows()).toEqual(["LINE", "A", "B", "C", "jet-h", "x", "page 7 of 12", "page 9 of 12"]);
+		expect(selected()).toBe("x");
+		press(m, "ArrowDown");
+		expect(selected()).toBe("page 7 of 12");
+		press(m, "Enter");
+		expect(h.opened).toEqual([["x.pdf", { page: 7 }]]);
+	});
+
+	it("the switch, ⌘L and ⌘K move the files into one list and back", () => {
+		const h = fakeHost();
+		h.state.files = [file("x.pdf")];
+		const m = new JetModal(new App() as never, h.host);
+		m.open();
+		typed(m, "tax");
+		document.querySelector<HTMLElement>('.fx-strip [data-files="list"]')?.click();
+		expect(h.layout).toBe("list");
+		expect(rows()).toEqual(["LINE", "jet-h has-sort", "A", "x", "B", "C"]);
+		expect(document.querySelector(".fx-strip")?.textContent).toContain("in the list");
+		press(m, "l", ["Mod"]);
+		expect(h.layout).toBe("block");
+		// In one list, ⌘⇧↓ goes to the next file.
+		press(m, "l", ["Mod"]);
+		press(m, "ArrowDown", ["Mod", "Shift"]);
+		expect(selected()).toBe("x");
+	});
+
+	it("after the first paint, a late file never lands above the selected row", () => {
+		const h = fakeHost();
+		const m = new JetModal(new App() as never, h.host);
+		m.open();
+		h.host.files?.setLayout("list");
+		typed(m, "tax");
+		press(m, "ArrowDown");
+		expect(selected()).toBe("B");
+		const top = document.querySelector(".jet-list")?.scrollTop;
+		h.state.files = [file("x.pdf"), file("y.pdf")];
+		h.draw();
+		// One list would put x between A and B: it goes below B instead.
+		expect(rows()).toEqual(["LINE", "jet-h has-sort", "A", "B", "x", "y", "C"]);
+		expect(selected()).toBe("B");
+		expect(document.querySelector(".jet-list")?.scrollTop).toBe(top);
+	});
+
+	it("with Files off, the quiet hint under the notes: Set up Files… or never again", () => {
+		const said: string[] = [];
+		const host: ModalHost = {
+			placeholder: "",
+			list: (_t, paint) =>
+				paint([
+					note("A"),
+					{ type: "files-hint", lead: "412 PDFs and 38 Word files", rest: "are not searched." },
+				]),
+			open: () => {},
+			hints: () => [],
+			closed: () => {},
+			previewOn: () => false,
+			setPreviewOn: () => {},
+			filesHint: (w) => void said.push(w),
+		};
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		typed(m, "tax");
+		expect(document.querySelector(".fx-strip")).toBeNull();
+		expect(document.querySelector(".fx-hint")?.textContent).toBe(
+			"412 PDFs and 38 Word files are not searched.Set up Files…",
+		);
+		document.querySelector<HTMLElement>(".fx-hint .fx-hx")?.click();
+		expect(said).toEqual(["dismiss"]);
+		expect(document.querySelector(".fx-hint")).toBeNull();
+	});
+
+	it("the Kind button lists files first, each kind, then notes; picking one makes a chip", () => {
+		const h = fakeHost();
+		const lists: Array<readonly unknown[]> = [];
+		const host: ModalHost = {
+			...h.host,
+			list: (t, paint, _s, filters) => {
+				lists.push(filters ?? []);
+				h.host.list(t, paint);
+			},
+			filters: {
+				find: () => [],
+				values: () => [],
+				tags: () => [],
+				keys: () => [],
+				scopes: () => [],
+				complete: () => null,
+				fix: () => null,
+				preview: () => [],
+			},
+		};
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		press(m, "f", ["Mod"]);
+		const kind = [...document.querySelectorAll<HTMLElement>(".jet-fb")].find((b) => b.textContent === "Kind");
+		kind?.click();
+		expect(Menu.last?.items.map((i) => i.title)).toEqual(["Files · 3", "PDF · 2", "Notes · 3"]);
+		Menu.last?.items[0]?.click?.();
+		expect(document.querySelector(".jet-fchip")?.textContent).toBe("kindfiles");
+		expect(lists.at(-1)).toEqual([{ kind: "kind", value: "files" }]);
+	});
+});

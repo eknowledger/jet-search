@@ -2521,6 +2521,274 @@ table.jet-set-keys {
 	color: var(--text-normal);
 }
 
+/* ── Files ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+/* The Files line at the top of the results: one fixed row, drawn in the first paint; only its words change. */
+.jet-modal .fx-strip {
+	overflow: hidden;
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	height: 30px;
+	flex: none;
+	margin: 0 0 4px;
+	padding: 0 10px;
+	border-radius: 6px;
+	background: var(--background-primary-alt);
+	border: 1px solid var(--background-modifier-border);
+	font-size: 12px;
+	color: var(--text-muted);
+	white-space: nowrap;
+	/* Rows scrolled under it do not show in the list's padding above it. */
+	box-shadow: 0 -7px 0 0 var(--background-primary);
+}
+.jet-modal .fx-strip .fx-si { display: grid; place-items: center; color: var(--text-muted); }
+.jet-modal .fx-strip .fx-si svg { width: 14px; height: 14px; }
+.jet-modal .fx-strip b { font-weight: 600; color: var(--text-normal); }
+.jet-modal .fx-strip .fx-n { color: var(--text-accent); font-weight: 600; }
+.jet-modal .fx-strip .fx-st { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.jet-modal .fx-strip .fx-sp { flex: 1; }
+.jet-modal .fx-strip .fx-sk { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-right: 2px; color: var(--text-muted); }
+.jet-modal .fx-strip kbd {
+	font-size: 11px;
+	line-height: 1;
+	min-width: 18px;
+	height: 18px;
+	padding: 0 5px;
+	border-radius: 4px;
+	display: inline-grid;
+	place-items: center;
+	background: var(--background-modifier-hover);
+	border: 1px solid var(--background-modifier-border);
+	color: var(--text-muted);
+	font-weight: 500;
+}
+.jet-modal .fx-strip.is-busy .fx-n { color: var(--text-muted); font-weight: 400; }
+.jet-modal .fx-strip.is-quiet { background: transparent; }
+/* The layout switch on the line: Jet's own segmented control (Words, Meaning, Both), smaller. */
+.jet-modal .fx-strip .jet-seg { margin: 0 0 0 6px; font-size: 11px; flex: none; }
+.jet-modal .fx-strip .jet-segb { padding: 0 9px; line-height: 19px; }
+
+/* Files is off: the quiet hint under the notes. */
+.jet-modal .jet-ban.fx-hint { margin-top: 10px; }
+.jet-modal .fx-hint .fx-setup { color: var(--text-accent); cursor: var(--cursor); }
+.jet-modal .fx-hint .fx-hx { display: flex; color: var(--text-faint); cursor: var(--cursor); }
+.jet-modal .fx-hint .fx-hx svg { width: 14px; height: 14px; }
+
+/* A file's other pages under its row (⇥). */
+.jet-modal .jet-row.fx-sub { padding-left: 46px; }
+.jet-modal .jet-row.fx-sub .jet-ic { visibility: hidden; width: 0; margin: 0; }
+.jet-modal .jet-row.fx-sub .jet-rt { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+
+/* The preview of a file: its pages with the words, and the page's text from the index. */
+.jet-pv .fx-pages {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 18px;
+	border-bottom: 1px solid var(--background-modifier-border);
+	font-size: 12px;
+	color: var(--text-muted);
+}
+.jet-pv .fx-pg {
+	padding: 0 7px;
+	border-radius: 4px;
+	background: var(--background-modifier-hover);
+	border: 1px solid var(--background-modifier-border);
+	line-height: 18px;
+	cursor: var(--cursor);
+}
+.jet-pv .fx-pg.is-on {
+	background: hsla(var(--interactive-accent-hsl), 0.18);
+	border-color: hsla(var(--interactive-accent-hsl), 0.5);
+	color: var(--text-accent);
+	font-weight: 600;
+}
+.jet-pv .fx-page {
+	margin: 12px 18px 0;
+	padding: 14px 18px 16px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 6px;
+	background: var(--background-primary-alt);
+	font-size: 13px;
+	line-height: 1.65;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.jet-pv .fx-page h5 { margin: 0 0 6px; font-size: 11.5px; font-weight: 600; color: var(--text-faint); letter-spacing: 0; white-space: normal; }
+.jet-pv .fx-pin { padding: 12px 18px; color: var(--text-muted); font-size: var(--font-ui-small); }
+
+/* Settings: the extensions a family takes, the extensions field, progress, the summary card. */
+.fx-pill {
+	display: inline-block;
+	font-size: 11px;
+	line-height: 16px;
+	padding: 0 6px;
+	border-radius: 4px;
+	background: var(--background-modifier-hover);
+	border: 1px solid var(--background-modifier-border);
+	color: var(--text-muted);
+	margin-right: 6px;
+}
+.jet-settings input.fx-ext { width: 300px; }
+/* Obsidian's native progress element, drawn as Jet's closeness meter is (the same track and fill). */
+.jet-settings progress.fx-prog {
+	appearance: none;
+	-webkit-appearance: none;
+	display: block;
+	flex: 1 1 auto;
+	height: 6px;
+	border: 0;
+	border-radius: 3px;
+	background: var(--background-modifier-border);
+	overflow: hidden;
+	color: var(--interactive-accent);
+}
+.jet-settings progress.fx-prog::-webkit-progress-bar { background: var(--background-modifier-border); border-radius: 3px; }
+.jet-settings progress.fx-prog::-webkit-progress-value { background: var(--interactive-accent); border-radius: 3px; }
+.jet-settings .fx-pr { display: flex; align-items: center; gap: 10px; margin-top: 7px; max-width: 380px; }
+.jet-settings .fx-pr .fx-pct { flex: none; width: 34px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.jet-settings .fx-eta { margin-top: 4px; font-size: 12px; color: var(--text-muted); }
+.jet-settings .fx-sum-d b { color: var(--text-normal); font-weight: 600; }
+.jet-settings .jet-set-row > button + button { margin-left: 6px; }
+.jet-settings .fx-list .setting-item-name { word-break: break-all; }
+
+/* Explain, for a file: its own buttons beside Report issue. */
+.jet-ex-bar { gap: 8px; }
+
+/* Confirms: Jet's model confirm, with radio and check marks, a faint note and links. */
+.jet-mconfirm .fx-opt { display: flex; gap: 9px; align-items: flex-start; margin: 0 0 5px; line-height: 1.4; cursor: var(--cursor); }
+.jet-mconfirm .fx-opt:last-child { margin-bottom: 0; }
+.jet-mconfirm .fx-rd {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	margin-top: 2px;
+	border-radius: 7px;
+	border: 1px solid var(--background-modifier-border-hover);
+	background: var(--background-primary);
+}
+.jet-mconfirm .fx-rd.is-on {
+	background: var(--interactive-accent);
+	border-color: var(--interactive-accent);
+	box-shadow: inset 0 0 0 3px var(--background-primary);
+}
+.jet-mconfirm .fx-opt .fx-t { flex: 1; min-width: 0; }
+.jet-mconfirm .fx-opt .fx-t b { font-weight: 600; color: var(--text-normal); }
+.jet-mconfirm .fx-opt .fx-t span { color: var(--text-muted); }
+.jet-mconfirm .fx-faint { color: var(--text-faint); }
+.jet-mconfirm .fx-foot { margin: 10px 0 0; font-size: 12px; color: var(--text-faint); line-height: 1.45; }
+.jet-mconfirm .fx-link { color: var(--text-accent); cursor: var(--cursor); }
+.jet-mconfirm .fx-choice { margin-top: 12px; font-size: var(--font-ui-small); }
+
+/* The Skipped files window: Jet's modal and the variables it uses; the list is virtual. */
+.modal.fx-sk { width: 700px; max-width: calc(100vw - 32px); height: 590px; max-height: calc(100vh - 32px); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.modal.fx-sk > .modal-header { display: none; }
+.fx-sk .fx-sk-head { padding: 16px 20px 0; }
+.fx-sk .fx-sk-title { display: flex; align-items: baseline; gap: 10px; }
+.fx-sk .fx-sk-title .modal-title { margin: 0; flex: 1; }
+.fx-sk .fx-sk-x { display: flex; color: var(--text-muted); cursor: var(--cursor); }
+.fx-sk .fx-sk-sub { color: var(--text-muted); font-size: var(--font-ui-small); margin: 4px 0 10px; line-height: 1.45; }
+.fx-sk .fx-sk-tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--background-modifier-border); margin: 0 -20px; padding: 0 20px; }
+.fx-sk .fx-sk-tab { padding: 6px 0 8px; font-size: var(--font-ui-small); color: var(--text-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: var(--cursor); }
+.fx-sk .fx-sk-tab b { font-weight: 600; color: var(--text-faint); margin-left: 4px; }
+.fx-sk .fx-sk-tab.is-on { color: var(--text-normal); border-bottom-color: var(--interactive-accent); }
+.fx-sk .fx-sk-tab.is-on b { color: var(--text-muted); }
+.fx-sk .fx-sk-bar { display: flex; align-items: center; gap: 8px; padding: 10px 20px 6px; }
+.fx-sk .fx-sk-bar input { flex: 1; min-width: 0; }
+.fx-sk .fx-sk-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 20px 8px; }
+.fx-sk .fx-sk-chip {
+	font-size: 12px;
+	line-height: 20px;
+	padding: 0 9px;
+	border-radius: 10px;
+	background: var(--background-modifier-hover);
+	border: 1px solid var(--background-modifier-border);
+	color: var(--text-muted);
+	cursor: var(--cursor);
+}
+.fx-sk .fx-sk-chip b { font-weight: 600; margin-left: 4px; color: var(--text-normal); }
+.fx-sk .fx-sk-chip.is-on { background: hsla(var(--interactive-accent-hsl), 0.18); border-color: hsla(var(--interactive-accent-hsl), 0.5); color: var(--text-accent); }
+.fx-sk .fx-sk-chip.is-on b { color: var(--text-accent); }
+.fx-sk .fx-sk-list { flex: 1; overflow-y: auto; border-top: 1px solid var(--background-modifier-border); position: relative; }
+.fx-sk .fx-sk-space { position: relative; }
+.fx-sk .fx-sk-space.is-full { height: 100%; }
+.fx-sk .fx-sk-grp {
+	position: absolute;
+	left: 0;
+	right: 0;
+	height: 56px;
+	box-sizing: border-box;
+	padding: 10px 20px 8px;
+	background: var(--background-primary-alt);
+	border-bottom: 1px solid var(--background-modifier-border);
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+}
+.fx-sk .fx-sk-grp .t { flex: 1; min-width: 0; }
+.fx-sk .fx-sk-grp .n { font-weight: 600; font-size: var(--font-ui-small); }
+.fx-sk .fx-sk-grp .n span { color: var(--text-faint); font-weight: 400; margin-left: 6px; }
+.fx-sk .fx-sk-grp .d { font-size: 12px; color: var(--text-muted); margin-top: 2px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-sk .fx-sk-grp .a { display: flex; gap: 6px; flex: none; }
+.fx-sk .fx-sk-grp button,
+.fx-sk .fx-sk-row button { height: 24px; font-size: 12px; padding: 0 9px; white-space: nowrap; }
+.fx-sk .fx-sk-row {
+	position: absolute;
+	left: 0;
+	right: 0;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 0 20px;
+	height: 44px;
+	box-sizing: border-box;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+.fx-sk .fx-sk-row .ic { color: var(--text-faint); display: flex; }
+.fx-sk .fx-sk-row .b { flex: 1; min-width: 0; }
+.fx-sk .fx-sk-row .l1 { display: flex; gap: 8px; align-items: baseline; font-size: var(--font-ui-small); white-space: nowrap; }
+.fx-sk .fx-sk-row .nm { overflow: hidden; text-overflow: ellipsis; color: var(--text-normal); }
+.fx-sk .fx-sk-row .fo { color: var(--text-faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.fx-sk .fx-sk-row .l2 { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-sk .fx-sk-row .sz { font-size: 12px; color: var(--text-faint); flex: none; width: 58px; text-align: right; }
+.fx-sk .fx-sk-row .ac { display: flex; gap: 4px; align-items: center; flex: none; }
+.fx-sk .fx-sk-row .ib { display: flex; color: var(--text-muted); padding: 3px; border-radius: 4px; cursor: var(--cursor); }
+.fx-sk .fx-sk-row .ib:hover { background: var(--background-modifier-hover); }
+.fx-sk .fx-sk-row .ib svg { width: 16px; height: 16px; }
+.fx-sk .fx-sk-row.is-sel,
+.fx-sk .fx-sk-row:hover { background: var(--background-modifier-hover); }
+.fx-sk .fx-sk-more { position: absolute; left: 0; right: 0; height: 32px; box-sizing: border-box; padding: 7px 20px; font-size: 12px; color: var(--text-accent); border-bottom: 1px solid var(--background-modifier-border); cursor: var(--cursor); }
+.fx-sk .fx-sk-foot { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-top: 1px solid var(--background-modifier-border); font-size: 12px; color: var(--text-muted); }
+.fx-sk .fx-sk-foot .sp { flex: 1; }
+.fx-sk .fx-sk-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 0 60px; color: var(--text-muted); }
+.fx-sk .fx-sk-empty .big { width: 44px; height: 44px; border-radius: 22px; background: var(--background-modifier-hover); display: flex; align-items: center; justify-content: center; color: var(--text-faint); }
+.fx-sk .fx-sk-empty .big svg { width: 22px; height: 22px; }
+.fx-sk .fx-sk-empty b { color: var(--text-normal); font-size: var(--font-ui-medium); }
+.fx-sk .fx-sk-toast {
+	position: absolute;
+	left: 50%;
+	bottom: 54px;
+	transform: translateX(-50%);
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 8px 14px;
+	border-radius: 8px;
+	background: var(--background-secondary-alt);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-l);
+	font-size: 12.5px;
+	color: var(--text-normal);
+	white-space: nowrap;
+	z-index: 5;
+}
+.fx-sk .fx-sk-toast u { color: var(--text-accent); text-decoration: none; font-weight: 600; cursor: var(--cursor); }
+
 /* Phones and tablets */
 /* Everything below applies on a phone or tablet only: every selector starts with a body class Obsidian sets there. */
 
@@ -2614,3 +2882,4 @@ body.is-mobile .jet-ex-add {
 body.is-mobile .jet-ex-up {
 	padding: 12px 12px 4px;
 }
+

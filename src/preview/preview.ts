@@ -175,6 +175,95 @@ export class Preview {
 		} else best.scrollIntoView({ block: "center" });
 	}
 
+	/**
+	 * Show a file: its pages that hold the words as chips, and one page's text from the files index,
+	 * the words marked. Nothing of the file itself is read here: the index already holds its text.
+	 */
+	showFile(
+		file: TFile,
+		f: {
+			badge: string;
+			pages: number;
+			size?: number;
+			units: ReadonlyArray<{
+				n: number;
+				label: string;
+				text?: string;
+				marks?: ReadonlyArray<readonly [number, number]>;
+			}>;
+		},
+		page: number,
+	): void {
+		this.token++;
+		this.path = file.path;
+		this.unload();
+		const head = this.headEl;
+		const name = file.path.split("/").pop() ?? file.path;
+		(head.querySelector(".jet-pcr") as HTMLElement).setText(crumb(file.path, 4) || "/");
+		(head.querySelector(".jet-pti") as HTMLElement).setText(name.replace(/\.[^.]+$/u, ""));
+		const props = head.querySelector(".jet-ppr") as HTMLElement;
+		props.empty();
+		const prop = (k: string, v: string): void => {
+			const row = props.createDiv({ cls: "jet-pp" });
+			row.createSpan({ cls: "jet-k", text: k });
+			row.createSpan({ cls: "jet-v", text: v });
+		};
+		prop("kind", f.badge);
+		if (f.pages > 1) prop("pages", f.pages.toLocaleString());
+		const size = f.size ?? file.stat.size;
+		prop("size", size >= 1e6 ? `${(size / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1e3))} KB`);
+		prop("edited", new Date(file.stat.mtime).toLocaleDateString());
+		const pages = f.units.filter((u) => u.n > 0);
+		const draw = (n: number): void => {
+			const fresh = createDiv({ cls: "jet-pin" });
+			const at = pages.findIndex((u) => u.n === n);
+			if (pages.length) {
+				const chips = fresh.createDiv({ cls: "fx-pages" });
+				// Pages for paged files; parts for the rest (a text file's windows, a sheet's rows).
+				const noun = f.badge === "PDF" ? "page" : "part";
+				chips.appendText(
+					pages.length === 1
+						? `The ${noun} with your words `
+						: `${noun === "page" ? "Pages" : "Parts"} with your words `,
+				);
+				for (const u of pages) {
+					const c = chips.createSpan({ cls: `fx-pg${u.n === n ? " is-on" : ""}`, text: String(u.n) });
+					c.addEventListener("mousedown", (e) => e.preventDefault());
+					c.addEventListener("click", () => draw(u.n));
+				}
+			}
+			const u = pages[at];
+			if (!u) {
+				fresh.createDiv({
+					cls: "fx-pin",
+					text: page === 0 && !pages.length ? "Its name matched. Only the name is searched here." : "",
+				});
+			} else {
+				const box = fresh.createDiv({ cls: "fx-page" });
+				box.createEl("h5", { text: (u.label || `page ${u.n}`).toUpperCase() });
+				const text = u.text ?? "";
+				let pos = 0;
+				let first = true;
+				for (const [a, b] of [...(u.marks ?? [])].sort((x, y) => x[0] - y[0])) {
+					if (a < pos) continue;
+					box.appendText(text.slice(pos, a));
+					box.createEl("mark", { cls: `jet-pmark${first ? " is-current" : ""}`, text: text.slice(a, b) });
+					first = false;
+					pos = b;
+				}
+				box.appendText(text.slice(pos));
+				if (!text) box.appendText("The text of this page shows once it is read.");
+			}
+			this.bodyEl.replaceWith(fresh);
+			this.bodyEl = fresh;
+			this.ticksEl.empty();
+			this.countEl.setText(
+				u ? `${u.label || `page ${u.n}`} · hit ${at + 1} of ${pages.length}` : page === 0 ? "name only" : "",
+			);
+		};
+		draw(page > 0 ? page : (pages[0]?.n ?? 0));
+	}
+
 	clear(): void {
 		this.token++;
 		this.path = null;
