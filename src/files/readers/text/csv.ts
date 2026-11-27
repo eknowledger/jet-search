@@ -1,11 +1,14 @@
 import { type FileReader, type FileUnit, ReadError, type ReadFlag } from "../types";
 import { pastDeadline, result, textOf } from "./common";
 
-/** Rows per unit: a block of a sheet, with the header's words in every block. */
+/** Rows per unit: a block of a sheet. */
 export const ROWS_PER_UNIT = 25;
 /** Number cells kept per unit, at most, and only those of 4 characters or more (ids, years, codes). */
 const NUMBERS_PER_UNIT = 64;
 const NUMBER = /^[-+]?[\d.,']+%?$/;
+/** The header row, as the columns unit: each cell and the whole capped (a huge first line is not repeated or kept whole). */
+const HEADER_CELL = 256;
+const HEADER_CHARS = 4096;
 
 /** The delimiter of a csv: the commonest of comma, semicolon and tab in its first line. */
 const delimiterOf = (text: string, ext: string): string => {
@@ -59,7 +62,7 @@ const parse = (text: string, d: string, row: (cells: string[]) => boolean): void
 	}
 };
 
-/** Comma- and tab-separated tables: blocks of 25 rows, each with the header's words; long number cells only. */
+/** Comma- and tab-separated tables: the header as the columns unit, then blocks of 25 rows; long number cells only. */
 export const csvTableReader: FileReader = {
 	id: "csv",
 	version: 1,
@@ -69,7 +72,7 @@ export const csvTableReader: FileReader = {
 		const text = textOf(bytes, ctx, flags);
 		const d = delimiterOf(text, ctx.ext);
 		const units: FileUnit[] = [];
-		let header: string[] | null = null;
+		let header: string | null = null;
 		let lines: string[] = [];
 		let numbers = 0;
 		let first = 1;
@@ -89,18 +92,29 @@ export const csvTableReader: FileReader = {
 				n: units.length + 1,
 				label: first === rowNo ? `row ${first}` : `rows ${first}–${rowNo}`,
 				text: body,
-				...(header?.length ? { extra: header.join(" ") } : {}),
 			};
 			units.push(unit);
 			out += body.length;
 			lines = [];
 			numbers = 0;
 			if (full || ctx.onUnit?.(unit) === false) return false;
-			return units.length < ctx.limits.maxUnits && out < ctx.limits.maxOutputChars;
+			return units.filter((u) => u.n > 0).length < ctx.limits.maxUnits && out < ctx.limits.maxOutputChars;
 		};
 		parse(text, d, (cells) => {
 			if (!header) {
-				header = cells.map((c) => c.trim()).filter(Boolean);
+				header = cells
+					.map((c) => c.trim().slice(0, HEADER_CELL))
+					.filter(Boolean)
+					.join(" ")
+					.slice(0, Math.min(HEADER_CHARS, ctx.limits.maxOutputChars));
+				if (header) {
+					units.push({ n: 0, label: "columns", text: header });
+					out += header.length;
+					if (out >= ctx.limits.maxOutputChars) {
+						stop = true;
+						return false;
+					}
+				}
 				return true;
 			}
 			rowNo++;
@@ -132,8 +146,6 @@ export const csvTableReader: FileReader = {
 		});
 		if (!stop) flush();
 		if (stop || cut) flags.push("truncated");
-		const head = header as string[] | null;
-		if (head?.length) units.unshift({ n: 0, label: "columns", text: head.join(" ") });
 		return result("csv", { meta: { count: units.filter((u) => u.n > 0).length }, units, flags });
 	},
 };

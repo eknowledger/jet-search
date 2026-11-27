@@ -1,7 +1,7 @@
 import { type FileReader, type FileUnit, ReadError, type ReadFlag } from "../types";
 import { result, textOf } from "./common";
 import { parseJson } from "./json";
-import { windowUnits } from "./windows";
+import { META_CHARS, windowUnits } from "./windows";
 
 type CanvasNode = {
 	type?: unknown;
@@ -44,7 +44,10 @@ export const canvasReader: FileReader = {
 		}
 		for (const e of edges) if (e && str(e.label)) parts.push(str(e.label));
 		const units: FileUnit[] = windowUnits(parts.filter(Boolean).join("\n\n"), ctx, flags);
-		if (groups.length) units.unshift({ n: 0, label: "groups", text: groups.join("\n") });
+		// Once, in the meta unit, capped, and counted against the output limit with the text.
+		const used = units.reduce((a, u) => a + u.text.length, 0);
+		const head = groups.join("\n").slice(0, Math.max(0, Math.min(META_CHARS, ctx.limits.maxOutputChars - used)));
+		if (head) units.unshift({ n: 0, label: "groups", text: head });
 		return result("canvas", { meta: { count: units.filter((u) => u.n > 0).length }, units, flags });
 	},
 };

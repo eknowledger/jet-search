@@ -102,7 +102,8 @@ export const readerContract = (reader: FileReader, goldens: readonly Golden[], c
 			if (!(few instanceof ReadError)) expect(few.units.filter((u) => u.n > 0).length).toBeLessThanOrEqual(1);
 			const short = await settle(reader, g.bytes, ctxOf(g.ext, { maxOutputChars: 40 }));
 			if (!(short instanceof ReadError)) {
-				const chars = short.units.filter((u) => u.n > 0).reduce((a, u) => a + u.text.length, 0);
+				// Every character returned counts: meta units and extra text too.
+				const chars = short.units.reduce((a, u) => a + u.text.length + (u.extra?.length ?? 0), 0);
 				expect(chars).toBeLessThanOrEqual(40);
 			}
 			const late = await settle(reader, g.bytes, ctxOf(g.ext, {}, performance.now() - 1));

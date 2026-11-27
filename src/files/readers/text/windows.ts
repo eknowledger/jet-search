@@ -7,6 +7,8 @@ import { type FileUnit, type ReadContext, ReadError, type ReadFlag } from "../ty
  */
 export const WINDOW_WORDS = 400;
 export const WINDOW_CHARS = 3000;
+/** A reader's meta unit text (group labels, frame names), at most. */
+export const META_CHARS = 4096;
 
 const isSpace = (c: number): boolean =>
 	c === 32 || c === 10 || c === 9 || c === 13 || c === 12 || c === 0xa0 || c === 0x3000;

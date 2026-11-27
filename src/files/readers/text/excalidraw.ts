@@ -1,7 +1,7 @@
 import { type FileReader, type FileUnit, ReadError, type ReadFlag } from "../types";
 import { result, textOf } from "./common";
 import { parseJson } from "./json";
-import { windowUnits } from "./windows";
+import { META_CHARS, windowUnits } from "./windows";
 
 type Element = { type?: unknown; text?: unknown; originalText?: unknown; name?: unknown; isDeleted?: unknown };
 
@@ -28,7 +28,10 @@ export const excalidrawReader: FileReader = {
 			} else if (e.type === "frame" && typeof e.name === "string" && e.name) frames.push(e.name);
 		}
 		const units: FileUnit[] = windowUnits(texts.join("\n\n"), ctx, flags);
-		if (frames.length) units.unshift({ n: 0, label: "frames", text: frames.join("\n") });
+		// Once, in the meta unit, capped, and counted against the output limit with the text.
+		const used = units.reduce((a, u) => a + u.text.length, 0);
+		const head = frames.join("\n").slice(0, Math.max(0, Math.min(META_CHARS, ctx.limits.maxOutputChars - used)));
+		if (head) units.unshift({ n: 0, label: "frames", text: head });
 		return result("excalidraw", { meta: { count: units.filter((u) => u.n > 0).length }, units, flags });
 	},
 };

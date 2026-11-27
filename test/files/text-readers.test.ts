@@ -156,7 +156,7 @@ describe("text readers", () => {
 		const r = await read(csvTableReader, GOLDEN.csv?.[0]?.bytes as Uint8Array, "csv");
 		expect(r.units.map((u) => u.label)).toEqual(["columns", "rows 1–25", "rows 26–50", "rows 51–60"]);
 		expect(r.units[0]?.text).toBe("name city amount id");
-		expect(r.units[1]?.extra).toBe("name city amount id");
+		expect(r.units.some((u) => u.extra)).toBe(false);
 		const first = r.units[1]?.text.split("\n")[0];
 		expect(first).toBe("Hazel, 0 · Moonbridge · 100000");
 		expect(r.units[1]?.text).toContain("10.5");
@@ -164,6 +164,49 @@ describe("text readers", () => {
 		expect(semi.units[1]?.text).toBe("x · y");
 		const tsv = await read(csvTableReader, "a\tb\nx,1\ty\n", "tsv");
 		expect(tsv.units[1]?.text).toBe("x,1 · y");
+	});
+
+	it("keeps a huge header line once, capped, and within the output limit", async () => {
+		const header = `${"h".repeat(5_000_000)},${"col ".repeat(1_250_000)}`;
+		const bytes = enc(`${header}\n${Array.from({ length: 100 }, (_, i) => `row${i},x`).join("\n")}\n`);
+		const r = await csvTableReader.read(bytes, ctx("csv", { maxOutputChars: 10_000 }));
+		const total = r.units.reduce((a, u) => a + u.text.length + (u.extra?.length ?? 0), 0);
+		expect(total).toBeLessThanOrEqual(10_000);
+		expect(r.units[0]?.n).toBe(0);
+		expect(r.units[0]?.text.length).toBeLessThanOrEqual(4096);
+		expect(r.units.filter((u) => u.n === 0)).toHaveLength(1);
+		expect(r.units.filter((u) => u.n > 0).length).toBe(4);
+		const tiny = await csvTableReader.read(bytes, ctx("csv", { maxOutputChars: 100 }));
+		expect(tiny.units.reduce((a, u) => a + u.text.length, 0)).toBeLessThanOrEqual(100);
+		expect(tiny.flags).toContain("truncated");
+	});
+
+	it("caps a canvas's group labels and a drawing's frame names, counted against the output limit", async () => {
+		const canvas = enc(
+			JSON.stringify({
+				nodes: [
+					...Array.from({ length: 2000 }, (_, i) => ({
+						type: "group",
+						label: `group ${"g".repeat(50)} ${i}`,
+					})),
+					{ type: "text", text: "card" },
+				],
+			}),
+		);
+		const c = await canvasReader.read(canvas, ctx("canvas"));
+		expect(c.units[0]?.text.length).toBeLessThanOrEqual(4096);
+		const small = await canvasReader.read(canvas, ctx("canvas", { maxOutputChars: 50 }));
+		expect(small.units.reduce((a, u) => a + u.text.length, 0)).toBeLessThanOrEqual(50);
+		const drawing = enc(
+			JSON.stringify({
+				elements: Array.from({ length: 2000 }, (_, i) => ({
+					type: "frame",
+					name: `frame ${"f".repeat(50)} ${i}`,
+				})),
+			}),
+		);
+		const x = await excalidrawReader.read(drawing, ctx("excalidraw"));
+		expect(x.units[0]?.text.length).toBeLessThanOrEqual(4096);
 	});
 
 	it("reads JSON keys and strings, JSON Lines, and deep nesting without recursion", async () => {
