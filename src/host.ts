@@ -48,6 +48,7 @@ import { type Candidate, SUGGESTIONS } from "./modal/explain-pane";
 import type { FilesSearch } from "./files/ui/session";
 import type { FilesApi } from "./files/ui/api";
 import { undoNotice } from "./files/ui/undo";
+import { openWay } from "./files/ui/open";
 
 /** The icon for a note, by its `type` property: email, project, otherwise a page. */
 export const iconOf = (app: App, file: TFile): string => {
@@ -990,37 +991,36 @@ export class JetHost implements ModalHost {
 	}
 
 	/**
-	 * A file: a PDF at its page (`#page=`), a picture or canvas in Obsidian's own view, anything Obsidian
-	 * has no view for in the app the system opens it with.
+	 * A file: a PDF at its page (`#page=`), a picture or canvas in Obsidian's own view, a document in the
+	 * system's app; anything else (a script, a program) is never handed to the system: it is shown in the
+	 * file explorer.
 	 */
 	private openFile(file: TFile, where: "split" | "tab" | false, page: number): void {
 		const ws = this.app.workspace;
-		const views = [
-			"pdf",
-			"canvas",
-			"png",
-			"jpg",
-			"jpeg",
-			"gif",
-			"webp",
-			"svg",
-			"bmp",
-			"mp3",
-			"mp4",
-			"webm",
-			"wav",
-			"m4a",
-		];
-		const ext = file.extension.toLowerCase();
-		const system = (this.app as unknown as { openWithDefaultApp?: (p: string) => Promise<void> | void })
-			.openWithDefaultApp;
-		if (!views.includes(ext) && system) {
-			void Promise.resolve(system.call(this.app, file.path)).catch((e: unknown) =>
-				fail("file.open", "Jet Search: the file could not be opened", e),
-			);
+		const way = openWay(file.path);
+		if (way === "reveal") {
+			const fe = (
+				this.app as unknown as {
+					internalPlugins?: {
+						getPluginById(id: string): { instance?: { revealInFolder?(f: TFile): void } } | null;
+					};
+				}
+			).internalPlugins?.getPluginById("file-explorer")?.instance;
+			fe?.revealInFolder?.(file);
+			new Notice(`Jet does not open ${file.name}: it is shown in the file explorer.`);
 			return;
 		}
-		if (ext === "pdf" && page > 0) {
+		if (way === "system") {
+			const system = (this.app as unknown as { openWithDefaultApp?: (p: string) => Promise<void> | void })
+				.openWithDefaultApp;
+			if (system) {
+				void Promise.resolve(system.call(this.app, file.path)).catch((e: unknown) =>
+					fail("file.open", "Jet Search: the file could not be opened", e),
+				);
+				return;
+			}
+		}
+		if (way === "view" && file.extension.toLowerCase() === "pdf" && page > 0) {
 			void Promise.resolve(ws.openLinkText(`${file.path}#page=${page}`, "", where)).catch((e: unknown) =>
 				fail("file.open", "Jet Search: the file could not be opened", e),
 			);
