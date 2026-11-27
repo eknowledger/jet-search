@@ -33,6 +33,8 @@ export type ZipLimits = {
 	chunk: number;
 	/** Entries up to this size are inflated in one synchronous call. */
 	syncBelow: number;
+	/** A counter shared with every other part of the same file read (embedded documents, pictures). */
+	shared?: { used: number; readonly max: number };
 };
 
 export const DEFAULT_ZIP_LIMITS: ZipLimits = {
@@ -233,6 +235,7 @@ export const openZip = async (src: ZipSource, limits: Partial<ZipLimits> = {}): 
 			totalOut += n;
 			if (out > maxOut) throw new ZipError("entry output limit " + en.name, "limit");
 			if (totalOut > L.maxTotalOut) throw new ZipError("archive output limit", "limit");
+			if (L.shared && (L.shared.used += n) > L.shared.max) throw new ZipError("file inflate limit", "limit");
 			if (L.ms && performance.now() - t0 > L.ms) throw new ZipError("time budget exceeded", "time");
 			if (en.method === 8 && out > 1 << 20 && pos > 0 && out / pos > L.maxRatio * 4)
 				throw new ZipError("real expansion ratio too high " + en.name, "limit"); // the header lied about the size

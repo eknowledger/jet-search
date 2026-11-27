@@ -1,12 +1,12 @@
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
-import { makeBudget } from "../../../src/files/readers/common/budget";
+import { inflatedFor, makeBudget } from "../../../src/files/readers/common/budget";
 import { useLegacyForEmbedded } from "../../../src/files/readers/office";
 import { docxReader } from "../../../src/files/readers/office/docx";
 import { gunzip, metafileText } from "../../../src/files/readers/office/metafile";
 import { pptxReader } from "../../../src/files/readers/office/pptx";
 import { stream, utf16 as utf16le, writeCfb } from "./cfb-writer";
-import { allText, makeZip, read } from "./helpers";
+import { allText, ctx, makeZip, read } from "./helpers";
 
 const zeros = (n: number): number[] => Array.from({ length: n }, () => 0);
 const le32 = (v: number): number[] => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255];
@@ -190,6 +190,33 @@ describe("pictures and OLE objects in Office files", () => {
 		expect(u?.text).toContain("Walnut label");
 		expect((u?.text.split("\n") ?? []).length).toBeLessThanOrEqual(3); // about 24 MB / 8 MB, not 40 times 8 MB
 		expect(performance.now() - t0).toBeLessThan(10000);
+	});
+
+	it("three levels of nesting, each with bombs, stay under the file's one inflate cap", async () => {
+		const bombPic = (): Uint8Array => {
+			const head = emf(extTextW("Hazel", 0));
+			const pic = new Uint8Array(head.length + (8 << 20));
+			pic.set(head.subarray(0, head.length - 20));
+			new DataView(pic.buffer).setUint32(head.length - 20, 70, true);
+			new DataView(pic.buffer).setUint32(head.length - 16, 8 << 20, true);
+			return new Uint8Array(gzipSync(pic));
+		};
+		const pics = (): Record<string, Uint8Array> => {
+			const f: Record<string, Uint8Array> = {};
+			for (let k = 0; k < 5; k++) f[`ppt/media/b${k}.emz`] = bombPic();
+			return f;
+		};
+		const level3 = deck(pics());
+		const level2 = deck({ ...pics(), "ppt/embeddings/inner.pptx": level3 });
+		const files: Record<string, Uint8Array> = pics();
+		for (let k = 0; k < 3; k++) files[`ppt/embeddings/l2_${k}.pptx`] = level2;
+		const level1 = deck(files);
+		const c = ctx("pptx", { maxInflatedBytes: 24 << 20 });
+		const t0 = performance.now();
+		await pptxReader.read(level1, c);
+		expect(inflatedFor(c).used).toBeGreaterThan(8 << 20); // bombs were opened
+		expect(inflatedFor(c).used).toBeLessThanOrEqual((24 << 20) + (1 << 20));
+		expect(performance.now() - t0).toBeLessThan(15000);
 	});
 
 	it("reads an OLE object that wraps a modern Office file, and legacy ones only when they are turned on", async () => {

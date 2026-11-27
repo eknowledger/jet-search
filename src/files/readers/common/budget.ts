@@ -63,7 +63,7 @@ export type Budget = {
 
 const now = (): number => performance.now();
 
-export const makeBudget = (over: Partial<BudgetLimits> = {}): Budget => {
+export const makeBudget = (over: Partial<BudgetLimits> = {}, shared?: Inflated): Budget => {
 	const L: BudgetLimits = { ...DEFAULT_BUDGET, ...over };
 	const t0 = now();
 	let used = 0;
@@ -81,6 +81,7 @@ export const makeBudget = (over: Partial<BudgetLimits> = {}): Budget => {
 		charge(n: number) {
 			used += n;
 			if (used > L.totalBytes) throw new LimitError("bytes", "total byte budget exceeded");
+			if (shared) chargeInflated(shared, n);
 			budget.tick();
 		},
 		entry(n: number) {
@@ -117,14 +118,47 @@ export const makeBudget = (over: Partial<BudgetLimits> = {}): Budget => {
 export const msLeft = (ctx: ReadContext): number => Math.max(0, ctx.deadline - now());
 
 /** The budget a reader gets from its context: the deadline, the inflate cap and the output cap. */
+/**
+ * The bytes decompressed or decoded for one file, shared by everything that reads it: the zip, its embedded
+ * documents (at any depth), their pictures, the compound-file and LZ decoders. Never above `max`.
+ */
+export type Inflated = { used: number; readonly max: number };
+
+const INFLATED = new WeakMap<ReadContext, Inflated>();
+
+/** The file's shared counter; a context read on its own gets a new one at its maxInflatedBytes. */
+export const inflatedFor = (ctx: ReadContext): Inflated => {
+	let c = INFLATED.get(ctx);
+	if (!c) {
+		c = { used: 0, max: ctx.limits.maxInflatedBytes };
+		INFLATED.set(ctx, c);
+	}
+	return c;
+};
+
+/** A context for a document read from inside another one: it charges the outer file's counter. */
+export const linkContext = (child: ReadContext, parent: ReadContext): void => {
+	INFLATED.set(child, inflatedFor(parent));
+};
+
+/** Charges `n` decompressed bytes; throws a "bytes" `LimitError` past the shared cap. */
+export const chargeInflated = (c: Inflated, n: number): void => {
+	c.used += n;
+	if (c.used > c.max) throw new LimitError("bytes", "inflate budget of the file exceeded");
+};
+
 export const budgetFor = (ctx: ReadContext): Budget => {
 	const lim = ctx.limits;
-	return makeBudget({
-		ms: msLeft(ctx),
-		totalBytes: lim.maxInflatedBytes,
-		entryBytes: Math.min(DEFAULT_BUDGET.entryBytes, lim.maxInflatedBytes),
-		textBytes: lim.maxOutputChars,
-	});
+	const shared = inflatedFor(ctx);
+	return makeBudget(
+		{
+			ms: msLeft(ctx),
+			totalBytes: lim.maxInflatedBytes,
+			entryBytes: Math.min(DEFAULT_BUDGET.entryBytes, lim.maxInflatedBytes),
+			textBytes: lim.maxOutputChars,
+		},
+		shared,
+	);
 };
 
 /** A context for callers that have none (tests, tools): default limits and a deadline `timeMs` from now. */

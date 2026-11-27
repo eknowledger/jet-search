@@ -4,7 +4,7 @@
  * helpers these readers share: unit 0, slices, sheet blocks, the final result.
  */
 
-import { budgetFor, LimitError } from "../common/budget";
+import { budgetFor, chargeInflated, inflatedFor, LimitError, linkContext } from "../common/budget";
 import { isCfb, openCfb, type Cfb } from "../common/cfb";
 import { metaText, UnitSink, fileMeta, type Doc, type DocUnit } from "../common/doc";
 import { isZip, openZipFor } from "../common/parts";
@@ -50,16 +50,6 @@ export const readOfficeZip = async (bytes: Uint8Array, ctx: ReadContext): Promis
 		default:
 			throw new ZipError("unknown zip kind", "kind");
 	}
-};
-
-/**
- * What the embedded documents and the compressed pictures of one zip have inflated so far: one counter, so
- * together with the zip's own output they never pass the context's `maxInflatedBytes`.
- */
-const SPENT = new WeakMap<Zip, number>();
-const spent = (zip: Zip): number => SPENT.get(zip) ?? 0;
-const spend = (zip: Zip, n: number): void => {
-	SPENT.set(zip, spent(zip) + n);
 };
 
 /** Contexts of documents read from inside another one: they never open embedded documents themselves (depth 1). */
@@ -124,8 +114,9 @@ export const embeddedTexts = async (zip: Zip, ctx: ReadContext): Promise<[string
 		if (!EMBED_NAME.test(name) || en.csize > EMBED_MAX_BYTES) continue;
 		if (++count > EMBED_MAX_COUNT || (stored += en.csize) > EMBED_MAX_TOTAL) break;
 		checkDeadline(ctx);
-		const left = ctx.limits.maxInflatedBytes - zip.totalOut() - spent(zip);
-		if (left <= 1 << 16) break; // the shared inflate budget is spent
+		const shared = inflatedFor(ctx);
+		const left = shared.max - shared.used;
+		if (left <= 1 << 16) break; // the file's inflate budget is spent
 		const inner: ReadContext = {
 			ext: name.slice(name.lastIndexOf(".") + 1).toLowerCase(),
 			deadline: ctx.deadline,
@@ -138,7 +129,7 @@ export const embeddedTexts = async (zip: Zip, ctx: ReadContext): Promise<[string
 			},
 		};
 		EMBEDDED.add(inner);
-		let innerZip: Zip | null = null;
+		linkContext(inner, ctx); // everything the inner read inflates, at any depth, comes out of the same counter
 		try {
 			let bytes = await zip.bytes(en, { maxOut: Math.min(EMBED_MAX_BYTES * 4, left) });
 			if (bytes.length > inner.limits.maxInputBytes) continue;
@@ -155,8 +146,7 @@ export const embeddedTexts = async (zip: Zip, ctx: ReadContext): Promise<[string
 				}
 			}
 			if (!r) {
-				innerZip = await openZipFor(bytes, inner);
-				r = await fromInner(innerZip, inner);
+				r = await fromInner(await openZipFor(bytes, inner), inner);
 			}
 			const text = r.units.map((u) => (u.extra ? u.text + "\n" + u.extra : u.text)).join("\n");
 			if (text.trim()) out.push([name.slice(name.lastIndexOf("/") + 1), text]);
@@ -164,8 +154,6 @@ export const embeddedTexts = async (zip: Zip, ctx: ReadContext): Promise<[string
 			if (e instanceof ReadError && e.code === "timeout") throw e;
 			if ((e instanceof ZipError || e instanceof LimitError) && e.code === "time") throw e;
 			// a damaged embedded document, or one above its caps: skipped
-		} finally {
-			if (innerZip) spend(zip, innerZip.totalOut());
 		}
 	}
 	return out;
@@ -186,18 +174,19 @@ export const pictureText = async (zip: Zip, ctx: ReadContext): Promise<string> =
 		if (!PICTURE_NAME.test(name) || en.csize > EMBED_MAX_BYTES) continue;
 		if (++count > PICTURE_MAX_COUNT) break;
 		checkDeadline(ctx);
-		const left = ctx.limits.maxInflatedBytes - zip.totalOut() - spent(zip);
+		const shared = inflatedFor(ctx);
+		const left = shared.max - shared.used;
 		if (left <= 1 << 16) break;
 		try {
 			const bytes = await zip.bytes(en, { maxOut: Math.min(EMBED_MAX_BYTES * 4, left) });
 			// .emz, .wmz: decompressed once, charged to the shared counter; gzip inside gzip is not opened
 			let raw = bytes;
 			if (isGzip(bytes)) {
-				const cap = Math.max(0, Math.min(64 << 20, left - bytes.length));
+				const cap = Math.max(0, Math.min(64 << 20, left));
 				try {
 					raw = gunzip(bytes, cap) ?? new Uint8Array(0);
 				} finally {
-					spend(zip, raw === bytes ? cap : raw.length); // a picture that hit its cap is charged the cap
+					chargeInflated(shared, raw === bytes ? cap : raw.length); // a picture that hit its cap is charged the cap
 				}
 				if (isGzip(raw)) continue;
 			}

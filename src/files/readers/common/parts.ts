@@ -1,7 +1,7 @@
 /** Helpers for formats that are zips of XML parts (Office Open XML, OpenDocument, EPUB, iWork '09). */
 
 import type { ReadContext } from "../types";
-import { msLeft } from "./budget";
+import { inflatedFor, msLeft } from "./budget";
 import type { DocMeta } from "./doc";
 import { XmlScanner, attr, type XmlHandlers, type XmlOptions } from "./xml";
 import { fromBytes, openZip, type Zip, type ZipEntry } from "./zip";
@@ -12,6 +12,7 @@ export const openZipFor = (bytes: Uint8Array, ctx: ReadContext): Promise<Zip> =>
 		ms: Math.max(1, msLeft(ctx)),
 		maxTotalOut: ctx.limits.maxInflatedBytes,
 		maxEntryOut: Math.min(256 << 20, ctx.limits.maxInflatedBytes),
+		shared: inflatedFor(ctx),
 	});
 
 /** The zip signature at the start of the bytes. */
