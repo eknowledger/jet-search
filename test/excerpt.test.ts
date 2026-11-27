@@ -262,6 +262,19 @@ describe("phrases", () => {
 	it("asks nothing of a phrase without words", () => {
 		expect(hasPhrase("anything", "!!!")).toBe(true);
 	});
+
+	it("reads text with a lone Hangul letter that cannot compose", () => {
+		// A leading consonant with no vowel after it stays itself when composed; the text must still be read.
+		for (const text of ["old ᄀ lantern", "ᄀ", "old lantern ᆨ", "ﬁle ㄱ lantern"]) {
+			expect(() => hasPhrase(text, "old lantern")).not.toThrow();
+			expect(() => cutExcerpt(text, ["lantern"])).not.toThrow();
+			expect(() => findHits(text, ["lantern"])).not.toThrow();
+		}
+		expect(hasPhrase("old lantern ᄀ", "old lantern")).toBe(true);
+		expect(hasPhrase("old ᄀ lantern", "old lantern")).toBe(false);
+		expect(marked(cut("a ᄀ lantern", ["lantern"]))).toEqual(["lantern"]);
+		expect(findHits("a ᄀ lantern", ["lantern"])).toEqual([[4, 11]]);
+	});
 });
 
 describe("hit list", () => {

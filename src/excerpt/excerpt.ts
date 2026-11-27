@@ -242,10 +242,20 @@ export const cutExcerpt = (
 	} = {},
 ): Excerpt | null => {
 	const cmp = composed(text);
-	if (cmp) {
-		const r = cutExcerpt(cmp.s, terms, opts);
-		return r ? { ...r, offset: cmp.back(r.offset) } : null;
-	}
+	if (!cmp) return excerptIn(text, terms, opts);
+	const r = excerptIn(cmp.s, terms, opts);
+	return r ? { ...r, offset: cmp.back(r.offset) } : null;
+};
+
+/**
+ * `cutExcerpt` on text already composed. Composing does not always remove what asked for it (a lone
+ * Hangul letter stays itself), so composed text is never composed again.
+ */
+const excerptIn = (
+	text: string,
+	terms: readonly string[],
+	opts: Parameters<typeof cutExcerpt>[2] = {},
+): Excerpt | null => {
 	const width = Math.max(20, opts.width ?? WIDTH);
 	const scan = scanned(text, opts.scanLimit);
 	const c = compiled(terms);
@@ -362,7 +372,16 @@ export const findHits = (
 	opts: { limit?: number; scanLimit?: number } = {},
 ): Array<[number, number]> => {
 	const cmp = composed(text);
-	if (cmp) return findHits(cmp.s, terms, opts).map(([a, b]) => [cmp.back(a), cmp.back(b)]);
+	if (!cmp) return hitsIn(text, terms, opts);
+	return hitsIn(cmp.s, terms, opts).map(([a, b]) => [cmp.back(a), cmp.back(b)]);
+};
+
+/** `findHits` on text already composed (see `excerptIn`). */
+const hitsIn = (
+	text: string,
+	terms: readonly string[],
+	opts: { limit?: number; scanLimit?: number },
+): Array<[number, number]> => {
 	const cap = opts.limit ?? HIT_LIMIT;
 	const scan = scanned(text, opts.scanLimit);
 	const c = compiled(terms);
@@ -455,7 +474,11 @@ const phraseAt = (text: string, i: number, words: readonly PhraseWord[]): boolea
  */
 export const hasPhrase = (text: string, phrase: string, opts: { scanLimit?: number } = {}): boolean => {
 	const cmp = composed(text);
-	if (cmp) return hasPhrase(cmp.s, phrase, opts);
+	return phraseIn(cmp ? cmp.s : text, phrase, opts);
+};
+
+/** `hasPhrase` on text already composed (see `excerptIn`). */
+const phraseIn = (text: string, phrase: string, opts: { scanLimit?: number }): boolean => {
 	const words = phraseWords(phrase);
 	const first = words[0];
 	if (!first) return true;
