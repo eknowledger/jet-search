@@ -1,13 +1,14 @@
 /**
- * What Files' window, settings and dialogs ask of the files index, in one typed place. Today it is
- * answered over the doc worker's client and the vault listing; calls the worker does not answer yet
- * (the skipped list, a file's state, Never index keeping the name, the estimate) have a plain stand-in
- * here, so the drawing code does not change when the worker answers them itself.
+ * What Files' window, settings and dialogs ask of the files index, in one typed place, answered by the
+ * doc worker (plugin.files and its client): the skipped list, a file's state, Retry and Index anyway,
+ * Never index (the name stays searchable), Rebuild (the old index answers meanwhile), Pause, and the
+ * index's state, which the worker pushes as it moves on. The estimate is worked out here from the vault
+ * listing and the worker's record of what it read.
  */
 import type { App, TFile } from "obsidian";
 import type { JetSettings } from "../../data";
 import type { JetFiles } from "../files";
-import { DB_PREFIX, type FileRow } from "../worker/store";
+import type { FileRow } from "../worker/store";
 import type { DocExcerpt, DocQueryReply, DocStats } from "../worker/protocol";
 import { extOf, kindOf } from "./kinds";
 import { FAMILIES, type FamilyId, familyOf, wantedExt } from "./families";
@@ -67,9 +68,12 @@ export type Estimate = {
 export const reasonOf = (code: string): SkipReason => {
 	switch (code) {
 		case "encrypted":
+		case "password":
 			return "password";
 		case "limit":
 		case "size":
+		case "over-size":
+		case "over-limit":
 		case "timeout":
 		case "pages":
 			return "limit";
@@ -81,11 +85,14 @@ export const reasonOf = (code: string): SkipReason => {
 			return "sync";
 		case "scan":
 		case "no-text":
+		case "ocr-needed":
 			return "scan";
 		case "long":
 		case "too-long":
+		case "over-text":
 			return "long";
 		default:
+			// corrupt, crashed, reader-bug, unreadable
 			return "damaged";
 	}
 };
@@ -106,6 +113,22 @@ const RATE: Readonly<Record<FamilyId, number>> = {
 const SPEEDUP: Readonly<Record<Speed, number>> = { gently: 1, balanced: 2 * 0.85, fast: 3 * 0.85 };
 /** The index takes about 1.8% of the bytes read (200 MB for 11 GB of files). */
 const DISK_SHARE = 0.018;
+
+/** A worker's answer, or `fallback` after `ms` (a confirm opens without waiting for a busy or opening index). */
+export const within = <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+	new Promise((resolve) => {
+		const t = window.setTimeout(() => resolve(fallback), ms);
+		p.then(
+			(v) => {
+				window.clearTimeout(t);
+				resolve(v);
+			},
+			() => {
+				window.clearTimeout(t);
+				resolve(fallback);
+			},
+		);
+	});
 
 /** A central estimate as Jet says it: 0.6 to 1.6 times (the estimate's error was 15% typical, 60% at the 90th percentile). */
 export const range = (seconds: number): [number, number] => [seconds * 0.6, seconds * 1.6];
@@ -232,6 +255,10 @@ export type FilesApi = {
 	/** A file's row in the job table, or null. */
 	fileState(path: string): Promise<{ state: FileRow["state"]; code?: string; size: number } | null>;
 	retry(paths: readonly string[]): Promise<void>;
+	/** Read these files with no size limit (a lift that stays with each file). */
+	indexAnyway(paths: readonly string[]): Promise<void>;
+	/** Pause or resume reading (the files being read finish). */
+	pause(on: boolean): Promise<void>;
 	/** Never index: a standing rule (the name stays searchable); Undo takes it back. */
 	never(paths: readonly string[]): Promise<void>;
 	unnever(paths: readonly string[]): Promise<void>;
@@ -248,17 +275,21 @@ export type ApiDeps = {
 	settings: () => JetSettings;
 	save: () => void;
 	vaultId: string;
-	/** Files stops and starts again (a new worker, a new catch-up); `clear` empties the index first. */
-	restart(clear: boolean): Promise<void>;
+	/** The settings the worker follows changed (Never index): tell it. */
+	configure(): Promise<void>;
 };
+
+/** How long a confirm waits for the worker's counts before it opens with what it has. */
+export const ASK_MS = 300;
 
 const EMPTY: IndexState = { phase: "ready", files: 0, done: 0, waiting: 0, bytes: 0, skipped: 0, updatedAt: null };
 
 /** The files index as the window sees it, over today's doc worker. */
 export class FilesUiApi implements FilesApi {
 	private last: IndexState = EMPTY;
-	private rebuilding = false;
 	private poll: number | null = null;
+	/** The files object whose worker news this listens to. */
+	private heard: JetFiles | null = null;
 	onChange: (() => void) | null = null;
 
 	constructor(private readonly d: ApiDeps) {}
@@ -285,28 +316,40 @@ export class FilesUiApi implements FilesApi {
 	async refresh(): Promise<IndexState> {
 		const f = this.d.files();
 		if (!f) return EMPTY;
-		const s: DocStats = await f.stats();
+		this.listen(f);
+		return this.apply(await f.stats());
+	}
+
+	/** The worker pushes its state as it moves on (a commit, a pause, the end of the work). */
+	private listen(f: JetFiles): void {
+		if (this.heard === f) return;
+		this.heard = f;
+		f.client.onProgress = (s) => {
+			if (this.d.files() === f) this.apply(s);
+		};
+	}
+
+	private apply(s: DocStats): IndexState {
 		const done = s.indexed + s.failed + s.skipped;
-		const busy = s.queued + s.reading > 0;
-		if (!busy) this.rebuilding = false;
+		const busy = s.queued + s.reading > 0 && !s.paused;
 		const next: IndexState = {
-			phase: busy ? (this.rebuilding ? "rebuilding" : "building") : "ready",
+			phase: busy ? (s.rebuilding ? "rebuilding" : "building") : "ready",
 			files: s.files,
 			done,
 			waiting: 0,
 			bytes: s.bytes,
 			skipped: s.skipped + s.failed,
-			updatedAt: busy ? this.last.updatedAt : Date.now(),
+			updatedAt: s.updatedAt ?? this.last.updatedAt,
 		};
 		const changed = JSON.stringify({ ...next, updatedAt: 0 }) !== JSON.stringify({ ...this.last, updatedAt: 0 });
 		this.last = next;
 		if (changed) this.onChange?.();
-		// While it reads, ask again now and then: the window's line and the settings follow.
+		// The worker's news carries the state; a slow ask now and then covers a worker that went away.
 		if (busy && this.poll === null)
 			this.poll = window.setTimeout(() => {
 				this.poll = null;
 				void this.refresh().catch(() => undefined);
-			}, 1500);
+			}, 5000);
 		return next;
 	}
 
@@ -329,79 +372,56 @@ export class FilesUiApi implements FilesApi {
 			.getFiles()
 			.map((f: TFile) => ({ path: f.path, size: f.stat.size, mtime: f.stat.mtime }));
 		const cores = typeof navigator === "undefined" ? 8 : (navigator.hardwareConcurrency ?? 8);
-		const rows = await this.rows();
+		// From the running worker only: the confirm never waits for the index to open.
+		const live = this.warm();
+		const f = this.d.files();
 		// When each file was last read (its stat then): a file whose stat moved on changed since.
-		const readAt = new Map(rows.filter((r) => r.state !== "queued").map((r) => [r.path, r.mtime]));
+		const readAt = new Map(f && live ? await within(f.client.readAt(), ASK_MS, []) : []);
 		const e = estimateOf(files, this.d.settings(), readAt, cores);
-		e.scannedPdfs = rows.filter(
-			(r) => reasonOf(r.reason ?? "") === "scan" && r.path.toLowerCase().endsWith(".pdf"),
+		e.scannedPdfs = (live ? await within(this.skipped(), ASK_MS, []) : []).filter(
+			(r) => r.reason === "scan" && r.path.toLowerCase().endsWith(".pdf"),
 		).length;
 		return e;
 	}
 
-	/** The job table's rows, read from the files index's own database (read only, when asked). */
-	private async rows(): Promise<FileRow[]> {
-		if (!this.on() || typeof indexedDB === "undefined") return [];
-		const name = `${DB_PREFIX}/${this.d.vaultId}`;
-		const list = await indexedDB.databases?.().catch(() => null);
-		if (list && !list.some((x) => x.name === name)) return [];
-		return new Promise((resolve) => {
-			const r = indexedDB.open(name);
-			r.onerror = () => resolve([]);
-			// No index yet: nothing is made here (the worker makes it).
-			r.onupgradeneeded = () => r.transaction?.abort();
-			r.onsuccess = () => {
-				const db = r.result;
-				if (!db.objectStoreNames.contains("files")) {
-					db.close();
-					resolve([]);
-					return;
-				}
-				const q = db.transaction("files", "readonly").objectStore("files").getAll() as IDBRequest<FileRow[]>;
-				q.onsuccess = () => {
-					resolve(q.result ?? []);
-					db.close();
-				};
-				q.onerror = () => {
-					resolve([]);
-					db.close();
-				};
-			};
-		});
-	}
-
 	async skipped(): Promise<SkippedFile[]> {
-		const out: SkippedFile[] = [];
-		for (const r of await this.rows()) {
-			if (r.state !== "skipped" && r.state !== "failed" && !(r.state === "queued" && r.reason === "changing"))
-				continue;
-			const code = r.reason ?? "unknown";
-			out.push({ path: r.path, size: r.size, mtime: r.mtime, reason: reasonOf(code), code });
-		}
-		return out;
+		const f = this.d.files();
+		if (!f) return [];
+		return (await f.skipped()).map((r) => ({
+			path: r.path,
+			size: r.size,
+			mtime: r.mtime,
+			reason: reasonOf(r.reason),
+			code: r.reason,
+		}));
 	}
 
 	async fileState(path: string): Promise<{ state: FileRow["state"]; code?: string; size: number } | null> {
-		const r = (await this.rows()).find((x) => x.path === path);
-		return r ? { state: r.state, code: r.reason, size: r.size } : null;
-	}
-
-	private items(paths: readonly string[]): Array<{ path: string; size: number; mtime: number; url?: string }> {
-		const adapter = this.d.app.vault.adapter as { getResourcePath?: (p: string) => string };
-		return paths.flatMap((p) => {
-			const f = this.d.app.vault.getFileByPath(p);
-			return f
-				? [{ path: p, size: f.stat.size, mtime: f.stat.mtime, url: adapter.getResourcePath?.(p) ?? p }]
-				: [];
-		});
+		const f = this.d.files();
+		if (!f) return null;
+		const r = await f.fileState(path).catch(() => null);
+		return r ? { state: r.state, size: r.size, ...(r.reason ? { code: r.reason } : {}) } : null;
 	}
 
 	async retry(paths: readonly string[]): Promise<void> {
 		const f = this.d.files();
 		if (!f || !paths.length) return;
-		// Out of the table, then in again: it is read at once, its attempts counted afresh.
-		await f.client.call({ op: "docs:deleted", paths: [...paths] });
-		await f.client.call({ op: "docs:changed", items: this.items(paths) });
+		// Read again with the longer time budget, attempts counted afresh.
+		await f.retry([...paths]);
+		await this.refresh();
+	}
+
+	async indexAnyway(paths: readonly string[]): Promise<void> {
+		const f = this.d.files();
+		if (!f || !paths.length) return;
+		await f.retry([...paths], true);
+		await this.refresh();
+	}
+
+	async pause(on: boolean): Promise<void> {
+		const f = this.d.files();
+		if (!f) return;
+		await f.client.pause(on);
 		await this.refresh();
 	}
 
@@ -415,8 +435,8 @@ export class FilesUiApi implements FilesApi {
 		const had = new Set(s.filesNever.map((r) => r.path));
 		s.filesNever = [...s.filesNever, ...paths.filter((p) => !had.has(p)).map((path) => ({ path, at: now }))];
 		this.d.save();
-		const f = this.d.files();
-		if (f && paths.length) await f.client.call({ op: "docs:deleted", paths: [...paths] });
+		// The worker drops their text and keeps their names searchable.
+		await this.d.configure();
 		await this.refresh().catch(() => undefined);
 	}
 
@@ -425,14 +445,18 @@ export class FilesUiApi implements FilesApi {
 		const drop = new Set(paths);
 		s.filesNever = s.filesNever.filter((r) => !drop.has(r.path));
 		this.d.save();
-		const f = this.d.files();
-		if (f && paths.length) await f.client.call({ op: "docs:changed", items: this.items(paths) });
+		// Read again.
+		await this.d.configure();
 		await this.refresh().catch(() => undefined);
 	}
 
 	async rebuild(mode: "all" | "changed"): Promise<void> {
-		this.rebuilding = mode === "all";
-		await this.d.restart(mode === "all");
+		const f = this.d.files();
+		if (!f) return;
+		// The vault listed again (changed files queued), then, for everything, every file read again while
+		// the old entries keep answering.
+		await f.relist();
+		if (mode === "all") await f.client.rebuild("all");
 		await this.refresh().catch(() => undefined);
 	}
 

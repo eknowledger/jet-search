@@ -37,7 +37,7 @@ import { fail } from "./diag/diag";
 import { TRACE_MINUTES, trace } from "./diag/trace";
 import { FILES_MAX_MB } from "./data";
 import { FAMILIES, type FamilyId, PILLS, parseExts, shortExts, TEXT_EXTS } from "./files/ui/families";
-import { limitText, sizeText } from "./files/ui/api";
+import { ASK_MS, limitText, sizeText, within } from "./files/ui/api";
 import { BuildConfirm, FAST_CORES, OcrConfirm } from "./files/ui/confirms";
 import { kindOf } from "./files/ui/kinds";
 import { FilePick } from "./files/ui/file-pick";
@@ -206,6 +206,8 @@ export class JetSettingTab extends PluginSettingTab {
 			if (key === "filesMeaning") s.filesMeaning = value === true;
 			if (key === "filesOcr") s.filesOcr = value === true;
 			this.owner.save();
+			if (key === "filesSpeed") this.owner.filesSettingsChanged("speed");
+			if (key === "filesMaxMB") this.owner.filesSettingsChanged("limit");
 			if (key === "filesSpeed") this.redraw();
 			return;
 		}
@@ -213,6 +215,7 @@ export class JetSettingTab extends PluginSettingTab {
 			const id = key.slice(FAM.length) as FamilyId;
 			if (FAMILIES.some((f) => f.id === id)) s.filesFamilies = { ...s.filesFamilies, [id]: value === true };
 			this.owner.save();
+			this.owner.filesSettingsChanged("types");
 			return;
 		}
 		if (key === "traceMinutes") {
@@ -1081,6 +1084,7 @@ export class JetSettingTab extends PluginSettingTab {
 					const same = next.length === TEXT_EXTS.length && next.every((x) => TEXT_EXTS.includes(x));
 					s.filesTextExts = same || !next.length ? null : next;
 					this.owner.save();
+					this.owner.filesSettingsChanged("types");
 					box.value = shortExts(s.filesTextExts ?? TEXT_EXTS);
 				});
 				this.toggle(ctl, `${FAM}${f.id}`);
@@ -1148,11 +1152,15 @@ export class JetSettingTab extends PluginSettingTab {
 		const st = api.state();
 		const sk = this.filesSkipped;
 		if (!sk)
-			void api.skipped().then((list) => {
-				const sync = list.filter((x) => x.reason === "sync").length;
-				this.filesSkipped = { skipped: list.length - sync, sync };
-				if (this.page === "files") this.redraw();
-			});
+			void api
+				.skipped()
+				.then((list) => {
+					const sync = list.filter((x) => x.reason === "sync").length;
+					this.filesSkipped = { skipped: list.length - sync, sync };
+					if (this.page === "files") this.redraw();
+				})
+				// The worker stopped (Files turned off): the card shows what it knew.
+				.catch(() => undefined);
 		const sum = this.card(body, {
 			icon: "file-warning",
 			name: "Skipped files",
@@ -1245,6 +1253,7 @@ export class JetSettingTab extends PluginSettingTab {
 				setSpeed: (sp) => {
 					s.filesSpeed = sp;
 					this.owner.save();
+					this.owner.filesSettingsChanged("speed");
 				},
 				diskNow: api.state().bytes,
 				left: {
@@ -1271,7 +1280,9 @@ export class JetSettingTab extends PluginSettingTab {
 	/** Scan and image search: its confirm, with what was found and what is downloaded. */
 	private async confirmOcr(): Promise<void> {
 		const images = this.app.vault.getFiles().filter((f) => kindOf(f.path) === "image").length;
-		const pages = (await this.owner.filesApi.skipped())
+		// From the running worker only: a confirm never waits for the index to open.
+		const api = this.owner.filesApi;
+		const pages = (api.warm() ? await within(api.skipped(), ASK_MS, []) : [])
 			.filter((x) => x.reason === "scan")
 			.reduce((a, x) => a + (x.pages ?? 1), 0);
 		const webgpu = typeof navigator !== "undefined" && "gpu" in navigator;

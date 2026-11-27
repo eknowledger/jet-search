@@ -38,6 +38,8 @@ import { FilesSearch } from "./files/ui/session";
 import { SkippedModal } from "./files/ui/skipped";
 import type { FilesLayout } from "./files/ui/layout";
 import { FILE_KINDS, KIND_LABEL, kindOf } from "./files/ui/kinds";
+import { wantedExt } from "./files/ui/families";
+import type { DocConfig } from "./files/worker/protocol";
 
 /** The first build starts this long after the layout is ready, the first time (within 5 s). */
 const FIRST_BUILD_DELAY_MS = 3000;
@@ -579,6 +581,14 @@ export default class JetSearchPlugin extends Plugin {
 				}
 				this.feeder.rename(f, old);
 				this.files?.rename(f, old);
+				// A Never index rule follows its file.
+				if (this.data.settings.filesNever.some((r) => r.path === old)) {
+					this.data.settings.filesNever = this.data.settings.filesNever.map((r) =>
+						r.path === old ? { ...r, path: f.path } : r,
+					);
+					this.save();
+					void this.files?.configure(this.filesConfig()).catch(() => undefined);
+				}
 				this.watcher.changed();
 			}),
 		);
@@ -663,11 +673,46 @@ export default class JetSearchPlugin extends Plugin {
 	}
 
 	private newFiles(): JetFiles {
-		// Never index rules are left out with the folders (their names come back with the worker's own rule).
-		return new JetFiles(this.app, vaultId(this.app), () => [
-			...this.data.settings.exclude,
-			...this.data.settings.filesNever.map((r) => r.path),
-		]);
+		const s = (): typeof this.data.settings => this.data.settings;
+		// Never index rules are the worker's (their names stay searchable), not left out with the folders.
+		const files = new JetFiles(
+			this.app,
+			vaultId(this.app),
+			() => s().exclude,
+			(ext) => wantedExt(ext, { families: s().filesFamilies, textExts: s().filesTextExts }),
+		);
+		files.config = () => this.filesConfig();
+		return files;
+	}
+
+	/** The settings the files worker follows: size limit, workers by speed, the older formats, Never index. */
+	filesConfig(): DocConfig {
+		const s = this.data.settings;
+		return {
+			maxFileBytes: s.filesMaxMB > 0 ? s.filesMaxMB * 1024 * 1024 : Number.POSITIVE_INFINITY,
+			workers: s.filesSpeed === "fast" ? 3 : s.filesSpeed === "balanced" ? 2 : 1,
+			legacy: s.filesFamilies.legacy === true,
+			never: s.filesNever.map((r) => r.path),
+		};
+	}
+
+	/**
+	 * A Files setting changed: the worker follows it. The file types read list the vault again; the speed
+	 * (the number of extraction workers) starts a new worker, which opens the same index.
+	 */
+	filesSettingsChanged(what: "types" | "limit" | "speed"): void {
+		const f = this.files;
+		if (!f) return;
+		if (what === "speed") {
+			f.stop();
+			this.files = this.newFiles();
+			void this.files.catchUp().catch((e: unknown) => noted("files.catch-up", e));
+			return;
+		}
+		void f
+			.configure(this.filesConfig())
+			.then(() => (what === "types" ? f.relist() : undefined))
+			.catch((e: unknown) => noted("files.configure", e));
 	}
 
 	/** The Skipped files window: why files are not searchable, with Retry and Never index. */
@@ -688,8 +733,8 @@ export default class JetSearchPlugin extends Plugin {
 				folders: this.data.settings.exclude,
 			}),
 			retry: (p) => api.retry(p),
-			// The limit lifted for these files comes with the worker's own rule; until then a read again.
-			indexAnyway: (p) => api.retry(p),
+			// No size limit for these files, from now on (the lift stays with each file).
+			indexAnyway: (p) => api.indexAnyway(p),
 			never: (p) => api.never(p),
 			unnever: (p) => api.unnever(p),
 			reveal: (p) => {
@@ -713,13 +758,8 @@ export default class JetSearchPlugin extends Plugin {
 			settings: () => this.data.settings,
 			save: () => this.save(),
 			vaultId: vaultId(this.app),
-			restart: async (clear) => {
-				const f = this.files;
-				if (!f) return;
-				if (clear) await f.client.call({ op: "docs:clear" });
-				f.stop();
-				this.files = this.newFiles();
-				await this.files.catchUp();
+			configure: async () => {
+				await this.files?.configure(this.filesConfig());
 			},
 		});
 		const layout = (): FilesLayout => this.filesLayoutNow ?? this.data.settings.filesLayout;

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
 import { buttonNamed, goTo, rowNamed, tabOf, textsOf } from "../settings-ui";
 import JetSearchPlugin from "../../src/main";
-import { estimateOf, spanText } from "../../src/files/ui/api";
+import { ASK_MS, estimateOf, spanText } from "../../src/files/ui/api";
 import { normalizeData } from "../../src/data";
 
 const manifest = { id: "jet-search", name: "Jet Search", version: "0.0.1" };
@@ -89,7 +89,8 @@ describe("the Files tab", () => {
 		expect(plugin.data.settings.filesLayout).toBe("list");
 		// Scans and images: its confirm, nothing downloaded.
 		el.querySelector<HTMLElement>('[data-key="filesOcr"]')?.click();
-		await new Promise((r) => setTimeout(r, 0));
+		// The confirm waits a moment for the worker's counts (this stand-in worker never answers).
+		await new Promise((r) => setTimeout(r, ASK_MS + 50));
 		expect(document.querySelector(".modal-title")?.textContent).toBe("Search text in scans and images?");
 		expect(buttonNamed(document, /Download 46 MB and start/)).not.toBeNull();
 		expect(plugin.data.settings.filesOcr).toBe(false);

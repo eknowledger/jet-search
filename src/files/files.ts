@@ -5,7 +5,7 @@ import { LEGACY_EXTENSIONS } from "./readers/exts";
 import { openFileAt } from "./open";
 import { type Estimate, estimateWork } from "./pool/estimate";
 import { DocClient } from "./worker/doc-client";
-import type { DocConfig, DocExcerpt, DocQueryReply, DocStats, SkippedFile } from "./worker/protocol";
+import type { DocConfig, DocExcerpt, DocFileState, DocQueryReply, DocStats, SkippedFile } from "./worker/protocol";
 
 /**
  * Files: search inside the vault's other files, off by default. This object exists only while Files is
@@ -27,6 +27,8 @@ export class JetFiles {
 		private readonly app: App,
 		private readonly vaultId: string,
 		private readonly excludedFolders: () => readonly string[],
+		/** Which extensions are read, by the settings (file type switches); by default the readers' own list. */
+		private readonly wantsExt: ((ext: string) => boolean) | null = null,
 	) {
 		const adapter = app.vault.adapter as {
 			getResourcePath?: (p: string) => string;
@@ -67,6 +69,7 @@ export class JetFiles {
 	/** Whether files with this extension are read: the default readers' kinds, the older formats when on. */
 	wants(ext: string): boolean {
 		const e = ext.toLowerCase();
+		if (this.wantsExt) return this.wantsExt(e);
 		return wanted(e) || (this.config().legacy === true && LEGACY_EXTENSIONS.has(e));
 	}
 
@@ -130,18 +133,22 @@ export class JetFiles {
 		await this.client.retry(paths, anyway);
 	}
 
-	/**
-	 * Settings the worker follows ("Skip files larger than", the older formats). Pass the new values after
-	 * `config` already returns them: with the older formats turned on or off, the vault is listed again so
-	 * their files come in or leave.
-	 */
+	/** Settings the worker follows ("Skip files larger than", the older formats, Never index). */
 	async configure(config: DocConfig): Promise<void> {
 		await this.ready();
 		await this.client.configure(config);
-		if (config.legacy !== undefined) {
-			this.caughtUp = null;
-			await this.catchUp();
-		}
+	}
+
+	/** The vault listed again: after the file types read changed, files of a type turned on come in, others leave. */
+	relist(): Promise<void> {
+		this.caughtUp = null;
+		return this.catchUp();
+	}
+
+	/** One file's row in the index (Explain), or null. */
+	async fileState(path: string): Promise<DocFileState | null> {
+		await this.ready();
+		return this.client.file(path);
 	}
 
 	/**
