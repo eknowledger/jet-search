@@ -92,7 +92,8 @@ export const readerContract = (reader: FileReader, goldens: readonly Golden[], c
 				expect(performance.now() - t).toBeLessThan(1000);
 			}
 		}
-	});
+		// The encoding detector runs on every corrupted copy that is no longer UTF-8: a few ms each.
+	}, 60_000);
 
 	it(`${reader.id}: keeps the limits it is given`, async () => {
 		for (const g of goldens) {

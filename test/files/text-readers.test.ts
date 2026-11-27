@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeText, looksBinary } from "../../src/files/readers/enc/stub";
+import { decodeText, looksBinary } from "../../src/files/readers/enc";
 import {
 	defaultRegistry,
 	isFailure,
@@ -149,7 +149,11 @@ describe("text readers", () => {
 		expect(latin).toEqual({ text: "café", encoding: "windows-1252", detected: true });
 		const r = await read(plainTextReader, new Uint8Array([0x63, 0x61, 0x66, 0xe9]), "txt");
 		expect(r.flags).toContain("encoding-detected");
-		expect(looksBinary(new Uint8Array([0xff, 0xfe, 0x41, 0]))).toBe(false);
+		// UTF-16 is text, with or without its byte-order mark; a zip is not.
+		expect((await read(plainTextReader, new Uint8Array([0xff, 0xfe, 0x41, 0]), "txt")).units[0]?.text).toBe("A");
+		const utf16 = new Uint8Array([...enc("Walnut ledger")].flatMap((b) => [b, 0]));
+		expect((await read(plainTextReader, utf16, "txt")).units[0]?.text).toBe("Walnut ledger");
+		expect(looksBinary(new Uint8Array([0x50, 0x4b, 3, 4, 0x41]))).toBe(true);
 	});
 
 	it("reads a table in blocks of 25 rows with its header, keeping only long numbers", async () => {
