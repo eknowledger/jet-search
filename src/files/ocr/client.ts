@@ -17,7 +17,10 @@ export type OcrClientOptions = {
 	load: () => Promise<Record<string, PackBytes>>;
 	/** The IndexedDB name for the result cache; null: no cache. */
 	cacheName: string | null;
-	/** Pad the detector's input to a few fixed sizes on WebGPU (faster there). */
+	/**
+	 * Pad the detector's input to a few fixed sizes on WebGPU. Off by default: in Obsidian (onnxruntime-web 1.31,
+	 * Apple GPU) it was 9% slower per image than the image's own size, and it changes the text on some images.
+	 */
 	fixedShapes?: boolean;
 	/** False: never use WebGPU. */
 	webgpu?: boolean;

@@ -161,7 +161,7 @@ export class Ocr {
 	private worker(): OcrClient {
 		this.client ??= new OcrClient({
 			cacheName: `jet-search-ocr-${this.vaultId}`,
-			fixedShapes: true,
+			fixedShapes: false,
 			load: async () => {
 				const out: Record<string, PackBytes> = {};
 				for (const id of await this.installed()) out[id] = await readPack(this.host, id);

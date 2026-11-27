@@ -70,7 +70,7 @@ const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> 
 	}
 	const gpu = req.webgpu === false ? { webgpu: false } : await probeGpu();
 	lanes?.close();
-	lanes = new WorkerLanes(open, { webgpu: gpu.webgpu, fixedShapes: req.fixedShapes ?? true });
+	lanes = new WorkerLanes(open, { webgpu: gpu.webgpu, fixedShapes: req.fixedShapes ?? false });
 	const l = lanes;
 	core = new OcrCore(
 		l,
