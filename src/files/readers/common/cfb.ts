@@ -108,7 +108,8 @@ export const openCfb = (u8: Uint8Array, maxStream = 256 << 20, budget: Budget = 
 			name,
 			type: dir[o + 66]!,
 			start: u32(dir, o + 116),
-			size: u32(dir, o + 120) + u32(dir, o + 124) * 4294967296,
+			// version 3 files (512-byte sectors) may hold garbage in the high half of the size: it is ignored
+			size: u32(dir, o + 120) + (ss === 512 ? 0 : u32(dir, o + 124) * 4294967296),
 			left: u32(dir, o + 68),
 			right: u32(dir, o + 72),
 			child: u32(dir, o + 76),

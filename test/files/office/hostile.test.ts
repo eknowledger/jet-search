@@ -85,6 +85,14 @@ describe("compound files", () => {
 		expect(() => openCfb(b)).toThrow();
 		expect(performance.now() - t0).toBeLessThan(1000);
 	});
+	it("ignores the high half of a stream size in a file with 512-byte sectors (writers leave garbage there)", () => {
+		const b = base();
+		const dv = new DataView(b.buffer);
+		const dirAt = 512 * (dv.getUint32(48, true) + 1);
+		for (let o = dirAt; o < dirAt + 512; o += 128) if (b[o + 66] === 2) dv.setUint32(o + 124, 0xdeadbeef, true);
+		const cfb = openCfb(b);
+		expect(cfb.stream(cfb.byName("WordDocument"))!.length).toBe(600);
+	});
 	it("a sector size outside the format is refused", () => {
 		const b = base();
 		new DataView(b.buffer).setUint16(30, 3, true);
