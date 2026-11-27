@@ -40,6 +40,15 @@ describe("bib", () => {
 		expect(m.units.length).toBeGreaterThan(1);
 		expect(m.units[0]!.label).toMatch(/^k0 to k\d+$/);
 	});
+	it("reads an entry with an empty key", async () => {
+		const r = await read(
+			bibReader,
+			utf8("@Misc{,\n  Title = {Atlas of Kiosks},\n  Author = {Hazel, Ada}\n}\n"),
+			"bib",
+		);
+		expect(r.units[0]!.label).toBe("@misc");
+		expect(r.units[0]!.text).toBe("Atlas of Kiosks\nHazel, Ada");
+	});
 	it("does not hang on an unclosed brace", () => {
 		expect(bibRecords("@article{x, title = {never closed " + "{".repeat(1000))).toHaveLength(1);
 	});

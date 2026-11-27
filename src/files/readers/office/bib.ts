@@ -31,7 +31,7 @@ export type BibRecord = { type: string; key: string; text: string };
 /** `@type{key, field = {value} | "value" | 123, ...}` records. */
 export const bibRecords = (s: string): BibRecord[] => {
 	const out: BibRecord[] = [];
-	const re = /@(\w+)\s*[{(]\s*([^,\s]+)\s*,/g;
+	const re = /@(\w+)\s*[{(]\s*([^,\s]*)\s*,/g; // the key may be empty ("@misc{," from some exporters)
 	let m: RegExpExecArray | null;
 	while ((m = re.exec(s))) {
 		const type = m[1]!;
@@ -84,7 +84,7 @@ export const bibRecords = (s: string): BibRecord[] => {
 			comma.exec(s);
 			p = comma.lastIndex;
 		}
-		out.push({ type, key, text: fields.length ? [key, ...fields].join("\n") : "" });
+		out.push({ type, key, text: fields.length ? [key, ...fields].filter((x) => x).join("\n") : "" });
 		re.lastIndex = Math.max(re.lastIndex, p);
 	}
 	return out;
@@ -103,7 +103,8 @@ export const bibReader: FileReader = {
 			const recs = bibRecords(d.text).filter((r) => r.text.trim());
 			budget.check();
 			const sink = new UnitSink(ctx);
-			addGroups(sink, recs, (a, b) => (a === b ? a.key : `${a.key} to ${b.key}`));
+			const name = (x: BibRecord): string => x.key || "@" + x.type.toLowerCase();
+			addGroups(sink, recs, (a, b) => (a === b ? name(a) : `${name(a)} to ${name(b)}`));
 			return finish("bib", sink, encodingFlags(d));
 		}),
 };
