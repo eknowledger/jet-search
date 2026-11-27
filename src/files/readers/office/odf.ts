@@ -11,7 +11,7 @@ import { attr, XmlScanner, type XmlHandlers } from "../common/xml";
 import type { Zip } from "../common/zip";
 import { decodeFile } from "../enc/encoding";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
-import { addSheetBlocks, addSliced, finish, readOfficeZip, startSink } from "./zipkind";
+import { addSheetBlocks, addSliced, checkDeadline, finish, readOfficeZip, startSink } from "./zipkind";
 
 type OdfKind = "odt" | "ods" | "odp" | "odg";
 
@@ -226,13 +226,13 @@ const toOdfResult = (doc: Doc, kind: OdfKind, ctx: ReadContext): FileReadResult 
 };
 
 /** A flat (single XML file) OpenDocument file. */
-export const extractFlatOdf = (xml: string): { doc: Doc; kind: OdfKind } => {
+export const extractFlatOdf = (xml: string, deadline?: number): { doc: Doc; kind: OdfKind } => {
 	const mt = /office:mimetype="([^"]+)"/.exec(xml.slice(0, 4000));
 	const m = mt ? mt[1]! : "";
 	const kind: OdfKind = /spreadsheet/.test(m) ? "ods" : /presentation/.test(m) ? "odp" : "odt";
 	const doc = newDoc(kind);
 	const { h, finish: done } = handlers(kind);
-	const sc = new XmlScanner(h);
+	const sc = new XmlScanner(h, { deadline });
 	try {
 		for (let i = 0; i < xml.length; i += 1 << 20) sc.write(xml.slice(i, i + (1 << 20)));
 	} catch (e) {
@@ -301,9 +301,10 @@ export const flatOdfReader: FileReader = {
 	exts: ["fodt", "fods", "fodp"],
 	read: (bytes, ctx) =>
 		guard(bytes, ctx, () => {
+			checkDeadline(ctx);
 			const d = decodeFile(bytes);
 			if (!d) throw new Error("binary");
-			const { doc, kind } = extractFlatOdf(d.text);
+			const { doc, kind } = extractFlatOdf(d.text, ctx.deadline);
 			return toOdfResult(doc, kind, ctx);
 		}),
 };

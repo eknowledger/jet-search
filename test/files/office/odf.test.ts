@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { flatOdfReader, odfReader } from "../../../src/files/readers/office/odf";
-import { allText, makeZip, read, utf8 } from "./helpers";
+import { allText, ctx, makeZip, read, utf8 } from "./helpers";
 import { robustness } from "./robustness";
 
 const NS =
@@ -60,6 +60,12 @@ describe("odf", () => {
 		const xml = `<?xml version="1.0" encoding="UTF-8"?><office:document ${NS} office:mimetype="application/vnd.oasis.opendocument.text"><office:body><office:text><text:p>Flat Walnut text</text:p></office:text></office:body></office:document>`;
 		const r = await read(flatOdfReader, utf8(xml), "fodt");
 		expect(r.units.map((u) => u.text)).toEqual(["Flat Walnut text\n"]);
+	});
+
+	it("stops a flat file at the deadline", async () => {
+		const xml = `<office:document ${NS} office:mimetype="application/vnd.oasis.opendocument.text"><office:body><office:text>${"<text:p>Kiosk</text:p>".repeat(20000)}</office:text></office:body></office:document>`;
+		const late = flatOdfReader.read(utf8(xml), ctx("fodt", {}, { deadline: performance.now() - 1 }));
+		await expect(late).rejects.toMatchObject({ name: "ReadError", code: "timeout" });
 	});
 
 	robustness(odfReader, "odt", odt);
