@@ -5,7 +5,10 @@ import { openCfb } from "../../../src/files/readers/common/cfb";
 import { XmlScanner } from "../../../src/files/readers/common/xml";
 import { iwaDecompress, iworkReader, snappyRaw } from "../../../src/files/readers/office/legacy/iwork";
 import { decompressRtf } from "../../../src/files/readers/office/legacy/lzfu";
+import { bibRecords } from "../../../src/files/readers/office/bib";
+import { formatCell, isDateFmt } from "../../../src/files/readers/office/numfmt";
 import { rtfReader, rtfToText } from "../../../src/files/readers/office/rtf";
+import { extractSubs } from "../../../src/files/readers/office/subs";
 import { ReadError } from "../../../src/files/readers/types";
 import { stream, writeCfb } from "./cfb-writer";
 import { ctx, makeZip, utf8 } from "./helpers";
@@ -143,5 +146,33 @@ describe("the XML scanner on hostile input", () => {
 		const t0 = performance.now();
 		collect([evil]);
 		expect(performance.now() - t0).toBeLessThan(3000);
+	});
+});
+
+describe("regular expressions on file text stay linear", () => {
+	const ms = (fn: () => unknown): number => {
+		const t0 = performance.now();
+		fn();
+		return performance.now() - t0;
+	};
+	it("BibTeX: entry heads followed by long runs of spaces and no comma", () => {
+		const evil = ("@a{" + " ".repeat(1e5)).repeat(5);
+		expect(ms(() => bibRecords(evil))).toBeLessThan(100);
+		expect(bibRecords("@book{ walnut ,\n title = {Kiosk}}")[0]).toMatchObject({
+			key: "walnut",
+			text: "walnut\nKiosk",
+		});
+	});
+	it("subtitles: a long line of digits, and a cue full of '<'", () => {
+		expect(ms(() => extractSubs("1".repeat(2e5) + "\n"))).toBeLessThan(200);
+		const cue = "00:00:01,000 --> 00:00:02,000\n" + "<".repeat(2e5) + "Atlas\n";
+		expect(ms(() => extractSubs(cue))).toBeLessThan(200);
+		expect(extractSubs("1\n00:00:01,000 --> 00:00:02,000\n<i>Hazel</i>\n").text).toBe("Hazel");
+	});
+	it("number formats: a huge format code is not interpreted", () => {
+		const code = "[".repeat(1e5);
+		expect(ms(() => isDateFmt(code))).toBeLessThan(50);
+		expect(formatCell(code, 1, false)).toBeNull();
+		expect(formatCell("0.00", 1, false)).toBe("1.00");
 	});
 });

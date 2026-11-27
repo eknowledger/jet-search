@@ -9,7 +9,8 @@ import { guardSync, SLICE_CHARS, UnitSink } from "../common/doc";
 import type { FileReader } from "../types";
 import { decodeOrThrow, encodingFlags, finish } from "./text";
 
-const TS = /(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->/;
+// hours have at most three digits: an open digit run before the ":" would make long digit lines quadratic
+const TS = /(?:(\d{1,3}):)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->/;
 
 /** `notes`: WebVTT comments, the title after WEBVTT and named cue identifiers. */
 export type SubsText = { text: string; off: Uint32Array; t: Uint32Array; notes: string[] };
@@ -28,7 +29,7 @@ export const extractSubs = (s: string): SubsText => {
 			t.push(cueStart);
 			text += buf
 				.join(" ")
-				.replace(/<[^>]+>|\{\\[^}]*\}/g, "")
+				.replace(/<[^<>]{1,500}>|\{\\[^{}]{0,500}\}/g, "") // tags and codes are short: bounded, so a long run of "<" stays linear
 				.replace(/\s+/g, " ")
 				.trim();
 		}

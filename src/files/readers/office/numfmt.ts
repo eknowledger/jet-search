@@ -52,7 +52,11 @@ export const BUILTIN_DATE = new Set([
 	57, 58,
 ]);
 
+/** Excel allows 255 characters in a number format; longer codes are damage and are not interpreted. */
+const MAX_CODE = 255;
+
 export const isDateFmt = (code: string): boolean => {
+	if (code.length > MAX_CODE) return false;
 	const c = code.replace(/"[^"]*"|\\.|\[[^\]]*\]|_.|\*./g, "");
 	return /[ymdhs]/i.test(c) && !/^(general|0|#)/i.test(c.trim());
 };
@@ -219,7 +223,7 @@ const fmtNumber = (c: string, value: number, negSign: boolean): string | null =>
 
 /** The text a cell with this format code shows for `v`; null for General and text formats. */
 export const formatCell = (code: string | undefined, v: number, d1904: boolean): string | null => {
-	if (!code || /^general$/i.test(code) || !Number.isFinite(v)) return null; // an empty cell has no number to show
+	if (!code || code.length > MAX_CODE || /^general$/i.test(code) || !Number.isFinite(v)) return null; // an empty cell has no number to show
 	const secs = sections(code);
 	let sec = secs[0]!;
 	let val = v;

@@ -31,14 +31,39 @@ export type BibRecord = { type: string; key: string; text: string };
 /** `@type{key, field = {value} | "value" | 123, ...}` records. */
 export const bibRecords = (s: string): BibRecord[] => {
 	const out: BibRecord[] = [];
-	const re = /@(\w+)\s*[{(]\s*([^,\s]*)\s*,/g; // the key may be empty ("@misc{," from some exporters)
+	// "@type{" or "@type(", then the key (no comma, no space; it may be empty, as in "@misc{," from some
+	// exporters) and a comma: scanned by hand, as a regex with spaces around an optional key backtracks badly
+	const re = /@(\w+)\s*[{(]/g;
+	const space = (i: number): boolean => {
+		const c = s.charCodeAt(i); // the characters of \s, without a regex per character
+		return (
+			c === 32 ||
+			(c >= 9 && c <= 13) ||
+			c === 0xa0 ||
+			c === 0x1680 ||
+			(c >= 0x2000 && c <= 0x200a) ||
+			c === 0x2028 ||
+			c === 0x2029 ||
+			c === 0x202f ||
+			c === 0x205f ||
+			c === 0x3000 ||
+			c === 0xfeff
+		);
+	};
 	let m: RegExpExecArray | null;
 	while ((m = re.exec(s))) {
 		const type = m[1]!;
 		if (/^(comment|string|preamble)$/i.test(type)) continue;
-		let p = re.lastIndex;
+		let q = re.lastIndex;
+		while (space(q)) q++;
+		const k0 = q;
+		while (q < s.length && s[q] !== "," && !space(q)) q++;
+		const key = s.slice(k0, q);
+		while (space(q)) q++;
+		if (s[q] !== ",") continue; // not an entry head: search on after the "{"
+		let p = q + 1;
+		re.lastIndex = p;
 		const fields: string[] = [];
-		const key = m[2]!;
 		for (;;) {
 			const f = /\s*([A-Za-z][\w-]*)\s*=\s*/y;
 			f.lastIndex = p;
