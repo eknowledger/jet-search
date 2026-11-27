@@ -856,16 +856,26 @@ export class PdfDoc {
 	}
 
 	decodeRaw(s: Stream): Uint8Array {
+		const r = this.decodeFilters(s, this.opts.maxStream);
+		return r.filter === null ? r.data : new Uint8Array(0); // image filters (DCT, JPX, CCITT, JBIG2): no text
+	}
+
+	/**
+	 * Decryption and the general filters, up to the first image filter (DCT, JPX, CCITT, JBIG2) or unknown filter, which
+	 * is returned with its parameters and the bytes it applies to. `maxOut` caps each Flate, LZW and RunLength output.
+	 * Streams with a negative number (inline images, already inside a decrypted content stream) are not decrypted.
+	 */
+	decodeFilters(s: Stream, maxOut: number): { data: Uint8Array; filter: string | null; parms: PdfObj } {
 		let data = s.raw;
 		const d = s.dict;
 		const enc = this.enc;
-		if (enc && enc.ok && enc.method !== "None" && d.Type !== "/XRef") {
+		if (enc && enc.ok && enc.method !== "None" && d.Type !== "/XRef" && !(s.num < 0)) {
 			if (!(d.Type === "/Metadata" && enc.E.EncryptMetadata === false))
 				data = this.decryptBytes(data, s.num, s.gen);
 		}
 		let f = this.get(d.Filter);
 		let parms = this.get(d.DecodeParms || d.DP);
-		if (f === undefined || f === null) return data;
+		if (f === undefined || f === null) return { data, filter: null, parms: null };
 		if (!Array.isArray(f)) {
 			f = [f];
 			parms = [parms];
@@ -880,14 +890,14 @@ export class PdfDoc {
 			switch (name) {
 				case "/FlateDecode":
 				case "/Fl":
-					data = inflate(data, this.opts.maxStream);
+					data = inflate(data, maxOut);
 					// the stream went on past the cap: it was cut there
 					if (inflateHitCap()) this.limited = this.limited || "bytes";
 					data = predictor(data, pr);
 					break;
 				case "/LZWDecode":
 				case "/LZW":
-					data = lzw(data, pr && (pr as PdfDict).EarlyChange === 0 ? 0 : 1, this.opts.maxStream);
+					data = lzw(data, pr && (pr as PdfDict).EarlyChange === 0 ? 0 : 1, maxOut);
 					if (lzwHitCap()) this.limited = this.limited || "bytes";
 					data = predictor(data, pr);
 					break;
@@ -901,13 +911,13 @@ export class PdfDoc {
 					break;
 				case "/RunLengthDecode":
 				case "/RL":
-					data = runLength(data, Math.min(this.opts.maxStream, 1 << 25));
+					data = runLength(data, Math.min(maxOut, 1 << 25));
 					break;
 				default:
-					return new Uint8Array(0); // image filters (DCT, JPX, CCITT, JBIG2): no text
+					return { data, filter: typeof name === "string" ? name : "?", parms: pr };
 			}
 		}
-		return data;
+		return { data, filter: null, parms: null };
 	}
 
 	// -- page tree --
