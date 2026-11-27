@@ -1,0 +1,1239 @@
+/**
+ * The document: cross-reference table (or a rebuild by scanning for objects), object streams, decryption, stream
+ * decoding with byte budgets, the page tree and fonts.
+ */
+import { cidTable } from "./cid";
+import { parseCMap, parseEncCMap, type CodeSpace, type EncCMap } from "./cmap";
+import { aes256Key, aesCbcDecrypt, md5, PAD, rc4 } from "./crypt";
+import { aglLookup, baseEnc, LEGACY_FONT_RE, legacyLabel, stdWidthsFor } from "./encodings";
+import { ascii85, asciiHex, lzw, predictor, runLength } from "./filters";
+import { isSfnt, parseCFF, parseTrueTypeGidToUni, parseType1Encoding, unwrapCFF } from "./fontfile";
+import { inflate, inflateHitCap } from "./inflate";
+import { CC, Cmd, EMPTY, EOF, Lexer, Ref, Stream, type PdfDict, type PdfObj } from "./lexer";
+
+export type DocOptions = {
+	/** Most bytes one Flate stream may inflate to. */
+	maxStream: number;
+	maxObjs: number;
+	skipArtifacts: boolean;
+	/** `performance.now()` value after which decoding stops; 0 = none. */
+	deadline: number;
+	/** Decoded content bytes per document and per page, repeats included. */
+	maxDocBytes: number;
+	maxPageBytes: number;
+	maxCMapEntries: number;
+	maxWidths: number;
+	/** Take unmapped codes of Identity-H fonts as Unicode (what other readers do). */
+	guessUnmapped: boolean;
+	/** Most bytes all stream decoding of the document may produce; past it every decode returns nothing. */
+	maxTotalDecoded: number;
+	/** Gap between TJ glyphs, in thousandths of an em, that counts as a space. */
+	thr?: number;
+};
+
+type XrefEntry = { t: 0 } | { t: 1; o: number; g: unknown } | { t: 2; s: number; i: number };
+type ObjStm = { data: Uint8Array; nums: number[]; offs: number[]; first: number };
+type EncState = {
+	method: string;
+	strMethod: string;
+	V: number;
+	R: number;
+	key: Uint8Array | null;
+	ok: boolean;
+	E: PdfDict;
+	unsupported?: string;
+};
+export type PageRef = { dict: PdfDict; inh: PdfDict };
+
+/** Code to text: a Map, or the font-program and character-collection lookup for CID fonts. */
+export type UniLookup = { get(c: number): string | undefined; size: number };
+
+export type Font = {
+	type0: boolean;
+	toUni: UniLookup | null;
+	enc: string[] | null;
+	widths: number[] | null;
+	first: number;
+	dw: number;
+	w: Map<number, number> | null;
+	missing: number;
+	unsupported: boolean;
+	spaces: CodeSpace[] | null;
+	utf16: boolean;
+	name: string;
+	legacyFont?: boolean;
+	guessAll?: boolean;
+	vertical?: boolean;
+	w1?: number;
+	w2?: Map<number, number>;
+	legacy?: TextDecoder;
+	codeBytes?: number;
+	cidIdentity?: boolean;
+	guess?: boolean;
+	ecm?: EncCMap;
+	minCode?: number;
+	varLen?: boolean;
+	cidText?: UniLookup;
+	std?: Map<number, number> | null;
+	type3?: boolean;
+	fm?: PdfObj;
+	wscale?: number;
+	guessed?: number;
+};
+
+/** A message from anything thrown, as the reader reports it. */
+export const errText = (e: unknown): string => {
+	const m: unknown = (e && (e as { message?: unknown }).message) || e;
+	return String(m);
+};
+
+const DEFAULTS: DocOptions = {
+	maxStream: 1 << 27,
+	maxObjs: 1e6,
+	skipArtifacts: false,
+	deadline: 0,
+	maxDocBytes: 2 ** 31,
+	maxPageBytes: 1 << 27,
+	maxCMapEntries: 2e6,
+	maxWidths: 131072,
+	guessUnmapped: true,
+	maxTotalDecoded: Infinity,
+};
+
+export class PdfDoc {
+	opts: DocOptions;
+	cnt: Record<string, number> = {};
+	decCache = new Map<number, Uint8Array>();
+	encCache = new Map<number, EncCMap>();
+	decCacheBytes = 0;
+	pageBytesTotal = 0;
+	decodedTotal = 0;
+	limited: string | null = null;
+	b: Uint8Array;
+	xref = new Map<number, XrefEntry>();
+	cache = new Map<number, PdfObj>();
+	objstm = new Map<number, ObjStm>();
+	fonts = new Map<number, Font>();
+	trailer: PdfDict | null = null;
+	warn: string[] = [];
+	enc: EncState | null = null;
+	rebuilt = false;
+	hdr = 0;
+	pages: PageRef[] | null = null;
+	encObjNum?: number;
+	fontErrors?: number;
+	fontErr1?: string;
+
+	constructor(bytes: Uint8Array, opts: Partial<DocOptions> = {}) {
+		this.opts = Object.assign({}, DEFAULTS, opts);
+		this.b = bytes;
+		const head = bytes.subarray(0, 1024);
+		for (let i = 0; i + 4 < head.length; i++)
+			if (head[i] === 37 && head[i + 1] === 80 && head[i + 2] === 68 && head[i + 3] === 70) {
+				this.hdr = i;
+				break;
+			}
+		try {
+			this.loadXref();
+		} catch (e) {
+			this.warn.push("xref:" + errText(e));
+		}
+		try {
+			this.setupEncryption();
+		} catch (e) {
+			this.warn.push("enc:" + errText(e));
+		}
+		if (!this.trailer || !this.trailer.Root || !this.root()) {
+			this.rebuild();
+			this.enc = null;
+			try {
+				this.setupEncryption();
+			} catch (e) {
+				this.warn.push("enc:" + errText(e));
+			}
+		}
+		this.pages = null;
+	}
+
+	root(): PdfDict | null {
+		try {
+			const r = this.get((this.trailer as PdfDict).Root) as PdfDict;
+			return r && this.get(r.Pages) ? r : null;
+		} catch {
+			return null;
+		}
+	}
+
+	loadXref(): void {
+		const b = this.b;
+		let s = -1;
+		const tailStart = Math.max(0, b.length - 2048);
+		for (let i = b.length - 9; i >= tailStart; i--)
+			if (
+				b[i] === 115 &&
+				b[i + 1] === 116 &&
+				b[i + 2] === 97 &&
+				b[i + 3] === 114 &&
+				b[i + 4] === 116 &&
+				b[i + 5] === 120 &&
+				b[i + 6] === 114
+			) {
+				s = i;
+				break;
+			}
+		if (s < 0) throw new Error("no startxref");
+		const lx = new Lexer(b, s + 9);
+		let off = lx.read();
+		if (typeof off !== "number") throw new Error("bad startxref");
+		const seen = new Set<unknown>();
+		const queue: unknown[] = [off];
+		while (queue.length) {
+			off = queue.shift() as number;
+			if (seen.has(off) || seen.size > 200) continue;
+			seen.add(off);
+			const tr = this.readXrefAt(off + this.hdr);
+			if (!this.trailer) this.trailer = tr;
+			if (tr.XRefStm) queue.unshift(tr.XRefStm);
+			if (typeof tr.Prev === "number") queue.push(tr.Prev);
+		}
+	}
+
+	readXrefAt(p: number): PdfDict {
+		const b = this.b;
+		const lx = new Lexer(b, p);
+		lx.ws();
+		if (b[lx.p] === 120) {
+			// "xref"
+			lx.read();
+			for (;;) {
+				const a = lx.read();
+				if (a instanceof Cmd && a.c === "trailer") break;
+				if (typeof a !== "number") throw new Error("bad xref");
+				const cnt = lx.read();
+				if (typeof cnt !== "number") throw new Error("bad xref count");
+				for (let i = 0; i < cnt; i++) {
+					const o = lx.read(),
+						g = lx.read(),
+						t = lx.read();
+					if (typeof o !== "number" || !(t instanceof Cmd)) throw new Error("bad xref entry");
+					if (t.c === "n" && !this.xref.has(a + i)) this.xref.set(a + i, { t: 1, o: o + this.hdr, g });
+					else if (t.c === "f" && !this.xref.has(a + i)) this.xref.set(a + i, { t: 0 });
+				}
+			}
+			const tr = lx.read();
+			if (!tr || typeof tr !== "object") throw new Error("bad trailer");
+			return tr as PdfDict;
+		}
+		const obj = this.readIndirectAt(p, true);
+		if (!(obj instanceof Stream)) throw new Error("xref stream expected");
+		const d = obj.dict;
+		const data = this.decode(obj);
+		const W = d.W as number[];
+		const idx = (d.Index || [0, d.Size]) as number[];
+		let q = 0;
+		const w0 = W[0]!,
+			w1 = W[1]!,
+			w2 = W[2]!,
+			rl = w0 + w1 + w2;
+		const rd = (n: number): number => {
+			let v = 0;
+			for (let i = 0; i < n; i++) v = v * 256 + data[q++]!;
+			return v;
+		};
+		for (let k = 0; k + 1 < idx.length; k += 2)
+			for (let i = 0; i < idx[k + 1]! && q + rl <= data.length; i++) {
+				const t = w0 ? rd(w0) : 1,
+					f2 = rd(w1),
+					f3 = rd(w2),
+					n = idx[k]! + i;
+				if (this.xref.has(n)) continue;
+				if (t === 1) this.xref.set(n, { t: 1, o: f2 + this.hdr, g: f3 });
+				else if (t === 2) this.xref.set(n, { t: 2, s: f2, i: f3 });
+				else this.xref.set(n, { t: 0 });
+			}
+		return d;
+	}
+
+	/** No usable cross-reference table: find every "N G obj" in the file, then the trailer or the catalog. */
+	rebuild(): void {
+		this.rebuilt = true;
+		this.xref.clear();
+		this.cache.clear();
+		this.objstm.clear();
+		this.decCache.clear();
+		this.decCacheBytes = 0;
+		this.trailer = null;
+		const b = this.b;
+		const n = b.length;
+		const found: [number, number, number][] = [];
+		for (let i = 0; i + 3 < n; i++) {
+			if (
+				b[i] === 111 &&
+				b[i + 1] === 98 &&
+				b[i + 2] === 106 &&
+				(i + 3 >= n || CC[b[i + 3]!] !== 0 || b[i + 3] === 60 || b[i + 3] === 91) &&
+				i > 4 &&
+				CC[b[i - 1]!] === 1
+			) {
+				let p = i - 1;
+				while (p >= 0 && CC[b[p]!] === 1) p--;
+				const e2 = p;
+				while (p >= 0 && b[p]! >= 48 && b[p]! <= 57) p--;
+				if (p === e2) continue;
+				const g = +String.fromCharCode(...b.subarray(p + 1, e2 + 1));
+				while (p >= 0 && CC[b[p]!] === 1) p--;
+				const e1 = p;
+				while (p >= 0 && b[p]! >= 48 && b[p]! <= 57) p--;
+				if (p === e1) continue;
+				const num = +String.fromCharCode(...b.subarray(p + 1, e1 + 1));
+				found.push([num, g, p + 1]);
+			}
+		}
+		for (const [num, g, off] of found) this.xref.set(num, { t: 1, o: off, g }); // later definitions win
+		let trailer: PdfDict | null = null;
+		for (let i = n - 8; i >= 0; i--)
+			if (
+				b[i] === 116 &&
+				b[i + 1] === 114 &&
+				b[i + 2] === 97 &&
+				b[i + 3] === 105 &&
+				b[i + 4] === 108 &&
+				b[i + 5] === 101 &&
+				b[i + 6] === 114
+			) {
+				try {
+					const t = new Lexer(b, i + 7).read() as PdfDict;
+					if (t && t.Root) {
+						trailer = t;
+						break;
+					}
+				} catch {
+					/* not a trailer */
+				}
+			}
+		// cross-reference streams and object streams
+		for (const [num, e] of Array.from(this.xref)) {
+			if (e.t !== 1) continue;
+			let o: PdfObj;
+			try {
+				o = this.readIndirectAt(e.o, false);
+			} catch {
+				continue;
+			}
+			if (o instanceof Stream) {
+				const ty = o.dict.Type;
+				if (ty === "/XRef" && !trailer && o.dict.Root) trailer = o.dict;
+				else if (ty === "/ObjStm") {
+					try {
+						const st = this.loadObjStm(num);
+						for (let i = 0; i < st.nums.length; i++)
+							if (!this.xref.has(st.nums[i]!) || this.xref.get(st.nums[i]!)!.t !== 1)
+								this.xref.set(st.nums[i]!, { t: 2, s: num, i });
+					} catch {
+						/* unreadable object stream */
+					}
+				}
+			}
+		}
+		if (!trailer)
+			for (const [num] of this.xref) {
+				let o: PdfObj;
+				try {
+					o = this.get(new Ref(num, 0));
+				} catch {
+					continue;
+				}
+				if (o && !(o instanceof Stream) && (o as PdfDict).Type === "/Catalog") {
+					trailer = { Root: new Ref(num, 0) };
+					break;
+				}
+			}
+		this.trailer = trailer || {};
+		this.cache.clear();
+		this.warn.push("rebuilt-xref");
+	}
+
+	readIndirectAt(p: number, noDecrypt: boolean): PdfObj {
+		const lx = new Lexer(this.b, p);
+		const n = lx.read(),
+			g = lx.read(),
+			kw = lx.read();
+		if (typeof n !== "number" || !(kw instanceof Cmd) || kw.c !== "obj") throw new Error("bad obj at " + p);
+		const o = lx.read();
+		if (
+			o &&
+			typeof o === "object" &&
+			!(o instanceof Cmd) &&
+			!(o instanceof Uint8Array) &&
+			!Array.isArray(o) &&
+			!(o instanceof Ref)
+		) {
+			lx.ws();
+			const b = this.b;
+			if (
+				b[lx.p] === 115 &&
+				b[lx.p + 1] === 116 &&
+				b[lx.p + 2] === 114 &&
+				b[lx.p + 3] === 101 &&
+				b[lx.p + 4] === 97 &&
+				b[lx.p + 5] === 109
+			) {
+				let s = lx.p + 6;
+				if (b[s] === 13) s++;
+				if (b[s] === 10) s++;
+				const od = o as PdfDict;
+				let len = od.Length;
+				if (len instanceof Ref) {
+					try {
+						len = this.get(len);
+					} catch {
+						len = -1;
+					}
+				}
+				let e = -1;
+				if (typeof len === "number" && len >= 0 && s + len <= b.length) {
+					// check that endstream follows
+					const l2 = new Lexer(b, s + len);
+					l2.ws();
+					if (b[l2.p] === 101 && b[l2.p + 1] === 110 && b[l2.p + 2] === 100 && b[l2.p + 3] === 115)
+						e = s + len;
+				}
+				if (e < 0) e = this.findEndstream(s);
+				return new Stream(od, b.subarray(s, e), n, g as number);
+			}
+		}
+		if (!noDecrypt && this.enc && o != null) return this.decryptObj(o as PdfObj, n, g as number);
+		return o as PdfObj;
+	}
+
+	findEndstream(s: number): number {
+		const b = this.b;
+		const pat = [101, 110, 100, 115, 116, 114, 101, 97, 109];
+		outer: for (let i = s; i + 9 <= b.length; i++) {
+			if (b[i] !== 101) continue;
+			for (let k = 1; k < 9; k++) if (b[i + k] !== pat[k]) continue outer;
+			let e = i;
+			if (b[e - 1] === 10) e--;
+			if (b[e - 1] === 13) e--;
+			return e;
+		}
+		return b.length;
+	}
+
+	loadObjStm(num: number): ObjStm {
+		let st = this.objstm.get(num);
+		if (st) return st;
+		const s = this.get(new Ref(num, 0));
+		if (!(s instanceof Stream)) throw new Error("objstm");
+		const data = this.decode(s);
+		const N = s.dict.N as number,
+			first = s.dict.First as number;
+		const lx = new Lexer(data);
+		const nums: number[] = [],
+			offs: number[] = [];
+		for (let i = 0; i < N; i++) {
+			const a = lx.read(),
+				c = lx.read();
+			if (typeof a !== "number" || typeof c !== "number") break;
+			nums.push(a);
+			offs.push(c);
+		}
+		st = { data, nums, offs, first };
+		this.objstm.set(num, st);
+		if (this.objstm.size > 8) this.objstm.delete(this.objstm.keys().next().value!);
+		return st;
+	}
+
+	/** Resolves references (at most 20 deep). */
+	get(o: PdfObj): PdfObj {
+		let n = 0;
+		while (o instanceof Ref) {
+			if (++n > 20) return null;
+			const c = this.cache.get(o.n);
+			if (c !== undefined) {
+				o = c;
+				continue;
+			}
+			const e = this.xref.get(o.n);
+			let v: PdfObj = null;
+			if (e && e.t === 1) {
+				try {
+					v = this.readIndirectAt(e.o, false);
+				} catch {
+					v = null;
+				}
+			} else if (e && e.t === 2) {
+				try {
+					const st = this.loadObjStm(e.s);
+					let i = e.i;
+					if (st.nums[i] !== o.n) i = st.nums.indexOf(o.n);
+					if (i >= 0) {
+						const lx = new Lexer(st.data, st.first + st.offs[i]!);
+						const t = lx.read();
+						v = t instanceof Cmd || t === EOF ? null : t;
+					}
+				} catch {
+					v = null;
+				}
+			}
+			if (this.cache.size > 20000) this.cache.clear();
+			this.cache.set(o.n, v);
+			o = v;
+		}
+		return o;
+	}
+
+	// -- encryption --
+	setupEncryption(): void {
+		const t = this.trailer;
+		if (!t || !t.Encrypt) return;
+		const E = this.get(t.Encrypt) as PdfDict;
+		if (!E) return;
+		const id0 = ((this.get(t.ID) || []) as PdfObj[])[0];
+		const idb = id0 instanceof Uint8Array ? id0 : new Uint8Array(0);
+		const V = (E.V as number) | 0,
+			R = (E.R as number) | 0;
+		let keyLen = ((E.Length as number) || 40) / 8;
+		const cfmMethod = (cfm: PdfObj): string =>
+			cfm === "/AESV2" ? "AES" : cfm === "/AESV3" ? "AES256" : cfm === "/V2" ? "RC4" : "None";
+		let method = "RC4";
+		if (V >= 4) {
+			const cf = (this.get(E.CF) || {}) as PdfDict;
+			const stmf = E.StmF ? (E.StmF as string).slice(1) : "Identity";
+			const f = (this.get(cf[stmf]) || {}) as PdfDict;
+			method = cfmMethod(f.CFM);
+			if (V === 4) {
+				const L = this.get(f.Length);
+				keyLen = typeof L === "number" && L > 0 ? (L <= 32 ? L : L / 8) : 16;
+			}
+		}
+		const O = E.O as Uint8Array,
+			P = (E.P as number) | 0;
+		let strMethod = method;
+		if (V >= 4) {
+			const cf = (this.get(E.CF) || {}) as PdfDict;
+			const sf = E.StrF ? (E.StrF as string).slice(1) : "Identity";
+			const f = (this.get(cf[sf]) || {}) as PdfDict;
+			strMethod = cfmMethod(f.CFM);
+		}
+		const enc: EncState = { method, strMethod, V, R, key: null, ok: false, E };
+		this.enc = enc;
+		if (method === "None" && strMethod === "None") {
+			enc.ok = true;
+			this.cache.clear();
+			this.decCache.clear();
+			return;
+		}
+		if (E.Filter !== undefined && E.Filter !== "/Standard") {
+			enc.unsupported = "handler " + (E.Filter as string);
+			this.warn.push("encrypted-" + enc.unsupported);
+			return;
+		}
+		if (R >= 5) {
+			if (R > 6 || method !== "AES256") {
+				enc.unsupported = "R" + R + "/" + method;
+				this.warn.push("encrypted-" + enc.unsupported);
+				return;
+			}
+			const fk = aes256Key(E, R);
+			if (fk) {
+				enc.key = fk;
+				enc.ok = true;
+				this.encObjNum = t.Encrypt instanceof Ref ? t.Encrypt.n : -1;
+			} else this.warn.push("encrypted-needs-password");
+			this.cache.clear();
+			this.objstm.clear();
+			this.decCache.clear();
+			this.decCacheBytes = 0;
+			return;
+		}
+		const parts = [
+			PAD,
+			O.subarray(0, 32),
+			Uint8Array.from([P & 255, (P >> 8) & 255, (P >> 16) & 255, (P >> 24) & 255]),
+			idb,
+		];
+		if (R >= 4 && E.EncryptMetadata === false) parts.push(Uint8Array.from([255, 255, 255, 255]));
+		let tot = 0;
+		for (const p of parts) tot += p.length;
+		const buf = new Uint8Array(tot);
+		let q = 0;
+		for (const p of parts) {
+			buf.set(p, q);
+			q += p.length;
+		}
+		let h = md5(buf);
+		if (R >= 3) for (let i = 0; i < 50; i++) h = md5(h.subarray(0, keyLen));
+		const key = h.subarray(0, keyLen);
+		// check against U (empty user password)
+		let ok: boolean;
+		const U = E.U as Uint8Array;
+		if (R === 2) ok = rc4(key, PAD).every((v, i) => v === U[i]);
+		else {
+			const b2 = new Uint8Array(32 + idb.length);
+			b2.set(PAD);
+			b2.set(idb, 32);
+			let x = md5(b2);
+			x = rc4(key, x);
+			for (let i = 1; i <= 19; i++) {
+				const k2 = key.map((v) => v ^ i);
+				x = rc4(k2, x);
+			}
+			ok = x.every((v, i) => v === U[i]);
+		}
+		enc.key = key;
+		enc.ok = ok;
+		this.encObjNum = t.Encrypt instanceof Ref ? t.Encrypt.n : -1;
+		if (!ok) this.warn.push("encrypted-needs-password");
+		this.cache.clear();
+		this.objstm.clear();
+		this.decCache.clear();
+		this.decCacheBytes = 0;
+	}
+
+	objKey(n: number, g: number, method: string): Uint8Array {
+		const k = this.enc!.key!;
+		if (method === "AES256") return k;
+		const e = new Uint8Array(k.length + 5 + (method === "AES" ? 4 : 0));
+		e.set(k);
+		let p = k.length;
+		e[p++] = n & 255;
+		e[p++] = (n >> 8) & 255;
+		e[p++] = (n >> 16) & 255;
+		e[p++] = g & 255;
+		e[p++] = (g >> 8) & 255;
+		if (method === "AES") {
+			e[p++] = 0x73;
+			e[p++] = 0x41;
+			e[p++] = 0x6c;
+			e[p] = 0x54;
+		}
+		return md5(e).subarray(0, Math.min(k.length + 5, 16));
+	}
+
+	decryptBytes(data: Uint8Array, n: number, g: number, isString?: boolean): Uint8Array {
+		if (!this.enc || !this.enc.ok) return data;
+		const m = isString ? this.enc.strMethod : this.enc.method;
+		if (m === "None") return data;
+		const k = this.objKey(n, g, m);
+		return m === "RC4" ? rc4(k, data) : data.length >= 32 ? aesCbcDecrypt(k, data) : new Uint8Array(0);
+	}
+
+	decryptObj(o: PdfObj, n: number, g: number): PdfObj {
+		if (!this.enc!.ok || n === this.encObjNum) return o;
+		const walk = (v: PdfObj, d: number): PdfObj => {
+			if (v instanceof Uint8Array) return this.decryptBytes(v, n, g, true);
+			if (d > 30) return v;
+			if (Array.isArray(v)) return v.map((x) => walk(x, d + 1));
+			if (v && typeof v === "object" && !(v instanceof Ref) && !(v instanceof Cmd)) {
+				const dv = v as PdfDict;
+				for (const k in dv) dv[k] = walk(dv[k], d + 1);
+			}
+			return v;
+		};
+		return walk(o, 0);
+	}
+
+	// -- stream decoding --
+	/** Cached by object number (a stream drawn or referenced again is decoded once); stops at the deadline. */
+	decode(s: Stream): Uint8Array {
+		if (this.opts.deadline && performance.now() > this.opts.deadline) {
+			this.limited = this.limited || "time";
+			return EMPTY;
+		}
+		const key = s.num;
+		if (typeof key === "number") {
+			const c = this.decCache.get(key);
+			if (c) return c;
+		}
+		if (this.decodedTotal >= this.opts.maxTotalDecoded) {
+			this.limited = this.limited || "bytes";
+			return EMPTY;
+		}
+		const d = this.decodeRaw(s);
+		this.decodedTotal += d.length;
+		if (typeof key === "number" && d.length <= 8 << 20) {
+			this.decCache.set(key, d);
+			this.decCacheBytes += d.length;
+			while (this.decCacheBytes > 96 << 20 && this.decCache.size > 1) {
+				const k0 = this.decCache.keys().next().value!;
+				this.decCacheBytes -= this.decCache.get(k0)!.length;
+				this.decCache.delete(k0);
+			}
+		}
+		return d;
+	}
+
+	/** Page-level use (content parts and form XObjects): counts toward the per-page and per-document budgets, repeats included. */
+	decodeCounted(s: Stream, pt: { bytes: number; truncated?: boolean }): Uint8Array {
+		if (pt.bytes > this.opts.maxPageBytes || this.pageBytesTotal > this.opts.maxDocBytes) {
+			pt.truncated = true;
+			this.limited = this.limited || "bytes";
+			return EMPTY;
+		}
+		const d = this.decode(s);
+		pt.bytes += d.length + 1;
+		this.pageBytesTotal += d.length + 1;
+		return d;
+	}
+
+	decodeRaw(s: Stream): Uint8Array {
+		let data = s.raw;
+		const d = s.dict;
+		const enc = this.enc;
+		if (enc && enc.ok && enc.method !== "None" && d.Type !== "/XRef") {
+			if (!(d.Type === "/Metadata" && enc.E.EncryptMetadata === false))
+				data = this.decryptBytes(data, s.num, s.gen);
+		}
+		let f = this.get(d.Filter);
+		let parms = this.get(d.DecodeParms || d.DP);
+		if (f === undefined || f === null) return data;
+		if (!Array.isArray(f)) {
+			f = [f];
+			parms = [parms];
+		} else if (!Array.isArray(parms)) {
+			const p0 = parms;
+			parms = f.map((_, i) => (i === 0 ? p0 : null));
+		}
+		const pa = parms;
+		for (let i = 0; i < f.length; i++) {
+			const name = this.get(f[i]);
+			const pr = this.get(pa[i]);
+			switch (name) {
+				case "/FlateDecode":
+				case "/Fl":
+					data = inflate(data, this.opts.maxStream);
+					// the stream went on past the cap: it was cut there
+					if (inflateHitCap()) this.limited = this.limited || "bytes";
+					data = predictor(data, pr);
+					break;
+				case "/LZWDecode":
+				case "/LZW":
+					data = predictor(lzw(data, pr && (pr as PdfDict).EarlyChange === 0 ? 0 : 1), pr);
+					break;
+				case "/ASCII85Decode":
+				case "/A85":
+					data = ascii85(data);
+					break;
+				case "/ASCIIHexDecode":
+				case "/AHx":
+					data = asciiHex(data);
+					break;
+				case "/RunLengthDecode":
+				case "/RL":
+					data = runLength(data, Math.min(this.opts.maxStream, 1 << 25));
+					break;
+				default:
+					return new Uint8Array(0); // image filters (DCT, JPX, CCITT, JBIG2): no text
+			}
+		}
+		return data;
+	}
+
+	// -- page tree --
+	pageList(): PageRef[] {
+		if (this.pages) return this.pages;
+		const out: PageRef[] = [];
+		const seen = new Set<number>();
+		const root = this.get((this.trailer as PdfDict).Root) as PdfDict;
+		if (!root) return (this.pages = out);
+		const walk = (nodeRef: PdfObj, inh: PdfDict, depth: number): void => {
+			if (depth > 40 || out.length > 100000) return;
+			const key = nodeRef instanceof Ref ? nodeRef.n : null;
+			if (key !== null) {
+				if (seen.has(key)) return;
+				seen.add(key);
+			}
+			const n = this.get(nodeRef) as PdfDict;
+			if (!n || typeof n !== "object") return;
+			const ni = Object.assign({}, inh);
+			for (const k of ["Resources", "MediaBox", "CropBox", "Rotate"]) if (n[k] !== undefined) ni[k] = n[k];
+			const kids = this.get(n.Kids);
+			if (Array.isArray(kids) && n.Type !== "/Page") {
+				for (const k of kids) walk(k, ni, depth + 1);
+			} else out.push({ dict: n, inh: ni });
+		};
+		walk(root.Pages, {}, 0);
+		if (!out.length) {
+			// fallback: every /Page object
+			for (const [num] of this.xref) {
+				let o: PdfObj;
+				try {
+					o = this.get(new Ref(num, 0));
+				} catch {
+					continue;
+				}
+				if (o && !(o instanceof Stream) && (o as PdfDict).Type === "/Page")
+					out.push({ dict: o as PdfDict, inh: {} });
+			}
+		}
+		return (this.pages = out);
+	}
+
+	// -- fonts --
+	loadFont(fref: PdfObj): Font {
+		const key = fref instanceof Ref ? fref.n : null;
+		if (key !== null && this.fonts.has(key)) return this.fonts.get(key)!;
+		let f: Font;
+		try {
+			f = this.buildFont(this.get(fref));
+		} catch (e) {
+			this.fontErrors = (this.fontErrors || 0) + 1;
+			this.fontErr1 = this.fontErr1 || errText(e).slice(0, 80);
+			f = this.buildFont(null);
+		}
+		if (key !== null) {
+			if (this.fonts.size > 400) this.fonts.clear();
+			this.fonts.set(key, f);
+		}
+		return f;
+	}
+
+	buildFont(fdo: PdfObj): Font {
+		const F: Font = {
+			type0: false,
+			toUni: null,
+			enc: null,
+			widths: null,
+			first: 0,
+			dw: 0,
+			w: null,
+			missing: 500,
+			unsupported: false,
+			spaces: null,
+			utf16: false,
+			name: "",
+		};
+		if (!fdo) {
+			F.enc = baseEnc("Std");
+			return F;
+		}
+		const fd = fdo as PdfDict;
+		if (fd.BaseFont instanceof Ref) this.cnt.baseFontRef = (this.cnt.baseFontRef || 0) + 1;
+		const nm = (v: PdfObj): string => {
+			v = this.get(v);
+			return typeof v === "string" ? v : "";
+		};
+		const st = nm(fd.Subtype).slice(1);
+		F.name = nm(fd.BaseFont).slice(1);
+		const tu = this.get(fd.ToUnicode);
+		if (tu instanceof Stream) {
+			try {
+				const cm = parseCMap(this.decode(tu), {
+					deadline: this.opts.deadline,
+					maxEntries: this.opts.maxCMapEntries,
+				});
+				if (cm.map.size) {
+					F.toUni = cm.map as unknown as UniLookup;
+					F.spaces = cm.spaces;
+				}
+			} catch {
+				/* unreadable ToUnicode */
+			}
+		}
+		// 8-bit Indic fonts whose letters sit on Latin codes: the text comes out as Latin soup
+		if (!F.toUni && LEGACY_FONT_RE.test(F.name)) F.legacyFont = true;
+		if (st === "Type0") return this.buildType0(F, fd);
+		// simple font
+		F.first = (this.get(fd.FirstChar) as number) | 0;
+		const W = this.get(fd.Widths);
+		if (Array.isArray(W))
+			F.widths = W.map((x) => {
+				const v = this.get(x);
+				return typeof v === "number" ? v : 0;
+			});
+		else F.std = stdWidthsFor(F.name);
+		const desc = (this.get(fd.FontDescriptor) || {}) as PdfDict;
+		const mw = this.get(desc.MissingWidth);
+		if (typeof mw === "number") F.missing = mw;
+		else if (/Courier/.test(F.name)) F.missing = 600;
+		else F.missing = 500;
+		const flags = (this.get(desc.Flags) as number) | 0;
+		const symbolic = flags & 4 && !(flags & 32);
+		const e = this.get(fd.Encoding);
+		let base: string | null = null,
+			diffs: PdfObj = null;
+		if (typeof e === "string") base = e.slice(1);
+		else if (e && typeof e === "object") {
+			base = nm((e as PdfDict).BaseEncoding).slice(1) || null;
+			diffs = this.get((e as PdfDict).Differences);
+		}
+		let table: string[];
+		let builtin: string[] | null = null;
+		if (!F.toUni && !base) {
+			try {
+				builtin = this.builtinEncoding(desc);
+			} catch {
+				builtin = null;
+			}
+		}
+		if (base === "WinAnsiEncoding" || base === "MacRomanEncoding") table = baseEnc(base).slice();
+		else if (builtin) table = builtin;
+		else if (st === "TrueType" || (symbolic && !diffs && !st.startsWith("Type3")))
+			table = baseEnc("WinAnsiEncoding").slice();
+		else table = baseEnc("Std").slice();
+		if (diffs) {
+			let c = 0;
+			for (const x of diffs as PdfObj[]) {
+				const v = this.get(x);
+				if (typeof v === "number") c = v;
+				else if (typeof v === "string") {
+					if (c < 256) table[c] = aglLookup(v.slice(1));
+					c++;
+				}
+			}
+		}
+		F.enc = table;
+		if (!F.toUni && diffs) {
+			let named = 0,
+				ok = 0;
+			for (const x of diffs as PdfObj[]) {
+				const v = this.get(x);
+				if (typeof v === "string") {
+					named++;
+					if (aglLookup(v.slice(1))) ok++;
+				}
+			}
+			if (named >= 3 && ok < named * 0.5) F.guess = true;
+		}
+		if (st === "Type3") {
+			F.type3 = true;
+			F.fm = this.get(fd.FontMatrix);
+			const a = Array.isArray(F.fm) ? this.get(F.fm[0]) : 0;
+			if (typeof a === "number" && a > 0 && a < 1) F.wscale = a * 1000;
+			if (!F.toUni) {
+				let named = 0,
+					ok = 0;
+				if (diffs)
+					for (const x of diffs as PdfObj[]) {
+						const v = this.get(x);
+						if (typeof v === "string") {
+							named++;
+							if (aglLookup(v.slice(1))) ok++;
+						}
+					}
+				if (!named || ok < named * 0.3) {
+					F.unsupported = true;
+					F.guess = true;
+				}
+			}
+		}
+		return F;
+	}
+
+	private buildType0(F: Font, fd: PdfDict): Font {
+		F.type0 = true;
+		F.guessAll = !!this.opts.guessUnmapped;
+		const df = (this.get(((this.get(fd.DescendantFonts) || []) as PdfObj[])[0]) || {}) as PdfDict;
+		const dw = this.get(df.DW);
+		F.dw = typeof dw !== "number" ? 1000 : dw;
+		const W = this.get(df.W);
+		const fw = new Map<number, number>();
+		F.w = fw;
+		let wLeft = this.opts.maxWidths;
+		if (Array.isArray(W)) {
+			for (let i = 0; i < W.length && wLeft > 0;) {
+				const c = this.get(W[i]) as number;
+				const nx = this.get(W[i + 1]);
+				if (Array.isArray(nx)) {
+					for (let k = 0; k < nx.length && wLeft-- > 0; k++) fw.set(c + k, this.get(nx[k]) as number);
+					i += 2;
+				} else {
+					const w = this.get(W[i + 2]) as number;
+					if (typeof nx === "number" && nx - c < 70000)
+						for (let k = c; k <= nx && wLeft-- > 0; k++) fw.set(k, w);
+					i += 3;
+				}
+			}
+		}
+		const e = this.get(fd.Encoding);
+		const ename = typeof e === "string" ? e.slice(1) : "";
+		let ecm: EncCMap | null = null;
+		if (e instanceof Stream) {
+			try {
+				ecm = this.encCache.get(e.num) || null;
+				if (!ecm) {
+					ecm = parseEncCMap(this.decode(e), {
+						deadline: this.opts.deadline,
+						maxEntries: this.opts.maxCMapEntries,
+					});
+					if (typeof e.num === "number") this.encCache.set(e.num, ecm);
+				}
+			} catch {
+				ecm = null;
+			}
+			if (ecm && this.get(e.dict.WMode) === 1) ecm.wmode = 1;
+		}
+		F.vertical = ename.endsWith("-V") || !!(ecm && ecm.wmode === 1);
+		if (F.vertical) this.cnt.verticalFont = (this.cnt.verticalFont || 0) + 1;
+		if (F.vertical) {
+			// vertical metrics: DW2 [vy w1], W2 overrides for single CIDs (the advance w1 is what text extraction needs)
+			const dw2 = this.get(df.DW2);
+			F.w1 = Array.isArray(dw2) && typeof this.get(dw2[1]) === "number" ? (this.get(dw2[1]) as number) : -1000;
+			const w2 = new Map<number, number>();
+			F.w2 = w2;
+			const W2 = this.get(df.W2);
+			let l2 = 65536;
+			if (Array.isArray(W2))
+				for (let i = 0; i < W2.length && l2 > 0;) {
+					const c = this.get(W2[i]) as number,
+						nx = this.get(W2[i + 1]);
+					if (Array.isArray(nx)) {
+						for (let k = 0; k + 2 < nx.length && l2-- > 0; k += 3)
+							w2.set(c + k / 3, this.get(nx[k]) as number);
+						i += 2;
+					} else {
+						const w1 = this.get(W2[i + 2]) as number;
+						if (typeof nx === "number" && nx - c < 70000)
+							for (let k = c; k <= nx && l2-- > 0; k++) w2.set(k, w1);
+						i += 5;
+					}
+				}
+		}
+		const leg = ename ? legacyLabel(e as string) : null;
+		// CID to text for fonts without ToUnicode: the font's own cmap, then the Adobe character collection tables
+		const cidText = (): UniLookup | null => {
+			let m: Map<number, string> | null = null;
+			try {
+				m = this.cidFontToUnicode(df);
+			} catch {
+				m = null;
+			}
+			const si = (this.get(df.CIDSystemInfo) || {}) as PdfDict;
+			const ov = this.get(si.Ordering);
+			const tab = cidTable(
+				String(ov instanceof Uint8Array ? String.fromCharCode(...ov) : (ov as string) || "").replace(
+					/^\(|\)$/g,
+					"",
+				),
+			);
+			if (!m && !tab) return null;
+			return {
+				get: (c: number): string | undefined => {
+					const v = m ? m.get(c) : undefined;
+					if (v !== undefined) return v;
+					return tab ? tab(c) : undefined;
+				},
+				size: 1,
+			};
+		};
+		if (leg && !F.toUni) {
+			F.legacy = new TextDecoder(leg);
+			F.codeBytes = 1;
+		} else if (e === "/Identity-H" || e === "/Identity-V") {
+			F.codeBytes = 2;
+			F.cidIdentity = true;
+			if (!F.toUni) {
+				F.toUni = cidText();
+				if (!F.toUni) {
+					F.unsupported = true;
+					F.guess = true;
+				}
+			}
+		} else if (/^Uni.*-UCS2-|^Uni.*-UTF16-/.test(ename)) {
+			F.codeBytes = 2;
+			F.utf16 = true;
+		} else if (ecm) {
+			this.cnt.embeddedCMap = (this.cnt.embeddedCMap || 0) + 1;
+			F.ecm = ecm;
+			F.minCode = ecm.minLen;
+			F.cidIdentity = false;
+			F.codeBytes = ecm.spaces.length ? ecm.spaces[0]![0] : 2;
+			F.varLen = new Set(ecm.spaces.map((x) => x[0])).size > 1;
+			if (!F.toUni) {
+				const ct = cidText();
+				if (ct) F.cidText = ct;
+				else {
+					F.unsupported = true;
+					F.guess = true;
+				}
+			}
+		} else {
+			F.codeBytes = 2;
+			if (!F.toUni) {
+				F.unsupported = true;
+				F.guess = true;
+			}
+		}
+		if (!ecm && F.spaces && F.spaces.length) {
+			F.codeBytes = F.spaces[0]![0];
+			F.varLen = new Set(F.spaces.map((x) => x[0])).size > 1;
+			F.minCode = Math.min(...F.spaces.map((x) => x[0]));
+		}
+		F.toUni = F.toUni || null;
+		return F;
+	}
+
+	builtinEncoding(desc: PdfDict): string[] | null {
+		const f3 = this.get(desc.FontFile3),
+			f1 = this.get(desc.FontFile);
+		if (f3 instanceof Stream) {
+			const cff = parseCFF(unwrapCFF(this.decode(f3)));
+			if (cff.isCID) return null;
+			return cff.codeToName.map((n) => (n ? aglLookup(n) : ""));
+		}
+		if (f1 instanceof Stream) {
+			const t1 = parseType1Encoding(this.decode(f1));
+			if (t1.standard) return null;
+			if (!t1.n) return null;
+			return t1.codeToName.map((n) => (n ? aglLookup(n) : ""));
+		}
+		return null;
+	}
+
+	cidFontToUnicode(df: PdfDict): Map<number, string> | null {
+		const desc = (this.get(df.FontDescriptor) || {}) as PdfDict;
+		const f2 = this.get(desc.FontFile2),
+			f3 = this.get(desc.FontFile3);
+		if (f2 instanceof Stream) {
+			const g2u = parseTrueTypeGidToUni(this.decode(f2), { deadline: this.opts.deadline });
+			if (!g2u) return null;
+			const c2g = this.get(df.CIDToGIDMap);
+			const map = new Map<number, string>();
+			if (c2g instanceof Stream) {
+				const d = this.decode(c2g);
+				for (let cid = 0; cid * 2 + 1 < d.length && cid < 65536; cid++) {
+					const g = (d[cid * 2]! << 8) | d[cid * 2 + 1]!;
+					const u = g2u.get(g);
+					if (u !== undefined) map.set(cid, u);
+				}
+			} else for (const [g, u] of g2u) map.set(g, u);
+			return map.size ? map : null;
+		}
+		if (f3 instanceof Stream) {
+			const raw = this.decode(f3);
+			const opts = { deadline: this.opts.deadline };
+			const cff = parseCFF(unwrapCFF(raw));
+			const map = new Map<number, string>();
+			if (isSfnt(raw) && raw[0] === 0x4f) {
+				// OpenType with CFF outlines: the font's Unicode cmap gives glyph to text, the charset gives glyph to CID
+				this.cnt.openTypeCff = (this.cnt.openTypeCff || 0) + 1;
+				const g2u = parseTrueTypeGidToUni(raw, opts);
+				if (!g2u) return null;
+				for (let g = 1; g < cff.nGlyphs; g++) {
+					const u = g2u.get(g);
+					if (u === undefined) continue;
+					map.set(cff.isCID ? cff.gidToCid![g]! : g, u);
+				}
+				return map.size ? map : null;
+			}
+			if (cff.isCID || !cff.gidToName) return null;
+			for (let g = 1; g < cff.gidToName.length; g++) {
+				const u = aglLookup(cff.gidToName[g]!);
+				if (u) map.set(g, u);
+			}
+			return map.size ? map : null;
+		}
+		return null;
+	}
+}
+
+/** Codes to [text, width in thousandths of an em, code] triplets appended to `out`. Returns the number of glyphs. */
+export const fontDecode = (F: Font, bytes: Uint8Array, out: (string | number)[]): number => {
+	let n = 0;
+	if (F.legacy) {
+		const t = F.legacy.decode(bytes);
+		for (const ch of t) {
+			out.push(ch, F.vertical ? -1000 : ch.charCodeAt(0) < 256 ? 500 : 1000, 0);
+			n++;
+		}
+		return n;
+	}
+	if (F.type0) {
+		const sp = F.ecm ? F.ecm.spaces : F.spaces;
+		const ml = bytes.length;
+		for (let i = 0; i < ml;) {
+			let nb = F.codeBytes || 2,
+				code = 0;
+			if ((F.varLen || F.ecm) && sp && sp.length) {
+				// codespace ranges decide how many bytes make a code
+				let found = false,
+					v = 0;
+				for (let k = 1; k <= 4 && i + k <= ml; k++) {
+					v = v * 256 + bytes[i + k - 1]!;
+					for (const r of sp)
+						if (r[0] === k && v >= r[1] && v <= r[2]) {
+							found = true;
+							break;
+						}
+					if (found) {
+						nb = k;
+						code = v;
+						break;
+					}
+				}
+				if (!found) {
+					nb = Math.min(Math.max(1, F.minCode || 1), ml - i);
+					code = 0;
+					for (let k = 0; k < nb; k++) code = code * 256 + bytes[i + k]!;
+				}
+			} else {
+				if (nb < 1) nb = 1;
+				if (i + nb > ml) break;
+				for (let k = 0; k < nb; k++) code = code * 256 + bytes[i + k]!;
+			}
+			if (nb <= 0) break;
+			i += nb;
+			if (F.utf16 && code >= 0xd800 && code < 0xdc00 && i + 1 < ml) {
+				const lo = (bytes[i]! << 8) | bytes[i + 1]!;
+				if (lo >= 0xdc00 && lo < 0xe000) {
+					i += 2;
+					out.push(String.fromCharCode(code, lo), F.dw, code);
+					n++;
+					continue;
+				}
+			}
+			const cid = F.ecm ? F.ecm.cid(code, nb) : code;
+			let s = F.toUni ? F.toUni.get(code) : F.cidText ? F.cidText.get(cid) : undefined;
+			if (s === undefined) {
+				if (F.utf16) s = String.fromCharCode(code);
+				else if (
+					(F.guess || (F.cidIdentity && F.guessAll)) &&
+					code <= 0x10ffff &&
+					(code < 0xd800 || code > 0xdfff)
+				) {
+					s =
+						code === 0
+							? ""
+							: code < 0x20 || (code >= 0x7f && code <= 0x9f)
+								? " "
+								: String.fromCodePoint(code);
+					if (s) F.guessed = (F.guessed || 0) + 1;
+				} else s = "";
+			}
+			let w: number | undefined;
+			if (F.vertical) {
+				w = F.w2!.get(cid);
+				if (w === undefined) w = F.w1;
+			} else {
+				w = F.w!.get(cid);
+				if (w === undefined) w = F.dw;
+			}
+			out.push(s, w!, code);
+			n++;
+		}
+		return n;
+	}
+	for (let i = 0; i < bytes.length; i++) {
+		const c = bytes[i]!;
+		let s: string | undefined;
+		if (F.toUni) {
+			s = F.toUni.get(c);
+			if (s === undefined) s = F.enc![c];
+		} else s = F.enc![c];
+		let w = F.widths && c >= F.first && c - F.first < F.widths.length ? F.widths[c - F.first]! : F.missing;
+		if (F.std && !F.widths && s) {
+			// accented letters outside the Core 14 set take the width of their base letter
+			let sw = F.std.get(s.codePointAt(0)!);
+			if (sw === undefined && s.codePointAt(0)! > 0x7f) sw = F.std.get(s.normalize("NFD").codePointAt(0)!);
+			if (sw !== undefined) w = sw;
+		}
+		if ((s === undefined || s === "") && F.guess) {
+			s = c === 0 ? "" : c < 32 || (c >= 127 && c <= 159) ? " " : String.fromCharCode(c);
+			if (s) F.guessed = (F.guessed || 0) + 1;
+		}
+		out.push(s === undefined ? "" : s, F.wscale ? w * F.wscale : w, c);
+		n++;
+	}
+	return n;
+};
