@@ -4,15 +4,17 @@ import { JetFiles } from "../../../src/files/files";
 import type { DocEnvelope } from "../../../src/files/worker/protocol";
 
 /** A doc worker that answers every message with { ok: true } and records the ops. */
-const fakeWorker = (): { ops: Array<{ op: string; model?: unknown }> } => {
-	const seen: Array<{ op: string; model?: unknown }> = [];
+const fakeWorker = (): { ops: Array<{ op: string; model?: unknown; meaning?: unknown }> } => {
+	const seen: Array<{ op: string; model?: unknown; meaning?: unknown }> = [];
 	vi.stubGlobal(
 		"Worker",
 		class {
 			onmessage: ((e: { data: unknown }) => void) | null = null;
 			postMessage(m: DocEnvelope): void {
-				const req = m.req as { op: string; model?: unknown };
-				seen.push({ op: req.op, model: req.model });
+				const req = m.req as { op: string; model?: unknown; meaning?: unknown };
+				seen.push(
+					req.op === "docs:query" ? { op: req.op, meaning: req.meaning } : { op: req.op, model: req.model },
+				);
 				queueMicrotask(() => this.onmessage?.({ data: { id: m.id, result: { ok: true } } }));
 			}
 			terminate(): void {}
@@ -78,6 +80,24 @@ describe("find files by meaning, from the window's side", () => {
 		f.meaningSource = () => ({ id: "m", long: true, read: () => Promise.resolve(new ArrayBuffer(8)) });
 		await f.syncMeaning();
 		expect(w.ops).toEqual([]);
+		f.stop();
+	});
+});
+
+describe("find files by meaning, searches", () => {
+	it("a search tells the worker of a change first (long searches turned on), once; words only passes through", async () => {
+		const w = fakeWorker();
+		const f = files();
+		let long = false;
+		f.meaningSource = () => ({ id: "m", long, read: () => Promise.resolve(new ArrayBuffer(8)) });
+		await f.stats();
+		long = true;
+		await Promise.all([f.search("where is it now?"), f.search("where is it now??")]);
+		const ops = w.ops.map((o) => o.op);
+		expect(ops.filter((o) => o === "docs:meaning")).toHaveLength(2);
+		await f.search("walnut", 20, { meaning: false });
+		expect(w.ops.filter((o) => o.op === "docs:meaning")).toHaveLength(2);
+		expect(w.ops.at(-1)).toEqual({ op: "docs:query", meaning: false });
 		f.stop();
 	});
 });

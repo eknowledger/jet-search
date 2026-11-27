@@ -90,10 +90,16 @@ export class JetFiles {
 		const src = this.meaningSource?.() ?? null;
 		const key = src ? `${src.id}:${src.long}` : this.meaningSent && "off";
 		if (key === this.meaningSent) return;
+		const before = this.meaningSent;
+		// Claimed before the read, so two searches in a row do not both send the model.
+		this.meaningSent = key;
 		const buf = src ? await src.read() : null;
 		const model = src && buf ? { buf, id: src.id, long: src.long } : null;
-		if (!model && !this.meaningSent) return;
-		this.meaningSent = model ? key : "off";
+		if (!model && !before) {
+			this.meaningSent = "";
+			return;
+		}
+		if (!model) this.meaningSent = "off";
 		await this.client.call({ op: "docs:meaning", model });
 	}
 
@@ -110,10 +116,16 @@ export class JetFiles {
 		void this.ready().catch(() => undefined);
 	}
 
-	async search(text: string, limit = 20): Promise<DocQueryReply | null> {
+	/**
+	 * A files search. With Find files by meaning on, a question (or a long search, when those go by
+	 * meaning) is answered by words and meaning fused; `meaning: false` asks for words only.
+	 */
+	async search(text: string, limit = 20, opts: { meaning?: boolean } = {}): Promise<DocQueryReply | null> {
 		await this.ready();
 		void this.catchUp().catch(() => undefined);
-		return this.client.query(text, { limit });
+		// A change of "long searches by meaning" reaches the worker here (nothing is sent when nothing changed).
+		await this.syncMeaning().catch(() => undefined);
+		return this.client.query(text, { limit, ...opts });
 	}
 
 	async excerpts(text: string, items: Array<{ path: string; n: number }>): Promise<DocExcerpt[]> {
