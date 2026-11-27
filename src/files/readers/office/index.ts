@@ -25,6 +25,7 @@ import { rtfReader } from "./rtf";
 import { subsReader } from "./subs";
 import { texReader, textReader } from "./text";
 import { xlsxReader } from "./xlsx";
+import { setEmbeddedLegacyReaders } from "./zipkind";
 
 export const ALL_OFFICE_READERS: readonly FileReader[] = [
 	docxReader,
@@ -54,6 +55,14 @@ export const LEGACY_READERS: readonly FileReader[] = [
 	mobiReader,
 	iworkReader,
 ];
+
+/**
+ * Lets Word, Excel and PowerPoint files read the legacy documents embedded in them (OLE objects, .doc, .xls,
+ * .ppt). Call it with true when the legacy formats are turned on, so both follow one setting; off by default.
+ */
+export const useLegacyForEmbedded = (on: boolean): void => {
+	setEmbeddedLegacyReaders(on ? [docReader, xlsReader, pptReader] : []);
+};
 
 export {
 	bibReader,

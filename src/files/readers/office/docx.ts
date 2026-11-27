@@ -10,7 +10,7 @@ import { coreProps, extraProps, officeDocument, scanEntry } from "../common/part
 import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
-import { addSliced, embeddedTexts, finish, readOfficeZip, startSink } from "./zipkind";
+import { addSliced, embeddedTexts, finish, pictureText, readOfficeZip, startSink } from "./zipkind";
 
 const EXTRA_PARTS: [RegExp, string][] = [
 	[/^word\/(header|footer)\d*\.xml$/, "headers and footers"],
@@ -200,6 +200,8 @@ export const docxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 	}
 	if (altTexts.length) doc.units.push({ ref: "alt text", text: altTexts.join("\n") });
 	for (const [name, text] of await embeddedTexts(zip, ctx)) doc.units.push({ ref: "embedded " + name, text });
+	const pictures = await pictureText(zip, ctx);
+	if (pictures) doc.units.push({ ref: "text in pictures", text: pictures });
 	doc.meta.hasPageMarks = sawLRPB;
 	const sink = startSink(doc, ctx, await extraProps(zip));
 	let pageCount = 0;

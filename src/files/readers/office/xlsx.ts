@@ -11,7 +11,7 @@ import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
 import { BUILTIN_DATE, builtinFormat, formatCell, isDateFmt, serialToIso } from "./numfmt";
-import { addSheetBlocks, addSliced, embeddedTexts, finish, readOfficeZip, startSink } from "./zipkind";
+import { addSheetBlocks, addSliced, embeddedTexts, finish, pictureText, readOfficeZip, startSink } from "./zipkind";
 
 const colNum = (s: string): number => {
 	let n = 0;
@@ -284,6 +284,8 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 		doc.truncated = true;
 	}
 	for (const [name, text] of await embeddedTexts(zip, ctx)) doc.units.push({ ref: "embedded " + name, text });
+	const pictures = await pictureText(zip, ctx);
+	if (pictures) doc.units.push({ ref: "text in pictures", text: pictures });
 	// sheet names and defined names are short and name the workbook's parts: unit 0, never cut off by the output cap
 	const sink = startSink(
 		doc,

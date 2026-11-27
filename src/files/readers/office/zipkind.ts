@@ -4,12 +4,14 @@
  * helpers these readers share: unit 0, slices, sheet blocks, the final result.
  */
 
-import { LimitError } from "../common/budget";
+import { budgetFor, LimitError } from "../common/budget";
+import { isCfb, openCfb, type Cfb } from "../common/cfb";
 import { metaText, UnitSink, fileMeta, type Doc, type DocUnit } from "../common/doc";
-import { openZipFor } from "../common/parts";
+import { isZip, openZipFor } from "../common/parts";
 import { ZipError, type Zip } from "../common/zip";
-import { ReadError, type FileReadResult, type ReadContext } from "../types";
+import { ReadError, type FileReader, type FileReadResult, type ReadContext } from "../types";
 import { docxFromZip } from "./docx";
+import { gunzip, metafileText } from "./metafile";
 import { epubFromZip } from "./epub";
 import { odfFromZip } from "./odf";
 import { pptxFromZip } from "./pptx";
@@ -59,7 +61,29 @@ const EMBED_MAX_BYTES = 16 << 20;
 const EMBED_MAX_COUNT = 16;
 const EMBED_MAX_TOTAL = 48 << 20;
 
-const EMBED_NAME = /^(word|xl|ppt)\/embeddings\/[^/]+\.(docx|docm|xlsx|xlsm|pptx|pptm)$/i;
+const EMBED_NAME = /^(word|xl|ppt)\/embeddings\/[^/]+\.(docx|docm|xlsx|xlsm|pptx|pptm|bin|doc|xls|ppt)$/i;
+
+/**
+ * Readers for embedded legacy documents (Word, Excel, PowerPoint 97 to 2003, also wrapped as OLE objects): none
+ * by default, since the legacy readers are off by default; `setEmbeddedLegacyReaders` turns them on with the
+ * legacy formats. An OLE object that wraps a modern Office file (a "Package" stream) is always read.
+ */
+let legacyReaders: readonly FileReader[] = [];
+export const setEmbeddedLegacyReaders = (readers: readonly FileReader[]): void => {
+	legacyReaders = readers;
+};
+
+/** The legacy reader for a compound file, by the stream that names its format. */
+const legacyFor = (cfb: Cfb): FileReader | undefined => {
+	const want = cfb.byName("WordDocument")
+		? "doc"
+		: cfb.byName("Workbook") || cfb.byName("Book")
+			? "xls"
+			: cfb.byName("PowerPoint Document")
+				? "ppt"
+				: null;
+	return want ? legacyReaders.find((r) => r.id === want) : undefined;
+};
 
 const fromInner = (zip: Zip, ctx: ReadContext): Promise<FileReadResult> => {
 	switch (sniffZipKind(zip)) {
@@ -107,10 +131,24 @@ export const embeddedTexts = async (zip: Zip, ctx: ReadContext): Promise<[string
 		EMBEDDED.add(inner);
 		let innerZip: Zip | null = null;
 		try {
-			const bytes = await zip.bytes(en, { maxOut: Math.min(EMBED_MAX_BYTES * 4, left) });
+			let bytes = await zip.bytes(en, { maxOut: Math.min(EMBED_MAX_BYTES * 4, left) });
 			if (bytes.length > inner.limits.maxInputBytes) continue;
-			innerZip = await openZipFor(bytes, inner);
-			const r = await fromInner(innerZip, inner);
+			let r: FileReadResult | null = null;
+			if (isCfb(bytes)) {
+				// an OLE object or a legacy file: a wrapped modern file ("Package"), else a legacy reader when on
+				const cfb = openCfb(bytes, EMBED_MAX_BYTES * 4, budgetFor(inner));
+				const pkg = cfb.stream(cfb.byName("Package"));
+				if (pkg && isZip(pkg)) bytes = pkg;
+				else {
+					const reader = legacyFor(cfb);
+					if (!reader) continue;
+					r = await reader.read(bytes, inner);
+				}
+			}
+			if (!r) {
+				innerZip = await openZipFor(bytes, inner);
+				r = await fromInner(innerZip, inner);
+			}
 			const text = r.units.map((u) => (u.extra ? u.text + "\n" + u.extra : u.text)).join("\n");
 			if (text.trim()) out.push([name.slice(name.lastIndexOf("/") + 1), text]);
 		} catch (e) {
@@ -122,6 +160,39 @@ export const embeddedTexts = async (zip: Zip, ctx: ReadContext): Promise<[string
 		}
 	}
 	return out;
+};
+
+const PICTURE_NAME = /^(word|xl|ppt)\/(media|embeddings)\/[^/]+\.(emf|wmf|emz|wmz)$/i;
+const PICTURE_MAX_COUNT = 200;
+
+/**
+ * The text drawn in the EMF and WMF pictures of an Office file (charts and diagrams pasted as pictures), each
+ * distinct line once, under the outer read's inflate budget and deadline. Damaged pictures are skipped.
+ */
+export const pictureText = async (zip: Zip, ctx: ReadContext): Promise<string> => {
+	const seen = new Set<string>();
+	let count = 0;
+	let innerOut = 0;
+	const budget = budgetFor(ctx);
+	for (const [name, en] of zip.entries) {
+		if (!PICTURE_NAME.test(name) || en.csize > EMBED_MAX_BYTES) continue;
+		if (++count > PICTURE_MAX_COUNT) break;
+		checkDeadline(ctx);
+		const left = ctx.limits.maxInflatedBytes - zip.totalOut() - innerOut;
+		if (left <= 1 << 16) break;
+		try {
+			const bytes = await zip.bytes(en, { maxOut: Math.min(EMBED_MAX_BYTES * 4, left) });
+			const raw = gunzip(bytes, Math.max(0, Math.min(64 << 20, left - bytes.length))) ?? bytes; // .emz, .wmz
+			if (raw !== bytes) innerOut += raw.length;
+			const t = metafileText(raw, budget);
+			for (const line of t.split("\n")) if (line.trim()) seen.add(line);
+		} catch (e) {
+			if (e instanceof ReadError && e.code === "timeout") throw e;
+			if ((e instanceof ZipError || e instanceof LimitError) && e.code === "time") throw e;
+			// a damaged picture: skipped
+		}
+	}
+	return [...seen].join("\n");
 };
 
 /** Refuses to start a read whose deadline has already passed. */
