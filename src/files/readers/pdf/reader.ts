@@ -2,10 +2,19 @@
  * The PDF reader: one unit per page with text ("page N"), document properties, and flags for pages that need OCR
  * (scans without a text layer) or whose text layer is glyph soup.
  */
-import { ReadError, type FileMeta, type FileReader, type FileReadResult, type FileUnit, type ReadFlag } from "../types";
+import {
+	ReadError,
+	type FileMeta,
+	type FileReader,
+	type FileReadResult,
+	type FileUnit,
+	type ReadContext,
+	type ReadFlag,
+} from "../types";
 import { decodeTextString } from "./encodings";
 import { extractPages, type PageOut } from "./extract";
 import { Ref, type PdfDict, type PdfObj } from "./lexer";
+import type { ByteSource } from "./source";
 
 /** Bump when the text this reader returns changes. */
 export const PDF_READER_VERSION = 1;
@@ -45,83 +54,84 @@ const sniff = (head: Uint8Array): boolean => {
 	return false;
 };
 
+/**
+ * Reads a PDF from bytes in memory or from a ranged source. With a source, only the objects the text needs are read
+ * (never the images), so a large scan costs little memory.
+ */
+export const readPdf = (src: Uint8Array | ByteSource, ctx: ReadContext): FileReadResult => {
+	const size = src instanceof Uint8Array ? src.length : src.size;
+	const lim = ctx.limits;
+	if (size > lim.maxInputBytes) throw new ReadError("limit", "file larger than the input limit");
+	if (performance.now() > ctx.deadline) throw new ReadError("timeout");
+	const units: FileUnit[] = [];
+	const ocrPages: number[] = [];
+	let chars = 0;
+	let stopped = false,
+		garbled = false,
+		scans = false;
+	const r = extractPages(src, {
+		deadline: ctx.deadline,
+		maxDocBytes: lim.maxInflatedBytes,
+		maxPageBytes: Math.min(1 << 27, lim.maxInflatedBytes),
+		maxStream: Math.min(1 << 27, lim.maxInflatedBytes),
+		maxTotalDecoded: lim.maxInflatedBytes,
+		onPage: (p, i) => {
+			const n = i + 1;
+			if (p.kind === "scan-notext") {
+				scans = true;
+				ocrPages.push(n);
+			} else if (isGarbled(p)) {
+				garbled = true;
+				ocrPages.push(n);
+			}
+			if (!p.text) return;
+			let t = p.text;
+			if (chars + t.length > lim.maxOutputChars) {
+				t = t.slice(0, Math.max(0, lim.maxOutputChars - chars));
+				stopped = true;
+			}
+			chars += t.length;
+			const unit: FileUnit = { n, label: `page ${n}`, text: t };
+			// words broken at a line end, joined, so "absorption" finds "ab-" / "sorption"
+			if (p.joins) unit.extra = p.joins.join(" ");
+			units.push(unit);
+			if (ctx.onUnit && ctx.onUnit(unit) === false) stopped = true;
+			if (units.length >= lim.maxUnits) stopped = true;
+			return !stopped;
+		},
+	});
+	const st = r.stats;
+	if (st.blocked) {
+		if (st.passwordRequired) throw new ReadError("encrypted", "needs a password");
+		throw new ReadError("unsupported", "encryption " + (st.enc?.unsup ?? "unknown"));
+	}
+	if (!r.pages.length && !st.pageCount) throw new ReadError("corrupt", "no pages found");
+	const timedOut = st.truncatedAt !== undefined || st.limited === "time";
+	if (!units.length && timedOut && r.pages.length < st.pageCount) throw new ReadError("timeout");
+	const flags: ReadFlag[] = [];
+	if (stopped || timedOut || st.limited !== null || r.pages.length < st.pageCount || r.pages.some((p) => p.truncated))
+		flags.push("truncated");
+	if (scans) flags.push("needs-ocr");
+	if (garbled) flags.push("garbled");
+	if (r.doc.enc && r.doc.enc.ok && (r.doc.enc.method !== "None" || r.doc.enc.strMethod !== "None"))
+		flags.push("encrypted-open");
+	const out: FileReadResult = {
+		kind: "pdf",
+		meta: readMeta(r.doc.get(r.doc.trailer?.Info), r.doc),
+		units,
+		flags,
+	};
+	out.meta.count = st.pageCount;
+	if (ocrPages.length) out.ocrPages = ocrPages;
+	return out;
+};
+
 export const pdfReader: FileReader = {
 	id: "pdf",
 	version: PDF_READER_VERSION,
 	exts: ["pdf"],
 	sniff,
-	read(bytes, ctx): FileReadResult {
-		const lim = ctx.limits;
-		if (bytes.length > lim.maxInputBytes) throw new ReadError("limit", "file larger than the input limit");
-		if (performance.now() > ctx.deadline) throw new ReadError("timeout");
-		const units: FileUnit[] = [];
-		const ocrPages: number[] = [];
-		let chars = 0;
-		let stopped = false,
-			garbled = false,
-			scans = false;
-		const r = extractPages(bytes, {
-			deadline: ctx.deadline,
-			maxDocBytes: lim.maxInflatedBytes,
-			maxPageBytes: Math.min(1 << 27, lim.maxInflatedBytes),
-			maxStream: Math.min(1 << 27, lim.maxInflatedBytes),
-			maxTotalDecoded: lim.maxInflatedBytes,
-			onPage: (p, i) => {
-				const n = i + 1;
-				if (p.kind === "scan-notext") {
-					scans = true;
-					ocrPages.push(n);
-				} else if (isGarbled(p)) {
-					garbled = true;
-					ocrPages.push(n);
-				}
-				if (!p.text) return;
-				let t = p.text;
-				if (chars + t.length > lim.maxOutputChars) {
-					t = t.slice(0, Math.max(0, lim.maxOutputChars - chars));
-					stopped = true;
-				}
-				chars += t.length;
-				const unit: FileUnit = { n, label: `page ${n}`, text: t };
-				// words broken at a line end, joined, so "absorption" finds "ab-" / "sorption"
-				if (p.joins) unit.extra = p.joins.join(" ");
-				units.push(unit);
-				if (ctx.onUnit && ctx.onUnit(unit) === false) stopped = true;
-				if (units.length >= lim.maxUnits) stopped = true;
-				return !stopped;
-			},
-		});
-		const st = r.stats;
-		if (st.blocked) {
-			if (st.passwordRequired) throw new ReadError("encrypted", "needs a password");
-			throw new ReadError("unsupported", "encryption " + (st.enc?.unsup ?? "unknown"));
-		}
-		if (!r.pages.length && !st.pageCount) throw new ReadError("corrupt", "no pages found");
-		const timedOut = st.truncatedAt !== undefined || st.limited === "time";
-		if (!units.length && timedOut && r.pages.length < st.pageCount) throw new ReadError("timeout");
-		const flags: ReadFlag[] = [];
-		if (
-			stopped ||
-			timedOut ||
-			st.limited !== null ||
-			r.pages.length < st.pageCount ||
-			r.pages.some((p) => p.truncated)
-		)
-			flags.push("truncated");
-		if (scans) flags.push("needs-ocr");
-		if (garbled) flags.push("garbled");
-		if (r.doc.enc && r.doc.enc.ok && (r.doc.enc.method !== "None" || r.doc.enc.strMethod !== "None"))
-			flags.push("encrypted-open");
-		const out: FileReadResult = {
-			kind: "pdf",
-			meta: readMeta(r.doc.get(r.doc.trailer?.Info), r.doc),
-			units,
-			flags,
-		};
-		out.meta.count = st.pageCount;
-		if (ocrPages.length) out.ocrPages = ocrPages;
-		return out;
-	},
+	read: (bytes, ctx) => readPdf(bytes, ctx),
 };
 
 const readMeta = (info: PdfObj, doc: { get(o: PdfObj): PdfObj; trailer: PdfDict | null }): FileMeta => {

@@ -9,7 +9,8 @@ import { aglLookup, baseEnc, LEGACY_FONT_RE, legacyLabel, stdWidthsFor } from ".
 import { ascii85, asciiHex, lzw, lzwHitCap, predictor, runLength } from "./filters";
 import { isSfnt, parseCFF, parseTrueTypeGidToUni, parseType1Encoding, unwrapCFF } from "./fontfile";
 import { inflate, inflateHitCap } from "./inflate";
-import { CC, Cmd, EMPTY, EOF, Lexer, Ref, Stream, type PdfDict, type PdfObj } from "./lexer";
+import { CC, Cmd, EMPTY, EOF, Lexer, Ref, Stream, type PdfDict, type PdfObj, type Tok } from "./lexer";
+import type { ByteSource } from "./source";
 
 export type DocOptions = {
 	/** Most bytes one Flate stream may inflate to. */
@@ -31,6 +32,9 @@ export type DocOptions = {
 	maxDocWidths: number;
 	/** Most bytes all stream decoding of the document may produce; past it every decode returns nothing. */
 	maxTotalDecoded: number;
+	/** Read by ranges: the smallest read, and the chunk of a whole-file scan (rebuild, endstream search). */
+	rangeWindow: number;
+	rangeChunk: number;
 	/** Gap between TJ glyphs, in thousandths of an em, that counts as a space. */
 	thr?: number;
 };
@@ -104,7 +108,12 @@ const DEFAULTS: DocOptions = {
 	maxTotalDecoded: Infinity,
 	maxDocCMapEntries: 8e6,
 	maxDocWidths: 8e6,
+	rangeWindow: 1 << 18,
+	rangeChunk: 1 << 22,
 };
+
+/** Thrown inside a parse that ran into the end of its window (files read by ranges): retried on a longer window. */
+const NEED_MORE = new Error("window too short");
 
 export class PdfDoc {
 	opts: DocOptions;
@@ -121,7 +130,12 @@ export class PdfDoc {
 	/** Offsets of every "endstream" in the file, found on first need. */
 	private endstreams: number[] | null = null;
 	limited: string | null = null;
+	/** The file, when it is in memory (else empty). */
 	b: Uint8Array;
+	/** The file read by ranges, when it is not in memory. */
+	src: ByteSource | null;
+	size: number;
+	private wins: [Uint8Array, number][] = [];
 	xref = new Map<number, XrefEntry>();
 	cache = new Map<number, PdfObj>();
 	objstm = new Map<number, ObjStm>();
@@ -136,13 +150,21 @@ export class PdfDoc {
 	fontErrors?: number;
 	fontErr1?: string;
 
-	constructor(bytes: Uint8Array, opts: Partial<DocOptions> = {}) {
+	constructor(bytes: Uint8Array | ByteSource, opts: Partial<DocOptions> = {}) {
 		this.opts = Object.assign({}, DEFAULTS, opts);
 		this.cmapLeft = this.opts.maxDocCMapEntries;
 		this.widthsLeft = this.opts.maxDocWidths;
-		this.b = bytes;
-		const head = bytes.subarray(0, 1024);
-		for (let i = 0; i + 4 < head.length; i++)
+		if (bytes instanceof Uint8Array) {
+			this.b = bytes;
+			this.src = null;
+			this.size = bytes.length;
+		} else {
+			this.b = EMPTY;
+			this.src = bytes;
+			this.size = bytes.size;
+		}
+		const [head] = this.win(0, 1024);
+		for (let i = 0; i + 4 < Math.min(head.length, 1024); i++)
 			if (head[i] === 37 && head[i + 1] === 80 && head[i + 2] === 68 && head[i + 3] === 70) {
 				this.hdr = i;
 				break;
@@ -169,6 +191,44 @@ export class PdfDoc {
 		this.pages = null;
 	}
 
+	/**
+	 * Bytes from `p` on (at least `n` when the file has them) as [buffer, file offset of buffer[0]]. In memory it is the
+	 * whole file; read by ranges, a window from a small cache of recent reads.
+	 */
+	private win(p: number, n: number): [Uint8Array, number] {
+		if (!this.src) return [this.b, 0];
+		const start = Math.max(0, Math.min(p, this.size)),
+			end = Math.min(this.size, start + n);
+		for (const w of this.wins) if (w[1] <= start && w[1] + w[0].length >= end) return w;
+		const len = Math.min(this.size - start, Math.max(n, this.opts.rangeWindow));
+		const w: [Uint8Array, number] = [this.src.read(start, len), start];
+		// keep a few recent windows of normal size (objects are often read near each other); a grown one is used once
+		if (len <= 1 << 20) {
+			this.wins.unshift(w);
+			if (this.wins.length > 8) this.wins.pop();
+		}
+		return w;
+	}
+
+	/**
+	 * Runs a parse on a window from `p`. Read by ranges, a parse that throws or reports that it ran into the end of its
+	 * window is run again on a window four times as long, up to the end of the file. In memory it runs once.
+	 */
+	private parseAt<T>(p: number, fn: (b: Uint8Array, base: number, whole: boolean) => [T, boolean]): T {
+		for (let n = Math.min(1 << 14, this.opts.rangeWindow); ; n *= 4) {
+			const [b, base] = this.win(p, n);
+			const whole = !this.src || base + b.length >= this.size;
+			let r: [T, boolean];
+			try {
+				r = fn(b, base, whole);
+			} catch (e) {
+				if (e === NEED_MORE && !whole) continue;
+				throw e;
+			}
+			if (whole || !r[1]) return r[0];
+		}
+	}
+
 	root(): PdfDict | null {
 		try {
 			const r = this.get((this.trailer as PdfDict).Root) as PdfDict;
@@ -179,10 +239,11 @@ export class PdfDoc {
 	}
 
 	loadXref(): void {
-		const b = this.b;
+		const [b, base] = this.win(Math.max(0, this.size - 2048), 2048);
+		const n = base + b.length;
 		let s = -1;
-		const tailStart = Math.max(0, b.length - 2048);
-		for (let i = b.length - 9; i >= tailStart; i--)
+		const tailStart = Math.max(0, n - 2048) - base;
+		for (let i = n - base - 9; i >= tailStart; i--)
 			if (
 				b[i] === 115 &&
 				b[i + 1] === 116 &&
@@ -213,31 +274,34 @@ export class PdfDoc {
 	}
 
 	readXrefAt(p: number): PdfDict {
-		const b = this.b;
-		const lx = new Lexer(b, p);
-		lx.ws();
-		if (b[lx.p] === 120) {
+		const table = this.parseAt(p, (b, base, whole): [PdfDict | null, boolean] => {
+			const lx = new Lexer(b, p - base);
+			// read by ranges, a parse that fails at the end of its window needs a longer window, not an error
+			const bad = (m: string): Error => (!whole && lx.p >= b.length ? NEED_MORE : new Error(m));
+			lx.ws();
+			if (b[lx.p] !== 120) return [null, lx.p >= b.length];
 			// "xref"
 			lx.read();
 			for (;;) {
 				const a = lx.read();
 				if (a instanceof Cmd && a.c === "trailer") break;
-				if (typeof a !== "number") throw new Error("bad xref");
+				if (typeof a !== "number") throw bad("bad xref");
 				const cnt = lx.read();
-				if (typeof cnt !== "number") throw new Error("bad xref count");
+				if (typeof cnt !== "number") throw bad("bad xref count");
 				for (let i = 0; i < cnt; i++) {
 					const o = lx.read(),
 						g = lx.read(),
 						t = lx.read();
-					if (typeof o !== "number" || !(t instanceof Cmd)) throw new Error("bad xref entry");
+					if (typeof o !== "number" || !(t instanceof Cmd)) throw bad("bad xref entry");
 					if (t.c === "n" && !this.xref.has(a + i)) this.xref.set(a + i, { t: 1, o: o + this.hdr, g });
 					else if (t.c === "f" && !this.xref.has(a + i)) this.xref.set(a + i, { t: 0 });
 				}
 			}
 			const tr = lx.read();
-			if (!tr || typeof tr !== "object") throw new Error("bad trailer");
-			return tr as PdfDict;
-		}
+			if (!tr || typeof tr !== "object") throw bad("bad trailer");
+			return [tr as PdfDict, lx.p >= b.length];
+		});
+		if (table) return table;
 		const obj = this.readIndirectAt(p, true);
 		if (!(obj instanceof Stream)) throw new Error("xref stream expected");
 		const d = obj.dict;
@@ -268,6 +332,26 @@ export class PdfDoc {
 		return d;
 	}
 
+	/**
+	 * The file in chunks for a scan: [buffer, file offset of buffer[0], first and end index to look at]. Each buffer
+	 * starts `back` bytes before its part and runs `ahead` bytes past it, so a match across a chunk edge is still seen
+	 * once. In memory it is one chunk: the whole file.
+	 */
+	private *chunks(back: number, ahead: number, reverse = false): Generator<[Uint8Array, number, number, number]> {
+		if (!this.src) {
+			yield [this.b, 0, 0, this.b.length];
+			return;
+		}
+		const CH = this.opts.rangeChunk;
+		const count = Math.ceil(this.size / CH);
+		for (let k = 0; k < count; k++) {
+			const c = (reverse ? count - 1 - k : k) * CH;
+			const from = Math.max(0, c - back);
+			const b = this.src.read(from, Math.min(this.size, c + CH + ahead) - from);
+			yield [b, from, c - from, Math.min(this.size, c + CH) - from];
+		}
+	}
+
 	/** No usable cross-reference table: find every "N G obj" in the file, then the trailer or the catalog. */
 	rebuild(): void {
 		this.rebuilt = true;
@@ -277,8 +361,7 @@ export class PdfDoc {
 		this.decCache.clear();
 		this.decCacheBytes = 0;
 		this.trailer = null;
-		const b = this.b;
-		const n = b.length;
+		const n = this.size;
 		const found: [number, number, number][] = [];
 		const dl = this.opts.deadline;
 		const late = (): boolean => {
@@ -286,54 +369,76 @@ export class PdfDoc {
 			this.limited = this.limited || "time";
 			return true;
 		};
-		for (let i = 0; i + 3 < n; i++) {
-			if ((i & 0xfffff) === 0 && late()) break;
-			if (
-				b[i] === 111 &&
-				b[i + 1] === 98 &&
-				b[i + 2] === 106 &&
-				(i + 3 >= n || CC[b[i + 3]!] !== 0 || b[i + 3] === 60 || b[i + 3] === 91) &&
-				i > 4 &&
-				CC[b[i - 1]!] === 1
-			) {
-				let p = i - 1;
-				while (p >= 0 && CC[b[p]!] === 1) p--;
-				const e2 = p;
-				while (p >= 0 && b[p]! >= 48 && b[p]! <= 57) p--;
-				if (p === e2) continue;
-				const g = +String.fromCharCode(...b.subarray(p + 1, e2 + 1));
-				while (p >= 0 && CC[b[p]!] === 1) p--;
-				const e1 = p;
-				while (p >= 0 && b[p]! >= 48 && b[p]! <= 57) p--;
-				if (p === e1) continue;
-				const num = +String.fromCharCode(...b.subarray(p + 1, e1 + 1));
-				found.push([num, g, p + 1]);
+		let stop = false;
+		for (const [b, base, from, to] of this.chunks(256, 4)) {
+			for (let i = from; i < to && base + i + 3 < n; i++) {
+				if (((base + i) & 0xfffff) === 0 && late()) {
+					stop = true;
+					break;
+				}
+				if (
+					b[i] === 111 &&
+					b[i + 1] === 98 &&
+					b[i + 2] === 106 &&
+					(base + i + 3 >= n || CC[b[i + 3]!] !== 0 || b[i + 3] === 60 || b[i + 3] === 91) &&
+					base + i > 4 &&
+					CC[b[i - 1]!] === 1
+				) {
+					let p = i - 1;
+					while (p >= 0 && CC[b[p]!] === 1) p--;
+					const e2 = p;
+					while (p >= 0 && b[p]! >= 48 && b[p]! <= 57) p--;
+					if (p === e2) continue;
+					const g = +String.fromCharCode(...b.subarray(p + 1, e2 + 1));
+					while (p >= 0 && CC[b[p]!] === 1) p--;
+					const e1 = p;
+					while (p >= 0 && b[p]! >= 48 && b[p]! <= 57) p--;
+					if (p === e1) continue;
+					const num = +String.fromCharCode(...b.subarray(p + 1, e1 + 1));
+					found.push([num, g, base + p + 1]);
+				}
 			}
+			if (stop) break;
 		}
 		for (const [num, g, off] of found) this.xref.set(num, { t: 1, o: off, g }); // later definitions win
 		let trailer: PdfDict | null = null;
-		for (let i = n - 8; i >= 0; i--)
-			if ((i & 0xfffff) === 0 && late()) break;
-			else if (
-				b[i] === 116 &&
-				b[i + 1] === 114 &&
-				b[i + 2] === 97 &&
-				b[i + 3] === 105 &&
-				b[i + 4] === 108 &&
-				b[i + 5] === 101 &&
-				b[i + 6] === 114
-			) {
-				if (late()) break;
-				try {
-					const t = new Lexer(b, i + 7).read() as PdfDict;
-					if (t && t.Root) {
-						trailer = t;
+		stop = false;
+		for (const [b, base, from, to] of this.chunks(0, 8, true)) {
+			for (let i = Math.min(to, n - 8 - base + 1) - 1; i >= from; i--)
+				if (((base + i) & 0xfffff) === 0 && late()) {
+					stop = true;
+					break;
+				} else if (
+					b[i] === 116 &&
+					b[i + 1] === 114 &&
+					b[i + 2] === 97 &&
+					b[i + 3] === 105 &&
+					b[i + 4] === 108 &&
+					b[i + 5] === 101 &&
+					b[i + 6] === 114
+				) {
+					if (late()) {
+						stop = true;
 						break;
 					}
-				} catch {
-					/* not a trailer */
+					try {
+						const at = base + i + 7;
+						const t = this.parseAt(at, (w, wb): [PdfDict, boolean] => {
+							const lx = new Lexer(w, at - wb);
+							const v = lx.read() as PdfDict;
+							return [v, lx.p >= w.length];
+						});
+						if (t && t.Root) {
+							trailer = t;
+							stop = true;
+							break;
+						}
+					} catch {
+						/* not a trailer */
+					}
 				}
-			}
+			if (stop) break;
+		}
 		// cross-reference streams and object streams
 		let seenObjs = 0;
 		for (const [num, e] of Array.from(this.xref)) {
@@ -380,53 +485,62 @@ export class PdfDoc {
 	}
 
 	readIndirectAt(p: number, noDecrypt: boolean): PdfObj {
-		const lx = new Lexer(this.b, p);
-		const n = lx.read(),
-			g = lx.read(),
-			kw = lx.read();
-		if (typeof n !== "number" || !(kw instanceof Cmd) || kw.c !== "obj") throw new Error("bad obj at " + p);
-		const o = lx.read();
-		if (
-			o &&
-			typeof o === "object" &&
-			!(o instanceof Cmd) &&
-			!(o instanceof Uint8Array) &&
-			!Array.isArray(o) &&
-			!(o instanceof Ref)
-		) {
-			lx.ws();
-			const b = this.b;
+		const [n, g, o, s] = this.parseAt(p, (b, base, whole): [[number, unknown, Tok, number], boolean] => {
+			const lx = new Lexer(b, p - base);
+			const n = lx.read(),
+				g = lx.read(),
+				kw = lx.read();
+			if (typeof n !== "number" || !(kw instanceof Cmd) || kw.c !== "obj")
+				throw !whole && lx.p >= b.length ? NEED_MORE : new Error("bad obj at " + p);
+			const o = lx.read();
+			let s = -1;
 			if (
-				b[lx.p] === 115 &&
-				b[lx.p + 1] === 116 &&
-				b[lx.p + 2] === 114 &&
-				b[lx.p + 3] === 101 &&
-				b[lx.p + 4] === 97 &&
-				b[lx.p + 5] === 109
+				o &&
+				typeof o === "object" &&
+				!(o instanceof Cmd) &&
+				!(o instanceof Uint8Array) &&
+				!Array.isArray(o) &&
+				!(o instanceof Ref)
 			) {
-				let s = lx.p + 6;
-				if (b[s] === 13) s++;
-				if (b[s] === 10) s++;
-				const od = o as PdfDict;
-				let len = od.Length;
-				if (len instanceof Ref) {
-					try {
-						len = this.get(len);
-					} catch {
-						len = -1;
-					}
+				lx.ws();
+				if (
+					b[lx.p] === 115 &&
+					b[lx.p + 1] === 116 &&
+					b[lx.p + 2] === 114 &&
+					b[lx.p + 3] === 101 &&
+					b[lx.p + 4] === 97 &&
+					b[lx.p + 5] === 109
+				) {
+					s = lx.p + 6;
+					if (b[s] === 13) s++;
+					if (b[s] === 10) s++;
+					s += base;
 				}
-				let e = -1;
-				if (typeof len === "number" && len >= 0 && s + len <= b.length) {
-					// check that endstream follows
-					const l2 = new Lexer(b, s + len);
-					l2.ws();
-					if (b[l2.p] === 101 && b[l2.p + 1] === 110 && b[l2.p + 2] === 100 && b[l2.p + 3] === 115)
-						e = s + len;
-				}
-				if (e < 0) e = this.findEndstream(s);
-				return new Stream(od, b.subarray(s, e), n, g as number);
 			}
+			return [[n, g, o, s], lx.p + 8 > b.length];
+		});
+		if (s >= 0) {
+			const od = o as PdfDict;
+			let len = od.Length;
+			if (len instanceof Ref) {
+				try {
+					len = this.get(len);
+				} catch {
+					len = -1;
+				}
+			}
+			let e = -1;
+			if (typeof len === "number" && len >= 0 && s + len <= this.size) {
+				// check that endstream follows
+				const [b, base] = this.win(s + len, 1024);
+				const l2 = new Lexer(b, s + len - base);
+				l2.ws();
+				if (b[l2.p] === 101 && b[l2.p + 1] === 110 && b[l2.p + 2] === 100 && b[l2.p + 3] === 115) e = s + len;
+			}
+			if (e < 0) e = this.findEndstream(s);
+			return this.src
+				? new Stream(od, null, n, g as number, this.src, s, Math.max(s, e))
+				: new Stream(od, this.b.subarray(s, e), n, g as number);
 		}
 		if (!noDecrypt && this.enc && o != null) return this.decryptObj(o as PdfObj, n, g as number);
 		return o as PdfObj;
@@ -434,7 +548,6 @@ export class PdfDoc {
 
 	/** Where the stream that starts at `s` ends: before the first "endstream" at or after `s` and its line end. */
 	findEndstream(s: number): number {
-		const b = this.b;
 		const a = this.endstreams || (this.endstreams = this.scanEndstreams());
 		let lo = 0,
 			hi = a.length;
@@ -443,28 +556,30 @@ export class PdfDoc {
 			if (a[m]! < s) lo = m + 1;
 			else hi = m;
 		}
-		if (lo >= a.length) return b.length;
+		if (lo >= a.length) return this.size;
 		let e = a[lo]!;
-		if (b[e - 1] === 10) e--;
-		if (b[e - 1] === 13) e--;
+		const [b, base] = this.win(Math.max(0, e - 2), 2);
+		if (b[e - 1 - base] === 10) e--;
+		if (b[e - 1 - base] === 13) e--;
 		return e;
 	}
 
 	/** Every "endstream" in the file, in order, in one pass (so a file of streams without a valid length stays linear). */
 	private scanEndstreams(): number[] {
-		const b = this.b;
 		const pat = [101, 110, 100, 115, 116, 114, 101, 97, 109];
 		const out: number[] = [];
 		const dl = this.opts.deadline;
-		outer: for (let i = 0; i + 9 <= b.length; i++) {
-			if ((i & 0xfffff) === 0 && dl && performance.now() > dl) {
-				this.limited = this.limited || "time";
-				break;
+		for (const [b, base, from, to] of this.chunks(0, 9)) {
+			outer: for (let i = from; i < to && i + 9 <= b.length; i++) {
+				if (((base + i) & 0xfffff) === 0 && dl && performance.now() > dl) {
+					this.limited = this.limited || "time";
+					return out;
+				}
+				if (b[i] !== 101) continue;
+				for (let k = 1; k < 9; k++) if (b[i + k] !== pat[k]) continue outer;
+				out.push(base + i);
+				i += 8;
 			}
-			if (b[i] !== 101) continue;
-			for (let k = 1; k < 9; k++) if (b[i + k] !== pat[k]) continue outer;
-			out.push(i);
-			i += 8;
 		}
 		return out;
 	}
@@ -684,24 +799,33 @@ export class PdfDoc {
 	}
 
 	// -- stream decoding --
-	/** Cached by object number (a stream drawn or referenced again is decoded once); stops at the deadline. */
-	decode(s: Stream): Uint8Array {
+	/**
+	 * Cached by object number (a stream drawn or referenced again is decoded once); stops at the deadline. With `keep`
+	 * false (page content, used once) the result goes to `local` only, so it is freed with the page.
+	 */
+	decode(s: Stream, keep = true, local?: Map<number, Uint8Array>): Uint8Array {
 		if (this.opts.deadline && performance.now() > this.opts.deadline) {
 			this.limited = this.limited || "time";
 			return EMPTY;
 		}
 		const key = s.num;
 		if (typeof key === "number") {
-			const c = this.decCache.get(key);
+			const c = this.decCache.get(key) || (local && local.get(key));
 			if (c) return c;
 		}
 		if (this.decodedTotal >= this.opts.maxTotalDecoded) {
 			this.limited = this.limited || "bytes";
 			return EMPTY;
 		}
-		const d = this.decodeRaw(s);
+		let d = this.decodeRaw(s);
 		this.decodedTotal += d.length;
+		if (!keep) {
+			if (local && typeof key === "number") local.set(key, d);
+			return d;
+		}
 		if (typeof key === "number" && d.length <= 8 << 20) {
+			// keep only the bytes: a decoder's output buffer can be twice its length
+			if ((this.src || d.buffer !== this.b.buffer) && d.buffer.byteLength > d.length * 1.5 + 65536) d = d.slice();
 			this.decCache.set(key, d);
 			this.decCacheBytes += d.length;
 			while (this.decCacheBytes > 96 << 20 && this.decCache.size > 1) {
@@ -714,13 +838,18 @@ export class PdfDoc {
 	}
 
 	/** Page-level use (content parts and form XObjects): counts toward the per-page and per-document budgets, repeats included. */
-	decodeCounted(s: Stream, pt: { bytes: number; truncated?: boolean }): Uint8Array {
+	decodeCounted(
+		s: Stream,
+		pt: { bytes: number; truncated?: boolean },
+		keep = true,
+		local?: Map<number, Uint8Array>,
+	): Uint8Array {
 		if (pt.bytes > this.opts.maxPageBytes || this.pageBytesTotal > this.opts.maxDocBytes) {
 			pt.truncated = true;
 			this.limited = this.limited || "bytes";
 			return EMPTY;
 		}
-		const d = this.decode(s);
+		const d = this.decode(s, keep, local);
 		pt.bytes += d.length + 1;
 		this.pageBytesTotal += d.length + 1;
 		return d;

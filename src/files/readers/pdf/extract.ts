@@ -2,6 +2,7 @@
 import { errText, PdfDoc, type DocOptions } from "./doc";
 import { Stream, type PdfDict, type PdfObj } from "./lexer";
 import { pageQuality } from "./quality";
+import type { ByteSource } from "./source";
 import { DEFGS, interpret, joinLines, layout, PageText, setLayout, type InterpState } from "./text";
 
 export type PageKind = "text" | "scan-text" | "scan-notext" | "vector-notext" | "unsupported-font" | "blank" | "error";
@@ -54,7 +55,7 @@ export type ExtractStats = {
 
 export type ExtractResult = { pages: PageOut[]; stats: ExtractStats; ms: number; doc: PdfDoc };
 
-export const extractPages = (bytes: Uint8Array, opts: ExtractOptions = {}): ExtractResult => {
+export const extractPages = (bytes: Uint8Array | ByteSource, opts: ExtractOptions = {}): ExtractResult => {
 	const t0 = performance.now();
 	const o = Object.assign(
 		{ gap: 0.12, dehyphenate: false, skipArtifacts: false, maxPages: 100000, timeBudgetMs: 0, positions: false },
@@ -72,6 +73,8 @@ export const extractPages = (bytes: Uint8Array, opts: ExtractOptions = {}): Extr
 		"maxTotalDecoded",
 		"maxDocCMapEntries",
 		"maxDocWidths",
+		"rangeWindow",
+		"rangeChunk",
 	] as const)
 		if (o[k] !== undefined) (lim as Record<string, unknown>)[k] = o[k];
 	const doc = new PdfDoc(bytes, Object.assign({ thr: o.thr, skipArtifacts: o.skipArtifacts, deadline }, lim));
@@ -103,21 +106,27 @@ export const extractPages = (bytes: Uint8Array, opts: ExtractOptions = {}): Extr
 					const s = doc.get(c);
 					if (s instanceof Stream) parts.push(s);
 				}
+			// page content is used once: decoded for this page only (a part named twice is decoded once), not kept
 			let total = 0;
 			const bufs: Uint8Array[] = [];
+			const local = new Map<number, Uint8Array>();
 			for (const s of parts) {
-				const d = doc.decodeCounted(s, pt);
+				const d = doc.decodeCounted(s, pt, false, local);
 				bufs.push(d);
 				total += d.length + 1;
 				if (pt.truncated) break;
 			}
-			const data = new Uint8Array(total);
-			let q = 0;
-			for (const d of bufs) {
-				data.set(d, q);
-				q += d.length;
-				data[q++] = 10;
+			let data = bufs.length === 1 ? bufs[0]! : null;
+			if (!data) {
+				data = new Uint8Array(total);
+				let q = 0;
+				for (const d of bufs) {
+					data.set(d, q);
+					q += d.length;
+					data[q++] = 10;
+				}
 			}
+			local.clear();
 			const res = (doc.get(dict.Resources || inh.Resources) || {}) as PdfDict;
 			const st: InterpState = { gs: DEFGS(), stack: [], pendingBreak: false };
 			interpret(doc, data, res, st.gs.ctm, pt, 0, st);

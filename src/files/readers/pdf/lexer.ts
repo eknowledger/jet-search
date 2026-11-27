@@ -2,6 +2,7 @@
  * PDF objects and the tokenizer. Bytes in, objects out: numbers, names ("/Name" strings), byte strings, arrays,
  * dictionaries, indirect references and keywords. Every loop is bounded by the input; nesting stops at depth 40.
  */
+import type { ByteSource } from "./source";
 
 export class Ref {
 	constructor(
@@ -16,12 +17,22 @@ export class Cmd {
 }
 
 export class Stream {
+	private bytes: Uint8Array | null;
 	constructor(
 		public dict: PdfDict,
-		public raw: Uint8Array,
+		raw: Uint8Array | null,
 		public num: number,
 		public gen: number,
-	) {}
+		private src?: ByteSource,
+		private start = 0,
+		private end = 0,
+	) {
+		this.bytes = raw;
+	}
+	/** The stream's bytes as stored in the file; read on demand when the file is read by ranges. */
+	get raw(): Uint8Array {
+		return this.bytes || this.src!.read(this.start, this.end - this.start);
+	}
 }
 
 export type PdfDict = { [key: string]: PdfObj };
