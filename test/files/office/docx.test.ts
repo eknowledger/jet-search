@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import { docxReader } from "../../../src/files/readers/office/docx";
+import { allText, makeZip, read } from "./helpers";
+import { robustness } from "./robustness";
+
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
+const p = (t: string): string => `<w:p><w:r><w:t>${t}</w:t></w:r></w:p>`;
+
+const docx = (body: string, extra: Record<string, string> = {}): Uint8Array =>
+	makeZip({
+		"[Content_Types].xml": "<Types/>",
+		"_rels/.rels": `<Relationships><Relationship Id="r1" Type="${REL}" Target="word/document.xml"/></Relationships>`,
+		"word/document.xml": `<w:document ${W}><w:body>${body}</w:body></w:document>`,
+		...extra,
+	});
+
+describe("docx", () => {
+	it("cuts pages at the page marks Word leaves", async () => {
+		const body = p("Cobalt harbour") + `<w:p><w:r><w:lastRenderedPageBreak/><w:t>Amber Studio</w:t></w:r></w:p>`;
+		const r = await read(docxReader, docx(body), "docx");
+		expect(r.kind).toBe("docx");
+		expect(r.units.map((u) => [u.n, u.label, u.text])).toEqual([
+			[1, "page 1", "Cobalt harbour\n"],
+			[2, "page 2", "Amber Studio\n"],
+		]);
+		expect(r.meta.count).toBe(2);
+	});
+
+	it("gives one document unit without page marks, cut into slices when long", async () => {
+		const body = Array.from({ length: 300 }, (_, i) => p(`Paragraph ${i} about the Moonbridge ledger`)).join("");
+		const r = await read(docxReader, docx(body), "docx");
+		expect(r.units[0]!.label).toBe("document");
+		expect(r.units[1]!.label).toBe("document, part 2");
+		expect(r.units.every((u) => u.text.length <= 3000)).toBe(true);
+		expect(allText(r)).toContain("Paragraph 299 about");
+	});
+
+	it("puts properties and headings in unit 0", async () => {
+		const body = `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Moonbridge plan</w:t></w:r></w:p>${p("Body text")}`;
+		const core = `<cp:coreProperties xmlns:cp="x" xmlns:dc="y"><dc:title>Atlas report</dc:title><dc:creator>Hazel</dc:creator></cp:coreProperties>`;
+		const r = await read(docxReader, docx(body, { "docProps/core.xml": core }), "docx");
+		expect(r.units[0]).toMatchObject({ n: 0, label: "properties", text: "Atlas report\nHazel\nMoonbridge plan" });
+		expect(r.meta).toMatchObject({ title: "Atlas report", author: "Hazel" });
+	});
+
+	it("reads comments, footnotes, headers once, alt text and tracked insertions, never deleted text", async () => {
+		const body =
+			p("First page") +
+			`<w:p><w:r><w:lastRenderedPageBreak/><w:t>Second page</w:t></w:r></w:p>` +
+			`<w:p><w:ins><w:r><w:t>Hazel added</w:t></w:r></w:ins><w:del><w:r><w:delText>Walnut removed</w:delText></w:r></w:del></w:p>` +
+			`<w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="p" descr="Kiosk photo"/></wp:inline></w:drawing></w:r></w:p>`;
+		const r = await read(
+			docxReader,
+			docx(body, {
+				"word/comments.xml": `<w:comments ${W}><w:comment><w:p><w:r><w:t>Check with Nebula</w:t></w:r></w:p></w:comment></w:comments>`,
+				"word/footnotes.xml": `<w:footnotes ${W}><w:footnote><w:p><w:r><w:t>Source Atlas</w:t></w:r></w:p></w:footnote></w:footnotes>`,
+				"word/header1.xml": `<w:hdr ${W}>${p("Cobalt header")}</w:hdr>`,
+				"word/footer1.xml": `<w:ftr ${W}>${p("Amber footer")}</w:ftr>`,
+			}),
+			"docx",
+		);
+		const text = allText(r);
+		expect(r.units.map((u) => u.label)).toEqual([
+			"page 1",
+			"page 2",
+			"footnotes",
+			"comments",
+			"headers and footers",
+			"alt text",
+		]);
+		expect(text).toContain("Hazel added");
+		expect(text).not.toContain("Walnut");
+		expect(text).toContain("Check with Nebula");
+		expect(text).toContain("Source Atlas");
+		expect(text).toContain("Kiosk photo");
+		expect(text.split("Cobalt header").length - 1).toBe(1);
+		expect(text.split("Amber footer").length - 1).toBe(1);
+	});
+
+	it("reads by what the zip holds when the extension lies", async () => {
+		const xlsxBytes = makeZip({
+			"[Content_Types].xml": "<Types/>",
+			"xl/workbook.xml": '<workbook><sheets><sheet name="Kiosk" r:id="rId1"/></sheets></workbook>',
+		});
+		const r = await read(docxReader, xlsxBytes, "docx");
+		expect(r.kind).toBe("xlsx");
+		expect(allText(r)).toContain("Kiosk");
+	});
+
+	robustness(docxReader, "docx", () => docx(p("Cobalt ") + p("Amber Studio and the Moonbridge harbour ledger")));
+});

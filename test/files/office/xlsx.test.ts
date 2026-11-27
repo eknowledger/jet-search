@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import { xlsxReader } from "../../../src/files/readers/office/xlsx";
+import { allText, makeZip, read, wordsOf } from "./helpers";
+import { robustness } from "./robustness";
+
+const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const rel = (id: string, type: string, target: string): string =>
+	`<Relationship Id="${id}" Type="${R}/${type}" Target="${target}"/>`;
+
+const sheet = (rows: string): string => `<worksheet ${NS}><sheetData>${rows}</sheetData></worksheet>`;
+
+const book = (
+	sheets: { name: string; xml: string; hidden?: boolean }[],
+	extra: Record<string, string> = {},
+	names = "",
+): Uint8Array => {
+	const files: Record<string, string> = {
+		"[Content_Types].xml": "<Types/>",
+		"xl/workbook.xml":
+			`<workbook ${NS} xmlns:r="${R}"><workbookPr/><sheets>` +
+			sheets
+				.map(
+					(s, i) =>
+						`<sheet name="${s.name}" sheetId="${i + 1}"${s.hidden ? ' state="hidden"' : ""} r:id="rId${i + 1}"/>`,
+				)
+				.join("") +
+			`</sheets><definedNames>${names}</definedNames></workbook>`,
+		"xl/_rels/workbook.xml.rels":
+			"<Relationships>" +
+			sheets.map((_, i) => rel(`rId${i + 1}`, "worksheet", `worksheets/sheet${i + 1}.xml`)).join("") +
+			rel("rS", "sharedStrings", "sharedStrings.xml") +
+			rel("rT", "styles", "styles.xml") +
+			"</Relationships>",
+		"xl/sharedStrings.xml": `<sst ${NS}><si><t>Cobalt</t></si><si><r><t>Amber </t></r><r><t>Studio</t></r></si><si><t>Kiosk</t><rPh><t>kioku</t></rPh></si></sst>`,
+		"xl/styles.xml": `<styleSheet ${NS}><numFmts><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="14"/><xf numFmtId="10"/></cellXfs></styleSheet>`,
+		...extra,
+	};
+	sheets.forEach((s, i) => (files[`xl/worksheets/sheet${i + 1}.xml`] = s.xml));
+	return makeZip(files);
+};
+
+const ledger = sheet(
+	'<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>' +
+		'<row r="2"><c r="A2" s="1"><v>1234.5</v></c><c r="B2" s="2"><v>45306</v></c><c r="C2" s="3"><v>0.256</v></c>' +
+		'<c r="D2" t="inlineStr"><is><t>Nebula</t></is></c><c r="E2" t="str"><v>Moonbridge</v></c></row>',
+);
+
+describe("xlsx", () => {
+	it("reads shared and inline strings, and numbers and dates as the cell shows them", async () => {
+		const r = await read(xlsxReader, book([{ name: "Ledger", xml: ledger }]), "xlsx");
+		const u = r.units.find((x) => x.label === "Ledger")!;
+		expect(u.text).toBe(
+			"Cobalt\tAmber Studio\tKiosk\n$1,234.50 1234.5\t1/15/2024 2024-01-15\t25.60% 0.256\tNebula\tMoonbridge",
+		);
+		expect(allText(r)).not.toContain("kioku");
+	});
+
+	it("names every sheet in unit 0, also the empty and the hidden one, and reads hidden sheets", async () => {
+		const r = await read(
+			xlsxReader,
+			book([
+				{ name: "Ledger", xml: ledger },
+				{ name: "Empty", xml: sheet("") },
+				{
+					name: "Secret",
+					xml: sheet('<row r="1"><c r="A1" t="inlineStr"><is><t>Atlas plan</t></is></c></row>'),
+					hidden: true,
+				},
+			]),
+			"xlsx",
+		);
+		expect(r.units[0]).toMatchObject({ n: 0, label: "properties", text: "Ledger\nEmpty\nSecret" });
+		expect(r.units.map((u) => u.label)).toEqual(["properties", "Ledger", "Secret"]);
+		expect(r.meta.count).toBe(3);
+	});
+
+	it("reads defined names (not the built-in ones) and comments", async () => {
+		const r = await read(
+			xlsxReader,
+			book(
+				[{ name: "Ledger", xml: ledger }],
+				{
+					"xl/comments1.xml": `<comments ${NS}><commentList><comment ref="A1"><text><r><t>Check with Hazel</t></r></text></comment></commentList></comments>`,
+				},
+				'<definedName name="TaxRate">Ledger!$B$2</definedName><definedName name="_xlnm.Print_Area">Ledger!$A$1</definedName>',
+			),
+			"xlsx",
+		);
+		expect(r.units.map((u) => u.label)).toEqual(["properties", "Ledger", "comments", "defined names"]);
+		expect(r.units.find((u) => u.label === "comments")!.text).toContain("Check with Hazel");
+		expect(r.units.find((u) => u.label === "defined names")!.text).toBe("TaxRate\n");
+	});
+
+	it("cuts a big sheet into blocks of rows labelled with the rows they hold, keeping every word", async () => {
+		const rows = Array.from(
+			{ length: 200 },
+			(_, i) =>
+				`<row r="${i + 1}"><c r="A${i + 1}" t="inlineStr"><is><t>Walnut row ${i + 1}</t></is></c><c r="B${i + 1}" t="inlineStr"><is><t>Atlas harbour ledger entry</t></is></c></row>`,
+		).join("");
+		const r = await read(xlsxReader, book([{ name: "Big", xml: sheet(rows) }]), "xlsx");
+		const blocks = r.units.filter((u) => u.label.startsWith("Big"));
+		expect(blocks.length).toBeGreaterThan(2);
+		expect(blocks[0]!.label).toMatch(/^Big, rows 1-\d+$/);
+		expect(blocks.every((b) => /^Big, rows \d+-\d+$/.test(b.label) && b.text.length <= 3000)).toBe(true);
+		expect(blocks[0]!.text.startsWith("Walnut row 1\t")).toBe(true);
+		expect(wordsOf(blocks.map((b) => b.text).join("\n")).length).toBe(200 * 7);
+	});
+
+	robustness(xlsxReader, "xlsx", () => book([{ name: "Ledger", xml: ledger }]));
+});

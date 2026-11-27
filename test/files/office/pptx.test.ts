@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { pptxReader } from "../../../src/files/readers/office/pptx";
+import { allText, makeZip, read } from "./helpers";
+import { robustness } from "./robustness";
+
+const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const NS = `xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="${R}"`;
+const rel = (id: string, type: string, target: string): string =>
+	`<Relationship Id="${id}" Type="${R}/${type}" Target="${target}"/>`;
+const sp = (ph: string, text: string, descr = ""): string =>
+	`<p:sp><p:nvSpPr><p:cNvPr id="1" name="s"${descr ? ` descr="${descr}"` : ""}/><p:nvPr>${ph ? `<p:ph type="${ph}"/>` : ""}</p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
+const sld = (shapes: string, hidden = false): string =>
+	`<p:sld ${NS}${hidden ? ' show="0"' : ""}><p:cSld><p:spTree>${shapes}</p:spTree></p:cSld></p:sld>`;
+
+const deck = (): Uint8Array =>
+	makeZip({
+		"[Content_Types].xml": "<Types/>",
+		"ppt/presentation.xml": `<p:presentation ${NS}><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/><p:sldId id="258" r:id="rId9"/></p:sldIdLst></p:presentation>`,
+		"ppt/_rels/presentation.xml.rels": `<Relationships>${rel("rId1", "slide", "slides/slide1.xml")}${rel("rId2", "slide", "slides/slide2.xml")}</Relationships>`,
+		"ppt/slides/slide1.xml": sld(
+			sp("title", "Moonbridge roadmap") + sp("body", "Cobalt launch", "Kiosk photo") + sp("sldNum", "99"),
+		),
+		"ppt/slides/_rels/slide1.xml.rels": `<Relationships>${rel("n", "notesSlide", "../notesSlides/notesSlide1.xml")}${rel("c", "chart", "../charts/chart1.xml")}${rel("d", "diagramData", "../diagrams/data1.xml")}</Relationships>`,
+		"ppt/notesSlides/notesSlide1.xml": `<p:notes ${NS}><p:cSld><p:spTree>${sp("body", "Remember Walnut")}</p:spTree></p:cSld></p:notes>`,
+		"ppt/charts/chart1.xml": `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Atlas revenue</a:t></a:r></a:p></c:rich></c:tx></c:title><c:ser><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>Quarter one</c:v></c:pt></c:strCache></c:strRef></c:cat></c:ser></c:chart></c:chartSpace>`,
+		"ppt/diagrams/data1.xml": `<dgm:dataModel xmlns:dgm="d" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dgm:ptLst><dgm:pt><dgm:t><a:p><a:r><a:t>Nebula step</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst></dgm:dataModel>`,
+		"ppt/slides/slide2.xml": sld(sp("", "Hazel backup"), true),
+	});
+
+describe("pptx", () => {
+	it("gives one unit per slide with its title, notes in extra, charts and diagrams in the text", async () => {
+		const r = await read(pptxReader, deck(), "pptx");
+		expect(r.kind).toBe("pptx");
+		expect(r.units.map((u) => [u.n, u.label])).toEqual([
+			[0, "properties"],
+			[1, "slide 1: Moonbridge roadmap"],
+			[2, "slide 2"],
+		]);
+		const s1 = r.units[1]!;
+		for (const w of [
+			"Moonbridge roadmap",
+			"Cobalt launch",
+			"Kiosk photo",
+			"Atlas revenue",
+			"Quarter one",
+			"Nebula step",
+		])
+			expect(s1.text).toContain(w);
+		expect(s1.text).not.toContain("99");
+		expect(s1.extra).toContain("Remember Walnut");
+		expect(r.units[0]!.text).toBe("Moonbridge roadmap");
+		expect(r.meta.count).toBe(2);
+	});
+
+	it("reads hidden slides", async () => {
+		const r = await read(pptxReader, deck(), "pptx");
+		expect(allText(r)).toContain("Hazel backup");
+	});
+
+	robustness(pptxReader, "pptx", deck);
+});
