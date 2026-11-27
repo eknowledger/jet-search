@@ -2,7 +2,8 @@
  * Crash safety of the files index: the doc worker is killed (as kill -9 would: no more writes, nothing
  * in memory survives) at 100 random points of a build with changes, deletes and renames; the vault keeps
  * changing while it is down; a new worker opens the same IndexedDB, catches up and finishes. Every
- * time: one row per file, every file indexed once (no duplicate, none missing), the index readable.
+ * time: one row per file, every file indexed once (no duplicate, none missing), the index readable. It runs
+ * twice: files read by the router one at a time, and by an extraction pool of three (several in flight).
  */
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
@@ -10,6 +11,8 @@ import { describe, expect, it } from "vitest";
 import { DocSegment } from "../../src/files/engine/segment";
 import { defaultRegistry } from "../../src/files/readers/registry";
 import type { DocItem } from "../../src/files/worker/protocol";
+import { inProcessWorker } from "../../src/files/pool/local";
+import { ExtractionPool } from "../../src/files/pool/pool";
 import { DocRouter } from "../../src/files/worker/router";
 import { type DocStore, idbDocStore } from "../../src/files/worker/store";
 
@@ -85,19 +88,30 @@ const killable = (inner: DocStore, killAt: number, after: boolean) => {
 	return { store, died, ops: () => ops, dead: () => dead };
 };
 
-const routerOn = (store: DocStore, v: Vault, dead: () => boolean = () => false): DocRouter =>
-	new DocRouter({
+/** How files are read: by the router itself (one at a time), or by an extraction pool of three. */
+type Mode = "router" | "pool";
+let mode: Mode = "router";
+
+const routerOn = (store: DocStore, v: Vault, dead: () => boolean = () => false): DocRouter => {
+	const reg = defaultRegistry();
+	const bytes = (url: string): Promise<Uint8Array> => {
+		if (dead()) return new Promise(() => {});
+		const f = v.get(url.slice("vault://".length));
+		return f ? Promise.resolve(f.bytes.slice()) : Promise.reject(new Error("gone"));
+	};
+	const fetch = async (url: string): Promise<Response> =>
+		new Response((await bytes(url)) as BlobPart, { status: 200 });
+	return new DocRouter({
 		store,
-		registry: defaultRegistry(),
-		fetch: (url) => {
-			if (dead()) return new Promise(() => {});
-			const f = v.get(url.slice("vault://".length));
-			return f ? Promise.resolve(f.bytes.slice()) : Promise.reject(new Error("gone"));
-		},
+		registry: reg,
+		...(mode === "pool"
+			? { pool: new ExtractionPool({ spawn: () => inProcessWorker(reg.readers, fetch), size: 3 }) }
+			: { fetch: bytes }),
 		yieldNow: () => Promise.resolve(),
 		batchFiles: 4,
 		chunk: 200,
 	});
+};
 
 /** A session: the first catch-up, then edits, a delete, a rename and a new file, each told to the worker. */
 const session = async (r: DocRouter, v: Vault, stopWhen: Promise<void>): Promise<void> => {
@@ -161,8 +175,9 @@ const check = async (factory: IDBFactory, v: Vault): Promise<void> => {
 	}
 };
 
-describe("files index crash safety", () => {
+describe.each(["router", "pool"] as const)("files index crash safety, files read by the %s", (m) => {
 	it("loses or duplicates nothing when killed at 100 random points", async () => {
+		mode = m;
 		// A full run's store operations, to pick the points from.
 		const probeFactory = new IDBFactory();
 		const probe = killable(idbDocStore("chaos", probeFactory), Number.POSITIVE_INFINITY, false);
@@ -194,7 +209,8 @@ describe("files index crash safety", () => {
 			await check(factory, v);
 		}
 		expect(points).toHaveLength(100);
-		// Every point is inside a run (a run that never reached its point would prove nothing).
-		expect(kills).toBe(100);
+		// Every point is inside a run (a run that never reached its point would prove nothing). With a pool
+		// the order of reads, and so the count of store operations, varies a little from run to run.
+		expect(kills).toBeGreaterThanOrEqual(m === "pool" ? 95 : 100);
 	}, 120_000);
 });
