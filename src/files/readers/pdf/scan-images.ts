@@ -8,19 +8,22 @@ import type { PdfDoc } from "./doc";
 import { CC, Cmd, EOF, Lexer, Stream, type PdfDict, type PdfObj, type Tok } from "./lexer";
 
 export type ScanImage = {
-	/** "jpeg": `bytes` is a JPEG file; "raw": rows of gray pixels; "none": not handed out, see `reason`. */
-	kind: "jpeg" | "raw" | "none";
+	/**
+	 * "jpeg": `bytes` is a JPEG file; "jpx": `bytes` is a JPEG 2000 codestream or JP2 file (decode with `decodeJpxImage`
+	 * and a decoder from the OCR pack); "raw": rows of gray pixels; "none": not handed out, see `reason`.
+	 */
+	kind: "jpeg" | "jpx" | "raw" | "none";
 	width: number;
 	height: number;
-	/** JPEG file bytes, or raw rows (top row first). */
+	/** JPEG or JPEG 2000 bytes, or raw rows (top row first). */
 	bytes: Uint8Array;
-	/** Raw: always 1 (gray). JPEG: the components the file declares (1 gray, 3 colour, 4 CMYK). */
+	/** Raw: always 1 (gray). JPEG and JPEG 2000: the components the PDF declares (1 gray, 3 colour, 4 CMYK), when it does. */
 	channels?: number;
 	/** Raw: 1 = packed bits, MSB first, rows padded to a byte, 1 = white; 8 = one byte per pixel, 0 = black, 255 = white. */
 	bpc?: number;
 	/** The image's own filter as the file names it ("DCTDecode", "CCITTFaxDecode", ..., "none"). */
 	filter: string;
-	reason?: "jpx" | "limit" | "timeout" | "unsupported" | "corrupt";
+	reason?: "limit" | "timeout" | "unsupported" | "corrupt";
 	/** The image's unit square mapped to the page (points): [a b c d e f]; the first row is at the top for a plain placement. */
 	matrix: number[];
 	/** Where it lands on the page: [x0, y0, x1, y1] in points. */
@@ -428,7 +431,6 @@ const decodeImage = (
 	if (f.inline) base.inline = true;
 	if (w <= 0 || h <= 0) return { ...base, reason: "corrupt" };
 	if (w * h > pixelsLeft) return { ...base, reason: "limit" };
-	if (lastName === "/JPXDecode") return { ...base, reason: "jpx" };
 	if (probe) {
 		const cs0 = doc.get(d.ColorSpace);
 		const head = Array.isArray(cs0) ? doc.get(cs0[0]) : cs0;
@@ -452,6 +454,11 @@ const decodeImage = (
 	let data = r.data;
 	if (r.filter === "/DCTDecode" || r.filter === "/DCT") {
 		return { ...base, kind: "jpeg", bytes: data, channels: cs ? cs.n : 3 };
+	}
+	if (r.filter === "/JPXDecode") {
+		const jpx: ScanImage = { ...base, kind: "jpx", bytes: data };
+		if (cs) jpx.channels = cs.n;
+		return jpx;
 	}
 	if (r.filter === "/CCITTFaxDecode" || r.filter === "/CCF") {
 		if (!dec) return { ...base, reason: "unsupported" };

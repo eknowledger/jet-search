@@ -158,9 +158,10 @@ describe("scan images: what is not handed out", () => {
 		).toEqual([]);
 	});
 
-	it("marks JPX and images over the pixel cap with a reason, without reading their data", () => {
-		const jpx = images(imagePdf(full, [img("/Width 100 /Height 100 /Filter /JPXDecode", "jpx")]))[0]!;
-		expect(jpx).toMatchObject({ kind: "none", reason: "jpx", filter: "JPXDecode" });
+	it("hands out JPEG 2000 bytes as they are, and marks images over the pixel cap", () => {
+		const jpx = images(imagePdf(full, [img("/Width 100 /Height 100 /Filter /JPXDecode", "jpx bytes")]))[0]!;
+		expect(jpx).toMatchObject({ kind: "jpx", width: 100, height: 100, filter: "JPXDecode" });
+		expect(latin1(jpx.bytes)).toBe("jpx bytes");
 		const big = images(
 			imagePdf(full, [img("/Width 10000 /Height 10000 /ColorSpace /DeviceGray /BitsPerComponent 8", "x")]),
 		)[0]!;

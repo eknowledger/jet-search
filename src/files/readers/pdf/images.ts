@@ -10,6 +10,7 @@ import { scanImages, type BilevelDecoders, type ScanImage, type ScanImageOptions
 import type { ByteSource } from "./source";
 
 export type { ScanImage, ScanImageOptions } from "./scan-images";
+export { decodeJpxImage, jpxSize, openJpegDecoder, type JpxDecoder, type OpenJpegModule } from "./jpx";
 
 const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
 const bool = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined);
