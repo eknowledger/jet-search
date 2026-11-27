@@ -42,8 +42,53 @@ const inlineWorker = {
 	},
 };
 
+// `import source from "lazy-worker:./x"`: x bundled the same way, but carried in main.js inside a comment of
+// a function, and read back with Function.prototype.toString only when called. A comment is skipped by the
+// parser almost for free, where a string literal of the same size is scanned and copied at every plugin
+// start (Files' workers are about 600 KB and most vaults never start them). "*/" in the source is written
+// "*\u0001/" (esbuild prints only ASCII, so the source has no raw control character).
+const LAZY_MARK = "@jet-worker-source@";
+const lazyWorker = {
+	name: "lazy-worker",
+	setup(build) {
+		build.onResolve({ filter: /^lazy-worker:/ }, (args) => ({
+			path: path.resolve(args.resolveDir, `${args.path.slice("lazy-worker:".length)}.ts`),
+			namespace: "lazy-worker",
+		}));
+		build.onLoad({ filter: /.*/, namespace: "lazy-worker" }, async (args) => {
+			const out = await esbuild.build({
+				entryPoints: [args.path],
+				bundle: true,
+				write: false,
+				metafile: true,
+				format: "iife",
+				target: "es2020",
+				minify: prod,
+				charset: "ascii",
+				logLevel: "silent",
+			});
+			const code = out.outputFiles[0].text;
+			if (code.includes("\u0001") || code.includes(LAZY_MARK))
+				throw new Error(`${args.path}: the worker source cannot be carried in a comment`);
+			const body = code.replaceAll("*/", "*\u0001/");
+			const mark = JSON.stringify(LAZY_MARK);
+			return {
+				contents:
+					`const f = function () {/*!${LAZY_MARK}${body}${LAZY_MARK}*/};\n` +
+					`export default () => { const t = f.toString(); const a = t.indexOf(${mark}) + ${LAZY_MARK.length}; ` +
+					`const b = t.lastIndexOf(${mark}); if (a < ${LAZY_MARK.length} || b < a) throw new Error("Jet Search: a worker's source is missing"); ` +
+					`return t.slice(a, b).replaceAll("*\\u0001/", "*/"); };`,
+				loader: "js",
+				watchFiles: Object.keys(out.metafile.inputs).map((f) => path.resolve(f)),
+			};
+		});
+	},
+};
+
 const context = await esbuild.context({
-	plugins: [inlineWorker],
+	plugins: [inlineWorker, lazyWorker],
+	// Kept where they are: the lazy workers' sources are such comments.
+	legalComments: "inline",
 	banner: { js: "/* Jet Search: a bundled file. Source: src/ */" },
 	define: { __JET_BUILD_ID__: JSON.stringify(buildId) },
 	entryPoints: ["src/main.ts"],
@@ -60,6 +105,14 @@ const context = await esbuild.context({
 
 if (prod || profile) {
 	await context.rebuild();
+	// Each lazy worker's source must still be in its comment (a minifier that moved or dropped it would
+	// leave Files unable to start).
+	const { readFileSync } = await import("node:fs");
+	const built = readFileSync("main.js", "utf8");
+	if (built.split(`/*!${LAZY_MARK}`).length - 1 < 2) {
+		console.error("main.js: the lazy worker sources are missing");
+		process.exit(1);
+	}
 	process.exit(0);
 } else {
 	await context.watch();

@@ -1,5 +1,6 @@
-import code from "worker:./doc-worker";
-import extractCode from "worker:../pool/extract-worker";
+// Read from main.js only when Files starts its worker (most sessions never do).
+import docSource from "lazy-worker:./doc-worker";
+import extractSource from "lazy-worker:../pool/extract-worker";
 import type { Estimate } from "../pool/estimate";
 import type {
 	DocAnswer,
@@ -68,7 +69,7 @@ export class DocClient {
 		const worker = this.start();
 		const id = ++this.id;
 		// The extraction pool's source goes with the open: the doc worker starts its workers from it.
-		const msg = req.op === "docs:open" && !req.poolCode ? { ...req, poolCode: extractCode } : req;
+		const msg = req.op === "docs:open" && !req.poolCode ? { ...req, poolCode: extractSource() } : req;
 		return new Promise<DocReply<R>>((resolve, reject) => {
 			this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
 			worker.postMessage({ id, req: msg });
@@ -164,7 +165,7 @@ export class DocClient {
 
 	private start(): Worker {
 		if (this.worker) return this.worker;
-		this.url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+		this.url = URL.createObjectURL(new Blob([docSource()], { type: "text/javascript" }));
 		const worker = new Worker(this.url, { name: "jet-search-files" });
 		worker.onmessage = (e: MessageEvent<DocAnswer>) => {
 			const m = e.data;
