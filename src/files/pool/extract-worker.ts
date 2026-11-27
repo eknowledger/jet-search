@@ -6,6 +6,7 @@
  */
 import { defaultRegistry } from "../readers/registry";
 import { runJob } from "./extract";
+import { rangeSource, xhrRange } from "./source";
 import type { PoolMessage, PoolRequest } from "./protocol";
 
 type Scope = {
@@ -31,6 +32,12 @@ scope.onmessage = (e) => {
 	void runJob(job, {
 		readers: registry.readers,
 		fetch: (url, init) => scope.fetch(url, init),
+		...(typeof XMLHttpRequest === "undefined"
+			? {}
+			: {
+					source: (url: string, size: number, onRead: (b: number) => void) =>
+						rangeSource(xhrRange, url, size, { onRead }),
+				}),
 		beat: (units, bytes) => {
 			const t = performance.now();
 			if (t - last < BEAT_MS) return;

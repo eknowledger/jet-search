@@ -107,6 +107,18 @@ export class ReadError extends Error {
 	}
 }
 
+/**
+ * Random access to a file's bytes, for readers that need only parts of a large file (a scan's text
+ * objects, not its images). Synchronous: in the extraction worker each read is a ranged request (or a
+ * slice of bytes already held), served from a small block cache.
+ */
+export type ByteSource = {
+	/** Length of the file in bytes. */
+	readonly size: number;
+	/** The bytes in [offset, offset + length), cut at the end of the file. */
+	read(offset: number, length: number): Uint8Array;
+};
+
 export type FileReader = {
 	/** Stable id, also the `kind:` filter value family, for example "pdf", "docx", "text". */
 	readonly id: string;
@@ -117,4 +129,10 @@ export type FileReader = {
 	/** Optional check of the first bytes, for files whose extension lies. */
 	sniff?(head: Uint8Array): boolean;
 	read(bytes: Uint8Array, ctx: ReadContext): FileReadResult | Promise<FileReadResult>;
+	/**
+	 * Optional: the same read from a byte source. The pool uses it for files of several megabytes and
+	 * more, so the whole file is never held; smaller files always go to `read`. A source read that fails
+	 * throws (the pool reports it); the reader lets that error through.
+	 */
+	readSource?(src: ByteSource, ctx: ReadContext): FileReadResult | Promise<FileReadResult>;
 };

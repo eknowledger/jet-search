@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { limitsFor, MB, RETRY_TIME_MS, sizeLimit } from "../../src/files/pool/budget";
 import { ByteReadError, type FetchLike, readRange, readWhole } from "../../src/files/pool/bytes";
+import { rangeSource } from "../../src/files/pool/source";
 import { clampResult, runJob } from "../../src/files/pool/extract";
 import { inProcessWorker } from "../../src/files/pool/local";
 import { ExtractionPool, poolSize, type PoolWorkerLike, type Timers } from "../../src/files/pool/pool";
@@ -441,5 +442,103 @@ describe("extraction pool", () => {
 		const o = await p.extract({ ...spec(b.length) });
 		expect(o.ok && o.result.units[0]?.text).toContain("Moonbridge");
 		p.stop();
+	});
+});
+
+describe("byte sources for readers that read parts of a file", () => {
+	/** A synchronous ranged read over bytes, like Obsidian's handler (no Content-Range); can ignore ranges. */
+	const ranged = (b: Uint8Array, o: { ignore?: boolean } = {}) => {
+		const calls: Array<[number, number]> = [];
+		const get = (_url: string, off: number, len: number): Uint8Array => {
+			calls.push([off, len]);
+			return o.ignore ? b.slice() : b.slice(off, Math.min(b.length, off + len));
+		};
+		return { get, calls };
+	};
+
+	it("serves any range from blocks of the file, read once each and cached", () => {
+		const b = bytesOf(1_000_000);
+		const r = ranged(b);
+		const src = rangeSource(r.get, "u", b.length, { block: 65_536 });
+		expect(src.size).toBe(b.length);
+		expect(src.read(10, 100)).toEqual(b.subarray(10, 110));
+		expect(src.read(200, 100)).toEqual(b.subarray(200, 300));
+		expect(r.calls).toEqual([[0, 65_536]]);
+		// Across two blocks.
+		expect(src.read(65_000, 2_000)).toEqual(b.subarray(65_000, 67_000));
+		// Cut at the end of the file.
+		expect(src.read(999_990, 100)).toEqual(b.subarray(999_990));
+		expect(src.read(2_000_000, 10).length).toBe(0);
+		// A long read goes past the cache.
+		const n = r.calls.length;
+		expect(src.read(100_000, 600_000)).toEqual(b.subarray(100_000, 700_000));
+		expect(r.calls.slice(n)).toEqual([[100_000, 600_000]]);
+	});
+
+	it("keeps the whole file when the handler ignores the range, and says a file shrank", () => {
+		const b = bytesOf(300_000);
+		const r = ranged(b, { ignore: true });
+		const src = rangeSource(r.get, "u", b.length, { block: 65_536 });
+		expect(src.read(70_000, 10)).toEqual(b.subarray(70_000, 70_010));
+		expect(src.read(5, 10)).toEqual(b.subarray(5, 15));
+		expect(r.calls).toHaveLength(1);
+		const short = rangeSource(ranged(b.subarray(0, 100_000)).get, "u", b.length, { block: 65_536 });
+		expect(() => short.read(90_000, 20_000)).toThrow(ByteReadError);
+	});
+
+	const sourceReader = (seen: string[]): FileReader => ({
+		id: "src",
+		version: 1,
+		exts: ["src"],
+		read: (bytes) => (
+			seen.push(`read ${bytes.length}`),
+			{ kind: "src", meta: {}, flags: [], units: [{ n: 1, label: "1", text: "whole" }] }
+		),
+		readSource: (s, ctx) => {
+			const head = s.read(0, 4);
+			ctx.onUnit?.({ n: 1, label: "1", text: "" });
+			seen.push(`source ${s.size} ${head.length}`);
+			return { kind: "src", meta: {}, flags: [], units: [{ n: 1, label: "1", text: "ranged" }] };
+		},
+	});
+
+	it("hands a reader with readSource a byte source for big files and the bytes for small ones", async () => {
+		const seen: string[] = [];
+		const big = bytesOf(5000);
+		const small = bytesOf(100);
+		const r = ranged(big);
+		const deps = {
+			readers: [sourceReader(seen)],
+			fetch: handler({ big: big, small: small }),
+			source: (url: string, size: number, onRead: (n: number) => void) =>
+				rangeSource(r.get, url, size, { onRead }),
+			sourceMinBytes: 1000,
+		};
+		const a = await runJob(job({ url: "big", size: big.length, reader: "src", ext: "src" }), deps);
+		const b = await runJob(job({ url: "small", size: small.length, reader: "src", ext: "src" }), deps);
+		expect(a.ok && a.result.units[0]?.text).toBe("ranged");
+		expect(b.ok && b.result.units[0]?.text).toBe("whole");
+		expect(seen).toEqual(["source 5000 4", "read 100"]);
+	});
+
+	it("reports a source read that fails as the file's problem, not the reader's", async () => {
+		const deps = {
+			readers: [sourceReader([])],
+			fetch: handler({}),
+			source: (_u: string, size: number) =>
+				rangeSource(
+					() => {
+						throw new ByteReadError("unreadable", "gone");
+					},
+					"u",
+					size,
+				),
+			sourceMinBytes: 10,
+		};
+		expect(await runJob(job({ size: 5000, reader: "src", ext: "src" }), deps)).toMatchObject({
+			ok: false,
+			reason: "unreadable",
+			fetchFailed: true,
+		});
 	});
 });

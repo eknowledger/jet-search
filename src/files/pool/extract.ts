@@ -1,4 +1,11 @@
-import { type FileReader, type FileReadResult, type FileUnit, type ReadContext, ReadError } from "../readers/types";
+import {
+	type ByteSource,
+	type FileReader,
+	type FileReadResult,
+	type FileUnit,
+	type ReadContext,
+	ReadError,
+} from "../readers/types";
 import { ByteReadError, type FetchLike, readWhole } from "./bytes";
 import type { ExtractJob, ExtractOutcome } from "./protocol";
 import { reasonOfReadError } from "./reasons";
@@ -15,7 +22,14 @@ export type ExtractDeps = {
 	now?: () => number;
 	/** Alive: units so far, bytes so far. Called often; the caller throttles. */
 	beat?: (units: number, bytes: number) => void;
+	/** A byte source over the file at `url` (ranged reads), for readers that take one. */
+	source?: (url: string, size: number, onRead: (bytes: number) => void) => ByteSource;
+	/** Files from this size go to a reader's `readSource` when it has one. */
+	sourceMinBytes?: number;
 };
+
+/** Files of this size and more are read from a byte source when their reader takes one. */
+export const SOURCE_MIN_BYTES = 8 * 1024 * 1024;
 
 /** What a reader returned, cut to the limits it was given (a reader that overshoots is not trusted). */
 export const clampResult = (r: FileReadResult, maxUnits: number, maxChars: number): FileReadResult => {
@@ -52,18 +66,29 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 	const reader = deps.readers.find((r) => r.id === job.reader);
 	if (!reader) return miss("no-reader", job.reader);
 	if (job.size > job.limits.maxInputBytes) return miss("over-size", `${job.size} bytes`);
-	let bytes: Uint8Array;
+	const viaSource =
+		!job.bytes && !!reader.readSource && !!deps.source && job.size >= (deps.sourceMinBytes ?? SOURCE_MIN_BYTES);
+	let bytes: Uint8Array | null = null;
+	let src: ByteSource | null = null;
+	let fetched = 0;
 	try {
-		bytes = job.bytes
-			? new Uint8Array(job.bytes)
-			: await readWhole(deps.fetch, job.url, job.size, { onProgress: (b) => deps.beat?.(0, b) });
+		if (viaSource && deps.source) {
+			src = deps.source(job.url, job.size, (b) => {
+				fetched = b;
+				deps.beat?.(units, b);
+			});
+		} else {
+			bytes = job.bytes
+				? new Uint8Array(job.bytes)
+				: await readWhole(deps.fetch, job.url, job.size, { onProgress: (b) => deps.beat?.(0, b) });
+		}
 	} catch (e) {
 		if (e instanceof ByteReadError)
 			return miss(e.code, e.message, e.code === "unreadable" ? { fetchFailed: true } : {});
 		return miss("unreadable", e instanceof Error ? e.message : "read failed", { fetchFailed: true });
 	}
-	if (bytes.length !== job.size) return miss("changing", `${bytes.length} bytes, listed ${job.size}`);
-	if (bytes.length > job.limits.maxInputBytes) return miss("over-size", `${bytes.length} bytes`);
+	if (bytes && bytes.length !== job.size) return miss("changing", `${bytes.length} bytes, listed ${job.size}`);
+	if (bytes && bytes.length > job.limits.maxInputBytes) return miss("over-size", `${bytes.length} bytes`);
 	const readMs = now() - t0;
 	let units = 0;
 	const ctx: ReadContext = {
@@ -72,11 +97,14 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 		ext: job.ext,
 		onUnit: () => {
 			units++;
-			deps.beat?.(units, bytes.length);
+			deps.beat?.(units, bytes ? bytes.length : fetched);
 		},
 	};
 	try {
-		const r = await reader.read(bytes, ctx);
+		const r =
+			src && reader.readSource
+				? await reader.readSource(src, ctx)
+				: await reader.read(bytes ?? new Uint8Array(0), ctx);
 		if (!r || !Array.isArray(r.units)) return miss("reader-bug", "no units");
 		return {
 			ok: true,
@@ -86,6 +114,9 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 		};
 	} catch (e) {
 		if (e instanceof ReadError) return miss(reasonOfReadError(e.code), e.message);
+		// A byte source read that failed while the reader ran: the file, not the reader.
+		if (e instanceof ByteReadError)
+			return miss(e.code, e.message, e.code === "unreadable" && fetched === 0 ? { fetchFailed: true } : {});
 		// A RangeError from a runaway recursion, a TypeError from bad input: the reader's fault.
 		return miss("reader-bug", e instanceof Error ? e.name : "throw");
 	}
