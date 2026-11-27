@@ -1,5 +1,6 @@
 import code from "worker:./doc-worker";
 import extractCode from "worker:../pool/extract-worker";
+import type { Estimate } from "../pool/estimate";
 import type {
 	DocAnswer,
 	DocAsk,
@@ -31,6 +32,7 @@ type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
  *   skipped()                     the Skipped files list: path, size, mtime, kind, state, reason (SkipReason)
  *   retry(paths, anyway?)         Retry (longer time budget) or Index anyway (no size limit) from that list
  *   configure(config)             "Skip files larger than" (maxFileBytes); workers apply at the next open
+ *   remaining()                   the work left: files and bytes by kind, time range per speed, disk
  *
  * Open at a page is on the main thread: `openTarget` / `openFileAt` in ../open.ts. The estimate for the
  * confirm screen is `estimateWork` in ../pool/estimate.ts (pure; JetFiles.estimate() feeds it the vault).
@@ -88,6 +90,10 @@ export class DocClient {
 
 	retry(paths: string[], anyway = false): Promise<unknown> {
 		return this.call({ op: "docs:retry", paths, anyway });
+	}
+
+	remaining(): Promise<Estimate> {
+		return this.call({ op: "docs:estimate" });
 	}
 
 	configure(config: DocConfig): Promise<unknown> {

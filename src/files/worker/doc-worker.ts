@@ -92,6 +92,8 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 			return { ok: true };
 		case "docs:skipped":
 			return r.skipped();
+		case "docs:estimate":
+			return r.estimate();
 		case "docs:retry":
 			await r.retry(req.paths, req.anyway);
 			return { ok: true };

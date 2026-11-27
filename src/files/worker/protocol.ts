@@ -1,3 +1,4 @@
+import type { Estimate } from "../pool/estimate";
 import type { PoolStats } from "../pool/pool";
 import type { SkipReason } from "../pool/reasons";
 
@@ -75,6 +76,7 @@ export type DocRequest =
 	| { op: "docs:query"; seq: number; text: string; limit: number; kinds?: string[] }
 	| { op: "docs:excerpts"; text: string; items: Array<{ path: string; n: number }>; terms?: string[] }
 	| { op: "docs:skipped" }
+	| { op: "docs:estimate" }
 	| { op: "docs:retry"; paths: string[]; anyway?: boolean }
 	| { op: "docs:stats" }
 	| { op: "docs:idle" }
@@ -92,7 +94,9 @@ export type DocReply<R extends DocRequest> = R extends { op: "docs:query" }
 				? DocStats
 				: R extends { op: "docs:skipped" }
 					? SkippedFile[]
-					: { ok: true };
+					: R extends { op: "docs:estimate" }
+						? Estimate
+						: { ok: true };
 
 /** Main thread to doc worker: a request, or the answer to the worker's own ask. */
 export type DocEnvelope = { id: number; req: DocRequest } | DocAskAnswer;

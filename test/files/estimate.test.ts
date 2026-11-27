@@ -1,0 +1,117 @@
+import { App, TFile } from "obsidian";
+import { describe, expect, it } from "vitest";
+import { JetFiles } from "../../src/files/files";
+import { MB } from "../../src/files/pool/budget";
+import { calibrate, estimateWork, rangeFactors, rateClass, readMs, roundMs } from "../../src/files/pool/estimate";
+
+const GB = 1024 * MB;
+
+describe("the estimate before Files reads a vault", () => {
+	it("counts files and bytes by family and extension, and the files over the size limit apart", () => {
+		const e = estimateWork(
+			[
+				{ path: "Papers/a.pdf", size: 2 * MB },
+				{ path: "Papers/b.PDF", size: 1 * MB },
+				{ path: "Docs/c.docx", size: 50_000 },
+				{ path: "Data/d.xlsx", size: 80_000 },
+				{ path: "Notes/e.txt", size: 1000 },
+				{ path: "Video/huge.pdf", size: 300 * MB },
+			],
+			{ maxFileBytes: 200 * MB },
+		);
+		expect(e.files).toBe(5);
+		expect(e.bytes).toBe(3 * MB + 131_000);
+		expect(e.kinds.map((k) => [k.kind, k.files])).toEqual([
+			["pdf", 2],
+			["sheet", 1],
+			["office", 1],
+			["text", 1],
+		]);
+		expect(e.exts.pdf).toEqual({ files: 2, bytes: 3 * MB });
+		expect(e.over).toEqual({ files: 1, bytes: 300 * MB });
+	});
+
+	it("gives the time as a range of x0.6 to x1.6, rounded as shown, at each speed", () => {
+		const items = Array.from({ length: 20_000 }, (_, i) => ({ path: `P/${i}.pdf`, size: 4 * MB }));
+		const e = estimateWork(items);
+		const t = e.time.balanced;
+		expect(t.low).toBeLessThan(t.mid);
+		expect(t.high).toBeGreaterThan(t.mid);
+		expect(t.low / t.mid).toBeCloseTo(0.6, 1);
+		expect(t.high / t.mid).toBeCloseTo(1.6, 1);
+		// Gently is the slowest, Fast the quickest.
+		expect(e.time.gently.mid).toBeGreaterThan(t.mid);
+		expect(e.time.fast.mid).toBeLessThanOrEqual(t.mid);
+		// The range narrows as the work goes.
+		const half = estimateWork(items, { done: 0.5 }).time.balanced;
+		expect(half.high / half.mid).toBeCloseTo(1.3, 1);
+	});
+
+	it("prices the reference vault in minutes and about 200 MB of disk", () => {
+		// 5,000 PDFs of 10.2 GB: the measured table says 3.6 to 5.2 minutes of one core, about 200 MB on disk.
+		const items = Array.from({ length: 5000 }, (_, i) => ({ path: `P/${i}.pdf`, size: (10.2 * GB) / 5000 }));
+		const e = estimateWork(items);
+		expect(e.cpu.read / 60_000).toBeGreaterThan(3);
+		expect(e.cpu.read / 60_000).toBeLessThan(7);
+		expect(e.disk.mid / MB).toBeGreaterThan(150);
+		expect(e.disk.mid / MB).toBeLessThan(260);
+	});
+
+	it("prices many tiny files by their count, not by a big file's overhead", () => {
+		const tiny = estimateWork(Array.from({ length: 1000 }, (_, i) => ({ path: `T/${i}.pdf`, size: 80_000 })));
+		expect(tiny.cpu.read).toBeLessThan(1000 * 6);
+		expect(readMs("pdf", 2 * MB)).toBeGreaterThan(readMs("pdf", 900_000));
+	});
+
+	it("knows the families by extension", () => {
+		expect(["pdf", "docx", "pptx", "epub", "xlsx", "ods", "txt", "ts", "csv"].map(rateClass)).toEqual([
+			"pdf",
+			"office",
+			"office",
+			"office",
+			"sheet",
+			"sheet",
+			"text",
+			"text",
+			"text",
+		]);
+	});
+
+	it("applies a measured speed only from 20 files on and outside x0.67 to x1.5", () => {
+		expect(calibrate(3000, 1000, 10)).toBe(1);
+		expect(calibrate(1200, 1000, 40)).toBe(1);
+		expect(calibrate(3000, 1000, 40)).toBe(3);
+		expect(calibrate(500, 1000, 40)).toBe(0.5);
+		const items = [{ path: "a.pdf", size: 100 * MB }];
+		expect(estimateWork(items, { calibration: 3 }).cpu.read).toBeCloseTo(estimateWork(items).cpu.read * 3, 5);
+	});
+
+	it("rounds to 10 s under 2 minutes, to the minute under an hour, to 5 minutes above", () => {
+		expect([3_000, 64_000, 9 * 60_000 + 20_000, 2 * 3_600_000 + 100_000].map(roundMs)).toEqual([
+			10_000,
+			60_000,
+			9 * 60_000,
+			2 * 3_600_000,
+		]);
+		expect(rangeFactors(0)).toEqual([0.6, 1.6]);
+		expect(rangeFactors(0.3)).toEqual([0.6, 1.4]);
+	});
+
+	it("is worked out on the main thread from the vault's list, without starting the files worker", () => {
+		const app = new App();
+		const add = (path: string, size: number) => {
+			const f = new TFile(path);
+			f.stat = { mtime: 1, ctime: 1, size };
+			app.vault.files.set(path, f);
+		};
+		add("Notes/plan.md", 100);
+		add("Files/a.txt", 5000);
+		add("Files/b.json", 3000);
+		add("Archive/c.txt", 9000);
+		const files = new JetFiles(app as never, "v", () => ["Archive"]);
+		const e = files.estimate();
+		expect(e.files).toBe(2);
+		expect(e.bytes).toBe(8000);
+		expect(files.client.running).toBe(false);
+	});
+});

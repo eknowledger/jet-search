@@ -1,8 +1,10 @@
-import { type App, type TAbstractFile, TFile } from "obsidian";
+import { type App, type PaneType, type TAbstractFile, TFile } from "obsidian";
 import { excluder } from "../index/gather";
-import { DocFeeder } from "./discovery/feeder";
+import { DocFeeder, wanted } from "./discovery/feeder";
+import { openFileAt } from "./open";
+import { type Estimate, estimateWork } from "./pool/estimate";
 import { DocClient } from "./worker/doc-client";
-import type { DocExcerpt, DocQueryReply, DocStats } from "./worker/protocol";
+import type { DocConfig, DocExcerpt, DocQueryReply, DocStats, SkippedFile } from "./worker/protocol";
 
 /**
  * Files: search inside the vault's other files, off by default. This object exists only while Files is
@@ -21,7 +23,7 @@ export class JetFiles {
 	constructor(
 		private readonly app: App,
 		private readonly vaultId: string,
-		excludedFolders: () => readonly string[],
+		private readonly excludedFolders: () => readonly string[],
 	) {
 		const adapter = app.vault.adapter as {
 			getResourcePath?: (p: string) => string;
@@ -32,7 +34,7 @@ export class JetFiles {
 				files: () => app.vault.getFiles(),
 				file: (p) => app.vault.getFileByPath(p),
 				url: (p) => adapter.getResourcePath?.(p) ?? p,
-				excluded: (p) => (this.excluded ??= excluder(app, excludedFolders()))(p),
+				excluded: (p) => (this.excluded ??= excluder(app, this.excludedFolders()))(p),
 				timers: { set: (fn, ms) => window.setTimeout(fn, ms), clear: (h) => window.clearTimeout(h as number) },
 				now: () => Date.now(),
 				yieldNow: () => new Promise((r) => window.setTimeout(r, 0)),
@@ -95,9 +97,53 @@ export class JetFiles {
 		return this.client.query(text, { limit });
 	}
 
-	async excerpts(text: string, items: Array<{ path: string; n: number }>): Promise<DocExcerpt[]> {
+	/** One line per hit unit, with "page n of m" (`n`, `of`). Pass the reply's `terms` when you have them. */
+	async excerpts(text: string, items: Array<{ path: string; n: number }>, terms?: string[]): Promise<DocExcerpt[]> {
 		await this.ready();
-		return this.client.call({ op: "docs:excerpts", text, items });
+		return this.client.excerpts(text, items, terms);
+	}
+
+	/** Open a hit: a PDF at its page, any other file at its start. */
+	openAt(path: string, kind: string, n: number, how: PaneType | boolean = false): Promise<boolean> {
+		return openFileAt(this.app, path, kind, n, how);
+	}
+
+	/** The Skipped files list. */
+	async skipped(): Promise<SkippedFile[]> {
+		await this.ready();
+		return this.client.skipped();
+	}
+
+	/** Retry (a longer time budget) or Index anyway (no size limit) for these files. */
+	async retry(paths: string[], anyway = false): Promise<void> {
+		await this.ready();
+		await this.client.retry(paths, anyway);
+	}
+
+	/** Settings the worker follows ("Skip files larger than"). */
+	async configure(config: DocConfig): Promise<void> {
+		await this.ready();
+		await this.client.configure(config);
+	}
+
+	/**
+	 * The estimate for the confirm screen, before anything is read: the vault's files of the kinds Files
+	 * reads (minus left-out folders), by kind, with a time range per speed and the disk. Main thread, no
+	 * I/O: Obsidian's own file list. Starts no worker.
+	 */
+	estimate(opts: { maxFileBytes?: number } = {}): Estimate {
+		const excluded = excluder(this.app, this.excludedFolders());
+		const items = this.app.vault
+			.getFiles()
+			.filter((f) => wanted(f.extension) && !excluded(f.path))
+			.map((f) => ({ path: f.path, size: f.stat.size }));
+		return estimateWork(items, opts);
+	}
+
+	/** The work left while the files are read (progress), calibrated on this computer. */
+	async remaining(): Promise<Estimate> {
+		await this.ready();
+		return this.client.remaining();
 	}
 
 	async stats(): Promise<DocStats> {

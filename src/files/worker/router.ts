@@ -4,6 +4,7 @@ import { DocEngine } from "../engine/engine";
 import { type DocFileInput, DocSegment } from "../engine/segment";
 import { docInput } from "../engine/input";
 import { FALLBACK_MAX_BYTES, limitsFor, sizeLimit } from "../pool/budget";
+import { calibrate, type Estimate, estimateWork, readMs } from "../pool/estimate";
 import { inProcessWorker } from "../pool/local";
 import { ExtractionPool, type Extractor } from "../pool/pool";
 import type { ExtractOutcome } from "../pool/protocol";
@@ -141,6 +142,8 @@ export class DocRouter {
 	/** No new file starts before this (a query came). */
 	private holdUntil = 0;
 	private wake: (() => void) | null = null;
+	/** This session's reads: measured and table times (the estimate's calibration), files done. */
+	private readonly timing = { measured: 0, predicted: 0, files: 0, done: 0 };
 	/** Decoded text chunks, most recent last: `fileId:chunk`. */
 	private readonly chunkCache = new Map<string, StoredUnit[]>();
 	private readonly d: Required<Omit<DocRouterDeps, "store" | "registry" | "fetch" | "pool" | "readBinary">> &
@@ -646,6 +649,12 @@ export class DocRouter {
 		// Deleted, or changed (queued again) while it was read.
 		if (this.rows.get(row.id) !== row || row.state !== "reading") return;
 		delete row.inflight;
+		this.timing.done++;
+		if (o.ok) {
+			this.timing.measured += o.ms;
+			this.timing.predicted += readMs(extOf(row.path), row.size);
+			this.timing.files++;
+		}
 		if (row.size !== start.size || row.mtime !== start.mtime) {
 			row.state = "queued";
 			await this.d.store.putFiles([row]);
@@ -856,6 +865,21 @@ export class DocRouter {
 	/** The rows, for tests and the skipped-files list. */
 	get files(): readonly FileRow[] {
 		return [...this.rows.values()];
+	}
+
+	/**
+	 * The work left: files waiting or being read, with the time range at each speed (narrowed by the
+	 * part done this session, calibrated by this session's reads) and the disk they will take.
+	 */
+	estimate(): Estimate {
+		const items: Array<{ path: string; size: number }> = [];
+		for (const r of this.rows.values()) if (r.state === "queued" || r.state === "reading") items.push(r);
+		const t = this.timing;
+		return estimateWork(items, {
+			maxFileBytes: this.d.maxFileBytes,
+			calibration: calibrate(t.measured, t.predicted, t.files),
+			done: t.done ? t.done / (t.done + items.length) : 0,
+		});
 	}
 
 	/** A query came: no new file starts for a moment (pause while typing). Cheap: two numbers. */

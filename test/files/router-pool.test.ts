@@ -103,6 +103,19 @@ describe("router with the extraction pool", () => {
 		expect(r.stats().pool).toMatchObject({ running: 0, kills: 0 });
 	});
 
+	it("estimates the work left from the rows still waiting", async () => {
+		const v = many(30);
+		const r = await router(v);
+		r.hold(10_000);
+		await r.diff(v.items(), true);
+		const before = r.estimate();
+		expect(before.files).toBe(30);
+		expect(before.exts.txt?.files).toBe(30);
+		expect(before.time.balanced.high).toBeGreaterThanOrEqual(before.time.balanced.low);
+		expect(before.disk.mid).toBeGreaterThan(0);
+		r.stop();
+	});
+
 	it("writes the in-flight marker before the read and clears it after", async () => {
 		const v = many(3);
 		const store = memoryDocStore();
