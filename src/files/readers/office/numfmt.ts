@@ -219,7 +219,7 @@ const fmtNumber = (c: string, value: number, negSign: boolean): string | null =>
 
 /** The text a cell with this format code shows for `v`; null for General and text formats. */
 export const formatCell = (code: string | undefined, v: number, d1904: boolean): string | null => {
-	if (!code || /^general$/i.test(code)) return null;
+	if (!code || /^general$/i.test(code) || !Number.isFinite(v)) return null; // an empty cell has no number to show
 	const secs = sections(code);
 	let sec = secs[0]!;
 	let val = v;

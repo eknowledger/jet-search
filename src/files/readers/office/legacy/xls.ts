@@ -453,7 +453,7 @@ export const xlsReader: FileReader = {
 			doc.units = units;
 			return toResult(doc, ctx, "xls", {
 				slice: true,
-				toMeta: (u) => u.ref === "sheet names",
+				toMeta: (u) => u.ref === "sheet names" || u.ref === "defined names",
 				count: typeof doc.meta.count === "number" ? doc.meta.count : undefined,
 			});
 		}),

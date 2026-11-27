@@ -108,17 +108,14 @@ describe("legacy Excel", () => {
 		const r = await xlsReader.read(book(), ctx("xls"));
 		expect(r.kind).toBe("xls");
 		expect(r.meta.count).toBe(3);
-		expect(r.units[0]).toMatchObject({ n: 0, label: "properties", text: "Atlas\nHidden plan\nEmpty" });
-		expect(r.units.slice(1).map((u) => u.label)).toEqual([
-			"Atlas",
-			"comments and text boxes",
-			"Hidden plan",
-			"defined names",
-		]);
+		// sheet names, then the defined names, in unit 0
+		expect(r.units[0]).toMatchObject({ n: 0, label: "properties" });
+		expect(r.units[0]!.text).toMatch(/^Atlas\nHidden plan\nEmpty\n\S/);
+		expect(r.units.slice(1).map((u) => u.label)).toEqual(["Atlas", "comments and text boxes", "Hidden plan"]);
 		expect(r.units[1]!.text).toBe("Kiosk ledger\tNebula über\n1/15/2024 2024-01-15\t$1,234.50 1234.5\n42");
 		expect(r.units[2]!.text).toBe("Hazel note on the budget");
 		expect(r.units[3]!.text).toBe("Kiosk ledger");
-		expect(r.units[4]!.text).toBe("WalnutBudget");
+		expect(r.units[0]!.text).toBe("Atlas\nHidden plan\nEmpty\nWalnutBudget");
 		expect(allText(r)).not.toContain("Print_Area");
 		expect(r.flags).toEqual([]);
 	});
@@ -173,6 +170,6 @@ describe("legacy Excel", () => {
 			ctx("xls", { maxOutputChars: 500 }),
 		);
 		expect(r.flags).toContain("truncated");
-		expect(allText(r)).toMatch(/^Walnut\n0\n1\n2/);
+		expect(allText(r)).toMatch(/^Walnut\n\S+\n0\n1\n2/);
 	});
 });

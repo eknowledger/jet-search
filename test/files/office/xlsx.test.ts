@@ -56,6 +56,13 @@ describe("xlsx", () => {
 		expect(allText(r)).not.toContain("kioku");
 	});
 
+	it("gives no text for an empty cell that only has a number format", async () => {
+		const xml = sheet('<row r="1"><c r="A1" s="1"/><c r="B1" s="1"><v>2</v></c><c r="C1" s="3"/></row>');
+		const r = await read(xlsxReader, book([{ name: "Ledger", xml }]), "xlsx");
+		expect(r.units.find((x) => x.label === "Ledger")!.text).toBe("$2.00 2");
+		expect(allText(r)).not.toContain("NaN");
+	});
+
 	it("names every sheet in unit 0, also the empty and the hidden one, and reads hidden sheets", async () => {
 		const r = await read(
 			xlsxReader,
@@ -87,9 +94,10 @@ describe("xlsx", () => {
 			),
 			"xlsx",
 		);
-		expect(r.units.map((u) => u.label)).toEqual(["properties", "Ledger", "comments", "defined names"]);
+		// defined names sit in unit 0 with the sheet names, so no output cap can cut them off
+		expect(r.units.map((u) => u.label)).toEqual(["properties", "Ledger", "comments"]);
 		expect(r.units.find((u) => u.label === "comments")!.text).toContain("Check with Hazel");
-		expect(r.units.find((u) => u.label === "defined names")!.text).toBe("TaxRate\n");
+		expect(r.units[0]!.text).toBe("Ledger\nTaxRate\n");
 	});
 
 	it("cuts a big sheet into blocks of rows labelled with the rows they hold, keeping every word", async () => {

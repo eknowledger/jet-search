@@ -283,8 +283,12 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 		if (!isCap(e)) throw e;
 		doc.truncated = true;
 	}
-	if (defined) doc.units.push({ ref: "defined names", text: defined });
-	const sink = startSink(doc, ctx, names.length ? [names.join("\n")] : []);
+	// sheet names and defined names are short and name the workbook's parts: unit 0, never cut off by the output cap
+	const sink = startSink(
+		doc,
+		ctx,
+		[names.join("\n"), defined].filter((x) => x),
+	);
 	for (const u of doc.units) {
 		const ok = u.anchors ? addSheetBlocks(sink, u, u.ref) : addSliced(sink, u.ref, u.text);
 		if (!ok) break;
