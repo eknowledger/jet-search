@@ -98,6 +98,10 @@ describe("budget and units", () => {
 		expect(parts.length).toBeGreaterThan(10);
 		expect(parts.every((p) => p.length <= 500)).toBe(true);
 		expect(parts.join("\n")).toBe(text);
+		const code = ("a,b;c:d".repeat(150) + "{x}").repeat(3);
+		const cut = sliceText(code, 500);
+		expect(cut.join("")).toBe(code);
+		expect(cut.every((p) => /[,;:}]$/.test(p) || p === cut[cut.length - 1])).toBe(true);
 		const cjk = "雲".repeat(1200);
 		expect(sliceText(cjk, 500).join("")).toBe(cjk);
 	});

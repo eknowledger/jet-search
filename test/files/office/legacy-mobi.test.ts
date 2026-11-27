@@ -78,7 +78,7 @@ describe("MOBI books", () => {
 		drm[78 + 2 * 8 + 2 + 13] = 1; // record 0 starts after the header, two record entries and the gap; bytes 12-13: encryption
 		expect(await failure(() => mobiReader.read(drm, ctx("mobi")))).toBe("encrypted");
 		expect(await failure(() => mobiReader.read(palm("BOOKMOBI", 9, 65001, [utf8("x")]), ctx("mobi")))).toBe(
-			"corrupt",
+			"unsupported",
 		);
 		expect(await failure(() => mobiReader.read(noise(500, 9), ctx("mobi")))).toBe("corrupt");
 		const f = palm("BOOKMOBI", 2, 65001, [lz([0x41])]);

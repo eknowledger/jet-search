@@ -165,6 +165,8 @@ export const mergeBodies = (
 /** Longest slice of a page-less text, in characters (about 420 words of Latin text; one page). */
 export const SLICE_CHARS = 3000;
 
+const PUNCT = new Set(Array.from(",;:)]}>/|&=", (c) => c.charCodeAt(0)));
+
 const isBreak = (c: number): boolean =>
 	c === 32 || c === 9 || c === 0x3000 || c === 0x3002 || c === 0xff0c || c === 0xff01 || c === 0xff1f;
 
@@ -193,6 +195,14 @@ export const sliceText = (text: string, max = SLICE_CHARS): string[] => {
 					break;
 				}
 			}
+			// no space: after a punctuation mark (long code or data lines), so a word is not cut in two
+			if (cut < 0)
+				for (let k = end - 1; k > i + (max >> 1); k--)
+					if (PUNCT.has(text.charCodeAt(k))) {
+						cut = k + 1;
+						skip = 0;
+						break;
+					}
 			if (cut < 0) {
 				cut = end;
 				skip = 0;

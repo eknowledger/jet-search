@@ -5,7 +5,7 @@
 
 import { budgetFor, makeBudget, type Budget } from "../../common/budget";
 import { guardSync, newDoc, toResult } from "../../common/doc";
-import type { FileReader } from "../../types";
+import { ReadError, type FileReader } from "../../types";
 import { htmlToText } from "../html";
 
 const u16 = (b: Uint8Array, o: number): number => ((b[o] ?? 0) << 8) | (b[o + 1] ?? 0);
@@ -144,7 +144,7 @@ export const extractMobi = (u8: Uint8Array, { maxBytes = 64e6, budget = makeBudg
 			Array.from({ length: Math.max(0, hc - 1) }, (_, k) => u8.subarray(offs[hi + 1 + k], offs[hi + 2 + k])),
 			budget,
 		);
-	} else if (comp !== 1 && comp !== 2) throw new Error("unsupported compression " + String(comp));
+	} else if (comp !== 1 && comp !== 2) throw new ReadError("unsupported", "unsupported compression " + String(comp));
 	const extraFlags = hasMobi && r0.length > 0xf4 ? u16(r0, 0xf2) : 0;
 	const parts: Uint8Array[] = [];
 	let total = 0;

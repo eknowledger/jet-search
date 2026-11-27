@@ -4,7 +4,7 @@
  * is charged to the budget, and the directory tree walk is cycle-safe.
  */
 
-import { makeBudget, type Budget } from "./budget";
+import { LimitError, makeBudget, type Budget } from "./budget";
 
 const u16 = (b: Uint8Array, o: number): number => b[o]! | (b[o + 1]! << 8);
 const u32 = (b: Uint8Array, o: number): number =>
@@ -129,7 +129,7 @@ export const openCfb = (u8: Uint8Array, maxStream = 256 << 20, budget: Budget = 
 	};
 	const stream = (e: CfbEntry | undefined): Uint8Array | null => {
 		if (!e || e.type !== 2) return null;
-		if (e.size > maxStream) throw new Error("stream too large");
+		if (e.size > maxStream) throw new LimitError("entry", "stream too large");
 		budget.entry(e.size);
 		if (e.size < cutoff) {
 			const [m, mf] = loadMini();
