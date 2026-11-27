@@ -1,6 +1,6 @@
 import type { Decode, Decoded } from "./core";
 import { imageSize, pageSize } from "./headers";
-import { jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
+import { JPX_MAX_FULL_PIXELS, jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
 import type { OcrImage } from "./protocol";
 
 /**
@@ -24,9 +24,9 @@ export const pagePlan = (
 	maxPixels: number,
 ): { size: { width: number; height: number }; w: number; h: number } => {
 	const size = pageSize(img.kind, new Uint8Array(img.bytes), { width: img.width, height: img.height });
-	// JPEG 2000 decodes at a reduced resolution when large; JPEG and raw rows are decoded in full
-	if (img.kind !== "jpx" && size.width * size.height > DECODE_MAX_PIXELS)
-		throw new Error("the page image is too large");
+	// JPEG and raw rows are decoded in full; JPEG 2000 is decoded reduced, under a larger cap on its full size
+	const cap = img.kind === "jpx" ? JPX_MAX_FULL_PIXELS : DECODE_MAX_PIXELS;
+	if (size.width * size.height > cap) throw new Error("the page image is too large");
 	return { size, ...fit(size.width, size.height, maxPixels) };
 };
 

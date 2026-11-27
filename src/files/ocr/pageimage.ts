@@ -105,9 +105,15 @@ export type OpenJpegModule = {
 	errorMessages?: string;
 };
 
+/** The largest JPEG 2000 image accepted at full resolution (it is decoded reduced, but a bigger one is refused). */
+export const JPX_MAX_FULL_PIXELS = 160_000_000;
+/** The most memory the decoder's output may take: pixels x components x 4 bytes (OpenJPEG keeps 32-bit samples). */
+export const JPX_MAX_DECODE_BYTES = 256 * 1024 * 1024;
+
 /**
- * A JPEG 2000 image to 8-bit gray, reduced (each step halves both sides) until it fits `maxPixels`. `cmyk`: the
- * PDF calls its four components CMYK (else a fourth component is alpha).
+ * A JPEG 2000 image to 8-bit gray, reduced (each step halves both sides) until it fits `maxPixels` and the memory
+ * budget. `cmyk`: the PDF calls its four components CMYK (else a fourth component is alpha). The size, the
+ * components and the caps are checked against the header before the decoder allocates anything.
  */
 export const jpxGray = (
 	mod: OpenJpegModule,
@@ -116,14 +122,20 @@ export const jpxGray = (
 	cmyk: boolean,
 	declared: Size,
 ): { gray: Uint8Array; width: number; height: number } => {
-	// the size the decoder will use, checked against the PDF's, before anything is allocated
 	const size = pageSize("jpx", bytes, declared);
+	if (size.width * size.height > JPX_MAX_FULL_PIXELS) throw new Error("the JPEG 2000 image is too large");
+	const at = (r: number): { w: number; h: number } => ({
+		w: Math.ceil(size.width / 2 ** r),
+		h: Math.ceil(size.height / 2 ** r),
+	});
+	const over = (r: number): boolean => {
+		const { w, h } = at(r);
+		return w * h > maxPixels || w * h * size.components * 4 > JPX_MAX_DECODE_BYTES;
+	};
 	let reduce = 0;
-	while (reduce < 6 && Math.ceil(size.width / 2 ** reduce) * Math.ceil(size.height / 2 ** reduce) > maxPixels)
-		reduce++;
-	const width = Math.ceil(size.width / 2 ** reduce);
-	const height = Math.ceil(size.height / 2 ** reduce);
-	if (width * height > maxPixels) throw new Error("the JPEG 2000 image is too large");
+	while (reduce < 6 && over(reduce)) reduce++;
+	if (over(reduce)) throw new Error("the JPEG 2000 image is too large");
+	const { w: width, h: height } = at(reduce);
 	const ptr = mod._malloc(bytes.length);
 	let px: Uint8ClampedArray | Uint8Array | null | undefined;
 	try {

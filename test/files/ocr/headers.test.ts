@@ -30,12 +30,12 @@ const jpeg = (w: number, h: number): Uint8Array =>
 	]);
 
 /** A JPEG 2000 codestream start: SOC, then a SIZ for one component. */
-const codestream = (w: number, h: number): number[] => [
+const codestream = (w: number, h: number, comps = 1): number[] => [
 	0xff,
 	0x4f,
 	0xff,
 	0x51,
-	...be16(41),
+	...be16(38 + 3 * comps),
 	0,
 	0,
 	...be32(w),
@@ -46,10 +46,8 @@ const codestream = (w: number, h: number): number[] => [
 	...be32(h),
 	...be32(0),
 	...be32(0),
-	...be16(1),
-	7,
-	1,
-	1,
+	...be16(comps),
+	...Array.from({ length: comps }, () => [7, 1, 1]).flat(),
 ];
 
 const jp2 = (cs: number[], extra: number[] = []): Uint8Array =>
@@ -148,7 +146,7 @@ describe("JPEG headers", () => {
 		expect(() => filePlan(jpeg(60000, 60000), 25e6)).toThrow(/too large/);
 		expect(DECODE_MAX_PIXELS).toBeLessThan(8000 * 8000);
 		const p = pagePlan(page("jpeg", jpeg(6000, 6000), 6000, 6000), 25e6);
-		expect(p.size).toEqual({ width: 6000, height: 6000 });
+		expect(p.size).toMatchObject({ width: 6000, height: 6000 });
 		expect(p.w * p.h).toBeLessThanOrEqual(25e6);
 		expect(filePlan(jpeg(1000, 800), 25e6)).toEqual({ size: { width: 1000, height: 800 }, w: 1000, h: 800 });
 		expect(() => filePlan(new Uint8Array([0x49, 0x49, 0x2a, 0]), 25e6)).toThrow(/not an image format/);
@@ -183,8 +181,8 @@ describe("JPEG headers", () => {
 
 describe("JPEG 2000 headers", () => {
 	it("reads a raw codestream (SOC then SIZ) and a JP2 file's codestream box", () => {
-		expect(jpxSize(new Uint8Array(codestream(400, 300)))).toEqual({ width: 400, height: 300 });
-		expect(jpxSize(jp2(codestream(400, 300), [1, 2, 3, 4]))).toEqual({ width: 400, height: 300 });
+		expect(jpxSize(new Uint8Array(codestream(400, 300)))).toEqual({ width: 400, height: 300, components: 1 });
+		expect(jpxSize(jp2(codestream(400, 300), [1, 2, 3, 4]))).toEqual({ width: 400, height: 300, components: 1 });
 	});
 
 	it("refuses an FF51 planted anywhere but right after SOC", () => {
@@ -217,5 +215,40 @@ describe("JPEG 2000 headers", () => {
 		const huge = new Uint8Array(codestream(4_000_000, 4_000_000));
 		expect(() => jpxGray(mod, huge, 25e6, false, { width: 4_000_000, height: 4_000_000 })).toThrow(/too large/);
 		expect(mallocs).toBe(0);
+	});
+
+	it("refuses more components than the gray conversion handles", () => {
+		expect(jpxSize(new Uint8Array(codestream(40, 30, 4)))).toEqual({ width: 40, height: 30, components: 4 });
+		expect(jpxSize(new Uint8Array(codestream(40, 30, 5)))).toBeNull();
+		expect(jpxSize(new Uint8Array(codestream(40, 30, 300)))).toBeNull();
+	});
+
+	it("keeps an absolute cap on a JPEG 2000 page's full size, and counts components in the decode memory", () => {
+		const huge = page("jpx", new Uint8Array(codestream(20000, 20000)), 20000, 20000);
+		expect(() => pagePlan(huge, 25e6)).toThrow(/too large/);
+		let mallocs = 0;
+		let reduce = -1;
+		const mod: OpenJpegModule = {
+			_malloc: () => (mallocs++, 8),
+			_free: () => undefined,
+			writeArrayToMemory: () => undefined,
+			_jp2_decode(_p, _s, _n, _i, _m, r) {
+				reduce = r;
+				mod.imageData = new Uint8ClampedArray(Math.ceil(8000 / 2 ** r) ** 2 * comps);
+				return 0;
+			},
+		};
+		let comps = 1;
+		expect(() =>
+			jpxGray(mod, new Uint8Array(codestream(20000, 20000)), 1e9, false, { width: 20000, height: 20000 }),
+		).toThrow(/too large/);
+		expect(mallocs).toBe(0);
+		// one component: 64 M pixels x 4 bytes fits the 256 MB budget, so no reduction (pixel cap set high)
+		jpxGray(mod, new Uint8Array(codestream(8000, 8000, 1)), 1e9, false, { width: 8000, height: 8000 });
+		expect(reduce).toBe(0);
+		// four components: four times the memory, so one halving
+		comps = 4;
+		jpxGray(mod, new Uint8Array(codestream(8000, 8000, 4)), 1e9, true, { width: 8000, height: 8000 });
+		expect(reduce).toBe(1);
 	});
 });

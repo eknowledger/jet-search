@@ -59,7 +59,7 @@ describe("page images: pixels", () => {
 		dv.setUint32(8, 400);
 		dv.setUint32(12, 300);
 		dv.setUint16(40, 3);
-		expect(jpxSize(siz)).toEqual({ width: 400, height: 300 });
+		expect(jpxSize(siz)).toEqual({ width: 400, height: 300, components: 3 });
 		let reduce = -1;
 		const mod: OpenJpegModule = {
 			_malloc: () => 8,
