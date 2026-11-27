@@ -1,5 +1,5 @@
 import { pageSize, type Size } from "./headers";
-import type { OcrImage } from "./protocol";
+import type { PictureImage } from "./core";
 
 /**
  * Scanned PDF pages as the PDF reader hands them out: a JPEG, a JPEG 2000 codestream, or raw gray rows (decoded
@@ -20,7 +20,7 @@ export type ScanImageLike = {
 };
 
 /** A page image for the OCR worker (its own copy of the bytes, so they can be handed over); null for "none". */
-export const fromScanImage = (img: ScanImageLike): OcrImage | null => {
+export const fromScanImage = (img: ScanImageLike): PictureImage | null => {
 	if (img.kind === "none" || !img.bytes.length) return null;
 	return {
 		type: "page",

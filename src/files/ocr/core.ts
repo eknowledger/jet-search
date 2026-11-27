@@ -36,10 +36,16 @@ export type Lanes = {
 export const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
 export const MAX_PIXELS = 25_000_000;
 
-export type Decode = (img: OcrImage, maxPixels: number) => Promise<Decoded>;
+/** A picture as the worker decodes it (a PDF page asked for by number is first turned into its image). */
+export type PictureImage = Exclude<OcrImage, { type: "pdf" }>;
+
+export type Decode = (img: PictureImage, maxPixels: number) => Promise<Decoded>;
+
+/** A PDF page asked for by its file and number, as the page image to read (within the deadline). */
+export type PdfPageImage = (img: Extract<OcrImage, { type: "pdf" }>, deadline: number) => Promise<PictureImage>;
 
 /** The picture's content hash: its bytes, and for raw pixels and page images what is needed to read them alike. */
-const pixelsKey = async (img: OcrImage): Promise<string> => {
+const pixelsKey = async (img: PictureImage): Promise<string> => {
 	if (img.type === "encoded") return sha256(img.bytes);
 	const head =
 		img.type === "pixels"
@@ -53,7 +59,7 @@ const pixelsKey = async (img: OcrImage): Promise<string> => {
 	return sha256(all);
 };
 
-const imageBytes = (img: OcrImage): number => (img.type === "pixels" ? img.data.byteLength : img.bytes.byteLength);
+const imageBytes = (img: PictureImage): number => (img.type === "pixels" ? img.data.byteLength : img.bytes.byteLength);
 
 export class OcrCore {
 	constructor(
@@ -61,6 +67,7 @@ export class OcrCore {
 		private readonly decode: Decode,
 		private readonly cache: OcrCache | null,
 		private readonly now: () => number = () => performance.now(),
+		private readonly pdfPage: PdfPageImage | null = null,
 	) {}
 
 	async run(job: OcrJob): Promise<OcrOutcome> {
@@ -69,11 +76,25 @@ export class OcrCore {
 		const r = job.route;
 		if (r.lane === "skip")
 			return { ok: false, reason: "no-model", message: "no OCR model reads this script in images", ms: 0 };
-		if (imageBytes(job.image) > MAX_IMAGE_BYTES)
-			return { ok: false, reason: "too-large", message: "the picture is larger than the OCR limit", ms: 0 };
 		const deadline = t0 + job.timeMs;
+		let image: PictureImage;
+		if (job.image.type === "pdf") {
+			if (!this.pdfPage) return { ok: false, reason: "bad-image", message: "PDF pages are not read here", ms: 0 };
+			try {
+				image = await this.pdfPage(job.image, deadline);
+			} catch (e) {
+				return {
+					ok: false,
+					reason: "bad-image",
+					message: e instanceof Error ? e.message : String(e),
+					ms: ms(),
+				};
+			}
+		} else image = job.image;
+		if (imageBytes(image) > MAX_IMAGE_BYTES)
+			return { ok: false, reason: "too-large", message: "the picture is larger than the OCR limit", ms: ms() };
 		const key = this.cache
-			? cacheKey(await pixelsKey(job.image), routeKey(r) + (r.fallback ? `>${routeKey(r.fallback)}` : ""))
+			? cacheKey(await pixelsKey(image), routeKey(r) + (r.fallback ? `>${routeKey(r.fallback)}` : ""))
 			: "";
 		if (this.cache) {
 			const hit = await this.cache.get(key).catch(() => undefined);
@@ -90,7 +111,7 @@ export class OcrCore {
 		}
 		let img: Decoded;
 		try {
-			img = await this.decode(job.image, MAX_PIXELS);
+			img = await this.decode(image, MAX_PIXELS);
 		} catch (e) {
 			return { ok: false, reason: "bad-image", message: e instanceof Error ? e.message : String(e), ms: ms() };
 		}

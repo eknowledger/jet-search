@@ -1,4 +1,5 @@
-import code from "worker:./ocr-worker";
+// Read from main.js only when OCR starts its worker.
+import code from "lazy-worker:./ocr-worker";
 import type { PackBytes } from "./packs";
 import type { OcrCaps, OcrJob, OcrMessage, OcrOutcome, OcrRequest } from "./protocol";
 import type { OcrRunner } from "./queue";
@@ -94,7 +95,8 @@ export class OcrClient implements OcrRunner {
 			return { ok: false, reason: "engine", message: e instanceof Error ? e.message : String(e), ms: 0 };
 		}
 		const id = ++this.id;
-		const transfer = [job.image.type === "pixels" ? job.image.data : job.image.bytes];
+		const img = job.image;
+		const transfer = img.type === "pdf" ? [] : [img.type === "pixels" ? img.data : img.bytes];
 		try {
 			const m = await this.send(
 				{ op: "job", job: { ...job, id } },
@@ -139,7 +141,7 @@ export class OcrClient implements OcrRunner {
 
 	private start(): Worker {
 		if (this.worker) return this.worker;
-		this.url = URL.createObjectURL(new Blob([this.o.source ?? code], { type: "text/javascript" }));
+		this.url = URL.createObjectURL(new Blob([this.o.source ?? code()], { type: "text/javascript" }));
 		const worker = new Worker(this.url, { name: "jet-search-ocr" });
 		worker.onmessage = (e: MessageEvent<OcrMessage>) => {
 			const w = this.waiting;

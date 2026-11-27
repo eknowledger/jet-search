@@ -8,6 +8,8 @@ import { OcrCore } from "./core";
 import { makeDecoder } from "./image";
 import { type OpenPacks, WorkerLanes } from "./lanes";
 import { openPack } from "./packs";
+import { pdfPages } from "./pdfpage";
+import { rangeSource, xhrRange } from "../pool/source";
 import type { OcrCaps, OcrMessage, OcrRequest } from "./protocol";
 
 type Scope = {
@@ -76,6 +78,9 @@ const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> 
 		l,
 		makeDecoder(() => l.jpx()),
 		req.cacheName ? new IdbOcrCache(req.cacheName) : null,
+		() => performance.now(),
+		// Scanned PDF pages: read here by ranges, never on the main thread.
+		pdfPages((url, size) => rangeSource(xhrRange, url, size)),
 	);
 	return { webgpu: gpu.webgpu, gpu: gpu.gpu, packs: [...open.keys()], refused, hiddenNode };
 };

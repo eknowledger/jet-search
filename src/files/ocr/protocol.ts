@@ -23,7 +23,12 @@ export type OcrImage =
 			/** The image's unit square on the page, [a b c d e f]; and the page's /Rotate. */
 			matrix: number[];
 			rotate: number;
-	  };
+	  }
+	/**
+	 * A scanned page of a PDF the OCR worker reads itself (ranged reads of the file's resource URL), so the
+	 * page's image is never decoded on the main thread: the first layer the PDF reader hands out, text first.
+	 */
+	| { type: "pdf"; url: string; size: number; page: number };
 
 export type OcrJob = {
 	id: number;
