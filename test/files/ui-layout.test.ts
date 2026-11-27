@@ -1,0 +1,244 @@
+import { describe, expect, it } from "vitest";
+import type { Entry } from "../../src/modal/jet-modal";
+import {
+	composeResults,
+	type FileItem,
+	fileItem,
+	fileMore,
+	fuse,
+	hasFilesCue,
+	keepBelowSelection,
+	lineView,
+	rowKey,
+	subRows,
+} from "../../src/files/ui/layout";
+
+const note = (name: string): Extract<Entry, { type: "item" }> => ({
+	type: "item",
+	path: `${name}.md`,
+	title: name,
+	titleRanges: [],
+	crumb: "",
+	meta: "",
+	icon: "file-text",
+});
+const file = (path: string, units = [3, 7, 9], pages = 12): FileItem =>
+	fileItem({ path, pages, units: units.map((n) => ({ n })), mtime: 0, ctime: 0, size: 1 }, new Map(), ["tax"], 0);
+const keys = (e: readonly Entry[]) => e.map((x) => (x.type === "files" ? "LINE" : (rowKey(x) ?? x.type)));
+
+describe("the Files line", () => {
+	it("says each state in words, the switch always there", () => {
+		expect(lineView({ found: null, phase: "ready", layout: "block" })).toEqual({
+			n: "",
+			text: "searching…",
+			cls: "is-busy",
+			key: "",
+			list: false,
+		});
+		expect(lineView({ found: 6, phase: "ready", layout: "block" })).toEqual({
+			n: "6 found",
+			text: "below the notes",
+			cls: "",
+			key: "Jump to files",
+			list: false,
+		});
+		expect(lineView({ found: 0, phase: "ready", layout: "block" })).toMatchObject({
+			text: "none found",
+			cls: "is-quiet",
+			key: "",
+		});
+		expect(lineView({ found: 2, phase: "building", layout: "block" })).toMatchObject({
+			n: "2 found so far",
+			text: "· still reading",
+			cls: "is-busy",
+			key: "Jump to files",
+		});
+		expect(lineView({ found: 4, phase: "rebuilding", layout: "block" })).toMatchObject({
+			n: "4 found",
+			text: "· rebuilding",
+			cls: "is-busy",
+		});
+		expect(lineView({ found: 6, phase: "ready", layout: "list" })).toEqual({
+			n: "6 found",
+			text: "in the list",
+			cls: "",
+			key: "Next file",
+			list: true,
+		});
+	});
+});
+
+describe("file rows", () => {
+	it("name without extension, badge, the best page, +2 more pages, the words marked in the name", () => {
+		const f = fileItem(
+			{
+				path: "Finance/2025/Tax/2025 Tax Return (filed).pdf",
+				pages: 12,
+				units: [{ n: 3 }, { n: 7 }, { n: 9 }],
+				mtime: 0,
+				ctime: 0,
+				size: 1,
+			},
+			new Map([
+				[
+					"Finance/2025/Tax/2025 Tax Return (filed).pdf#3",
+					{ n: 3, label: "page 3", text: "the tax return for 2025", marks: [[4, 7]] },
+				],
+			]),
+			["tax", "return"],
+			0,
+		);
+		expect(f.title).toBe("2025 Tax Return (filed)");
+		expect(f.badge).toBe("PDF");
+		expect(f.crumb).toBe("Finance / 2025 / Tax");
+		expect(f.reasons).toEqual(["page 3 of 12"]);
+		expect(f.excerpt?.text).toBe("the tax return for 2025");
+		expect(f.icon).toBe("file-text");
+		expect(fileMore(f)).toBe("+2 more pages");
+		expect(f.titleRanges).toEqual([
+			[5, 8],
+			[9, 15],
+		]);
+		expect(subRows(f).map((r) => [r.title, r.file.page, r.file.sub])).toEqual([
+			["page 7 of 12", 7, true],
+			["page 9 of 12", 9, true],
+		]);
+		expect(new Set(subRows(f).map(rowKey)).size).toBe(2);
+	});
+
+	it("a file found by its name only says so", () => {
+		const f = file("Archive/Atlas-site-photos.pdf", [0], 0);
+		expect(f.reasons).toEqual(["name only"]);
+		expect(fileMore(f)).toBe("");
+	});
+});
+
+describe("where files appear", () => {
+	const notes: Entry[] = [{ type: "header", label: "Results", count: 2 }, note("A"), note("B")];
+	const files = [file("x.pdf"), file("y.docx")];
+
+	it("their own block: the line, the notes unchanged, then Files with its count", () => {
+		const out = composeResults({ notes, files, layout: "block", phase: "ready", filesOnly: false });
+		expect(keys(out)).toEqual(["LINE", "header", "n:A.md", "n:B.md", "header", "n:x.pdf", "n:y.docx"]);
+		expect(out[4]).toMatchObject({ label: "Files", countText: "2 files" });
+	});
+
+	it("while the first build reads: the block says still reading and how many so far", () => {
+		const out = composeResults({ notes, files, layout: "block", phase: "building", filesOnly: false });
+		expect(out[4]).toMatchObject({ label: "Files · still reading", countText: "2 so far" });
+	});
+
+	it("one list: the line, one Results header, notes and files taking turns", () => {
+		const out = composeResults({ notes, files, layout: "list", phase: "ready", filesOnly: false });
+		expect(keys(out)).toEqual(["LINE", "header", "n:A.md", "n:x.pdf", "n:B.md", "n:y.docx"]);
+		expect(out[1]).toMatchObject({ label: "Results", count: 4 });
+	});
+
+	it("files only: one Results block, no Files line; searching and none said in the list", () => {
+		expect(keys(composeResults({ notes: [], files, layout: "block", phase: "ready", filesOnly: true }))).toEqual([
+			"header",
+			"n:x.pdf",
+			"n:y.docx",
+		]);
+		expect(
+			composeResults({ notes: [], files: null, layout: "list", phase: "ready", filesOnly: true })[0],
+		).toMatchObject({
+			type: "notice",
+			title: "Searching files…",
+		});
+	});
+
+	it("fuse: equal ranks alternate, a note first; the longer list runs on", () => {
+		const n = [note("A"), note("B"), note("C")];
+		expect(fuse(n, [files[0] as FileItem]).map((e) => e.title)).toEqual(["A", "x", "B", "C"]);
+	});
+});
+
+describe("no row above the selection after the first paint", () => {
+	it("a file that would land above the selected note goes just below it", () => {
+		const prev = composeResults({
+			notes: [note("A"), note("B"), note("C")],
+			files: null,
+			layout: "list",
+			phase: "ready",
+			filesOnly: false,
+		});
+		// B is selected; the files arrive and one list would put x between A and B.
+		const next = composeResults({
+			notes: [note("A"), note("B"), note("C")],
+			files: [file("x.pdf"), file("y.pdf")],
+			layout: "list",
+			phase: "ready",
+			filesOnly: false,
+		});
+		expect(keys(next)).toEqual(["LINE", "header", "n:A.md", "n:x.pdf", "n:B.md", "n:y.pdf", "n:C.md"]);
+		const kept = keepBelowSelection(next, prev, "n:B.md");
+		expect(keys(kept)).toEqual(["LINE", "header", "n:A.md", "n:B.md", "n:x.pdf", "n:y.pdf", "n:C.md"]);
+	});
+
+	it("rows already above the selection stay; nothing changes when nothing new lands above", () => {
+		const prev = composeResults({
+			notes: [note("A")],
+			files: [file("x.pdf"), file("y.pdf")],
+			layout: "block",
+			phase: "ready",
+			filesOnly: false,
+		});
+		// y is selected, x above it; a Rebuild finds z, better than both.
+		const next = composeResults({
+			notes: [note("A")],
+			files: [file("z.pdf"), file("x.pdf"), file("y.pdf")],
+			layout: "block",
+			phase: "ready",
+			filesOnly: false,
+		});
+		expect(keys(keepBelowSelection(next, prev, "n:y.pdf"))).toEqual([
+			"LINE",
+			"n:A.md",
+			"header",
+			"n:x.pdf",
+			"n:y.pdf",
+			"n:z.pdf",
+		]);
+		expect(keepBelowSelection(prev, prev, "n:y.pdf")).toEqual(prev);
+	});
+
+	it("over random paints, every selected row keeps the same rows above it, files never added", () => {
+		let seed = 7;
+		const rnd = (n: number): number => {
+			seed = (seed * 1103515245 + 12345) % 2147483648;
+			return seed % n;
+		};
+		for (let run = 0; run < 200; run++) {
+			const layout = rnd(2) ? "list" : "block";
+			const ns = Array.from({ length: 1 + rnd(6) }, (_, i) => note(`N${i}`));
+			const first = composeResults({ notes: ns, files: null, layout, phase: "ready", filesOnly: false });
+			const sel = ns[rnd(ns.length)] as Entry;
+			const fs = Array.from({ length: rnd(8) }, (_, i) => file(`F${i}.pdf`));
+			const next = keepBelowSelection(
+				composeResults({ notes: ns, files: fs, layout, phase: "ready", filesOnly: false }),
+				first,
+				rowKey(sel),
+			);
+			const at = next.findIndex((e) => rowKey(e) === rowKey(sel));
+			const above = next.slice(0, at).filter((e) => e.type === "item" && e.file);
+			expect(above).toEqual([]);
+			expect(hasFilesCue(next)).toBe(true);
+		}
+	});
+});
+
+describe("a Files cue in view for every Files query", () => {
+	it("in every state and layout, and with files only", () => {
+		for (const layout of ["block", "list"] as const)
+			for (const phase of ["ready", "building", "rebuilding"] as const)
+				for (const files of [null, [], [file("x.pdf")]])
+					for (const notes of [[], [note("A")]])
+						for (const filesOnly of [false, true])
+							expect(
+								hasFilesCue(
+									composeResults({ notes: filesOnly ? [] : notes, files, layout, phase, filesOnly }),
+								),
+							).toBe(true);
+	});
+});

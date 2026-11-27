@@ -8,6 +8,7 @@
  */
 import type { NoteFacts } from "../scopes/members";
 import { fold } from "../scopes/names";
+import { type KindWant, parseExt, parseKind } from "../files/ui/kinds";
 
 export type Filter =
 	| { kind: "prop"; key: string; value: string; target?: string }
@@ -18,7 +19,11 @@ export type Filter =
 	| { kind: "date"; op: "<" | ">"; date: string }
 	| { kind: "links"; name: string; target?: string }
 	| { kind: "haslink" }
-	| { kind: "title" };
+	| { kind: "title" }
+	/** `kind:pdf`, `kind:files`, `kind:note`: notes or files of one kind (the files index answers the files). */
+	| { kind: "kind"; value: KindWant }
+	/** `ext:docx`: files (or notes, `ext:md`) with one extension. */
+	| { kind: "ext"; value: string };
 
 /**
  * Whether a saved value is a filter this version can draw and test: a kept filter from a
@@ -47,6 +52,10 @@ export const validFilter = (x: unknown): x is Filter => {
 		case "haslink":
 		case "title":
 			return true;
+		case "kind":
+			return typeof f.value === "string" && parseKind(f.value) === f.value;
+		case "ext":
+			return typeof f.value === "string" && parseExt(f.value) === f.value;
 		default:
 			return false;
 	}
@@ -92,6 +101,15 @@ const filterOf = (key: string, value: string, known: (key: string) => boolean): 
 	// Title only, as a remembered search writes it.
 	if (k === "title" && v.toLowerCase() === "only") return { kind: "title" };
 	if (k === "has") return v.toLowerCase() === "link" || v.toLowerCase() === "links" ? { kind: "haslink" } : null;
+	// `kind:` and `ext:` are Jet's own words for files; a value that is not a kind stays a property (or text).
+	if (k === "kind") {
+		const want = parseKind(v);
+		if (want) return { kind: "kind", value: want };
+	}
+	if (k === "ext") {
+		const ext = parseExt(v);
+		return ext ? { kind: "ext", value: ext } : null;
+	}
 	if (k === "in" || !known(key)) return null;
 	return { kind: "prop", key, value: v.replace(/^"|"$/g, "") };
 };
@@ -187,6 +205,10 @@ export const filterText = (f: Filter): string => {
 			return "has:link";
 		case "title":
 			return "title:only";
+		case "kind":
+			return `kind:${f.value}`;
+		case "ext":
+			return `ext:${f.value}`;
 	}
 };
 
@@ -212,6 +234,10 @@ export const filterLabel = (f: Filter): [head: string, value: string] => {
 			return ["has", "links"];
 		case "title":
 			return ["", "Title only"];
+		case "kind":
+			return ["kind", f.value];
+		case "ext":
+			return ["ext", f.value];
 	}
 };
 
@@ -276,6 +302,11 @@ export const passes = (f: Filter, n: FilterFacts, now: number): boolean => {
 			return n.outgoing.length > 0;
 		case "title":
 			return true;
+		// Notes are kind `note` and extension `md`; the files index keeps the files.
+		case "kind":
+			return f.value === "note";
+		case "ext":
+			return f.value === "md";
 	}
 };
 

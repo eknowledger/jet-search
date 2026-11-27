@@ -272,10 +272,10 @@ describe("the keys in the window, in settings", () => {
 		expect(cell().textContent).toBe("⌘C");
 		cell().click();
 		expect(tab.containerEl.querySelector('tr[data-action="copyLink"] .jet-set-rec')).not.toBeNull();
-		key("l", "KeyL", { metaKey: true });
-		expect(plugin.data.settings.keys.copyLink).toEqual({ mods: ["Mod"], key: "l" });
+		key("u", "KeyU", { metaKey: true });
+		expect(plugin.data.settings.keys.copyLink).toEqual({ mods: ["Mod"], key: "u" });
 		expect(tab.containerEl.querySelector('tr[data-action="copyLink"] .jet-set-kbd.is-changed')?.textContent).toBe(
-			"⌘L",
+			"⌘U",
 		);
 		// Another action's key is refused, and the tab says which.
 		tab.containerEl.querySelector<HTMLElement>('tr[data-action="preview"] .jet-set-kbd')?.click();

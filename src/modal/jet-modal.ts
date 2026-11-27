@@ -11,6 +11,8 @@ import { type Candidate, ExplainPane, type Mode as ExplainMode } from "./explain
 import { highlight } from "./format";
 import { closeness } from "../answers/show";
 import { themeMark } from "./theme-mark";
+import { type FileItem, type FileUnit, fileMore, type LineView, rowKey } from "../files/ui/layout";
+import type { Kind } from "../files/ui/kinds";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
 
@@ -21,6 +23,8 @@ export type Entry =
 			type: "header";
 			label: string;
 			count?: number;
+			/** The count in words ("3 files", "2 so far"), in place of `count`. */
+			countText?: string;
 			note?: string;
 			sort?: string;
 			/** A label only (the suggestions' "Try instead"): no scope note, no sort control. */
@@ -64,7 +68,11 @@ export type Entry =
 			 * `line` the line as written, for the preview to outline.
 			 */
 			answer?: { strength: number; nums: Ranges; line: string };
+			/** A file (not a note): its kind, pages and the pages that hold the words; `sub` is one of those pages. */
+			file?: FileInfo;
 	  }
+	/** The Files line at the top of the results: drawn in the first paint; only its words change after. */
+	| { type: "files"; line: LineView }
 	/** A recent search; `parts` shows its scope and filters as chips. */
 	| {
 			type: "search";
@@ -89,6 +97,20 @@ export type Entry =
 	| { type: "widen"; label: string; detail?: string }
 	/** Hand a structural query to Obsidian's own search. */
 	| { type: "core"; query: string; detail?: string };
+
+/** A file row's own facts (pure data the layout and the preview draw from). */
+export type FileInfo = {
+	kind: Kind;
+	/** Pages (or windows, slides) in the file. */
+	pages: number;
+	/** The page the row opens at (its best one, or the page of a `sub` row); 0 is its name. */
+	page: number;
+	/** Its pages that hold the words, best first, with their place and their line when known. */
+	units: ReadonlyArray<FileUnit>;
+	/** One of the row's pages, shown under it with ⇥. */
+	sub?: boolean;
+	size?: number;
+};
 
 /** A scope as the modal shows it: its chip, banner and hints. */
 export type ScopeView = { id: string; name: string; kind: string; members: number };
@@ -1672,6 +1694,8 @@ export class JetModal extends Modal {
 			meaning: this.lab("meaning"),
 			sort: this.lab("sort"),
 			explain: this.host.explain ? this.lab("explain") : "",
+			jump: this.lab("jumpFiles"),
+			layout: this.lab("filesLayout"),
 		};
 	}
 
@@ -2271,7 +2295,16 @@ export class JetModal extends Modal {
 }
 
 /** The keys a row shows, as you set them. */
-type RowKeys = { open: string; create: string; accept: string; meaning: string; sort: string; explain: string };
+type RowKeys = {
+	open: string;
+	create: string;
+	accept: string;
+	meaning: string;
+	sort: string;
+	explain: string;
+	jump: string;
+	layout: string;
+};
 
 /** A scope in a list: "Cobalt · [Projects] (34)". */
 export const scopeListLabel = (v: ScopeView): string =>
@@ -2280,15 +2313,16 @@ export const scopeListLabel = (v: ScopeView): string =>
 /** Keys the chip handles itself; any other key unselects it. */
 const CHIP_KEYS = new Set(["Backspace", "ArrowLeft", "Escape", "Tab", "Shift", "Meta", "Alt", "Control"]);
 
-const selectable = (e: Entry): boolean => e.type !== "header" && e.type !== "notice" && e.type !== "scopes";
+const selectable = (e: Entry): boolean =>
+	e.type !== "header" && e.type !== "notice" && e.type !== "scopes" && e.type !== "files";
 const MODE_NAMES: ReadonlyArray<[MeaningMode, string]> = [
 	["words", "Words"],
 	["meaning", "Meaning"],
 	["both", "Both"],
 ];
-const keyOf = (e: Entry): string | null =>
+export const keyOf = (e: Entry): string | null =>
 	e.type === "item"
-		? `n:${e.path}${e.at ? `:${e.at.line}` : ""}`
+		? rowKey(e)
 		: e.type === "search"
 			? `s:${e.query}`
 			: e.type === "create"
@@ -2331,7 +2365,8 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 			s.appendText(e.sort);
 			setIcon(s.createSpan({ cls: "jet-sorti" }), "chevron-down");
 		}
-		if (e.count !== undefined) el.createSpan({ cls: "jet-hs", text: String(e.count) });
+		if (e.countText !== undefined || e.count !== undefined)
+			el.createSpan({ cls: "jet-hs", text: e.countText ?? String(e.count) });
 		return;
 	}
 	if (e.type === "scopes") {
@@ -2413,6 +2448,10 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 		window.requestAnimationFrame(ends);
 		return;
 	}
+	if (e.type === "files") {
+		fillLine(el, e.line, keys);
+		return;
+	}
 	if (e.type === "notice") {
 		// Nothing found is red, with an alert icon.
 		el.className = e.info ? "jet-notice" : "jet-notice is-error";
@@ -2472,7 +2511,7 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 		return;
 	}
 	const content = !!e.excerpt;
-	el.className = `${content ? "jet-row jet-rowc" : "jet-row jet-rowt"}${e.dim ? " is-dim" : ""}`;
+	el.className = `${content ? "jet-row jet-rowc" : "jet-row jet-rowt"}${e.dim ? " is-dim" : ""}${e.file?.sub ? " fx-sub" : ""}`;
 	setIcon(el.createSpan({ cls: "jet-ic" }), e.icon);
 	const body = el.createDiv({ cls: "jet-rb" });
 	const l1 = body.createDiv({ cls: "jet-l1" });
@@ -2502,6 +2541,9 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 	const l2 = body.createDiv({ cls: "jet-l2" });
 	if (e.crumb) l2.createSpan({ cls: "jet-cr", text: e.crumb });
 	for (const r of e.reasons ?? []) l2.createSpan({ cls: "jet-rsn", text: r });
+	// A file's other pages with the words: ⇥ shows them under the row.
+	const more = e.file && !e.file.sub ? fileMore(e as FileItem) : "";
+	if (more) l2.createSpan({ cls: "jet-more", text: more });
 	if (e.excerpt) {
 		if (e.excerpt.more) l2.createSpan({ cls: "jet-more", text: `+${e.excerpt.more} more` });
 		const l3 = body.createDiv({ cls: "jet-l3" });
@@ -2529,5 +2571,40 @@ const answerHighlight = (el: HTMLElement, text: string, marks: Ranges, nums: Ran
 		else if (k === 2) el.createSpan({ cls: "jet-num", text: piece });
 		else el.appendText(piece);
 		at = end;
+	}
+};
+
+/**
+ * The Files line: its icon, the count, where the files are, the jump key and the Block | List switch
+ * (Jet's segmented control). The same element is filled again as the answer comes: only its words change.
+ */
+const fillLine = (el: HTMLElement, l: LineView, keys: RowKeys): void => {
+	el.className = `fx-strip${l.cls ? ` ${l.cls}` : ""}`;
+	el.removeAttribute("role");
+	el.setAttr("aria-live", "polite");
+	setIcon(el.createSpan({ cls: "fx-si" }), "files");
+	el.createEl("b", { text: "Files" });
+	if (l.n) el.createSpan({ cls: "fx-n", text: l.n });
+	el.createSpan({ cls: "fx-st", text: l.text });
+	el.createSpan({ cls: "fx-sp" });
+	if (l.key) {
+		const k = el.createSpan({ cls: "fx-sk" });
+		k.createEl("kbd", { text: keys.jump });
+		k.appendText(l.key);
+	}
+	const seg = el.createSpan({
+		cls: "jet-seg",
+		attr: { role: "group", "aria-label": `Files: own block or one list (${keys.layout})` },
+	});
+	for (const [m, name] of [
+		["block", "Block"],
+		["list", "List"],
+	] as const) {
+		const on = (m === "list") === l.list;
+		seg.createSpan({
+			cls: `jet-segb${on ? " is-on" : ""}`,
+			text: name,
+			attr: { role: "button", "data-files": m, "aria-pressed": String(on) },
+		});
 	}
 };
