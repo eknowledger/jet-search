@@ -18,7 +18,7 @@ describe("bib", () => {
 		const r = bibRecords(BIB);
 		expect(r.map((x) => x.key)).toEqual(["hazel2021", "cobalt99"]);
 		expect(r[0]!.text).toBe(
-			"hazel2021\nThe Moonbridge Effect on Uber Harbours\nHazel, Ada and Atlas, Ben\n2021\n1--10\njn",
+			"hazel2021\nThe Moonbridge Effect on Uber Harbours\nHazel, Ada and Atlas, Ben\n2021\n1--10\nJournal of Kiosks",
 		);
 		expect(r[1]!.text).toBe("cobalt99\nAmber Studio Notes\nNebula Press");
 		const kept = bibRecords(
@@ -39,6 +39,12 @@ describe("bib", () => {
 		const m = await read(bibReader, utf8(many), "bib");
 		expect(m.units.length).toBeGreaterThan(1);
 		expect(m.units[0]!.label).toMatch(/^k0 to k\d+$/);
+	});
+	it("expands @string macros and month names, and joins values with #", () => {
+		const r = bibRecords(
+			'@string{pub = "Nebula"}\n@misc{k1, month = aug, publisher = pub # " Press" # {, Atlas}, note = {x}}',
+		);
+		expect(r[0]!.text).toBe("k1\nAugust\nNebula Press, Atlas\nx");
 	});
 	it("reads an entry with an empty key", async () => {
 		const r = await read(
