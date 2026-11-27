@@ -1,0 +1,328 @@
+import type { ExtractJob, ExtractOutcome, PoolMessage, PoolRequest, ReaderInfo } from "./protocol";
+
+/**
+ * The extraction pool, inside the doc worker: 1 to 3 killable workers that read files, one file each at
+ * a time. The watchdog lives here, outside the readers: a job past its time budget (plus a grace), or
+ * one that stopped beating after it began beating, has its worker stopped with `terminate()` and
+ * replaced. A worker is also replaced after a number of files, after a big file and after any failed
+ * read, so what one hostile file left behind never meets the next. The pool knows no format: jobs name
+ * a reader and the workers have them all.
+ *
+ * Pause while typing: `hold(ms)` starts no new file until the window is quiet for `ms` (a query is the
+ * signal); files already being read go on, off this thread.
+ */
+
+/** What the pool needs of a worker (a real `Worker`, or an in-process stand-in). */
+export type PoolWorkerLike = {
+	postMessage(m: PoolRequest, transfer?: Transferable[]): void;
+	terminate(): void;
+	onmessage: ((e: { data: PoolMessage }) => void) | null;
+	onerror: ((e: unknown) => void) | null;
+};
+
+/** What the router needs of a pool. */
+export type Extractor = {
+	/** Files read at once, at most. */
+	readonly size: number;
+	/** The readers the workers have (from the first worker's hello). */
+	readers(): Promise<ReaderInfo[]>;
+	/** Read one file. A `solo` job runs alone: nothing else is read while it runs (a crash suspect). */
+	extract(job: Omit<ExtractJob, "id">, opts?: { solo?: boolean }): Promise<ExtractOutcome>;
+	/** Start no new file for `ms`. */
+	hold(ms: number): void;
+	stats(): PoolStats;
+	stop(): void;
+};
+
+export type PoolStats = {
+	workers: number;
+	running: number;
+	waiting: number;
+	done: number;
+	/** Workers stopped by the watchdog. */
+	kills: number;
+	/** Workers that died on their own while reading. */
+	crashes: number;
+	/** Workers replaced after their quota, a big file or a failure. */
+	recycled: number;
+	/** Units read so far by each running job. */
+	progress: Array<{ units: number; bytes: number; ms: number }>;
+};
+
+export type Timers = { set(fn: () => void, ms: number): unknown; clear(h: unknown): void };
+
+export type PoolOptions = {
+	spawn: () => PoolWorkerLike;
+	/** Workers (1 to 3). */
+	size?: number;
+	timers?: Timers;
+	now?: () => number;
+	/** Past a job's time budget before the watchdog stops it. */
+	graceMs?: number;
+	/** No beat for this long, once a job has beaten per unit: stopped. */
+	stallMs?: number;
+	tickMs?: number;
+	/** Files per worker before it is replaced. */
+	recycleAfter?: number;
+	/** A file larger than this retires its worker after it. */
+	recycleBytes?: number;
+};
+
+/** Workers for this machine: a quarter of its cores, 1 to 3. */
+export const poolSize = (cores: number | undefined): number => Math.max(1, Math.min(3, Math.floor((cores ?? 4) / 4)));
+
+type Running = {
+	job: ExtractJob;
+	solo: boolean;
+	start: number;
+	lastBeat: number;
+	units: number;
+	bytes: number;
+	resolve: (o: ExtractOutcome) => void;
+};
+type Slot = { worker: PoolWorkerLike; files: number; job: Running | null; hello: boolean };
+type Waiting = { job: ExtractJob; solo: boolean; resolve: (o: ExtractOutcome) => void; reject: (e: Error) => void };
+
+/** Failures that happen before a reader runs leave nothing behind in the worker. */
+const BEFORE_READER = new Set(["changing", "over-size", "no-reader", "unreadable"]);
+/** A worker that fails this many times in a row before saying hello: workers cannot start here. */
+const MAX_START_FAILURES = 3;
+
+export class ExtractionPool implements Extractor {
+	readonly size: number;
+	private readonly slots: Slot[] = [];
+	private readonly waiting: Waiting[] = [];
+	private readonly o: Required<Omit<PoolOptions, "spawn" | "size">> & Pick<PoolOptions, "spawn">;
+	private nextId = 1;
+	private holdUntil = 0;
+	private holdTimer: unknown = null;
+	private ticker: unknown = null;
+	private stopped = false;
+	private startFailures = 0;
+	private catalog: Promise<ReaderInfo[]>;
+	private gotCatalog: (r: ReaderInfo[]) => void = () => {};
+	private noCatalog: (e: Error) => void = () => {};
+	private known: ReaderInfo[] | null = null;
+	private readonly counts = { done: 0, kills: 0, crashes: 0, recycled: 0 };
+
+	constructor(o: PoolOptions) {
+		this.size = Math.max(1, Math.min(3, o.size ?? 1));
+		const g = self as unknown as {
+			setTimeout(fn: () => void, ms: number): unknown;
+			clearTimeout(h: unknown): void;
+		};
+		this.o = {
+			timers: { set: (fn, ms) => g.setTimeout(fn, ms), clear: (h) => g.clearTimeout(h) },
+			now: () => performance.now(),
+			graceMs: 2_000,
+			stallMs: 15_000,
+			tickMs: 250,
+			recycleAfter: 200,
+			recycleBytes: 30 * 1024 * 1024,
+			...o,
+		};
+		this.catalog = new Promise((res, rej) => {
+			this.gotCatalog = res;
+			this.noCatalog = rej;
+		});
+		// Nobody may be waiting on it yet.
+		this.catalog.catch(() => undefined);
+	}
+
+	readers(): Promise<ReaderInfo[]> {
+		if (this.known) return Promise.resolve(this.known);
+		if (!this.slots.length && !this.stopped) this.spawn();
+		return this.catalog;
+	}
+
+	extract(job: Omit<ExtractJob, "id">, opts: { solo?: boolean } = {}): Promise<ExtractOutcome> {
+		if (this.stopped) return Promise.reject(new Error("Jet Search: the extraction pool stopped"));
+		return new Promise((resolve, reject) => {
+			this.waiting.push({ job: { ...job, id: this.nextId++ }, solo: !!opts.solo, resolve, reject });
+			this.pump();
+		});
+	}
+
+	hold(ms: number): void {
+		this.holdUntil = Math.max(this.holdUntil, this.o.now() + ms);
+	}
+
+	get running(): number {
+		return this.slots.filter((s) => s.job).length;
+	}
+
+	stats(): PoolStats {
+		const now = this.o.now();
+		return {
+			workers: this.slots.length,
+			running: this.running,
+			waiting: this.waiting.length,
+			...this.counts,
+			progress: this.slots.flatMap((s) =>
+				s.job ? [{ units: s.job.units, bytes: s.job.bytes, ms: now - s.job.start }] : [],
+			),
+		};
+	}
+
+	stop(): void {
+		this.stopped = true;
+		for (const s of this.slots.splice(0)) {
+			s.worker.onmessage = null;
+			s.worker.onerror = null;
+			s.worker.terminate();
+		}
+		for (const w of this.waiting.splice(0)) w.reject(new Error("Jet Search: the extraction pool stopped"));
+		if (this.ticker !== null) this.o.timers.clear(this.ticker);
+		if (this.holdTimer !== null) this.o.timers.clear(this.holdTimer);
+		this.ticker = this.holdTimer = null;
+		this.noCatalog(new Error("Jet Search: the extraction pool stopped"));
+	}
+
+	private spawn(): Slot {
+		const worker = this.o.spawn();
+		const slot: Slot = { worker, files: 0, job: null, hello: false };
+		worker.onmessage = (e) => this.message(slot, e.data);
+		worker.onerror = () => this.died(slot);
+		this.slots.push(slot);
+		return slot;
+	}
+
+	/** The worker is stopped and taken out; a new one starts when work needs it. */
+	private retire(slot: Slot): void {
+		const i = this.slots.indexOf(slot);
+		if (i >= 0) this.slots.splice(i, 1);
+		slot.worker.onmessage = null;
+		slot.worker.onerror = null;
+		slot.worker.terminate();
+	}
+
+	private pump(): void {
+		if (this.stopped) return;
+		const now = this.o.now();
+		if (now < this.holdUntil) {
+			if (this.holdTimer === null)
+				this.holdTimer = this.o.timers.set(
+					() => {
+						this.holdTimer = null;
+						this.pump();
+					},
+					Math.max(1, this.holdUntil - now),
+				);
+			return;
+		}
+		while (this.waiting.length) {
+			const next = this.waiting[0] as Waiting;
+			const busy = this.slots.filter((s) => s.job);
+			if (busy.length && (next.solo || busy.some((s) => s.job?.solo))) return;
+			let slot = this.slots.find((s) => !s.job);
+			if (!slot) {
+				if (this.slots.length >= this.size) return;
+				slot = this.spawn();
+			}
+			this.waiting.shift();
+			this.start(slot, next);
+			if (next.solo) return;
+		}
+	}
+
+	private start(slot: Slot, w: Waiting): void {
+		const now = this.o.now();
+		slot.job = { job: w.job, solo: w.solo, start: now, lastBeat: now, units: 0, bytes: 0, resolve: w.resolve };
+		const transfer = w.job.bytes ? [w.job.bytes] : [];
+		slot.worker.postMessage({ type: "job", job: w.job }, transfer);
+		this.arm();
+	}
+
+	private arm(): void {
+		if (this.ticker !== null || this.stopped) return;
+		this.ticker = this.o.timers.set(() => {
+			this.ticker = null;
+			this.watch();
+			if (this.running) this.arm();
+		}, this.o.tickMs);
+	}
+
+	/** The watchdog's look at every running job. */
+	private watch(): void {
+		const now = this.o.now();
+		for (const slot of this.slots.slice()) {
+			const r = slot.job;
+			if (!r) continue;
+			const over = now - r.start >= r.job.limits.timeMs + this.o.graceMs;
+			const stalled = r.units > 0 && now - r.lastBeat >= this.o.stallMs;
+			if (!over && !stalled) continue;
+			this.counts.kills++;
+			slot.job = null;
+			this.retire(slot);
+			r.resolve({
+				ok: false,
+				reason: "timeout",
+				message: over ? "stopped past its time budget" : "stopped beating",
+				ms: now - r.start,
+				killed: true,
+			});
+		}
+		this.pump();
+	}
+
+	private message(slot: Slot, m: PoolMessage): void {
+		if (m.type === "hello") {
+			slot.hello = true;
+			this.startFailures = 0;
+			if (!this.known) {
+				this.known = m.readers;
+				this.gotCatalog(m.readers);
+			}
+			return;
+		}
+		const r = slot.job;
+		if (!r || r.job.id !== m.id) return;
+		if (m.type === "beat") {
+			r.lastBeat = this.o.now();
+			r.units = m.units;
+			r.bytes = m.bytes;
+			return;
+		}
+		slot.job = null;
+		slot.files++;
+		this.counts.done++;
+		const o = m.outcome;
+		if (
+			slot.files >= this.o.recycleAfter ||
+			r.job.size > this.o.recycleBytes ||
+			(!o.ok && !BEFORE_READER.has(o.reason))
+		) {
+			this.counts.recycled++;
+			this.retire(slot);
+		}
+		r.resolve(o);
+		this.pump();
+	}
+
+	/** The worker died: its job counts as a crash of that file. */
+	private died(slot: Slot): void {
+		const r = slot.job;
+		slot.job = null;
+		this.retire(slot);
+		if (r) {
+			this.counts.crashes++;
+			r.resolve({
+				ok: false,
+				reason: "crashed",
+				message: "the reader stopped",
+				ms: this.o.now() - r.start,
+				killed: true,
+			});
+		} else if (!slot.hello && ++this.startFailures >= MAX_START_FAILURES) {
+			// Workers cannot start in this environment: nothing waits for ever.
+			this.stopped = true;
+			const e = new Error("Jet Search: extraction workers cannot start here");
+			this.noCatalog(e);
+			for (const w of this.waiting.splice(0)) w.reject(e);
+			return;
+		}
+		// Someone may be waiting for the readers' list.
+		if (!this.known && !this.slots.length) this.spawn();
+		this.pump();
+	}
+}
