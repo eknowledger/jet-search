@@ -64,16 +64,22 @@ export const listedView = (f: FileFacts): View => {
 		? `Ranked ${ordinal(f.rank)}: ${words} ${best ? `on ${where}` : "in its name"}`
 		: `Ranked ${ordinal(f.rank)}: ${f.matched} of ${f.words} words, best on ${where}`;
 	const rest = f.units.filter((u) => u.n > 0 && u !== best);
+	// Pages in a PDF, slides in a deck, parts elsewhere (a text file's windows, a sheet's blocks).
+	const noun = /\.pdf$/iu.test(f.path) ? "page" : /\.(pptx?|odp|key)$/iu.test(f.path) ? "slide" : "part";
 	const others = rest.map((u) => String(u.n));
 	// Pages by number; other kinds by their own labels when known ("lines 40–80").
 	const named = !/\.pdf$/iu.test(f.path) && rest.every((u) => f.labels?.[u.n]);
 	const what = named
 		? list(rest.map((u) => f.labels?.[u.n] ?? "")).replace(/^./u, (c) => c.toUpperCase())
 		: `${others.length === 1 ? "Page" : "Pages"} ${list(others)}`;
-	const detail = others.length ? `${what} ${others.length === 1 ? "holds" : "hold"} some of them.` : null;
+	const detail = !others.length
+		? null
+		: named
+			? `Some of them are also in ${what.replace(/^./u, (c) => c.toLowerCase())}.`
+			: `${what} ${others.length === 1 ? "holds" : "hold"} some of them.`;
 	const rows = [
-		...(best ? [[{ text: `Best page (${best.n})` }, { text: fixed(best.score / (f.top.unit || 1)) }]] : []),
-		...(others.length ? [[{ text: "Other pages with the words" }, { text: String(others.length) }]] : []),
+		...(best ? [[{ text: `Best ${noun} (${best.n})` }, { text: fixed(best.score / (f.top.unit || 1)) }]] : []),
+		...(others.length ? [[{ text: `Other ${noun}s with the words` }, { text: String(others.length) }]] : []),
 		[{ text: "Together" }, { text: fixed(f.score / (f.top.score || 1)) }],
 	];
 	return {
@@ -87,7 +93,7 @@ export const listedView = (f: FileFacts): View => {
 				rows: [
 					[
 						{ text: "Text" },
-						{ text: f.pages > 1 ? `${f.pages.toLocaleString()} pages` : "read", pill: "ok" },
+						{ text: f.pages > 1 ? `${f.pages.toLocaleString()} ${noun}s` : "read", pill: "ok" },
 					],
 					[{ text: "Rank" }, { text: `${f.rank.toLocaleString()} of ${f.of.toLocaleString()} files listed` }],
 				],
