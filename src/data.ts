@@ -70,6 +70,11 @@ export type JetSettings = {
 	traceNextStart: boolean;
 	/** Files (preview): search inside the vault's other files too. Off by default. */
 	files: boolean;
+	/**
+	 * Find files by meaning: questions (and long searches, when those go by meaning) also find pages of
+	 * files that say it in other words. Needs search by meaning on; off by default.
+	 */
+	filesMeaning: boolean;
 };
 
 export const DEFAULT_SETTINGS: JetSettings = {
@@ -94,6 +99,7 @@ export const DEFAULT_SETTINGS: JetSettings = {
 	traceMinutes: DEFAULT_TRACE_MINUTES,
 	traceNextStart: false,
 	files: false,
+	filesMeaning: false,
 };
 
 /** Per note: a frecency score (decays with a 30-day half-life) and when it was last opened. */
@@ -180,6 +186,7 @@ export const normalizeData = (raw: unknown): JetData => {
 			: DEFAULT_TRACE_MINUTES,
 		traceNextStart: s.traceNextStart === true,
 		files: s.files === true,
+		filesMeaning: s.filesMeaning === true,
 	};
 	const scopeUses: Record<string, number> = {};
 	if (r.scopeUses && typeof r.scopeUses === "object")
