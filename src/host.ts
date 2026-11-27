@@ -49,6 +49,8 @@ import type { FilesSearch } from "./files/ui/session";
 import type { FilesApi } from "./files/ui/api";
 import { undoNotice } from "./files/ui/undo";
 import { openWay } from "./files/ui/open";
+import { fileLines, listedView, missingView } from "./files/ui/explain-file";
+import type { View } from "./explain/view";
 
 /** The icon for a note, by its `type` property: email, project, otherwise a page. */
 export const iconOf = (app: App, file: TFile): string => {
@@ -119,30 +121,60 @@ export class JetHost implements ModalHost {
 	get explain(): ModalHost["explain"] {
 		const x = this.explainer;
 		if (!x) return undefined;
+		const words = (r: {
+			text: string;
+			scope?: Where;
+			filters: readonly Filter[];
+			mode: "words" | "meaning";
+			sort: Sort;
+			path: string | null;
+			name: string;
+			shown: string | null;
+		}) => {
+			const scoped = whereIds(r.scope).length > 0;
+			const sets = r.filters.filter((f) => f.kind !== "title");
+			return x.run({
+				text: r.text,
+				mode: r.mode,
+				scope: r.scope,
+				scopeNames: whereIds(r.scope).flatMap((id) => this.data().scopes.find((x) => x.id === id)?.name ?? []),
+				filters: r.filters,
+				sort: SORTS.find(([k]) => k === r.sort)?.[1] ?? "Best match",
+				byRelevance: r.sort === "best",
+				path: r.path,
+				name: r.name,
+				shown: r.shown,
+				inScope: scoped ? this.within(r.scope) : null,
+				narrowed: sets.length ? this.within(r.scope, sets) : null,
+			});
+		};
+		const fs = this.filesSearch;
+		const api = this.filesApi;
 		return {
-			run: (r) => {
-				const scoped = whereIds(r.scope).length > 0;
-				const sets = r.filters.filter((f) => f.kind !== "title");
-				return x.run({
-					text: r.text,
-					mode: r.mode,
-					scope: r.scope,
-					scopeNames: whereIds(r.scope).flatMap(
-						(id) => this.data().scopes.find((x) => x.id === id)?.name ?? [],
-					),
-					filters: r.filters,
-					sort: SORTS.find(([k]) => k === r.sort)?.[1] ?? "Best match",
-					byRelevance: r.sort === "best",
-					path: r.path,
-					name: r.name,
-					shown: r.shown,
-					inScope: scoped ? this.within(r.scope) : null,
-					narrowed: sets.length ? this.within(r.scope, sets) : null,
-				});
+			run: async (r) => {
+				// A file: the search as for notes, and the file's own view in the note's place.
+				if (!r.path || r.path.toLowerCase().endsWith(".md") || !fs || !api?.on()) return words(r);
+				const base = await words({ ...r, path: null, name: "" });
+				const facts = fs.factsOf(r.path);
+				let note: View;
+				if (facts && r.shown) note = listedView(facts);
+				else {
+					const never = api.neverRules().find((n) => n.path === r.path) ?? null;
+					const m = missingView(r.path, await api.fileState(r.path), never, this.data().settings.filesMaxMB);
+					note = { ...m.view, actions: m.actions };
+				}
+				return { search: base.search, note, lines: (names) => [...base.lines(names), ...fileLines(note)] };
 			},
 			find: (text) => this.findNotes(text),
 			keep: (e) => keepExplained(e),
 			support: () => this.support?.(),
+			files: () => !!api?.on(),
+			act: async (id, path) => {
+				if (!api) return;
+				if (id === "never") await api.never([path]);
+				else if (id === "again") await api.unnever([path]);
+				else if (id === "anyway" || id === "retry") await api.retry([path]);
+			},
 		};
 	}
 
@@ -151,8 +183,10 @@ export class JetHost implements ModalHost {
 		const words = text.toLowerCase().split(/\s+/).filter(Boolean);
 		if (!words.length) return [];
 		const out: Array<{ file: TFile; start: boolean }> = [];
-		for (const file of this.app.vault.getMarkdownFiles()) {
-			const name = file.basename.toLowerCase();
+		// With Files on, the files too (by their full name).
+		const all = this.filesApi?.on() ? this.app.vault.getFiles() : this.app.vault.getMarkdownFiles();
+		for (const file of all) {
+			const name = (file.extension === "md" ? file.basename : file.name).toLowerCase();
 			if (words.every((w) => name.includes(w))) out.push({ file, start: name.startsWith(words[0] ?? "") });
 		}
 		return out
@@ -160,7 +194,7 @@ export class JetHost implements ModalHost {
 			.slice(0, SUGGESTIONS)
 			.map(({ file }) => ({
 				path: file.path,
-				name: file.basename,
+				name: file.extension === "md" ? file.basename : file.name,
 				folder: file.parent?.path === "/" ? "" : (file.parent?.path ?? ""),
 			}));
 	}

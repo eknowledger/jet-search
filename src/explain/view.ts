@@ -85,6 +85,8 @@ export type View = {
 	notes: string[];
 	/** How the search was set, one fact to a line: what, where, which filters, in what order. */
 	setup: Array<[label: string, value: string]>;
+	/** Buttons of its own beside Report issue (a file: Never index, Index anyway, Search again). */
+	actions?: ReadonlyArray<{ id: string; label: string; cta?: boolean }>;
 };
 
 const num = (n: number): string => n.toLocaleString("en-US");

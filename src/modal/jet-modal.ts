@@ -326,6 +326,10 @@ export type ModalHost = {
 		keep(e: Explained): void;
 		/** Show the support info, the explanation in it. */
 		support(): void;
+		/** A file view's own button (Never index, Index anyway, Search again) on that file. */
+		act?(id: string, path: string): Promise<void>;
+		/** Files are searched too: the pane names files where it names notes. */
+		files?(): boolean;
 	};
 	/**
 	 * Your keys in the window, and the double tap as the hints write it (null: off).
@@ -592,6 +596,8 @@ export class JetModal extends Modal {
 				keep: (e) => ex.keep(e),
 				support: () => ex.support(),
 				back: () => this.closeExplain(),
+				act: ex.act ? (id, path) => ex.act?.(id, path) ?? Promise.resolve() : undefined,
+				files: () => ex.files?.() ?? false,
 			});
 		this.footEl = this.contentEl.createDiv({ cls: "jet-ft" });
 		this.hints = new HintBar(this.footEl);

@@ -2649,6 +2649,9 @@ table.jet-set-keys {
 .jet-settings .jet-set-row > button + button { margin-left: 6px; }
 .jet-settings .fx-list .setting-item-name { word-break: break-all; }
 
+/* Explain, for a file: its own buttons beside Report issue. */
+.jet-ex-bar { gap: 8px; }
+
 /* Confirms: Jet's model confirm, with radio and check marks, a faint note and links. */
 .jet-mconfirm .fx-opt { display: flex; gap: 9px; align-items: flex-start; margin: 0 0 5px; line-height: 1.4; cursor: var(--cursor); }
 .jet-mconfirm .fx-opt:last-child { margin-bottom: 0; }

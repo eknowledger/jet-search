@@ -9,6 +9,7 @@ import type { Filter } from "../../filters/filter";
 import type { Where } from "../../scopes/where";
 import type { FilesApi } from "./api";
 import { kindKeeps } from "./kinds";
+import type { FileFacts } from "./explain-file";
 import { composeResults, type FileItem, fileItem, type FileUnit, type FilesLayout } from "./layout";
 
 /** The longest the notes' first paint waits for the files to join it. */
@@ -107,6 +108,13 @@ export class FilesSearch {
 
 	get api(): FilesApi {
 		return this.d.api;
+	}
+
+	/** What Explain says about a listed file: its rank, its words, its pages and scores. */
+	private facts = new Map<string, FileFacts>();
+
+	factsOf(path: string): FileFacts | null {
+		return this.facts.get(path) ?? null;
 	}
 
 	/** Whether this search shows files at all (Files on, and the filters and scope allow them). */
@@ -217,6 +225,22 @@ export class FilesSearch {
 					const units = w.nameOnly ? h.units.filter((u) => u.n === 0) : h.units;
 					return [fileItem({ path: h.path, pages: h.pages, units, ...st }, lines, r.terms, now)];
 				});
+			const words = text.split(/\s+/u).filter((w) => w && !w.startsWith("-")).length || 1;
+			this.facts = new Map(
+				kept.slice(0, FILE_ROWS).map((h, i) => [
+					h.path,
+					{
+						path: h.path,
+						rank: i + 1,
+						of: Math.min(kept.length, FILE_ROWS),
+						words,
+						matched: h.matched,
+						pages: h.pages,
+						score: h.score,
+						units: h.units,
+					},
+				]),
+			);
 			show(make(new Map()), kept.length);
 			// One line from each row's pages, for the rows in view.
 			const want = kept
