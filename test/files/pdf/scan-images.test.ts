@@ -116,7 +116,7 @@ describe("scan images: raw images", () => {
 		expect(Array.from(r[0]!.bytes)).toEqual([10, 10, 10, 10, 10, 10, 200, 200, 200, 200, 200, 200]);
 	});
 
-	it("hands out only the 1-bit text layer of a mixed raster page", () => {
+	it("puts the 1-bit text layer of a mixed raster page first, the background after it", () => {
 		const content = "q 600 0 0 800 0 0 cm /Im1 Do Q q 600 0 0 800 0 0 cm /Im2 Do Q";
 		const r = images(
 			imagePdf(content, [
@@ -127,7 +127,74 @@ describe("scan images: raw images", () => {
 				img("/Width 8 /Height 2 /ImageMask true", Uint8Array.from([0xf0, 0x0f])),
 			]),
 		);
-		expect(r).toMatchObject([{ kind: "raw", bpc: 1, width: 8, height: 2 }]);
+		expect(r.map((x) => [x.role, x.kind])).toEqual([
+			["text", "raw"],
+			["color", "jpeg"],
+		]);
+	});
+
+	it("hands out the soft mask and the stencil mask of layered scans as text layers, ink black", () => {
+		// a colour foreground whose soft mask is the text (1 = ink), over a blank background
+		const smaskPage = makePdf({
+			objects: {
+				1: "<< /Type /Catalog /Pages 2 0 R >>",
+				2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /XObject << /Bg 7 0 R /Fg 8 0 R >> >> /Contents 4 0 R >>",
+				4: { dict: "", data: "q 600 0 0 800 0 0 cm /Bg Do Q q 600 0 0 800 0 0 cm /Fg Do Q" },
+				7: img(
+					"/Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /JPXDecode",
+					"background",
+				),
+				8: img(
+					"/Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /JPXDecode /SMask 9 0 R",
+					"ink colour",
+				),
+				9: img("/Width 8 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 1", Uint8Array.from([0b11000000])),
+			},
+		});
+		const r = images(smaskPage);
+		expect(r[0]).toMatchObject({ role: "text", layer: "smask", kind: "raw", bpc: 1 });
+		expect(Array.from(r[0]!.bytes)).toEqual([0b00111111]);
+		expect(r.slice(1).map((x) => [x.role, x.kind])).toEqual([
+			["color", "jpx"],
+			["color", "jpx"],
+		]);
+		// a solid 1-bit fill whose shape is its 1-bit soft mask: the mask comes first, the fill after it
+		const fill = images(
+			imagePdf(full, [
+				img(
+					"/Width 8 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 1 /SMask 8 0 R",
+					Uint8Array.from([0]),
+				),
+				img("/Width 8 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 1", Uint8Array.from([0b00001111])),
+			]),
+		);
+		expect(fill.map((x) => [x.role, x.layer ?? ""])).toEqual([
+			["text", "smask"],
+			["gray", ""],
+		]);
+		// an 8-bit soft mask is transparency, not a layer
+		const alpha = images(
+			imagePdf(full, [
+				img(
+					"/Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 8 0 R",
+					Uint8Array.from([1, 2, 3]),
+				),
+				img("/Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", Uint8Array.from([255])),
+			]),
+		);
+		expect(alpha.map((x) => x.role)).toEqual(["color"]);
+		// a stencil /Mask: 0 paints
+		const maskPage = imagePdf(full, [
+			img(
+				"/Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /JPXDecode /Mask 8 0 R",
+				"ink colour",
+			),
+			img("/Width 8 /Height 1 /ImageMask true", Uint8Array.from([0b11000000])),
+		]);
+		const m = images(maskPage);
+		expect(m[0]).toMatchObject({ role: "text", layer: "mask", kind: "raw", bpc: 1 });
+		expect(Array.from(m[0]!.bytes)).toEqual([0b11000000]);
 	});
 
 	it("reads inline images", () => {

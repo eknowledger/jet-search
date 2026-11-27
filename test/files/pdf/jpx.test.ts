@@ -31,6 +31,7 @@ const jpxImage = (bytes: Uint8Array, channels?: number): ScanImage => ({
 	matrix: [600, 0, 0, 800, 0, 0],
 	box: [0, 0, 600, 800],
 	rotate: 0,
+	role: "color",
 	...(channels ? { channels } : {}),
 });
 

@@ -31,6 +31,13 @@ export type ScanImage = {
 	/** The page's /Rotate (0, 90, 180, 270): turn the image by this much clockwise to read it upright. */
 	rotate: number;
 	inline?: boolean;
+	/**
+	 * What the layer is likely to hold, best for OCR first: "text" (1-bit images and masks: the text of layered scans),
+	 * then "gray", then "color" (on layered scans usually the background with the text taken out).
+	 */
+	role: "text" | "gray" | "color";
+	/** Found as the soft mask (/SMask) or the stencil mask (/Mask) of another image, at that image's place. */
+	layer?: "smask" | "mask";
 	/** In probe mode: how the image is stored ("bpc 1 gray mask"). */
 	info?: string;
 };
@@ -73,7 +80,15 @@ const boxOf = (m: Mat): number[] => {
 	return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 };
 
-type Found = { stream: Stream; m: Mat; inline: boolean };
+type Found = {
+	stream: Stream;
+	m: Mat;
+	inline: boolean;
+	layer?: "smask" | "mask";
+	role?: ScanImage["role"];
+	/** Has a 1-bit mask layer: then the mask holds the shapes and this image only their colour. */
+	masked?: boolean;
+};
 
 /** Inline image keys and names in their short forms. */
 const INLINE_KEYS: Record<string, string> = {
@@ -414,7 +429,9 @@ const decodeImage = (
 	const g = (k: string): PdfObj => doc.get(d[k]);
 	const w = (g("Width") as number) | 0,
 		h = (g("Height") as number) | 0;
-	const mask = g("ImageMask") === true;
+	// a stencil /Mask paints where its samples are 0, like an image mask; a soft mask is opacity: 1 is ink
+	const mask = g("ImageMask") === true || f.layer === "mask";
+	const soft = f.layer === "smask";
 	const filters = g("Filter");
 	const last = Array.isArray(filters) ? doc.get(filters[filters.length - 1]) : filters;
 	const lastName = typeof last === "string" ? last : null;
@@ -427,8 +444,10 @@ const decodeImage = (
 		matrix: f.m,
 		box: boxOf(f.m),
 		rotate,
+		role: f.role ?? "color",
 	};
 	if (f.inline) base.inline = true;
+	if (f.layer) base.layer = f.layer;
 	if (w <= 0 || h <= 0) return { ...base, reason: "corrupt" };
 	if (w * h > pixelsLeft) return { ...base, reason: "limit" };
 	if (probe) {
@@ -493,7 +512,7 @@ const decodeImage = (
 	if (n === 1 && bpc === 1 && cs.kind !== "indexed") {
 		const flip = decode && decode.length >= 2 && decode[0]! > decode[1]!;
 		// gray and masks (0 marks the page): a set bit is white; a separation: a set bit is ink
-		const inkOnSet = cs.kind === "ink";
+		const inkOnSet = cs.kind === "ink" || soft;
 		return {
 			...base,
 			kind: "raw",
@@ -502,7 +521,9 @@ const decodeImage = (
 			bytes: bitRows(data, w, h, inkOnSet !== !!flip),
 		};
 	}
-	return { ...base, kind: "raw", channels: 1, bpc: 8, bytes: grayRows(data, w, h, bpc, cs, decode) };
+	const gray = grayRows(data, w, h, bpc, cs, decode);
+	if (soft) for (let i = 0; i < gray.length; i++) gray[i] = 255 - gray[i]!;
+	return { ...base, kind: "raw", channels: 1, bpc: 8, bytes: gray };
 };
 
 /** Raw strips of one width placed one under the other with the same horizontal placement: one image, top strip first. */
@@ -597,9 +618,10 @@ export const scanImages = (
 	}
 	const cover = kept.reduce((s, k) => s + k.area, 0) / pageArea;
 	if (cover < minCover) return [];
-	// mixed raster pages (a colour background and a 1-bit layer with the text): the 1-bit layer is what OCR wants
-	const bilevel = (f: Found): boolean => {
-		const d = f.stream.dict;
+	// layered scans: a 1-bit soft mask or stencil mask of an image (the text of the page) is a layer of its own, at the
+	// image's place; 8-bit soft masks are transparency, not text, and are left out
+	const oneBit = (st: Stream): boolean => {
+		const d = st.dict;
 		const flt = doc.get(d.Filter);
 		const last = Array.isArray(flt) ? doc.get(flt[flt.length - 1]) : flt;
 		return (
@@ -610,17 +632,50 @@ export const scanImages = (
 			last === "/JBIG2Decode"
 		);
 	};
-	const bi = kept.filter((k) => bilevel(k.f));
-	if (bi.length && bi.length < kept.length && bi.reduce((s, k) => s + k.area, 0) / pageArea >= minCover) {
-		kept.length = 0;
-		kept.push(...bi);
+	const cands: { f: Found; area: number }[] = [];
+	for (const k of kept) {
+		cands.push(k);
+		for (const key of ["SMask", "Mask"] as const) {
+			const ms = doc.get(k.f.stream.dict[key]);
+			if (ms instanceof Stream && !seen.has(ms) && (key === "Mask" || oneBit(ms))) {
+				seen.add(ms);
+				k.f.masked = true;
+				cands.push({
+					f: { stream: ms, m: k.f.m, inline: false, layer: key === "SMask" ? "smask" : "mask" },
+					area: k.area,
+				});
+			}
+		}
 	}
+	// rank by what OCR can read: 1-bit text layers first, then gray, then colour; larger first within a rank
+	const roleOf = (f: Found): ScanImage["role"] => {
+		const d = f.stream.dict;
+		if (f.layer || (!f.masked && oneBit(f.stream))) return "text";
+		const cs = colorSpace(doc, d.ColorSpace);
+		return cs && cs.n === 1 && cs.kind !== "indexed"
+			? "gray"
+			: cs && cs.kind === "indexed" && cs.base?.n === 1
+				? "gray"
+				: "color";
+	};
+	const RANK = { text: 0, gray: 1, color: 2 };
+	for (const c of cands) c.f.role = roleOf(c.f);
+	const ranked = cands
+		.map((c, i) => ({ ...c, i }))
+		.sort((a, b) => RANK[a.f.role!] - RANK[b.f.role!] || b.area - a.area || a.i - b.i);
 	let left = o.maxPixels;
 	const out: ScanImage[] = [];
-	for (const { f } of kept) {
+	for (const { f } of ranked) {
 		const img = decodeImage(doc, f, rotate, left, o, !!opts.probe, dec);
 		if (img.kind !== "none" || opts.probe) left -= img.width * img.height;
 		out.push(img);
 	}
-	return opts.probe ? out : stitch(out);
+	if (opts.probe) return out;
+	// strips of one layer are joined; layers stay apart, in rank order
+	const layers: ScanImage[] = [];
+	for (const role of ["text", "gray", "color"] as const) {
+		const group = out.filter((x) => x.role === role);
+		layers.push(...(group.length > 1 && group.every((x) => x.kind === "raw") ? stitch(group) : group));
+	}
+	return layers;
 };
