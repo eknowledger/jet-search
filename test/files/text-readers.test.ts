@@ -124,6 +124,23 @@ describe("text windows", () => {
 		}
 	});
 
+	it("ends a window at the last whole word when the character cap falls inside one", () => {
+		// Long words: 3,000 characters come before 400 words, and the cap lands mid-word.
+		const word = (i: number) => `walnut${String(i).padStart(4, "0")}${"x".repeat(31)}`;
+		const all = Array.from({ length: 300 }, (_, i) => word(i));
+		const units = windowUnits(all.join(" "), ctx("txt"), []);
+		expect(units.length).toBeGreaterThan(3);
+		const known = new Set(all);
+		for (const u of units) {
+			expect(u.text.length).toBeLessThanOrEqual(3000);
+			for (const w of u.text.split(" ")) expect(known.has(w), w).toBe(true);
+		}
+		// Every word is in some window, and the windows still overlap.
+		const seen = new Set(units.flatMap((u) => u.text.split(" ")));
+		expect(seen.size).toBe(all.length);
+		expect(units[0]?.text.split(" ")).toContain(units[1]?.text.split(" ")[0]);
+	});
+
 	it("gives nothing for text without words", () => {
 		expect(windowUnits("  \n\t ", ctx("txt"), [])).toEqual([]);
 	});

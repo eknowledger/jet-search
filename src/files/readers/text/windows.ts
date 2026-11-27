@@ -18,23 +18,39 @@ const cut = (text: string, from: number, words: number, chars: number): [number,
 	let i = from;
 	let n = 0;
 	let resume = -1;
+	/** Where whole words end, so neither the character cap nor the next start cuts a word in two. */
+	const ends: number[] = [];
 	const step = Math.floor((words * 3) / 4);
 	const limit = Math.min(text.length, from + chars);
 	while (i < limit) {
 		while (i < limit && isSpace(text.charCodeAt(i))) i++;
 		if (i >= limit) break;
 		while (i < limit && !isSpace(text.charCodeAt(i))) i++;
+		if (i < text.length && !isSpace(text.charCodeAt(i))) {
+			// The cap fell inside a word: end at the last whole word when there is one.
+			const last = ends[ends.length - 1];
+			if (last !== undefined) i = last;
+			break;
+		}
+		ends.push(i);
 		n++;
 		if (n === step) resume = i;
 		if (n >= words) break;
 	}
-	// A cut inside a word at the character cap: not inside a surrogate pair.
+	if (resume > i) resume = -1;
+	// A cut inside a word at the character cap (a run with no space): not inside a surrogate pair.
 	if (i < text.length && i > from) {
 		const c = text.charCodeAt(i - 1);
 		if (c >= 0xd800 && c <= 0xdbff) i--;
 	}
 	if (i >= text.length) return [text.length, text.length];
-	if (resume < 0 || resume <= from) resume = from + Math.max(1, Math.floor(((i - from) * 3) / 4));
+	if (resume < 0 || resume <= from) {
+		// Fewer words than a step (long words, or text without spaces): three quarters in, after a whole word.
+		const target = from + Math.max(1, Math.floor(((i - from) * 3) / 4));
+		let at = -1;
+		for (const e of ends) if (e <= target && e > from) at = e;
+		resume = at > from ? at : target;
+	}
 	const r = text.charCodeAt(resume - 1);
 	if (r >= 0xd800 && r <= 0xdbff) resume--;
 	return [i, Math.max(from + 1, resume)];
