@@ -96,6 +96,7 @@ type Run = {
 	scope?: Where;
 	paint: Paint;
 	notes: (paint: Paint) => void;
+	meaning?: boolean;
 };
 
 export class FilesSearch {
@@ -132,12 +133,13 @@ export class FilesSearch {
 	/** The files index changed (a build moved on): the same search again, its rows kept meanwhile. */
 	refresh(): void {
 		const r = this.last;
-		if (r) this.run(r.text, r.filters, r.scope, r.paint, r.notes, true);
+		if (r) this.run(r.text, r.filters, r.scope, r.paint, r.notes, true, r.meaning);
 	}
 
 	/**
 	 * A search: `notes` runs the notes search with the painter it is given; the files are asked first,
-	 * so a warm worker is already at work when the notes' first paint comes.
+	 * so a warm worker is already at work when the notes' first paint comes. `meaning: false`: the window
+	 * shows this search by words only (⌘J), and the files follow it.
 	 */
 	run(
 		text: string,
@@ -146,10 +148,11 @@ export class FilesSearch {
 		paint: Paint,
 		notes: (paint: Paint) => void,
 		live = false,
+		meaning?: boolean,
 	): void {
 		const seq = ++this.seq;
 		const prevRows = live && this.rows ? this.rows : null;
-		this.last = { seq, text, filters, scope, paint, notes };
+		this.last = { seq, text, filters, scope, paint, notes, ...(meaning === false ? { meaning } : {}) };
 		const now = this.d.now();
 		const w = wantsOf(filters, this.d.scopeFolders(scope), now);
 		if (!w.files) {
@@ -211,7 +214,7 @@ export class FilesSearch {
 		};
 		void (async () => {
 			const limit = filters.length || scope ? 200 : FILE_ROWS * 2;
-			const r = await api.query(text, { limit });
+			const r = await api.query(text, { limit, ...(meaning === false ? { meaning: false } : {}) });
 			if (!r || seq !== this.seq) return;
 			const kept = r.hits.filter((h) => {
 				const st = this.d.stat(h.path);

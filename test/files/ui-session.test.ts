@@ -279,3 +279,37 @@ describe("what the filters say", () => {
 		expect(e.keep("a.pdf", { mtime: 1, ctime: 0 })).toBe(false);
 	});
 });
+
+describe("the window's words-only choice reaches the files", () => {
+	it("a search the window shows by words only asks the files by words only, and so does its live refresh", async () => {
+		const c = clock();
+		const asked: Array<Record<string, unknown>> = [];
+		const api = fakeApi({ warm: false, answer: async () => reply(["x.pdf"]) });
+		api.query = async (_t, o) => {
+			asked.push({ ...o });
+			return reply(["x.pdf"]);
+		};
+		const s = session(api, c);
+		s.run(
+			"what did the lease say",
+			[],
+			undefined,
+			() => {},
+			(p) => p(NOTES),
+			false,
+			false,
+		);
+		await c.to(10);
+		s.refresh();
+		await c.to(20);
+		s.run(
+			"what did the lease say",
+			[],
+			undefined,
+			() => {},
+			(p) => p(NOTES),
+		);
+		await c.to(30);
+		expect(asked.map((a) => a.meaning)).toEqual([false, false, undefined]);
+	});
+});

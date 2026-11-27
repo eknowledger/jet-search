@@ -859,7 +859,16 @@ export class JetHost implements ModalHost {
 		}
 		const fs = this.filesSearch;
 		if (fs?.api.on()) {
-			fs.run(text, filters, scope, paint, (p) => this.search().list(text, p, scope, filters, meaning, order));
+			// Words only in the window (⌘J to words, or a search that does not go by meaning): files by words too.
+			fs.run(
+				text,
+				filters,
+				scope,
+				paint,
+				(p) => this.search().list(text, p, scope, filters, meaning, order),
+				false,
+				meaning && !meaning.on ? false : undefined,
+			);
 			return;
 		}
 		const hint = this.filesHintEntry();
