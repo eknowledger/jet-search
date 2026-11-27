@@ -145,9 +145,9 @@ describe("pdf reader: CID fonts", () => {
 	it("loads a character collection table only when a CID font needs it", () => {
 		read(textPdf([lines("plain Latin text")]));
 		expect(loadedCidTables()).not.toContain("Japan1");
-		// Adobe-Japan1: CID 34 is "A", CID 1125 is the first kanji of the JIS level 1 set
-		const r = read(cidPdf("BT /F1 12 Tf 72 700 Td <00220465> Tj ET", { ordering: "Japan1" }));
-		expect(r.units[0]!.text).toBe("A亜");
+		// Adobe-Japan1: CID 34 is "A", CID 1125 is the first kanji of the JIS level 1 set, CID 7641 is outside the BMP
+		const r = read(cidPdf("BT /F1 12 Tf 72 700 Td <002204651DD9> Tj ET", { ordering: "Japan1" }));
+		expect(r.units[0]!.text).toBe("A亜\u{28CDD}");
 		expect(loadedCidTables()).toContain("Japan1");
 		expect(loadedCidTables()).not.toContain("GB1");
 	});
