@@ -12,6 +12,11 @@ describe("subtitles", () => {
 		expect([...r.t]).toEqual([1500, 3723004]);
 		expect(clock(3723004)).toBe("01:02:03");
 	});
+	it("removes subtitle markup only, and keeps other text in angle brackets", () => {
+		const srt =
+			'1\n00:00:01,000 --> 00:00:02,000\n<Kiosk theme song>\n\n2\n00:00:03,000 --> 00:00:04,000\n<font color="#fff"><b>Atlas</b></font> <c.yellow>sings</c> <00:00:03.500>on <v Hazel>cue</v>\n';
+		expect(extractSubs(srt).text).toBe("<Kiosk theme song>\nAtlas sings on cue");
+	});
 	it("reads WebVTT in UTF-16 with a byte-order mark", async () => {
 		const vtt = "WEBVTT\n\n00:01.000 --> 00:02.000\n<v Walnut>Moonbridge at dawn</v>\n";
 		const r = await read(subsReader, utf16(vtt, false), "vtt");

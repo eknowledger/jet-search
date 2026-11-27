@@ -10,6 +10,14 @@ import type { FileReader } from "../types";
 import { decodeOrThrow, encodingFlags, finish } from "./text";
 
 // hours have at most three digits: an open digit run before the ":" would make long digit lines quadratic
+/**
+ * The markup subtitles use: SubRip and WebVTT tags (i, b, u, s, font, c, v, lang, ruby, rt, span), WebVTT cue
+ * timestamps, ASS/SSA codes in braces. Only these are removed: other text in angle brackets is subtitle text
+ * ("<Theme song>"). Bounded and unable to span another bracket, so long runs of "<" stay linear.
+ */
+const TAGS =
+	/<\/?(?:i|b|u|s|font|c|v|lang|ruby|rt|span)(?:[ .\t][^<>]{0,500})?>|<\d{1,2}(?::\d{2}){1,2}[.,]\d{3}>|\{\\[^{}]{0,500}\}/gi;
+
 const TS = /(?:(\d{1,3}):)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->/;
 
 /** `notes`: WebVTT comments, the title after WEBVTT and named cue identifiers. */
@@ -27,11 +35,7 @@ export const extractSubs = (s: string): SubsText => {
 			if (text) text += "\n";
 			off.push(text.length);
 			t.push(cueStart);
-			text += buf
-				.join(" ")
-				.replace(/<[^<>]{1,500}>|\{\\[^{}]{0,500}\}/g, "") // tags and codes are short: bounded, so a long run of "<" stays linear
-				.replace(/\s+/g, " ")
-				.trim();
+			text += buf.join(" ").replace(TAGS, "").replace(/\s+/g, " ").trim();
 		}
 		cueStart = null;
 		buf = [];
