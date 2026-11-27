@@ -11,11 +11,8 @@ import { lowerBound, prefixRange, typoBudget, typoMatches } from "./typos";
 /** What expansion reads of an index: its sorted terms and how many entries hold each. */
 export type TermTable = { readonly terms: string[]; readonly df: Uint32Array };
 
-/**
- * Limits an engine may set for its own index (the notes engine sets none): fewer prefix expansions
- * for a short word, and typo candidates only among terms held by at least `typoMinDf` entries.
- */
-export type ExpandLimits = { prefixLimit?: (len: number) => number; typoMinDf?: number };
+/** Limits an engine may set for its own index (the notes engine sets none): fewer prefix expansions for a short word. */
+export type ExpandLimits = { prefixLimit?: (len: number) => number };
 
 // Expansion weights.
 const EXACT = 1;
@@ -160,9 +157,7 @@ export const expand = (
 		let fuzzyCount = 0;
 		let corrected = false;
 		const longer: Array<{ index: number; edits: number }> = [];
-		const minDf = limits.typoMinDf ?? 0;
 		for (const m of typoMatches(terms, word, budget, { fuzzyPrefix: fuzzy, prefixBudget: 1, limit: 500 })) {
-			if (m.edits > 0 && (seg.df[m.index] as number) < minDf) continue;
 			if (!m.prefix) {
 				put(m.index, m.edits === 1 ? TYPO1 : TYPO2, m.edits);
 				if (m.edits > 0) corrected = true;
