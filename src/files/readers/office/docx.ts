@@ -6,7 +6,7 @@
  */
 
 import { CapError, guard, isCap, newDoc } from "../common/doc";
-import { coreProps, officeDocument, scanEntry } from "../common/parts";
+import { coreProps, extraProps, officeDocument, scanEntry } from "../common/parts";
 import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
@@ -201,7 +201,7 @@ export const docxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 	if (altTexts.length) doc.units.push({ ref: "alt text", text: altTexts.join("\n") });
 	for (const [name, text] of await embeddedTexts(zip, ctx)) doc.units.push({ ref: "embedded " + name, text });
 	doc.meta.hasPageMarks = sawLRPB;
-	const sink = startSink(doc, ctx);
+	const sink = startSink(doc, ctx, await extraProps(zip));
 	let pageCount = 0;
 	for (const u of doc.units) {
 		const isPage = u.ref.startsWith("page ");

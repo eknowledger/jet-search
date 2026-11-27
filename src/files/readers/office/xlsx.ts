@@ -6,7 +6,7 @@
  */
 
 import { CapError, guard, isCap, newDoc, type DocUnit } from "../common/doc";
-import { coreProps, officeDocument, readRels, scanEntry } from "../common/parts";
+import { coreProps, extraProps, officeDocument, readRels, scanEntry } from "../common/parts";
 import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
@@ -288,7 +288,7 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 	const sink = startSink(
 		doc,
 		ctx,
-		[names.join("\n"), defined].filter((x) => x),
+		[names.join("\n"), defined, ...(await extraProps(zip))].filter((x) => x),
 	);
 	for (const u of doc.units) {
 		const ok = u.anchors ? addSheetBlocks(sink, u, u.ref) : addSliced(sink, u.ref, u.text);

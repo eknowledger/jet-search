@@ -117,3 +117,54 @@ export const coreProps = async (zip: Zip): Promise<DocMeta> => {
 	});
 	return m;
 };
+
+const GUID_LIKE = /^[{(]?[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}[)}]?$/i;
+
+/**
+ * Text properties beyond the core ones: Company and Manager (docProps/app.xml) and the string values of custom
+ * properties (docProps/custom.xml), without identifiers (GUIDs) and very long values.
+ */
+export const extraProps = async (zip: Zip): Promise<string[]> => {
+	const out: string[] = [];
+	const add = (v: string): void => {
+		const t = v.trim();
+		if (t && t.length <= 1000 && !GUID_LIKE.test(t) && !out.includes(t)) out.push(t);
+	};
+	const app = zip.get("docProps/app.xml");
+	if (app) {
+		let cur: string | null = null;
+		let v = "";
+		await scanEntry(zip, app, {
+			open(n) {
+				cur = n === "Company" || n === "Manager" ? n : null;
+				v = "";
+			},
+			close() {
+				if (cur) add(v);
+				cur = null;
+			},
+			text(t) {
+				if (cur) v += t;
+			},
+		});
+	}
+	const custom = zip.get("docProps/custom.xml");
+	if (custom) {
+		let inStr = false;
+		let v = "";
+		await scanEntry(zip, custom, {
+			open(n, _a, sc) {
+				inStr = !sc && (n === "vt:lpwstr" || n === "vt:lpstr" || n === "vt:bstr");
+				v = "";
+			},
+			close() {
+				if (inStr) add(v);
+				inStr = false;
+			},
+			text(t) {
+				if (inStr) v += t;
+			},
+		});
+	}
+	return out;
+};

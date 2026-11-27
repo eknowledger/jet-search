@@ -15,6 +15,19 @@ const docx = (body: string, extra: Record<string, string> = {}): Uint8Array =>
 		...extra,
 	});
 
+describe("docx: extra properties", () => {
+	it("puts Company, Manager and custom text properties in unit 0, without identifiers", async () => {
+		const zip = docx(p("Body"), {
+			"docProps/app.xml":
+				"<Properties><Company>Amber Studio</Company><Manager>Hazel</Manager><Pages>3</Pages></Properties>",
+			"docProps/custom.xml":
+				'<Properties xmlns:vt="v"><property name="Client"><vt:lpwstr>Moonbridge Ltd</vt:lpwstr></property><property name="Id"><vt:lpwstr>{0b5c4f1e-1234-4abc-9def-0123456789ab}</vt:lpwstr></property><property name="Rev"><vt:i4>7</vt:i4></property></Properties>',
+		});
+		const r = await read(docxReader, zip, "docx");
+		expect(r.units[0]).toMatchObject({ n: 0, label: "properties", text: "Amber Studio\nHazel\nMoonbridge Ltd" });
+	});
+});
+
 describe("docx: embedded documents", () => {
 	it("reads an embedded document one level deep, never the one embedded inside it", async () => {
 		const deep = docx(p("Hazel deep secret"));

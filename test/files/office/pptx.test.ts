@@ -94,6 +94,7 @@ describe("pptx", () => {
 			"ppt/slides/slide1.xml": sld(sp("body", "Atlas chart")),
 			"ppt/slideMasters/slideMaster1.xml": master,
 			"ppt/slideLayouts/slideLayout1.xml": layout,
+			"ppt/handoutMasters/handoutMaster1.xml": `<p:handoutMaster ${NS}><p:cSld><p:spTree>${sp("ftr", "Kiosk handout footer")}${sp("sldNum", "4")}</p:spTree></p:cSld></p:handoutMaster>`,
 			"ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx": book,
 			"ppt/embeddings/broken.docx": "not a zip",
 			"ppt/embeddings/nested.pptx": inner,
@@ -104,7 +105,7 @@ describe("pptx", () => {
 			"master slides",
 			"embedded Microsoft_Excel_Worksheet1.xlsx",
 		]);
-		expect(r.units[1]!.text).toBe("Nebula Institute");
+		expect(r.units[1]!.text).toBe("Nebula Institute\nKiosk handout footer");
 		expect(r.units[2]!.text).toContain("Walnut harbour arrivals");
 		expect(allText(r)).not.toContain("Click to edit");
 	});
