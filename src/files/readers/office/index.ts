@@ -27,18 +27,20 @@ import { texReader, textReader } from "./text";
 import { xlsxReader } from "./xlsx";
 import { setEmbeddedLegacyReaders } from "./zipkind";
 
+/**
+ * Plain text and csv files are read by the text family's readers (src/files/readers/text), which the registry
+ * lists first; `textReader` and `csvReader` here stay for the helpers and tests they share with the others.
+ * Flat OpenDocument files (fodt, fods, fodp) go through `odfReader`, so one reader has the id "odf".
+ */
 export const ALL_OFFICE_READERS: readonly FileReader[] = [
 	docxReader,
 	xlsxReader,
 	pptxReader,
 	odfReader,
-	flatOdfReader,
 	epubReader,
 	fb2Reader,
 	rtfReader,
 	htmlReader,
-	csvReader,
-	textReader,
 	texReader,
 	emlReader,
 	mboxReader,

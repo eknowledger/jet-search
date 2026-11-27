@@ -288,13 +288,7 @@ export const odfFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadRe
 	return toOdfResult(doc, kind, ctx);
 };
 
-export const odfReader: FileReader = {
-	id: "odf",
-	version: 1,
-	exts: ["odt", "ods", "odp", "odg", "ott", "ots", "otp"],
-	read: (bytes, ctx) => guard(bytes, ctx, () => readOfficeZip(bytes, ctx)),
-};
-
+/** Flat OpenDocument files: one XML file, no zip. */
 export const flatOdfReader: FileReader = {
 	id: "odf",
 	version: 1,
@@ -307,4 +301,17 @@ export const flatOdfReader: FileReader = {
 			const { doc, kind } = extractFlatOdf(d.text, ctx.deadline);
 			return toOdfResult(doc, kind, ctx);
 		}),
+};
+
+const FLAT = new Set(flatOdfReader.exts);
+
+/** OpenDocument text, sheets, slides and drawings: zipped, or flat (by the extension). */
+export const odfReader: FileReader = {
+	id: "odf",
+	version: 1,
+	exts: ["odt", "ods", "odp", "odg", "ott", "ots", "otp", ...flatOdfReader.exts],
+	read: (bytes, ctx) =>
+		FLAT.has(ctx.ext.toLowerCase())
+			? flatOdfReader.read(bytes, ctx)
+			: guard(bytes, ctx, () => readOfficeZip(bytes, ctx)),
 };

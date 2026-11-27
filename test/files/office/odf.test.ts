@@ -60,6 +60,8 @@ describe("odf", () => {
 		const xml = `<?xml version="1.0" encoding="UTF-8"?><office:document ${NS} office:mimetype="application/vnd.oasis.opendocument.text"><office:body><office:text><text:p>Flat Walnut text</text:p></office:text></office:body></office:document>`;
 		const r = await read(flatOdfReader, utf8(xml), "fodt");
 		expect(r.units.map((u) => u.text)).toEqual(["Flat Walnut text\n"]);
+		// The registry's one "odf" reader takes flat files too, by their extension.
+		expect((await read(odfReader, utf8(xml), "FODT")).units.map((u) => u.text)).toEqual(["Flat Walnut text\n"]);
 	});
 
 	it("stops a flat file at the deadline", async () => {

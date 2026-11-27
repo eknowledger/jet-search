@@ -249,7 +249,16 @@ describe("reader registry", () => {
 		expect(reg.forFile("TXT")?.id).toBe("text");
 		expect(reg.forFile("canvas")?.id).toBe("canvas");
 		expect(reg.forFile("md")).toBeNull();
-		expect(reg.forFile("pdf")).toBeNull();
+		expect(reg.forFile("pdf")?.id).toBe("pdf");
+		expect(reg.forFile("docx")?.id).toBe("docx");
+		expect(reg.forFile("fodt")?.id).toBe("odf");
+		expect(reg.forFile("csv")).toBe(csvTableReader);
+		expect(reg.forFile("doc")).toBeNull();
+		expect(defaultRegistry({ legacy: true }).forFile("doc")?.id).toBe("doc");
+		// One reader per id, with a kind code each.
+		const all = defaultRegistry({ legacy: true }).readers;
+		expect(new Set(all.map((r) => r.id)).size).toBe(all.length);
+		expect(all.filter((r) => kindCode(r.id) === 0).map((r) => r.id)).toEqual([]);
 		expect(reg.extensions).toContain("tsv");
 		expect([kindCode("text"), kindCode("pdf"), kindCode("unknown"), kindName(10)]).toEqual([1, 10, 0, "pdf"]);
 		const other: FileReader = { id: "other-text", version: 1, exts: ["txt", "zzz"], read: plainTextReader.read };

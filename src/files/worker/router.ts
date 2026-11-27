@@ -9,7 +9,7 @@ import { inProcessWorker } from "../pool/local";
 import { ExtractionPool, type Extractor } from "../pool/pool";
 import type { ExtractOutcome } from "../pool/protocol";
 import { type SkipReason, stateOfReason } from "../pool/reasons";
-import { kindCode, kindName } from "../readers/registry";
+import { kindCode, kindName } from "../readers/kinds";
 import type { FileReader, FileReadResult, FileUnit, ReadLimits } from "../readers/types";
 import type { DocExcerpt, DocHitOut, DocItem, DocQueryReply, DocStats, SkippedFile } from "./protocol";
 import type { Commit, DocStore, FileRow, Manifest } from "./store";
