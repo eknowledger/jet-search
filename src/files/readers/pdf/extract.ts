@@ -70,6 +70,8 @@ export const extractPages = (bytes: Uint8Array, opts: ExtractOptions = {}): Extr
 		"maxWidths",
 		"maxStream",
 		"maxTotalDecoded",
+		"maxDocCMapEntries",
+		"maxDocWidths",
 	] as const)
 		if (o[k] !== undefined) (lim as Record<string, unknown>)[k] = o[k];
 	const doc = new PdfDoc(bytes, Object.assign({ thr: o.thr, skipArtifacts: o.skipArtifacts, deadline }, lim));

@@ -67,23 +67,34 @@ export const runLength = (b: Uint8Array, cap = 1 << 25): Uint8Array => {
 	return Uint8Array.from(out);
 };
 
-export const lzw = (b: Uint8Array, early = 1): Uint8Array => {
-	const out: number[] = [];
-	let dict: number[][] = [];
+let lzwCapped = false;
+/** True when the last LZW decode stopped at its output cap (the data went on). */
+export const lzwHitCap = (): boolean => lzwCapped;
+
+/**
+ * LZW with the PDF code widths (9 to 12 bits, `early` change). The table holds at most 4,096 codes, as prefix code and
+ * last byte, so memory stays fixed; output stops at `maxOut` bytes.
+ */
+export const lzw = (b: Uint8Array, early = 1, maxOut = 1 << 27): Uint8Array => {
+	lzwCapped = false;
+	const prefix = new Int32Array(4096),
+		suffix = new Uint8Array(4096),
+		first = new Uint8Array(4096),
+		len = new Int32Array(4096);
+	for (let i = 0; i < 256; i++) {
+		prefix[i] = -1;
+		suffix[i] = i;
+		first[i] = i;
+		len[i] = 1;
+	}
+	let out = new Uint8Array(Math.min(Math.max(b.length * 4, 1024), maxOut));
+	let op = 0;
 	let bits = 9,
 		nextCode = 258,
-		prev: number[] | null = null,
+		prev = -1,
 		buf = 0,
 		bc = 0,
 		p = 0;
-	const reset = (): void => {
-		dict = [];
-		for (let i = 0; i < 256; i++) dict[i] = [i];
-		bits = 9;
-		nextCode = 258;
-		prev = null;
-	};
-	reset();
 	for (;;) {
 		while (bc < bits && p < b.length) {
 			buf = (buf << 8) | b[p++]!;
@@ -94,26 +105,51 @@ export const lzw = (b: Uint8Array, early = 1): Uint8Array => {
 		bc -= bits;
 		buf &= (1 << bc) - 1;
 		if (code === 256) {
-			reset();
+			bits = 9;
+			nextCode = 258;
+			prev = -1;
 			continue;
 		}
 		if (code === 257) break;
-		let entry: number[];
-		const known = code < nextCode ? dict[code] : undefined;
-		if (known) entry = known;
-		else if (prev) entry = prev.concat(prev[0]!);
-		else break;
-		for (const x of entry) out.push(x);
-		if (prev) dict[nextCode++] = prev.concat(entry[0]!);
-		prev = entry;
+		// the entry of a known code, or (the code being defined right now) the previous entry and its first byte
+		const known = code < nextCode;
+		if (!known && prev < 0) break;
+		const base = known ? code : prev;
+		const n = len[base]! + (known ? 0 : 1);
+		if (op + n > out.length) {
+			if (op >= maxOut) {
+				lzwCapped = true;
+				break;
+			}
+			const o2 = new Uint8Array(Math.min(Math.max(out.length * 2, op + n), maxOut));
+			o2.set(out.subarray(0, op));
+			out = o2;
+		}
+		const firstByte = first[base]!;
+		if (!known && op + n <= out.length) out[op + n - 1] = firstByte;
+		for (let c = base, q = op + len[base]! - 1; c >= 0; c = prefix[c]!, q--)
+			if (q < out.length) out[q] = suffix[c]!;
+		if (op + n > out.length) {
+			op = out.length;
+			lzwCapped = true;
+			break;
+		}
+		op += n;
+		if (prev >= 0 && nextCode < 4096) {
+			prefix[nextCode] = prev;
+			suffix[nextCode] = firstByte;
+			first[nextCode] = first[prev]!;
+			len[nextCode] = len[prev]! + 1;
+			nextCode++;
+		} else if (prev >= 0) nextCode++;
+		prev = known ? code : nextCode - 1;
 		if (nextCode + early >= 4096) bits = 12;
 		else if (nextCode + early >= 2048) bits = 12;
 		else if (nextCode + early >= 1024) bits = 11;
 		else if (nextCode + early >= 512) bits = 10;
 		else bits = 9;
-		if (out.length > 1 << 27) break;
 	}
-	return Uint8Array.from(out);
+	return out.subarray(0, op);
 };
 
 export const predictor = (data: Uint8Array, parms: PdfObj): Uint8Array => {

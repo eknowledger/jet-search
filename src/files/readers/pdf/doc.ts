@@ -3,10 +3,10 @@
  * decoding with byte budgets, the page tree and fonts.
  */
 import { cidTable } from "./cid";
-import { parseCMap, parseEncCMap, type CodeSpace, type EncCMap } from "./cmap";
+import { parseCMap, parseEncCMap, type CodeSpace, type EncCMap, type ToUnicodeMap } from "./cmap";
 import { aes256Key, aesCbcDecrypt, md5, PAD, rc4 } from "./crypt";
 import { aglLookup, baseEnc, LEGACY_FONT_RE, legacyLabel, stdWidthsFor } from "./encodings";
-import { ascii85, asciiHex, lzw, predictor, runLength } from "./filters";
+import { ascii85, asciiHex, lzw, lzwHitCap, predictor, runLength } from "./filters";
 import { isSfnt, parseCFF, parseTrueTypeGidToUni, parseType1Encoding, unwrapCFF } from "./fontfile";
 import { inflate, inflateHitCap } from "./inflate";
 import { CC, Cmd, EMPTY, EOF, Lexer, Ref, Stream, type PdfDict, type PdfObj } from "./lexer";
@@ -25,6 +25,10 @@ export type DocOptions = {
 	maxWidths: number;
 	/** Take unmapped codes of Identity-H fonts as Unicode (what other readers do). */
 	guessUnmapped: boolean;
+	/** CMap entries (ToUnicode and encoding) the whole document may build; past it fonts get no map. */
+	maxDocCMapEntries: number;
+	/** Width entries (/W, /W2) the whole document may build. */
+	maxDocWidths: number;
 	/** Most bytes all stream decoding of the document may produce; past it every decode returns nothing. */
 	maxTotalDecoded: number;
 	/** Gap between TJ glyphs, in thousandths of an em, that counts as a space. */
@@ -98,6 +102,8 @@ const DEFAULTS: DocOptions = {
 	maxWidths: 131072,
 	guessUnmapped: true,
 	maxTotalDecoded: Infinity,
+	maxDocCMapEntries: 8e6,
+	maxDocWidths: 8e6,
 };
 
 export class PdfDoc {
@@ -108,6 +114,12 @@ export class PdfDoc {
 	decCacheBytes = 0;
 	pageBytesTotal = 0;
 	decodedTotal = 0;
+	/** ToUnicode CMaps by stream object number: a CMap shared by fonts, or met again after the font cache is cleared, is parsed once. */
+	uniCache = new Map<number, { map: ToUnicodeMap; spaces: CodeSpace[] } | null>();
+	cmapLeft: number;
+	widthsLeft: number;
+	/** Offsets of every "endstream" in the file, found on first need. */
+	private endstreams: number[] | null = null;
 	limited: string | null = null;
 	b: Uint8Array;
 	xref = new Map<number, XrefEntry>();
@@ -126,6 +138,8 @@ export class PdfDoc {
 
 	constructor(bytes: Uint8Array, opts: Partial<DocOptions> = {}) {
 		this.opts = Object.assign({}, DEFAULTS, opts);
+		this.cmapLeft = this.opts.maxDocCMapEntries;
+		this.widthsLeft = this.opts.maxDocWidths;
 		this.b = bytes;
 		const head = bytes.subarray(0, 1024);
 		for (let i = 0; i + 4 < head.length; i++)
@@ -266,7 +280,14 @@ export class PdfDoc {
 		const b = this.b;
 		const n = b.length;
 		const found: [number, number, number][] = [];
+		const dl = this.opts.deadline;
+		const late = (): boolean => {
+			if (!dl || performance.now() <= dl) return false;
+			this.limited = this.limited || "time";
+			return true;
+		};
 		for (let i = 0; i + 3 < n; i++) {
+			if ((i & 0xfffff) === 0 && late()) break;
 			if (
 				b[i] === 111 &&
 				b[i + 1] === 98 &&
@@ -292,7 +313,8 @@ export class PdfDoc {
 		for (const [num, g, off] of found) this.xref.set(num, { t: 1, o: off, g }); // later definitions win
 		let trailer: PdfDict | null = null;
 		for (let i = n - 8; i >= 0; i--)
-			if (
+			if ((i & 0xfffff) === 0 && late()) break;
+			else if (
 				b[i] === 116 &&
 				b[i + 1] === 114 &&
 				b[i + 2] === 97 &&
@@ -301,6 +323,7 @@ export class PdfDoc {
 				b[i + 5] === 101 &&
 				b[i + 6] === 114
 			) {
+				if (late()) break;
 				try {
 					const t = new Lexer(b, i + 7).read() as PdfDict;
 					if (t && t.Root) {
@@ -312,7 +335,9 @@ export class PdfDoc {
 				}
 			}
 		// cross-reference streams and object streams
+		let seenObjs = 0;
 		for (const [num, e] of Array.from(this.xref)) {
+			if ((++seenObjs & 63) === 0 && late()) break;
 			if (e.t !== 1) continue;
 			let o: PdfObj;
 			try {
@@ -337,6 +362,7 @@ export class PdfDoc {
 		}
 		if (!trailer)
 			for (const [num] of this.xref) {
+				if ((++seenObjs & 63) === 0 && late()) break;
 				let o: PdfObj;
 				try {
 					o = this.get(new Ref(num, 0));
@@ -406,18 +432,41 @@ export class PdfDoc {
 		return o as PdfObj;
 	}
 
+	/** Where the stream that starts at `s` ends: before the first "endstream" at or after `s` and its line end. */
 	findEndstream(s: number): number {
 		const b = this.b;
+		const a = this.endstreams || (this.endstreams = this.scanEndstreams());
+		let lo = 0,
+			hi = a.length;
+		while (lo < hi) {
+			const m = (lo + hi) >> 1;
+			if (a[m]! < s) lo = m + 1;
+			else hi = m;
+		}
+		if (lo >= a.length) return b.length;
+		let e = a[lo]!;
+		if (b[e - 1] === 10) e--;
+		if (b[e - 1] === 13) e--;
+		return e;
+	}
+
+	/** Every "endstream" in the file, in order, in one pass (so a file of streams without a valid length stays linear). */
+	private scanEndstreams(): number[] {
+		const b = this.b;
 		const pat = [101, 110, 100, 115, 116, 114, 101, 97, 109];
-		outer: for (let i = s; i + 9 <= b.length; i++) {
+		const out: number[] = [];
+		const dl = this.opts.deadline;
+		outer: for (let i = 0; i + 9 <= b.length; i++) {
+			if ((i & 0xfffff) === 0 && dl && performance.now() > dl) {
+				this.limited = this.limited || "time";
+				break;
+			}
 			if (b[i] !== 101) continue;
 			for (let k = 1; k < 9; k++) if (b[i + k] !== pat[k]) continue outer;
-			let e = i;
-			if (b[e - 1] === 10) e--;
-			if (b[e - 1] === 13) e--;
-			return e;
+			out.push(i);
+			i += 8;
 		}
-		return b.length;
+		return out;
 	}
 
 	loadObjStm(num: number): ObjStm {
@@ -709,7 +758,9 @@ export class PdfDoc {
 					break;
 				case "/LZWDecode":
 				case "/LZW":
-					data = predictor(lzw(data, pr && (pr as PdfDict).EarlyChange === 0 ? 0 : 1), pr);
+					data = lzw(data, pr && (pr as PdfDict).EarlyChange === 0 ? 0 : 1, this.opts.maxStream);
+					if (lzwHitCap()) this.limited = this.limited || "bytes";
+					data = predictor(data, pr);
 					break;
 				case "/ASCII85Decode":
 				case "/A85":
@@ -818,17 +869,25 @@ export class PdfDoc {
 		F.name = nm(fd.BaseFont).slice(1);
 		const tu = this.get(fd.ToUnicode);
 		if (tu instanceof Stream) {
-			try {
-				const cm = parseCMap(this.decode(tu), {
-					deadline: this.opts.deadline,
-					maxEntries: this.opts.maxCMapEntries,
-				});
-				if (cm.map.size) {
-					F.toUni = cm.map as unknown as UniLookup;
-					F.spaces = cm.spaces;
-				}
-			} catch {
-				/* unreadable ToUnicode */
+			let cm = this.uniCache.get(tu.num);
+			if (cm === undefined) {
+				cm = null;
+				if (this.cmapLeft > 0) {
+					try {
+						cm = parseCMap(this.decode(tu), {
+							deadline: this.opts.deadline,
+							maxEntries: Math.min(this.opts.maxCMapEntries, this.cmapLeft),
+						});
+						this.cmapLeft -= cm.map.size;
+					} catch {
+						/* unreadable ToUnicode */
+					}
+				} else this.cnt.cmapBudget = (this.cnt.cmapBudget || 0) + 1;
+				this.uniCache.set(tu.num, cm);
+			}
+			if (cm && cm.map.size) {
+				F.toUni = cm.map as unknown as UniLookup;
+				F.spaces = cm.spaces;
 			}
 		}
 		// 8-bit Indic fonts whose letters sit on Latin codes: the text comes out as Latin soup
@@ -930,7 +989,7 @@ export class PdfDoc {
 		const W = this.get(df.W);
 		const fw = new Map<number, number>();
 		F.w = fw;
-		let wLeft = this.opts.maxWidths;
+		let wLeft = Math.min(this.opts.maxWidths, this.widthsLeft);
 		if (Array.isArray(W)) {
 			for (let i = 0; i < W.length && wLeft > 0;) {
 				const c = this.get(W[i]) as number;
@@ -946,19 +1005,21 @@ export class PdfDoc {
 				}
 			}
 		}
+		this.widthsLeft -= fw.size;
 		const e = this.get(fd.Encoding);
 		const ename = typeof e === "string" ? e.slice(1) : "";
 		let ecm: EncCMap | null = null;
 		if (e instanceof Stream) {
 			try {
 				ecm = this.encCache.get(e.num) || null;
-				if (!ecm) {
+				if (!ecm && this.cmapLeft > 0) {
 					ecm = parseEncCMap(this.decode(e), {
 						deadline: this.opts.deadline,
-						maxEntries: this.opts.maxCMapEntries,
+						maxEntries: Math.min(this.opts.maxCMapEntries, this.cmapLeft),
 					});
+					this.cmapLeft -= ecm.ranges;
 					if (typeof e.num === "number") this.encCache.set(e.num, ecm);
-				}
+				} else if (!ecm) this.cnt.cmapBudget = (this.cnt.cmapBudget || 0) + 1;
 			} catch {
 				ecm = null;
 			}
@@ -973,7 +1034,7 @@ export class PdfDoc {
 			const w2 = new Map<number, number>();
 			F.w2 = w2;
 			const W2 = this.get(df.W2);
-			let l2 = 65536;
+			let l2 = Math.min(65536, this.widthsLeft);
 			if (Array.isArray(W2))
 				for (let i = 0; i < W2.length && l2 > 0;) {
 					const c = this.get(W2[i]) as number,
@@ -989,6 +1050,7 @@ export class PdfDoc {
 						i += 5;
 					}
 				}
+			this.widthsLeft -= w2.size;
 		}
 		const leg = ename ? legacyLabel(e as string) : null;
 		// CID to text for fonts without ToUnicode: the font's own cmap, then the Adobe character collection tables

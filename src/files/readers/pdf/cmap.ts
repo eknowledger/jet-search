@@ -70,7 +70,8 @@ export const parseCMap = (bytes: Uint8Array, lim: CMapLimits = {}): { map: ToUni
 					const lo = val(toks[i]),
 						hi = val(toks[i + 1]),
 						d = toks[i + 2];
-					if (hi - lo > 65535 || hi < lo) continue;
+					// a range that is not two codes (NaN) maps nothing and must not spend the budget, which would turn the cap off
+					if (!(hi - lo >= 0 && hi - lo <= 65535)) continue;
 					budget -= hi - lo + 1;
 					if (budget < 0 || (deadline && performance.now() > deadline)) {
 						budget = 0;
