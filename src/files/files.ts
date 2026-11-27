@@ -5,7 +5,16 @@ import { LEGACY_EXTENSIONS } from "./readers/exts";
 import { openFileAt } from "./open";
 import { type Estimate, estimateWork } from "./pool/estimate";
 import { DocClient } from "./worker/doc-client";
-import type { DocConfig, DocExcerpt, DocFileState, DocQueryReply, DocStats, SkippedFile } from "./worker/protocol";
+import type {
+	DocConfig,
+	DocExcerpt,
+	DocFileState,
+	DocQueryReply,
+	DocStats,
+	OcrCommit,
+	OcrTodo,
+	SkippedFile,
+} from "./worker/protocol";
 
 /** Find files by meaning as the plugin has it: the model's id, whether long searches go by meaning, its bytes. */
 export type FilesMeaningSource = { id: string; long: boolean; read: () => Promise<ArrayBuffer | null> };
@@ -29,6 +38,14 @@ export class JetFiles {
 	meaningSource: (() => FilesMeaningSource | null) | null = null;
 	/** What this worker was told about meaning ("" off and never on; "off"; or the model and opt-in). */
 	private meaningSent = "";
+	/** A worker opened its index (scan and image search starts then, when it is on). */
+	onOpened: (() => void) | null = null;
+	/** A files search: the user is busy (scan and image search waits). */
+	onActivity: (() => void) | null = null;
+	private readonly adapter: {
+		getResourcePath?: (p: string) => string;
+		readBinary?: (p: string) => Promise<ArrayBuffer>;
+	};
 
 	constructor(
 		private readonly app: App,
@@ -37,10 +54,10 @@ export class JetFiles {
 		/** Which extensions are read, by the settings (file type switches); by default the readers' own list. */
 		private readonly wantsExt: ((ext: string) => boolean) | null = null,
 	) {
-		const adapter = app.vault.adapter as {
+		const adapter = (this.adapter = app.vault.adapter as {
 			getResourcePath?: (p: string) => string;
 			readBinary?: (p: string) => Promise<ArrayBuffer>;
-		};
+		});
 		this.feeder = new DocFeeder(
 			{
 				files: () => app.vault.getFiles(),
@@ -98,6 +115,7 @@ export class JetFiles {
 		}
 		return (this.opened ??= this.client.open(this.vaultId, this.config()).then(async (s) => {
 			await this.syncMeaning().catch(() => undefined);
+			this.onOpened?.();
 			return s;
 		}));
 	}
@@ -142,6 +160,7 @@ export class JetFiles {
 	 * meaning) is answered by words and meaning fused; `meaning: false` asks for words only.
 	 */
 	async search(text: string, limit = 20, opts: { meaning?: boolean } = {}): Promise<DocQueryReply | null> {
+		this.onActivity?.();
 		await this.ready();
 		void this.catchUp().catch(() => undefined);
 		// A change of "long searches by meaning" reaches the worker here (nothing is sent when nothing changed).
@@ -208,6 +227,28 @@ export class JetFiles {
 	async remaining(): Promise<Estimate> {
 		await this.ready();
 		return this.client.remaining();
+	}
+
+	/** Pages and pictures waiting for OCR (scan and image search). */
+	async ocrTodo(): Promise<OcrTodo[]> {
+		await this.ready();
+		return this.client.call({ op: "docs:ocr-todo" });
+	}
+
+	/** OCR's text for some pages of a file, into the index. */
+	async ocrCommit(commit: OcrCommit): Promise<void> {
+		await this.ready();
+		await this.client.call({ op: "docs:ocr", commit });
+	}
+
+	/** Where a worker reads a vault file (its resource URL). */
+	urlOf(path: string): string {
+		return this.adapter.getResourcePath?.(path) ?? path;
+	}
+
+	/** A vault file's bytes, read by the vault adapter (a picture for OCR). */
+	readBinary(path: string): Promise<ArrayBuffer> {
+		return this.adapter.readBinary ? this.adapter.readBinary(path) : Promise.reject(new Error("no readBinary"));
 	}
 
 	async stats(): Promise<DocStats> {

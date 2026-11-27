@@ -109,7 +109,7 @@ if (prod || profile) {
 	// leave Files unable to start).
 	const { readFileSync } = await import("node:fs");
 	const built = readFileSync("main.js", "utf8");
-	if (built.split(`/*!${LAZY_MARK}`).length - 1 < 2) {
+	if (built.split(`/*!${LAZY_MARK}`).length - 1 < 3) {
 		console.error("main.js: the lazy worker sources are missing");
 		process.exit(1);
 	}

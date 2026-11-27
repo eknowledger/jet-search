@@ -120,3 +120,12 @@ export const langPlan = (tags: readonly string[] = DEFAULT_LANGS): LangPlan => {
 
 /** Whether Jet knows a language tag. */
 export const knownLang = (tag: string): boolean => !!LANGS[primary(tag)];
+
+/** The language tags Jet knows, in its own order (Latin first). */
+export const LANG_TAGS: readonly string[] = Object.keys(LANGS);
+
+/** A known language's script and Tesseract file (none for Chinese, Japanese and Korean). */
+export const langInfo = (tag: string): { script: Script; tess?: string; rec?: RecModel } | null => {
+	const l = LANGS[primary(tag)];
+	return l ? { ...l, ...(REC[l.script] ? { rec: REC[l.script] } : {}) } : null;
+};

@@ -85,6 +85,15 @@ export type JetSettings = {
 	filesMeaning: boolean;
 	/** Search text in scans and images: off by default; on only after its confirm. */
 	filesOcr: boolean;
+	/** The languages scans and images are read in (BCP 47 tags; English always). */
+	filesOcrLangs: string[];
+	/**
+	 * Developer override, not shown in the settings: where the OCR packs are downloaded from instead of the
+	 * packs repository (for example "http://127.0.0.1:9471/packs/" to test with a local server). Set it by hand
+	 * in the plugin's data.json ("filesOcrPackBase"); the packs are still checked against the pinned SHA-256
+	 * values, so a server can only offer the same files. Null: the packs repository.
+	 */
+	filesOcrPackBase: string | null;
 	/** Files whose text is never read (Never index): the path and when it was left out. Names stay searchable. */
 	filesNever: Array<{ path: string; at: number }>;
 	/** The hint that files are not searched, dismissed for good. */
@@ -120,6 +129,8 @@ export const DEFAULT_SETTINGS: JetSettings = {
 	filesSpeed: "gently",
 	filesMeaning: false,
 	filesOcr: false,
+	filesOcrLangs: ["en"],
+	filesOcrPackBase: null,
 	filesNever: [],
 	filesHintOff: false,
 };
@@ -231,6 +242,20 @@ export const normalizeData = (raw: unknown): JetData => {
 		filesSpeed: s.filesSpeed === "balanced" || s.filesSpeed === "fast" ? s.filesSpeed : "gently",
 		filesMeaning: s.filesMeaning === true,
 		filesOcr: s.filesOcr === true,
+		filesOcrLangs: Array.isArray(s.filesOcrLangs)
+			? [
+					"en",
+					...new Set(
+						s.filesOcrLangs.filter(
+							(x): x is string => typeof x === "string" && /^[a-z]{2,3}$/.test(x) && x !== "en",
+						),
+					),
+				]
+			: ["en"],
+		filesOcrPackBase:
+			typeof s.filesOcrPackBase === "string" && /^https?:\/\/[^\s]+\/$/.test(s.filesOcrPackBase)
+				? s.filesOcrPackBase
+				: null,
 		filesNever: Array.isArray(s.filesNever)
 			? s.filesNever.filter(
 					(x): x is { path: string; at: number } =>

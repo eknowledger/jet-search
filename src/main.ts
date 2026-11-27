@@ -42,6 +42,9 @@ import type { FilesLayout } from "./files/ui/layout";
 import { FILE_KINDS, KIND_LABEL, kindOf } from "./files/ui/kinds";
 import { wantedExt } from "./files/ui/families";
 import type { DocConfig } from "./files/worker/protocol";
+import { Ocr } from "./files/ocr";
+import { OcrRun } from "./files/ocr/run";
+import { IMAGE_EXTENSIONS } from "./files/readers/exts";
 
 /** The first build starts this long after the layout is ready, the first time (within 5 s). */
 const FIRST_BUILD_DELAY_MS = 3000;
@@ -96,6 +99,11 @@ export default class JetSearchPlugin extends Plugin {
 	files: JetFiles | null = null;
 	/** What Files' window, settings and dialogs ask of the files index (it answers nothing while Files is off). */
 	filesApi!: FilesUiApi;
+	/** Scan and image search at work: only while Files and it are on and a files worker has opened its index. */
+	ocrRun: OcrRun | null = null;
+	private ocrPacks: Ocr | null = null;
+	private ocrKeys: (() => void) | null = null;
+	private ocrDrawAt = 0;
 	/** The layout the window's switch chose, until Obsidian restarts (null: the setting's). */
 	private filesLayoutNow: FilesLayout | null = null;
 	readonly save = debounce(() => void this.saveData(this.data), 1000, true);
@@ -326,6 +334,7 @@ export default class JetSearchPlugin extends Plugin {
 		this.modal?.close();
 		this.support?.close();
 		this.feeder.stop();
+		this.stopOcr();
 		this.files?.stop();
 		this.files = null;
 		this.filesApi?.stop();
@@ -685,15 +694,75 @@ export default class JetSearchPlugin extends Plugin {
 			this.app,
 			vaultId(this.app),
 			() => s().exclude,
-			(ext) => wantedExt(ext, { families: s().filesFamilies, textExts: s().filesTextExts }),
+			// Pictures only with scan and image search on: OCR is what reads them.
+			(ext) =>
+				wantedExt(ext, { families: s().filesFamilies, textExts: s().filesTextExts }) ||
+				(s().filesOcr && IMAGE_EXTENSIONS.has(ext)),
 		);
 		files.config = () => this.filesConfig();
+		// Scan and image search starts with the worker (never at Obsidian's start: a files search or Files turned on).
+		files.onOpened = () => this.startOcr();
 		// Find files by meaning: only with search by meaning on and its model installed.
 		files.meaningSource = () => {
 			if (!s().filesMeaning || !this.meaning.available()) return null;
 			return { id: MODEL.id, long: s().meaningLong, read: () => readModel(this.app, this.meaningDir) };
 		};
 		return files;
+	}
+
+	/** The OCR packs and the OCR worker's client (made on first use; nothing runs until asked). */
+	get ocr(): Ocr {
+		const base = this.data.settings.filesOcrPackBase;
+		return (this.ocrPacks ??= new Ocr(this.app, this.meaningDir, vaultId(this.app), base ? { base } : {}));
+	}
+
+	/** Scan and image search on, with Files' worker open: the pages and pictures waiting go to OCR, while idle. */
+	startOcr(): void {
+		const f = this.files;
+		const s = this.data.settings;
+		if (!f || !s.filesOcr || this.ocrRun || this.unloaded) return;
+		const ocr = this.ocr;
+		const langs = s.filesOcrLangs;
+		const run = new OcrRun({
+			plan: ocr.plan(langs),
+			installed: () => ocr.installed(),
+			queue: (q) => ocr.queue({ langs, idle: q.idle, onResult: q.onResult, onProgress: q.onProgress }),
+			todo: () => f.ocrTodo(),
+			commit: (c) => f.ocrCommit(c),
+			url: (p) => f.urlOf(p),
+			read: (p) => f.readBinary(p),
+			onChange: (_st, indexed) => this.ocrChanged(indexed),
+			timers: { set: (fn, ms) => window.setTimeout(fn, ms), clear: (h) => window.clearTimeout(h as number) },
+		});
+		this.ocrRun = run;
+		// Typing anywhere in Obsidian, and every files search, holds OCR back for a quiet moment.
+		f.onActivity = () => run.poke();
+		const key = (): void => run.poke();
+		const doc = activeDocument;
+		doc.addEventListener("keydown", key, true);
+		this.ocrKeys = () => doc.removeEventListener("keydown", key, true);
+		void run.start().catch((e: unknown) => noted("files.ocr", e));
+	}
+
+	stopOcr(): void {
+		this.ocrRun?.stop();
+		this.ocrRun = null;
+		this.ocrPacks?.stop();
+		this.ocrKeys?.();
+		this.ocrKeys = null;
+		if (this.files) this.files.onActivity = null;
+	}
+
+	/** OCR moved on: the Files tab drawn again (once a second at most); text indexed: the open search again. */
+	private ocrChanged(indexed: boolean): void {
+		if (indexed) {
+			this.filesApi.onChange?.();
+			return;
+		}
+		const now = Date.now();
+		if (now - this.ocrDrawAt < 1000) return;
+		this.ocrDrawAt = now;
+		this.settingTab?.filesChanged();
 	}
 
 	/** Where the meaning model is kept (Jet's folder). */
@@ -727,6 +796,7 @@ export default class JetSearchPlugin extends Plugin {
 		const f = this.files;
 		if (!f) return;
 		if (what === "speed") {
+			this.stopOcr();
 			f.stop();
 			this.files = this.newFiles();
 			void this.files.catchUp().catch((e: unknown) => noted("files.catch-up", e));
@@ -784,6 +854,8 @@ export default class JetSearchPlugin extends Plugin {
 			configure: async () => {
 				await this.files?.configure(this.filesConfig());
 			},
+			ocr: () => this.ocrRun?.state() ?? null,
+			ocrPause: (on) => (on ? this.ocrRun?.pause() : this.ocrRun?.resume()),
 		});
 		const layout = (): FilesLayout => this.filesLayoutNow ?? this.data.settings.filesLayout;
 		const search = new FilesSearch({
@@ -834,6 +906,7 @@ export default class JetSearchPlugin extends Plugin {
 	setFiles(on: boolean): void {
 		if (!this.built) return;
 		if (!on) {
+			this.stopOcr();
 			this.files?.stop();
 			this.files = null;
 			return;

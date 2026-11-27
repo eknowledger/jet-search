@@ -13,6 +13,7 @@ import type { DocExcerpt, DocQueryReply, DocStats } from "../worker/protocol";
 import { extOf, kindOf } from "./kinds";
 import { FAMILIES, type FamilyId, familyOf, wantedExt } from "./families";
 import type { IndexPhase } from "./layout";
+import type { OcrRunState } from "../ocr/run";
 
 export type IndexState = {
 	phase: IndexPhase;
@@ -27,6 +28,16 @@ export type IndexState = {
 	updatedAt: number | null;
 	/** Find files by meaning, when it is on: pages with a meaning of the pages searchable, still working. */
 	meaning?: { pages: number; allPages: number; waiting: number; building: boolean };
+	/**
+	 * Scan and image search: scanned pages and pictures in the index and those OCR has done (the index's
+	 * count), what OCR is doing now and the time left (null when it is not running in this window).
+	 */
+	ocr?: {
+		pages: number;
+		images: number;
+		done: number;
+		run: { state: OcrRunState["state"]; missing: boolean; secondsLeft: [number, number] | null } | null;
+	};
 };
 
 /** Why a file's text is not searchable, as the Skipped window groups them. */
@@ -249,7 +260,8 @@ export type FilesApi = {
 	state(): IndexState;
 	/** Ask the worker for its state again. */
 	refresh(): Promise<IndexState>;
-	query(text: string, opts: { limit: number; kinds?: string[] }): Promise<DocQueryReply | null>;
+	/** `meaning: false`: by words only (the window's choice for this search). */
+	query(text: string, opts: { limit: number; kinds?: string[]; meaning?: boolean }): Promise<DocQueryReply | null>;
 	/** One line around the words in each page asked for, with the page's own label. */
 	excerpts(text: string, items: ReadonlyArray<{ path: string; n: number }>): Promise<DocExcerpt[]>;
 	estimate(): Promise<Estimate>;
@@ -261,6 +273,8 @@ export type FilesApi = {
 	indexAnyway(paths: readonly string[]): Promise<void>;
 	/** Pause or resume reading (the files being read finish). */
 	pause(on: boolean): Promise<void>;
+	/** Pause or resume scan and image search (the picture in hand finishes). */
+	ocrPause(on: boolean): void;
 	/** Never index: a standing rule (the name stays searchable); Undo takes it back. */
 	never(paths: readonly string[]): Promise<void>;
 	unnever(paths: readonly string[]): Promise<void>;
@@ -279,6 +293,9 @@ export type ApiDeps = {
 	vaultId: string;
 	/** The settings the worker follows changed (Never index): tell it. */
 	configure(): Promise<void>;
+	/** Scan and image search at work in this window, or null. */
+	ocr?: () => OcrRunState | null;
+	ocrPause?: (on: boolean) => void;
 };
 
 /** How long a confirm waits for the worker's counts before it opens with what it has. */
@@ -312,7 +329,22 @@ export class FilesUiApi implements FilesApi {
 	}
 
 	state(): IndexState {
-		return this.on() ? this.last : EMPTY;
+		if (!this.on()) return EMPTY;
+		const run = this.d.ocr?.() ?? null;
+		const o = this.last.ocr;
+		if (!o && !run) return this.last;
+		return {
+			...this.last,
+			ocr: {
+				...(o ?? { pages: 0, images: 0, done: 0 }),
+				run: run ? { state: run.state, missing: run.missing, secondsLeft: run.secondsLeft } : null,
+			},
+		};
+	}
+
+	ocrPause(on: boolean): void {
+		this.d.ocrPause?.(on);
+		this.onChange?.();
 	}
 
 	async refresh(): Promise<IndexState> {
@@ -352,6 +384,7 @@ export class FilesUiApi implements FilesApi {
 						},
 					}
 				: {}),
+			...(s.ocr ? { ocr: { ...s.ocr, run: null } } : {}),
 		};
 		const changed = JSON.stringify({ ...next, updatedAt: 0 }) !== JSON.stringify({ ...this.last, updatedAt: 0 });
 		this.last = next;
@@ -365,10 +398,13 @@ export class FilesUiApi implements FilesApi {
 		return next;
 	}
 
-	async query(text: string, opts: { limit: number; kinds?: string[] }): Promise<DocQueryReply | null> {
+	async query(
+		text: string,
+		opts: { limit: number; kinds?: string[]; meaning?: boolean },
+	): Promise<DocQueryReply | null> {
 		const f = this.d.files();
 		if (!f) return null;
-		const r = await f.search(text, opts.limit);
+		const r = await f.search(text, opts.limit, opts.meaning === false ? { meaning: false } : {});
 		void this.refresh().catch(() => undefined);
 		return r;
 	}

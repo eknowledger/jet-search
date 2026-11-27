@@ -37,9 +37,11 @@ import { fail } from "./diag/diag";
 import { TRACE_MINUTES, trace } from "./diag/trace";
 import { FILES_MAX_MB } from "./data";
 import { FAMILIES, type FamilyId, PILLS, parseExts, shortExts, TEXT_EXTS } from "./files/ui/families";
-import { ASK_MS, limitText, sizeText, within } from "./files/ui/api";
-import { BuildConfirm, FAST_CORES, OcrConfirm } from "./files/ui/confirms";
-import { kindOf } from "./files/ui/kinds";
+import { ASK_MS, limitText, sizeText, spanText, within } from "./files/ui/api";
+import { BuildConfirm, FAST_CORES, OcrConfirm, OcrLangs } from "./files/ui/confirms";
+import { ocrOffer } from "./files/ocr/offer";
+import { IMAGE_EXTENSIONS } from "./files/readers/exts";
+import { excluder } from "./index/gather";
 import { FilePick } from "./files/ui/file-pick";
 
 const LANGUAGE_NAMES: Record<string, string> = {
@@ -199,7 +201,7 @@ export class JetSettingTab extends PluginSettingTab {
 			return;
 		}
 		if (key === "filesOcr" && value === true && !s.filesOcr) {
-			void this.confirmOcr();
+			this.confirmOcr();
 			return;
 		}
 		if (
@@ -215,7 +217,15 @@ export class JetSettingTab extends PluginSettingTab {
 				const n = Number(value);
 				if ((FILES_MAX_MB as readonly number[]).includes(n)) s.filesMaxMB = n;
 			}
-			if (key === "filesOcr") s.filesOcr = value === true;
+			if (key === "filesOcr") {
+				// Off: OCR stops and the pictures leave the files index; the text read so far in PDFs stays
+				// searchable, and the downloads stay for the next time it is turned on.
+				s.filesOcr = value === true;
+				if (!s.filesOcr) {
+					this.owner.stopOcr();
+					this.owner.filesSettingsChanged("types");
+				}
+			}
 			// Find files by meaning: saved, and a running files worker told at once.
 			if (key === "filesMeaning") this.owner.setFilesMeaning(value === true);
 			else this.owner.save();
@@ -1160,6 +1170,7 @@ export class JetSettingTab extends PluginSettingTab {
 			aliases: "ocr scan image photo screenshot",
 			off: !s.filesOcr,
 		});
+		if (s.filesOcr) this.button(ocr.row, "Languages…", () => this.ocrLanguages());
 		this.toggle(ocr.row, "filesOcr");
 		this.filesIndexCard(body);
 		const st = api.state();
@@ -1251,6 +1262,45 @@ export class JetSettingTab extends PluginSettingTab {
 				}
 			}
 		}
+		const oc = st.ocr;
+		if (oc && this.owner.data.settings.filesOcr) {
+			// Scan and image search: the pages and pictures read of all that need it, and what OCR does now.
+			const run = oc.run;
+			const all = oc.pages + oc.images;
+			const ctl = settingRow(o, "Text in scans and images");
+			const desc = ctl.parentElement
+				?.querySelector(".setting-item-info")
+				?.createDiv({ cls: "setting-item-description" });
+			if (desc) {
+				const what = oc.images ? (oc.pages ? "pages and images" : "images") : "pages";
+				desc.appendText(`${oc.done.toLocaleString()} of ${all.toLocaleString()} ${what}`);
+				const pct = all ? Math.floor((100 * oc.done) / all) : 0;
+				const working = !!run && oc.done < all;
+				if (working) {
+					const pr = desc.createDiv({ cls: "fx-pr" });
+					pr.createEl("progress", { cls: "fx-prog", attr: { value: String(pct), max: "100" } });
+					pr.createSpan({ cls: "fx-pct", text: `${pct}%` });
+				}
+				const eta = !run
+					? oc.done < all
+						? "starts with the next files search"
+						: ""
+					: run.missing
+						? "the downloads for these languages are missing"
+						: run.state === "paused"
+							? "paused"
+							: run.secondsLeft && oc.done < all
+								? `${spanText(run.secondsLeft)} left${run.state === "waiting" ? " · waits while you type" : ""}`
+								: "";
+				if (eta) desc.createDiv({ cls: "fx-eta", text: eta });
+			}
+			if (run?.missing) this.button(ctl, "Set up…", () => this.confirmOcr());
+			else if (run && oc.done < all)
+				this.button(ctl, run.state === "paused" ? "Resume" : "Pause", () => {
+					api.ocrPause(run.state !== "paused");
+					this.redraw();
+				});
+		}
 		this.button(
 			settingRow(o, "On this device", st.bytes ? `${sizeText(st.bytes)}, outside the vault` : "Nothing yet"),
 			"Clear",
@@ -1310,19 +1360,63 @@ export class JetSettingTab extends PluginSettingTab {
 	}
 
 	/** Scan and image search: its confirm, with what was found and what is downloaded. */
-	private async confirmOcr(): Promise<void> {
-		const images = this.app.vault.getFiles().filter((f) => kindOf(f.path) === "image").length;
+	private confirmOcr(): void {
+		const s = this.owner.data.settings;
+		const ocr = this.owner.ocr;
 		// From the running worker only: a confirm never waits for the index to open.
-		const api = this.owner.filesApi;
-		const pages = (api.warm() ? await within(api.skipped(), ASK_MS, []) : [])
-			.filter((x) => x.reason === "scan")
-			.reduce((a, x) => a + (x.pages ?? 1), 0);
+		const files = this.owner.files;
+		const left = excluder(this.app, s.exclude);
+		const images = this.app.vault
+			.getFiles()
+			.filter((f) => IMAGE_EXTENSIONS.has(f.extension.toLowerCase()) && !left(f.path)).length;
+		// This window's WebGPU (the OCR worker's is the same browser's); no worker is started for the confirm.
 		const webgpu = typeof navigator !== "undefined" && "gpu" in navigator;
-		new OcrConfirm(
-			this.app,
-			{ pages, images, webgpu },
-			() => "Scan and image search is not in this version yet: nothing was downloaded.",
-		).open();
+		const offer = async () => {
+			const todo = files?.client.running ? await within(files.ocrTodo(), ASK_MS, []) : [];
+			const pages = todo.filter((t) => !t.image).reduce((a, t) => a + t.pages.length, 0);
+			const installed = await ocr.installed().catch(() => new Set<string>());
+			return ocrOffer({ pages, images }, s.filesOcrLangs, { installed, webgpu });
+		};
+		new OcrConfirm(this.app, {
+			offer,
+			languages: (done) => this.ocrLanguages(done),
+			start: async (o, onProgress, signal) => {
+				if (o.packs.length) await ocr.install(o.packs, (p) => onProgress(p.done, p.total), signal);
+				s.filesOcr = true;
+				this.owner.save();
+				// Pictures come into the files index (their names at once, their text as OCR reads it).
+				this.owner.filesSettingsChanged("types");
+				this.owner.stopOcr();
+				this.owner.startOcr();
+				this.redraw();
+			},
+		}).open();
+	}
+
+	/** Languages… (the confirm, or the card while it is on): saved; when on, OCR starts again with them. */
+	private ocrLanguages(done?: () => void): void {
+		const s = this.owner.data.settings;
+		void this.owner.ocr
+			.installed()
+			.catch(() => new Set<string>())
+			.then((installed) =>
+				new OcrLangs(this.app, {
+					chosen: s.filesOcrLangs,
+					installed,
+					save: (langs) => {
+						s.filesOcrLangs = ["en", ...langs.filter((l) => l !== "en")];
+						this.owner.save();
+						if (done) return done();
+						// On already: what the new languages need is downloaded after the confirm.
+						const need = ocrOffer({ pages: 0, images: 0 }, s.filesOcrLangs, { installed });
+						if (need.packs.length) this.confirmOcr();
+						else {
+							this.owner.stopOcr();
+							this.owner.startOcr();
+						}
+					},
+				}).open(),
+			);
 	}
 
 	// ── Index ──────────────────────────────────────────────────────────────────
