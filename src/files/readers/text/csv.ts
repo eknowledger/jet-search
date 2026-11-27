@@ -1,3 +1,4 @@
+import { sniffDelimiter } from "../office/csv";
 import { type FileReader, type FileUnit, ReadError, type ReadFlag } from "../types";
 import { pastDeadline, result, textOf } from "./common";
 
@@ -10,22 +11,8 @@ const NUMBER = /^[-+]?[\d.,']+%?$/;
 const HEADER_CELL = 256;
 const HEADER_CHARS = 4096;
 
-/** The delimiter of a csv: the commonest of comma, semicolon and tab in its first line. */
-const delimiterOf = (text: string, ext: string): string => {
-	if (ext === "tsv") return "\t";
-	const end = text.indexOf("\n");
-	const first = text.slice(0, end < 0 ? 4096 : Math.min(end, 4096));
-	let best = ",";
-	let most = 0;
-	for (const d of [",", ";", "\t", "|"]) {
-		const n = first.split(d).length - 1;
-		if (n > most) {
-			most = n;
-			best = d;
-		}
-	}
-	return best;
-};
+/** The delimiter of a csv: a tab for tsv, else the most consistent of comma, tab, semicolon and bar over its first lines. */
+const delimiterOf = (text: string, ext: string): string => (ext === "tsv" ? "\t" : sniffDelimiter(text));
 
 /** Rows of cells, quotes as RFC 4180 has them; calls `row` for each, stopping when it answers false. */
 const parse = (text: string, d: string, row: (cells: string[]) => boolean): void => {

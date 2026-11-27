@@ -181,6 +181,13 @@ describe("text readers", () => {
 		const first = r.units[1]?.text.split("\n")[0];
 		expect(first).toBe("Hazel, 0 · Moonbridge · 100000");
 		expect(r.units[1]?.text).toContain("10.5");
+		// The delimiter is the one the lines agree on, not the first line's commonest.
+		const titled = await read(
+			csvTableReader,
+			"Kiosk, Walnut and Hazel\nname;city\nAtlas;Nebula\nCobalt;Amber\n",
+			"csv",
+		);
+		expect(titled.units[1]?.text).toBe("name · city\nAtlas · Nebula\nCobalt · Amber");
 		const semi = await read(csvTableReader, "a;b\nx;y\n", "csv");
 		expect(semi.units[1]?.text).toBe("x · y");
 		const tsv = await read(csvTableReader, "a\tb\nx,1\ty\n", "tsv");
