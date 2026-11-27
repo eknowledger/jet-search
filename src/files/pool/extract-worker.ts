@@ -44,5 +44,16 @@ scope.onmessage = (e) => {
 			last = t;
 			scope.postMessage({ type: "beat", id: job.id, units, bytes });
 		},
-	}).then((outcome) => scope.postMessage({ type: "done", id: job.id, outcome }));
+	}).then((outcome) => {
+		try {
+			scope.postMessage({ type: "done", id: job.id, outcome });
+		} catch {
+			// A result that cannot be sent (a reader put something odd in it): the reader's fault.
+			scope.postMessage({
+				type: "done",
+				id: job.id,
+				outcome: { ok: false, reason: "reader-bug", message: "result not sendable", ms: outcome.ms },
+			});
+		}
+	});
 };

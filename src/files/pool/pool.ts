@@ -182,7 +182,12 @@ export class ExtractionPool implements Extractor {
 		const worker = this.o.spawn();
 		const slot: Slot = { worker, files: 0, job: null, hello: false };
 		worker.onmessage = (e) => this.message(slot, e.data);
-		worker.onerror = () => this.died(slot);
+		worker.onerror = (e) => {
+			// Handled here: an error left unhandled in a nested worker is reported again in the doc worker
+			// itself, and from there to the main thread, which would stop the whole files worker.
+			(e as { preventDefault?: () => void } | null)?.preventDefault?.();
+			this.died(slot);
+		};
 		this.slots.push(slot);
 		return slot;
 	}

@@ -356,6 +356,18 @@ describe("extraction pool", () => {
 		expect(await o).toMatchObject({ ok: false, reason: "timeout", message: "stopped beating", killed: true });
 	});
 
+	it("handles a worker's error event, so it never reaches the doc worker itself", async () => {
+		const c = clock();
+		const f = fleet(() => {});
+		const p = new ExtractionPool({ spawn: f.spawn, timers: c.t, now: c.now });
+		await p.readers();
+		const o = p.extract(spec());
+		let prevented = false;
+		f.made[0]?.onerror?.({ preventDefault: () => (prevented = true) });
+		expect(await o).toMatchObject({ ok: false, reason: "crashed" });
+		expect(prevented).toBe(true);
+	});
+
 	it("reports a worker that dies as a crash of the file it was reading", async () => {
 		const c = clock();
 		const f = fleet(() => {});
