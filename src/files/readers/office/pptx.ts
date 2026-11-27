@@ -1,7 +1,8 @@
 /**
  * PowerPoint (.pptx, .pptm, .ppsx, .ppsm, .potx, .potm). One unit per slide in presentation order, hidden
- * slides too: the slide text (slide numbers, dates, footers and headers placeholders left out), alt text,
- * SmartArt, charts and comments; the speaker notes as the unit's extra. Slide titles also go to unit 0.
+ * slides too: the slide text, alt text, SmartArt, charts and comments; the speaker notes as the unit's extra.
+ * Slide titles also go to unit 0. Slide numbers are left out; the header, footer and date texts of slides and
+ * notes pages come once each, in a last unit "headers and footers", instead of once per slide.
  */
 
 import { guard, newDoc } from "../common/doc";
@@ -45,11 +46,12 @@ const auxText = async (zip: Zip, path: string): Promise<string> => {
 	return o;
 };
 
-type SlideText = { text: string; title: string; hidden: boolean };
+/** `hf`: the text of the header, footer and date placeholders (indexed once per file, not once per slide). */
+type SlideText = { text: string; title: string; hidden: boolean; hf: string[] };
 
 const slideText = async (zip: Zip, path: string): Promise<SlideText> => {
 	const en = zip.get(path);
-	if (!en) return { text: "", title: "", hidden: false };
+	if (!en) return { text: "", title: "", hidden: false, hf: [] };
 	let skipAc = 0;
 	const alts: string[] = [];
 	let text = "";
@@ -57,8 +59,11 @@ const slideText = async (zip: Zip, path: string): Promise<SlideText> => {
 	let skipFld = 0;
 	let para = "";
 	let title = "";
-	/** true: a title placeholder; null: slide number, date, footer or header (left out). */
+	/** true: a title placeholder; null: slide number, date, footer or header (not slide text). */
 	let phTitle: boolean | null = false;
+	/** In a date, footer or header placeholder: its text goes to `hf`. */
+	let phHf = false;
+	const hf: string[] = [];
 	let hidden = false;
 	await scanEntry(zip, en, {
 		open(n, a, sc) {
@@ -87,11 +92,15 @@ const slideText = async (zip: Zip, path: string): Promise<SlideText> => {
 				case "p:pic":
 				case "p:cxnSp":
 					phTitle = false;
+					phHf = false;
 					break;
 				case "p:ph": {
 					const t = attr(a, "type");
 					if (t === "title" || t === "ctrTitle") phTitle = true;
-					else if (t === "sldNum" || t === "dt" || t === "ftr" || t === "hdr") phTitle = null;
+					else if (t === "sldNum" || t === "dt" || t === "ftr" || t === "hdr") {
+						phTitle = null;
+						phHf = t !== "sldNum";
+					}
 					break;
 				}
 				case "a:t":
@@ -116,6 +125,7 @@ const slideText = async (zip: Zip, path: string): Promise<SlideText> => {
 					break;
 				case "p:sp":
 					phTitle = false;
+					phHf = false;
 					break;
 				case "a:fld":
 					skipFld = 0;
@@ -123,6 +133,7 @@ const slideText = async (zip: Zip, path: string): Promise<SlideText> => {
 				case "a:p":
 					if (phTitle === true && !title && para.trim()) title = para.trim();
 					if (phTitle !== null) text += para + "\n";
+					else if (phHf && para.trim()) hf.push(para.trim());
 					para = "";
 					break;
 				case "a:tc":
@@ -134,7 +145,7 @@ const slideText = async (zip: Zip, path: string): Promise<SlideText> => {
 			if (inT && !skipFld) para += t;
 		},
 	});
-	return { text: alts.length ? text + alts.join("\n") + "\n" : text, title, hidden };
+	return { text: alts.length ? text + alts.join("\n") + "\n" : text, title, hidden, hf };
 };
 
 export const pptxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadResult> => {
@@ -151,18 +162,24 @@ export const pptxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 		},
 	});
 	let k = 0;
+	const headFoot = new Set<string>();
 	for (const rid of order) {
 		const rel = rid === undefined ? undefined : rels.get(rid);
 		if (!rel) continue;
 		k++;
-		const { text, title, hidden } = await slideText(zip, rel.target);
+		const { text, title, hidden, hf } = await slideText(zip, rel.target);
+		for (const x of hf) headFoot.add(x);
 		// notes, SmartArt, charts, comments
 		let notes = "";
 		let aux = "";
 		const srels = await readRels(zip, rel.target);
 		for (const r of srels.values()) {
-			if (r.type.endsWith("/notesSlide")) notes = (await slideText(zip, r.target)).text;
-			else if (r.type.endsWith("/diagramData") || r.type.endsWith("/chart")) aux += await auxText(zip, r.target);
+			if (r.type.endsWith("/notesSlide")) {
+				const ns = await slideText(zip, r.target);
+				notes = ns.text;
+				for (const x of ns.hf) headFoot.add(x);
+			} else if (r.type.endsWith("/diagramData") || r.type.endsWith("/chart"))
+				aux += await auxText(zip, r.target);
 			else if (r.type.endsWith("/comments")) aux += await auxText(zip, r.target);
 		}
 		doc.units.push({
@@ -182,6 +199,8 @@ export const pptxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 		const label = u.label ? `slide ${k}: ${u.label}` : `slide ${k}`;
 		if (!sink.add(label, u.text, u.notes, k)) break;
 	}
+	// the header, footer and date texts of slides and notes pages, each distinct text once
+	if (headFoot.size && !sink.full) sink.add("headers and footers", [...headFoot].join("\n"), undefined, k + 1);
 	return finish(doc, sink, "pptx", doc.units.length);
 };
 

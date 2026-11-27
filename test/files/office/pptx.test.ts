@@ -57,5 +57,24 @@ describe("pptx", () => {
 		expect(allText(r)).toContain("Hazel backup");
 	});
 
+	it("reads header, footer and date texts once per file, not once per slide, and never slide numbers", async () => {
+		const foot = sp("ftr", "Amber Studio confidential") + sp("dt", "March plan") + sp("sldNum", "7");
+		const zip = makeZip({
+			"[Content_Types].xml": "<Types/>",
+			"ppt/presentation.xml": `<p:presentation ${NS}><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+			"ppt/_rels/presentation.xml.rels": `<Relationships>${rel("rId1", "slide", "slides/slide1.xml")}${rel("rId2", "slide", "slides/slide2.xml")}</Relationships>`,
+			"ppt/slides/slide1.xml": sld(sp("body", "Atlas one") + foot),
+			"ppt/slides/slide2.xml": sld(sp("body", "Atlas two") + foot),
+			"ppt/slides/_rels/slide1.xml.rels": `<Relationships>${rel("n", "notesSlide", "../notesSlides/notesSlide1.xml")}</Relationships>`,
+			"ppt/notesSlides/notesSlide1.xml": `<p:notes ${NS}><p:cSld><p:spTree>${sp("hdr", "Kiosk header")}${sp("body", "Say hello")}</p:spTree></p:cSld></p:notes>`,
+		});
+		const r = await read(pptxReader, zip, "pptx");
+		expect(r.units.map((u) => u.label)).toEqual(["slide 1", "slide 2", "headers and footers"]);
+		expect(r.units[2]!.text).toBe("Amber Studio confidential\nMarch plan\nKiosk header");
+		expect(r.units[0]!.text).not.toContain("Amber");
+		expect(allText(r).match(/Amber Studio/g)).toHaveLength(1);
+		expect(allText(r)).not.toContain("7");
+	});
+
 	robustness(pptxReader, "pptx", deck);
 });
