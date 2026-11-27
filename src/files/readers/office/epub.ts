@@ -1,6 +1,7 @@
 /**
  * EPUB. One unit per chapter of the reading order (spine), labelled with its table-of-contents entry, else its
- * first heading or title, and cut into slices when long. Book properties and chapter headings go to unit 0.
+ * first heading or title, and cut into slices when long. Book properties, chapter headings and the entries of
+ * the table of contents go to unit 0.
  */
 
 import { guard, newDoc } from "../common/doc";
@@ -64,6 +65,8 @@ export const epubFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 	});
 	// table of contents: chapter path (no fragment) -> label
 	const toc = new Map<string, string>();
+	/** Every entry of the table of contents, in order: the book's outline, for unit 0. */
+	const outline: string[] = [];
 	const navEntry = nav ? zip.get(nav) : undefined;
 	const ncxEntry = ncx ? zip.get(ncx) : undefined;
 	if (nav && navEntry) {
@@ -84,6 +87,7 @@ export const epubFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 				close(n) {
 					if (n.toLowerCase() === "a" && href) {
 						const p = resolve(ndir, uri(href.split("#")[0]));
+						if (lbl.trim()) outline.push(lbl.trim().replace(/\s+/g, " "));
 						if (!toc.has(p) && lbl.trim()) toc.set(p, lbl.trim().replace(/\s+/g, " "));
 						href = null;
 					}
@@ -106,6 +110,7 @@ export const epubFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 					lbl = "";
 				} else if (n === "content") {
 					const p = resolve(ndir, uri((attr(a, "src") || "").split("#")[0]));
+					if (lbl.trim()) outline.push(lbl.trim().replace(/\s+/g, " "));
 					if (!toc.has(p) && lbl.trim()) toc.set(p, lbl.trim());
 				}
 			},
@@ -135,7 +140,10 @@ export const epubFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 			chapters.push({ n: i, text: r.text, ...(label ? { label } : {}) });
 		}
 	}
-	const out = startSink(doc, ctx);
+	// the outline adds what the headings lack (landmarks such as "Title page", entries with no heading)
+	const known = new Set(doc.headings.map((h) => h.replace(/\s+/g, " ")));
+	const extra = [...new Set(outline)].filter((x) => !known.has(x));
+	const out = startSink(doc, ctx, extra.length ? [extra.join("\n")] : []);
 	for (const c of chapters) {
 		const label = c.label ? `chapter ${c.n}: ${c.label.replace(/\s+/g, " ")}` : `chapter ${c.n}`;
 		if (!addSliced(out, label, c.text)) break;

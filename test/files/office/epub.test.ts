@@ -27,7 +27,8 @@ describe("epub", () => {
 			[1, "chapter 1: Departure"],
 			[2, "chapter 2: Return home"],
 		]);
-		expect(r.units[0]!.text).toBe("Atlas Voyage\nHazel\nReturn home");
+		// properties, headings, then the table of contents entries the headings lack
+		expect(r.units[0]!.text).toBe("Atlas Voyage\nHazel\nReturn home\nDeparture");
 		expect(r.units[2]!.text).toContain("Moonbridge at night.");
 		expect(r.units[2]!.text).not.toContain("Kiosk sign"); // alt text of images is not read in books
 		expect(r.meta).toMatchObject({ title: "Atlas Voyage", author: "Hazel", language: "en" });
