@@ -222,7 +222,11 @@ export class MeaningStage {
 		if (!q) return null;
 		const ok = (id: number): boolean => this.d.signature(id) === this.plane.sigOf(id) && (!allow || allow(id));
 		const s = this.plane.scan(q, k, ok, this.d.now);
-		return { ...s, of: (id) => (ok(id) ? s.of(id) : undefined) };
+		return {
+			...s,
+			of: (id) => (ok(id) ? s.of(id) : undefined),
+			scoreOf: (id) => (ok(id) ? s.scoreOf?.(id) : undefined),
+		};
 	}
 
 	status(): StageStatus {

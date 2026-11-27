@@ -114,8 +114,8 @@ export class MeaningRoute {
 
 	/**
 	 * The fused answer: words (every file they reach, scored) and meaning (every file's closest block),
-	 * each as z-scores over all files, added. Null when the search does not go by meaning; `info` then
-	 * says why (the router answers by words).
+	 * each as z-scores over all files, added. When the search does not go by meaning, `{ info }` says
+	 * why (the router answers by words and passes it on).
 	 */
 	query(
 		q: MeaningQuery,

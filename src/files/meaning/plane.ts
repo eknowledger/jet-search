@@ -36,6 +36,8 @@ export type Scan = {
 	top: Closest[];
 	/** Closeness of a live file with vectors (undefined: it has none). */
 	of: (fileId: number) => Closest | undefined;
+	/** The same closeness as a number only (no object made: fusion asks it for every file). */
+	scoreOf?: (fileId: number) => number | undefined;
 	/** Files scored, their mean closeness and its spread. */
 	n: number;
 	mean: number;
@@ -350,6 +352,10 @@ export class VectorPlane {
 			of: (id) => {
 				const s = bySlot.get(id);
 				return s === undefined || (bestAt[s] as number) < 0 ? undefined : closest(s);
+			},
+			scoreOf: (id) => {
+				const s = bySlot.get(id);
+				return s === undefined || (bestAt[s] as number) < 0 ? undefined : best[s];
 			},
 			n,
 			mean,

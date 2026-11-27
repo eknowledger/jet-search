@@ -55,8 +55,9 @@ export type DocQueryOptions = {
 	/** Matching units listed per file (3). */
 	pages?: number;
 	/**
-	 * Called for every file the words reach (filters applied), with the score it has before the
-	 * every-word-first rule and the words it matched: meaning's fusion needs the whole population.
+	 * Called for every file the words reach (filters applied), with its score from the words it has
+	 * (no every-word-first rule, no cut for a missing word) and how many it has: meaning's fusion
+	 * scores the whole population this way, as plain BM25 does.
 	 */
 	each?: (fileId: number, score: number, matched: number) => void;
 };
@@ -584,7 +585,7 @@ export class DocEngine {
 				const best = s.topQ[f] === Q && (s.topU[f * PAGES] as number) >= 0 ? (s.topS[f * PAGES] as number) : 0;
 				const fused = (s.fTotal[f] as number) / cf + (MU * best) / cp;
 				if (opts.each) {
-					opts.each(p.seg.fileId[f] as number, m === n ? fused : fused * (m / n) ** 2, m);
+					opts.each(p.seg.fileId[f] as number, fused, m);
 					if (allFiles && m !== n) continue;
 				}
 				const score = allFiles ? fused : fused * (m / n) ** 2;
