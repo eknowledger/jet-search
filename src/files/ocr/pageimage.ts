@@ -1,3 +1,4 @@
+import { pageSize, type Size } from "./headers";
 import type { OcrImage } from "./protocol";
 
 /**
@@ -104,20 +105,6 @@ export type OpenJpegModule = {
 	errorMessages?: string;
 };
 
-/** Size from the SIZ marker of a JPEG 2000 codestream (also inside a JP2 file). */
-export const jpxSize = (b: Uint8Array): { width: number; height: number } | null => {
-	const u32 = (p: number): number => ((b[p]! << 24) | (b[p + 1]! << 16) | (b[p + 2]! << 8) | b[p + 3]!) >>> 0;
-	for (let i = 0; i + 40 < b.length && i < 1 << 20; i++) {
-		if (b[i] !== 0xff || b[i + 1] !== 0x51) continue;
-		const p = i + 6;
-		const width = u32(p) - u32(p + 8);
-		const height = u32(p + 4) - u32(p + 12);
-		const comps = (b[p + 32]! << 8) | b[p + 33]!;
-		if (width > 0 && height > 0 && comps > 0 && comps < 17) return { width, height };
-	}
-	return null;
-};
-
 /**
  * A JPEG 2000 image to 8-bit gray, reduced (each step halves both sides) until it fits `maxPixels`. `cmyk`: the
  * PDF calls its four components CMYK (else a fourth component is alpha).
@@ -127,9 +114,10 @@ export const jpxGray = (
 	bytes: Uint8Array,
 	maxPixels: number,
 	cmyk: boolean,
+	declared: Size,
 ): { gray: Uint8Array; width: number; height: number } => {
-	const size = jpxSize(bytes);
-	if (!size) throw new Error("no JPEG 2000 size marker");
+	// the size the decoder will use, checked against the PDF's, before anything is allocated
+	const size = pageSize("jpx", bytes, declared);
 	let reduce = 0;
 	while (reduce < 6 && Math.ceil(size.width / 2 ** reduce) * Math.ceil(size.height / 2 ** reduce) > maxPixels)
 		reduce++;

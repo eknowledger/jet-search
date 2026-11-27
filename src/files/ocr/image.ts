@@ -1,64 +1,45 @@
 import type { Decode, Decoded } from "./core";
+import { imageSize, pageSize } from "./headers";
 import { jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
 import type { OcrImage } from "./protocol";
 
 /**
- * Decoding pictures in the OCR worker, with the browser's own decoders (JPEG, PNG, GIF, BMP, WebP) and
- * scaler. The size is read from the header first: a picture over the pixel cap is decoded scaled down,
- * and one far over it is refused before any decoding.
+ * Decoding pictures in the OCR worker, with the browser's own decoders (JPEG, PNG, GIF, BMP, WebP) and scaler.
+ * The size is read from the file's own header first (headers.ts): a picture over the pixel cap is scaled down
+ * after decoding, and one over DECODE_MAX_PIXELS is refused before any decoding.
  */
 
-/** Width and height from an image header, or null when the format is not known here. */
-export const imageSize = (b: Uint8Array): { width: number; height: number } | null => {
-	const u16 = (i: number, le = false): number => (le ? b[i]! | (b[i + 1]! << 8) : (b[i]! << 8) | b[i + 1]!);
-	const u32 = (i: number, le = false): number =>
-		le
-			? (b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16) | (b[i + 3]! << 24)) >>> 0
-			: ((b[i]! << 24) | (b[i + 1]! << 16) | (b[i + 2]! << 8) | b[i + 3]!) >>> 0;
-	if (b.length >= 24 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47)
-		return { width: u32(16), height: u32(20) };
-	if (b.length >= 10 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46)
-		return { width: u16(6, true), height: u16(8, true) };
-	if (b.length >= 26 && b[0] === 0x42 && b[1] === 0x4d)
-		return { width: Math.abs(u32(18, true) | 0), height: Math.abs(u32(22, true) | 0) };
-	if (b.length >= 30 && u32(0) === 0x52494646 && u32(8) === 0x57454250) {
-		const kind = String.fromCharCode(b[12]!, b[13]!, b[14]!, b[15]!);
-		if (kind === "VP8 ") return { width: u16(26, true) & 0x3fff, height: u16(28, true) & 0x3fff };
-		if (kind === "VP8L") {
-			const v = u32(21, true);
-			return { width: (v & 0x3fff) + 1, height: ((v >> 14) & 0x3fff) + 1 };
-		}
-		if (kind === "VP8X")
-			return {
-				width: 1 + (b[24]! | (b[25]! << 8) | (b[26]! << 16)),
-				height: 1 + (b[27]! | (b[28]! << 8) | (b[29]! << 16)),
-			};
-		return null;
-	}
-	if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) {
-		let i = 2;
-		while (i + 9 < b.length) {
-			if (b[i] !== 0xff) {
-				i++;
-				continue;
-			}
-			const m = b[i + 1]!;
-			if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7) || m === 0xff) {
-				i += m === 0xff ? 1 : 2;
-				continue;
-			}
-			// start of frame (not DHT 0xc4, JPG 0xc8, DAC 0xcc)
-			if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc)
-				return { width: u16(i + 7), height: u16(i + 5) };
-			i += 2 + u16(i + 2);
-		}
-		return null;
-	}
-	return null;
+/**
+ * The largest picture decoded at all, by its header's size: the browser decodes at full size before it scales,
+ * so this bounds the memory of one decode (40 M pixels: 160 MB as RGBA).
+ */
+export const DECODE_MAX_PIXELS = 40_000_000;
+
+/**
+ * The size a page image is decoded at and scaled to: from its header, checked against the PDF's size and the
+ * decode cap. Throws on any mismatch or excess; nothing has been decoded yet.
+ */
+export const pagePlan = (
+	img: Extract<OcrImage, { type: "page" }>,
+	maxPixels: number,
+): { size: { width: number; height: number }; w: number; h: number } => {
+	const size = pageSize(img.kind, new Uint8Array(img.bytes), { width: img.width, height: img.height });
+	// JPEG 2000 decodes at a reduced resolution when large; JPEG and raw rows are decoded in full
+	if (img.kind !== "jpx" && size.width * size.height > DECODE_MAX_PIXELS)
+		throw new Error("the page image is too large");
+	return { size, ...fit(size.width, size.height, maxPixels) };
 };
 
-/** Pictures this many times over the pixel cap are refused rather than scaled. */
-const REFUSE_FACTOR = 16;
+/** The same for an image file: its header's size, the decode cap, the size it is scaled to. */
+export const filePlan = (
+	bytes: Uint8Array,
+	maxPixels: number,
+): { size: { width: number; height: number }; w: number; h: number } => {
+	const size = imageSize(bytes);
+	if (!size) throw new Error("not an image format Jet can read (JPEG, PNG, GIF, BMP or WebP)");
+	if (size.width * size.height > DECODE_MAX_PIXELS) throw new Error("the picture is too large");
+	return { size, ...fit(size.width, size.height, maxPixels) };
+};
 
 const fit = (w: number, h: number, max: number): { w: number; h: number } => {
 	if (w * h <= max) return { w, h };
@@ -161,25 +142,25 @@ export const makeDecoder =
 	(jpx: () => Promise<OpenJpegModule | null>): Decode =>
 	async (img, maxPixels) => {
 		if (img.type === "page") {
-			if (img.width * img.height > maxPixels * REFUSE_FACTOR) throw new Error("the page image is too large");
-			const { w, h } = fit(img.width, img.height, maxPixels);
-			const resize = w === img.width ? {} : { resizeWidth: w, resizeHeight: h, resizeQuality: "high" as const };
+			const bytes = new Uint8Array(img.bytes);
+			const { size, w, h } = pagePlan(img, maxPixels);
+			const resize = w === size.width ? {} : { resizeWidth: w, resizeHeight: h, resizeQuality: "high" as const };
 			let bmp: ImageBitmap;
 			if (img.kind === "jpeg")
-				bmp = await createImageBitmap(new Blob([img.bytes]), { imageOrientation: "none", ...resize });
+				bmp = await createImageBitmap(new Blob([bytes]), { imageOrientation: "none", ...resize });
 			else if (img.kind === "raw") {
-				const gray = rawGray(new Uint8Array(img.bytes), img.width, img.height, img.bpc ?? 8);
-				bmp = await createImageBitmap(grayImage(gray, img.width, img.height), resize);
+				const gray = rawGray(bytes, size.width, size.height, img.bpc ?? 8);
+				bmp = await createImageBitmap(grayImage(gray, size.width, size.height), resize);
 			} else {
 				const mod = await jpx();
 				if (!mod) throw new Error("JPEG 2000 pages need the scan pack's decoder");
-				const j = jpxGray(mod, new Uint8Array(img.bytes), maxPixels, img.channels === 4);
+				const j = jpxGray(mod, bytes, maxPixels, img.channels === 4, { width: img.width, height: img.height });
 				bmp = await createImageBitmap(grayImage(j.gray, j.width, j.height));
 			}
 			return decoded(await turned(bmp, img.matrix, img.rotate));
 		}
 		if (img.type === "pixels") {
-			if (img.width * img.height > maxPixels * REFUSE_FACTOR) throw new Error("the page image is too large");
+			if (img.width * img.height > DECODE_MAX_PIXELS) throw new Error("the picture is too large");
 			const data = new ImageData(toRgba(img), img.width, img.height);
 			const { w, h } = fit(img.width, img.height, maxPixels);
 			const bmp =
@@ -189,10 +170,7 @@ export const makeDecoder =
 			return decoded(bmp);
 		}
 		const bytes = new Uint8Array(img.bytes);
-		const size = imageSize(bytes);
-		if (!size) throw new Error("not an image format Jet can read (JPEG, PNG, GIF, BMP or WebP)");
-		if (size.width * size.height > maxPixels * REFUSE_FACTOR) throw new Error("the picture is too large");
-		const { w, h } = fit(size.width, size.height, maxPixels);
+		const { size, w, h } = filePlan(bytes, maxPixels);
 		const blob = new Blob([bytes]);
 		const bmp =
 			w === size.width && h === size.height

@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-	fromScanImage,
-	jpxGray,
-	jpxSize,
-	type OpenJpegModule,
-	rawGray,
-	upright,
-} from "../../../src/files/ocr/pageimage";
+import { jpxSize } from "../../../src/files/ocr/headers";
+import { fromScanImage, jpxGray, type OpenJpegModule, rawGray, upright } from "../../../src/files/ocr/pageimage";
 
 describe("page images: upright", () => {
 	it("leaves a plain placement as it is", () => {
@@ -79,7 +73,7 @@ describe("page images: pixels", () => {
 				return 0;
 			},
 		};
-		const out = jpxGray(mod, siz, 40_000, false);
+		const out = jpxGray(mod, siz, 40_000, false, { width: 400, height: 300 });
 		expect(reduce).toBe(1);
 		expect(out).toMatchObject({ width: 200, height: 150 });
 		expect(out.gray[0]).toBe(200);

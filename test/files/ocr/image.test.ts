@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imageSize } from "../../../src/files/ocr/image";
+import { imageSize } from "../../../src/files/ocr/headers";
 
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const le16 = (n: number): number[] => [n & 255, (n >>> 8) & 255];
