@@ -48,16 +48,18 @@ export const chunkOf = (starts: readonly number[], n: number): number => {
 	return i;
 };
 
+/** One stored chunk: its key and its deflated bytes. */
+export const packChunk = async (fileId: number, i: number, chunk: StoredUnit[]): Promise<[string, Uint8Array]> => [
+	`${fileId}:${i}`,
+	await deflate(new TextEncoder().encode(JSON.stringify(chunk))),
+];
+
+/** A file's units in their stored chunks, not yet deflated (a worker deflates them one at a time). */
+export const textChunks = (units: readonly FileUnit[]): StoredUnit[][] => split(units);
+
 /** A file's units as stored chunks. */
-export const packText = async (fileId: number, units: readonly FileUnit[]): Promise<Array<[string, Uint8Array]>> => {
-	const enc = new TextEncoder();
-	return Promise.all(
-		split(units).map(async (c, i): Promise<[string, Uint8Array]> => [
-			`${fileId}:${i}`,
-			await deflate(enc.encode(JSON.stringify(c))),
-		]),
-	);
-};
+export const packText = (fileId: number, units: readonly FileUnit[]): Promise<Array<[string, Uint8Array]>> =>
+	Promise.all(split(units).map((c, i) => packChunk(fileId, i, c)));
 
 /** The stored units of a file from its chunks (in order); a chunk that does not inflate is skipped. */
 export const unpackText = async (chunks: readonly Uint8Array[]): Promise<StoredUnit[]> => {

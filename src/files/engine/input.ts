@@ -28,6 +28,18 @@ export const nameWords = (path: string): string => {
 };
 
 export const docInput = (file: FileStat, read: FileReadResult | null): DocFileInput => {
+	const g = docInputSteps(file, read);
+	for (;;) {
+		const x = g.next();
+		if (x.done) return x.value;
+	}
+};
+
+/**
+ * `docInput` in steps: it yields after each unit, so a worker can answer a query between the pages of
+ * a long file (tokenizing 5 MB of text is tens of milliseconds).
+ */
+export const docInputSteps = function* (file: FileStat, read: FileReadResult | null): Generator<void, DocFileInput> {
 	const m = read?.meta ?? {};
 	const head = [nameWords(file.path), m.title, m.author, m.subject, m.keywords];
 	const units: DocUnitInput[] = [];
@@ -42,6 +54,7 @@ export const docInput = (file: FileStat, read: FileReadResult | null): DocFileIn
 		count = Math.max(count, u.n);
 		if (total >= MAX_FILE_TERMS) continue;
 		const t = terms(u.extra ? `${u.text}\n${u.extra}` : u.text);
+		yield;
 		if (!t.length) continue;
 		const room = MAX_FILE_TERMS - total;
 		pages.push({ n: u.n, kind: UnitKind.body, terms: t.length > room ? t.slice(0, room) : t });

@@ -2,7 +2,7 @@ import { parseQuery } from "../../engine/query";
 import { cutExcerpt } from "../../excerpt/excerpt";
 import { DocEngine } from "../engine/engine";
 import { type DocFileInput, DocSegment } from "../engine/segment";
-import { docInput } from "../engine/input";
+import { docInput, docInputSteps } from "../engine/input";
 import { FALLBACK_MAX_BYTES, limitsFor, sizeLimit } from "../pool/budget";
 import { calibrate, type Estimate, estimateWork, readMs } from "../pool/estimate";
 import { inProcessWorker } from "../pool/local";
@@ -13,7 +13,7 @@ import { kindCode, kindName } from "../readers/registry";
 import type { FileReader, FileReadResult, FileUnit, ReadLimits } from "../readers/types";
 import type { DocExcerpt, DocHitOut, DocItem, DocQueryReply, DocStats, SkippedFile } from "./protocol";
 import type { Commit, DocStore, FileRow, Manifest } from "./store";
-import { chunkOf, chunkStarts, packText, type StoredUnit, unpackText } from "./textstore";
+import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackText } from "./textstore";
 
 /**
  * The doc worker's logic, without the Worker object (tests drive it directly): the files table and
@@ -682,7 +682,16 @@ export class DocRouter {
 		}
 		const r = o.result;
 		row.kind = kindCode(start.reader.id);
-		const input = docInput(statOf(row), r);
+		// Tokenized a page at a time: a query waits for one page at most, not a whole long file.
+		const g = docInputSteps(statOf(row), r);
+		let step = g.next();
+		while (!step.done) {
+			await this.pace();
+			step = g.next();
+		}
+		const input = step.value;
+		// Changed or deleted while it was tokenized.
+		if (this.rows.get(row.id) !== row || row.state !== "reading") return;
 		let terms = 0;
 		for (const u of input.units) terms += u.terms.length;
 		this.names.delete(row.id);
@@ -743,8 +752,12 @@ export class DocRouter {
 			putFiles.push(row);
 			dropText.push(row.id);
 			for (const k of this.chunkCache.keys()) if (k.startsWith(`${row.id}:`)) this.chunkCache.delete(k);
-			putText.push(...(await packText(row.id, b.units)));
-			await this.pace();
+			// One chunk at a time: deflating 5 MB of text at once would hold queries for tens of ms.
+			const chunks = textChunks(b.units);
+			for (let i = 0; i < chunks.length; i++) {
+				putText.push(await packChunk(row.id, i, chunks[i] as StoredUnit[]));
+				await this.pace();
+			}
 		}
 		for (const n of names) if (!this.rows.has(n.fileId)) this.engine.delete(n.fileId);
 		await this.commit({ putSegments: [[segId, seg.buffer]], putFiles, dropText, putText });
