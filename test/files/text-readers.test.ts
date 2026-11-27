@@ -241,6 +241,32 @@ describe("text readers", () => {
 		]);
 		await expect(read(excalidrawReader, '{"type":"x"}', "excalidraw")).rejects.toThrow(ReadError);
 	});
+
+	it("reads libraries: item names in the meta unit and the text of every item, both versions", async () => {
+		const v2 = JSON.stringify({
+			type: "excalidrawlib",
+			version: 2,
+			libraryItems: [
+				{ name: "Kiosk badge", elements: [{ type: "text", text: "Walnut kiosk" }, { type: "rectangle" }] },
+				{ name: "", elements: [{ type: "text", originalText: "Hazel arrow", isDeleted: false }] },
+				{ name: "Gone", elements: [{ type: "text", text: "deleted", isDeleted: true }] },
+			],
+		});
+		const r = await read(excalidrawReader, v2, "excalidrawlib");
+		expect(r.units).toEqual([
+			{ n: 0, label: "items", text: "Kiosk badge\nGone" },
+			{ n: 1, label: "lines 1–3", text: "Walnut kiosk\n\nHazel arrow" },
+		]);
+		const v1 = JSON.stringify({
+			type: "excalidrawlib",
+			version: 1,
+			library: [[{ type: "text", text: "Nebula mark" }], 3],
+		});
+		expect((await read(excalidrawReader, v1, "excalidrawlib")).units).toEqual([
+			{ n: 1, label: "line 1", text: "Nebula mark" },
+		]);
+		await expect(read(excalidrawReader, "[]", "excalidrawlib")).rejects.toThrow(ReadError);
+	});
 });
 
 describe("reader registry", () => {

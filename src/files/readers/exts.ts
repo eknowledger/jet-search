@@ -111,6 +111,7 @@ export const FILE_EXTENSIONS: ReadonlySet<string> = new Set([
 	"webmanifest",
 	"canvas",
 	"excalidraw",
+	"excalidrawlib",
 	"pdf",
 	"docx",
 	"docm",
