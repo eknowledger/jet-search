@@ -30,9 +30,6 @@ const PAGES = 3;
 /** Small segments past which they are merged together (one big segment plus a few small ones). */
 const MAX_SMALL = 3;
 
-const sat = (tf: number, len: number, avg: number, b: number): number =>
-	(tf * (K1 + 1)) / (tf + K1 * (1 - b + (b * len) / Math.max(1, avg)));
-
 /** A page of a hit: its number (0: the meta unit), kind and score. */
 export type DocHitUnit = { n: number; kind: UnitKind; score: number };
 export type DocHit = {
@@ -88,7 +85,34 @@ class Scratch {
 	readonly qUnits: number[] = [];
 	readonly qFiles: number[] = [];
 
+	/**
+	 * Per unit, BM25's length part and its weight times (K1 + 1); per file, its length part: computed
+	 * once for the averages they were made with, so a posting costs one division.
+	 */
+	readonly uNorm: Float32Array;
+	readonly uK: Float32Array;
+	readonly fNorm: Float32Array;
+	private normsFor = "";
+
+	norms(seg: DocSegment, avgBody: number, avgMeta: number, avgFile: number): void {
+		const key = `${avgBody} ${avgMeta} ${avgFile}`;
+		if (key === this.normsFor) return;
+		this.normsFor = key;
+		for (let u = 0; u < seg.unitCount; u++) {
+			const len = seg.unitLen[u] as number;
+			const meta = seg.unitKind[u] === UnitKind.meta;
+			const b = meta ? B_META : B_UNIT;
+			this.uNorm[u] = K1 * (1 - b + (b * len) / Math.max(1, meta ? avgMeta : avgBody));
+			this.uK[u] = (meta ? META_WEIGHT : 1) * (K1 + 1);
+		}
+		for (let f = 0; f < seg.fileCount; f++)
+			this.fNorm[f] = K1 * (1 - B_FILE + (B_FILE * (seg.fileLen[f] as number)) / Math.max(1, avgFile));
+	}
+
 	constructor(units: number, files: number) {
+		this.uNorm = new Float32Array(units);
+		this.uK = new Float32Array(units);
+		this.fNorm = new Float32Array(files);
 		this.uBest = new Float32Array(units);
 		this.uW = new Uint32Array(units);
 		this.uTotal = new Float32Array(units);
@@ -299,6 +323,7 @@ export class DocEngine {
 		const avgBody = bodyN ? bodySum / bodyN : 1;
 		const avgMeta = metaN ? metaSum / metaN : 1;
 		const avgFile = fileN ? fileSum / fileN : 1;
+		for (const p of parts) (p.scratch as Scratch).norms(p.seg, avgBody, avgMeta, avgFile);
 		const limits = { prefixLimit: (len: number) => (len <= 2 ? SHORT_PREFIX_LIMIT : 64) };
 		const isLast = (i: number): boolean => q.lastIsPrefix && i === n - 1;
 		const Q = ++this.q;
@@ -338,6 +363,7 @@ export class DocEngine {
 				if (df < TYPO_MIN_DF) byTerm.delete(term);
 			}
 			const W = ++this.w;
+			const single = byTerm.size === 1;
 			let pageMax = 0;
 			let fileMax = 0;
 			for (const [term, x] of byTerm) {
@@ -345,6 +371,7 @@ export class DocEngine {
 				for (const [p, t] of x.at) dfU += (parts[p] as Part).seg.df[t] as number;
 				const idfU = Math.log(1 + (NU - dfU + 0.5) / (dfU + 0.5));
 				const E = ++this.e;
+				const wIdf = x.w * idfU;
 				let filesWith = 0;
 				for (const [p, t] of x.at) {
 					const { seg, dead } = parts[p] as Part;
@@ -368,12 +395,19 @@ export class DocEngine {
 						u += (v >>> 1) + 1;
 						const f = seg.unitFile[u] as number;
 						if (dead[f]) continue;
-						const len = seg.unitLen[u] as number;
-						const c =
-							seg.unitKind[u] === UnitKind.meta
-								? x.w * idfU * META_WEIGHT * sat(tf, len, avgMeta, B_META)
-								: x.w * idfU * sat(tf, len, avgBody, B_UNIT);
-						if (s.uW[u] !== W) {
+						const c = (wIdf * (s.uK[u] as number) * tf) / (tf + (s.uNorm[u] as number));
+						if (single) {
+							// The word's only term: straight into the query's totals.
+							if (s.uQ[u] !== Q) {
+								s.uQ[u] = Q;
+								s.uTotal[u] = c;
+								s.uMatched[u] = 1;
+								s.qUnits.push(u);
+							} else {
+								s.uTotal[u] = (s.uTotal[u] as number) + c;
+								s.uMatched[u] = (s.uMatched[u] as number) + 1;
+							}
+						} else if (s.uW[u] !== W) {
 							s.uW[u] = W;
 							s.uBest[u] = c;
 							s.touchedU.push(u);
@@ -395,8 +429,21 @@ export class DocEngine {
 				for (const p of parts) {
 					const s = p.scratch as Scratch;
 					for (const f of s.touchedX) {
-						const c = x.w * idfF * sat(s.fTf[f] as number, p.seg.fileLen[f] as number, avgFile, B_FILE);
-						if (s.fW[f] !== W) {
+						const tf = s.fTf[f] as number;
+						const c = (x.w * idfF * (K1 + 1) * tf) / (tf + (s.fNorm[f] as number));
+						if (single) {
+							if (s.fQ[f] !== Q) {
+								s.fQ[f] = Q;
+								s.fTotal[f] = c;
+								s.fMatched[f] = 1;
+								s.fEdits[f] = x.e;
+								s.qFiles.push(f);
+							} else {
+								s.fTotal[f] = (s.fTotal[f] as number) + c;
+								s.fMatched[f] = (s.fMatched[f] as number) + 1;
+								s.fEdits[f] = (s.fEdits[f] as number) + x.e;
+							}
+						} else if (s.fW[f] !== W) {
 							s.fW[f] = W;
 							s.fBest[f] = c;
 							s.fBestEdits[f] = x.e;

@@ -107,6 +107,57 @@ export const exactTerm = (seg: TermTable, word: string): number => {
 	return terms[i] === word ? i : -1;
 };
 
+/**
+ * The terms in [from, to) other than `skip`: all of them in order when there are at most `cap`, else
+ * the `cap` held by the most entries, most first (ties in index order). One pass with a small heap, so
+ * a two-letter prefix over a million terms does not sort tens of thousands of them.
+ */
+export const commonest = (df: Uint32Array, from: number, to: number, skip: number, cap: number): number[] => {
+	const all = to - from - (skip >= from && skip < to ? 1 : 0);
+	if (all <= cap) {
+		const out: number[] = [];
+		for (let t = from; t < to; t++) if (t !== skip) out.push(t);
+		return out;
+	}
+	// A min-heap of the best so far: its top is the worst kept (fewest entries, then the later index).
+	const heap: number[] = [];
+	const worse = (a: number, b: number): boolean => {
+		const x = df[a] as number;
+		const y = df[b] as number;
+		return x < y || (x === y && a > b);
+	};
+	const swap = (i: number, j: number): void => {
+		const v = heap[i] as number;
+		heap[i] = heap[j] as number;
+		heap[j] = v;
+	};
+	for (let t = from; t < to; t++) {
+		if (t === skip || cap <= 0) continue;
+		if (heap.length < cap) {
+			heap.push(t);
+			for (let i = heap.length - 1; i > 0;) {
+				const p = (i - 1) >> 1;
+				if (!worse(heap[i] as number, heap[p] as number)) break;
+				swap(i, p);
+				i = p;
+			}
+		} else if (worse(heap[0] as number, t)) {
+			heap[0] = t;
+			for (let i = 0; ;) {
+				const l = 2 * i + 1;
+				const r = l + 1;
+				let m = i;
+				if (l < heap.length && worse(heap[l] as number, heap[m] as number)) m = l;
+				if (r < heap.length && worse(heap[r] as number, heap[m] as number)) m = r;
+				if (m === i) break;
+				swap(i, m);
+				i = m;
+			}
+		}
+	}
+	return heap.sort((a, b) => (df[b] as number) - (df[a] as number) || a - b);
+};
+
 /** The index terms a typed word matches, with how much each counts; typos only when asked. */
 export const expand = (
 	seg: TermTable,
@@ -134,10 +185,8 @@ export const expand = (
 	if (isLast && len >= 2) {
 		const [from, to] = prefixRange(terms, word);
 		const cap = limits.prefixLimit?.(len) ?? PREFIX_LIMIT;
-		let range = Array.from({ length: to - from }, (_, k) => from + k).filter((t) => t !== exact);
-		if (range.length > cap)
-			range = range.sort((a, b) => (seg.df[b] as number) - (seg.df[a] as number)).slice(0, cap);
-		for (const t of range) put(t, PREFIX * Math.sqrt(len / (terms[t] as string).length), 0);
+		for (const t of commonest(seg.df, from, to, exact, cap))
+			put(t, PREFIX * Math.sqrt(len / (terms[t] as string).length), 0);
 	}
 	// One Chinese or Japanese character: the pairs that start or end with it (猫 in 我的猫很可爱).
 	if (cjkChar(word)) {
