@@ -73,6 +73,10 @@ export class XmlScanner {
 	private readonly html: boolean;
 	private readonly ns: boolean;
 	private rename: Map<string, string> | null = null;
+	/** Characters of the held-back construct (comment, CDATA, instruction, DOCTYPE) already searched for its end. */
+	private hold = 0;
+	/** The bracket depth reached in a held-back DOCTYPE. */
+	private holdDepth = 0;
 
 	constructor(h: XmlHandlers, opts?: XmlOptions) {
 		this.h = h;
@@ -95,6 +99,19 @@ export class XmlScanner {
 		const h = this.h;
 		const n = s.length;
 		let i = 0;
+		// a construct held back from the last write starts at 0: resume its search where it stopped (no rescans)
+		const resume = this.hold;
+		const resumeDepth = this.holdDepth;
+		this.hold = 0;
+		this.holdDepth = 0;
+		const from = (lt: number, start: number, back: number): number =>
+			lt === 0 && resume > 0 ? Math.max(start, resume - back) : start;
+		const holdBack = (lt: number): void => {
+			this.buf = s.slice(lt);
+			this.hold = n - lt;
+		};
+		// bound on the characters spent looking for the end of tags that never end (hostile input)
+		let scanLeft = 16 * n + (1 << 20);
 		for (;;) {
 			if (this.raw) {
 				// script or style: raw text until the closing tag (any case)
@@ -134,18 +151,18 @@ export class XmlScanner {
 			}
 			if (c1 === 33 /* ! */) {
 				if (s.startsWith("<!--", lt)) {
-					const e = s.indexOf("-->", lt + 4);
+					const e = s.indexOf("-->", from(lt, lt + 4, 2));
 					if (e < 0) {
-						this.buf = s.slice(lt);
+						holdBack(lt);
 						return;
 					}
 					i = e + 3;
 					continue;
 				}
 				if (s.startsWith("<![CDATA[", lt)) {
-					const e = s.indexOf("]]>", lt + 9);
+					const e = s.indexOf("]]>", from(lt, lt + 9, 2));
 					if (e < 0) {
-						this.buf = s.slice(lt);
+						holdBack(lt);
 						return;
 					}
 					if (h.text) h.text(s.slice(lt + 9, e));
@@ -157,8 +174,9 @@ export class XmlScanner {
 					return;
 				}
 				// DOCTYPE: skip to the matching '>', honouring an internal subset [...]
-				let depth = 0;
-				let j = lt + 2;
+				const resumed = lt === 0 && resume > 0;
+				let depth = resumed ? resumeDepth : 0;
+				let j = resumed ? Math.max(lt + 2, resume) : lt + 2;
 				let done = false;
 				for (; j < n; j++) {
 					const c = s.charCodeAt(j);
@@ -170,40 +188,41 @@ export class XmlScanner {
 					}
 				}
 				if (!done) {
-					this.buf = s.slice(lt);
+					holdBack(lt);
+					this.holdDepth = depth;
 					return;
 				}
 				i = j + 1;
 				continue;
 			}
 			if (c1 === 63 /* ? */) {
-				const e = s.indexOf("?>", lt + 2);
+				const e = s.indexOf("?>", from(lt, lt + 2, 1));
 				if (e < 0) {
-					this.buf = s.slice(lt);
+					holdBack(lt);
 					return;
 				}
 				i = e + 2;
 				continue;
 			}
-			// a normal tag: find the '>' outside quotes (the slice is bounded by the tag, so no rescans)
-			let gt = s.indexOf(">", lt + 1);
-			while (gt >= 0) {
-				const t = s.slice(lt + 1, gt);
-				const q = t.indexOf('"');
-				const r = t.indexOf("'");
-				if (q < 0 && r < 0) break;
+			// a normal tag: the first '>' outside quotes, in one pass
+			let gt = -1;
+			let runaway = false;
+			if (s.indexOf(">", lt + 1) >= 0) {
 				let inq = 0;
-				for (let j = 0; j < t.length; j++) {
-					const c = t.charCodeAt(j);
+				for (let j = lt + 1; j < n; j++) {
+					const c = s.charCodeAt(j);
 					if (inq) {
 						if (c === inq) inq = 0;
+					} else if (c === 62) {
+						gt = j;
+						break;
 					} else if (c === 34 || c === 39) inq = c;
 				}
-				if (!inq) break;
-				gt = s.indexOf(">", gt + 1);
+				scanLeft -= (gt < 0 ? n : gt) - lt;
+				if (gt < 0 && scanLeft < 0) runaway = true;
 			}
 			if (gt < 0) {
-				if (n - lt > 65536) {
+				if (n - lt > 65536 || runaway) {
 					i = lt + 1; // a runaway or unterminated tag: drop the '<'
 					continue;
 				}

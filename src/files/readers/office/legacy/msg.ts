@@ -155,10 +155,11 @@ export const extractMsg = (u8: Uint8Array, opts: { budget?: Budget; noRtf?: bool
 			try {
 				const raw = decompressRtf(rtfBytes, budget.L.entryBytes);
 				if (raw) {
-					const t = rtfToText(raw, 20e6);
+					const t = rtfToText(raw, 20e6, budget);
 					if (t) cand.push(t);
 				}
-			} catch {
+			} catch (e) {
+				if (e instanceof LimitError) throw e; // the deadline or a budget cap: not a damaged body
 				// a damaged RTF body: ignored
 			}
 		}

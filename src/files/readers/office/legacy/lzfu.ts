@@ -24,13 +24,14 @@ export const decompressRtf = (u8: Uint8Array, maxOut = 64 << 20): Uint8Array | n
 	const dict = new Uint8Array(4096);
 	for (let i = 0; i < INIT.length; i++) dict[i] = INIT.charCodeAt(i);
 	let w = INIT.length;
-	const out = new Uint8Array(raw);
+	// one control byte and eight 2-byte references give at most 8 * 17 bytes: a larger declared size is never allocated
+	const out = new Uint8Array(Math.min(raw, (u8.length - 16) * 9 + 4096));
 	let o = 0;
 	let p = 16;
 	const end = Math.min(u8.length, comp + 4);
-	while (p < end && o < raw) {
+	while (p < end && o < out.length) {
 		const ctl = u8[p++]!;
-		for (let bit = 0; bit < 8 && o < raw && p < end + 1; bit++) {
+		for (let bit = 0; bit < 8 && o < out.length && p < end + 1; bit++) {
 			if (ctl & (1 << bit)) {
 				if (p + 1 >= u8.length) return out.subarray(0, o);
 				const hi = u8[p++]!;
@@ -39,7 +40,7 @@ export const decompressRtf = (u8: Uint8Array, maxOut = 64 << 20): Uint8Array | n
 				const len = (lo & 15) + 2;
 				if (off === (w & 4095)) return out.subarray(0, o);
 				let r = off;
-				for (let k = 0; k < len && o < raw; k++) {
+				for (let k = 0; k < len && o < out.length; k++) {
 					const b = dict[r]!;
 					r = (r + 1) & 4095;
 					out[o++] = b;

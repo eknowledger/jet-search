@@ -5,7 +5,7 @@
  * field instructions, metadata) are skipped; shape text boxes are kept.
  */
 
-import { budgetFor } from "../common/budget";
+import { budgetFor, type Budget } from "../common/budget";
 import { guardSync, latin1, newDoc, toResult } from "../common/doc";
 import type { FileReader } from "../types";
 
@@ -115,7 +115,7 @@ const dec = (cp: string): TextDecoder => {
 };
 
 /** The text of an RTF file, or null when the bytes do not start with "{\rtf". */
-export const rtfToText = (u8: Uint8Array, maxChars = 50e6): string | null => {
+export const rtfToText = (u8: Uint8Array, maxChars = 50e6, budget?: Budget): string | null => {
 	if (!(u8[0] === 0x7b && u8[1] === 0x5c && u8[2] === 0x72 && u8[3] === 0x74 && u8[4] === 0x66)) return null;
 	const s = latin1(u8);
 	const n = s.length;
@@ -173,6 +173,7 @@ export const rtfToText = (u8: Uint8Array, maxChars = 50e6): string | null => {
 	const isAlpha = (e: number): boolean => (e >= 97 && e <= 122) || (e >= 65 && e <= 90);
 	const isDigit = (e: number): boolean => e >= 48 && e <= 57;
 	while (i < n && out.length < maxChars) {
+		budget?.tick();
 		const c = s.charCodeAt(i);
 		if (c === 123) {
 			flush();
@@ -274,8 +275,9 @@ export const rtfToText = (u8: Uint8Array, maxChars = 50e6): string | null => {
 					docCp = "ibm850";
 					continue;
 				}
-				if (word === "bin" && num) {
-					i += num;
+				if (word === "bin") {
+					// binary data of `num` bytes: skipped, never a step backwards nor past the end
+					if (num !== null && num > 0) i += Math.min(num, n - i);
 					continue;
 				}
 				const r = SYM.get(word);
@@ -323,9 +325,10 @@ export const rtfReader: FileReader = {
 	sniff: (head) => head[0] === 0x7b && head[1] === 0x5c && head[2] === 0x72 && head[3] === 0x74 && head[4] === 0x66,
 	read: (bytes, ctx) =>
 		guardSync(bytes, ctx, () => {
-			budgetFor(ctx).check();
+			const budget = budgetFor(ctx);
+			budget.check();
 			const max = ctx.limits.maxOutputChars;
-			const t = rtfToText(bytes, Math.min(50e6, max + 1));
+			const t = rtfToText(bytes, Math.min(50e6, max + 1), budget);
 			if (t == null) throw new Error("not rtf");
 			const doc = newDoc("rtf");
 			doc.units.push({ ref: "document", text: t });

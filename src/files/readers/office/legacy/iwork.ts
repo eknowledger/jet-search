@@ -5,6 +5,7 @@
  * iWork '09 files hold index.xml (or index.apxl) instead.
  */
 
+import { budgetFor, makeBudget, type Budget } from "../../common/budget";
 import { guard, newDoc } from "../../common/doc";
 import { openZipFor, scanEntry } from "../../common/parts";
 import { attr } from "../../common/xml";
@@ -15,31 +16,46 @@ import { addSliced, checkDeadline, finish, startSink } from "../zipkind";
 /** Most bytes one .iwa file may decompress to. */
 const IWA_MAX = 256e6;
 
-/** One raw Snappy block. */
-export const snappyRaw = (src: Uint8Array, start: number, end: number): Uint8Array => {
+/**
+ * Snappy expands at most about 21 times (a 3-byte copy tag gives 64 bytes): a block that declares more than this
+ * many times its stored size is lying, and its declared size is never allocated.
+ */
+const SNAPPY_RATIO = 32;
+
+/**
+ * One raw Snappy block, bounded: every literal and copy must stay inside the input block and the declared
+ * output, lengths are read unsigned, the output is charged to the budget before it is allocated.
+ */
+export const snappyRaw = (src: Uint8Array, start: number, end: number, budget: Budget = makeBudget()): Uint8Array => {
+	const stop = Math.min(end, src.length);
 	let p = start;
 	let ulen = 0;
 	let shift = 0;
 	for (;;) {
-		const b = src[p++] ?? 0;
+		if (p >= stop || shift > 35) throw new Error("bad snappy length");
+		const b = src[p++]!;
 		ulen += (b & 0x7f) * 2 ** shift;
 		shift += 7;
 		if (!(b & 0x80)) break;
 	}
-	if (ulen > IWA_MAX) throw new Error("iwa too large"); // the total check below would refuse it anyway
+	if (ulen > IWA_MAX || ulen > (stop - start) * SNAPPY_RATIO + 64) throw new Error("bad snappy length");
+	budget.charge(ulen);
 	const out = new Uint8Array(ulen);
 	let o = 0;
-	while (p < end) {
-		const tag = src[p++] ?? 0;
+	while (p < stop) {
+		budget.tick();
+		const tag = src[p++]!;
 		const t = tag & 3;
 		if (t === 0) {
 			let len = tag >> 2;
 			if (len >= 60) {
 				const nb = len - 59;
+				if (p + nb > stop) throw new Error("bad snappy literal");
 				len = 0;
-				for (let k = 0; k < nb; k++) len |= (src[p++] ?? 0) << (8 * k);
+				for (let k = 0; k < nb; k++) len += src[p++]! * 2 ** (8 * k);
 			}
 			len += 1;
+			if (p + len > stop || o + len > ulen) throw new Error("bad snappy literal");
 			out.set(src.subarray(p, p + len), o);
 			p += len;
 			o += len;
@@ -47,18 +63,22 @@ export const snappyRaw = (src: Uint8Array, start: number, end: number): Uint8Arr
 			let len: number;
 			let off: number;
 			if (t === 1) {
+				if (p + 1 > stop) throw new Error("bad snappy copy");
 				len = ((tag >> 2) & 7) + 4;
-				off = ((tag >> 5) << 8) | (src[p++] ?? 0);
+				off = ((tag >> 5) << 8) | src[p++]!;
 			} else if (t === 2) {
+				if (p + 2 > stop) throw new Error("bad snappy copy");
 				len = (tag >> 2) + 1;
-				off = (src[p] ?? 0) | ((src[p + 1] ?? 0) << 8);
+				off = src[p]! | (src[p + 1]! << 8);
 				p += 2;
 			} else {
+				if (p + 4 > stop) throw new Error("bad snappy copy");
 				len = (tag >> 2) + 1;
-				off = (src[p] ?? 0) | ((src[p + 1] ?? 0) << 8) | ((src[p + 2] ?? 0) << 16) | ((src[p + 3] ?? 0) << 24);
+				off = src[p]! + src[p + 1]! * 256 + src[p + 2]! * 65536 + src[p + 3]! * 16777216;
 				p += 4;
 			}
 			if (off === 0 || off > o) throw new Error("bad snappy offset");
+			if (o + len > ulen) throw new Error("bad snappy copy");
 			for (let k = 0; k < len; k++, o++) out[o] = out[o - off]!;
 		}
 	}
@@ -66,13 +86,14 @@ export const snappyRaw = (src: Uint8Array, start: number, end: number): Uint8Arr
 };
 
 /** An .iwa file: chunks of [0x00][length, 24 bits little-endian][Snappy block]. */
-export const iwaDecompress = (u8: Uint8Array): Uint8Array => {
+export const iwaDecompress = (u8: Uint8Array, budget: Budget = makeBudget()): Uint8Array => {
 	const parts: Uint8Array[] = [];
 	let p = 0;
 	let total = 0;
 	while (p + 4 <= u8.length) {
+		budget.tick();
 		const len = u8[p + 1]! | (u8[p + 2]! << 8) | (u8[p + 3]! << 16);
-		const b = snappyRaw(u8, p + 4, p + 4 + len);
+		const b = snappyRaw(u8, p + 4, p + 4 + len, budget);
 		parts.push(b);
 		total += b.length;
 		p += 4 + len;
@@ -207,9 +228,10 @@ export const iworkFromZip = async (outer: Zip, ctx: ReadContext): Promise<FileRe
 		if (!names.length) throw new Error("no iwa");
 		const storages: string[] = [];
 		const tableStrings: string[] = [];
+		const budget = budgetFor(ctx);
 		for (const n of names) {
 			const raw = await zip.bytes(zip.get(n)!);
-			const b = iwaDecompress(raw);
+			const b = iwaDecompress(raw, budget);
 			for (const o of iwaObjects(b)) {
 				if (o.type === 2001) {
 					// TSWP.StorageArchive: repeated string text = 3

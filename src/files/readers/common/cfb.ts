@@ -38,7 +38,10 @@ export const openCfb = (u8: Uint8Array, maxStream = 256 << 20, budget: Budget = 
 	if (u8.length < 512 || !isCfb(u8)) throw new Error("not OLE2");
 	const ss = 1 << u16(u8, 30);
 	const mss = 1 << u16(u8, 32);
-	const nFat = u32(u8, 44);
+	if (ss < 128 || ss > 65536 || mss < 16 || mss > ss) throw new Error("bad sector size");
+	// no table can name more sectors than the file holds: larger counts are damage and are clamped
+	const maxSect = Math.ceil(u8.length / ss) + 1;
+	const nFat = Math.min(u32(u8, 44), maxSect);
 	const dirStart = u32(u8, 48);
 	const cutoff = u32(u8, 56);
 	const miniStart = u32(u8, 60);
@@ -53,7 +56,11 @@ export const openCfb = (u8: Uint8Array, maxStream = 256 << 20, budget: Budget = 
 	const fatSects: number[] = [];
 	for (let i = 0; i < 109 && fatSects.length < nFat; i++) fatSects.push(u32(u8, 76 + i * 4));
 	let d = difStart;
-	for (let k = 0; k < nDif && d < 0xfffffffa; k++) {
+	const difSeen = new Set<number>();
+	for (let k = 0; k < nDif && k < maxSect && d < 0xfffffffa && fatSects.length < nFat; k++) {
+		if (difSeen.has(d)) throw new Error("cyclic sector chain");
+		difSeen.add(d);
+		budget.tick();
 		const o = sect(d);
 		for (let i = 0; i < ss / 4 - 1 && fatSects.length < nFat; i++) fatSects.push(u32(u8, o + i * 4));
 		d = u32(u8, o + ss - 4);
@@ -127,7 +134,7 @@ export const openCfb = (u8: Uint8Array, maxStream = 256 << 20, budget: Budget = 
 		if (e.size < cutoff) {
 			const [m, mf] = loadMini();
 			const ch = chain(e.start, mf);
-			const out = new Uint8Array(e.size);
+			const out = new Uint8Array(Math.min(e.size, ch.length * mss)); // never more than the chain can hold
 			let p = 0;
 			for (const s of ch) {
 				const o = s * mss;
