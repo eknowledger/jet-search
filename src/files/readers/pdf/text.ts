@@ -17,6 +17,12 @@ const ZW_ONLY = /^[\u200c\u200d]+$/;
 /** Word space in em: 0.12 for left-to-right text, 0.18 where right-to-left runs and their marks are involved. */
 let GAP = 0.12;
 let GAP_RTL = 0.18;
+/**
+ * Word space in em between two runs of a line whose producer writes its spaces as glyphs (OCR text layers), when the
+ * first run ends without one and the two differ in font size (each word box gets its own size): pieces of one word, so
+ * only a wide gap is a space.
+ */
+const GAP_SPACED = 0.25;
 let CNT: Record<string, number> | null = null;
 export const setLayout = (gap: number, counters: Record<string, number> | null): void => {
 	GAP = gap;
@@ -568,6 +574,8 @@ export type Line = {
 	u1?: number;
 	reordered?: boolean;
 	rtlDone?: boolean;
+	/** Runs of the line that end with an explicit space glyph. */
+	spRuns?: number;
 };
 
 // A run drawn after the end of its line but placed inside it (a word whose first letters were written last): accept it into the
@@ -761,7 +769,16 @@ export const layout = (pt: PageText, deadline: number): Line[] => {
 							continue; // drawn later but belongs inside this line
 						} else nl = true;
 					} else if (
-						gapBase > Math.max(prev.fs, 1) * (rtl || prev.rtl ? GAP_RTL : GAP) &&
+						gapBase >
+							Math.max(prev.fs, 1) *
+								(rtl || prev.rtl
+									? GAP_RTL
+									: cur &&
+										  (cur.spRuns || 0) >= 2 &&
+										  !prev.tr &&
+										  Math.abs(prev.fs - r.fs) > 0.05 * Math.max(prev.fs, r.fs)
+										? Math.max(GAP, GAP_SPACED)
+										: GAP) &&
 						!spaced &&
 						!prev.s.endsWith("\u00ad") &&
 						!r.s.startsWith("\u00ad")
@@ -811,6 +828,7 @@ export const layout = (pt: PageText, deadline: number): Line[] => {
 				u0: u,
 				u1: u + r.w,
 				reordered: false,
+				spRuns: r.tr ? 1 : 0,
 			};
 			lines.push(cur);
 		} else {
@@ -820,6 +838,7 @@ export const layout = (pt: PageText, deadline: number): Line[] => {
 			cur.segs!.push({ s: r.s, u, w: r.w, sp, rtl });
 			if (u + r.w > cur.u1!) cur.u1 = u + r.w;
 			if (rtl) cur.hasRtl = true;
+			if (r.tr) cur.spRuns = (cur.spRuns || 0) + 1;
 		}
 		if (!cur || nl) {
 			spaced = false;
@@ -829,7 +848,7 @@ export const layout = (pt: PageText, deadline: number): Line[] => {
 		if (!MARK0.test(r.s)) {
 			pbEnd = u + r.w;
 			spaced = false;
-		}
+		} else if (!rtl && pbEnd !== null && r.w > 0.05 * r.fs && u + r.w > pbEnd) pbEnd = u + r.w; // a mark the font gives a real advance (a spacing virama) moves the text end
 		r.rtl = rtl;
 		prev = r;
 	}

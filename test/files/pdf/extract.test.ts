@@ -66,6 +66,37 @@ describe("pdf text", () => {
 		expect(run("BT /F1 12 Tf 72 700 Td (requires ) Tj 1 0 0 1 114.4 700 Tm (that) Tj ET")).toBe("requires that");
 	});
 
+	it("keeps a word whole when a virama glyph has its own advance", () => {
+		// codes a, b, c: NA, VIRAMA, YA, each 500 units wide and drawn one by one, touching
+		const cmap =
+			"begincmap 1 begincodespacerange <00> <FF> endcodespacerange 3 beginbfchar <61> <0928> <62> <094D> <63> <092F> endbfchar endcmap";
+		const objects: Record<number, Obj> = {
+			...base,
+			3: page("4 0 R"),
+			4: { dict: "", data: "BT /F1 12 Tf 100 700 Td (a) Tj 6 0 Td (b) Tj 6 0 Td (c) Tj ET" },
+			6: "<< /Type /Font /Subtype /Type1 /BaseFont /Kiosk-Deva /FirstChar 97 /LastChar 99 /Widths [500 500 500] /ToUnicode 7 0 R >>",
+			7: { dict: "", data: cmap },
+		};
+		expect(extractPages(pdf(objects)).pages[0]!.text).toBe("\u0928\u094d\u092f");
+	});
+
+	it("joins the pieces of a word in a text layer that writes its spaces as glyphs", () => {
+		// every code 500 units wide; words carry a trailing space; "recogrlize" comes as three runs, the middle one smaller
+		const widths = Array(95).fill(500).join(" ");
+		const show = (x: number, size: number, t: string): string => `/F1 ${size} Tf 1 0 0 1 ${x} 700 Tm (${t}) Tj`;
+		const content = `BT ${show(100, 10, "though ")} ${show(135, 10, "we ")} ${show(150, 10, "recog")} ${show(175, 8.5, "rl")} ${show(185, 10, "ize ")} ${show(205, 10, "unique ")} ET`;
+		const objects: Record<number, Obj> = {
+			...base,
+			3: page("4 0 R"),
+			4: { dict: "", data: content },
+			6: `<< /Type /Font /Subtype /Type1 /BaseFont /Nebula-Mono /FirstChar 32 /LastChar 126 /Widths [${widths}] /Encoding /WinAnsiEncoding >>`,
+		};
+		expect(extractPages(pdf(objects)).pages[0]!.text).toBe("though we recogrlize unique");
+		// the same gap between runs of one size, or in a line without space glyphs, is still a space
+		const plain = `BT ${show(100, 10, "recog")} ${show(126.5, 10, "nize")} ET`;
+		expect(extractPages(pdf({ ...objects, 4: { dict: "", data: plain } })).pages[0]!.text).toBe("recog nize");
+	});
+
 	it("lets the caller stop after the first page", () => {
 		let seen = 0;
 		const r = extractPages(pdf({ ...base, 3: page("4 0 R"), 4: { dict: "", data: textStream("one") } }), {
