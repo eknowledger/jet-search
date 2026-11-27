@@ -14,11 +14,17 @@ const BIB = `@comment{ignored Walnut}
 @book(cobalt99, title="Amber Studio Notes", publisher={Nebula Press})`;
 
 describe("bib", () => {
-	it("keeps the human fields, drops field names, braces, accents and comments", () => {
+	it("keeps the citation key and the field values, drops field names, braces, accents, bookkeeping and comments", () => {
 		const r = bibRecords(BIB);
 		expect(r.map((x) => x.key)).toEqual(["hazel2021", "cobalt99"]);
-		expect(r[0]!.text).toBe("The Moonbridge Effect on Uber Harbours\nHazel, Ada and Atlas, Ben\n2021\njn");
-		expect(r[1]!.text).toBe("Amber Studio Notes\nNebula Press");
+		expect(r[0]!.text).toBe(
+			"hazel2021\nThe Moonbridge Effect on Uber Harbours\nHazel, Ada and Atlas, Ben\n2021\n1--10\njn",
+		);
+		expect(r[1]!.text).toBe("cobalt99\nAmber Studio Notes\nNebula Press");
+		const kept = bibRecords(
+			"@misc{walnut7, title = {Kiosk}, file = {/home/x/a.pdf}, owner = {me}, school = {Atlas U}}",
+		);
+		expect(kept[0]!.text).toBe("walnut7\nKiosk\nAtlas U");
 	});
 	it("groups entries into units labelled by their keys", async () => {
 		const r = await read(bibReader, utf8(BIB), "bib");

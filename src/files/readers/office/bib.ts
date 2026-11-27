@@ -1,7 +1,8 @@
 /**
- * BibTeX: one record per entry, holding the human fields (title, author, editor, abstract, journal, book title,
- * year, keywords, note, publisher, DOI, URL, annotation), braces and accent commands removed. Field names and
- * the comment, string and preamble entries are left out. Entries are grouped into units of about a page.
+ * BibTeX: one record per entry: its citation key, then the value of every field (title, author, journal, year,
+ * URL, DOI, abstract, address, school ...), braces and accent commands removed; the fields that only hold file
+ * paths or bookkeeping (file, owner, timestamp, date-added ...) are left out. Field names and the comment,
+ * string and preamble entries are left out. Entries are grouped into units of about a page.
  */
 
 import { budgetFor } from "../common/budget";
@@ -9,20 +10,20 @@ import { guardSync, UnitSink } from "../common/doc";
 import type { FileReader } from "../types";
 import { addGroups, decodeOrThrow, encodingFlags, finish } from "./text";
 
-const KEEP = new Set([
-	"title",
-	"author",
-	"editor",
-	"abstract",
-	"journal",
-	"booktitle",
-	"year",
-	"keywords",
-	"note",
-	"publisher",
-	"doi",
-	"url",
-	"annote",
+/** Fields that hold file paths or bookkeeping, not words a user searches for. */
+const DROP = new Set([
+	"file",
+	"pdf",
+	"owner",
+	"timestamp",
+	"date-added",
+	"date-modified",
+	"creationdate",
+	"modificationdate",
+	"bdsk-file-1",
+	"bdsk-file-2",
+	"bdsk-file-3",
+	"__markedentry",
 ]);
 
 export type BibRecord = { type: string; key: string; text: string };
@@ -70,7 +71,7 @@ export const bibRecords = (s: string): BibRecord[] => {
 				v = x ? x[0] : "";
 				p += v.length;
 			}
-			if (KEEP.has(fm[1]!.toLowerCase()))
+			if (!DROP.has(fm[1]!.toLowerCase()))
 				fields.push(
 					v
 						.replace(/[{}]/g, "")
@@ -83,7 +84,7 @@ export const bibRecords = (s: string): BibRecord[] => {
 			comma.exec(s);
 			p = comma.lastIndex;
 		}
-		out.push({ type, key, text: fields.join("\n") });
+		out.push({ type, key, text: fields.length ? [key, ...fields].join("\n") : "" });
 		re.lastIndex = Math.max(re.lastIndex, p);
 	}
 	return out;
