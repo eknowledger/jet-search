@@ -4,14 +4,14 @@
  */
 export const PACK_PINS: Readonly<Record<string, { manifest: string; manifestBytes: number; bytes: number }>> = {
 	scan: {
-		manifest: "7c4ccaf2638a499ae7cc85caa3194412fe68bbfb93c458aa9cfe5136a2e65c28",
-		manifestBytes: 1163,
-		bytes: 2716377,
+		manifest: "5ab15a5f19918e00e5c5604ec32dd5728a04193c930902d6c8f3ca8c3784b4f7",
+		manifestBytes: 2751,
+		bytes: 2805827,
 	},
 	photo: {
-		manifest: "ccbdb36e113dd7295ffb4c76f4d05712dd0556be0ce0967ee7eadbaf6450de49",
+		manifest: "d01ac56a6f0d5ec32a8a81b0af976d04f8d6dcadf992cf5d33bbda572efbdc0d",
 		manifestBytes: 1979,
-		bytes: 33157293,
+		bytes: 33157302,
 	},
 	checker: {
 		manifest: "44e8081007c948b67d2efb766c4f9be1fa4196dbbd41fa70068bad50a86bb24a",

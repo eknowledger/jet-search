@@ -4,20 +4,29 @@
 // The plugin pins each manifest's SHA-256 in its source (src/files/ocr/pins.ts, written by --pins), so
 // it checks the manifest, then every file against the manifest, before it runs anything.
 //
-//   node scripts/packs/build-packs.mjs --deps <dir with node_modules> --ppocr <dir> --tessdata <dir> --out <dir>
+//   node scripts/packs/build-packs.mjs --deps <dir with node_modules> --ppocr <dir> --tessdata <dir> --jpx <dir> --out <dir>
 //        [--pins src/files/ocr/pins.ts] [--only scan,photo,...]
 //
 // --deps: a folder where the pinned npm packages are installed (outside this repo):
 //         npm i tesseract-wasm@0.11.0 onnxruntime-web@1.31.1
 // --ppocr: PP-OCR ONNX models, one folder per model (inference.onnx, dict.txt), as the PaddleOCR names them.
 // --tessdata: tessdata_fast language files (<lang>.traineddata).
+// --jpx: a folder with pdfjs-dist@5.6.205 installed and openjpeg-glue.mjs (pdf.js's OpenJPEG loader, cut from
+//        build/pdf.worker.mjs with `export default OpenJPEG` added): the JPEG 2000 decoder for scanned pages.
 // Every input file is checked against the SHA-256 pinned below; a different file stops the build.
 // Files that shrink by 10% or more are stored gzipped (`<name>.gz`); the manifest says which. tesseract-wasm's
-// module is bundled (with this repo's esbuild) into a classic script, so the OCR worker can load it from its bytes.
+// module is bundled (with this repo's esbuild) into a classic script, so the OCR worker can load it from its bytes;
+// in it and in onnxruntime's loader module, `import.meta.url` (a blob: URL there) is replaced by NO_URL.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
+
+/**
+ * What `import.meta.url` becomes in code loaded from a blob: a valid base that is never fetched (the engines
+ * get their wasm as bytes). A blob: URL cannot be a base, so leaving it would break `new URL(x, base)`.
+ */
+const NO_URL = "https://invalid.invalid/";
 
 const NPM = { "tesseract-wasm": "0.11.0", "onnxruntime-web": "1.31.1" };
 
@@ -25,6 +34,14 @@ const NPM = { "tesseract-wasm": "0.11.0", "onnxruntime-web": "1.31.1" };
 const INPUTS = {
 	"npm:tesseract-wasm/dist/tesseract-core.wasm": "3822dc6ee83d507f2bd2f83b97a3dd5dabf3ea71a9836d951602c9054615137e",
 	"npm:tesseract-wasm/dist/lib.js": "ed6b39d775484081affa3d21bf491f705673c2a3fd616b2f7bce9020ed8eba13",
+	"npm:tesseract-wasm/LICENSE.md": "4b2021f2e93e321ff8bece6f84c221109dd0f72475eaeed37c5929cc5c0a11aa",
+	"jpx:openjpeg-glue.mjs": "6109f83bf9c069b5d526d4d610a7b3fdeb377aef2db03bff1dd62f1212b352e8",
+	"jpx:node_modules/pdfjs-dist/wasm/openjpeg.wasm":
+		"67b8e2b162da472e98cb48d3d32e3e38fff481b9b32ff4818e78bb248af88ab2",
+	"jpx:node_modules/pdfjs-dist/wasm/LICENSE_OPENJPEG":
+		"a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6",
+	"jpx:node_modules/pdfjs-dist/wasm/LICENSE_PDFJS_OPENJPEG":
+		"717fc62da03292dbb4dd0c8280bd4ce7bb8550dcf31d772bc93455fb50313425",
 	"npm:onnxruntime-web/dist/ort.all.min.js": "4f8c9e2241c34eda8515cee38b62ed9eb052c054a1e531591074459c8bd8ff97",
 	"npm:onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.mjs":
 		"7838b4b2e77d6f1a739cd0de800e7f18a089328b365e6af4d416a88a94fd7fd3",
@@ -102,6 +119,7 @@ const LICENCES = {
 	tessdata: "tessdata_fast (Apache-2.0)",
 	ort: "onnxruntime-web 1.31.1 (MIT)",
 	ppocr: "PaddleOCR PP-OCR models (Apache-2.0)",
+	openjpeg: "OpenJPEG (BSD-2-Clause) as built by pdf.js 5.6.205 (Mozilla wrapper, BSD-style)",
 };
 
 /** The packs: id -> files (name in the pack -> input), and what they hold. */
@@ -109,12 +127,18 @@ const packs = () => {
 	const out = {
 		scan: {
 			about: "Scanned PDF pages: Tesseract (one thread) and English",
-			sources: [LICENCES.tesseract, LICENCES.tessdata],
+			sources: [LICENCES.tesseract, LICENCES.tessdata, LICENCES.openjpeg],
 			files: {
 				// bundled as a classic script that sets self.tesseractWasm (the OCR worker loads it with importScripts)
 				"tesseract.js": "iife:tesseractWasm:npm:tesseract-wasm/dist/lib.js",
 				"tesseract-core.wasm": "npm:tesseract-wasm/dist/tesseract-core.wasm",
 				"eng.traineddata": "tess:eng",
+				// JPEG 2000 page images (scanned PDFs): pdf.js's OpenJPEG build and its loader, as a classic script
+				"openjpeg.js": "iife:OpenJPEGModule:jpx:openjpeg-glue.mjs",
+				"openjpeg.wasm": "jpx:node_modules/pdfjs-dist/wasm/openjpeg.wasm",
+				"LICENSE_TESSERACT_WASM.txt": "npm:tesseract-wasm/LICENSE.md",
+				"LICENSE_OPENJPEG.txt": "jpx:node_modules/pdfjs-dist/wasm/LICENSE_OPENJPEG",
+				"LICENSE_PDFJS_OPENJPEG.txt": "jpx:node_modules/pdfjs-dist/wasm/LICENSE_PDFJS_OPENJPEG",
 			},
 		},
 		photo: {
@@ -122,7 +146,7 @@ const packs = () => {
 			sources: [LICENCES.ort, LICENCES.ppocr],
 			files: {
 				"ort.js": "npm:onnxruntime-web/dist/ort.all.min.js",
-				"ort-wasm.mjs": "npm:onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.mjs",
+				"ort-wasm.mjs": "nourl:npm:onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.mjs",
 				"ort-wasm.wasm": "npm:onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.wasm",
 				"det.onnx": "pp:PP-OCRv6_small_det/inference.onnx",
 				"rec.onnx": "pp:PP-OCRv6_small_rec/inference.onnx",
@@ -170,11 +194,12 @@ const deps = arg("deps");
 const ppDir = arg("ppocr");
 const tessDir = arg("tessdata");
 const outDir = arg("out");
+const jpxDir = arg("jpx");
 const pinsFile = arg("pins");
 const only = arg("only")?.split(",");
 if (!deps || !ppDir || !tessDir || !outDir) {
 	console.error(
-		"usage: build-packs.mjs --deps <dir> --ppocr <dir> --tessdata <dir> --out <dir> [--pins file] [--only a,b]",
+		"usage: build-packs.mjs --deps <dir> --ppocr <dir> --tessdata <dir> --jpx <dir> --out <dir> [--pins file] [--only a,b]",
 	);
 	process.exit(2);
 }
@@ -188,7 +213,7 @@ const read = async (input) => {
 	if (input.startsWith("iife:")) {
 		const [, globalName, inner] = input.match(/^iife:(\w+):(.*)$/s);
 		const { transform } = await import("esbuild");
-		const src = (await read(inner)).toString("utf8").replaceAll("import.meta.url", "self.location.href");
+		const src = (await read(inner)).toString("utf8").replaceAll("import.meta.url", JSON.stringify(NO_URL));
 		const out = await transform(src, {
 			format: "iife",
 			globalName,
@@ -198,10 +223,18 @@ const read = async (input) => {
 		});
 		return Buffer.from(out.code);
 	}
+	if (input.startsWith("nourl:")) {
+		const src = (await read(input.slice("nourl:".length))).toString("utf8");
+		return Buffer.from(src.replaceAll("import.meta.url", JSON.stringify(NO_URL)));
+	}
 	const [kind, rest] = input.split(/:(.*)/s);
 	let file, pin;
 	if (kind === "npm") {
 		file = join(deps, "node_modules", rest);
+		pin = INPUTS[input];
+	} else if (kind === "jpx") {
+		if (!jpxDir) throw new Error("--jpx is needed for the JPEG 2000 decoder");
+		file = join(jpxDir, rest);
 		pin = INPUTS[input];
 	} else if (kind === "pp") {
 		file = join(ppDir, rest);
