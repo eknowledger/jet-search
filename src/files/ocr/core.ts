@@ -1,0 +1,136 @@
+import { cacheKey, type OcrCache } from "./cache";
+import { sha256 } from "./packs";
+import { OcrTimeout } from "./ppocr";
+import type { OcrImage, OcrJob, OcrOutcome } from "./protocol";
+import { FALLBACK_BELOW, type PpRoute, type Route, routeKey, type TessRoute } from "./route";
+
+/**
+ * What the OCR worker does with one picture, apart from the engines themselves (which `lanes` provide):
+ * look it up by content, decode it within the caps, run the checker and the lane, try the fallback lane
+ * when the first reads poorly, keep the result. Pure enough to test with stand-in engines.
+ */
+
+/** A decoded picture. RGB and RGBA are made on demand (a page for Tesseract needs only RGBA). */
+export type Decoded = {
+	width: number;
+	height: number;
+	rgb(): Uint8Array;
+	rgba(): { data: Uint8ClampedArray; width: number; height: number };
+	/** The picture at w x h, RGB, with the browser's scaler. */
+	scaled(w: number, h: number): Promise<Uint8Array>;
+	close(): void;
+};
+
+export type LaneResult = { text: string; conf: number; engine: string };
+
+export type Lanes = {
+	tesseract(img: Decoded, r: TessRoute, deadline: number): Promise<LaneResult>;
+	/** Whether the checker finds text in the picture. */
+	gate(img: Decoded, deadline: number): Promise<boolean>;
+	ppocr(img: Decoded, r: PpRoute, deadline: number): Promise<LaneResult>;
+	/** Packs the lanes have (all checked). */
+	has(pack: string): boolean;
+};
+
+/** Caps on one picture: encoded size, and pixels (bigger pictures are scaled down when decoded). */
+export const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
+export const MAX_PIXELS = 25_000_000;
+
+export type Decode = (img: OcrImage, maxPixels: number) => Promise<Decoded>;
+
+const pixelsKey = async (img: OcrImage): Promise<string> => {
+	if (img.type === "encoded") return sha256(img.bytes);
+	const head = new TextEncoder().encode(`${img.width}x${img.height}x${img.channels}:`);
+	const all = new Uint8Array(head.length + img.data.byteLength);
+	all.set(head);
+	all.set(new Uint8Array(img.data), head.length);
+	return sha256(all);
+};
+
+const imageBytes = (img: OcrImage): number => (img.type === "encoded" ? img.bytes.byteLength : img.data.byteLength);
+
+export class OcrCore {
+	constructor(
+		private readonly lanes: Lanes,
+		private readonly decode: Decode,
+		private readonly cache: OcrCache | null,
+		private readonly now: () => number = () => performance.now(),
+	) {}
+
+	async run(job: OcrJob): Promise<OcrOutcome> {
+		const t0 = this.now();
+		const ms = (): number => this.now() - t0;
+		const r = job.route;
+		if (r.lane === "skip")
+			return { ok: false, reason: "no-model", message: "no OCR model reads this script in images", ms: 0 };
+		if (imageBytes(job.image) > MAX_IMAGE_BYTES)
+			return { ok: false, reason: "too-large", message: "the picture is larger than the OCR limit", ms: 0 };
+		const deadline = t0 + job.timeMs;
+		const key = this.cache
+			? cacheKey(await pixelsKey(job.image), routeKey(r) + (r.fallback ? `>${routeKey(r.fallback)}` : ""))
+			: "";
+		if (this.cache) {
+			const hit = await this.cache.get(key).catch(() => undefined);
+			if (hit)
+				return {
+					ok: true,
+					text: hit.text,
+					conf: hit.conf,
+					engine: hit.engine,
+					noText: !!hit.noText,
+					cached: true,
+					ms: ms(),
+				};
+		}
+		let img: Decoded;
+		try {
+			img = await this.decode(job.image, MAX_PIXELS);
+		} catch (e) {
+			return { ok: false, reason: "bad-image", message: e instanceof Error ? e.message : String(e), ms: ms() };
+		}
+		try {
+			const out = await this.read(img, r, deadline);
+			if (this.cache)
+				await this.cache
+					.put(key, {
+						text: out.text,
+						conf: out.conf,
+						engine: out.engine,
+						noText: out.noText || undefined,
+						at: Date.now(),
+					})
+					.catch(() => undefined);
+			return { ok: true, ...out, cached: false, ms: ms() };
+		} catch (e) {
+			if (e instanceof OcrTimeout || this.now() > deadline)
+				return {
+					ok: false,
+					reason: "timeout",
+					message: "the picture took longer than its time limit",
+					ms: ms(),
+				};
+			return { ok: false, reason: "engine", message: e instanceof Error ? e.message : String(e), ms: ms() };
+		} finally {
+			img.close();
+		}
+	}
+
+	private async lane(img: Decoded, r: TessRoute | PpRoute, deadline: number): Promise<LaneResult> {
+		return r.lane === "tesseract" ? this.lanes.tesseract(img, r, deadline) : this.lanes.ppocr(img, r, deadline);
+	}
+
+	private async read(img: Decoded, r: Route, deadline: number): Promise<LaneResult & { noText: boolean }> {
+		if (r.lane === "ppocr" && r.gate && this.lanes.has("checker") && !(await this.lanes.gate(img, deadline)))
+			return { text: "", conf: 0, engine: "checker", noText: true };
+		if (this.now() > deadline) throw new OcrTimeout();
+		const first = await this.lane(img, r, deadline);
+		if (!r.fallback || first.conf >= FALLBACK_BELOW || this.now() > deadline) return { ...first, noText: false };
+		try {
+			const second = await this.lane(img, r.fallback, deadline);
+			return { ...(second.conf > first.conf ? second : first), noText: false };
+		} catch (e) {
+			if (e instanceof OcrTimeout) return { ...first, noText: false };
+			throw e;
+		}
+	}
+}

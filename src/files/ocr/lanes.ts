@@ -1,0 +1,245 @@
+import type { Decoded, LaneResult, Lanes } from "./core";
+import type { RecModel } from "./langs";
+import {
+	DB_GATE,
+	DB_V5,
+	DB_V6,
+	detect,
+	gateSaysText,
+	OcrTimeout,
+	parseDict,
+	ppocr,
+	type PpInput,
+	type Recogniser,
+	type Session,
+} from "./ppocr";
+import { GATE_LIMIT, type PpRoute, type TessRoute } from "./route";
+
+/**
+ * The engines, in the OCR worker, loaded only from the opened packs' bytes (checked against their pins
+ * before they get here): tesseract-wasm on one thread, and onnxruntime-web with WebGPU when the machine
+ * has it, else wasm on one thread (Obsidian is not cross-origin isolated, so wasm threads are not there).
+ * Code from a pack is loaded from a blob of its checked bytes; nothing is fetched.
+ */
+
+/** Opened packs: pack id to file name to bytes. */
+export type OpenPacks = Map<string, Map<string, Uint8Array>>;
+
+type TessEngine = {
+	loadModel(model: Uint8Array): void;
+	loadImage(image: ImageData): void;
+	setVariable(name: string, value: string): void;
+	getText(): string;
+	getTextBoxes(unit: "line" | "word"): Array<{ text: string; confidence: number }>;
+	clearImage(): void;
+	destroy(): void;
+};
+type TessLib = { createOCREngine(o: { wasmBinary: Uint8Array }): Promise<TessEngine> };
+
+type OrtSessionOptions = { executionProviders: string[]; graphOptimizationLevel: string; logSeverityLevel?: number };
+type Ort = {
+	env: {
+		wasm: { numThreads: number; proxy: boolean; wasmPaths?: unknown; wasmBinary?: ArrayBufferLike | Uint8Array };
+		logLevel?: string;
+	};
+	Tensor: new (type: "float32", data: Float32Array, dims: number[]) => unknown;
+	InferenceSession: { create(model: Uint8Array, o: OrtSessionOptions): Promise<Session> };
+};
+
+type Scope = { importScripts(...urls: string[]): void; ort?: Ort; tesseractWasm?: TessLib };
+
+const blobUrl = (bytes: Uint8Array, type: string): string =>
+	URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+
+/** Tesseract images larger than this are recreated with a fresh engine afterwards (wasm memory never shrinks). */
+const TESS_BIG_PIXELS = 12_000_000;
+
+export type LaneOptions = { webgpu: boolean; fixedShapes: boolean };
+
+export class WorkerLanes implements Lanes {
+	private tessLib: Promise<TessLib> | null = null;
+	private tess: { lang: string; engine: TessEngine } | null = null;
+	private ort: Ort | null = null;
+	private readonly sessions = new Map<string, Promise<Session>>();
+	private readonly recs = new Map<RecModel, Promise<Recogniser>>();
+	/** Whether PP-OCR runs on WebGPU (false after a WebGPU session failed to open). */
+	webgpu: boolean;
+	private readonly urls: string[] = [];
+
+	constructor(
+		private readonly packs: OpenPacks,
+		private readonly o: LaneOptions,
+	) {
+		this.webgpu = o.webgpu;
+	}
+
+	has(pack: string): boolean {
+		return this.packs.has(pack);
+	}
+
+	private file(pack: string, name: string): Uint8Array {
+		const f = this.packs.get(pack)?.get(name);
+		if (!f) throw new Error(`the ${pack} pack is not installed`);
+		return f;
+	}
+
+	// ---- Tesseract
+
+	private async tessEngine(lang: string): Promise<TessEngine> {
+		if (this.tess?.lang === lang) return this.tess.engine;
+		this.tessLib ??= Promise.resolve().then(() => {
+			// a classic script (the pack builder bundles tesseract-wasm so) that sets self.tesseractWasm
+			const scope = self as unknown as Scope;
+			const url = blobUrl(this.file("scan", "tesseract.js"), "text/javascript");
+			this.urls.push(url);
+			scope.importScripts(url);
+			if (!scope.tesseractWasm) throw new Error("the Tesseract engine did not load");
+			return scope.tesseractWasm;
+		});
+		const lib = await this.tessLib;
+		const model =
+			lang === "eng" ? this.file("scan", "eng.traineddata") : this.file(`scan-${lang}`, `${lang}.traineddata`);
+		// one model per engine: loading a second model into an engine keeps the first, so a new language gets a new engine
+		this.tess?.engine.destroy();
+		this.tess = null;
+		const engine = await lib.createOCREngine({ wasmBinary: this.file("scan", "tesseract-core.wasm") });
+		engine.loadModel(model);
+		this.tess = { lang, engine };
+		return engine;
+	}
+
+	async tesseract(img: Decoded, r: TessRoute, deadline: number): Promise<LaneResult> {
+		let best: LaneResult | null = null;
+		for (const lang of r.langs) {
+			if (performance.now() > deadline) {
+				if (best) return best;
+				throw new OcrTimeout();
+			}
+			const engine = await this.tessEngine(lang);
+			engine.setVariable("tessedit_pageseg_mode", "3");
+			engine.loadImage(img.rgba() as ImageData);
+			const text = engine.getText().replace(/\n+$/, "");
+			const lines = engine.getTextBoxes("line");
+			engine.clearImage();
+			const chars = lines.reduce((s, l) => s + l.text.trim().length, 0);
+			const conf = chars ? lines.reduce((s, l) => s + l.confidence * l.text.trim().length, 0) / chars : 0;
+			const res = { text, conf, engine: `tesseract:${lang}` };
+			if (!best || res.conf > best.conf) best = res;
+			if (img.width * img.height > TESS_BIG_PIXELS) {
+				this.tess?.engine.destroy();
+				this.tess = null;
+			}
+			if (res.conf >= 0.6) break;
+		}
+		return best!;
+	}
+
+	// ---- PP-OCR
+
+	private runtime(): Ort {
+		if (this.ort) return this.ort;
+		const scope = self as unknown as Scope;
+		const url = blobUrl(this.file("photo", "ort.js"), "text/javascript");
+		this.urls.push(url);
+		scope.importScripts(url);
+		const ort = scope.ort;
+		if (!ort) throw new Error("the OCR runtime did not load");
+		const glue = blobUrl(this.file("photo", "ort-wasm.mjs"), "text/javascript");
+		this.urls.push(glue);
+		ort.env.wasm.numThreads = 1;
+		ort.env.wasm.proxy = false;
+		ort.env.wasm.wasmPaths = { mjs: glue };
+		ort.env.wasm.wasmBinary = this.file("photo", "ort-wasm.wasm");
+		ort.env.logLevel = "error";
+		this.ort = ort;
+		return ort;
+	}
+
+	private session(pack: string, name: string): Promise<Session> {
+		const key = `${pack}/${name}`;
+		let s = this.sessions.get(key);
+		if (!s) {
+			s = (async () => {
+				const ort = this.runtime();
+				const model = this.file(pack, name);
+				const base = { graphOptimizationLevel: "all", logSeverityLevel: 3 };
+				if (this.webgpu)
+					try {
+						return await ort.InferenceSession.create(model, { ...base, executionProviders: ["webgpu"] });
+					} catch (e) {
+						console.warn("Jet Search: WebGPU did not open for OCR, using the CPU", e);
+						this.webgpu = false;
+					}
+				return ort.InferenceSession.create(model, { ...base, executionProviders: ["wasm"] });
+			})();
+			s.catch(() => this.sessions.delete(key));
+			this.sessions.set(key, s);
+		}
+		return s;
+	}
+
+	private recogniser(m: RecModel): Promise<Recogniser> {
+		let r = this.recs.get(m);
+		if (!r) {
+			const pack = m === "v6" ? "photo" : `photo-${m}`;
+			r = this.session(pack, "rec.onnx").then((session) => ({
+				session,
+				dict: parseDict(new TextDecoder().decode(this.file(pack, "dict.txt"))),
+			}));
+			r.catch(() => this.recs.delete(m));
+			this.recs.set(m, r);
+		}
+		return r;
+	}
+
+	private input(img: Decoded): PpInput {
+		return { rgb: img.rgb(), iw: img.width, ih: img.height, scaled: (w, h) => img.scaled(w, h) };
+	}
+
+	private tensor = (data: Float32Array, dims: number[]): unknown =>
+		new (this.runtime().Tensor)("float32", data, dims);
+
+	async gate(img: Decoded, deadline: number): Promise<boolean> {
+		const det = await this.session("checker", "det.onnx");
+		// the checker reads a small copy: the full picture's RGB only when it is small already
+		const tiny = img.width <= GATE_LIMIT && img.height <= GATE_LIMIT;
+		const small: PpInput = {
+			rgb: tiny ? img.rgb() : new Uint8Array(0),
+			iw: img.width,
+			ih: img.height,
+			scaled: (w, h) => img.scaled(w, h),
+		};
+		const { rects } = await detect(small, {
+			tensor: this.tensor,
+			det,
+			db: DB_GATE,
+			limit: GATE_LIMIT,
+			fixed: this.o.fixedShapes && this.webgpu,
+			deadline,
+		});
+		return gateSaysText(rects);
+	}
+
+	async ppocr(img: Decoded, r: PpRoute, deadline: number): Promise<LaneResult> {
+		const det =
+			r.det === "v6" ? await this.session("photo", "det.onnx") : await this.session("photo-det5", "det.onnx");
+		const rec: Recogniser[] = [];
+		for (const m of r.rec) rec.push(await this.recogniser(m));
+		const out = await ppocr(this.input(img), {
+			tensor: this.tensor,
+			det,
+			db: r.det === "v6" ? DB_V6 : DB_V5,
+			rec,
+			limit: r.limit,
+			fixed: this.o.fixedShapes && this.webgpu,
+			deadline,
+		});
+		return { text: out.text, conf: out.conf, engine: `ppocr:${r.rec.join("+")}${this.webgpu ? ":gpu" : ""}` };
+	}
+
+	close(): void {
+		this.tess?.engine.destroy();
+		this.tess = null;
+		for (const u of this.urls) URL.revokeObjectURL(u);
+	}
+}
