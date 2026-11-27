@@ -31,8 +31,8 @@ export type VectorRecord = {
 /** One file's vectors, before they go in a record. */
 export type FileVectors = { fileId: number; sig: string; pages: number[]; blocks: number[]; data: Int8Array };
 
-/** A file's closest block to a search. */
-export type Closest = { fileId: number; score: number; page: number; block: number };
+/** A file's closest block to a search: its page, the block in it and how many blocks the page has. */
+export type Closest = { fileId: number; score: number; page: number; block: number; ofBlocks: number };
 
 /** A scan: the closest files, best first, every scored file's closeness, and the population. */
 export type Scan = {
@@ -159,6 +159,8 @@ export class VectorPlane {
 	private readonly dead = new Map<VectorRecord, { files: Set<number>; vectors: number }>();
 	/** Per query: the best of each live file (by a dense slot), rebuilt when files change. */
 	private slots: { fileId: Uint32Array; slotOf: Int32Array[]; bySlot: Map<number, number> } | null = null;
+	/** Pages with a vector, counted again when files change. */
+	private pageCount: number | null = null;
 
 	constructor(
 		readonly model: string,
@@ -179,6 +181,15 @@ export class VectorPlane {
 		let n = 0;
 		for (const { r, i } of this.live.values()) n += (r.first[i + 1] as number) - (r.first[i] as number);
 		return n;
+	}
+
+	/** Pages of live files with at least one vector (each such page has a block 0). */
+	get pages(): number {
+		if (this.pageCount !== null) return this.pageCount;
+		let n = 0;
+		for (const { r, i } of this.live.values())
+			for (let v = r.first[i] as number; v < (r.first[i + 1] as number); v++) if (r.blocks[v] === 0) n++;
+		return (this.pageCount = n);
 	}
 
 	/** Bytes the live vectors and their tables take. */
@@ -213,6 +224,7 @@ export class VectorPlane {
 			this.live.set(id, { r, i });
 		});
 		this.slots = null;
+		this.pageCount = null;
 	}
 
 	/** A file gone or changed: its vectors are a tombstone. */
@@ -226,6 +238,7 @@ export class VectorPlane {
 			d.vectors += (at.r.first[at.i + 1] as number) - (at.r.first[at.i] as number);
 		}
 		this.slots = null;
+		this.pageCount = null;
 	}
 
 	/** Live file ids. */
@@ -270,6 +283,7 @@ export class VectorPlane {
 			}
 		});
 		this.slots = null;
+		this.pageCount = null;
 	}
 
 	/**
@@ -357,11 +371,22 @@ export class VectorPlane {
 		const closest = (s: number): Closest => {
 			const r = records[bestRec[s] as number] as VectorRecord;
 			const v = bestAt[s] as number;
+			const page = r.pages[v] as number;
+			const block = r.blocks[v] as number;
+			// A page's blocks are stored one after another, numbered from 0.
+			let last = v;
+			while (
+				last + 1 < r.pages.length &&
+				r.pages[last + 1] === page &&
+				r.blocks[last + 1] === block + (last + 1 - v)
+			)
+				last++;
 			return {
 				fileId: fileId[s] as number,
 				score: best[s] as number,
-				page: r.pages[v] as number,
-				block: r.blocks[v] as number,
+				page,
+				block,
+				ofBlocks: block + 1 + last - v,
 			};
 		};
 		const bySlot = this.bySlot();

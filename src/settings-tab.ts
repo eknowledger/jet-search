@@ -77,6 +77,18 @@ type Card = { card: HTMLElement; row: HTMLElement; opts: () => HTMLElement };
 
 // Drawn by Jet itself: the same tabs and cards on Obsidian 1.8–1.12 and 1.13+;
 // its own search box replaces Obsidian's settings search for these settings.
+/**
+ * The time left to give pages a meaning, as a range: about 0.8 to 2 ms a page on one core (measured
+ * 0.76 to 1.2 ms per page, wider for a busy computer).
+ */
+export const meaningEta = (pages: number): string => {
+	const lo = Math.round((pages * 0.8) / 1000);
+	const hi = Math.round((pages * 2) / 1000);
+	if (hi < 5) return "a few seconds left";
+	if (hi < 120) return `${Math.max(1, lo)} to ${hi} seconds left`;
+	return `${Math.max(1, Math.round(lo / 60))} to ${Math.round(hi / 60)} minutes left`;
+};
+
 export class JetSettingTab extends PluginSettingTab {
 	private page: SettingsPage = "open";
 	private query = "";
@@ -1218,6 +1230,25 @@ export class JetSettingTab extends PluginSettingTab {
 							? "counting…"
 							: "names are searchable already; text as each file is read",
 				});
+			}
+		}
+		const m = st.meaning;
+		if (m) {
+			// Find files by meaning: the pages given a meaning, in the background after their words.
+			const row = settingRow(o, "Meaning of pages");
+			const desc = row.parentElement
+				?.querySelector(".setting-item-info")
+				?.createDiv({ cls: "setting-item-description" });
+			if (desc) {
+				desc.appendText(`${m.pages.toLocaleString()} of ${m.allPages.toLocaleString()}`);
+				const left = Math.max(0, m.allPages - m.pages);
+				if (m.waiting > 0 && left > 0) {
+					const pct = m.allPages ? Math.floor((100 * m.pages) / m.allPages) : 0;
+					const pr = desc.createDiv({ cls: "fx-pr" });
+					pr.createEl("progress", { cls: "fx-prog", attr: { value: String(pct), max: "100" } });
+					pr.createSpan({ cls: "fx-pct", text: `${pct}%` });
+					desc.createDiv({ cls: "fx-eta", text: meaningEta(left) });
+				}
 			}
 		}
 		this.button(

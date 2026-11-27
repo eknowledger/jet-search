@@ -21,7 +21,7 @@ export type Fused = {
 	words: number;
 	wordsZ: number;
 	/** The meaning's closeness (cosine) and z, and where; null: the file has no vectors yet. */
-	meaning: { score: number; z: number; page: number; block: number } | null;
+	meaning: { score: number; z: number; page: number; block: number; ofBlocks: number } | null;
 	by: FoundBy;
 };
 
@@ -83,7 +83,7 @@ export const fuse = (
 			score,
 			words: ws,
 			wordsZ: (ws - mw) / sw,
-			meaning: c ? { score: c.score, z: mz, page: c.page, block: c.block } : null,
+			meaning: c ? { score: c.score, z: mz, page: c.page, block: c.block, ofBlocks: c.ofBlocks } : null,
 			by: ws > 0 ? (c && mz > 0 ? "both" : "words") : "meaning",
 		};
 	});

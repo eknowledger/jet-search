@@ -203,6 +203,7 @@ export class DocRouter {
 			now: () => this.d.now(),
 			budgetMs: this.d.budgetMs,
 			writer: this.d.writer,
+			onProgress: () => this.d.onProgress?.(),
 		});
 	}
 

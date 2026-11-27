@@ -54,6 +54,8 @@ export type FileHitIn = {
 	mtime: number;
 	ctime: number;
 	size: number;
+	/** When the search went by meaning: how this file was found ("meaning": no word of it is in the file). */
+	meaning?: { by: "words" | "meaning" | "both" };
 };
 
 /** The name a file row shows: the file name without its extension. */
@@ -101,7 +103,9 @@ export const fileItem = (
 		crumb: crumb(h.path),
 		meta: age(h.mtime, now),
 		icon: KIND_ICON[kind],
-		badge: badgeOf(h.path),
+		// Found by meaning alone: Jet's "by meaning" badge, as on notes; otherwise the file's kind.
+		badge: h.meaning?.by === "meaning" ? "by meaning" : badgeOf(h.path),
+		...(h.meaning?.by === "meaning" ? { meaning: true } : {}),
 		reasons: best.label ? [best.label] : [],
 		excerpt: best.text ? { text: best.text, marks: best.marks ?? [], more: 0 } : null,
 		hit: { terms },

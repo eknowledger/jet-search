@@ -14,6 +14,8 @@ export type DocMeaningMark = {
 	/** Its best page by meaning (unit number) and the block in it (0-based). */
 	page: number | null;
 	block: number | null;
+	/** Blocks in that page (Explain: "block 2 of 3"); null with no vectors. */
+	ofBlocks: number | null;
 	/** How far above the files' mean its closeness and its words stand (z-scores), and their sum. */
 	meaningZ: number;
 	wordsZ: number;
@@ -43,6 +45,9 @@ export type DocMeaningInfo =
 			/** Files with vectors and files still waiting for theirs. */
 			files: number;
 			waiting: number;
+			/** Pages with a meaning, of the pages of the files whose words are searchable. */
+			pages: number;
+			allPages: number;
 			/** Blocks scored, and the time the scan took. */
 			blocks: number;
 			scanMs: number;
@@ -58,6 +63,9 @@ export type DocMeaningStats = {
 	model: string;
 	files: number;
 	waiting: number;
+	/** Pages with a meaning, of the pages of the files whose words are searchable ("Meaning of pages"). */
+	pages: number;
+	allPages: number;
 	blocks: number;
 	bytes: number;
 	building: boolean;

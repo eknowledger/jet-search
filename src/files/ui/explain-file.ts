@@ -4,6 +4,7 @@
  * never shows page text, only counts and the reason in words.
  */
 import type { View } from "../../explain/view";
+import type { DocMeaningInfo, DocMeaningMark } from "../meaning/types";
 import { limitText, type NeverRule, reasonOf } from "./api";
 import { REASONS } from "./skipped";
 import { unitLabel } from "./kinds";
@@ -24,6 +25,9 @@ export type FileFacts = {
 	top: { score: number; unit: number };
 	/** Each page's own label, once its line came ("lines 40–80", "sheet Plan · rows 1–24"). */
 	labels?: Readonly<Record<number, string>>;
+	/** When the search went by meaning: how this file was found, and the answer's part of meaning. */
+	meaning?: DocMeaningMark;
+	info?: DocMeaningInfo;
 };
 
 /** A file view's own action buttons (beside Report issue). */
@@ -48,8 +52,66 @@ export const fileSetup = (meaning: boolean): Array<[string, string]> => [
 	["Word forms", "Notes only"],
 ];
 
+/** How a search that went by meaning too was set: by meaning (this file), or words and meaning fused. */
+const meaningSetup = (alone: boolean): Array<[string, string]> => [
+	["Look in", "Notes and files"],
+	["By", alone ? "Meaning" : "Words and meaning"],
+	["Files by meaning", "On"],
+];
+
+/** What a page is called in this file: a page in a PDF, a slide in a deck, a part elsewhere. */
+const nounOf = (path: string): string =>
+	/\.pdf$/iu.test(path) ? "page" : /\.(pptx?|odp|key)$/iu.test(path) ? "slide" : "part";
+
+/** Why a file found by meaning alone is listed: its closest page and block, and what the search scored. */
+const meaningView = (f: FileFacts, m: DocMeaningMark, info: Extract<DocMeaningInfo, { used: true }>): View => {
+	const noun = nounOf(f.path);
+	const where =
+		m.page !== null
+			? `Best ${noun} ${m.page.toLocaleString()} of ${f.pages.toLocaleString()}${
+					m.block !== null ? `, block ${m.block + 1}${m.ofBlocks ? ` of ${m.ofBlocks}` : ""}` : ""
+				}.`
+			: "";
+	const close =
+		m.closeness !== null
+			? ` Closeness ${fixed(m.closeness)}${info.lastCloseness !== null ? `; the last listed is ${fixed(info.lastCloseness)}` : ""}.`
+			: "";
+	return {
+		tone: "ok",
+		head: `Ranked ${f.rank.toLocaleString()} of ${f.of.toLocaleString()}, close in meaning`,
+		detail: `${where}${close}`.trim() || null,
+		tables: [
+			{
+				title: "How it was found",
+				head: [],
+				rows: [
+					[{ text: "Searched" }, { text: "By meaning, files included" }],
+					[
+						{ text: "Pages with a meaning" },
+						{ text: `${info.pages.toLocaleString()} of ${info.allPages.toLocaleString()}` },
+					],
+					[{ text: "Blocks scored" }, { text: info.blocks.toLocaleString() }],
+					[
+						{ text: "Words" },
+						{
+							text: f.matched
+								? `${f.matched} of the question's words ${f.matched === 1 ? "is" : "are"} in this file`
+								: `None of the question's words is on this ${noun}`,
+						},
+					],
+					[{ text: "Model" }, { text: info.model }],
+				],
+			},
+		],
+		notes: [],
+		setup: meaningSetup(true),
+	};
+};
+
 /** Why this file is in the list. */
 export const listedView = (f: FileFacts): View => {
+	const fused = f.info?.used ? f.info : null;
+	if (fused && f.meaning?.by === "meaning") return meaningView(f, f.meaning, fused);
 	const best = f.units.find((u) => u.n > 0);
 	const label = best ? (f.labels?.[best.n] ?? unitLabel(f.path, best.n, f.pages)) : "";
 	const where = best ? label.replace(/ of \d[\d,]*$/u, "") : "its name";
@@ -65,7 +127,7 @@ export const listedView = (f: FileFacts): View => {
 		: `Ranked ${ordinal(f.rank)}: ${f.matched} of ${f.words} words, best on ${where}`;
 	const rest = f.units.filter((u) => u.n > 0 && u !== best);
 	// Pages in a PDF, slides in a deck, parts elsewhere (a text file's windows, a sheet's blocks).
-	const noun = /\.pdf$/iu.test(f.path) ? "page" : /\.(pptx?|odp|key)$/iu.test(f.path) ? "slide" : "part";
+	const noun = nounOf(f.path);
 	const others = rest.map((u) => String(u.n));
 	// Pages by number; other kinds by their own labels when known ("lines 40–80").
 	const named = !/\.pdf$/iu.test(f.path) && rest.every((u) => f.labels?.[u.n]);
@@ -101,7 +163,7 @@ export const listedView = (f: FileFacts): View => {
 			{ title: "Why this rank", head: ["", "Score"], rows },
 		],
 		notes: [],
-		setup: fileSetup(false),
+		setup: fused ? meaningSetup(false) : fileSetup(false),
 	};
 };
 

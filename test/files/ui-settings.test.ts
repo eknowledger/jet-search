@@ -98,6 +98,72 @@ describe("the Files tab", () => {
 	});
 });
 
+describe("Find files by meaning in the Files tab", () => {
+	afterEach(() => {
+		document.body.replaceChildren();
+		vi.unstubAllGlobals();
+	});
+
+	it("shown only with search by meaning on, after the files card; its switch tells the files worker", async () => {
+		const { plugin, tab } = await make();
+		plugin.data.settings.files = true;
+		plugin.setFiles(true);
+		expect(textsOf(goTo(tab, "files"), ".jet-set-name")).not.toContain("Find files by meaning");
+		vi.spyOn(plugin.meaning, "available").mockReturnValue(true);
+		const sync = vi.spyOn(plugin.files!, "syncMeaning").mockResolvedValue();
+		const el = goTo(tab, "files");
+		expect(textsOf(el, ".jet-set-name").slice(0, 3)).toEqual([
+			"Search files",
+			"Find files by meaning",
+			"Search text in scans and images",
+		]);
+		expect(textsOf(el, ".jet-set-desc")).toContain(
+			"Also finds pages that say it in other words. Off until you turn it on.",
+		);
+		expect(plugin.data.settings.filesMeaning).toBe(false);
+		el.querySelector<HTMLElement>('[data-key="filesMeaning"]')?.click();
+		expect(plugin.data.settings.filesMeaning).toBe(true);
+		expect(sync).toHaveBeenCalled();
+		plugin.onunload();
+	});
+
+	it("the Files index card says how many pages have a meaning while they are given one", async () => {
+		const { plugin, tab } = await make();
+		plugin.data.settings.files = true;
+		plugin.setFiles(true);
+		const stats = {
+			files: 10,
+			indexed: 10,
+			queued: 0,
+			reading: 0,
+			failed: 0,
+			skipped: 0,
+			segments: 1,
+			bytes: 1000,
+			writer: true,
+			meaning: {
+				on: true,
+				model: "potion-base-8M",
+				files: 5,
+				waiting: 5,
+				pages: 61_200,
+				allPages: 119_036,
+				blocks: 1,
+				bytes: 1,
+				building: true,
+			},
+		};
+		(plugin.filesApi as unknown as { apply(s: unknown): void }).apply(stats);
+		const row = rowNamed(goTo(tab, "files"), "Meaning of pages");
+		expect(row?.textContent).toContain("61,200 of 119,036");
+		expect(row?.querySelector("progress")?.getAttribute("value")).toBe("51");
+		expect(row?.textContent).toMatch(/seconds left|minutes? left/);
+		(plugin.filesApi as unknown as { apply(s: unknown): void }).apply({ ...stats, meaning: undefined });
+		expect(rowNamed(goTo(tab, "files"), "Meaning of pages")).toBeNull();
+		plugin.onunload();
+	});
+});
+
 describe("the estimate", () => {
 	const s = normalizeData({}).settings;
 	it("counts by kind, leaves out notes, pictures and files over the limit, and says time as a range", () => {

@@ -25,6 +25,8 @@ export type IndexState = {
 	bytes: number;
 	skipped: number;
 	updatedAt: number | null;
+	/** Find files by meaning, when it is on: pages with a meaning of the pages searchable, still working. */
+	meaning?: { pages: number; allPages: number; waiting: number; building: boolean };
 };
 
 /** Why a file's text is not searchable, as the Skipped window groups them. */
@@ -340,6 +342,16 @@ export class FilesUiApi implements FilesApi {
 			bytes: s.bytes,
 			skipped: s.skipped + s.failed,
 			updatedAt: s.updatedAt ?? this.last.updatedAt,
+			...(s.meaning?.on
+				? {
+						meaning: {
+							pages: s.meaning.pages,
+							allPages: s.meaning.allPages,
+							waiting: s.meaning.waiting,
+							building: s.meaning.building,
+						},
+					}
+				: {}),
 		};
 		const changed = JSON.stringify({ ...next, updatedAt: 0 }) !== JSON.stringify({ ...this.last, updatedAt: 0 });
 		this.last = next;

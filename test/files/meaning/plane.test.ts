@@ -41,6 +41,25 @@ describe("the vector plane", () => {
 		expect(p.scan(q(0, 1, 0, 0), 10, (id) => id !== 10).top.map((c) => c.fileId)).toEqual([12, 11]);
 	});
 
+	it("says how many blocks the closest page has, and counts the pages with a meaning", () => {
+		const p = new VectorPlane("m", D, 256);
+		const f: FileVectors = {
+			fileId: 10,
+			sig: "a",
+			// Page 1 in three blocks, page 2 in one.
+			pages: [1, 1, 1, 2],
+			blocks: [0, 1, 2, 0],
+			data: Int8Array.from([127, 0, 0, 0, 0, 127, 0, 0, 0, 0, 127, 0, 0, 0, 0, 127]),
+		};
+		p.add(makeRecord(1, "m", D, 256, [f, file(11, "b", [1, 0, 0, 0])]));
+		const c = p.scan(q(0, 1, 0, 0), 10).of(10);
+		expect([c?.page, c?.block, c?.ofBlocks]).toEqual([1, 1, 3]);
+		expect(p.scan(q(0, 0, 0, 1), 10).of(10)?.ofBlocks).toBe(1);
+		expect(p.pages).toBe(3);
+		p.delete(10);
+		expect(p.pages).toBe(1);
+	});
+
 	it("a deleted or embedded-again file's old vectors are tombstones; the newest record wins", () => {
 		const p = new VectorPlane("m", D, 256);
 		p.add(makeRecord(1, "m", D, 256, [file(10, "a", [1, 0, 0, 0]), file(11, "b", [0, 1, 0, 0])]));
@@ -113,7 +132,7 @@ const scanOf = (c: Record<number, number>): Scan => {
 	const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
 	const sd = Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / xs.length);
 	const top = Object.entries(c)
-		.map(([id, score]) => ({ fileId: Number(id), score, page: 1, block: 0 }))
+		.map(([id, score]) => ({ fileId: Number(id), score, page: 1, block: 0, ofBlocks: 1 }))
 		.sort((a, b) => b.score - a.score);
 	return {
 		top,

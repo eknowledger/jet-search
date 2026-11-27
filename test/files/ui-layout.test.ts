@@ -106,6 +106,36 @@ describe("file rows", () => {
 		expect(new Set(subRows(f).map(rowKey)).size).toBe(2);
 	});
 
+	it("a file found by meaning alone has the by meaning badge and its closest page", () => {
+		const f = fileItem(
+			{
+				path: "Home/Flat/Documents/Tenancy handbook.pdf",
+				pages: 214,
+				units: [{ n: 37 }],
+				mtime: 0,
+				ctime: 0,
+				size: 1,
+				meaning: { by: "meaning" },
+			},
+			new Map(),
+			[],
+			0,
+		);
+		expect(f.badge).toBe("by meaning");
+		expect(f.meaning).toBe(true);
+		expect(f.reasons).toEqual(["page 37 of 214"]);
+		expect(f.icon).toBe("file-text");
+		// Found by words too: the kind's badge, as without meaning.
+		const both = fileItem(
+			{ path: "a.pdf", pages: 2, units: [{ n: 1 }], mtime: 0, ctime: 0, size: 1, meaning: { by: "both" } },
+			new Map(),
+			["deposit"],
+			0,
+		);
+		expect(both.badge).toBe("PDF");
+		expect(both.meaning).toBeUndefined();
+	});
+
 	it("a file found by its name only says so", () => {
 		const f = file("Archive/Atlas-site-photos.pdf", [0], 0);
 		expect(f.reasons).toEqual(["name only"]);

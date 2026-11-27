@@ -24,8 +24,8 @@ export type StageDeps = {
 	store: VectorStoreOps;
 	/** A file's stored units. */
 	text(fileId: number): Promise<readonly UnitText[]>;
-	/** Files whose words are searchable, with what they were read from. */
-	indexed(): Iterable<{ id: number; signature: string }>;
+	/** Files whose words are searchable, with what they were read from and their pages. */
+	indexed(): Iterable<{ id: number; signature: string; pages?: number }>;
 	/** The signature of a file whose words are searchable, or undefined (gone, not indexed). */
 	signature(fileId: number): string | undefined;
 	/** Word work is waiting: the stage stops until it is kicked again. */
@@ -39,6 +39,8 @@ export type StageDeps = {
 	groupMs?: number;
 	/** False in a window that only reads the index: it searches the vectors and builds none. */
 	writer?: boolean;
+	/** A record was stored (the settings' "Meaning of pages" moves on). */
+	onProgress?: () => void;
 };
 
 export type StageStatus = {
@@ -47,6 +49,9 @@ export type StageStatus = {
 	/** Files with vectors (or embedded and holding no known word), files waiting, blocks, bytes. */
 	files: number;
 	waiting: number;
+	/** Pages with a vector, and the pages of the files whose words are searchable. */
+	pages: number;
+	allPages: number;
 	blocks: number;
 	bytes: number;
 	building: boolean;
@@ -63,7 +68,7 @@ export class MeaningStage {
 	private groupStart = 0;
 	/** Files whose text could not be read this session (not tried again until they change). */
 	private readonly failed = new Map<number, string>();
-	private readonly d: Required<StageDeps>;
+	private readonly d: Required<Omit<StageDeps, "onProgress">> & Pick<StageDeps, "onProgress">;
 
 	constructor(
 		deps: StageDeps,
@@ -202,6 +207,7 @@ export class MeaningStage {
 		this.plane.add(r);
 		// A file that changed while its record was written loses it again.
 		for (const f of files) if (this.d.signature(f.fileId) !== f.sig) this.plane.delete(f.fileId);
+		this.d.onProgress?.();
 	}
 
 	/** Records half dead, or many small ones, rewritten as one. */
@@ -231,12 +237,18 @@ export class MeaningStage {
 
 	status(): StageStatus {
 		let waiting = 0;
-		for (const r of this.d.indexed()) if (this.plane.sigOf(r.id) !== r.signature) waiting++;
+		let allPages = 0;
+		for (const r of this.d.indexed()) {
+			if (this.plane.sigOf(r.id) !== r.signature) waiting++;
+			allPages += r.pages ?? 1;
+		}
 		return {
 			model: this.model.id,
 			dims: this.plane.dim,
 			files: this.plane.files,
 			waiting,
+			pages: this.plane.pages,
+			allPages,
 			blocks: this.plane.blocks,
 			bytes: this.plane.bytes,
 			building: this.building,

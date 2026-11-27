@@ -184,6 +184,80 @@ describe("the notes' first paint and the files", () => {
 	});
 });
 
+describe("files found by meaning", () => {
+	it("a meaning-only hit gets its badge, and Explain gets its mark and the answer's meaning", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		const info = {
+			used: true as const,
+			model: "potion-base-8M",
+			dims: 128,
+			files: 2,
+			waiting: 0,
+			pages: 8,
+			allPages: 8,
+			blocks: 12,
+			scanMs: 1,
+			lastCloseness: 0.4,
+			words: "deposit back",
+		};
+		const mark = (by: "meaning" | "words") => ({
+			by,
+			closeness: 0.6,
+			page: 2,
+			block: 0,
+			ofBlocks: 1,
+			meaningZ: 1,
+			wordsZ: 0,
+			fused: 1,
+		});
+		const answer: DocQueryReply = {
+			seq: 1,
+			hits: [
+				{
+					path: "h.pdf",
+					kind: "pdf",
+					score: 2,
+					matched: 0,
+					pages: 4,
+					units: [{ n: 2, score: 0.6 }],
+					meaning: mark("meaning"),
+				},
+				{
+					path: "w.pdf",
+					kind: "pdf",
+					score: 1,
+					matched: 1,
+					pages: 4,
+					units: [{ n: 1, score: 1 }],
+					meaning: mark("words"),
+				},
+			],
+			terms: [],
+			ms: 1,
+			meaning: info,
+		};
+		const s = session(fakeApi({ warm: true, answer: async () => answer }), c);
+		s.run(
+			"how do I get my deposit back",
+			[],
+			undefined,
+			(e) => paints.push(e),
+			(p) => p(NOTES),
+		);
+		await c.to(10);
+		const rows = (paints.at(-1) ?? []).filter((e) => e.type === "item" && e.path.endsWith(".pdf")) as Array<
+			Extract<Entry, { type: "item" }>
+		>;
+		expect(rows.map((r) => [r.path, r.badge, r.meaning])).toEqual([
+			["h.pdf", "by meaning", true],
+			["w.pdf", "PDF", undefined],
+		]);
+		expect(s.factsOf("h.pdf")?.meaning?.by).toBe("meaning");
+		expect(s.factsOf("h.pdf")?.info).toEqual(info);
+	});
+});
+
 describe("what the filters say", () => {
 	it("tags and properties are about notes; folders, dates and kinds narrow the files", () => {
 		expect(wantsOf([{ kind: "tag", tag: "#a" }], null, 0).files).toBe(false);

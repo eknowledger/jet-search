@@ -37,6 +37,94 @@ describe("Explain, for a file", () => {
 		expect(fileLines(v).join("\n")).not.toContain("Tax Return");
 	});
 
+	it("a file found by meaning: its rank, its closest page and block, what the search scored, no words", () => {
+		const v = listedView({
+			path: "Home/Flat/Documents/Tenancy handbook.pdf",
+			rank: 3,
+			of: 50,
+			words: 4,
+			matched: 0,
+			pages: 214,
+			score: 1.2,
+			top: { score: 2, unit: 1 },
+			units: [{ n: 37, score: 0.61 }],
+			meaning: {
+				by: "meaning",
+				closeness: 0.61,
+				page: 37,
+				block: 1,
+				ofBlocks: 3,
+				meaningZ: 2.1,
+				wordsZ: -0.2,
+				fused: 1.9,
+			},
+			info: {
+				used: true,
+				model: "potion-base-8M",
+				dims: 128,
+				files: 4800,
+				waiting: 8,
+				pages: 118_900,
+				allPages: 119_036,
+				blocks: 381_000,
+				scanMs: 30,
+				lastCloseness: 0.48,
+				words: "deposit back",
+			},
+		});
+		expect(v.head).toBe("Ranked 3 of 50, close in meaning");
+		expect(v.detail).toBe("Best page 37 of 214, block 2 of 3. Closeness 0.61; the last listed is 0.48.");
+		expect(v.tables.map((t) => t.title)).toEqual(["How it was found"]);
+		expect(v.tables[0]?.rows.map((r) => r.map((c) => c.text))).toEqual([
+			["Searched", "By meaning, files included"],
+			["Pages with a meaning", "118,900 of 119,036"],
+			["Blocks scored", "381,000"],
+			["Words", "None of the question's words is on this page"],
+			["Model", "potion-base-8M"],
+		]);
+		expect(v.setup).toEqual([
+			["Look in", "Notes and files"],
+			["By", "Meaning"],
+			["Files by meaning", "On"],
+		]);
+		// The report has counts, never the file's name.
+		expect(fileLines(v).join("\n")).not.toContain("Tenancy");
+	});
+
+	it("a file found by words in a search that went by meaning too says how the search was set", () => {
+		const v = listedView({
+			path: "a.pdf",
+			rank: 1,
+			of: 2,
+			words: 1,
+			matched: 1,
+			pages: 2,
+			score: 1,
+			top: { score: 1, unit: 1 },
+			units: [{ n: 1, score: 1 }],
+			meaning: { by: "both", closeness: 0.5, page: 1, block: 0, ofBlocks: 1, meaningZ: 1, wordsZ: 1, fused: 2 },
+			info: {
+				used: true,
+				model: "potion-base-8M",
+				dims: 128,
+				files: 2,
+				waiting: 0,
+				pages: 4,
+				allPages: 4,
+				blocks: 6,
+				scanMs: 1,
+				lastCloseness: 0.3,
+				words: "deposit",
+			},
+		});
+		expect(v.head).toBe("Ranked 1st: the word is on page 1");
+		expect(v.setup).toEqual([
+			["Look in", "Notes and files"],
+			["By", "Words and meaning"],
+			["Files by meaning", "On"],
+		]);
+	});
+
 	it("a missing file: why, in words, and what can be done", () => {
 		const big = missingView("Resources/Manuals.pdf", { state: "skipped", code: "size", size: 612e6 }, null, 200);
 		expect(big.view.head).toBe("Manuals.pdf is not searchable");

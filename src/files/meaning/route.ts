@@ -97,11 +97,23 @@ export class MeaningRoute {
 					model: st.model,
 					files: st.files,
 					waiting: st.waiting,
+					pages: st.pages,
+					allPages: st.allPages,
 					blocks: st.blocks,
 					bytes: st.bytes,
 					building: st.building,
 				}
-			: { on: false, model: "", files: 0, waiting: 0, blocks: 0, bytes: 0, building: false };
+			: {
+					on: false,
+					model: "",
+					files: 0,
+					waiting: 0,
+					pages: 0,
+					allPages: 0,
+					blocks: 0,
+					bytes: 0,
+					building: false,
+				};
 	}
 
 	/** Why this search does not go by meaning, or null when it does. */
@@ -174,6 +186,7 @@ export class MeaningRoute {
 					closeness: f.meaning?.score ?? null,
 					page: f.meaning?.page ?? null,
 					block: f.meaning?.block ?? null,
+					ofBlocks: f.meaning?.ofBlocks ?? null,
 					meaningZ: f.meaning?.z ?? 0,
 					wordsZ: f.wordsZ,
 					fused: f.score,
@@ -193,6 +206,8 @@ export class MeaningRoute {
 				dims: st.dims,
 				files: st.files,
 				waiting: st.waiting,
+				pages: st.pages,
+				allPages: st.allPages,
 				blocks: scan.blocks,
 				scanMs: scan.ms,
 				lastCloseness: last,
