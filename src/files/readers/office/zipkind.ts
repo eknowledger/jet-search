@@ -49,6 +49,54 @@ export const readOfficeZip = async (bytes: Uint8Array, ctx: ReadContext): Promis
 	}
 };
 
+/** Contexts of documents read from inside another one: they do not open their own embedded documents. */
+const EMBEDDED = new WeakSet<ReadContext>();
+
+/** Embedded documents larger than this (stored size) are not opened. */
+const EMBED_MAX_BYTES = 32 << 20;
+/** Most embedded documents read from one file. */
+const EMBED_MAX_COUNT = 32;
+
+const EMBED_NAME = /^(word|xl|ppt)\/embeddings\/[^/]+\.(docx|docm|xlsx|xlsm|pptx|pptm)$/i;
+
+/**
+ * The text of the Office documents embedded in an Office file (a workbook behind a chart, a document pasted
+ * as an object), one level deep and under caps of their own: [name, text] in part order. Damaged embedded
+ * documents are skipped; the deadline and the caps of the outer read still apply.
+ */
+export const embeddedTexts = async (zip: Zip, ctx: ReadContext): Promise<[string, string][]> => {
+	if (EMBEDDED.has(ctx)) return [];
+	const out: [string, string][] = [];
+	for (const [name, en] of zip.entries) {
+		if (out.length >= EMBED_MAX_COUNT) break;
+		if (!EMBED_NAME.test(name) || en.csize > EMBED_MAX_BYTES) continue;
+		checkDeadline(ctx);
+		const inner: ReadContext = {
+			ext: name.slice(name.lastIndexOf(".") + 1).toLowerCase(),
+			deadline: ctx.deadline,
+			limits: {
+				...ctx.limits,
+				maxInputBytes: EMBED_MAX_BYTES * 4,
+				maxInflatedBytes: Math.min(64 << 20, ctx.limits.maxInflatedBytes),
+				maxOutputChars: Math.min(1 << 20, ctx.limits.maxOutputChars),
+				maxUnits: 500,
+			},
+		};
+		EMBEDDED.add(inner);
+		try {
+			const bytes = await zip.bytes(en, { maxOut: EMBED_MAX_BYTES * 4 });
+			const r = await readOfficeZip(bytes, inner);
+			const text = r.units.map((u) => (u.extra ? u.text + "\n" + u.extra : u.text)).join("\n");
+			if (text.trim()) out.push([name.slice(name.lastIndexOf("/") + 1), text]);
+		} catch (e) {
+			if (e instanceof ReadError && e.code === "timeout") throw e;
+			if (e instanceof ZipError && e.code === "time") throw e;
+			// a damaged embedded document, or one above its caps: skipped
+		}
+	}
+	return out;
+};
+
 /** Refuses to start a read whose deadline has already passed. */
 export const checkDeadline = (ctx: ReadContext): void => {
 	if (performance.now() > ctx.deadline) throw new ReadError("timeout", "deadline passed");

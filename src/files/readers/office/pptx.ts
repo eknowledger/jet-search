@@ -10,7 +10,7 @@ import { coreProps, officeDocument, readRels, scanEntry } from "../common/parts"
 import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
-import { finish, readOfficeZip, startSink } from "./zipkind";
+import { addSliced, embeddedTexts, finish, readOfficeZip, startSink } from "./zipkind";
 
 /** Text of a SmartArt data part, a chart (titles and category labels in string caches) or a comments part. */
 const auxText = async (zip: Zip, path: string): Promise<string> => {
@@ -148,6 +148,48 @@ const slideText = async (zip: Zip, path: string): Promise<SlideText> => {
 	return { text: alts.length ? text + alts.join("\n") + "\n" : text, title, hidden, hf };
 };
 
+const MASTER_PART = /^ppt\/(slideMasters\/slideMaster|slideLayouts\/slideLayout)\d+\.xml$/;
+
+/**
+ * Free text on slide masters and layouts (a text box that is no placeholder: an organisation's name, a
+ * copyright line), each distinct paragraph once. Placeholder prompts ("Click to edit") are left out.
+ */
+const masterText = async (zip: Zip): Promise<string> => {
+	const seen = new Set<string>();
+	for (const [name, en] of zip.entries) {
+		if (!MASTER_PART.test(name)) continue;
+		let inSp = false;
+		let hasPh = false;
+		let inT = false;
+		let para = "";
+		let paras: string[] = [];
+		await scanEntry(zip, en, {
+			open(n, _a, sc) {
+				if (n === "p:sp") {
+					inSp = !sc;
+					hasPh = false;
+					paras = [];
+				} else if (n === "p:ph" && inSp) hasPh = true;
+				else if (n === "a:t") inT = !sc;
+			},
+			close(n) {
+				if (n === "a:t") inT = false;
+				else if (n === "a:p" && inSp) {
+					if (para.trim()) paras.push(para.trim());
+					para = "";
+				} else if (n === "p:sp") {
+					if (inSp && !hasPh) for (const x of paras) seen.add(x);
+					inSp = false;
+				}
+			},
+			text(t) {
+				if (inT && inSp) para += t;
+			},
+		});
+	}
+	return [...seen].join("\n");
+};
+
 export const pptxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadResult> => {
 	const doc = newDoc("pptx");
 	doc.meta = await coreProps(zip);
@@ -201,6 +243,9 @@ export const pptxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 	}
 	// the header, footer and date texts of slides and notes pages, each distinct text once
 	if (headFoot.size && !sink.full) sink.add("headers and footers", [...headFoot].join("\n"), undefined, k + 1);
+	const master = await masterText(zip);
+	if (master && !sink.full) addSliced(sink, "master slides", master);
+	for (const [name, text] of await embeddedTexts(zip, ctx)) if (!addSliced(sink, "embedded " + name, text)) break;
 	return finish(doc, sink, "pptx", doc.units.length);
 };
 

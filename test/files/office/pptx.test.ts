@@ -76,5 +76,38 @@ describe("pptx", () => {
 		expect(allText(r)).not.toContain("7");
 	});
 
+	it("reads free text on masters and layouts once, without placeholder prompts, and embedded workbooks", async () => {
+		const X = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+		const book = makeZip({
+			"[Content_Types].xml": "<Types/>",
+			"xl/workbook.xml": `<workbook ${X} xmlns:r="${R}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+			"xl/_rels/workbook.xml.rels": `<Relationships>${rel("rId1", "worksheet", "worksheets/sheet1.xml")}</Relationships>`,
+			"xl/worksheets/sheet1.xml": `<worksheet ${X}><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Walnut harbour arrivals</t></is></c></row></sheetData></worksheet>`,
+		});
+		const inner = makeZip({ "[Content_Types].xml": "<Types/>", "ppt/embeddings/deeper.xlsx": book });
+		const master = `<p:sldMaster ${NS}><p:cSld><p:spTree>${sp("title", "Click to edit Master title style")}${sp("", "Nebula Institute")}</p:spTree></p:cSld></p:sldMaster>`;
+		const layout = `<p:sldLayout ${NS}><p:cSld><p:spTree>${sp("", "Nebula Institute")}${sp("body", "Click to edit text")}</p:spTree></p:cSld></p:sldLayout>`;
+		const zip = makeZip({
+			"[Content_Types].xml": "<Types/>",
+			"ppt/presentation.xml": `<p:presentation ${NS}><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>`,
+			"ppt/_rels/presentation.xml.rels": `<Relationships>${rel("rId1", "slide", "slides/slide1.xml")}</Relationships>`,
+			"ppt/slides/slide1.xml": sld(sp("body", "Atlas chart")),
+			"ppt/slideMasters/slideMaster1.xml": master,
+			"ppt/slideLayouts/slideLayout1.xml": layout,
+			"ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx": book,
+			"ppt/embeddings/broken.docx": "not a zip",
+			"ppt/embeddings/nested.pptx": inner,
+		});
+		const r = await read(pptxReader, zip, "pptx");
+		expect(r.units.map((u) => u.label)).toEqual([
+			"slide 1",
+			"master slides",
+			"embedded Microsoft_Excel_Worksheet1.xlsx",
+		]);
+		expect(r.units[1]!.text).toBe("Nebula Institute");
+		expect(r.units[2]!.text).toContain("Walnut harbour arrivals");
+		expect(allText(r)).not.toContain("Click to edit");
+	});
+
 	robustness(pptxReader, "pptx", deck);
 });
