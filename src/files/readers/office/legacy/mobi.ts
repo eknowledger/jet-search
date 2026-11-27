@@ -171,6 +171,7 @@ export const extractMobi = (u8: Uint8Array, { maxBytes = 64e6, budget = makeBudg
 		if (extraFlags & 1) end -= ((rec[end - 1] ?? 0) & 3) + 1;
 		rec = rec.subarray(0, Math.max(0, end));
 		const o = comp === 2 ? palmLz77(rec, 4096 * 2 + 64) : comp === 17480 && huff ? huff(rec) : rec;
+		if (o !== rec) budget.charge(o.length); // decompressed bytes count against the file's budget
 		parts.push(o);
 		total += o.length;
 		if (total > maxBytes) break;

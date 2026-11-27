@@ -155,6 +155,7 @@ export const extractMsg = (u8: Uint8Array, opts: { budget?: Budget; noRtf?: bool
 			try {
 				const raw = decompressRtf(rtfBytes, budget.L.entryBytes);
 				if (raw) {
+					budget.charge(raw.length); // decompressed bytes count against the file's budget
 					const t = rtfToText(raw, 20e6, budget);
 					if (t) cand.push(t);
 				}

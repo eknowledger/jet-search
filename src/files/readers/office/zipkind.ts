@@ -133,6 +133,10 @@ export const embeddedTexts = async (zip: Zip, ctx: ReadContext): Promise<[string
 		try {
 			let bytes = await zip.bytes(en, { maxOut: Math.min(EMBED_MAX_BYTES * 4, left) });
 			if (bytes.length > inner.limits.maxInputBytes) continue;
+			// the inner caps from what is left now, after the entry itself was inflated
+			const now = shared.max - shared.used;
+			if (now <= 0) break;
+			inner.limits = { ...inner.limits, maxInflatedBytes: Math.min(64 << 20, now) };
 			let r: FileReadResult | null = null;
 			if (isCfb(bytes)) {
 				// an OLE object or a legacy file: a wrapped modern file ("Package"), else a legacy reader when on
@@ -182,7 +186,9 @@ export const pictureText = async (zip: Zip, ctx: ReadContext): Promise<string> =
 			// .emz, .wmz: decompressed once, charged to the shared counter; gzip inside gzip is not opened
 			let raw = bytes;
 			if (isGzip(bytes)) {
-				const cap = Math.max(0, Math.min(64 << 20, left));
+				// what is left now, after the entry itself was inflated (never the value read before it)
+				const cap = Math.min(64 << 20, shared.max - shared.used);
+				if (cap <= 0) break;
 				try {
 					raw = gunzip(bytes, cap) ?? new Uint8Array(0);
 				} finally {

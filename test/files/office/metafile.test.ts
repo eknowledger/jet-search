@@ -192,6 +192,23 @@ describe("pictures and OLE objects in Office files", () => {
 		expect(performance.now() - t0).toBeLessThan(10000);
 	});
 
+	it("caps a compressed picture by what is left after its own entry was inflated", async () => {
+		// a 4 MB incompressible comment, then 8 MB of zeros: the .emz is about 4 MB and inflates to 12 MB
+		const head = emf(extTextW("Atlas", 0));
+		const pic = new Uint8Array(head.length + (12 << 20));
+		pic.set(head.subarray(0, head.length - 20));
+		const dv = new DataView(pic.buffer);
+		dv.setUint32(head.length - 20, 70, true);
+		dv.setUint32(head.length - 16, 12 << 20, true);
+		let x = 7;
+		for (let i = head.length; i < head.length + (4 << 20); i++)
+			pic[i] = (x = (Math.imul(x, 1103515245) + 12345) >>> 0) >>> 24;
+		const emz = new Uint8Array(gzipSync(pic));
+		const c = ctx("pptx", { maxInflatedBytes: 6 << 20 });
+		await pptxReader.read(deck({ "ppt/media/big.emz": emz }), c);
+		expect(inflatedFor(c).used).toBeLessThanOrEqual((6 << 20) + (1 << 18));
+	});
+
 	it("three levels of nesting, each with bombs, stay under the file's one inflate cap", async () => {
 		const bombPic = (): Uint8Array => {
 			const head = emf(extTextW("Hazel", 0));
