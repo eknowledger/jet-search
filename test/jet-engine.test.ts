@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fieldsFromMarkdown, type NoteInput } from "../src/engine/fields";
+import { fieldsFromMarkdown, fieldsFromRaw, type NoteInput } from "../src/engine/fields";
 import { JetEngine } from "../src/engine/jet-engine";
 import { parseQuery } from "../src/engine/query";
 import { buildSegment, Segment } from "../src/engine/segment";
@@ -353,6 +353,60 @@ describe("Jet engine word forms and compounds", () => {
 		e.configure({ stemming: ["de"] });
 		e.warm();
 		expect(paths(e, "datenbank ")).toEqual(["db.md"]);
+	});
+});
+
+describe("an Excalidraw drawing", () => {
+	// The drawing plugin keeps the scene as one long base64 line in a fenced block; it is data, not words.
+	const blob = "N4KAkARALgngDg5QAuA9AigwvlqLJhGu8bVcA8BtAXQ".repeat(40);
+	const drawing = (fence: string) =>
+		`---\nexcalidraw-plugin: parsed\n---\n# Excalidraw Data\n## Text Elements\nLantern sketch ^a1b2\n\n%%\n## Drawing\n${fence}compressed-json\n${blob}\n${fence}\n%%\nafter the drawing`;
+
+	it("indexes the text elements, not the compressed scene", () => {
+		for (const fence of ["```", "````"]) {
+			const { fields } = fieldsFromMarkdown("Ideas/Sketch.excalidraw.md", drawing(fence));
+			expect(fields.body).toContain("lantern");
+			expect(fields.body).toContain("after");
+			expect(fields.body.some((t) => t.length > 40)).toBe(false);
+		}
+	});
+
+	it("does the same for what Obsidian gathered", () => {
+		const text = drawing("```");
+		const raw = {
+			path: "Sketch.excalidraw.md",
+			mtime: 0,
+			text,
+			bodyStart: text.indexOf("# Excalidraw"),
+			aliases: [],
+			headings: [],
+			tags: [],
+			links: [],
+			inLinks: 0,
+		};
+		const body = fieldsFromRaw(raw).fields.body;
+		expect(body).toEqual([
+			"excalidraw",
+			"data",
+			"text",
+			"elements",
+			"lantern",
+			"sketch",
+			"a1b2",
+			"1",
+			"2",
+			"drawing",
+			"after",
+			"the",
+			"drawing",
+		]);
+	});
+
+	it("keeps a compressed block that never closes out too, and leaves other code blocks alone", () => {
+		const open = fieldsFromMarkdown("a.md", `before\n\`\`\`compressed-json\n${blob}`).fields.body;
+		expect(open).toEqual(["before"]);
+		const code = fieldsFromMarkdown("b.md", '```json\n{"lantern": 1}\n```').fields.body;
+		expect(code).toContain("lantern");
 	});
 });
 
