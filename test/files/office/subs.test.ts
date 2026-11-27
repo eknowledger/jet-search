@@ -18,6 +18,17 @@ describe("subtitles", () => {
 		expect(allText(r)).toBe("Moonbridge at dawn");
 		expect(r.units[0]!.label).toBe("from 00:00:01");
 	});
+	it("keeps WebVTT notes, the title and named cue identifiers apart, and leaves styles and regions out", async () => {
+		const vtt =
+			"WEBVTT - Kiosk launch\nKind: captions\n\nSTYLE\n::cue { color: lime }\n\nREGION\nid:fred width:40%\n\n" +
+			"NOTE narration of the Atlas demo\nby Hazel\n\nintro\n00:01.000 --> 00:02.000\nMoonbridge at dawn\n\n" +
+			"2\n00:03.000 --> 00:04.000\nWalnut at dusk\n";
+		const r = await read(subsReader, utf8(vtt), "vtt");
+		expect(r.units.map((u) => u.label)).toEqual(["from 00:00:01", "notes and cue names"]);
+		expect(r.units[0]!.text).toBe("Moonbridge at dawn\nWalnut at dusk");
+		expect(r.units[1]!.text).toBe("Kiosk launch\nnarration of the Atlas demo\nby Hazel\nintro");
+		expect(allText(r)).not.toMatch(/lime|fred|captions/);
+	});
 	it("groups many cues into units labelled by their first cue", async () => {
 		const cues: string[] = [];
 		for (let i = 0; i < 300; i++)

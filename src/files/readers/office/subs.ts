@@ -11,7 +11,8 @@ import { decodeOrThrow, encodingFlags, finish } from "./text";
 
 const TS = /(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->/;
 
-export type SubsText = { text: string; off: Uint32Array; t: Uint32Array };
+/** `notes`: WebVTT comments, the title after WEBVTT and named cue identifiers. */
+export type SubsText = { text: string; off: Uint32Array; t: Uint32Array; notes: string[] };
 
 /** The cue texts joined by "\n", with the offset and start time (ms) of each cue. */
 export const extractSubs = (s: string): SubsText => {
@@ -34,21 +35,62 @@ export const extractSubs = (s: string): SubsText => {
 		cueStart = null;
 		buf = [];
 	};
+	// WebVTT comments (NOTE blocks), the title after WEBVTT and named cue identifiers: not cue text, kept apart
+	const notes: string[] = [];
+	let first = true; // the next line starts a block
+	let inNote = false;
+	let skipBlock = false; // a STYLE or REGION block
+	let pending: string | null = null; // the first line of a block, until it shows to be a cue identifier
 	for (const line of s.split(/\r?\n/)) {
 		const m = TS.exec(line);
 		if (m) {
 			flush();
+			if (pending !== null && !/^\d+$/.test(pending.trim())) notes.push(pending.trim());
+			pending = null;
+			first = false;
 			cueStart = (+(m[1] ?? 0) * 3600 + +m[2]! * 60 + +m[3]!) * 1000 + +m[4]!;
 			continue;
 		}
 		if (line.trim() === "") {
 			flush();
+			first = true;
+			inNote = false;
+			skipBlock = false;
+			pending = null;
 			continue;
 		}
-		if (cueStart !== null) buf.push(line);
+		if (first) {
+			first = false;
+			if (/^NOTE(\s|$)/.test(line)) {
+				inNote = true;
+				if (line.slice(4).trim()) notes.push(line.slice(4).trim());
+				continue;
+			}
+			if (/^WEBVTT(\s|$)/.test(line)) {
+				if (line.slice(6).trim())
+					notes.push(
+						line
+							.slice(6)
+							.replace(/^\s*-?\s*/, "")
+							.trim(),
+					);
+				skipBlock = true; // header settings follow
+				continue;
+			}
+			if (/^(STYLE|REGION)\s*$/.test(line)) {
+				skipBlock = true;
+				continue;
+			}
+			if (cueStart === null) {
+				pending = line;
+				continue;
+			}
+		}
+		if (inNote) notes.push(line.trim());
+		else if (!skipBlock && cueStart !== null) buf.push(line);
 	}
 	flush();
-	return { text, off: Uint32Array.from(off), t: Uint32Array.from(t) };
+	return { text, off: Uint32Array.from(off), t: Uint32Array.from(t), notes };
 };
 
 const p2 = (n: number): string => (n < 10 ? "0" : "") + String(n);
@@ -83,6 +125,10 @@ export const subsReader: FileReader = {
 					k0 = k;
 				}
 			}
+			if (r.notes.length && !sink.full)
+				sink.addSliced("notes and cue names", r.notes.join("\n"), (j) =>
+					j === 1 ? "notes and cue names" : `notes and cue names, part ${j}`,
+				);
 			return finish("subtitles", sink, encodingFlags(d));
 		}),
 };
