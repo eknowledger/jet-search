@@ -88,4 +88,25 @@ describe("MOBI books", () => {
 		const r = await mobiReader.read(palm("BOOKMOBI", 2, 65001, [lz([0x41])]), ctx("mobi", { maxOutputChars: 15 }));
 		expect(r.flags).toContain("truncated");
 	});
+	it("a trailing-entry size that read as a negative number no longer sends the reader crawling (it hung)", async () => {
+		const book = palm("BOOKMOBI", 1, 65001, [
+			utf8("Walnut grove"),
+			Uint8Array.of(...utf8("Kiosk"), 0x88, 0, 0, 0, 0),
+		]);
+		// a longer record 0 with the extra-data flags (bits 1 and 2: two trailing entries per text record)
+		const r0At = (book[78]! << 24) | (book[79]! << 16) | (book[80]! << 8) | book[81]!;
+		const grown = new Uint8Array(book.length + 0x20);
+		grown.set(book.subarray(0, r0At + 0xe8));
+		grown.set(book.subarray(r0At + 0xe8), r0At + 0x108);
+		for (let i = 0; i < 2; i++) {
+			const o = 78 + (i + 1) * 8;
+			const v = ((grown[o]! << 24) | (grown[o + 1]! << 16) | (grown[o + 2]! << 8) | grown[o + 3]!) + 0x20;
+			grown.set([(v >>> 24) & 255, (v >> 16) & 255, (v >> 8) & 255, v & 255], o);
+		}
+		grown.set([0, 6], r0At + 0xf2); // two trailing entries: the second walked back from the far end
+		const t0 = performance.now();
+		const code = await failure(() => mobiReader.read(grown, ctx("mobi")));
+		expect(["ok", "corrupt"]).toContain(code);
+		expect(performance.now() - t0).toBeLessThan(1000);
+	});
 });

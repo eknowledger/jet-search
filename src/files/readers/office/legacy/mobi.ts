@@ -152,19 +152,21 @@ export const extractMobi = (u8: Uint8Array, { maxBytes = 64e6, budget = makeBudg
 		budget.tick();
 		let rec = u8.subarray(offs[i], offs[i + 1]);
 		let end = rec.length;
+		// trailing entries, each ending in a backward varint of its size: read unsigned, at most 4 bytes, and the
+		// end never leaves the record (a signed size used to push it far past the record and the walk back crawled)
 		for (let b = 15; b >= 1; b--)
 			if (extraFlags & (1 << b)) {
 				let sz = 0;
 				let sh = 0;
-				let k = end - 1;
+				let k = Math.min(end, rec.length) - 1;
 				for (;;) {
 					const v = rec[k] ?? 0;
-					sz |= (v & 0x7f) << sh;
+					sz += (v & 0x7f) * 2 ** sh;
 					sh += 7;
-					if (v & 0x80 || k <= 0) break;
+					if (v & 0x80 || k <= 0 || sh >= 28) break;
 					k--;
 				}
-				end -= sz;
+				end = Math.max(0, Math.min(end, rec.length) - sz);
 			}
 		if (extraFlags & 1) end -= ((rec[end - 1] ?? 0) & 3) + 1;
 		rec = rec.subarray(0, Math.max(0, end));
