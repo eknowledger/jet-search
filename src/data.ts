@@ -68,6 +68,8 @@ export type JetSettings = {
 	traceMinutes: number;
 	/** Record a trace from the next time Obsidian starts (it clears itself when that has started). */
 	traceNextStart: boolean;
+	/** Files (preview): search inside the vault's other files too. Off by default. */
+	files: boolean;
 };
 
 export const DEFAULT_SETTINGS: JetSettings = {
@@ -91,6 +93,7 @@ export const DEFAULT_SETTINGS: JetSettings = {
 	fixKeys: true,
 	traceMinutes: DEFAULT_TRACE_MINUTES,
 	traceNextStart: false,
+	files: false,
 };
 
 /** Per note: a frecency score (decays with a 30-day half-life) and when it was last opened. */
@@ -176,6 +179,7 @@ export const normalizeData = (raw: unknown): JetData => {
 			? (s.traceMinutes as number)
 			: DEFAULT_TRACE_MINUTES,
 		traceNextStart: s.traceNextStart === true,
+		files: s.files === true,
 	};
 	const scopeUses: Record<string, number> = {};
 	if (r.scopeUses && typeof r.scopeUses === "object")

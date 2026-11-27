@@ -175,6 +175,19 @@ export abstract class SettingPage {
 
 export const moment = Object.assign(() => ({}), { locale: () => "en" });
 
+/** Obsidian's picker with suggestions computed per query (tests read `getSuggestions`). */
+export class SuggestModal<T> extends Modal {
+	placeholder = "";
+	setPlaceholder(p: string): void {
+		this.placeholder = p;
+	}
+	getSuggestions(_query: string): T[] | Promise<T[]> {
+		return [];
+	}
+	renderSuggestion(_item: T, _el: HTMLElement): void {}
+	onChooseSuggestion(_item: T, _evt: MouseEvent | KeyboardEvent): void {}
+}
+
 /** Obsidian's fuzzy picker: `choose(text)` picks the item whose text includes it (tests). */
 export class FuzzySuggestModal<T> extends Modal {
 	placeholder = "";
@@ -250,6 +263,11 @@ export class Vault {
 		let n = 0;
 		for (const set of this.listeners.values()) n += set.size;
 		return n;
+	}
+
+	/** Raise a vault event, as Obsidian does (tests). */
+	emit(name: string, ...args: unknown[]): void {
+		for (const cb of this.listeners.get(name) ?? []) cb(...args);
 	}
 }
 

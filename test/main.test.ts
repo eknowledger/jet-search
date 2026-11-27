@@ -44,6 +44,7 @@ describe("plugin start", () => {
 			"open-in-note",
 			"support-info",
 			"explain",
+			"files-search",
 			"trace-start",
 			"trace-stop",
 		]);
@@ -63,6 +64,61 @@ describe("plugin start", () => {
 		expect(app.vault.listenerCount()).toBe(0);
 		expect(app.workspace.layoutReadyCallbacks).toHaveLength(1);
 		expect(workers).toBe(0);
+	});
+
+	it("with Files off makes nothing for files: no worker, no database, nothing done on vault events", async () => {
+		const names: string[] = [];
+		vi.stubGlobal(
+			"Worker",
+			class {
+				constructor(_url: string, opts?: { name?: string }) {
+					names.push(opts?.name ?? "");
+				}
+				postMessage(): void {}
+				terminate(): void {}
+			},
+		);
+		let opened = 0;
+		vi.stubGlobal("indexedDB", { open: () => (opened++, {}) });
+		const { app, plugin } = make();
+		Object.assign(app.metadataCache, { on: () => ({ off: () => {} }) });
+		await plugin.onload();
+		for (const cb of app.workspace.layoutReadyCallbacks.splice(0)) cb();
+		const { TFile } = await import("obsidian");
+		const f = new TFile("Docs/plan.txt");
+		app.vault.files.set(f.path, f);
+		for (const e of ["create", "modify", "delete"]) app.vault.emit(e, f);
+		app.vault.emit("rename", f, "Docs/old.txt");
+		expect(plugin.files).toBeNull();
+		expect(names).not.toContain("jet-search-files");
+		expect(opened).toBe(0);
+		expect(plugin.commands.find((c) => c.id === "files-search")).toBeDefined();
+		plugin.onunload();
+	});
+
+	it("with Files on, waits for the first files search before starting its worker", async () => {
+		const names: string[] = [];
+		vi.stubGlobal(
+			"Worker",
+			class {
+				constructor(_url: string, opts?: { name?: string }) {
+					names.push(opts?.name ?? "");
+				}
+				postMessage(): void {}
+				terminate(): void {}
+			},
+		);
+		const { app, plugin } = make();
+		(plugin as unknown as { data: unknown }).data = { settings: { files: true } };
+		Object.assign(app.metadataCache, { on: () => ({ off: () => {} }) });
+		await plugin.onload();
+		expect(plugin.files).toBeNull();
+		for (const cb of app.workspace.layoutReadyCallbacks.splice(0)) cb();
+		expect(plugin.files).not.toBeNull();
+		expect(names).not.toContain("jet-search-files");
+		plugin.setFiles(false);
+		expect(plugin.files).toBeNull();
+		plugin.onunload();
 	});
 
 	it("tells Jade it is on at start and off at unload, so Jade's search steps aside and back", async () => {

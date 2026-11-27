@@ -32,6 +32,8 @@ import { KIND, trace } from "./diag/trace";
 import { TraceIndicator, tell } from "./diag/trace-ui";
 import { Explainer } from "./explain/explainer";
 import { keepExplained } from "./explain/last";
+import { JetFiles } from "./files/files";
+import { FilesPreviewModal } from "./files/ui/preview-modal";
 
 /** The first build starts this long after the layout is ready, the first time (within 5 s). */
 const FIRST_BUILD_DELAY_MS = 3000;
@@ -82,6 +84,8 @@ export default class JetSearchPlugin extends Plugin {
 	private readonly traceIndicator = new TraceIndicator(this);
 	/** The Report issue window, while it is open. */
 	private support: SupportModal | null = null;
+	/** Files (preview), only while it is on: null means no worker, no database and nothing done on vault events. */
+	files: JetFiles | null = null;
 	readonly save = debounce(() => void this.saveData(this.data), 1000, true);
 
 	async onload(): Promise<void> {
@@ -234,6 +238,16 @@ export default class JetSearchPlugin extends Plugin {
 		this.addCommand({ id: "support-info", name: "Report issue", callback: () => this.supportInfo() });
 		this.addCommand({ id: "explain", name: "Explain why a note is found", callback: () => this.explainSearch() });
 		this.addCommand({
+			id: "files-search",
+			name: "Search files (preview)",
+			checkCallback: (checking) => {
+				const files = this.files;
+				if (!files) return false;
+				if (!checking) new FilesPreviewModal(this.app, files).open();
+				return true;
+			},
+		});
+		this.addCommand({
 			id: "trace-start",
 			name: "Start recording a trace",
 			checkCallback: (checking) => {
@@ -305,6 +319,8 @@ export default class JetSearchPlugin extends Plugin {
 		this.modal?.close();
 		this.support?.close();
 		this.feeder.stop();
+		this.files?.stop();
+		this.files = null;
 		this.watcher.stop();
 		this.jade?.stop();
 		if (this.sleepTimer !== null) window.clearTimeout(this.sleepTimer);
@@ -542,10 +558,16 @@ export default class JetSearchPlugin extends Plugin {
 				this.filterSets.invalidate();
 				if (f instanceof TFile) this.search.nameChanged(f);
 				this.feeder.touch(f, "upsert");
+				this.files?.touch(f, "upsert");
 				this.watcher.changed();
 			}),
 		);
-		this.registerEvent(vault.on("modify", (f) => this.feeder.touch(f, "upsert")));
+		this.registerEvent(
+			vault.on("modify", (f) => {
+				this.feeder.touch(f, "upsert");
+				this.files?.touch(f, "upsert");
+			}),
+		);
 		this.registerEvent(
 			vault.on("rename", (f, old) => {
 				this.filterSets.invalidate();
@@ -556,6 +578,7 @@ export default class JetSearchPlugin extends Plugin {
 					this.scopes.renamed(f, old);
 				}
 				this.feeder.rename(f, old);
+				this.files?.rename(f, old);
 				this.watcher.changed();
 			}),
 		);
@@ -567,6 +590,7 @@ export default class JetSearchPlugin extends Plugin {
 				this.search.nameDeleted(f.path);
 				this.scopes.deleted(f.path);
 				this.feeder.touch(f, "delete");
+				this.files?.touch(f, "delete");
 				this.shapes.delete(f.path);
 				this.watcher.changed();
 			}),
@@ -588,6 +612,8 @@ export default class JetSearchPlugin extends Plugin {
 			}),
 		);
 		this.registerEvent(this.app.workspace.on("editor-change", () => this.feeder.typing()));
+		// Files, when on: the object only (its worker waits for the first files search).
+		if (this.data.settings.files && !this.files) this.files = this.newFiles();
 		// The first time Jet is enabled the index is built without waiting for a search.
 		// The timer goes with the plugin: turned off within the delay, nothing is built.
 		if (this.data.indexedAt === null) {
@@ -634,6 +660,23 @@ export default class JetSearchPlugin extends Plugin {
 		} catch (e) {
 			fail("jade.join", "Jet Search: Jade could not be joined", e);
 		}
+	}
+
+	private newFiles(): JetFiles {
+		return new JetFiles(this.app, vaultId(this.app), () => this.data.settings.exclude);
+	}
+
+	/** Files turned on (its first discovery runs now) or off (its worker stops; its index is kept). */
+	setFiles(on: boolean): void {
+		if (!this.built) return;
+		if (!on) {
+			this.files?.stop();
+			this.files = null;
+			return;
+		}
+		if (this.files) return;
+		this.files = this.newFiles();
+		void this.files.catchUp().catch((e: unknown) => noted("files.catch-up", e));
 	}
 
 	/** Omnisearch's ids, taken while nothing holds them (Omnisearch off). */

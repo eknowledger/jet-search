@@ -105,6 +105,7 @@ export class JetSettingTab extends PluginSettingTab {
 		if (key === "bothLayout") return s.bothLayout;
 		if (key === "meaningLong") return s.meaningLong;
 		if (key === "answers") return s.answers;
+		if (key === "files") return s.files;
 		if (key.startsWith(STEM)) return s.stemming.includes(key.slice(STEM.length));
 		switch (key) {
 			case "tapKey":
@@ -245,6 +246,10 @@ export class JetSettingTab extends PluginSettingTab {
 				break;
 			case "fixKeys":
 				s.fixKeys = value === true;
+				break;
+			case "files":
+				s.files = value === true;
+				this.owner.setFiles(s.files);
 				break;
 			case "exclude":
 				s.exclude = String(value)
@@ -998,6 +1003,14 @@ export class JetSettingTab extends PluginSettingTab {
 			"mod-warning",
 		);
 		settingRow(o, "Updated", x.updated);
+		// Files, a preview: one switch until its own settings are built.
+		const f = this.card(body, {
+			icon: "files",
+			name: "Files (preview)",
+			desc: "Also search the text inside text, code, csv, json, canvas and drawing files. Off by default.",
+			aliases: "files documents pdf canvas json csv code",
+		});
+		this.toggle(f.row, "files");
 	}
 
 	// ── Advanced ───────────────────────────────────────────────────────────────
