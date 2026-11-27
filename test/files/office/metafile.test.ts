@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { makeBudget } from "../../../src/files/readers/common/budget";
 import { useLegacyForEmbedded } from "../../../src/files/readers/office";
 import { docxReader } from "../../../src/files/readers/office/docx";
-import { metafileText } from "../../../src/files/readers/office/metafile";
+import { gunzip, metafileText } from "../../../src/files/readers/office/metafile";
 import { pptxReader } from "../../../src/files/readers/office/pptx";
 import { stream, utf16 as utf16le, writeCfb } from "./cfb-writer";
 import { allText, makeZip, read } from "./helpers";
@@ -100,7 +100,8 @@ describe("metafile text", () => {
 			extTextOut(cp1251("Привет"), 30),
 		);
 		expect(metafileText(pic)).toBe("Cobalt\nПривет");
-		expect(metafileText(new Uint8Array(gzipSync(pic)))).toBe("Cobalt\nПривет");
+		expect(metafileText(gunzip(new Uint8Array(gzipSync(pic)), 1 << 20)!)).toBe("Cobalt\nПривет");
+		expect(metafileText(new Uint8Array(gzipSync(pic)))).toBe(""); // never opens gzip itself
 	});
 	it("stops at records that do not fit, strings past their record, and the deadline", () => {
 		const bad = emf(extTextW("Hazel", 0));
@@ -168,6 +169,27 @@ describe("pictures and OLE objects in Office files", () => {
 			),
 		});
 		expect(allText(await read(docxReader, doc, "docx"))).toContain("Kiosk");
+	});
+
+	it("compressed pictures share the outer inflate cap, and gzip inside gzip is not opened", async () => {
+		// each picture inflates to about 8 MB: its text, then one large comment record
+		const bomb = (k: number): Uint8Array => {
+			const head = emf(extTextW(`Walnut label ${k}`, 0));
+			const pic = new Uint8Array(head.length + (8 << 20));
+			pic.set(head.subarray(0, head.length - 20));
+			new DataView(pic.buffer).setUint32(head.length - 20, 70, true);
+			new DataView(pic.buffer).setUint32(head.length - 16, 8 << 20, true);
+			return new Uint8Array(gzipSync(pic));
+		};
+		const files: Record<string, Uint8Array> = {};
+		for (let k = 0; k < 40; k++) files[`ppt/media/image${k}.emz`] = bomb(k);
+		files["ppt/media/nested.emz"] = new Uint8Array(gzipSync(gzipSync(Buffer.alloc(64 << 20))));
+		const t0 = performance.now();
+		const r = await read(pptxReader, deck(files), "pptx", { maxInflatedBytes: 24 << 20 });
+		const u = r.units.find((x) => x.label === "text in pictures");
+		expect(u?.text).toContain("Walnut label");
+		expect((u?.text.split("\n") ?? []).length).toBeLessThanOrEqual(3); // about 24 MB / 8 MB, not 40 times 8 MB
+		expect(performance.now() - t0).toBeLessThan(10000);
 	});
 
 	it("reads an OLE object that wraps a modern Office file, and legacy ones only when they are turned on", async () => {

@@ -79,6 +79,8 @@ class Lines {
 	}
 }
 
+export const isGzip = (b: Uint8Array): boolean => b[0] === 0x1f && b[1] === 0x8b;
+
 /** The bytes of a gzip member (the .emz/.wmz form), inflated under a cap; null when it is not gzip. */
 export const gunzip = (b: Uint8Array, maxOut: number): Uint8Array | null => {
 	if (b.length < 18 || b[0] !== 0x1f || b[1] !== 0x8b || b[2] !== 8) return null;
@@ -195,9 +197,12 @@ const wmfText = (b: Uint8Array, budget: Budget): string => {
 	return lines.text();
 };
 
-/** The text drawn in an EMF or WMF picture (plain or gzip-compressed), "" when there is none or it is not one. */
-export const metafileText = (bytes: Uint8Array, budget: Budget = makeBudget(), maxOut = 64 << 20): string => {
-	const b = gunzip(bytes, maxOut) ?? bytes;
+/**
+ * The text drawn in an EMF or WMF picture, "" when there is none or it is not one. The bytes must already be
+ * decompressed (`gunzip` for .emz/.wmz, once, by the caller under its budget): gzip here is never opened.
+ */
+export const metafileText = (bytes: Uint8Array, budget: Budget = makeBudget()): string => {
+	const b = bytes;
 	if (b.length >= 44 && u32(b, 0) === 1 && u32(b, 40) === 0x464d4520) return emfText(b, budget); // " EMF"
 	if (b.length >= 18 && (u32(b, 0) === 0x9ac6cdd7 || ((u16(b, 0) === 1 || u16(b, 0) === 2) && u16(b, 2) === 9)))
 		return wmfText(b, budget);

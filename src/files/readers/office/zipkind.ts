@@ -11,7 +11,7 @@ import { isZip, openZipFor } from "../common/parts";
 import { ZipError, type Zip } from "../common/zip";
 import { ReadError, type FileReader, type FileReadResult, type ReadContext } from "../types";
 import { docxFromZip } from "./docx";
-import { gunzip, metafileText } from "./metafile";
+import { gunzip, isGzip, metafileText } from "./metafile";
 import { epubFromZip } from "./epub";
 import { odfFromZip } from "./odf";
 import { pptxFromZip } from "./pptx";
@@ -50,6 +50,16 @@ export const readOfficeZip = async (bytes: Uint8Array, ctx: ReadContext): Promis
 		default:
 			throw new ZipError("unknown zip kind", "kind");
 	}
+};
+
+/**
+ * What the embedded documents and the compressed pictures of one zip have inflated so far: one counter, so
+ * together with the zip's own output they never pass the context's `maxInflatedBytes`.
+ */
+const SPENT = new WeakMap<Zip, number>();
+const spent = (zip: Zip): number => SPENT.get(zip) ?? 0;
+const spend = (zip: Zip, n: number): void => {
+	SPENT.set(zip, spent(zip) + n);
 };
 
 /** Contexts of documents read from inside another one: they never open embedded documents themselves (depth 1). */
@@ -110,12 +120,11 @@ export const embeddedTexts = async (zip: Zip, ctx: ReadContext): Promise<[string
 	const out: [string, string][] = [];
 	let count = 0;
 	let stored = 0;
-	let innerOut = 0;
 	for (const [name, en] of zip.entries) {
 		if (!EMBED_NAME.test(name) || en.csize > EMBED_MAX_BYTES) continue;
 		if (++count > EMBED_MAX_COUNT || (stored += en.csize) > EMBED_MAX_TOTAL) break;
 		checkDeadline(ctx);
-		const left = ctx.limits.maxInflatedBytes - zip.totalOut() - innerOut;
+		const left = ctx.limits.maxInflatedBytes - zip.totalOut() - spent(zip);
 		if (left <= 1 << 16) break; // the shared inflate budget is spent
 		const inner: ReadContext = {
 			ext: name.slice(name.lastIndexOf(".") + 1).toLowerCase(),
@@ -156,7 +165,7 @@ export const embeddedTexts = async (zip: Zip, ctx: ReadContext): Promise<[string
 			if ((e instanceof ZipError || e instanceof LimitError) && e.code === "time") throw e;
 			// a damaged embedded document, or one above its caps: skipped
 		} finally {
-			if (innerZip) innerOut += innerZip.totalOut();
+			if (innerZip) spend(zip, innerZip.totalOut());
 		}
 	}
 	return out;
@@ -172,18 +181,26 @@ const PICTURE_MAX_COUNT = 200;
 export const pictureText = async (zip: Zip, ctx: ReadContext): Promise<string> => {
 	const seen = new Set<string>();
 	let count = 0;
-	let innerOut = 0;
 	const budget = budgetFor(ctx);
 	for (const [name, en] of zip.entries) {
 		if (!PICTURE_NAME.test(name) || en.csize > EMBED_MAX_BYTES) continue;
 		if (++count > PICTURE_MAX_COUNT) break;
 		checkDeadline(ctx);
-		const left = ctx.limits.maxInflatedBytes - zip.totalOut() - innerOut;
+		const left = ctx.limits.maxInflatedBytes - zip.totalOut() - spent(zip);
 		if (left <= 1 << 16) break;
 		try {
 			const bytes = await zip.bytes(en, { maxOut: Math.min(EMBED_MAX_BYTES * 4, left) });
-			const raw = gunzip(bytes, Math.max(0, Math.min(64 << 20, left - bytes.length))) ?? bytes; // .emz, .wmz
-			if (raw !== bytes) innerOut += raw.length;
+			// .emz, .wmz: decompressed once, charged to the shared counter; gzip inside gzip is not opened
+			let raw = bytes;
+			if (isGzip(bytes)) {
+				const cap = Math.max(0, Math.min(64 << 20, left - bytes.length));
+				try {
+					raw = gunzip(bytes, cap) ?? new Uint8Array(0);
+				} finally {
+					spend(zip, raw === bytes ? cap : raw.length); // a picture that hit its cap is charged the cap
+				}
+				if (isGzip(raw)) continue;
+			}
 			const t = metafileText(raw, budget);
 			for (const line of t.split("\n")) if (line.trim()) seen.add(line);
 		} catch (e) {
