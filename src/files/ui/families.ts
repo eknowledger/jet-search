@@ -3,7 +3,7 @@
  * switch. Pure: discovery, the estimate and the Kind counts all ask here which family an extension is in
  * and whether it is on.
  */
-import { FILE_EXTENSIONS } from "../readers/exts";
+import { FILE_EXTENSIONS, LEGACY_EXTENSIONS } from "../readers/exts";
 
 export type FamilyId = "pdf" | "office" | "ebook" | "text" | "canvas" | "mail" | "legacy";
 
@@ -14,13 +14,50 @@ const OWN: ReadonlyArray<Family> = [
 	{
 		id: "office",
 		name: "Word, Excel, PowerPoint and OpenDocument",
-		exts: ["docx", "xlsx", "pptx", "odt", "ods", "odp"],
+		// With the macro-enabled files, templates and shows, and flat OpenDocument files.
+		exts: [
+			"docx",
+			"xlsx",
+			"pptx",
+			"odt",
+			"ods",
+			"odp",
+			"docm",
+			"dotx",
+			"dotm",
+			"xlsm",
+			"xltx",
+			"xltm",
+			"pptm",
+			"ppsx",
+			"ppsm",
+			"potx",
+			"potm",
+			"odg",
+			"ott",
+			"ots",
+			"otp",
+			"fodt",
+			"fods",
+			"fodp",
+		],
 		default: true,
 	},
-	{ id: "ebook", name: "Ebooks and web pages", exts: ["epub", "html", "htm", "rtf", "fb2"], default: true },
-	{ id: "canvas", name: "Canvas and notebooks", exts: ["canvas", "excalidraw", "ipynb"], default: true },
-	{ id: "mail", name: "Mail and subtitles", exts: ["eml", "mbox", "srt", "vtt"], default: true },
-	{ id: "legacy", name: "Older Office formats", exts: ["doc", "xls", "ppt"], default: false },
+	{
+		id: "ebook",
+		name: "Ebooks and web pages",
+		exts: ["epub", "html", "htm", "rtf", "fb2", "xhtml"],
+		default: true,
+	},
+	{
+		id: "canvas",
+		name: "Canvas and notebooks",
+		exts: ["canvas", "excalidraw", "ipynb", "excalidrawlib"],
+		default: true,
+	},
+	{ id: "mail", name: "Mail and subtitles", exts: ["eml", "mbox", "srt", "vtt", "mbx"], default: true },
+	// Word, Excel and PowerPoint 97 to 2003, Outlook messages, Mobipocket books and Apple iWork.
+	{ id: "legacy", name: "Older Office formats", exts: [...LEGACY_EXTENSIONS], default: false },
 ];
 
 const TAKEN = new Set(OWN.flatMap((f) => f.exts));
