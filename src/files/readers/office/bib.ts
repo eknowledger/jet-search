@@ -57,10 +57,14 @@ export const bibRecords = (s: string): BibRecord[] => {
 		let q = re.lastIndex;
 		while (space(q)) q++;
 		const k0 = q;
-		while (q < s.length && s[q] !== "," && !space(q)) q++;
+		// a key has no comma, space or "@" and at most 256 characters; anything else is not an entry head
+		while (q < s.length && q - k0 < 256 && s[q] !== "," && s[q] !== "@" && !space(q)) q++;
 		const key = s.slice(k0, q);
 		while (space(q)) q++;
-		if (s[q] !== ",") continue; // not an entry head: search on after the "{"
+		if (s[q] !== ",") {
+			re.lastIndex = q; // no head starts inside what was just scanned: search on from here, never twice
+			continue;
+		}
 		let p = q + 1;
 		re.lastIndex = p;
 		const fields: string[] = [];

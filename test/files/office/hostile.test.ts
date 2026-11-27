@@ -158,6 +158,8 @@ describe("regular expressions on file text stay linear", () => {
 	it("BibTeX: entry heads followed by long runs of spaces and no comma", () => {
 		const evil = ("@a{" + " ".repeat(1e5)).repeat(5);
 		expect(ms(() => bibRecords(evil))).toBeLessThan(100);
+		expect(ms(() => bibRecords("@a{".repeat(1e5)))).toBeLessThan(100);
+		expect(ms(() => bibRecords(("@a{" + "x".repeat(1e5)).repeat(20)))).toBeLessThan(100);
 		expect(bibRecords("@book{ walnut ,\n title = {Kiosk}}")[0]).toMatchObject({
 			key: "walnut",
 			text: "walnut\nKiosk",
