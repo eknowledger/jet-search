@@ -5,7 +5,7 @@
  */
 import { IdbOcrCache } from "./cache";
 import { OcrCore } from "./core";
-import { decodeImage } from "./image";
+import { makeDecoder } from "./image";
 import { type OpenPacks, WorkerLanes } from "./lanes";
 import { openPack } from "./packs";
 import type { OcrCaps, OcrMessage, OcrRequest } from "./protocol";
@@ -15,6 +15,25 @@ type Scope = {
 	postMessage(msg: OcrMessage): void;
 };
 const scope = self as unknown as Scope;
+
+/**
+ * Obsidian's workers may carry Node's globals. The engines would then take their Node code paths (and try to
+ * load Node modules); nothing in this worker needs Node, so they are hidden before any engine loads.
+ */
+const NODE_GLOBALS = ["process", "global", "require", "module", "Buffer"];
+export const hideNode = (): string[] => {
+	const hidden: string[] = [];
+	for (const k of NODE_GLOBALS)
+		if (k in self)
+			try {
+				Object.defineProperty(self, k, { value: undefined, configurable: true, writable: true });
+				hidden.push(k);
+			} catch {
+				// not configurable: left as it is
+			}
+	return hidden;
+};
+const hiddenNode = hideNode();
 
 type Gpu = {
 	requestAdapter(): Promise<{ info?: { vendor?: string; architecture?: string; description?: string } } | null>;
@@ -52,8 +71,13 @@ const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> 
 	const gpu = req.webgpu === false ? { webgpu: false } : await probeGpu();
 	lanes?.close();
 	lanes = new WorkerLanes(open, { webgpu: gpu.webgpu, fixedShapes: req.fixedShapes ?? true });
-	core = new OcrCore(lanes, decodeImage, req.cacheName ? new IdbOcrCache(req.cacheName) : null);
-	return { webgpu: gpu.webgpu, gpu: gpu.gpu, packs: [...open.keys()], refused };
+	const l = lanes;
+	core = new OcrCore(
+		l,
+		makeDecoder(() => l.jpx()),
+		req.cacheName ? new IdbOcrCache(req.cacheName) : null,
+	);
+	return { webgpu: gpu.webgpu, gpu: gpu.gpu, packs: [...open.keys()], refused, hiddenNode };
 };
 
 scope.onmessage = (e) => {

@@ -41,6 +41,18 @@ describe("PP-OCR detector input", () => {
 		expect(shapes.size).toBeLessThanOrEqual(24);
 	});
 
+	it("keeps every fixed size a multiple of 32 and at least the scaled image", () => {
+		for (const limit of [640, 960, 1280, 1920])
+			for (let w = 40; w < 5000; w += 53)
+				for (const h of [40, 333, 720, 1111, 2400, 4100]) {
+					const s = detShape(w, h, limit, true);
+					expect(s.dw % 32 || s.dh % 32).toBe(0);
+					expect(s.dw).toBeGreaterThanOrEqual(s.sw);
+					expect(s.dh).toBeGreaterThanOrEqual(s.sh);
+				}
+		expect(detShape(576, 864, 1280, true)).toEqual({ sw: 576, sh: 864, dw: 768, dh: 960 });
+	});
+
 	it("normalises to BGR planes and pads with white", () => {
 		const rgb = new Uint8Array([255, 0, 0, 0, 0, 255]);
 		const t = detTensorData(rgb, { sw: 1, sh: 2, dw: 2, dh: 2 });

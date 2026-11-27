@@ -1,4 +1,5 @@
 import type { Decode, Decoded } from "./core";
+import { jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
 import type { OcrImage } from "./protocol";
 
 /**
@@ -130,32 +131,77 @@ const decoded = (bmp: ImageBitmap): Decoded => {
 	};
 };
 
-/** The worker's decoder: image file bytes or page pixels to a Decoded within the pixel cap. */
-export const decodeImage: Decode = async (img, maxPixels) => {
-	if (img.type === "pixels") {
-		if (img.width * img.height > maxPixels * REFUSE_FACTOR) throw new Error("the page image is too large");
-		const data = new ImageData(toRgba(img), img.width, img.height);
-		const { w, h } = fit(img.width, img.height, maxPixels);
-		const bmp =
-			w === img.width
-				? await createImageBitmap(data)
-				: await createImageBitmap(data, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
-		return decoded(bmp);
+/** Gray rows to an ImageData (opaque). */
+const grayImage = (gray: Uint8Array, w: number, h: number): ImageData => {
+	const rgba = new Uint8ClampedArray(w * h * 4);
+	for (let i = 0, o = 0; i < w * h; i++, o += 4) {
+		rgba[o] = rgba[o + 1] = rgba[o + 2] = gray[i]!;
+		rgba[o + 3] = 255;
 	}
-	const bytes = new Uint8Array(img.bytes);
-	const size = imageSize(bytes);
-	if (!size) throw new Error("not an image format Jet can read (JPEG, PNG, GIF, BMP or WebP)");
-	if (size.width * size.height > maxPixels * REFUSE_FACTOR) throw new Error("the picture is too large");
-	const { w, h } = fit(size.width, size.height, maxPixels);
-	const blob = new Blob([bytes]);
-	const bmp =
-		w === size.width && h === size.height
-			? await createImageBitmap(blob, { imageOrientation: "from-image" })
-			: await createImageBitmap(blob, {
-					imageOrientation: "from-image",
-					resizeWidth: w,
-					resizeHeight: h,
-					resizeQuality: "high",
-				});
-	return decoded(bmp);
+	return new ImageData(rgba, w, h);
 };
+
+/** A bitmap turned and flipped so the page reads upright (a new bitmap; the old one is closed). */
+const turned = async (bmp: ImageBitmap, matrix: readonly number[], rotate: number): Promise<ImageBitmap> => {
+	const u = upright(bmp.width, bmp.height, matrix, rotate);
+	if (u.m[0] === 1 && u.m[1] === 0 && u.m[2] === 0 && u.m[3] === 1) return bmp;
+	const c = new OffscreenCanvas(u.width, u.height);
+	const ctx = c.getContext("2d");
+	if (!ctx) throw new Error("no 2D canvas in the OCR worker");
+	ctx.fillStyle = "#fff";
+	ctx.fillRect(0, 0, u.width, u.height);
+	ctx.setTransform(...u.m);
+	ctx.drawImage(bmp, 0, 0);
+	bmp.close();
+	return c.transferToImageBitmap();
+};
+
+/** The decoder, with the JPEG 2000 module when the scan pack has it (loaded on the first JPEG 2000 page). */
+export const makeDecoder =
+	(jpx: () => Promise<OpenJpegModule | null>): Decode =>
+	async (img, maxPixels) => {
+		if (img.type === "page") {
+			if (img.width * img.height > maxPixels * REFUSE_FACTOR) throw new Error("the page image is too large");
+			const { w, h } = fit(img.width, img.height, maxPixels);
+			const resize = w === img.width ? {} : { resizeWidth: w, resizeHeight: h, resizeQuality: "high" as const };
+			let bmp: ImageBitmap;
+			if (img.kind === "jpeg")
+				bmp = await createImageBitmap(new Blob([img.bytes]), { imageOrientation: "none", ...resize });
+			else if (img.kind === "raw") {
+				const gray = rawGray(new Uint8Array(img.bytes), img.width, img.height, img.bpc ?? 8);
+				bmp = await createImageBitmap(grayImage(gray, img.width, img.height), resize);
+			} else {
+				const mod = await jpx();
+				if (!mod) throw new Error("JPEG 2000 pages need the scan pack's decoder");
+				const j = jpxGray(mod, new Uint8Array(img.bytes), maxPixels, img.channels === 4);
+				bmp = await createImageBitmap(grayImage(j.gray, j.width, j.height));
+			}
+			return decoded(await turned(bmp, img.matrix, img.rotate));
+		}
+		if (img.type === "pixels") {
+			if (img.width * img.height > maxPixels * REFUSE_FACTOR) throw new Error("the page image is too large");
+			const data = new ImageData(toRgba(img), img.width, img.height);
+			const { w, h } = fit(img.width, img.height, maxPixels);
+			const bmp =
+				w === img.width
+					? await createImageBitmap(data)
+					: await createImageBitmap(data, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+			return decoded(bmp);
+		}
+		const bytes = new Uint8Array(img.bytes);
+		const size = imageSize(bytes);
+		if (!size) throw new Error("not an image format Jet can read (JPEG, PNG, GIF, BMP or WebP)");
+		if (size.width * size.height > maxPixels * REFUSE_FACTOR) throw new Error("the picture is too large");
+		const { w, h } = fit(size.width, size.height, maxPixels);
+		const blob = new Blob([bytes]);
+		const bmp =
+			w === size.width && h === size.height
+				? await createImageBitmap(blob, { imageOrientation: "from-image" })
+				: await createImageBitmap(blob, {
+						imageOrientation: "from-image",
+						resizeWidth: w,
+						resizeHeight: h,
+						resizeQuality: "high",
+					});
+		return decoded(bmp);
+	};

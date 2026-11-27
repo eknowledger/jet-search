@@ -1,5 +1,6 @@
 import type { Decoded, LaneResult, Lanes } from "./core";
 import type { RecModel } from "./langs";
+import type { OpenJpegModule } from "./pageimage";
 import {
 	DB_GATE,
 	DB_V5,
@@ -46,10 +47,25 @@ type Ort = {
 	InferenceSession: { create(model: Uint8Array, o: OrtSessionOptions): Promise<Session> };
 };
 
-type Scope = { importScripts(...urls: string[]): void; ort?: Ort; tesseractWasm?: TessLib };
+type OpenJpegFactory = (o: {
+	instantiateWasm: (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance) => void) => object;
+	warn: () => void;
+}) => Promise<OpenJpegModule>;
+type Scope = {
+	importScripts(...urls: string[]): void;
+	ort?: Ort;
+	tesseractWasm?: TessLib;
+	OpenJPEGModule?: { default: OpenJpegFactory };
+};
 
 const blobUrl = (bytes: Uint8Array, type: string): string =>
 	URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+
+/** After this many pictures failed on the GPU (and were read on the CPU), the worker stays on the CPU. */
+const GPU_FAILS = 3;
+/** The checker's second look, for pictures with a long side of at least GATE_SECOND_FROM px. */
+const GATE_SECOND_FROM = 1600;
+const GATE_SECOND_LIMIT = 1280;
 
 /** Tesseract images larger than this are recreated with a fresh engine afterwards (wasm memory never shrinks). */
 const TESS_BIG_PIXELS = 12_000_000;
@@ -61,9 +77,12 @@ export class WorkerLanes implements Lanes {
 	private tess: { lang: string; engine: TessEngine } | null = null;
 	private ort: Ort | null = null;
 	private readonly sessions = new Map<string, Promise<Session>>();
-	private readonly recs = new Map<RecModel, Promise<Recogniser>>();
+	private readonly recs = new Map<string, Promise<Recogniser>>();
+	private gpuFails = 0;
 	/** Whether PP-OCR runs on WebGPU (false after a WebGPU session failed to open). */
 	webgpu: boolean;
+	/** Why WebGPU did not open, when it did not. */
+	gpuError: string | null = null;
 	private readonly urls: string[] = [];
 
 	constructor(
@@ -134,6 +153,35 @@ export class WorkerLanes implements Lanes {
 		return best!;
 	}
 
+	// ---- JPEG 2000 page images (pdf.js's OpenJPEG build, in the scan pack)
+
+	private openJpeg: Promise<OpenJpegModule | null> | null = null;
+
+	/** The OpenJPEG module, or null when the scan pack does not have it. */
+	jpx(): Promise<OpenJpegModule | null> {
+		this.openJpeg ??= (async () => {
+			const pack = this.packs.get("scan");
+			const glue = pack?.get("openjpeg.js");
+			const wasm = pack?.get("openjpeg.wasm");
+			if (!glue || !wasm) return null;
+			const scope = self as unknown as Scope;
+			const url = blobUrl(glue, "text/javascript");
+			this.urls.push(url);
+			scope.importScripts(url);
+			const factory = scope.OpenJPEGModule?.default;
+			if (!factory) throw new Error("the JPEG 2000 decoder did not load");
+			return factory({
+				instantiateWasm: (imports, done) => {
+					void WebAssembly.instantiate(wasm as BufferSource, imports).then((r) => done(r.instance));
+					return {};
+				},
+				warn: () => undefined,
+			});
+		})();
+		this.openJpeg.catch(() => (this.openJpeg = null));
+		return this.openJpeg;
+	}
+
 	// ---- PP-OCR
 
 	private runtime(): Ort {
@@ -155,22 +203,29 @@ export class WorkerLanes implements Lanes {
 		return ort;
 	}
 
-	private session(pack: string, name: string): Promise<Session> {
-		const key = `${pack}/${name}`;
+	/** A model's session on the GPU (when WebGPU is on and opens) or on the CPU. */
+	private session(pack: string, name: string, gpu: boolean): Promise<Session> {
+		const key = `${gpu ? "gpu" : "cpu"}:${pack}/${name}`;
 		let s = this.sessions.get(key);
 		if (!s) {
 			s = (async () => {
 				const ort = this.runtime();
 				const model = this.file(pack, name);
 				const base = { graphOptimizationLevel: "all", logSeverityLevel: 3 };
-				if (this.webgpu)
+				if (gpu)
 					try {
 						return await ort.InferenceSession.create(model, { ...base, executionProviders: ["webgpu"] });
 					} catch (e) {
+						this.gpuError = e instanceof Error ? e.message : String(e);
 						console.warn("Jet Search: WebGPU did not open for OCR, using the CPU", e);
 						this.webgpu = false;
 					}
-				return ort.InferenceSession.create(model, { ...base, executionProviders: ["wasm"] });
+				try {
+					return await ort.InferenceSession.create(model, { ...base, executionProviders: ["wasm"] });
+				} catch (e) {
+					const m = e instanceof Error ? e.message : String(e);
+					throw new Error(this.gpuError ? `${m} (WebGPU first failed: ${this.gpuError})` : m, { cause: e });
+				}
 			})();
 			s.catch(() => this.sessions.delete(key));
 			this.sessions.set(key, s);
@@ -178,18 +233,37 @@ export class WorkerLanes implements Lanes {
 		return s;
 	}
 
-	private recogniser(m: RecModel): Promise<Recogniser> {
-		let r = this.recs.get(m);
+	private async recogniser(m: RecModel, gpu: boolean): Promise<Recogniser> {
+		const key = `${gpu ? "gpu" : "cpu"}:${m}`;
+		let r = this.recs.get(key);
 		if (!r) {
 			const pack = m === "v6" ? "photo" : `photo-${m}`;
-			r = this.session(pack, "rec.onnx").then((session) => ({
+			r = this.session(pack, "rec.onnx", gpu).then((session) => ({
 				session,
 				dict: parseDict(new TextDecoder().decode(this.file(pack, "dict.txt"))),
 			}));
-			r.catch(() => this.recs.delete(m));
-			this.recs.set(m, r);
+			r.catch(() => this.recs.delete(key));
+			this.recs.set(key, r);
 		}
 		return r;
+	}
+
+	/**
+	 * Runs on the GPU when WebGPU is on; a picture whose GPU run fails (a kernel that does not fit, a lost
+	 * device) is read again on the CPU. After GPU_FAILS such pictures the worker stays on the CPU.
+	 */
+	private async onDevice<T>(run: (gpu: boolean) => Promise<T>): Promise<{ out: T; gpu: boolean }> {
+		if (this.webgpu)
+			try {
+				return { out: await run(true), gpu: true };
+			} catch (e) {
+				if (e instanceof OcrTimeout) throw e;
+				this.gpuError = e instanceof Error ? e.message : String(e);
+				this.gpuFails++;
+				console.warn("Jet Search: an OCR run failed on the GPU, reading it on the CPU", e);
+				if (this.gpuFails >= GPU_FAILS) this.webgpu = false;
+			}
+		return { out: await run(false), gpu: false };
 	}
 
 	private input(img: Decoded): PpInput {
@@ -200,7 +274,6 @@ export class WorkerLanes implements Lanes {
 		new (this.runtime().Tensor)("float32", data, dims);
 
 	async gate(img: Decoded, deadline: number): Promise<boolean> {
-		const det = await this.session("checker", "det.onnx");
 		// the checker reads a small copy: the full picture's RGB only when it is small already
 		const tiny = img.width <= GATE_LIMIT && img.height <= GATE_LIMIT;
 		const small: PpInput = {
@@ -209,32 +282,45 @@ export class WorkerLanes implements Lanes {
 			ih: img.height,
 			scaled: (w, h) => img.scaled(w, h),
 		};
-		const { rects } = await detect(small, {
-			tensor: this.tensor,
-			det,
-			db: DB_GATE,
-			limit: GATE_LIMIT,
-			fixed: this.o.fixedShapes && this.webgpu,
-			deadline,
+		const { out } = await this.onDevice(async (gpu) => {
+			const det = await this.session("checker", "det.onnx", gpu);
+			const at = async (limit: number): Promise<boolean> =>
+				gateSaysText(
+					(
+						await detect(small, {
+							tensor: this.tensor,
+							det,
+							db: DB_GATE,
+							limit,
+							fixed: this.o.fixedShapes && gpu,
+							deadline,
+						})
+					).rects,
+				);
+			if (await at(GATE_LIMIT)) return true;
+			// a large picture whose text is small at 640 px (a phone photo of a page): a second look at 1280 px
+			return Math.max(img.width, img.height) >= GATE_SECOND_FROM && (await at(GATE_SECOND_LIMIT));
 		});
-		return gateSaysText(rects);
+		return out;
 	}
 
 	async ppocr(img: Decoded, r: PpRoute, deadline: number): Promise<LaneResult> {
-		const det =
-			r.det === "v6" ? await this.session("photo", "det.onnx") : await this.session("photo-det5", "det.onnx");
-		const rec: Recogniser[] = [];
-		for (const m of r.rec) rec.push(await this.recogniser(m));
-		const out = await ppocr(this.input(img), {
-			tensor: this.tensor,
-			det,
-			db: r.det === "v6" ? DB_V6 : DB_V5,
-			rec,
-			limit: r.limit,
-			fixed: this.o.fixedShapes && this.webgpu,
-			deadline,
+		const input = this.input(img);
+		const { out, gpu } = await this.onDevice(async (gpu) => {
+			const det = await this.session(r.det === "v6" ? "photo" : "photo-det5", "det.onnx", gpu);
+			const rec: Recogniser[] = [];
+			for (const m of r.rec) rec.push(await this.recogniser(m, gpu));
+			return ppocr(input, {
+				tensor: this.tensor,
+				det,
+				db: r.det === "v6" ? DB_V6 : DB_V5,
+				rec,
+				limit: r.limit,
+				fixed: this.o.fixedShapes && gpu,
+				deadline,
+			});
 		});
-		return { text: out.text, conf: out.conf, engine: `ppocr:${r.rec.join("+")}${this.webgpu ? ":gpu" : ""}` };
+		return { text: out.text, conf: out.conf, engine: `ppocr:${r.rec.join("+")}${gpu ? ":gpu" : ""}` };
 	}
 
 	close(): void {

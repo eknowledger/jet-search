@@ -55,8 +55,9 @@ export const detShape = (iw: number, ih: number, limit: number, fixed = false): 
 	if (!fixed) return { sw, sh, dw: sw, dh: sh };
 	const long = Math.max(sw, sh);
 	const L = LONG_STEPS.find((v) => v >= long) ?? Math.ceil(long / 320) * 320;
-	const q = L / 4;
-	const short = Math.ceil(Math.min(sw, sh) / q) * q;
+	// every side a multiple of 32: the detector halves the size five times and doubles it back
+	const q = Math.ceil(L / 4 / 32) * 32;
+	const short = Math.min(L, Math.ceil(Math.min(sw, sh) / q) * q);
 	return sw >= sh ? { sw, sh, dw: L, dh: short } : { sw, sh, dw: short, dh: L };
 };
 

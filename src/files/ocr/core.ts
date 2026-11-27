@@ -38,16 +38,22 @@ export const MAX_PIXELS = 25_000_000;
 
 export type Decode = (img: OcrImage, maxPixels: number) => Promise<Decoded>;
 
+/** The picture's content hash: its bytes, and for raw pixels and page images what is needed to read them alike. */
 const pixelsKey = async (img: OcrImage): Promise<string> => {
 	if (img.type === "encoded") return sha256(img.bytes);
-	const head = new TextEncoder().encode(`${img.width}x${img.height}x${img.channels}:`);
-	const all = new Uint8Array(head.length + img.data.byteLength);
-	all.set(head);
-	all.set(new Uint8Array(img.data), head.length);
+	const head =
+		img.type === "pixels"
+			? `${img.width}x${img.height}x${img.channels}:`
+			: `${img.kind}:${img.width}x${img.height}x${img.channels ?? 0}x${img.bpc ?? 0}:${img.rotate}:${img.matrix.map((v) => Math.sign(Math.round(v))).join(",")}:`;
+	const body = img.type === "pixels" ? img.data : img.bytes;
+	const h = new TextEncoder().encode(head);
+	const all = new Uint8Array(h.length + body.byteLength);
+	all.set(h);
+	all.set(new Uint8Array(body), h.length);
 	return sha256(all);
 };
 
-const imageBytes = (img: OcrImage): number => (img.type === "encoded" ? img.bytes.byteLength : img.data.byteLength);
+const imageBytes = (img: OcrImage): number => (img.type === "pixels" ? img.data.byteLength : img.bytes.byteLength);
 
 export class OcrCore {
 	constructor(

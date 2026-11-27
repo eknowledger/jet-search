@@ -3,10 +3,27 @@ import type { NoRoute, OcrSource, Route } from "./route";
 
 /** Messages between the OCR client and the OCR worker. */
 
-/** A picture to read: an image file's bytes, or decoded pixels (a scanned page's image). */
+/**
+ * A picture to read: an image file's bytes, decoded pixels, or a scanned PDF page's image as the PDF reader hands
+ * it out (see `fromScanImage`): JPEG or JPEG 2000 bytes, or raw gray rows, with its placement on the page.
+ */
 export type OcrImage =
 	| { type: "encoded"; bytes: ArrayBuffer }
-	| { type: "pixels"; width: number; height: number; channels: 1 | 3 | 4; data: ArrayBuffer };
+	| { type: "pixels"; width: number; height: number; channels: 1 | 3 | 4; data: ArrayBuffer }
+	| {
+			type: "page";
+			kind: "jpeg" | "jpx" | "raw";
+			width: number;
+			height: number;
+			bytes: ArrayBuffer;
+			/** JPEG and JPEG 2000: the components the PDF declares (4: CMYK). Raw: 1. */
+			channels?: number;
+			/** Raw: 1 (packed, 1 = white) or 8 (0 = black). */
+			bpc?: number;
+			/** The image's unit square on the page, [a b c d e f]; and the page's /Rotate. */
+			matrix: number[];
+			rotate: number;
+	  };
 
 export type OcrJob = {
 	id: number;
@@ -43,6 +60,8 @@ export type OcrCaps = {
 	packs: string[];
 	/** Packs it refused, with the reason. */
 	refused: Array<{ id: string; message: string }>;
+	/** Node globals the worker found and hid from the engines. */
+	hiddenNode?: string[];
 };
 
 export type OcrRequest =

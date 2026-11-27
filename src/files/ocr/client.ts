@@ -91,7 +91,7 @@ export class OcrClient implements OcrRunner {
 			return { ok: false, reason: "engine", message: e instanceof Error ? e.message : String(e), ms: 0 };
 		}
 		const id = ++this.id;
-		const transfer = job.image.type === "encoded" ? [job.image.bytes] : [job.image.data];
+		const transfer = [job.image.type === "pixels" ? job.image.data : job.image.bytes];
 		try {
 			const m = await this.send(
 				{ op: "job", job: { ...job, id } },

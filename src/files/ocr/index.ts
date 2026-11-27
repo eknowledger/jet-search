@@ -27,6 +27,9 @@ import { type Idle, type OcrItem, type OcrProgress, OcrQueue } from "./queue";
  *   q.pause(); q.resume(); q.progress();                     // the progress line
  *   ocrUnit(item, outcome)                                    // the FileUnit to index, or null
  *
+ * A scanned PDF page's item: `{ path, unit: page, label: "page 7", source: "pdf-page", image: async () =>
+ * fromScanImage(pageImages(bytes, 7)[0]) }` (JPEG, JPEG 2000 and raw gray; the page is turned upright here).
+ *
  * Nothing here runs until called; no worker starts and nothing is fetched before `estimate` or `queue`.
  */
 
@@ -42,6 +45,8 @@ export { PACK_BASE, PackError, downloadBytes } from "./packs";
 export type { InstallProgress, PackHost } from "./install";
 export type { OcrCaps, OcrImage, OcrOutcome } from "./protocol";
 export { OcrClient } from "./client";
+export { fromScanImage } from "./pageimage";
+export type { ScanImageLike } from "./pageimage";
 
 const MB = 1e6;
 
