@@ -1,0 +1,212 @@
+import { arabicBare, cjkChar, noTypos } from "./analyzer";
+import { STEMMERS, type StemLanguage, stemmable } from "./stem";
+import { lowerBound, prefixRange, typoBudget, typoMatches } from "./typos";
+
+/**
+ * How a typed word becomes index terms: the exact term, prefixes of the last word, typos, word forms
+ * and compound parts, each with how much it counts. Shared by the notes engine and the files engine:
+ * it reads only a sorted term list and its counts, so any index with those can use it. Pure.
+ */
+
+/** What expansion reads of an index: its sorted terms and how many entries hold each. */
+export type TermTable = { readonly terms: string[]; readonly df: Uint32Array };
+
+/**
+ * Limits an engine may set for its own index (the notes engine sets none): fewer prefix expansions
+ * for a short word, and typo candidates only among terms held by at least `typoMinDf` entries.
+ */
+export type ExpandLimits = { prefixLimit?: (len: number) => number; typoMinDf?: number };
+
+// Expansion weights.
+const EXACT = 1;
+const PREFIX = 0.7;
+const PREFIX_LIMIT = 64;
+const TYPO1 = 0.55;
+const TYPO2 = 0.35;
+const FUZZY_PREFIX = 0.4;
+/** Longer words that start like a typo of the word being typed, at most. */
+const FUZZY_LIMIT = 200;
+/** Word forms: a word's root group, below the exact word. */
+const STEM = 0.8;
+const STEM_LIMIT = 32;
+/** Compound parts: compounds that start or end with the word, below word forms. */
+const COMPOUND = 0.6;
+const COMPOUND_LIMIT = 32;
+export const COMPOUND_LANGS: ReadonlySet<StemLanguage> = new Set(["de", "nl", "sv"]);
+/** Linking letters between the parts of a compound (Arbeit-s-zeit, Kirche-n-turm). */
+const LINKS = ["", "s", "es", "n", "en", "e"];
+
+/** What the engine expands words with: stemming languages (English by default). */
+export type EngineConfig = { stemming: readonly StemLanguage[] };
+
+/** A term a word expands to: its index, how much it counts, and its typo edits. */
+export type Expansion = { t: number; w: number; e: number };
+
+/** Per segment, built on first need: root groups found so far, and its terms sorted by their reverse. */
+type Extras = { groups: Map<string, number[]>; reversed: { keys: string[]; ids: Int32Array } | null };
+const extras = new WeakMap<TermTable, Extras>();
+const extrasOf = (seg: TermTable): Extras => {
+	let x = extras.get(seg);
+	if (!x) extras.set(seg, (x = { groups: new Map(), reversed: null }));
+	return x;
+};
+
+/** Arabic prefixes a light stem drops: words in a group may start with any of them. */
+const AR_PREFIXES = [
+	"",
+	"\u0648",
+	"\u0627\u0644",
+	"\u0628\u0627\u0644",
+	"\u0643\u0627\u0644",
+	"\u0641\u0627\u0644",
+	"\u0644\u0644",
+	"\u0648\u0627\u0644",
+];
+
+/**
+ * The terms of a segment sharing a word's stem in a language (its root group), most frequent
+ * first. A stem is (nearly always) a prefix of its words, so only the terms starting with the stem's
+ * first letters are stemmed: no table is built ahead, and a group costs a few hundred stems once.
+ */
+export const rootGroup = (seg: TermTable, lang: StemLanguage, stem: string): number[] => {
+	const x = extrasOf(seg);
+	const key = `${lang}:${stem}`;
+	const known = x.groups.get(key);
+	if (known) return known;
+	const terms = seg.terms;
+	const stemOf = STEMMERS[lang];
+	// A short stem's words may change its end (try → trying, use → using, sky → skies): start the scan
+	// from two letters then; the 5,000-term cap bounds it.
+	const head = stem.length <= 3 ? stem.slice(0, 2) : stem.slice(0, Math.max(3, stem.length - 2));
+	const out: number[] = [];
+	for (const pre of lang === "ar" ? AR_PREFIXES : [""]) {
+		const [from, to] = prefixRange(terms, pre + head);
+		for (let t = from; t < to && t < from + 5000; t++) {
+			const term = terms[t] as string;
+			if (stemmable(lang, term) && stemOf(term) === stem) out.push(t);
+		}
+	}
+	out.sort((a, b) => (seg.df[b] as number) - (seg.df[a] as number));
+	if (x.groups.size > 2000) x.groups.clear();
+	x.groups.set(key, out);
+	return out;
+};
+
+const reverse = (s: string): string => [...s].reverse().join("");
+
+/** The segment's terms sorted by their reversed spelling (to find compounds ending with a word). */
+export const reversedTerms = (seg: TermTable): { keys: string[]; ids: Int32Array } => {
+	const x = extrasOf(seg);
+	if (x.reversed) return x.reversed;
+	const pairs = seg.terms
+		.map((t, i) => [reverse(t), i] as const)
+		.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+	x.reversed = { keys: pairs.map((p) => p[0]), ids: Int32Array.from(pairs.map((p) => p[1])) };
+	return x.reversed;
+};
+export const exactTerm = (seg: TermTable, word: string): number => {
+	const terms = seg.terms;
+	const i = lowerBound(terms, word);
+	return terms[i] === word ? i : -1;
+};
+
+/** The index terms a typed word matches, with how much each counts; typos only when asked. */
+export const expand = (
+	seg: TermTable,
+	word: string,
+	isLast: boolean,
+	config: EngineConfig,
+	typos: boolean,
+	limits: ExpandLimits = {},
+): Expansion[] => {
+	const terms = seg.terms;
+	const best = new Map<number, Expansion>();
+	const put = (t: number, w: number, e: number): void => {
+		const cur = best.get(t);
+		if (!cur || w > cur.w) best.set(t, { t, w, e });
+	};
+	const exact = exactTerm(seg, word);
+	if (exact >= 0) put(exact, EXACT, 0);
+	// Typed with the article (المكتبة): also the word without it, which notes index.
+	const bare = arabicBare(word);
+	if (bare) {
+		const b = exactTerm(seg, bare);
+		if (b >= 0) put(b, EXACT * 0.95, 0);
+	}
+	const len = word.length;
+	if (isLast && len >= 2) {
+		const [from, to] = prefixRange(terms, word);
+		const cap = limits.prefixLimit?.(len) ?? PREFIX_LIMIT;
+		let range = Array.from({ length: to - from }, (_, k) => from + k).filter((t) => t !== exact);
+		if (range.length > cap)
+			range = range.sort((a, b) => (seg.df[b] as number) - (seg.df[a] as number)).slice(0, cap);
+		for (const t of range) put(t, PREFIX * Math.sqrt(len / (terms[t] as string).length), 0);
+	}
+	// One Chinese or Japanese character: the pairs that start or end with it (猫 in 我的猫很可爱).
+	if (cjkChar(word)) {
+		const [from, to] = prefixRange(terms, word);
+		for (let t = from; t < to && t < from + PREFIX_LIMIT; t++) if (t !== exact) put(t, EXACT, 0);
+		const rev = reversedTerms(seg);
+		let k = 0;
+		for (let lo = lowerBound(rev.keys, word); lo < rev.keys.length && k < PREFIX_LIMIT; lo++, k++) {
+			if (!(rev.keys[lo] as string).startsWith(word)) break;
+			const t = rev.ids[lo] as number;
+			if (t !== exact && (terms[t] as string).length === 2) put(t, EXACT, 0);
+		}
+	}
+	const budget = !typos || noTypos(word) ? 0 : typoBudget(word);
+	if (budget > 0) {
+		const fuzzy = isLast && len >= 4;
+		let fuzzyCount = 0;
+		let corrected = false;
+		const longer: Array<{ index: number; edits: number }> = [];
+		const minDf = limits.typoMinDf ?? 0;
+		for (const m of typoMatches(terms, word, budget, { fuzzyPrefix: fuzzy, prefixBudget: 1, limit: 500 })) {
+			if (m.edits > 0 && (seg.df[m.index] as number) < minDf) continue;
+			if (!m.prefix) {
+				put(m.index, m.edits === 1 ? TYPO1 : TYPO2, m.edits);
+				if (m.edits > 0) corrected = true;
+			} else if (m.edits > 0 && fuzzyCount++ < FUZZY_LIMIT) longer.push(m);
+		}
+		// A whole word one edit away is a better guess than longer words that start like one.
+		if (!corrected) for (const m of longer) put(m.index, FUZZY_PREFIX, m.edits);
+	}
+	// Word forms: the root group of the word in each stemming language.
+	for (const lang of config.stemming) {
+		if (!stemmable(lang, word)) continue;
+		const group = rootGroup(seg, lang, STEMMERS[lang](word));
+		let k = 0;
+		for (const t of group) {
+			if (t === exact) continue;
+			put(t, STEM, 0);
+			if (++k >= STEM_LIMIT) break;
+		}
+	}
+	// Compound parts, for compounding languages: compounds that start or end with the
+	// word, where the rest is itself a word of the index (no dictionary needed).
+	if (len >= 4 && !noTypos(word) && config.stemming.some((l) => COMPOUND_LANGS.has(l))) {
+		const isWord = (s: string): boolean => s.length >= 3 && exactTerm(seg, s) >= 0;
+		const rest = (r: string): boolean => LINKS.some((l) => r.startsWith(l) && isWord(r.slice(l.length)));
+		let k = 0;
+		const [from, to] = prefixRange(terms, word);
+		for (let t = from; t < to && t < from + 2000 && k < COMPOUND_LIMIT; t++)
+			if (t !== exact && rest((terms[t] as string).slice(len))) {
+				put(t, COMPOUND, 0);
+				k++;
+			}
+		const rev = reversedTerms(seg);
+		const key = reverse(word);
+		let lo = lowerBound(rev.keys, key);
+		for (; lo < rev.keys.length && k < COMPOUND_LIMIT * 2; lo++) {
+			const r = rev.keys[lo] as string;
+			if (!r.startsWith(key)) break;
+			const t = rev.ids[lo] as number;
+			const head = (terms[t] as string).slice(0, -len);
+			if (t !== exact && LINKS.some((l) => head.endsWith(l) && isWord(head.slice(0, head.length - l.length)))) {
+				put(t, COMPOUND, 0);
+				k++;
+			}
+		}
+	}
+	return [...best.values()];
+};
