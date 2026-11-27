@@ -17,6 +17,8 @@ export class JetFiles {
 	readonly feeder: DocFeeder;
 	private opened: Promise<unknown> | null = null;
 	private caughtUp: Promise<void> | null = null;
+	/** Settings the worker follows, read at each open ("Skip files larger than"); the settings tab sets it. */
+	config: () => DocConfig = () => ({});
 	/** Jet's excluded folders and Obsidian's excluded files, read again at each catch-up. */
 	private excluded: ((path: string) => boolean) | null = null;
 
@@ -75,7 +77,7 @@ export class JetFiles {
 			this.opened = null;
 			this.caughtUp = null;
 		}
-		return (this.opened ??= this.client.open(this.vaultId));
+		return (this.opened ??= this.client.open(this.vaultId, this.config()));
 	}
 
 	/** The catch-up with the vault, once per worker (the first files search of a session starts it). */
