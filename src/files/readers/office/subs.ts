@@ -1,0 +1,88 @@
+/**
+ * SubRip (.srt) and WebVTT (.vtt) subtitles: the text of every cue, tags and styling codes removed, one line per
+ * cue, with the start time of each cue. Cues are grouped into units of about a page, labelled by the time of
+ * their first cue.
+ */
+
+import { budgetFor } from "../common/budget";
+import { guardSync, SLICE_CHARS, UnitSink } from "../common/doc";
+import type { FileReader } from "../types";
+import { decodeOrThrow, encodingFlags, finish } from "./text";
+
+const TS = /(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->/;
+
+export type SubsText = { text: string; off: Uint32Array; t: Uint32Array };
+
+/** The cue texts joined by "\n", with the offset and start time (ms) of each cue. */
+export const extractSubs = (s: string): SubsText => {
+	let text = "";
+	const off: number[] = [];
+	const t: number[] = [];
+	let cueStart: number | null = null;
+	let buf: string[] = [];
+	const flush = (): void => {
+		if (cueStart !== null && buf.length) {
+			if (text) text += "\n";
+			off.push(text.length);
+			t.push(cueStart);
+			text += buf
+				.join(" ")
+				.replace(/<[^>]+>|\{\\[^}]*\}/g, "")
+				.replace(/\s+/g, " ")
+				.trim();
+		}
+		cueStart = null;
+		buf = [];
+	};
+	for (const line of s.split(/\r?\n/)) {
+		const m = TS.exec(line);
+		if (m) {
+			flush();
+			cueStart = (+(m[1] ?? 0) * 3600 + +m[2]! * 60 + +m[3]!) * 1000 + +m[4]!;
+			continue;
+		}
+		if (line.trim() === "") {
+			flush();
+			continue;
+		}
+		if (cueStart !== null) buf.push(line);
+	}
+	flush();
+	return { text, off: Uint32Array.from(off), t: Uint32Array.from(t) };
+};
+
+const p2 = (n: number): string => (n < 10 ? "0" : "") + String(n);
+
+/** Milliseconds as "hh:mm:ss". */
+export const clock = (ms: number): string => {
+	const s = Math.floor(ms / 1000);
+	return `${p2(Math.floor(s / 3600))}:${p2(Math.floor(s / 60) % 60)}:${p2(s % 60)}`;
+};
+
+/** Subtitles. */
+export const subsReader: FileReader = {
+	id: "subtitles",
+	version: 1,
+	exts: ["srt", "vtt"],
+	read: (bytes, ctx) =>
+		guardSync(bytes, ctx, () => {
+			budgetFor(ctx).check();
+			const d = decodeOrThrow(bytes);
+			const r = extractSubs(d.text.replace(/^\uFEFF/, ""));
+			const sink = new UnitSink(ctx);
+			const n = r.off.length;
+			let k0 = 0;
+			for (let k = 1; k <= n; k++) {
+				const end = k < n ? r.off[k]! - 1 : r.text.length;
+				const nextEnd = k < n ? (k + 1 < n ? r.off[k + 1]! - 1 : r.text.length) : 0;
+				// close the unit at cue k when adding the next cue would pass a page
+				if (k === n || nextEnd - r.off[k0]! > SLICE_CHARS) {
+					const label = `from ${clock(r.t[k0]!)}`;
+					const text = r.text.slice(r.off[k0], end);
+					if (!sink.addSliced(label, text, (j) => (j === 1 ? label : `${label}, part ${j}`))) break;
+					k0 = k;
+				}
+			}
+			return finish("subtitles", sink, encodingFlags(d));
+		}),
+};
