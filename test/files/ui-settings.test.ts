@@ -166,6 +166,70 @@ describe("Find files by meaning in the Files tab", () => {
 	});
 });
 
+describe("scan and image search in the Files index card", () => {
+	afterEach(() => {
+		document.body.replaceChildren();
+		vi.unstubAllGlobals();
+	});
+
+	it("says how many pages and images OCR has read, the time left, and pauses and resumes it", async () => {
+		const { plugin, tab } = await make();
+		plugin.data.settings.files = true;
+		plugin.data.settings.filesOcr = true;
+		plugin.setFiles(true);
+		let state = {
+			state: "waiting",
+			done: 3,
+			total: 40,
+			cached: 0,
+			noText: 0,
+			failed: 0,
+			secondsLeft: [60, 180],
+			missing: false,
+		};
+		const calls: string[] = [];
+		plugin.ocrRun = {
+			state: () => state,
+			pause: () => {
+				calls.push("pause");
+				state = { ...state, state: "paused" };
+			},
+			resume: () => calls.push("resume"),
+			stop: () => {},
+		} as never;
+		const stats = {
+			files: 10,
+			indexed: 10,
+			queued: 0,
+			reading: 0,
+			failed: 0,
+			skipped: 0,
+			segments: 1,
+			bytes: 1000,
+			writer: true,
+			ocr: { pages: 300, images: 40, done: 120 },
+		};
+		(plugin.filesApi as unknown as { apply(s: unknown): void }).apply(stats);
+		const row = rowNamed(goTo(tab, "files"), "Text in scans and images");
+		expect(row?.textContent).toContain("120 of 340 pages and images");
+		expect(row?.querySelector("progress")?.getAttribute("value")).toBe("35");
+		expect(row?.textContent).toContain("1 to 3 minutes left · waits while you type");
+		buttonNamed(row!, "Pause")?.click();
+		expect(calls).toEqual(["pause"]);
+		const again = rowNamed(goTo(tab, "files"), "Text in scans and images");
+		expect(again?.textContent).toContain("paused");
+		buttonNamed(again!, "Resume")?.click();
+		expect(calls).toEqual(["pause", "resume"]);
+		// The downloads gone: Set up… instead.
+		state = { ...state, state: "stopped", missing: true };
+		const miss = rowNamed(goTo(tab, "files"), "Text in scans and images");
+		expect(miss?.textContent).toContain("the downloads for these languages are missing");
+		expect(buttonNamed(miss!, "Set up…")).not.toBeNull();
+		plugin.ocrRun = null;
+		plugin.onunload();
+	});
+});
+
 describe("the estimate", () => {
 	const s = normalizeData({}).settings;
 	it("counts by kind, leaves out notes, pictures and files over the limit, and says time as a range", () => {
