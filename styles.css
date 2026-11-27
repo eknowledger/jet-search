@@ -2572,6 +2572,12 @@ table.jet-set-keys {
 .jet-modal .fx-strip .jet-seg { margin: 0 0 0 6px; font-size: 11px; flex: none; }
 .jet-modal .fx-strip .jet-segb { padding: 0 9px; line-height: 19px; }
 
+/* Files is off: the quiet hint under the notes. */
+.jet-modal .jet-ban.fx-hint { margin-top: 10px; }
+.jet-modal .fx-hint .fx-setup { color: var(--text-accent); cursor: var(--cursor); }
+.jet-modal .fx-hint .fx-hx { display: flex; color: var(--text-faint); cursor: var(--cursor); }
+.jet-modal .fx-hint .fx-hx svg { width: 14px; height: 14px; }
+
 /* A file's other pages under its row (⇥). */
 .jet-modal .jet-row.fx-sub { padding-left: 46px; }
 .jet-modal .jet-row.fx-sub .jet-ic { visibility: hidden; width: 0; margin: 0; }

@@ -159,6 +159,34 @@ describe("Files in the window", () => {
 		expect(document.querySelector(".jet-list")?.scrollTop).toBe(top);
 	});
 
+	it("with Files off, the quiet hint under the notes: Set up Files… or never again", () => {
+		const said: string[] = [];
+		const host: ModalHost = {
+			placeholder: "",
+			list: (_t, paint) =>
+				paint([
+					note("A"),
+					{ type: "files-hint", lead: "412 PDFs and 38 Word files", rest: "are not searched." },
+				]),
+			open: () => {},
+			hints: () => [],
+			closed: () => {},
+			previewOn: () => false,
+			setPreviewOn: () => {},
+			filesHint: (w) => void said.push(w),
+		};
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		typed(m, "tax");
+		expect(document.querySelector(".fx-strip")).toBeNull();
+		expect(document.querySelector(".fx-hint")?.textContent).toBe(
+			"412 PDFs and 38 Word files are not searched.Set up Files…",
+		);
+		document.querySelector<HTMLElement>(".fx-hint .fx-hx")?.click();
+		expect(said).toEqual(["dismiss"]);
+		expect(document.querySelector(".fx-hint")).toBeNull();
+	});
+
 	it("the Kind button lists files first, each kind, then notes; picking one makes a chip", () => {
 		const h = fakeHost();
 		const lists: Array<readonly unknown[]> = [];

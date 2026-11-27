@@ -219,7 +219,13 @@ export class Preview {
 			const at = pages.findIndex((u) => u.n === n);
 			if (pages.length) {
 				const chips = fresh.createDiv({ cls: "fx-pages" });
-				chips.appendText(pages.length === 1 ? "The page with your words " : "Pages with your words ");
+				// Pages for paged files; parts for the rest (a text file's windows, a sheet's rows).
+				const noun = f.badge === "PDF" ? "page" : "part";
+				chips.appendText(
+					pages.length === 1
+						? `The ${noun} with your words `
+						: `${noun === "page" ? "Pages" : "Parts"} with your words `,
+				);
 				for (const u of pages) {
 					const c = chips.createSpan({ cls: `fx-pg${u.n === n ? " is-on" : ""}`, text: String(u.n) });
 					c.addEventListener("mousedown", (e) => e.preventDefault());

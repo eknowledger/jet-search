@@ -862,8 +862,52 @@ export class JetHost implements ModalHost {
 			fs.run(text, filters, scope, paint, (p) => this.search().list(text, p, scope, filters, meaning, order));
 			return;
 		}
-		this.search().list(text, paint, scope, filters, meaning, order);
+		const hint = this.filesHintEntry();
+		this.search().list(text, hint ? (e, st) => paint([...e, hint], st) : paint, scope, filters, meaning, order);
 	}
+
+	/** Files is off: the window says once per session how many PDFs and Office files are not searched. */
+	private hintShown: "no" | "this window" | "done" = "no";
+	private hintCounts: { pdf: number; word: number; other: number } | null = null;
+
+	private filesHintEntry(): Entry | null {
+		if (!this.filesSearch || this.data().settings.filesHintOff || this.hintShown === "done") return null;
+		// A pass over the vault's names, once a session.
+		if (!this.hintCounts) {
+			const c = { pdf: 0, word: 0, other: 0 };
+			for (const f of this.app.vault.getFiles()) {
+				const ext = f.extension.toLowerCase();
+				if (ext === "pdf") c.pdf++;
+				else if (ext === "docx" || ext === "doc" || ext === "odt") c.word++;
+				else if (["xlsx", "pptx", "ods", "odp", "xls", "ppt", "epub"].includes(ext)) c.other++;
+			}
+			this.hintCounts = c;
+		}
+		const c = this.hintCounts;
+		if (!c.pdf && !c.word && !c.other) return null;
+		this.hintShown = "this window";
+		const parts = [
+			c.pdf ? `${c.pdf.toLocaleString()} PDF${c.pdf === 1 ? "" : "s"}` : "",
+			c.word ? `${c.word.toLocaleString()} Word file${c.word === 1 ? "" : "s"}` : "",
+			c.other ? `${c.other.toLocaleString()} other document${c.other === 1 ? "" : "s"}` : "",
+		].filter(Boolean);
+		const lead = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? "");
+		return { type: "files-hint", lead, rest: `${c.pdf + c.word + c.other === 1 ? "is" : "are"} not searched.` };
+	}
+
+	/** The hint's Set up Files… or ×. */
+	filesHint(what: "setup" | "dismiss"): void {
+		this.hintShown = "done";
+		if (what === "dismiss") {
+			this.data().settings.filesHintOff = true;
+			this.save();
+			return;
+		}
+		this.openFilesSettings?.();
+	}
+
+	/** The Files settings tab (set by the plugin). */
+	openFilesSettings?: () => void;
 
 	/** Search by meaning, set by the plugin: available while it is on and its model is installed. */
 	meaning?: ModalHost["meaning"];
@@ -1262,6 +1306,8 @@ export class JetHost implements ModalHost {
 	): void {
 		this.ruleCounts.clear();
 		this.filesSearch?.idle();
+		// The hint was shown in this window: not again this session.
+		if (this.hintShown === "this window") this.hintShown = "done";
 		const d = this.data();
 		// Every scope of the search, first added first (several).
 		const scopes = scope ? [scope, ...also] : [];

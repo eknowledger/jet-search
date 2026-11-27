@@ -82,6 +82,8 @@ export type Entry =
 	  }
 	/** The Files line at the top of the results: drawn in the first paint; only its words change after. */
 	| { type: "files"; line: LineView }
+	/** Files is off and the vault has PDFs or Office files: one quiet line under the notes. */
+	| { type: "files-hint"; lead: string; rest: string }
 	/** A recent search; `parts` shows its scope and filters as chips. */
 	| {
 			type: "search";
@@ -347,6 +349,8 @@ export type ModalHost = {
 		/** Another scope while one is on: added beside it (the default) or in its place. */
 		another?(): "add" | "switch";
 	};
+	/** The hint that files are not searched: Set up Files… (the Files tab) or never again. */
+	filesHint?(what: "setup" | "dismiss"): void;
 	/** Files, while on: this window's layout and its switch, and the Kind menu's counts. */
 	files?: {
 		layout(): FilesLayout;
@@ -646,6 +650,19 @@ export class JetModal extends Modal {
 			if ((e.target as HTMLElement).closest(".jet-nwhy")) {
 				e.stopPropagation();
 				this.toggleExplain();
+				return;
+			}
+			const hint = (e.target as HTMLElement).closest<HTMLElement>(".fx-hint .fx-setup, .fx-hint .fx-hx");
+			if (hint) {
+				e.stopPropagation();
+				const setup = hint.hasClass("fx-setup");
+				this.host.filesHint?.(setup ? "setup" : "dismiss");
+				if (setup) this.close();
+				else
+					this.paint(
+						this.lastEntries.filter((x) => x.type !== "files-hint"),
+						this.statusEl.textContent ?? "",
+					);
 				return;
 			}
 			const fsw = (e.target as HTMLElement).closest<HTMLElement>(".fx-strip [data-files]");
@@ -2495,7 +2512,7 @@ export const scopeListLabel = (v: ScopeView): string =>
 const CHIP_KEYS = new Set(["Backspace", "ArrowLeft", "Escape", "Tab", "Shift", "Meta", "Alt", "Control"]);
 
 const selectable = (e: Entry): boolean =>
-	e.type !== "header" && e.type !== "notice" && e.type !== "scopes" && e.type !== "files";
+	e.type !== "header" && e.type !== "notice" && e.type !== "scopes" && e.type !== "files" && e.type !== "files-hint";
 const MODE_NAMES: ReadonlyArray<[MeaningMode, string]> = [
 	["words", "Words"],
 	["meaning", "Meaning"],
@@ -2631,6 +2648,17 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 	}
 	if (e.type === "files") {
 		fillLine(el, e.line, keys);
+		return;
+	}
+	if (e.type === "files-hint") {
+		el.className = "jet-ban fx-hint";
+		el.removeAttribute("role");
+		setIcon(el.createSpan({ cls: "jet-bic" }), "files");
+		const t = el.createSpan({ cls: "jet-bt" });
+		t.createEl("b", { text: e.lead });
+		t.appendText(` ${e.rest}`);
+		el.createSpan({ cls: "jet-bk fx-setup", text: "Set up Files…", attr: { role: "button" } });
+		setIcon(el.createSpan({ cls: "fx-hx", attr: { role: "button", "aria-label": "Do not show this again" } }), "x");
 		return;
 	}
 	if (e.type === "notice") {

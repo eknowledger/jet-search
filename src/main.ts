@@ -741,6 +741,7 @@ export default class JetSearchPlugin extends Plugin {
 			now: () => Date.now(),
 		});
 		this.host.filesSearch = search;
+		this.host.openFilesSettings = () => this.settingTab.openAt("files");
 		this.host.filesApi = this.filesApi;
 		this.host.files = {
 			layout,
