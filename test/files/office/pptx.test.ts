@@ -109,5 +109,18 @@ describe("pptx", () => {
 		expect(allText(r)).not.toContain("Click to edit");
 	});
 
+	it("reads the text of equations", async () => {
+		const eq =
+			'<p:sp><p:txBody><a:p><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="a14"><a14:m xmlns:a14="a14"><m:oMathPara xmlns:m="m"><m:oMath><m:r><m:t>velocity</m:t></m:r></m:oMath></m:oMathPara></a14:m></mc:Choice><mc:Fallback><a:r><a:t>image</a:t></a:r></mc:Fallback></mc:AlternateContent></a:p></p:txBody></p:sp>';
+		const zip = makeZip({
+			"[Content_Types].xml": "<Types/>",
+			"ppt/presentation.xml": `<p:presentation ${NS}><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>`,
+			"ppt/_rels/presentation.xml.rels": `<Relationships>${rel("rId1", "slide", "slides/slide1.xml")}</Relationships>`,
+			"ppt/slides/slide1.xml": sld(eq),
+		});
+		const r = await read(pptxReader, zip, "pptx");
+		expect(r.units[0]!.text).toBe("velocity\n");
+	});
+
 	robustness(pptxReader, "pptx", deck);
 });

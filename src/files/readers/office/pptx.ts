@@ -104,6 +104,7 @@ const slideText = async (zip: Zip, path: string): Promise<SlideText> => {
 					break;
 				}
 				case "a:t":
+				case "m:t": // the text of an equation
 					inT = !sc;
 					break;
 				case "a:br":
@@ -121,6 +122,7 @@ const slideText = async (zip: Zip, path: string): Promise<SlideText> => {
 			}
 			switch (n) {
 				case "a:t":
+				case "m:t":
 					inT = false;
 					break;
 				case "p:sp":
