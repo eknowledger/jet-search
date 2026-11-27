@@ -4,6 +4,7 @@
  * replaces it after a number of files, after a big file and after any failure. It says hello with the
  * readers it has, so the doc worker never loads reader code itself.
  */
+import { useLegacyForEmbedded } from "../readers/office";
 import { defaultRegistry } from "../readers/registry";
 import { runJob } from "./extract";
 import { rangeSource, xhrRange } from "./source";
@@ -15,7 +16,9 @@ type Scope = {
 	fetch: typeof fetch;
 };
 const scope = self as unknown as Scope;
-const registry = defaultRegistry();
+// Every reader, the older formats too: which files come at all is the settings' choice (discovery sends only
+// the extensions that are on), so the worker never needs a second build.
+const registry = defaultRegistry({ legacy: true });
 /** Beats at most this often: enough for the watchdog, cheap for a file of thousands of pages. */
 const BEAT_MS = 250;
 
@@ -29,6 +32,7 @@ scope.onmessage = (e) => {
 	if (m.type !== "job") return;
 	const { job } = m;
 	let last = 0;
+	useLegacyForEmbedded(job.legacy === true);
 	void runJob(job, {
 		readers: registry.readers,
 		fetch: (url, init) => scope.fetch(url, init),

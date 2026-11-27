@@ -103,6 +103,24 @@ describe("router with the extraction pool", () => {
 		expect(r.stats().pool).toMatchObject({ running: 0, kills: 0 });
 	});
 
+	it("tells the extraction workers when the older formats are on, from the next file", async () => {
+		const v = many(2);
+		const p = pool(v);
+		const jobs: Array<boolean | undefined> = [];
+		const extract = p.extract.bind(p);
+		p.extract = (job, opts) => {
+			jobs.push(job.legacy);
+			return extract(job, opts);
+		};
+		const r = await router(v, memoryDocStore(), { pool: p });
+		await r.diff([v.item("F/file 0.txt")], false);
+		await r.idle();
+		r.setLegacy(true);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(jobs).toEqual([undefined, true]);
+	});
+
 	it("estimates the work left from the rows still waiting", async () => {
 		const v = many(30);
 		const r = await router(v);

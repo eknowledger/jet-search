@@ -1,6 +1,7 @@
 import { type App, type PaneType, type TAbstractFile, TFile } from "obsidian";
 import { excluder } from "../index/gather";
 import { DocFeeder, wanted } from "./discovery/feeder";
+import { LEGACY_EXTENSIONS } from "./readers/exts";
 import { openFileAt } from "./open";
 import { type Estimate, estimateWork } from "./pool/estimate";
 import { DocClient } from "./worker/doc-client";
@@ -40,6 +41,7 @@ export class JetFiles {
 				timers: { set: (fn, ms) => window.setTimeout(fn, ms), clear: (h) => window.clearTimeout(h as number) },
 				now: () => Date.now(),
 				yieldNow: () => new Promise((r) => window.setTimeout(r, 0)),
+				wants: (ext) => this.wants(ext),
 			},
 			{
 				diff: (items, done) => this.ready().then(() => this.client.call({ op: "docs:diff", items, done })),
@@ -60,6 +62,12 @@ export class JetFiles {
 			this.opened = null;
 			this.caughtUp = null;
 		};
+	}
+
+	/** Whether files with this extension are read: the default readers' kinds, the older formats when on. */
+	wants(ext: string): boolean {
+		const e = ext.toLowerCase();
+		return wanted(e) || (this.config().legacy === true && LEGACY_EXTENSIONS.has(e));
 	}
 
 	/** The vault handlers' branch: a created, modified or deleted file. */
@@ -122,10 +130,18 @@ export class JetFiles {
 		await this.client.retry(paths, anyway);
 	}
 
-	/** Settings the worker follows ("Skip files larger than"). */
+	/**
+	 * Settings the worker follows ("Skip files larger than", the older formats). Pass the new values after
+	 * `config` already returns them: with the older formats turned on or off, the vault is listed again so
+	 * their files come in or leave.
+	 */
 	async configure(config: DocConfig): Promise<void> {
 		await this.ready();
 		await this.client.configure(config);
+		if (config.legacy !== undefined) {
+			this.caughtUp = null;
+			await this.catchUp();
+		}
 	}
 
 	/**
@@ -137,7 +153,7 @@ export class JetFiles {
 		const excluded = excluder(this.app, this.excludedFolders());
 		const items = this.app.vault
 			.getFiles()
-			.filter((f) => wanted(f.extension) && !excluded(f.path))
+			.filter((f) => this.wants(f.extension) && !excluded(f.path))
 			.map((f) => ({ path: f.path, size: f.stat.size }));
 		return estimateWork(items, opts);
 	}

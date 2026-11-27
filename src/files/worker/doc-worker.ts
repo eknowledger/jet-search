@@ -76,6 +76,7 @@ const open = (vaultId: string, poolCode: string | undefined, config: DocConfig =
 			readBinary: readOnMain,
 			writer,
 			...(config.maxFileBytes !== undefined ? { maxFileBytes: config.maxFileBytes } : {}),
+			...(config.legacy ? { legacy: true } : {}),
 		});
 		await r.open();
 		router = r;
@@ -89,6 +90,7 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 	switch (req.op) {
 		case "docs:config":
 			if (req.config.maxFileBytes !== undefined) await r.setMaxFileBytes(req.config.maxFileBytes);
+			if (req.config.legacy !== undefined) r.setLegacy(req.config.legacy);
 			return { ok: true };
 		case "docs:skipped":
 			return r.skipped();

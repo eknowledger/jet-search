@@ -63,6 +63,8 @@ export type DocConfig = {
 	maxFileBytes?: number;
 	/** Extraction workers (1 to 3); by default a quarter of the cores. */
 	workers?: number;
+	/** The older formats (doc, xls, ppt, msg, mobi, iWork) are on: also read inside Office files. Off by default. */
+	legacy?: boolean;
 };
 
 export type DocRequest =

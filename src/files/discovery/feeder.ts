@@ -28,6 +28,8 @@ export type DiscoveryHost = {
 	now(): number;
 	/** A turn for the window between slices. */
 	yieldNow(): Promise<void>;
+	/** Whether files with this extension (lower case) are read, by the settings; by default the readers' list. */
+	wants?(ext: string): boolean;
 };
 
 /** What discovery sends to the doc worker. */
@@ -45,6 +47,7 @@ const quiet = (p: Promise<unknown>): void => {
 	p.catch(() => undefined);
 };
 
+/** The extensions the default readers take (the older formats are off by default). */
 export const wanted = (ext: string): boolean => FILE_EXTENSIONS.has(ext.toLowerCase());
 
 export class DocFeeder {
@@ -58,9 +61,14 @@ export class DocFeeder {
 		private readonly sink: DiscoverySink,
 	) {}
 
+	private wants(ext: string): boolean {
+		const e = ext.toLowerCase();
+		return this.host.wants ? this.host.wants(e) : wanted(e);
+	}
+
 	/** The event branch: a file of an enabled kind was created, modified or deleted. No I/O. */
 	touch(path: string, extension: string, op: "upsert" | "delete"): void {
-		if (this.stopped || !wanted(extension)) return;
+		if (this.stopped || !this.wants(extension)) return;
 		const f = op === "upsert" ? this.host.file(path) : null;
 		const prev = this.pending.get(path);
 		this.pending.set(path, {
@@ -77,16 +85,16 @@ export class DocFeeder {
 	rename(path: string, extension: string, old: string): void {
 		if (this.stopped) return;
 		const oldExt = old.split(".").pop() ?? "";
-		if (!wanted(extension)) {
+		if (!this.wants(extension)) {
 			// Renamed to a kind not indexed: gone from the files index.
-			if (wanted(oldExt)) this.touch(old, oldExt, "delete");
+			if (this.wants(oldExt)) this.touch(old, oldExt, "delete");
 			return;
 		}
 		const prev = this.pending.get(old);
 		this.pending.delete(old);
 		const f = this.host.file(path);
 		this.pending.set(path, {
-			op: wanted(oldExt) ? "rename" : "upsert",
+			op: this.wants(oldExt) ? "rename" : "upsert",
 			from: prev?.from ?? old,
 			due: this.host.now() + SETTLE_MS,
 			size: f?.stat.size ?? -1,
@@ -143,7 +151,7 @@ export class DocFeeder {
 		let start = this.host.now();
 		for (const f of all) {
 			if (this.stopped) return;
-			if (!wanted(f.extension) || this.host.excluded(f.path)) continue;
+			if (!this.wants(f.extension) || this.host.excluded(f.path)) continue;
 			batch.push(this.item(f));
 			if (batch.length >= BATCH) {
 				await this.sink.diff(batch, false);

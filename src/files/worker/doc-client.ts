@@ -31,7 +31,7 @@ type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
  *   stats()                       counts by state, index size, writer, pool (workers, running, progress, kills)
  *   skipped()                     the Skipped files list: path, size, mtime, kind, state, reason (SkipReason)
  *   retry(paths, anyway?)         Retry (longer time budget) or Index anyway (no size limit) from that list
- *   configure(config)             "Skip files larger than" (maxFileBytes); workers apply at the next open
+ *   configure(config)             "Skip files larger than" (maxFileBytes), the older formats (legacy)
  *   remaining()                   the work left: files and bytes by kind, time range per speed, disk
  *
  * Open at a page is on the main thread: `openTarget` / `openFileAt` in ../open.ts. The estimate for the

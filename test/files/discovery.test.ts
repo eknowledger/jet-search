@@ -136,6 +136,21 @@ describe("files discovery", () => {
 		expect(t.listed()).toBe(1);
 	});
 
+	it("follows the settings' extensions: the older formats only when they are on", async () => {
+		const t = setup();
+		t.put("Docs/a.doc", 1, 1);
+		t.put("Docs/b.pdf", 1, 1);
+		let legacy = false;
+		t.host.wants = (e) => e === "pdf" || (legacy && e === "doc");
+		await t.feeder.catchUp();
+		legacy = true;
+		await t.feeder.catchUp();
+		const listed = t.sent.map(([, a]) => ((a as unknown[])[0] as DocItem[]).map((i) => i.path));
+		expect(listed).toEqual([["Docs/b.pdf"], ["Docs/a.doc", "Docs/b.pdf"]]);
+		t.feeder.touch("Docs/c.DOC", "DOC", "upsert");
+		expect(t.feeder.waiting).toBe(1);
+	});
+
 	it("stops: nothing waits and nothing more is sent", () => {
 		const t = setup();
 		t.feeder.touch("Docs/a.txt", "txt", "upsert");

@@ -18,6 +18,8 @@ export type ExtractJob = {
 	limits: ReadLimits;
 	/** Bytes read another way (the main thread's fallback), handed over instead of a fetch. */
 	bytes?: ArrayBuffer;
+	/** The older formats are on: Word, Excel and PowerPoint files also read the legacy documents embedded in them. */
+	legacy?: boolean;
 };
 
 export type ExtractOutcome =

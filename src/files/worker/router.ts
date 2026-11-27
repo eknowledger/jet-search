@@ -71,6 +71,8 @@ export type DocRouterDeps = {
 	budgetMs?: number;
 	/** "Skip files larger than", in bytes (Infinity: no limit). */
 	maxFileBytes?: number;
+	/** The older formats are on (embedded legacy documents are read too). */
+	legacy?: boolean;
 	batchFiles?: number;
 	batchTerms?: number;
 	/** Work steps per build or merge step (smaller: shorter steps). */
@@ -157,6 +159,7 @@ export class DocRouter {
 			limits: {},
 			budgetMs: 2,
 			maxFileBytes: sizeLimit(),
+			legacy: false,
 			batchFiles: BATCH_FILES,
 			batchTerms: BATCH_TERMS,
 			chunk: 20_000,
@@ -593,6 +596,7 @@ export class DocRouter {
 				retry: row.retry,
 				limits: this.d.limits,
 			}),
+			...(this.d.legacy ? { legacy: true } : {}),
 		};
 		let outcome: ExtractOutcome;
 		try {
@@ -957,6 +961,11 @@ export class DocRouter {
 	}
 
 	/** A new "Skip files larger than": files over the old limit and under the new one are read now. */
+	/** The older formats on or off: files read from now on follow it (discovery sends or drops their files). */
+	setLegacy(on: boolean): void {
+		this.d.legacy = on;
+	}
+
 	setMaxFileBytes(bytes: number): Promise<void> {
 		return this.open()
 			.then(() =>
