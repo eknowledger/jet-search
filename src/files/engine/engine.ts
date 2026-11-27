@@ -54,6 +54,11 @@ export type DocQueryOptions = {
 	kinds?: ReadonlySet<number>;
 	/** Matching units listed per file (3). */
 	pages?: number;
+	/**
+	 * Called for every file the words reach (filters applied), with the score it has before the
+	 * every-word-first rule and the words it matched: meaning's fusion needs the whole population.
+	 */
+	each?: (fileId: number, score: number, matched: number) => void;
 };
 /** Word forms are off for files by default: a long file holds every form of a common word. */
 export type DocEngineConfig = EngineConfig;
@@ -178,6 +183,12 @@ export class DocEngine {
 
 	has(fileId: number): boolean {
 		return this.ids.has(fileId);
+	}
+
+	/** Pages (slides, sheets…) of a live file, 0 when it is not in the index. */
+	pagesOf(fileId: number): number {
+		const at = this.ids.get(fileId);
+		return at ? (at.part.seg.pages[at.f] as number) : 0;
 	}
 
 	/** Add files as one new segment (files already indexed are replaced). */
@@ -568,10 +579,14 @@ export class DocEngine {
 			const s = p.scratch as Scratch;
 			for (const f of s.qFiles) {
 				const m = s.fMatched[f] as number;
-				if (allFiles && m !== n) continue;
+				if (allFiles && m !== n && !opts.each) continue;
 				if (!ok(p, f)) continue;
 				const best = s.topQ[f] === Q && (s.topU[f * PAGES] as number) >= 0 ? (s.topS[f * PAGES] as number) : 0;
 				const fused = (s.fTotal[f] as number) / cf + (MU * best) / cp;
+				if (opts.each) {
+					opts.each(p.seg.fileId[f] as number, m === n ? fused : fused * (m / n) ** 2, m);
+					if (allFiles && m !== n) continue;
+				}
 				const score = allFiles ? fused : fused * (m / n) ** 2;
 				top.push({ p: pi, f, matched: m, edits: s.fEdits[f] as number, score });
 			}

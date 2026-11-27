@@ -8,6 +8,8 @@ import { DEFAULT_LIMITS, type FileUnit, type ReadLimits } from "../readers/types
 import type { DocExcerpt, DocHitOut, DocItem, DocQueryReply, DocStats } from "./protocol";
 import type { Commit, DocStore, FileRow, Manifest } from "./store";
 import { packText, unpackText } from "./textstore";
+import { MeaningRoute } from "../meaning/route";
+import { wordsFor } from "../meaning/question";
 
 /**
  * The doc worker's logic, without the Worker object (tests drive it directly): the files table and
@@ -83,6 +85,8 @@ export class DocRouter {
 	private working: Promise<void> | null = null;
 	private stopped = false;
 	private sliceStart = 0;
+	/** Find files by meaning (nothing while it is off). */
+	readonly meaning: MeaningRoute;
 	private readonly d: Required<Omit<DocRouterDeps, "store" | "registry" | "fetch">> &
 		Pick<DocRouterDeps, "store" | "registry" | "fetch">;
 
@@ -100,6 +104,25 @@ export class DocRouter {
 			writer: true,
 			...deps,
 		};
+		// Find files by meaning: nothing while it is off (see `MeaningRoute`).
+		this.meaning = new MeaningRoute({
+			store: {
+				readVectors: () => this.d.store.readVectors?.() ?? Promise.resolve([]),
+				writeVectors: (put, drop) => this.d.store.writeVectors?.(put, drop) ?? Promise.resolve(),
+				clearVectors: () => this.d.store.clearVectors?.() ?? Promise.resolve(),
+			},
+			text: async (id) => unpackText(await this.d.store.readText(id)),
+			indexed: () => [...this.rows.values()].filter((r) => r.state === "indexed"),
+			signature: (id) => {
+				const r = this.rows.get(id);
+				return r?.state === "indexed" ? r.signature : undefined;
+			},
+			busy: () => !!this.working || this.stopped,
+			yieldNow: () => this.d.yieldNow(),
+			now: () => this.d.now(),
+			budgetMs: this.d.budgetMs,
+			writer: this.d.writer,
+		});
 	}
 
 	/** Work, one piece at a time, behind every other write (one writer, in order). */
@@ -361,6 +384,8 @@ export class DocRouter {
 		if (!this.d.writer || this.stopped) return Promise.resolve();
 		return (this.working ??= this.work().finally(() => {
 			this.working = null;
+			// Words first; then the vectors of files whose words are searchable.
+			void this.meaning.kick();
 		}));
 	}
 
@@ -537,9 +562,19 @@ export class DocRouter {
 		await this.commit({ putSegments: put, deleteSegments: [...this.storedSegments].filter((id) => !live.has(id)) });
 	}
 
-	query(text: string, opts: { limit?: number; kinds?: readonly string[]; seq?: number } = {}): DocQueryReply {
+	query(
+		text: string,
+		opts: { limit?: number; kinds?: readonly string[]; seq?: number; meaning?: boolean } = {},
+	): DocQueryReply {
 		const t = this.d.now();
-		const q = parseQuery(text);
+		// A question's words route leaves its stop words out.
+		const words = wordsFor(text);
+		const q = parseQuery(words);
+		const mq = { text, words, limit: opts.limit ?? 50, kinds: opts.kinds, meaning: opts.meaning, seq: opts.seq };
+		const m = this.meaning.on
+			? this.meaning.query(mq, this.engine, q, (id) => this.rows.get(id), this.d.now)
+			: null;
+		if (m && !("info" in m)) return m;
 		const kinds = opts.kinds?.length ? new Set(opts.kinds.map(kindCode)) : undefined;
 		const r = this.engine.query(q, { limit: opts.limit ?? 50, ...(kinds ? { kinds } : {}) });
 		const hits: DocHitOut[] = [];
@@ -555,7 +590,13 @@ export class DocRouter {
 				units: h.units.map((u) => ({ n: u.n, score: u.score })),
 			});
 		}
-		return { seq: opts.seq ?? 0, hits, terms: r.terms, ms: this.d.now() - t };
+		return {
+			seq: opts.seq ?? 0,
+			hits,
+			terms: r.terms,
+			ms: this.d.now() - t,
+			...(m && "info" in m ? { meaning: m.info } : {}),
+		};
 	}
 
 	/** One line of text around the query's words in a unit of each file, from the text store. */
@@ -592,6 +633,7 @@ export class DocRouter {
 			segments: this.engine.segments.length,
 			bytes: this.engine.segments.reduce((a, x) => a + x.buffer.byteLength, 0),
 			writer: this.d.writer,
+			...(this.meaning.on ? { meaning: this.meaning.stats() } : {}),
 		};
 		for (const r of this.rows.values()) s[r.state]++;
 		return s;
@@ -614,6 +656,7 @@ export class DocRouter {
 			this.segIds.clear();
 			this.storedSegments.clear();
 			this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment: 1 };
+			await this.meaning.cleared();
 		});
 	}
 }
