@@ -37,6 +37,20 @@ const writerLock = (name: string): Promise<boolean> => {
 let router: DocRouter | null = null;
 let opening: Promise<DocRouter> | null = null;
 
+/** Progress news at most this often while the index changes; the last state always goes out. */
+const PROGRESS_MS = 400;
+let progressTimer: number | null = null;
+let progressAt = 0;
+const progress = (): void => {
+	if (progressTimer !== null) return;
+	const wait = Math.max(0, progressAt + PROGRESS_MS - performance.now());
+	progressTimer = scope.setTimeout(() => {
+		progressTimer = null;
+		progressAt = performance.now();
+		if (router) scope.postMessage({ event: "progress", stats: router.stats() });
+	}, wait);
+};
+
 /** Asks of this worker to the main thread, by number. */
 const asks = new Map<number, { resolve: (b: ArrayBuffer) => void; reject: (e: Error) => void }>();
 let nextAsk = 1;
@@ -77,6 +91,8 @@ const open = (vaultId: string, poolCode: string | undefined, config: DocConfig =
 			writer,
 			...(config.maxFileBytes !== undefined ? { maxFileBytes: config.maxFileBytes } : {}),
 			...(config.legacy ? { legacy: true } : {}),
+			...(config.never ? { never: config.never } : {}),
+			onProgress: progress,
 		});
 		await r.open();
 		router = r;
@@ -91,6 +107,7 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 		case "docs:config":
 			if (req.config.maxFileBytes !== undefined) await r.setMaxFileBytes(req.config.maxFileBytes);
 			if (req.config.legacy !== undefined) r.setLegacy(req.config.legacy);
+			if (req.config.never !== undefined) await r.setNever(req.config.never);
 			return { ok: true };
 		case "docs:skipped":
 			return r.skipped();
@@ -115,6 +132,16 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 			return r.query(req.text, { limit: req.limit, kinds: req.kinds, seq: req.seq });
 		case "docs:excerpts":
 			return r.excerpts(req.text, req.items, req.terms);
+		case "docs:file":
+			return r.fileState(req.path);
+		case "docs:read-at":
+			return r.readAt();
+		case "docs:rebuild":
+			await r.rebuild(req.mode);
+			return { ok: true };
+		case "docs:pause":
+			r.pause(req.on);
+			return { ok: true };
 		case "docs:stats":
 			return r.stats();
 		case "docs:idle":

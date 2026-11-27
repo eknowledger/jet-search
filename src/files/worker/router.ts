@@ -11,7 +11,7 @@ import type { ExtractOutcome } from "../pool/protocol";
 import { type SkipReason, stateOfReason } from "../pool/reasons";
 import { kindCode, kindName } from "../readers/kinds";
 import type { FileReader, FileReadResult, FileUnit, ReadLimits } from "../readers/types";
-import type { DocExcerpt, DocHitOut, DocItem, DocQueryReply, DocStats, SkippedFile } from "./protocol";
+import type { DocExcerpt, DocFileState, DocHitOut, DocItem, DocQueryReply, DocStats, SkippedFile } from "./protocol";
 import type { Commit, DocStore, FileRow, Manifest } from "./store";
 import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackText } from "./textstore";
 
@@ -73,6 +73,10 @@ export type DocRouterDeps = {
 	maxFileBytes?: number;
 	/** The older formats are on (embedded legacy documents are read too). */
 	legacy?: boolean;
+	/** Never index: paths whose text is not read (their names stay searchable). */
+	never?: readonly string[];
+	/** The index's state moved on (a commit, a pause, the work stopped): the worker tells the window. */
+	onProgress?: () => void;
 	batchFiles?: number;
 	batchTerms?: number;
 	/** Work steps per build or merge step (smaller: shorter steps). */
@@ -148,8 +152,17 @@ export class DocRouter {
 	private readonly timing = { measured: 0, predicted: 0, files: 0, done: 0 };
 	/** Decoded text chunks, most recent last: `fileId:chunk`. */
 	private readonly chunkCache = new Map<string, StoredUnit[]>();
-	private readonly d: Required<Omit<DocRouterDeps, "store" | "registry" | "fetch" | "pool" | "readBinary">> &
-		Pick<DocRouterDeps, "store" | "registry" | "fetch" | "pool" | "readBinary">;
+	private readonly d: Required<
+		Omit<DocRouterDeps, "store" | "registry" | "fetch" | "pool" | "readBinary" | "never" | "onProgress">
+	> &
+		Pick<DocRouterDeps, "store" | "registry" | "fetch" | "pool" | "readBinary" | "onProgress">;
+	/** Never index rules, by path. */
+	private neverPaths: Set<string>;
+	/** Rebuild everything is under way: the old entries answer until each file's new one lands. */
+	private rebuilding = false;
+	/** Pause: no new file starts. */
+	private paused = false;
+	private updatedAt: number | null = null;
 
 	constructor(deps: DocRouterDeps) {
 		this.d = {
@@ -166,6 +179,7 @@ export class DocRouter {
 			writer: true,
 			...deps,
 		};
+		this.neverPaths = new Set(deps.never ?? []);
 		this.pool = deps.pool ?? this.localPool();
 	}
 
@@ -459,6 +473,8 @@ export class DocRouter {
 		await this.d.store.commit({ ...c, manifest });
 		this.storedSegments = stored;
 		this.manifest = manifest;
+		this.updatedAt = Date.now();
+		this.d.onProgress?.();
 	}
 
 	/** Start the job loop if it is not running; resolves when the queue is empty. */
@@ -466,6 +482,8 @@ export class DocRouter {
 		if (!this.d.writer || this.stopped) return Promise.resolve();
 		return (this.working ??= this.work().finally(() => {
 			this.working = null;
+			// The work stopped (done, paused or stopped): the window draws the final state.
+			this.d.onProgress?.();
 		}));
 	}
 
@@ -500,6 +518,15 @@ export class DocRouter {
 		while (!this.stopped) {
 			// New files' names first: searchable before any text is read.
 			if (this.namesFirst && !this.batch.length) await this.locked(() => this.flush());
+			if (this.paused) {
+				// Pause: what is being read finishes and is kept; nothing new starts until Resume.
+				if (this.inflight.size) {
+					await Promise.race(this.inflight);
+					continue;
+				}
+				if (this.batch.length || this.names.size) await this.locked(() => this.flush());
+				break;
+			}
 			const held = this.holdUntil - this.d.now();
 			if (held > 0 && !this.inflight.size) {
 				await this.sleep(held);
@@ -574,6 +601,7 @@ export class DocRouter {
 				return null;
 			};
 			if (!reader) return put("no-reader");
+			if (this.neverPaths.has(row.path)) return put("never");
 			if (row.size > sizeLimit({ maxFileBytes: this.d.maxFileBytes, anyway: row.anyway }))
 				return put("over-size");
 			row.state = "reading";
@@ -874,8 +902,12 @@ export class DocRouter {
 			bytes: this.engine.segments.reduce((a, x) => a + x.buffer.byteLength, 0),
 			writer: this.d.writer,
 			pool: this.pool.stats(),
+			paused: this.paused,
+			updatedAt: this.updatedAt,
 		};
 		for (const r of this.rows.values()) s[r.state]++;
+		if (this.rebuilding && !s.queued && !s.reading) this.rebuilding = false;
+		s.rebuilding = this.rebuilding;
 		return s;
 	}
 
@@ -915,6 +947,7 @@ export class DocRouter {
 			if (
 				!r.reason ||
 				r.reason === "changing" ||
+				r.reason === "never" ||
 				(r.state !== "failed" && r.state !== "skipped" && r.state !== "indexed")
 			)
 				continue;
@@ -960,12 +993,108 @@ export class DocRouter {
 			});
 	}
 
-	/** A new "Skip files larger than": files over the old limit and under the new one are read now. */
+	/** One file's row (Explain: "A file I expected"), or null when the index does not know it. */
+	fileState(path: string): DocFileState | null {
+		const r = this.byPath.get(path);
+		if (!r) return null;
+		return {
+			state: r.state,
+			size: r.size,
+			...(r.reason ? { reason: r.reason as SkipReason } : {}),
+			...(r.pages !== undefined ? { pages: r.pages } : {}),
+		};
+	}
+
+	/** Each file read (or left out) and the modified time it was read at: the files changed since are the others. */
+	readAt(): Array<[string, number]> {
+		const out: Array<[string, number]> = [];
+		for (const r of this.rows.values())
+			if (r.state !== "queued" && r.state !== "reading") out.push([r.path, r.mtime]);
+		return out;
+	}
+
+	/**
+	 * Never index: files newly in the rule lose their text and keep their name (searchable, as unit 0); files
+	 * taken out of it are read again. The rule follows the path the window keeps.
+	 */
+	setNever(paths: readonly string[]): Promise<void> {
+		const next = new Set(paths);
+		return this.open()
+			.then(() =>
+				this.locked(async () => {
+					const before = this.neverPaths;
+					this.neverPaths = next;
+					if (!this.d.writer) return;
+					const put: FileRow[] = [];
+					for (const p of next) {
+						const r = this.byPath.get(p);
+						// A file being read is left out when its read lands (its next read checks the rule).
+						if (!r || r.reason === "never" || r.state === "reading") continue;
+						this.leaveOut(r, "never");
+						this.names.set(r.id, docInput(statOf(r), null));
+						put.push(r);
+					}
+					for (const p of before) {
+						if (next.has(p)) continue;
+						const r = this.byPath.get(p);
+						if (!r || r.reason !== "never") continue;
+						r.state = "queued";
+						r.attempts = 0;
+						delete r.reason;
+						put.push(r);
+					}
+					this.queue = null;
+					await this.d.store.putFiles(put);
+				}),
+			)
+			.then(() => {
+				void this.kick();
+			});
+	}
+
+	/**
+	 * Rebuild. "all": every file is read again; its old entry answers queries until its new one is committed
+	 * (no gap in the results while it rebuilds). "changed": only files whose size, mtime or reader changed,
+	 * which a catch-up already queues, so this only starts the work.
+	 */
+	rebuild(mode: "all" | "changed"): Promise<void> {
+		return this.open()
+			.then(() =>
+				this.locked(async () => {
+					if (!this.d.writer || mode !== "all") return;
+					const put: FileRow[] = [];
+					for (const r of this.rows.values()) {
+						if (r.reason === "never" || r.state === "reading") continue;
+						r.state = "queued";
+						r.attempts = 0;
+						r.signature = "";
+						delete r.reason;
+						delete r.solo;
+						put.push(r);
+					}
+					this.rebuilding = put.length > 0;
+					this.queue = null;
+					await this.d.store.putFiles(put);
+				}),
+			)
+			.then(() => {
+				void this.kick();
+			});
+	}
+
+	/** Pause: the files being read finish; no new one starts until Resume. */
+	pause(on: boolean): void {
+		this.paused = on;
+		this.d.onProgress?.();
+		if (!on) void this.kick();
+	}
+
 	/** The older formats on or off: files read from now on follow it (discovery sends or drops their files). */
 	setLegacy(on: boolean): void {
 		this.d.legacy = on;
 	}
 
+	/** A new "Skip files larger than": files over the old limit and under the new one are read now. */
 	setMaxFileBytes(bytes: number): Promise<void> {
 		return this.open()
 			.then(() =>

@@ -52,6 +52,78 @@ const sample = (): Vault =>
 		.put("Data/rows.csv", "name,city\nHazel,Atlas\n")
 		.put("src/client.ts", "export const nebulaClient = () => 1;\n");
 
+describe("doc router: what the window asks", () => {
+	it("Never index drops a file's text and keeps its name; taking the rule back reads it again", async () => {
+		const v = sample();
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		await r.setNever(["Docs/walnut.txt"]);
+		await r.idle();
+		expect(paths(r, "orchard")).toEqual([]);
+		expect(paths(r, "walnut")).toEqual(["Docs/walnut.txt"]);
+		expect(r.fileState("Docs/walnut.txt")).toMatchObject({ state: "skipped", reason: "never" });
+		expect(r.skipped().map((x) => x.path)).not.toContain("Docs/walnut.txt");
+		// A change to the file does not bring its text back.
+		v.put("Docs/walnut.txt", "The walnut orchard ledger, edited.");
+		await r.changed([v.item("Docs/walnut.txt")]);
+		await r.idle();
+		expect(paths(r, "orchard")).toEqual([]);
+		await r.setNever([]);
+		await r.idle();
+		expect(paths(r, "orchard")).toEqual(["Docs/walnut.txt"]);
+		expect(r.fileState("Docs/walnut.txt")).toMatchObject({ state: "indexed" });
+		expect(r.fileState("Docs/none.txt")).toBeNull();
+	});
+
+	it("a file under the rule when the index opens is never read, its name searchable", async () => {
+		const v = sample();
+		const r = router(v, memoryDocStore(), { never: ["Docs/walnut.txt"] });
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(paths(r, "orchard")).toEqual([]);
+		expect(paths(r, "walnut")).toEqual(["Docs/walnut.txt"]);
+	});
+
+	it("Rebuild everything keeps answering from the old entries until each file is read again", async () => {
+		const v = sample();
+		const r = router(v, memoryDocStore(), { fetch: (u) => v.fetch(u) });
+		await r.diff(v.items(), true);
+		await r.idle();
+		let release: () => void = () => {};
+		const gate = new Promise<void>((res) => (release = res));
+		const fetch = v.fetch;
+		v.fetch = async (url) => {
+			await gate;
+			return fetch(url);
+		};
+		await r.rebuild("all");
+		expect(r.stats()).toMatchObject({ rebuilding: true });
+		expect(paths(r, "orchard")).toEqual(["Docs/walnut.txt"]);
+		release();
+		await r.idle();
+		expect(r.stats()).toMatchObject({ rebuilding: false, indexed: 5 });
+		expect(paths(r, "orchard")).toEqual(["Docs/walnut.txt"]);
+		expect(new Map(r.readAt()).get("Docs/walnut.txt")).toBe(v.item("Docs/walnut.txt").mtime);
+	});
+
+	it("Pause lets nothing new start; Resume goes on; the router says when its state moved", async () => {
+		const v = sample();
+		let news = 0;
+		const r = router(v, memoryDocStore(), { onProgress: () => news++ });
+		r.pause(true);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(r.stats()).toMatchObject({ paused: true, indexed: 0 });
+		expect(paths(r, "walnut")).toEqual(["Docs/walnut.txt"]);
+		r.pause(false);
+		await r.idle();
+		expect(r.stats()).toMatchObject({ paused: false, indexed: 5 });
+		expect(r.stats().updatedAt).toBeGreaterThan(0);
+		expect(news).toBeGreaterThan(1);
+	});
+});
+
 describe("doc router", () => {
 	it("indexes the vault's text files and finds them by their text and their names", async () => {
 		const v = sample();

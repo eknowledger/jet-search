@@ -6,6 +6,7 @@ import type {
 	DocAsk,
 	DocConfig,
 	DocExcerpt,
+	DocFileState,
 	DocQueryReply,
 	DocReply,
 	DocRequest,
@@ -31,7 +32,14 @@ type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
  *   stats()                       counts by state, index size, writer, pool (workers, running, progress, kills)
  *   skipped()                     the Skipped files list: path, size, mtime, kind, state, reason (SkipReason)
  *   retry(paths, anyway?)         Retry (longer time budget) or Index anyway (no size limit) from that list
- *   configure(config)             "Skip files larger than" (maxFileBytes), the older formats (legacy)
+ *   configure(config)             "Skip files larger than" (maxFileBytes), the older formats (legacy),
+ *                                 Never index (never: paths; their names stay searchable)
+ *   file(path)                    one file's row: state, reason, size, pages (Explain "A file I expected")
+ *   readAt()                      [path, mtime read at] for files read or left out (what changed since)
+ *   rebuild("all" | "changed")    read everything again (old entries answer until replaced), or the changed
+ *   pause(on)                     Pause / Resume: running reads finish, no new one starts
+ *   onProgress(stats)             pushed by the worker when the state moves on (stats has rebuilding,
+ *                                 paused, updatedAt)
  *   remaining()                   the work left: files and bytes by kind, time range per speed, disk
  *
  * Open at a page is on the main thread: `openTarget` / `openFileAt` in ../open.ts. The estimate for the
@@ -49,6 +57,8 @@ export class DocClient {
 	onStart: (() => void) | null = null;
 	/** Reads a file the worker could not fetch (the vault adapter's readBinary); below 50 MB only. */
 	onRead: ((path: string) => Promise<ArrayBuffer>) | null = null;
+	/** The index's state moved on (the worker's own news: progress, pause, a commit). */
+	onProgress: ((stats: DocStats) => void) | null = null;
 
 	get running(): boolean {
 		return !!this.worker;
@@ -100,6 +110,24 @@ export class DocClient {
 		return this.call({ op: "docs:config", config });
 	}
 
+	/** One file's row, or null. */
+	file(path: string): Promise<DocFileState | null> {
+		return this.call({ op: "docs:file", path });
+	}
+
+	/** Path and the modified time each file was read at. */
+	readAt(): Promise<Array<[string, number]>> {
+		return this.call({ op: "docs:read-at" });
+	}
+
+	rebuild(mode: "all" | "changed"): Promise<unknown> {
+		return this.call({ op: "docs:rebuild", mode });
+	}
+
+	pause(on: boolean): Promise<unknown> {
+		return this.call({ op: "docs:pause", on });
+	}
+
 	stop(): void {
 		this.worker?.terminate();
 		this.worker = null;
@@ -131,6 +159,7 @@ export class DocClient {
 		worker.onmessage = (e: MessageEvent<DocAnswer>) => {
 			const m = e.data;
 			if ("ask" in m) return this.ask(worker, m);
+			if ("event" in m) return this.onProgress?.(m.stats);
 			const p = this.pending.get(m.id);
 			if (!p) return;
 			this.pending.delete(m.id);

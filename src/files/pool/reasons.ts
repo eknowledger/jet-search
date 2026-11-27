@@ -30,7 +30,9 @@ export type SkipReason =
 	/** Some or all pages hold only pictures of text: OCR can read them. */
 	| "ocr-needed"
 	/** No reader takes its extension. */
-	| "no-reader";
+	| "no-reader"
+	/** You chose Never index for it: its text is not read, its name stays searchable. */
+	| "never";
 
 export const SKIP_REASONS: readonly SkipReason[] = [
 	"over-size",
@@ -46,6 +48,7 @@ export const SKIP_REASONS: readonly SkipReason[] = [
 	"no-text",
 	"ocr-needed",
 	"no-reader",
+	"never",
 ];
 
 /** The reason a reader's typed error stands for. */
@@ -77,6 +80,7 @@ export const stateOfReason = (r: SkipReason): "skipped" | "failed" | "indexed" =
 		case "over-limit":
 		case "timeout":
 		case "no-reader":
+		case "never":
 			return "skipped";
 		case "over-text":
 		case "no-text":

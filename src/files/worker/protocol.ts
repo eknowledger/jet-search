@@ -1,6 +1,7 @@
 import type { Estimate } from "../pool/estimate";
 import type { PoolStats } from "../pool/pool";
 import type { SkipReason } from "../pool/reasons";
+import type { FileState } from "./store";
 
 /** Messages between the main thread and the doc worker (none are shared with the notes worker). */
 
@@ -30,6 +31,12 @@ export type DocStats = {
 	bytes: number;
 	/** Whether this window writes the index (one writer per vault). */
 	writer: boolean;
+	/** Reading everything again (Rebuild): the old entries answer until each file's new one lands. */
+	rebuilding?: boolean;
+	/** New reads wait (Pause). */
+	paused?: boolean;
+	/** When the index last changed (ms since 1970), or null before the first commit of this session. */
+	updatedAt?: number | null;
 	/** The extraction pool: workers, files being read and their progress, watchdog stops. */
 	pool?: PoolStats;
 };
@@ -65,7 +72,12 @@ export type DocConfig = {
 	workers?: number;
 	/** The older formats (doc, xls, ppt, msg, mobi, iWork) are on: also read inside Office files. Off by default. */
 	legacy?: boolean;
+	/** Never index: these files' text is not read; their names stay searchable. */
+	never?: string[];
 };
+
+/** One file's row, for Explain ("A file I expected"). */
+export type DocFileState = { state: FileState; reason?: SkipReason; size: number; pages?: number };
 
 export type DocRequest =
 	/** `poolCode` is the extraction worker's source: the doc worker starts its pool from it. */
@@ -80,6 +92,12 @@ export type DocRequest =
 	| { op: "docs:skipped" }
 	| { op: "docs:estimate" }
 	| { op: "docs:retry"; paths: string[]; anyway?: boolean }
+	| { op: "docs:file"; path: string }
+	/** Each file's path and the modified time it was read at (files read, skipped or failed; not those waiting). */
+	| { op: "docs:read-at" }
+	/** Read every file again ("all"; the old entries answer meanwhile), or only those that changed. */
+	| { op: "docs:rebuild"; mode: "all" | "changed" }
+	| { op: "docs:pause"; on: boolean }
 	| { op: "docs:stats" }
 	| { op: "docs:idle" }
 	| { op: "docs:clear" };
@@ -98,12 +116,19 @@ export type DocReply<R extends DocRequest> = R extends { op: "docs:query" }
 					? SkippedFile[]
 					: R extends { op: "docs:estimate" }
 						? Estimate
-						: { ok: true };
+						: R extends { op: "docs:file" }
+							? DocFileState | null
+							: R extends { op: "docs:read-at" }
+								? Array<[string, number]>
+								: { ok: true };
 
 /** Main thread to doc worker: a request, or the answer to the worker's own ask. */
 export type DocEnvelope = { id: number; req: DocRequest } | DocAskAnswer;
-/** Doc worker to main thread: an answer, or an ask of its own. */
-export type DocAnswer = { id: number; result?: unknown; error?: string } | DocAsk;
+/** Doc worker to main thread: an answer, an ask of its own, or news of the index (progress, pause, a commit). */
+export type DocAnswer = { id: number; result?: unknown; error?: string } | DocAsk | DocEvent;
+
+/** Sent when the index's state moves on (at most a few times a second, and once when the work stops). */
+export type DocEvent = { event: "progress"; stats: DocStats };
 
 /** The doc worker asks the main thread to read a file it could not fetch (below 50 MB). */
 export type DocAsk = { ask: number; op: "read"; path: string };
