@@ -109,6 +109,13 @@ const extOf = (path: string): string => {
 /** The reader part of a signature (`size:mtime:reader@version`). */
 const readerPart = (sig: string): string => sig.split(":").slice(2).join(":");
 
+/** Readers whose text depends on the older formats' setting: they read the legacy documents embedded in them. */
+const EMBEDS_LEGACY = new Set(["docx", "xlsx", "pptx"]);
+
+/** A reader as a signature has it: id and version, and "+legacy" when it read embedded legacy documents. */
+const readerSig = (r: { id: string; version: number }, legacy: boolean): string =>
+	`${r.id}@${r.version}${legacy && EMBEDS_LEGACY.has(r.id) ? "+legacy" : ""}`;
+
 /** Why a file read well is still only partly searchable. */
 const partReason = (r: FileReadResult): SkipReason | undefined => {
 	if (r.ocrPages?.length || r.flags.includes("needs-ocr")) return "ocr-needed";
@@ -283,15 +290,9 @@ export class DocRouter {
 			}
 			fixed.push(r);
 		}
-		// A reader of a new version (or a reader for a kind that had none): its files are read again.
-		for (const r of o.files) {
-			if (r.state === "queued" || r.state === "reading" || !r.signature) continue;
-			if (readerPart(r.signature) === this.signatureOf(extOf(r.path))) continue;
-			r.state = "queued";
-			r.attempts = 0;
-			delete r.solo;
-			fixed.push(r);
-		}
+		// A reader of a new version (or a reader for a kind that had none, or the older formats turned on or
+		// off since): its files are read again.
+		fixed.push(...this.requeueStale(o.files));
 		// A row marked indexed whose entry is not in the index (or the reverse) is read again or dropped.
 		for (const r of o.files)
 			if (r.state === "indexed" && !this.engine.has(r.id)) {
@@ -312,10 +313,28 @@ export class DocRouter {
 		return out.filter((id) => this.engine.has(id));
 	}
 
-	/** What stands for a file's reader in its signature: id and version, or "none". */
+	/** What stands for a file's reader in its signature: id and version (and the older formats), or "none". */
 	private signatureOf(ext: string): string {
 		const r = this.d.registry.forFile(ext);
-		return r ? `${r.id}@${r.version}` : "none";
+		return r ? readerSig(r, this.d.legacy) : "none";
+	}
+
+	/**
+	 * Rows read by another reader than the one that would read them now (a new version, or the older
+	 * formats turned on or off for a file that embeds them), queued to be read again; their old entries
+	 * answer until then. Returns them (to be stored).
+	 */
+	private requeueStale(rows: Iterable<FileRow>): FileRow[] {
+		const out: FileRow[] = [];
+		for (const r of rows) {
+			if (r.state === "queued" || r.state === "reading" || !r.signature || r.reason === "never") continue;
+			if (readerPart(r.signature) === this.signatureOf(extOf(r.path))) continue;
+			r.state = "queued";
+			r.attempts = 0;
+			delete r.solo;
+			out.push(r);
+		}
+		return out;
 	}
 
 	/** A file left out for a reason, until it changes (its name stays searchable). */
@@ -636,7 +655,7 @@ export class DocRouter {
 			row.startedAt = Date.now();
 			// The write-ahead marker, with the markers cleared since the last one.
 			await this.d.store.putFiles([row, ...this.cleared.splice(0).filter((r) => r !== row)]);
-			return { url, reader, size: row.size, mtime: row.mtime, solo: !!row.solo };
+			return { url, reader, size: row.size, mtime: row.mtime, solo: !!row.solo, legacy: this.d.legacy };
 		});
 		if (!start) return;
 		const job = {
@@ -650,7 +669,7 @@ export class DocRouter {
 				retry: row.retry,
 				limits: this.d.limits,
 			}),
-			...(this.d.legacy ? { legacy: true } : {}),
+			...(start.legacy ? { legacy: true } : {}),
 		};
 		let outcome: ExtractOutcome;
 		try {
@@ -701,7 +720,7 @@ export class DocRouter {
 	/** What the pool said about a file: into the batch, back to the queue, or left out with its reason. */
 	private async finish(
 		row: FileRow,
-		start: { reader: { id: string; version: number }; size: number; mtime: number },
+		start: { reader: { id: string; version: number }; size: number; mtime: number; legacy: boolean },
 		o: ExtractOutcome,
 	): Promise<void> {
 		// Deleted, or changed (queued again) while it was read.
@@ -758,7 +777,7 @@ export class DocRouter {
 			row,
 			input,
 			units: r.units,
-			signature: `${row.size}:${row.mtime}:${start.reader.id}@${start.reader.version}`,
+			signature: `${row.size}:${row.mtime}:${readerSig(start.reader, start.legacy)}`,
 			textOnly: false,
 			reason: partReason(r),
 			pages: r.meta.count ?? r.units.filter((u) => u.n > 0).length,
@@ -820,6 +839,12 @@ export class DocRouter {
 		for (const n of names) if (!this.rows.has(n.fileId)) this.engine.delete(n.fileId);
 		await this.commit({ putSegments: [[segId, seg.buffer]], putFiles, dropText, putText });
 		await this.pruneSegments();
+		// Read while the older formats were switched: read again with the setting as it is now.
+		const stale = this.requeueStale(putFiles);
+		if (stale.length) {
+			this.queue = null;
+			await this.d.store.putFiles(stale);
+		}
 	}
 
 	/** Segments no longer live (merged away) are deleted with a manifest that no longer names them. */
@@ -1132,9 +1157,27 @@ export class DocRouter {
 		if (!on) void this.kick();
 	}
 
-	/** The older formats on or off: files read from now on follow it (discovery sends or drops their files). */
-	setLegacy(on: boolean): void {
+	/**
+	 * The older formats on or off. Discovery sends or drops the legacy files themselves; Word, Excel and
+	 * PowerPoint files are read again (the legacy documents embedded in them come or go), their old
+	 * entries answering meanwhile.
+	 */
+	setLegacy(on: boolean): Promise<void> {
+		if (this.d.legacy === on) return Promise.resolve();
 		this.d.legacy = on;
+		return this.open()
+			.then(() =>
+				this.locked(async () => {
+					if (!this.d.writer) return;
+					const put = this.requeueStale(this.rows.values());
+					if (!put.length) return;
+					this.queue = null;
+					await this.d.store.putFiles(put);
+				}),
+			)
+			.then(() => {
+				void this.kick();
+			});
 	}
 
 	/** A new "Skip files larger than": files over the old limit and under the new one are read now. */

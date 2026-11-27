@@ -121,6 +121,65 @@ describe("router with the extraction pool", () => {
 		expect(jobs).toEqual([undefined, true]);
 	});
 
+	it("reads Word, Excel and PowerPoint files again when the older formats are turned on or off (their embedded documents), not the others", async () => {
+		// Office stand-ins with the real readers' ids: what is read inside them follows the setting.
+		const office = (id: string): FileReader => ({
+			id,
+			version: 1,
+			exts: [id],
+			read: (b) => ({
+				kind: "office",
+				meta: {},
+				units: [{ n: 1, label: "", text: new TextDecoder().decode(b) }],
+				flags: [],
+			}),
+		});
+		const rs = [
+			...defaultRegistry().readers.filter((x) => !["docx", "xlsx", "pptx"].includes(x.id)),
+			office("docx"),
+			office("xlsx"),
+			office("pptx"),
+		];
+		const v = new Vault().put("a.docx", "alpha").put("b.xlsx", "beta").put("c.pptx", "gamma").put("d.txt", "delta");
+		const store = memoryDocStore();
+		const make = () => {
+			const p = new ExtractionPool({ spawn: () => inProcessWorker(rs, v.fetch), size: 2, graceMs: 5, tickMs: 5 });
+			const reads: string[] = [];
+			const extract = p.extract.bind(p);
+			p.extract = (job, opts) => {
+				reads.push(`${job.ext}${job.legacy ? "+legacy" : ""}`);
+				return extract(job, opts);
+			};
+			return { p, reads };
+		};
+		const one = make();
+		const r = await router(v, store, { pool: one.p });
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(one.reads.sort()).toEqual(["docx", "pptx", "txt", "xlsx"]);
+		// On: the three are read again (with their embedded legacy documents); the old entries answer meanwhile.
+		one.reads.length = 0;
+		await r.setLegacy(true);
+		expect(paths(r, "alpha")).toEqual(["a.docx"]);
+		await r.idle();
+		expect(one.reads.sort()).toEqual(["docx+legacy", "pptx+legacy", "xlsx+legacy"]);
+		expect(r.stats()).toMatchObject({ indexed: 4, queued: 0 });
+		// The same setting again: nothing.
+		one.reads.length = 0;
+		await r.setLegacy(true);
+		await r.idle();
+		expect(one.reads).toEqual([]);
+		r.stop();
+		// Off while no worker ran (the next start has it off): read again at open.
+		const two = make();
+		const r2 = await router(v, store, { pool: two.p });
+		await r2.diff(v.items(), true);
+		await r2.idle();
+		expect(two.reads.sort()).toEqual(["docx", "pptx", "xlsx"]);
+		expect(paths(r2, "delta")).toEqual(["d.txt"]);
+		r2.stop();
+	});
+
 	it("estimates the work left from the rows still waiting", async () => {
 		const v = many(30);
 		const r = await router(v);

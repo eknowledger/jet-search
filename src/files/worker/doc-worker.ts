@@ -106,7 +106,7 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 	switch (req.op) {
 		case "docs:config":
 			if (req.config.maxFileBytes !== undefined) await r.setMaxFileBytes(req.config.maxFileBytes);
-			if (req.config.legacy !== undefined) r.setLegacy(req.config.legacy);
+			if (req.config.legacy !== undefined) await r.setLegacy(req.config.legacy);
 			if (req.config.never !== undefined) await r.setNever(req.config.never);
 			return { ok: true };
 		case "docs:skipped":
