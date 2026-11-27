@@ -1,0 +1,221 @@
+import "fake-indexeddb/auto";
+import { describe, expect, it } from "vitest";
+import { defaultRegistry } from "../../src/files/readers/registry";
+import { DocRouter, type DocRouterDeps } from "../../src/files/worker/router";
+import { type DocStore, idbDocStore, memoryDocStore } from "../../src/files/worker/store";
+import type { DocItem } from "../../src/files/worker/protocol";
+
+const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
+
+/** A vault of files in memory: path to bytes and mtime; the worker fetches `vault://path`. */
+class Vault {
+	readonly files = new Map<string, { bytes: Uint8Array; mtime: number }>();
+	private clock = 1000;
+	put(path: string, text: string | Uint8Array): this {
+		this.files.set(path, { bytes: typeof text === "string" ? enc(text) : text, mtime: this.clock++ });
+		return this;
+	}
+	remove(path: string): this {
+		this.files.delete(path);
+		return this;
+	}
+	item(path: string): DocItem {
+		const f = this.files.get(path);
+		if (!f) throw new Error(`no ${path}`);
+		return { path, size: f.bytes.length, mtime: f.mtime, url: `vault://${path}` };
+	}
+	items(): DocItem[] {
+		return [...this.files.keys()].map((p) => this.item(p));
+	}
+	fetch = (url: string): Promise<Uint8Array> => {
+		const f = this.files.get(url.slice("vault://".length));
+		return f ? Promise.resolve(f.bytes.slice()) : Promise.reject(new Error("gone"));
+	};
+}
+
+const router = (vault: Vault, store: DocStore = memoryDocStore(), over: Partial<DocRouterDeps> = {}): DocRouter =>
+	new DocRouter({
+		store,
+		registry: defaultRegistry(),
+		fetch: vault.fetch,
+		yieldNow: () => Promise.resolve(),
+		...over,
+	});
+
+const paths = (r: DocRouter, q: string): string[] => r.query(q).hits.map((h) => h.path);
+
+const sample = (): Vault =>
+	new Vault()
+		.put("Docs/walnut.txt", "The walnut orchard ledger for the kiosk.")
+		.put("Docs/cobalt.json", JSON.stringify({ title: "Cobalt budget", notes: ["amber studio"] }))
+		.put("Boards/plan.canvas", JSON.stringify({ nodes: [{ type: "text", text: "Moonbridge launch card" }] }))
+		.put("Data/rows.csv", "name,city\nHazel,Atlas\n")
+		.put("src/client.ts", "export const nebulaClient = () => 1;\n");
+
+describe("doc router", () => {
+	it("indexes the vault's text files and finds them by their text and their names", async () => {
+		const v = sample();
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(paths(r, "walnut orchard")).toEqual(["Docs/walnut.txt"]);
+		expect(paths(r, "amber")).toEqual(["Docs/cobalt.json"]);
+		expect(paths(r, "moonbridge")).toEqual(["Boards/plan.canvas"]);
+		expect(paths(r, "hazel atlas")).toEqual(["Data/rows.csv"]);
+		expect(paths(r, "nebula")).toEqual(["src/client.ts"]);
+		expect(paths(r, "boards")).toEqual(["Boards/plan.canvas"]);
+		const hit = r.query("walnut").hits[0];
+		expect(hit).toMatchObject({ kind: "text", pages: 1 });
+		expect(r.stats()).toMatchObject({ files: 5, indexed: 5, queued: 0, failed: 0 });
+	});
+
+	it("makes new files searchable by name before their text is read", async () => {
+		const v = sample();
+		let release: () => void = () => {};
+		const gate = new Promise<void>((res) => (release = res));
+		const r = router(v, memoryDocStore(), { fetch: async (u) => (await gate, v.fetch(u)) });
+		await r.diff(v.items(), true);
+		const working = r.idle();
+		await new Promise((res) => setTimeout(res, 10));
+		expect(paths(r, "walnut")).toEqual(["Docs/walnut.txt"]);
+		expect(paths(r, "orchard")).toEqual([]);
+		release();
+		await working;
+		expect(paths(r, "orchard")).toEqual(["Docs/walnut.txt"]);
+	});
+
+	it("follows changes, deletes and renames", async () => {
+		const v = sample();
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		v.put("Docs/walnut.txt", "Now about pears only.");
+		await r.changed([v.item("Docs/walnut.txt")]);
+		await r.idle();
+		expect(paths(r, "orchard")).toEqual([]);
+		expect(paths(r, "pears")).toEqual(["Docs/walnut.txt"]);
+		await r.deleted(["Docs/cobalt.json"]);
+		expect(paths(r, "amber")).toEqual([]);
+		const id = r.files.find((f) => f.path === "Boards/plan.canvas")?.id;
+		v.put("Boards/renamed launch.canvas", v.files.get("Boards/plan.canvas")?.bytes as Uint8Array).remove(
+			"Boards/plan.canvas",
+		);
+		await r.renamed("Boards/plan.canvas", v.item("Boards/renamed launch.canvas"));
+		await r.idle();
+		expect(paths(r, "moonbridge")).toEqual(["Boards/renamed launch.canvas"]);
+		expect(paths(r, "renamed")).toEqual(["Boards/renamed launch.canvas"]);
+		expect(r.files.find((f) => f.path === "Boards/renamed launch.canvas")?.id).toBe(id);
+		expect(r.stats()).toMatchObject({ files: 4, indexed: 4 });
+	});
+
+	it("drops files the catch-up does not see any more", async () => {
+		const v = sample();
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		v.remove("src/client.ts");
+		const items = v.items();
+		await r.diff(items.slice(0, 2), false);
+		await r.diff(items.slice(2), true);
+		await r.idle();
+		expect(paths(r, "nebula")).toEqual([]);
+		expect(r.stats().files).toBe(4);
+	});
+
+	it("leaves out a binary file and a big one with a reason, keeping their names", async () => {
+		const v = sample()
+			.put("Docs/blob.txt", new Uint8Array([1, 0, 2, 0, 3]))
+			.put("Docs/huge.log", "x ".repeat(5000));
+		const r = router(v, memoryDocStore(), { maxReadBytes: 5000 });
+		await r.diff(v.items(), true);
+		await r.idle();
+		const rows = Object.fromEntries(r.files.map((f) => [f.path, [f.state, f.reason]]));
+		expect(rows["Docs/blob.txt"]).toEqual(["failed", "unsupported"]);
+		expect(rows["Docs/huge.log"]).toEqual(["skipped", "size"]);
+		expect(paths(r, "blob")).toEqual(["Docs/blob.txt"]);
+		expect(paths(r, "huge")).toEqual(["Docs/huge.log"]);
+	});
+
+	it("reads a file again later when it changes while it is read", async () => {
+		const v = sample();
+		const r = router(v, memoryDocStore(), {
+			fetch: async (u) => {
+				const b = await v.fetch(u);
+				return u.endsWith("walnut.txt") ? b.subarray(1) : b;
+			},
+		});
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(r.files.find((f) => f.path === "Docs/walnut.txt")).toMatchObject({
+			state: "queued",
+			reason: "changing",
+		});
+		expect(paths(r, "orchard")).toEqual([]);
+	});
+
+	it("keeps everything in its store: a new router loads it and has the same answers and excerpts", async () => {
+		const v = sample();
+		const store = memoryDocStore();
+		const a = router(v, store);
+		await a.diff(v.items(), true);
+		await a.idle();
+		const b = router(v, store);
+		await b.open();
+		for (const q of ["walnut", "amber", "moonbridge", "hazel", "nebula", "docs"])
+			expect(paths(b, q)).toEqual(paths(a, q));
+		const x = await b.excerpts("orchard", [{ path: "Docs/walnut.txt", n: 1 }]);
+		expect(x).toEqual([
+			{
+				path: "Docs/walnut.txt",
+				n: 1,
+				label: "line 1",
+				text: "The walnut orchard ledger for the kiosk.",
+				marks: [[11, 18]],
+			},
+		]);
+	});
+
+	it("after a crash, queues what was being read; a file that crashed it twice is left out", async () => {
+		const v = sample();
+		const store = memoryDocStore();
+		const a = router(v, store);
+		await a.diff(v.items(), true);
+		await a.idle();
+		const row = [...store.files.values()].find((f) => f.path === "Docs/walnut.txt");
+		if (!row) throw new Error("no row");
+		// As a crash leaves it: the read started, never committed.
+		store.files.set(row.id, { ...row, state: "reading", attempts: 1, startedAt: 2 });
+		const other = [...store.files.values()].find((f) => f.path === "Data/rows.csv");
+		if (!other) throw new Error("no row");
+		store.files.set(other.id, { ...other, state: "reading", attempts: 1, startedAt: 1 });
+		const b = router(v, store);
+		await b.open();
+		expect(b.files.find((f) => f.id === row.id)).toMatchObject({ state: "queued", attempts: 1 });
+		expect(b.files.find((f) => f.id === other.id)).toMatchObject({ state: "queued", attempts: 0 });
+		store.files.set(row.id, { ...row, state: "reading", attempts: 2, startedAt: 3 });
+		const c = router(v, store);
+		await c.open();
+		expect(c.files.find((f) => f.id === row.id)).toMatchObject({ state: "failed", reason: "crashed" });
+	});
+});
+
+describe("doc store in IndexedDB", () => {
+	it("commits, reopens and clears one vault's files index apart from other vaults", async () => {
+		const v = sample();
+		const a = router(v, idbDocStore("vault-a"));
+		await a.diff(v.items(), true);
+		await a.idle();
+		const b = router(v, idbDocStore("vault-a"));
+		await b.open();
+		expect(paths(b, "walnut")).toEqual(["Docs/walnut.txt"]);
+		expect(b.stats()).toMatchObject({ files: 5, indexed: 5 });
+		expect((await b.excerpts("kiosk", [{ path: "Docs/walnut.txt", n: 1 }]))[0]?.marks).toEqual([[34, 39]]);
+		const other = router(v, idbDocStore("vault-b"));
+		await other.open();
+		expect(other.stats().files).toBe(0);
+		await b.clear();
+		const c = router(v, idbDocStore("vault-a"));
+		await c.open();
+		expect(c.stats().files).toBe(0);
+	});
+});

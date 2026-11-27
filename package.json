@@ -37,6 +37,7 @@
 		"esbuild": "^0.28.1",
 		"eslint": "^10.8.0",
 		"eslint-plugin-obsidianmd": "^0.6.0",
+		"fake-indexeddb": "^6.2.8",
 		"happy-dom": "^21.0.4",
 		"obsidian": "^1.5.7",
 		"oxfmt": "^0.79.0",

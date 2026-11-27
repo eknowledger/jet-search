@@ -1,0 +1,245 @@
+/**
+ * Where the files index lives: its own IndexedDB database per vault (`jet-docs/<vaultId>`), outside
+ * the vault and apart from the notes index, so a notes rebuild never touches it.
+ *
+ *   files      one row per file: path, stat, state, reason, attempts, signature (the durable job table)
+ *   segments   the index segments, by id
+ *   manifest   the live segments in order, their dead files, the next ids, the index version
+ *   text       each file's unit text, deflated, in chunks keyed `fileId:chunk` (excerpts, rebuilds)
+ *
+ * A commit writes its segment, the manifest, the file rows and their text in one transaction: a crash
+ * leaves the old state or the new one, never a mix. Segments the manifest does not name are removed at
+ * open.
+ */
+
+/** What a file is in the job table. */
+export type FileState = "queued" | "reading" | "indexed" | "failed" | "skipped";
+
+export type FileRow = {
+	/** Never reused: segments hold it, not the path. */
+	id: number;
+	path: string;
+	size: number;
+	mtime: number;
+	state: FileState;
+	/** Why it failed or was skipped (a reader error code, "size", "crashed", "no-reader"…). */
+	reason?: string;
+	/** Reads started; a read that never finished counts (a file that crashes the reader is not retried for ever). */
+	attempts: number;
+	/** What its index entry was made from: size, mtime and the reader's id and version. */
+	signature: string;
+	/** The kind code of its reader. */
+	kind: number;
+	/** When its last read started (the read a crash interrupted is the last one started). */
+	startedAt?: number;
+};
+
+export type Manifest = {
+	version: number;
+	/** Live segment ids, in engine order, and each one's dead file ids. */
+	segments: number[];
+	dead: number[][];
+	nextFile: number;
+	nextSegment: number;
+};
+
+/** One commit: everything in it is written together or not at all. */
+export type Commit = {
+	manifest: Manifest;
+	putSegments?: Array<[number, ArrayBuffer]>;
+	deleteSegments?: number[];
+	putFiles?: FileRow[];
+	deleteFiles?: number[];
+	/** Files whose stored text is replaced (all chunks dropped first) or dropped. */
+	dropText?: number[];
+	putText?: Array<[string, Uint8Array]>;
+};
+
+export type Opened = {
+	manifest: Manifest | null;
+	files: FileRow[];
+	segments: Map<number, ArrayBuffer>;
+	orphans: number[];
+};
+
+export type DocStore = {
+	kind: string;
+	open(): Promise<Opened>;
+	commit(c: Commit): Promise<void>;
+	/** File rows alone (a state change: reading, failed). */
+	putFiles(rows: FileRow[]): Promise<void>;
+	deleteSegments(ids: number[]): Promise<void>;
+	/** A file's stored text chunks, in order. */
+	readText(fileId: number): Promise<Uint8Array[]>;
+	clear(): Promise<void>;
+	close(): void;
+};
+
+const request = <T>(r: IDBRequest<T>): Promise<T> =>
+	new Promise((resolve, reject) => {
+		r.onsuccess = () => resolve(r.result);
+		r.onerror = () => reject(r.error ?? new Error("IndexedDB request failed"));
+	});
+
+const done = (t: IDBTransaction): Promise<void> =>
+	new Promise((resolve, reject) => {
+		t.oncomplete = () => resolve();
+		t.onerror = () => reject(t.error ?? new Error("IndexedDB transaction failed"));
+		t.onabort = () => reject(t.error ?? new Error("IndexedDB transaction aborted"));
+	});
+
+const STORES = ["files", "segments", "manifest", "text"] as const;
+
+/** The key range of one file's text chunks (`12:0`, `12:1`… but not `120:0`). */
+const textRange = (fileId: number): IDBKeyRange => IDBKeyRange.bound(`${fileId}:`, `${fileId}:￿`);
+const chunkNo = (key: IDBValidKey): number => Number((key as string).split(":")[1]);
+
+export const DB_PREFIX = "jet-docs";
+
+export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): DocStore => {
+	const name = `${DB_PREFIX}/${vaultId}`;
+	let db: Promise<IDBDatabase> | null = null;
+	const get = (): Promise<IDBDatabase> =>
+		(db ??= (() => {
+			const r = factory.open(name, 1);
+			r.onupgradeneeded = () => {
+				const d = r.result;
+				if (!d.objectStoreNames.contains("files")) d.createObjectStore("files", { keyPath: "id" });
+				for (const s of ["segments", "manifest", "text"])
+					if (!d.objectStoreNames.contains(s)) d.createObjectStore(s);
+			};
+			return request(r);
+		})());
+	return {
+		kind: "indexeddb",
+		async open() {
+			const d = await get();
+			const t = d.transaction([...STORES], "readonly");
+			const manifest =
+				(await request(t.objectStore("manifest").get("manifest") as IDBRequest<Manifest | undefined>)) ?? null;
+			const files = await request(t.objectStore("files").getAll() as IDBRequest<FileRow[]>);
+			const keys = (await request(t.objectStore("segments").getAllKeys())) as number[];
+			const live = new Set(manifest?.segments ?? []);
+			const segments = new Map<number, ArrayBuffer>();
+			for (const k of keys)
+				if (live.has(k))
+					segments.set(k, await request(t.objectStore("segments").get(k) as IDBRequest<ArrayBuffer>));
+			return { manifest, files, segments, orphans: keys.filter((k) => !live.has(k)) };
+		},
+		async commit(c) {
+			const d = await get();
+			const t = d.transaction([...STORES], "readwrite");
+			const seg = t.objectStore("segments");
+			const files = t.objectStore("files");
+			const text = t.objectStore("text");
+			for (const [id, buf] of c.putSegments ?? []) seg.put(buf, id);
+			for (const id of c.deleteSegments ?? []) seg.delete(id);
+			for (const row of c.putFiles ?? []) files.put(row);
+			for (const id of c.deleteFiles ?? []) files.delete(id);
+			for (const id of c.dropText ?? []) text.delete(textRange(id));
+			for (const [k, v] of c.putText ?? []) text.put(v, k);
+			t.objectStore("manifest").put(c.manifest, "manifest");
+			await done(t);
+		},
+		async putFiles(rows) {
+			if (!rows.length) return;
+			const d = await get();
+			const t = d.transaction("files", "readwrite");
+			for (const r of rows) t.objectStore("files").put(r);
+			await done(t);
+		},
+		async deleteSegments(ids) {
+			if (!ids.length) return;
+			const d = await get();
+			const t = d.transaction("segments", "readwrite");
+			for (const id of ids) t.objectStore("segments").delete(id);
+			await done(t);
+		},
+		async readText(fileId) {
+			const d = await get();
+			const t = d.transaction("text", "readonly");
+			const s = t.objectStore("text");
+			const [keys, values] = await Promise.all([
+				request(s.getAllKeys(textRange(fileId))),
+				request(s.getAll(textRange(fileId)) as IDBRequest<Uint8Array[]>),
+			]);
+			return keys
+				.map((k, i) => [chunkNo(k), values[i] as Uint8Array] as const)
+				.sort((a, b) => a[0] - b[0])
+				.map((x) => x[1]);
+		},
+		async clear() {
+			const d = await get();
+			const t = d.transaction([...STORES], "readwrite");
+			for (const s of STORES) t.objectStore(s).clear();
+			await done(t);
+		},
+		close() {
+			void db?.then((d) => d.close());
+			db = null;
+		},
+	};
+};
+
+/** The store in memory: for tests, and when IndexedDB is missing (search works, nothing is kept). */
+export const memoryDocStore = (): DocStore & {
+	files: Map<number, FileRow>;
+	segments: Map<number, ArrayBuffer>;
+	text: Map<string, Uint8Array>;
+	manifest: Manifest | null;
+} => {
+	const m = {
+		kind: "memory",
+		files: new Map<number, FileRow>(),
+		segments: new Map<number, ArrayBuffer>(),
+		text: new Map<string, Uint8Array>(),
+		manifest: null as Manifest | null,
+		open() {
+			const live = new Set(m.manifest?.segments ?? []);
+			const segments = new Map<number, ArrayBuffer>();
+			for (const [k, v] of m.segments) if (live.has(k)) segments.set(k, v);
+			return Promise.resolve({
+				manifest: m.manifest ? structuredClone(m.manifest) : null,
+				files: [...m.files.values()].map((r) => ({ ...r })),
+				segments,
+				orphans: [...m.segments.keys()].filter((k) => !live.has(k)),
+			});
+		},
+		commit(c: Commit) {
+			for (const [id, buf] of c.putSegments ?? []) m.segments.set(id, buf);
+			for (const id of c.deleteSegments ?? []) m.segments.delete(id);
+			for (const r of c.putFiles ?? []) m.files.set(r.id, { ...r });
+			for (const id of c.deleteFiles ?? []) m.files.delete(id);
+			for (const id of c.dropText ?? [])
+				for (const k of m.text.keys()) if (k.startsWith(`${id}:`)) m.text.delete(k);
+			for (const [k, v] of c.putText ?? []) m.text.set(k, v);
+			m.manifest = structuredClone(c.manifest);
+			return Promise.resolve();
+		},
+		putFiles(rows: FileRow[]) {
+			for (const r of rows) m.files.set(r.id, { ...r });
+			return Promise.resolve();
+		},
+		deleteSegments(ids: number[]) {
+			for (const id of ids) m.segments.delete(id);
+			return Promise.resolve();
+		},
+		readText(fileId: number) {
+			return Promise.resolve(
+				[...m.text.entries()]
+					.filter(([k]) => k.startsWith(`${fileId}:`))
+					.sort((a, b) => chunkNo(a[0]) - chunkNo(b[0]))
+					.map(([, v]) => v),
+			);
+		},
+		clear() {
+			m.files.clear();
+			m.segments.clear();
+			m.text.clear();
+			m.manifest = null;
+			return Promise.resolve();
+		},
+		close() {},
+	};
+	return m;
+};
