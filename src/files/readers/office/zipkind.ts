@@ -4,6 +4,7 @@
  * helpers these readers share: unit 0, slices, sheet blocks, the final result.
  */
 
+import { LimitError } from "../common/budget";
 import { metaText, UnitSink, fileMeta, type Doc, type DocUnit } from "../common/doc";
 import { openZipFor } from "../common/parts";
 import { ZipError, type Zip } from "../common/zip";
@@ -49,49 +50,75 @@ export const readOfficeZip = async (bytes: Uint8Array, ctx: ReadContext): Promis
 	}
 };
 
-/** Contexts of documents read from inside another one: they do not open their own embedded documents. */
+/** Contexts of documents read from inside another one: they never open embedded documents themselves (depth 1). */
 const EMBEDDED = new WeakSet<ReadContext>();
 
 /** Embedded documents larger than this (stored size) are not opened. */
-const EMBED_MAX_BYTES = 32 << 20;
-/** Most embedded documents read from one file. */
-const EMBED_MAX_COUNT = 32;
+const EMBED_MAX_BYTES = 16 << 20;
+/** Most embedded documents read from one file, and most stored bytes of them in total. */
+const EMBED_MAX_COUNT = 16;
+const EMBED_MAX_TOTAL = 48 << 20;
 
 const EMBED_NAME = /^(word|xl|ppt)\/embeddings\/[^/]+\.(docx|docm|xlsx|xlsm|pptx|pptm)$/i;
 
+const fromInner = (zip: Zip, ctx: ReadContext): Promise<FileReadResult> => {
+	switch (sniffZipKind(zip)) {
+		case "docx":
+			return docxFromZip(zip, ctx);
+		case "xlsx":
+			return xlsxFromZip(zip, ctx);
+		case "pptx":
+			return pptxFromZip(zip, ctx);
+		default:
+			throw new ZipError("unknown zip kind", "kind");
+	}
+};
+
 /**
  * The text of the Office documents embedded in an Office file (a workbook behind a chart, a document pasted
- * as an object), one level deep and under caps of their own: [name, text] in part order. Damaged embedded
- * documents are skipped; the deadline and the caps of the outer read still apply.
+ * as an object), one level deep: [name, text] in part order. All of them share one inflate budget with the
+ * outer file: what the outer zip has produced plus what each inner zip produces never passes the context's
+ * `maxInflatedBytes`. Damaged embedded documents, or ones above their caps, are skipped; the deadline still
+ * applies.
  */
 export const embeddedTexts = async (zip: Zip, ctx: ReadContext): Promise<[string, string][]> => {
 	if (EMBEDDED.has(ctx)) return [];
 	const out: [string, string][] = [];
+	let count = 0;
+	let stored = 0;
+	let innerOut = 0;
 	for (const [name, en] of zip.entries) {
-		if (out.length >= EMBED_MAX_COUNT) break;
 		if (!EMBED_NAME.test(name) || en.csize > EMBED_MAX_BYTES) continue;
+		if (++count > EMBED_MAX_COUNT || (stored += en.csize) > EMBED_MAX_TOTAL) break;
 		checkDeadline(ctx);
+		const left = ctx.limits.maxInflatedBytes - zip.totalOut() - innerOut;
+		if (left <= 1 << 16) break; // the shared inflate budget is spent
 		const inner: ReadContext = {
 			ext: name.slice(name.lastIndexOf(".") + 1).toLowerCase(),
 			deadline: ctx.deadline,
 			limits: {
 				...ctx.limits,
-				maxInputBytes: EMBED_MAX_BYTES * 4,
-				maxInflatedBytes: Math.min(64 << 20, ctx.limits.maxInflatedBytes),
+				maxInputBytes: Math.min(EMBED_MAX_BYTES * 4, ctx.limits.maxInputBytes),
+				maxInflatedBytes: Math.min(64 << 20, left),
 				maxOutputChars: Math.min(1 << 20, ctx.limits.maxOutputChars),
 				maxUnits: 500,
 			},
 		};
 		EMBEDDED.add(inner);
+		let innerZip: Zip | null = null;
 		try {
-			const bytes = await zip.bytes(en, { maxOut: EMBED_MAX_BYTES * 4 });
-			const r = await readOfficeZip(bytes, inner);
+			const bytes = await zip.bytes(en, { maxOut: Math.min(EMBED_MAX_BYTES * 4, left) });
+			if (bytes.length > inner.limits.maxInputBytes) continue;
+			innerZip = await openZipFor(bytes, inner);
+			const r = await fromInner(innerZip, inner);
 			const text = r.units.map((u) => (u.extra ? u.text + "\n" + u.extra : u.text)).join("\n");
 			if (text.trim()) out.push([name.slice(name.lastIndexOf("/") + 1), text]);
 		} catch (e) {
 			if (e instanceof ReadError && e.code === "timeout") throw e;
-			if (e instanceof ZipError && e.code === "time") throw e;
+			if ((e instanceof ZipError || e instanceof LimitError) && e.code === "time") throw e;
 			// a damaged embedded document, or one above its caps: skipped
+		} finally {
+			if (innerZip) innerOut += innerZip.totalOut();
 		}
 	}
 	return out;
