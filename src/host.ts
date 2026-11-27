@@ -45,6 +45,9 @@ import { fail } from "./diag/diag";
 import type { Explainer } from "./explain/explainer";
 import { keepExplained } from "./explain/last";
 import { type Candidate, SUGGESTIONS } from "./modal/explain-pane";
+import type { FilesSearch } from "./files/ui/session";
+import type { FilesApi } from "./files/ui/api";
+import { undoNotice } from "./files/ui/undo";
 
 /** The icon for a note, by its `type` property: email, project, otherwise a page. */
 export const iconOf = (app: App, file: TFile): string => {
@@ -234,7 +237,7 @@ export class JetHost implements ModalHost {
 					.slice(0, AC_ITEMS)
 					.map(([v, n]) => ({ label: v, count: n, insert: `${key}:${quote(v)} ` }));
 				if (!items.length) return null;
-				const inside = this.files(scope, filters);
+				const inside = this.notesWithin(scope, filters);
 				const set = inside.filter((x) => {
 					const fm = this.app.metadataCache.getFileCache(x)?.frontmatter;
 					return !!fm && Object.keys(fm).some((k) => k.toLowerCase() === key.toLowerCase());
@@ -296,7 +299,7 @@ export class JetHost implements ModalHost {
 			}
 			case "folders": {
 				const counts = new Map<string, number>();
-				for (const x of this.files(scope, filters)) {
+				for (const x of this.notesWithin(scope, filters)) {
 					const parts = x.path.split("/").slice(0, -1);
 					for (let i = 1; i <= Math.min(2, parts.length); i++) {
 						const p = parts.slice(0, i).join("/");
@@ -328,7 +331,7 @@ export class JetHost implements ModalHost {
 		return new Set([...(first ?? [])].filter((p) => rest.every((r) => r.has(p))));
 	}
 
-	private files(scope?: Where, filters?: readonly Filter[]): TFile[] {
+	private notesWithin(scope?: Where, filters?: readonly Filter[]): TFile[] {
 		const w = this.within(scope, filters);
 		const all = this.app.vault.getMarkdownFiles();
 		return w ? all.filter((f) => w.has(f.path)) : all;
@@ -338,7 +341,7 @@ export class JetHost implements ModalHost {
 	private values(key: string, scope?: Where, filters?: readonly Filter[]): Array<[string, number]> {
 		const low = key.toLowerCase();
 		const counts = new Map<string, { name: string; n: number }>();
-		for (const file of this.files(scope, filters)) {
+		for (const file of this.notesWithin(scope, filters)) {
 			const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
 			if (!fm) continue;
 			const k = Object.keys(fm).find((x) => x.toLowerCase() === low);
@@ -365,7 +368,7 @@ export class JetHost implements ModalHost {
 
 	private tagCounts(scope?: Where, filters?: readonly Filter[]): Array<[string, number]> {
 		const counts = new Map<string, number>();
-		for (const file of this.files(scope, filters)) {
+		for (const file of this.notesWithin(scope, filters)) {
 			const cache = this.app.metadataCache.getFileCache(file);
 			if (!cache) continue;
 			for (const t of new Set((getAllTags(cache) ?? []).map((x) => x.toLowerCase())))
@@ -379,10 +382,57 @@ export class JetHost implements ModalHost {
 	/** Shows the support info (set by the plugin): the explanation was just added to it. */
 	support?: () => void;
 
+	/** Files, while on: the window's layout and Kind menu (set by the plugin). */
+	files?: ModalHost["files"];
+	/** Files, while on: each search asks the files index beside the notes. */
+	filesSearch: FilesSearch | null = null;
+	filesApi: FilesApi | null = null;
+
+	/** The ⌘K panel's actions on a file: open it, copy, reveal, explain, Never index (its name stays searchable). */
+	private fileActions(): NoteAction[] {
+		return [
+			{ id: "open", label: "Open", icon: "file", key: this.lab("open"), group: 0 },
+			{
+				id: "other",
+				label: this.newTab() ? "Open in the same tab" : "Open in new tab",
+				icon: "app-window",
+				key: this.lab("openOther"),
+				group: 0,
+			},
+			{ id: "split", label: "Open to the right", icon: "columns-2", key: this.lab("split"), group: 0 },
+			{ id: "copy-link", label: "Copy wikilink", icon: "link", key: this.lab("copyLink"), group: 1 },
+			{ id: "copy-path", label: "Copy file path", icon: "copy", key: this.lab("copyPath"), group: 1 },
+			{ id: "reveal", label: "Reveal in file explorer", icon: "folder-open", group: 2 },
+			...(this.explainer
+				? [
+						{
+							id: "explain",
+							label: "Explain this result",
+							icon: "circle-help",
+							key: this.lab("explain"),
+							group: 2,
+						},
+					]
+				: []),
+			...(this.filesApi
+				? [
+						{
+							id: "never",
+							label: "Never index this file",
+							icon: "eye-off",
+							detail: "name stays searchable",
+							group: 2,
+						},
+					]
+				: []),
+		];
+	}
+
 	/** The ⌘K panel's actions on a note, with their keys. */
 	actions(path: string): NoteAction[] {
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) return [];
+		if (file.extension !== "md") return this.fileActions();
 		const backlinks = Object.values(this.app.metadataCache.resolvedLinks ?? {}).filter((t) => path in t).length;
 		const tab = this.newTab();
 		return [
@@ -494,6 +544,16 @@ export class JetHost implements ModalHost {
 			case "move":
 				new MoveModal(this.app, file, this.scopeAccess?.all() ?? []).open();
 				return true;
+			case "never": {
+				const api = this.filesApi;
+				if (!api) return false;
+				void api
+					.never([path])
+					.then(() =>
+						undoNotice(`${file.name} left out. Its name stays searchable.`, () => void api.unnever([path])),
+					);
+				return false;
+			}
 			default:
 				return false;
 		}
@@ -758,6 +818,13 @@ export class JetHost implements ModalHost {
 		if (!text.trim() && !filters.length) {
 			paint(whereIds(scope).length ? this.scopeRecents(scope as Where) : this.recents());
 			this.search().warm();
+			// Files' worker starts as the window opens, so the first files answer does not wait for it.
+			this.filesApi?.wake();
+			return;
+		}
+		const fs = this.filesSearch;
+		if (fs?.api.on()) {
+			fs.run(text, filters, scope, paint, (p) => this.search().list(text, p, scope, filters, meaning, order));
 			return;
 		}
 		this.search().list(text, paint, scope, filters, meaning, order);
@@ -886,11 +953,16 @@ export class JetHost implements ModalHost {
 			return;
 		}
 		const ws = this.app.workspace;
-		const leaf =
-			how === "split" ? ws.getLeaf("split") : ws.getLeaf((how === "other") !== this.newTab() ? "tab" : false);
+		const where = how === "split" ? "split" : (how === "other") !== this.newTab() ? "tab" : false;
+		if (file.extension !== "md") {
+			this.openFile(file, where, at && "page" in at ? at.page : 0);
+			return;
+		}
+		const leaf = how === "split" ? ws.getLeaf("split") : ws.getLeaf(where);
 		void (async () => {
 			// At the hit, as Obsidian's own search opens a match: the line scrolled to, then selected.
 			let pos: { line: number; ch: number; len: number } | null = at && "line" in at ? at : null;
+			if (at && "page" in at) pos = null;
 			if (at && "offset" in at) {
 				const text = await this.app.vault.cachedRead(file);
 				const before = text.slice(0, Math.min(at.offset, text.length));
@@ -917,6 +989,49 @@ export class JetHost implements ModalHost {
 		})().catch((e: unknown) => fail("note.open", "Jet Search: the note could not be opened", e));
 	}
 
+	/**
+	 * A file: a PDF at its page (`#page=`), a picture or canvas in Obsidian's own view, anything Obsidian
+	 * has no view for in the app the system opens it with.
+	 */
+	private openFile(file: TFile, where: "split" | "tab" | false, page: number): void {
+		const ws = this.app.workspace;
+		const views = [
+			"pdf",
+			"canvas",
+			"png",
+			"jpg",
+			"jpeg",
+			"gif",
+			"webp",
+			"svg",
+			"bmp",
+			"mp3",
+			"mp4",
+			"webm",
+			"wav",
+			"m4a",
+		];
+		const ext = file.extension.toLowerCase();
+		const system = (this.app as unknown as { openWithDefaultApp?: (p: string) => Promise<void> | void })
+			.openWithDefaultApp;
+		if (!views.includes(ext) && system) {
+			void Promise.resolve(system.call(this.app, file.path)).catch((e: unknown) =>
+				fail("file.open", "Jet Search: the file could not be opened", e),
+			);
+			return;
+		}
+		if (ext === "pdf" && page > 0) {
+			void Promise.resolve(ws.openLinkText(`${file.path}#page=${page}`, "", where)).catch((e: unknown) =>
+				fail("file.open", "Jet Search: the file could not be opened", e),
+			);
+			return;
+		}
+		void ws
+			.getLeaf(where)
+			.openFile(file)
+			.catch((e: unknown) => fail("file.open", "Jet Search: the file could not be opened", e));
+	}
+
 	/** Your keys in the window and the double tap as hints write it (null: off). */
 	keys(): { map: KeyMap; tap: string | null } {
 		const st = this.data().settings;
@@ -929,6 +1044,29 @@ export class JetHost implements ModalHost {
 	}
 
 	hints(text: string, state: HintState = {}): Array<[string, string]> {
+		const out = this.noteHints(text, state);
+		const scoped = state.chip || state.suggest || state.hint || state.widened;
+		const k = (a: KeyAction): string => this.lab(a);
+		// A file selected: open at its page, more pages with ⇥, and the layout switch.
+		if (state.file && !scoped)
+			return [
+				[k("open"), "Open at page"],
+				[k("openOther"), this.newTab() ? "Same tab" : "New tab"],
+				[k("accept"), "More pages"],
+				[k("copyLink"), "Copy link"],
+				[k("filesLayout"), state.files === "list" ? "Own block" : "One list"],
+				["Esc", "Close"],
+			];
+		// A note selected while files are listed: the jump key, second.
+		if (state.files && text.trim())
+			out.splice(Math.min(1, out.length), 0, [
+				k("jumpFiles"),
+				state.files === "list" ? "Next file" : "Jump to files",
+			]);
+		return out;
+	}
+
+	private noteHints(text: string, state: HintState): Array<[string, string]> {
 		const t = text.trim();
 		const short = t.length > 18 ? `${t.slice(0, 17)}…` : t;
 		const tab = this.newTab() ? "Same tab" : "New tab";
@@ -1087,6 +1225,7 @@ export class JetHost implements ModalHost {
 		also: readonly ScopeView[] = [],
 	): void {
 		this.ruleCounts.clear();
+		this.filesSearch?.idle();
 		const d = this.data();
 		// Every scope of the search, first added first (several).
 		const scopes = scope ? [scope, ...also] : [];

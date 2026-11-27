@@ -44,7 +44,6 @@ describe("plugin start", () => {
 			"open-in-note",
 			"support-info",
 			"explain",
-			"files-search",
 			"trace-start",
 			"trace-stop",
 		]);
@@ -92,7 +91,8 @@ describe("plugin start", () => {
 		expect(plugin.files).toBeNull();
 		expect(names).not.toContain("jet-search-files");
 		expect(opened).toBe(0);
-		expect(plugin.commands.find((c) => c.id === "files-search")).toBeDefined();
+		// The window's own Files line and block replace the try-out command.
+		expect(plugin.commands.find((c) => c.id === "files-search")).toBeUndefined();
 		plugin.onunload();
 	});
 

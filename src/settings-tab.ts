@@ -357,6 +357,11 @@ export class JetSettingTab extends PluginSettingTab {
 		}
 	}
 
+	/** The files index moved on (a build, a Rebuild, a clear): its tab is drawn again while it is shown. */
+	filesChanged(): void {
+		if (this.page === "index" && !this.query) this.redraw();
+	}
+
 	/** Search by meaning's progress: drawn again only while its tab is the one shown (twice a second at most). */
 	progressChanged(): void {
 		if (this.page === "meaning" && !this.query) this.redraw();

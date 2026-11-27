@@ -3,6 +3,7 @@ import { normalizeScopes, type OwnMode, type Scope } from "./scopes/model";
 import { type Combo, KEY_ACTIONS, TAP_KEYS, type TapKey } from "./keys/keymap";
 import type { BothLayout, MeaningMode } from "./modal/both";
 import { DEFAULT_TRACE_MINUTES, TRACE_MINUTES } from "./diag/trace";
+import { FAMILIES, type FamilyId, parseExts } from "./files/ui/families";
 
 /**
  * Data saved before "every scope" existed (no `scopeMode` yet): Suggest was the default then, so a
@@ -68,8 +69,26 @@ export type JetSettings = {
 	traceMinutes: number;
 	/** Record a trace from the next time Obsidian starts (it clears itself when that has started). */
 	traceNextStart: boolean;
-	/** Files (preview): search inside the vault's other files too. Off by default. */
+	/** Files: search inside the vault's other files too (PDFs, Office files…). Off by default. */
 	files: boolean;
+	/** Where files appear: their own block under the notes (the default), or one list with them. */
+	filesLayout: "block" | "list";
+	/** Skip files larger than this many MB (0: no limit). */
+	filesMaxMB: number;
+	/** The file types read, by family (a family left out keeps its default). */
+	filesFamilies: Partial<Record<FamilyId, boolean>>;
+	/** The text and code extensions, when you changed them (null: Jet's list). */
+	filesTextExts: string[] | null;
+	/** How hard the first build and a Rebuild work in the background. */
+	filesSpeed: "gently" | "balanced" | "fast";
+	/** Find files by meaning (with Search by meaning on): off by default. */
+	filesMeaning: boolean;
+	/** Search text in scans and images: off by default; on only after its confirm. */
+	filesOcr: boolean;
+	/** Files whose text is never read (Never index): the path and when it was left out. Names stay searchable. */
+	filesNever: Array<{ path: string; at: number }>;
+	/** The hint that files are not searched, dismissed for good. */
+	filesHintOff: boolean;
 };
 
 export const DEFAULT_SETTINGS: JetSettings = {
@@ -94,7 +113,19 @@ export const DEFAULT_SETTINGS: JetSettings = {
 	traceMinutes: DEFAULT_TRACE_MINUTES,
 	traceNextStart: false,
 	files: false,
+	filesLayout: "block",
+	filesMaxMB: 200,
+	filesFamilies: {},
+	filesTextExts: null,
+	filesSpeed: "gently",
+	filesMeaning: false,
+	filesOcr: false,
+	filesNever: [],
+	filesHintOff: false,
 };
+
+/** "Skip files larger than": the choices, in MB (0: no limit). */
+export const FILES_MAX_MB = [50, 200, 1024, 5120, 0] as const;
 
 /** Per note: a frecency score (decays with a 30-day half-life) and when it was last opened. */
 export type Opened = [score: number, at: number];
@@ -132,6 +163,17 @@ const validKeys = (raw: unknown): Partial<Record<string, Combo>> => {
 		if (!known.has(id) || !c || typeof c.key !== "string" || !c.key || !Array.isArray(c.mods)) continue;
 		if (!c.mods.every((m) => typeof m === "string" && MODS.has(m))) continue;
 		out[id] = { mods: [...(c.mods as Combo["mods"])], key: c.key };
+	}
+	return out;
+};
+
+/** Your file type switches, for families Jet knows. */
+const validFamilies = (raw: unknown): Partial<Record<FamilyId, boolean>> => {
+	const out: Partial<Record<FamilyId, boolean>> = {};
+	if (!raw || typeof raw !== "object") return out;
+	for (const f of FAMILIES) {
+		const v = (raw as Record<string, unknown>)[f.id];
+		if (typeof v === "boolean") out[f.id] = v;
 	}
 	return out;
 };
@@ -180,6 +222,26 @@ export const normalizeData = (raw: unknown): JetData => {
 			: DEFAULT_TRACE_MINUTES,
 		traceNextStart: s.traceNextStart === true,
 		files: s.files === true,
+		filesLayout: s.filesLayout === "list" ? "list" : "block",
+		filesMaxMB: (FILES_MAX_MB as readonly unknown[]).includes(s.filesMaxMB) ? (s.filesMaxMB as number) : 200,
+		filesFamilies: validFamilies(s.filesFamilies),
+		filesTextExts: Array.isArray(s.filesTextExts)
+			? parseExts(s.filesTextExts.filter((x): x is string => typeof x === "string").join(" "))
+			: null,
+		filesSpeed: s.filesSpeed === "balanced" || s.filesSpeed === "fast" ? s.filesSpeed : "gently",
+		filesMeaning: s.filesMeaning === true,
+		filesOcr: s.filesOcr === true,
+		filesNever: Array.isArray(s.filesNever)
+			? s.filesNever.filter(
+					(x): x is { path: string; at: number } =>
+						!!x &&
+						typeof x === "object" &&
+						typeof x.path === "string" &&
+						!!x.path &&
+						typeof x.at === "number",
+				)
+			: [],
+		filesHintOff: s.filesHintOff === true,
 	};
 	const scopeUses: Record<string, number> = {};
 	if (r.scopeUses && typeof r.scopeUses === "object")
