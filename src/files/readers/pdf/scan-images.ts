@@ -9,8 +9,8 @@ import { CC, Cmd, EOF, Lexer, Stream, type PdfDict, type PdfObj, type Tok } from
 
 export type ScanImage = {
 	/**
-	 * "jpeg": `bytes` is a JPEG file; "jpx": `bytes` is a JPEG 2000 codestream or JP2 file (decode with `decodeJpxImage`
-	 * and a decoder from the OCR pack); "raw": rows of gray pixels; "none": not handed out, see `reason`.
+	 * "jpeg": `bytes` is a JPEG file; "jpx": `bytes` is a JPEG 2000 codestream or JP2 file (the OCR worker
+	 * decodes it with the OpenJPEG build in the OCR pack); "raw": rows of gray pixels; "none": not handed out, see `reason`.
 	 */
 	kind: "jpeg" | "jpx" | "raw" | "none";
 	width: number;

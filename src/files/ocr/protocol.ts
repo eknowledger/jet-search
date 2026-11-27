@@ -1,0 +1,82 @@
+import type { PackBytes } from "./packs";
+import type { NoRoute, OcrSource, Route } from "./route";
+
+/** Messages between the OCR client and the OCR worker. */
+
+/**
+ * A picture to read: an image file's bytes, decoded pixels, or a scanned PDF page's image as the PDF reader hands
+ * it out (see `fromScanImage`): JPEG or JPEG 2000 bytes, or raw gray rows, with its placement on the page.
+ */
+export type OcrImage =
+	| { type: "encoded"; bytes: ArrayBuffer }
+	| { type: "pixels"; width: number; height: number; channels: 1 | 3 | 4; data: ArrayBuffer }
+	| {
+			type: "page";
+			kind: "jpeg" | "jpx" | "raw";
+			width: number;
+			height: number;
+			bytes: ArrayBuffer;
+			/** JPEG and JPEG 2000: the components the PDF declares (4: CMYK). Raw: 1. */
+			channels?: number;
+			/** Raw: 1 (packed, 1 = white) or 8 (0 = black). */
+			bpc?: number;
+			/** The image's unit square on the page, [a b c d e f]; and the page's /Rotate. */
+			matrix: number[];
+			rotate: number;
+	  };
+
+export type OcrJob = {
+	id: number;
+	source: OcrSource;
+	image: OcrImage;
+	route: Route | NoRoute;
+	/** Milliseconds this picture may take (the worker stops between steps; the client kills it a little later). */
+	timeMs: number;
+};
+
+export type OcrFailure = "timeout" | "too-large" | "bad-image" | "no-model" | "engine" | "killed";
+
+export type OcrOutcome =
+	| {
+			ok: true;
+			text: string;
+			conf: number;
+			/** The engine and models that read it, for example "tesseract:eng", "ppocr:v6", "checker". */
+			engine: string;
+			/** The checker said there is no text: nothing was read. */
+			noText: boolean;
+			cached: boolean;
+			ms: number;
+	  }
+	| { ok: false; reason: OcrFailure; message: string; ms: number };
+
+/** What the worker can do, once its packs are open. */
+export type OcrCaps = {
+	/** A WebGPU adapter was found and PP-OCR runs on it. */
+	webgpu: boolean;
+	/** The GPU, when the browser names it. */
+	gpu?: string;
+	/** Packs the worker opened (all checked). */
+	packs: string[];
+	/** Packs it refused, with the reason. */
+	refused: Array<{ id: string; message: string }>;
+	/** Node globals the worker found and hid from the engines. */
+	hiddenNode?: string[];
+};
+
+export type OcrRequest =
+	| {
+			op: "init";
+			packs: Record<string, PackBytes>;
+			cacheName: string | null;
+			fixedShapes?: boolean;
+			webgpu?: boolean;
+	  }
+	| { op: "job"; job: OcrJob }
+	| { op: "probe" };
+
+export type OcrMessage =
+	| { op: "ready"; caps: OcrCaps; ms: number }
+	| { op: "probe"; webgpu: boolean; gpu?: string }
+	| { op: "done"; id: number; outcome: OcrOutcome }
+	| { op: "error"; message: string };

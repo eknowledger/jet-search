@@ -1,0 +1,308 @@
+#!/usr/bin/env node
+// Builds the OCR packs that Jet downloads when "Search text in scans and images" is turned on.
+// A pack is a folder of files plus `manifest.json`: every file's SHA-256 and size, and the pack's total.
+// The plugin pins each manifest's SHA-256 in its source (src/files/ocr/pins.ts, written by --pins), so
+// it checks the manifest, then every file against the manifest, before it runs anything.
+//
+//   node scripts/packs/build-packs.mjs --deps <dir with node_modules> --ppocr <dir> --tessdata <dir> --jpx <dir> --out <dir>
+//        [--pins src/files/ocr/pins.ts] [--only scan,photo,...]
+//
+// --deps: a folder where the pinned npm packages are installed (outside this repo):
+//         npm i tesseract-wasm@0.11.0 onnxruntime-web@1.31.1
+// --ppocr: PP-OCR ONNX models, one folder per model (inference.onnx, dict.txt), as the PaddleOCR names them.
+// --tessdata: tessdata_fast language files (<lang>.traineddata).
+// --jpx: a folder with pdfjs-dist@5.6.205 installed and openjpeg-glue.mjs (pdf.js's OpenJPEG loader, cut from
+//        build/pdf.worker.mjs with `export default OpenJPEG` added): the JPEG 2000 decoder for scanned pages.
+// Every input file is checked against the SHA-256 pinned below; a different file stops the build.
+// Files that shrink by 10% or more are stored gzipped (`<name>.gz`); the manifest says which. tesseract-wasm's
+// module is bundled (with this repo's esbuild) into a classic script, so the OCR worker can load it from its bytes;
+// in it and in onnxruntime's loader module, `import.meta.url` (a blob: URL there) is replaced by NO_URL.
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
+
+/**
+ * What `import.meta.url` becomes in code loaded from a blob: a valid base that is never fetched (the engines
+ * get their wasm as bytes). A blob: URL cannot be a base, so leaving it would break `new URL(x, base)`.
+ */
+const NO_URL = "https://invalid.invalid/";
+
+const NPM = { "tesseract-wasm": "0.11.0", "onnxruntime-web": "1.31.1" };
+
+/** SHA-256 of every input, so a rebuild makes the same packs or stops. */
+const INPUTS = {
+	"npm:tesseract-wasm/dist/tesseract-core.wasm": "3822dc6ee83d507f2bd2f83b97a3dd5dabf3ea71a9836d951602c9054615137e",
+	"npm:tesseract-wasm/dist/lib.js": "ed6b39d775484081affa3d21bf491f705673c2a3fd616b2f7bce9020ed8eba13",
+	"npm:tesseract-wasm/LICENSE.md": "4b2021f2e93e321ff8bece6f84c221109dd0f72475eaeed37c5929cc5c0a11aa",
+	"jpx:openjpeg-glue.mjs": "6109f83bf9c069b5d526d4d610a7b3fdeb377aef2db03bff1dd62f1212b352e8",
+	"jpx:node_modules/pdfjs-dist/wasm/openjpeg.wasm":
+		"67b8e2b162da472e98cb48d3d32e3e38fff481b9b32ff4818e78bb248af88ab2",
+	"jpx:node_modules/pdfjs-dist/wasm/LICENSE_OPENJPEG":
+		"a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6",
+	"jpx:node_modules/pdfjs-dist/wasm/LICENSE_PDFJS_OPENJPEG":
+		"717fc62da03292dbb4dd0c8280bd4ce7bb8550dcf31d772bc93455fb50313425",
+	"npm:onnxruntime-web/dist/ort.all.min.js": "4f8c9e2241c34eda8515cee38b62ed9eb052c054a1e531591074459c8bd8ff97",
+	"npm:onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.mjs":
+		"7838b4b2e77d6f1a739cd0de800e7f18a089328b365e6af4d416a88a94fd7fd3",
+	"npm:onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.wasm":
+		"5ab8361783822d02a57d1e97cf2514bceb451a628f2b29ae0d7b6e618201ff8f",
+	"pp:PP-OCRv6_small_det/inference.onnx": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+	"pp:PP-OCRv6_small_rec/inference.onnx": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+	"pp:PP-OCRv6_small_rec/dict.txt": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+	"pp:PP-OCRv6_tiny_det/inference.onnx": "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8",
+	"pp:PP-OCRv5_mobile_det/inference.onnx": "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d",
+	"pp:arabic_PP-OCRv5_mobile_rec/inference.onnx": "799113ebf267fbe742deb99eb36e8d42c9ddc5291ceacf92add41b4d52a59110",
+	"pp:arabic_PP-OCRv5_mobile_rec/dict.txt": "7f92f7dbb9b75a4787a83bfb4f6d14a8ab515525130c9d40a9036f61cf6999e9",
+	"pp:devanagari_PP-OCRv5_mobile_rec/inference.onnx":
+		"cb789212ce96c69d3e74728ae4309d179281d68cb3945d0616b67cafab41c986",
+	"pp:devanagari_PP-OCRv5_mobile_rec/dict.txt": "09c7440bfc5477e5c41052304b6b185aff8c4a5e8b2b4c23c1c706f6fe1ee9fc",
+	"pp:eslav_PP-OCRv5_mobile_rec/inference.onnx": "b3018ef2b09a0250b6e0c8e871c927098363e5fd4df890cc68e8358eb0aaf1bd",
+	"pp:eslav_PP-OCRv5_mobile_rec/dict.txt": "3e95f1581557162870cacdba5af91a4c6be2890710d395b0c3c7578e7ee5e6eb",
+	"pp:el_PP-OCRv5_mobile_rec/inference.onnx": "2acf17fcaea2bc81b878e311e6263b8885f48bb03796f75f9f30ed3242bbaa6d",
+	"pp:el_PP-OCRv5_mobile_rec/dict.txt": "31defc62c0c3ad3674a82da6192226a2ba98ef4ff014a7045cb88d59f9c3de31",
+	"pp:ta_PP-OCRv5_mobile_rec/inference.onnx": "c6d2b682d2a0ea4cb1fccdba295976f93fd439964d16cdc666cadef531accbee",
+	"pp:ta_PP-OCRv5_mobile_rec/dict.txt": "85b541352ae18dc6ba6d47152d8bf8adff6b0266e605d2eef2990c1bf466117b",
+	"pp:th_PP-OCRv5_mobile_rec/inference.onnx": "27618be66018f8598ac0a526a593f9f1cebf794e7eded93428e8fb016e537f5f",
+	"pp:th_PP-OCRv5_mobile_rec/dict.txt": "57f5406f94bb6688fb7077f7be65f08bbd71cecf48c01ea26c522cb5c4836b7a",
+	"pp:korean_PP-OCRv5_mobile_rec/inference.onnx": "92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08",
+	"pp:korean_PP-OCRv5_mobile_rec/dict.txt": "a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7",
+};
+
+/** tessdata_fast languages with a pack of their own (English is in the scan pack). Chinese, Japanese and Korean scans go to PP-OCR. */
+const TESS = {
+	ara: "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729",
+	ben: "31163084c279aaebd376216f0c3d5c17ad4b5fee8db49dae79c20000b5de5964",
+	cat: "250db73cd5b380d2798581295dc12f20d0828cdb335a65d833d12dfdbf57117d",
+	ces: "934bcaf97ef3348413263331131c9fa7f55f30db333c711929c124fb635f7e1b",
+	dan: "acb1fd074487a31d1294fcdfd7d7c673467ffd8aeacb2ccd61ebcbf04eb4e2fa",
+	deu: "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d",
+	ell: "4fba8a0b461038d51f1c20d043d4f2ac38c4e778f1b90830847f7bd8fa3ba726",
+	eng: "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+	est: "515d4a773682b286369511e83fe412bcff16a92a886f99c761c1d760a7e30456",
+	fas: "db1c0a91208aff00d3cf1ed2c1d23f76419afd5f024688b4f71adc3f2ce4a505",
+	fra: "ced037562e8c80c13122dece28dd477d399af80911a28791a66a63ac1e3445ca",
+	heb: "11f9e43ab227f786352a50f75c94c2e9906f1baba86d93276da19da7ce0904db",
+	hin: "4c73ffc59d497c186b19d1e90f5d721d678ea6b2e277b719bee4e2af12271825",
+	ind: "69786901da87ab8766c1ea7fbb10b28f2110c14da3f6c8f2735df131fba95d88",
+	ita: "b8f89e1e785118dac4d51ae042c029a64edb5c3ee42ef73027a6d412748d8827",
+	lat: "3859d8ba60404f4b79830622625bbc76fb4ee2808eac1ad360ffa77f0a533328",
+	mal: "bd05cbf1b197e7810d2903419aedb06f9ef77bfedf50b358673c1d18d707cdb4",
+	mar: "0ba3f2d116972e72fe9e176bc84c38e81dfb6670f4ed1f7f6c8e16a27da7cb61",
+	msa: "e41a3e5febfec50c90371eb1cbb17a48b10cad387900e3420b1f134c1b766cba",
+	nld: "ced0e5e046a84c908a6aa7accbef9a232c4a5d9a8276691b81c6ee64d02963f6",
+	nor: "0451eb4f8049ae78196806bf878a389a2f40f1386fe038568cf4441226ba6ef2",
+	rus: "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225",
+	spa: "6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464",
+	swe: "f7304988d41f833efebcc2d529df54b1903ecebbc3da1faabd19a0fddd4fe586",
+	syr: "7435b43466da8343619bdc43c4da8dc8581f21aab3337fa1bd22ed8a8c10af04",
+	tam: "d02fbec24be4b07e32e80d0ccfc3b6b67a3c5d61c9d0a7c8532677990912c6ec",
+	tha: "294227cc2d1292b0acb28d61d4115c88252b96d466ca90b417cf4cf0c67bf07c",
+	ukr: "d59e53e2bded32f4445f124b4b00240fcac7e8044c003ab822ccb94f0b3db59b",
+	urd: "62e8250ce2a994106e313a82e26a516a39e2cf159d0ce3c5b5008387fd0d555f",
+	vie: "79df64caf7bcfb2a27df5042ecb6121e196eada34da774956995747636d5bfa1",
+};
+
+/** PP-OCR v5-mobile recognisers for the scripts the v6 models do not read. */
+const PP5 = {
+	arabic: "arabic",
+	devanagari: "devanagari",
+	cyrillic: "eslav",
+	greek: "el",
+	tamil: "ta",
+	thai: "th",
+	korean: "korean",
+};
+
+const LICENCES = {
+	tesseract: "Tesseract (tesseract-wasm 0.11.0, BSD-2-Clause wrapper; Tesseract engine Apache-2.0)",
+	tessdata: "tessdata_fast (Apache-2.0)",
+	ort: "onnxruntime-web 1.31.1 (MIT)",
+	ppocr: "PaddleOCR PP-OCR models (Apache-2.0)",
+	openjpeg: "OpenJPEG (BSD-2-Clause) as built by pdf.js 5.6.205 (Mozilla wrapper, BSD-style)",
+};
+
+/** The packs: id -> files (name in the pack -> input), and what they hold. */
+const packs = () => {
+	const out = {
+		scan: {
+			about: "Scanned PDF pages: Tesseract (one thread) and English",
+			sources: [LICENCES.tesseract, LICENCES.tessdata, LICENCES.openjpeg],
+			files: {
+				// bundled as a classic script that sets self.tesseractWasm (the OCR worker loads it with importScripts)
+				"tesseract.js": "iife:tesseractWasm:npm:tesseract-wasm/dist/lib.js",
+				"tesseract-core.wasm": "npm:tesseract-wasm/dist/tesseract-core.wasm",
+				"eng.traineddata": "tess:eng",
+				// JPEG 2000 page images (scanned PDFs): pdf.js's OpenJPEG build and its loader, as a classic script
+				"openjpeg.js": "iife:OpenJPEGModule:jpx:openjpeg-glue.mjs",
+				"openjpeg.wasm": "jpx:node_modules/pdfjs-dist/wasm/openjpeg.wasm",
+				"LICENSE_TESSERACT_WASM.txt": "npm:tesseract-wasm/LICENSE.md",
+				"LICENSE_OPENJPEG.txt": "jpx:node_modules/pdfjs-dist/wasm/LICENSE_OPENJPEG",
+				"LICENSE_PDFJS_OPENJPEG.txt": "jpx:node_modules/pdfjs-dist/wasm/LICENSE_PDFJS_OPENJPEG",
+			},
+		},
+		photo: {
+			about: "Images and Chinese/Japanese scans: PP-OCR v6-small (Latin, Chinese, Japanese) and its runtime",
+			sources: [LICENCES.ort, LICENCES.ppocr],
+			files: {
+				"ort.js": "npm:onnxruntime-web/dist/ort.all.min.js",
+				"ort-wasm.mjs": "nourl:npm:onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.mjs",
+				"ort-wasm.wasm": "npm:onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.wasm",
+				"det.onnx": "pp:PP-OCRv6_small_det/inference.onnx",
+				"rec.onnx": "pp:PP-OCRv6_small_rec/inference.onnx",
+				"dict.txt": "pp:PP-OCRv6_small_rec/dict.txt",
+			},
+		},
+		checker: {
+			about: "Is there text in this picture: the PP-OCR v6-tiny detector",
+			sources: [LICENCES.ppocr],
+			files: { "det.onnx": "pp:PP-OCRv6_tiny_det/inference.onnx" },
+		},
+		"photo-det5": {
+			about: "The PP-OCR v5-mobile detector, shared by the script packs",
+			sources: [LICENCES.ppocr],
+			files: { "det.onnx": "pp:PP-OCRv5_mobile_det/inference.onnx" },
+		},
+	};
+	for (const [script, name] of Object.entries(PP5))
+		out[`photo-${script}`] = {
+			about: `Images in ${script} script: a PP-OCR v5-mobile recogniser`,
+			sources: [LICENCES.ppocr],
+			files: {
+				"rec.onnx": `pp:${name}_PP-OCRv5_mobile_rec/inference.onnx`,
+				"dict.txt": `pp:${name}_PP-OCRv5_mobile_rec/dict.txt`,
+			},
+		};
+	for (const lang of Object.keys(TESS)) {
+		if (lang === "eng") continue;
+		out[`scan-${lang}`] = {
+			about: `Scanned pages in ${lang}: a tessdata_fast language file`,
+			sources: [LICENCES.tessdata],
+			files: { [`${lang}.traineddata`]: `tess:${lang}` },
+		};
+	}
+	return out;
+};
+
+// ---- arguments
+const argv = process.argv.slice(2);
+const arg = (name) => {
+	const i = argv.indexOf(`--${name}`);
+	return i < 0 ? undefined : argv[i + 1];
+};
+const deps = arg("deps");
+const ppDir = arg("ppocr");
+const tessDir = arg("tessdata");
+const outDir = arg("out");
+const jpxDir = arg("jpx");
+const pinsFile = arg("pins");
+const only = arg("only")?.split(",");
+if (!deps || !ppDir || !tessDir || !outDir) {
+	console.error(
+		"usage: build-packs.mjs --deps <dir> --ppocr <dir> --tessdata <dir> --jpx <dir> --out <dir> [--pins file] [--only a,b]",
+	);
+	process.exit(2);
+}
+
+const sha = (b) => createHash("sha256").update(b).digest("hex");
+for (const [name, version] of Object.entries(NPM)) {
+	const pkg = JSON.parse(readFileSync(join(deps, "node_modules", name, "package.json"), "utf8"));
+	if (pkg.version !== version) throw new Error(`${name} is ${pkg.version}, the packs pin ${version}`);
+}
+const read = async (input) => {
+	if (input.startsWith("iife:")) {
+		const [, globalName, inner] = input.match(/^iife:(\w+):(.*)$/s);
+		const { transform } = await import("esbuild");
+		const src = (await read(inner)).toString("utf8").replaceAll("import.meta.url", JSON.stringify(NO_URL));
+		const out = await transform(src, {
+			format: "iife",
+			globalName,
+			target: "es2020",
+			minify: true,
+			legalComments: "inline",
+		});
+		return Buffer.from(out.code);
+	}
+	if (input.startsWith("nourl:")) {
+		const src = (await read(input.slice("nourl:".length))).toString("utf8");
+		return Buffer.from(src.replaceAll("import.meta.url", JSON.stringify(NO_URL)));
+	}
+	const [kind, rest] = input.split(/:(.*)/s);
+	let file, pin;
+	if (kind === "npm") {
+		file = join(deps, "node_modules", rest);
+		pin = INPUTS[input];
+	} else if (kind === "jpx") {
+		if (!jpxDir) throw new Error("--jpx is needed for the JPEG 2000 decoder");
+		file = join(jpxDir, rest);
+		pin = INPUTS[input];
+	} else if (kind === "pp") {
+		file = join(ppDir, rest);
+		pin = INPUTS[input];
+	} else {
+		file = join(tessDir, `${rest}.traineddata`);
+		pin = TESS[rest];
+	}
+	const bytes = readFileSync(file);
+	if (!pin || sha(bytes) !== pin) throw new Error(`${input}: SHA-256 differs from the pinned one`);
+	return bytes;
+};
+
+const all = packs();
+const ids = only ?? Object.keys(all);
+const pins = {};
+for (const id of ids) {
+	const def = all[id];
+	if (!def) throw new Error(`no pack ${id}`);
+	const dir = join(outDir, id);
+	rmSync(dir, { recursive: true, force: true });
+	mkdirSync(dir, { recursive: true });
+	const files = [];
+	for (const [name, input] of Object.entries(def.files)) {
+		const raw = await read(input);
+		const gz = gzipSync(raw, { level: 9 });
+		const zipped = gz.length <= raw.length * 0.9;
+		const stored = zipped ? gz : raw;
+		const path = zipped ? `${name}.gz` : name;
+		writeFileSync(join(dir, path), stored);
+		files.push({
+			name,
+			path,
+			bytes: stored.length,
+			sha256: sha(stored),
+			gzip: zipped,
+			rawBytes: raw.length,
+			rawSha256: sha(raw),
+		});
+	}
+	const manifest = {
+		id,
+		format: 1,
+		about: def.about,
+		sources: def.sources,
+		files,
+		bytes: files.reduce((s, f) => s + f.bytes, 0),
+	};
+	const text = `${JSON.stringify(manifest, null, "\t")}\n`;
+	writeFileSync(join(dir, "manifest.json"), text);
+	const mbytes = Buffer.byteLength(text);
+	pins[id] = { manifest: sha(Buffer.from(text)), manifestBytes: mbytes, bytes: manifest.bytes + mbytes };
+	console.log(
+		`${id.padEnd(14)} ${(pins[id].bytes / 1e6).toFixed(2).padStart(7)} MB  ${files.map((f) => f.path).join(", ")}`,
+	);
+}
+writeFileSync(join(outDir, "pins.json"), `${JSON.stringify(pins, null, "\t")}\n`);
+if (pinsFile) {
+	const body = Object.entries(pins)
+		.map(
+			([id, p]) =>
+				`\t${JSON.stringify(id)}: { manifest: ${JSON.stringify(p.manifest)}, manifestBytes: ${p.manifestBytes}, bytes: ${p.bytes} },`,
+		)
+		.join("\n");
+	writeFileSync(
+		pinsFile,
+		`/**\n * The SHA-256 of each OCR pack's manifest, and its size. Written by scripts/packs/build-packs.mjs: a pack\n * whose manifest differs from its pin is refused, and so is any file whose hash differs from its manifest.\n */\nexport const PACK_PINS: Readonly<Record<string, { manifest: string; manifestBytes: number; bytes: number }>> = {\n${body}\n};\n`,
+	);
+}
+const total = Object.values(pins).reduce((s, p) => s + p.bytes, 0);
+console.log(`${ids.length} packs, ${(total / 1e6).toFixed(1)} MB in all`);

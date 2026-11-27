@@ -1,0 +1,178 @@
+import { describe, expect, it } from "vitest";
+import { MemoryOcrCache } from "../../../src/files/ocr/cache";
+import { type Decoded, type Lanes, MAX_IMAGE_BYTES, OcrCore } from "../../../src/files/ocr/core";
+import { estimateOcr, SPEED, timeLeft } from "../../../src/files/ocr/estimate";
+import { langPlan } from "../../../src/files/ocr/langs";
+import { PACK_PINS } from "../../../src/files/ocr/pins";
+import { OcrTimeout } from "../../../src/files/ocr/ppocr";
+import type { OcrImage, OcrJob } from "../../../src/files/ocr/protocol";
+import { route } from "../../../src/files/ocr/route";
+
+const bytes = (s: string): OcrImage => ({ type: "encoded", bytes: new TextEncoder().encode(s).buffer as ArrayBuffer });
+const decoded = (): Decoded => ({
+	width: 10,
+	height: 10,
+	rgb: () => new Uint8Array(300),
+	rgba: () => ({ data: new Uint8ClampedArray(400), width: 10, height: 10 }),
+	scaled: async (w, h) => new Uint8Array(w * h * 3),
+	close: () => undefined,
+});
+
+/** Stand-in engines that say what they were asked and answer what the test sets. */
+const fakeLanes = (o: { gate?: boolean; tess?: number; pp?: number; slow?: boolean } = {}) => {
+	const calls: string[] = [];
+	const lanes: Lanes = {
+		tesseract: async (_img, r) => {
+			calls.push(`tess:${r.langs.join("+")}`);
+			if (o.slow) throw new OcrTimeout();
+			return { text: "scanned words", conf: o.tess ?? 0.9, engine: `tesseract:${r.langs[0]}` };
+		},
+		gate: async () => {
+			calls.push("gate");
+			return o.gate ?? true;
+		},
+		ppocr: async (_img, r) => {
+			calls.push(`pp:${r.rec.join("+")}`);
+			return { text: "photo words", conf: o.pp ?? 0.95, engine: `ppocr:${r.rec[0]}` };
+		},
+		has: () => true,
+	};
+	return { lanes, calls };
+};
+
+const job = (source: OcrJob["source"], langs: string[], image = bytes("a picture")): OcrJob => ({
+	id: 1,
+	source,
+	image,
+	route: route(source, langPlan(langs)),
+	timeMs: 10_000,
+});
+
+describe("the OCR worker's core", () => {
+	it("reads a scan page with Tesseract, an image through the checker with PP-OCR", async () => {
+		const { lanes, calls } = fakeLanes();
+		const core = new OcrCore(lanes, async () => decoded(), null);
+		expect(await core.run(job("pdf-page", ["en"]))).toMatchObject({
+			ok: true,
+			text: "scanned words",
+			engine: "tesseract:eng",
+		});
+		expect(await core.run(job("image", ["en"]))).toMatchObject({ ok: true, text: "photo words", noText: false });
+		expect(calls).toEqual(["tess:eng", "gate", "pp:v6"]);
+	});
+
+	it("stops at the checker when it finds no text", async () => {
+		const { lanes, calls } = fakeLanes({ gate: false });
+		const core = new OcrCore(lanes, async () => decoded(), null);
+		expect(await core.run(job("image", ["en"]))).toMatchObject({
+			ok: true,
+			text: "",
+			noText: true,
+			engine: "checker",
+		});
+		expect(calls).toEqual(["gate"]);
+	});
+
+	it("reads a picture once: the same bytes come from the cache, other bytes do not", async () => {
+		const { lanes, calls } = fakeLanes();
+		const cache = new MemoryOcrCache();
+		const core = new OcrCore(lanes, async () => decoded(), cache);
+		await core.run(job("pdf-page", ["en"], bytes("page one")));
+		const again = await core.run(job("pdf-page", ["en"], bytes("page one")));
+		expect(again).toMatchObject({ ok: true, cached: true, text: "scanned words" });
+		await core.run(job("pdf-page", ["en"], bytes("page two")));
+		expect(calls).toEqual(["tess:eng", "tess:eng"]);
+		// another route (another language) is another reading
+		await core.run(job("pdf-page", ["fr"], bytes("page one")));
+		expect(calls.at(-1)).toBe("tess:fra");
+		expect(cache.map.size).toBe(3);
+	});
+
+	it("caches the checker's no as well", async () => {
+		const { lanes, calls } = fakeLanes({ gate: false });
+		const core = new OcrCore(lanes, async () => decoded(), new MemoryOcrCache());
+		await core.run(job("image", ["en"]));
+		expect(await core.run(job("image", ["en"]))).toMatchObject({ cached: true, noText: true });
+		expect(calls).toEqual(["gate"]);
+	});
+
+	it("tries the fallback lane when the first reads poorly and keeps the better", async () => {
+		const { lanes, calls } = fakeLanes({ tess: 0.3, pp: 0.8 });
+		const core = new OcrCore(lanes, async () => decoded(), null);
+		const r = await core.run(job("pdf-page", ["en", "zh"]));
+		expect(calls).toEqual(["tess:eng", "pp:v6"]);
+		expect(r).toMatchObject({ ok: true, text: "photo words" });
+		const good = fakeLanes({ tess: 0.9 });
+		await new OcrCore(good.lanes, async () => decoded(), null).run(job("pdf-page", ["en", "zh"]));
+		expect(good.calls).toEqual(["tess:eng"]);
+	});
+
+	it("reports a timeout, a picture too large, a bad picture and a script with no model", async () => {
+		const slow = fakeLanes({ slow: true });
+		expect(await new OcrCore(slow.lanes, async () => decoded(), null).run(job("pdf-page", ["en"]))).toMatchObject({
+			ok: false,
+			reason: "timeout",
+		});
+		const { lanes, calls } = fakeLanes();
+		const core = new OcrCore(lanes, async () => decoded(), null);
+		const big: OcrImage = { type: "encoded", bytes: new ArrayBuffer(MAX_IMAGE_BYTES + 1) };
+		expect(await core.run(job("image", ["en"], big))).toMatchObject({ ok: false, reason: "too-large" });
+		const broken = new OcrCore(
+			lanes,
+			async () => {
+				throw new Error("not an image");
+			},
+			null,
+		);
+		expect(await broken.run(job("image", ["en"]))).toMatchObject({ ok: false, reason: "bad-image" });
+		expect(await core.run(job("image", ["he"]))).toMatchObject({ ok: false, reason: "no-model" });
+		expect(calls).toEqual([]);
+	});
+});
+
+describe("the OCR estimate", () => {
+	it("counts pages and images, the packs to download and a time range", () => {
+		const e = estimateOcr({ pages: 100, images: 10 }, langPlan(["en"]), { webgpu: true });
+		expect(e.packs.sort()).toEqual(["checker", "photo", "scan"]);
+		expect(e.downloadBytes).toBe(PACK_PINS.scan!.bytes + PACK_PINS.photo!.bytes + PACK_PINS.checker!.bytes);
+		expect(e.seconds[0]).toBeCloseTo(100 * SPEED.tess[0] + 10 * (SPEED.ppGpu * 0.8 + SPEED.gate), 6);
+		expect(e.seconds[1]).toBeCloseTo(100 * SPEED.tess[1] + 10 * (SPEED.ppGpu * 1.6 + SPEED.gate), 6);
+	});
+
+	it("is slower without WebGPU and covers both when not known", () => {
+		const plan = langPlan(["en"]);
+		const gpu = estimateOcr({ pages: 0, images: 100 }, plan, { webgpu: true }).seconds;
+		const cpu = estimateOcr({ pages: 0, images: 100 }, plan, { webgpu: false }).seconds;
+		const unknown = estimateOcr({ pages: 0, images: 100 }, plan).seconds;
+		expect(cpu[0]).toBeGreaterThan(gpu[1]);
+		expect(unknown).toEqual([gpu[0], cpu[1]]);
+	});
+
+	it("downloads nothing that is installed, and only what the pictures need", () => {
+		const e = estimateOcr({ pages: 5, images: 0 }, langPlan(["en"]), { installed: new Set(["scan"]) });
+		expect(e.packs).toEqual([]);
+		expect(e.downloadBytes).toBe(0);
+		expect(estimateOcr({ pages: 5, images: 0 }, langPlan(["fr"])).packs).toEqual(["scan", "scan-fra"]);
+	});
+
+	it("shares Tesseract pages across workers", () => {
+		const one = estimateOcr({ pages: 400, images: 0 }, langPlan(["en"]), { workers: 1 }).seconds;
+		const four = estimateOcr({ pages: 400, images: 0 }, langPlan(["en"]), { workers: 4 }).seconds;
+		expect(four[0]).toBeCloseTo(one[0] / 4, 6);
+	});
+
+	it("uses the measured speed for the time left once a few pictures are done", () => {
+		const plan = langPlan(["en"]);
+		const table = timeLeft({ pages: 10, images: 0 }, { pageMs: [], imageMs: [] }, plan, true, 0);
+		expect(table).toEqual(estimateOcr({ pages: 10, images: 0 }, plan, { webgpu: true }).seconds);
+		const measured = timeLeft(
+			{ pages: 10, images: 0 },
+			{ pageMs: [2000, 2000, 2000, 2000, 2000], imageMs: [] },
+			plan,
+			true,
+			0.5,
+		);
+		expect(measured[0]).toBeCloseTo(20 * 0.7, 6);
+		expect(measured[1]).toBeCloseTo(20 * 1.425, 6);
+	});
+});

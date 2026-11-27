@@ -1,0 +1,92 @@
+/**
+ * OCR results by content: the SHA-256 of a picture's bytes (an image file, or a scanned page's image),
+ * with the engine and models that read it. A picture is read once; a copy, a renamed file or a rebuilt
+ * index finds its text here. Kept in IndexedDB, outside the vault, in a database of its own.
+ */
+
+export type OcrCached = {
+	text: string;
+	/** Mean confidence, 0 to 1. */
+	conf: number;
+	/** The engine and models that read it, for example "tesseract:eng" or "ppocr:v6". */
+	engine: string;
+	/** The checker found no text (nothing was read). */
+	noText?: boolean;
+	/** When it was read (ms since 1970). */
+	at: number;
+};
+
+export type OcrCache = {
+	get(key: string): Promise<OcrCached | undefined>;
+	put(key: string, value: OcrCached): Promise<void>;
+	clear(): Promise<void>;
+};
+
+/** Bump when the OCR output for the same picture and route changes: older entries are not used. */
+export const OCR_VERSION = 1;
+
+export const cacheKey = (contentSha: string, route: string): string => `${OCR_VERSION}|${route}|${contentSha}`;
+
+export class MemoryOcrCache implements OcrCache {
+	readonly map = new Map<string, OcrCached>();
+	get(key: string): Promise<OcrCached | undefined> {
+		return Promise.resolve(this.map.get(key));
+	}
+	put(key: string, value: OcrCached): Promise<void> {
+		this.map.set(key, value);
+		return Promise.resolve();
+	}
+	clear(): Promise<void> {
+		this.map.clear();
+		return Promise.resolve();
+	}
+}
+
+const STORE = "ocr";
+
+const req = <T>(r: IDBRequest<T>): Promise<T> =>
+	new Promise((resolve, reject) => {
+		r.onsuccess = () => resolve(r.result);
+		r.onerror = () => reject(r.error ?? new Error("IndexedDB request failed"));
+	});
+
+/** The cache in IndexedDB (works in a worker). One database per vault: its name carries the vault's id. */
+export class IdbOcrCache implements OcrCache {
+	private db: Promise<IDBDatabase> | null = null;
+	constructor(
+		readonly name: string,
+		private readonly idb: IDBFactory = indexedDB,
+	) {}
+
+	private open(): Promise<IDBDatabase> {
+		this.db ??= new Promise((resolve, reject) => {
+			const r = this.idb.open(this.name, 1);
+			r.onupgradeneeded = () => {
+				if (!r.result.objectStoreNames.contains(STORE)) r.result.createObjectStore(STORE);
+			};
+			r.onsuccess = () => resolve(r.result);
+			r.onerror = () => reject(r.error ?? new Error("IndexedDB open failed"));
+		});
+		return this.db;
+	}
+
+	async get(key: string): Promise<OcrCached | undefined> {
+		const db = await this.open();
+		return (await req(db.transaction(STORE, "readonly").objectStore(STORE).get(key))) as OcrCached | undefined;
+	}
+
+	async put(key: string, value: OcrCached): Promise<void> {
+		const db = await this.open();
+		await req(db.transaction(STORE, "readwrite").objectStore(STORE).put(value, key));
+	}
+
+	async clear(): Promise<void> {
+		const db = await this.open();
+		await req(db.transaction(STORE, "readwrite").objectStore(STORE).clear());
+	}
+
+	close(): void {
+		void this.db?.then((d) => d.close());
+		this.db = null;
+	}
+}
