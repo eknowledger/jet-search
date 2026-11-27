@@ -2676,7 +2676,8 @@ table.jet-set-keys {
 
 /* The Skipped files window: Jet's modal and the variables it uses; the list is virtual. */
 .modal.fx-sk { width: 700px; max-width: calc(100vw - 32px); height: 590px; max-height: calc(100vh - 32px); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
-.modal.fx-sk .modal-close-button { display: none; }
+.modal.fx-sk .modal-close-button,
+.modal.fx-sk > .modal-header { display: none; }
 .fx-sk .fx-sk-head { padding: 16px 20px 0; }
 .fx-sk .fx-sk-title { display: flex; align-items: baseline; gap: 10px; }
 .fx-sk .fx-sk-title .modal-title { margin: 0; flex: 1; }
@@ -2705,6 +2706,7 @@ table.jet-set-keys {
 .fx-sk .fx-sk-chip.is-on b { color: var(--text-accent); }
 .fx-sk .fx-sk-list { flex: 1; overflow-y: auto; border-top: 1px solid var(--background-modifier-border); position: relative; }
 .fx-sk .fx-sk-space { position: relative; }
+.fx-sk .fx-sk-space.is-full { height: 100%; }
 .fx-sk .fx-sk-grp {
 	position: absolute;
 	left: 0;

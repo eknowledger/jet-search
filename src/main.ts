@@ -35,6 +35,7 @@ import { keepExplained } from "./explain/last";
 import { JetFiles } from "./files/files";
 import { FilesUiApi } from "./files/ui/api";
 import { FilesSearch } from "./files/ui/session";
+import { SkippedModal } from "./files/ui/skipped";
 import type { FilesLayout } from "./files/ui/layout";
 import { FILE_KINDS, KIND_LABEL, kindOf } from "./files/ui/kinds";
 
@@ -667,6 +668,41 @@ export default class JetSearchPlugin extends Plugin {
 			...this.data.settings.exclude,
 			...this.data.settings.filesNever.map((r) => r.path),
 		]);
+	}
+
+	/** The Skipped files window: why files are not searchable, with Retry and Never index. */
+	openSkipped(): void {
+		const api = this.filesApi;
+		const fe = (): { revealInFolder?(f: TFile): void } | undefined =>
+			(
+				this.app as unknown as {
+					internalPlugins?: {
+						getPluginById(id: string): { instance?: { revealInFolder?(f: TFile): void } } | null;
+					};
+				}
+			).internalPlugins?.getPluginById("file-explorer")?.instance;
+		new SkippedModal(this.app, {
+			load: async () => ({
+				skipped: await api.skipped(),
+				never: api.neverRules(),
+				folders: this.data.settings.exclude,
+			}),
+			retry: (p) => api.retry(p),
+			// The limit lifted for these files comes with the worker's own rule; until then a read again.
+			indexAnyway: (p) => api.retry(p),
+			never: (p) => api.never(p),
+			unnever: (p) => api.unnever(p),
+			reveal: (p) => {
+				const f = this.app.vault.getFileByPath(p);
+				if (f) fe()?.revealInFolder?.(f);
+			},
+			open: (p) => this.host.open(p, "default"),
+			setUpScans: () => this.settingTab.openAt("files"),
+			raiseLimit: () => this.settingTab.openAt("files"),
+			openSettings: () => this.settingTab.openAt("advanced"),
+			maxMB: () => this.data.settings.filesMaxMB,
+			filesIn: (folder) => this.app.vault.getFiles().filter((f) => f.path.startsWith(`${folder}/`)).length,
+		}).open();
 	}
 
 	/** Files' part of the window: its search beside the notes', the layout switch, the Kind menu. */

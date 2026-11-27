@@ -1,0 +1,127 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App } from "obsidian";
+import { buttonNamed, goTo, rowNamed, tabOf, textsOf } from "../settings-ui";
+import JetSearchPlugin from "../../src/main";
+import { estimateOf, spanText } from "../../src/files/ui/api";
+import { normalizeData } from "../../src/data";
+
+const manifest = { id: "jet-search", name: "Jet Search", version: "0.0.1" };
+
+const make = async () => {
+	vi.stubGlobal(
+		"Worker",
+		class {
+			postMessage(): void {}
+			terminate(): void {}
+		},
+	);
+	const app = new App();
+	Object.assign(app.metadataCache, { on: () => ({ off: () => {} }) });
+	const plugin = new JetSearchPlugin(app as never, manifest as never);
+	await plugin.onload();
+	for (const cb of (
+		app.workspace as unknown as { layoutReadyCallbacks: Array<() => void> }
+	).layoutReadyCallbacks.splice(0))
+		cb();
+	return { app, plugin, tab: tabOf(plugin) };
+};
+
+describe("the Files tab", () => {
+	afterEach(() => {
+		document.body.replaceChildren();
+		vi.unstubAllGlobals();
+	});
+
+	it("off by default: one card, the switch off; turning it on asks first and reads nothing before Start", async () => {
+		const { plugin, tab } = await make();
+		const el = goTo(tab, "files");
+		expect(textsOf(el, ".jet-set-lead")).toEqual(["PDFs, Office files and more, searched like notes."]);
+		expect(textsOf(el, ".jet-set-name")).toEqual(["Search files"]);
+		expect(el.querySelector(".jet-set-card")?.classList.contains("is-off")).toBe(true);
+		el.querySelector<HTMLElement>('[data-key="files"]')?.click();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(plugin.data.settings.files).toBe(false);
+		expect(document.querySelector(".modal-title")?.textContent).toBe("Start reading your files?");
+		expect(buttonNamed(document, "Not now")).not.toBeNull();
+		buttonNamed(document, "Start reading")?.click();
+		expect(plugin.data.settings.files).toBe(true);
+		expect(plugin.files).not.toBeNull();
+		plugin.onunload();
+	});
+
+	it("on: a row per file type, the limits, where files appear and the speed; then meaning, scans, the index", async () => {
+		const { plugin, tab } = await make();
+		plugin.data.settings.files = true;
+		plugin.setFiles(true);
+		const el = goTo(tab, "files");
+		expect(textsOf(el, ".jet-set-name")).toEqual([
+			"Search files",
+			"Search text in scans and images",
+			"Files index",
+			"Skipped files",
+		]);
+		const rows = textsOf(el.querySelector(".jet-set-card") as HTMLElement, ".setting-item-name");
+		expect(rows).toEqual([
+			"PDF",
+			"Word, Excel, PowerPoint and OpenDocument",
+			"Ebooks and web pages",
+			"Text and code",
+			"Canvas and notebooks",
+			"Mail and subtitles",
+			"Skip files larger than",
+			"Where files appear",
+			"Work in the background",
+		]);
+		const limit = rowNamed(el, "Skip files larger than")?.querySelector("select");
+		expect([...(limit?.options ?? [])].map((o) => o.text)).toEqual(["50 MB", "200 MB", "1 GB", "5 GB", "No limit"]);
+		expect(limit?.value).toBe("200");
+		const where = rowNamed(el, "Where files appear");
+		expect(where?.textContent).toContain("⌘L switches it in the search window.");
+		expect([...(where?.querySelector("select")?.options ?? [])].map((o) => o.text)).toEqual([
+			"Their own block",
+			"One list",
+		]);
+		expect(rowNamed(el, "Text and code")?.querySelector("input")?.value).toMatch(
+			/^java, c, py, js, ts, json, yaml, log, … \d+ more$/,
+		);
+		where!.querySelector("select")!.value = "list";
+		where!.querySelector("select")!.dispatchEvent(new Event("change"));
+		expect(plugin.data.settings.filesLayout).toBe("list");
+		// Scans and images: its confirm, nothing downloaded.
+		el.querySelector<HTMLElement>('[data-key="filesOcr"]')?.click();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(document.querySelector(".modal-title")?.textContent).toBe("Search text in scans and images?");
+		expect(buttonNamed(document, /Download 46 MB and start/)).not.toBeNull();
+		expect(plugin.data.settings.filesOcr).toBe(false);
+		plugin.onunload();
+	});
+});
+
+describe("the estimate", () => {
+	const s = normalizeData({}).settings;
+	it("counts by kind, leaves out notes, pictures and files over the limit, and says time as a range", () => {
+		const e = estimateOf(
+			[
+				{ path: "a.pdf", size: 16e6, mtime: 1 },
+				{ path: "b.docx", size: 2e6, mtime: 1 },
+				{ path: "c.md", size: 1e3, mtime: 1 },
+				{ path: "d.png", size: 1e6, mtime: 1 },
+				{ path: "big.pdf", size: 300 * 1024 * 1024, mtime: 1 },
+				{ path: "e.ts", size: 1e4, mtime: 1 },
+			],
+			s,
+			new Map([["a.pdf", 1]]),
+		);
+		expect(e.families.map((f) => [f.label, f.files])).toEqual([
+			["PDF", 1],
+			["Office files", 1],
+			["Text and data", 1],
+		]);
+		expect(e.images).toBe(1);
+		expect(e.changed.files).toBe(2);
+		const [lo, hi] = e.seconds.gently;
+		expect(hi / lo).toBeCloseTo(1.6 / 0.6);
+		expect(spanText([360, 1020])).toBe("6 to 17 minutes");
+		expect(spanText([30, 80])).toBe("30 to 80 seconds");
+	});
+});

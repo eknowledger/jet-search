@@ -145,7 +145,7 @@ describe("settings tab", () => {
 		return { plugin, tab: tabOf(plugin) };
 	};
 
-	it("is Jade's layout: a header with live numbers, a search box, six tabs, cards", async () => {
+	it("is Jade's layout: a header with live numbers, a search box, seven tabs, cards", async () => {
 		const { tab } = await loaded();
 		tab.display();
 		const el = tab.containerEl;
@@ -157,6 +157,7 @@ describe("settings tab", () => {
 			"Results",
 			"Scopes",
 			"Search by meaning",
+			"Files",
 			"Index",
 			"Advanced",
 		]);

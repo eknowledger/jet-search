@@ -92,7 +92,7 @@ export const reasonOf = (code: string): SkipReason => {
 
 /**
  * Bytes per second each family is read at, gently (one worker). From the measured 5,000 PDFs (10.2 GB
- * in about 10.6 minutes); Balanced and Fast assume 85% parallel efficiency over 3 and 4.3 workers.
+ * in about 10.6 minutes); Balanced (two workers) and Fast (three) assume 85% parallel efficiency.
  */
 const RATE: Readonly<Record<FamilyId, number>> = {
 	pdf: 16e6,
@@ -103,7 +103,7 @@ const RATE: Readonly<Record<FamilyId, number>> = {
 	mail: 30e6,
 	legacy: 12e6,
 };
-const SPEEDUP: Readonly<Record<Speed, number>> = { gently: 1, balanced: 3.3, fast: 4.3 };
+const SPEEDUP: Readonly<Record<Speed, number>> = { gently: 1, balanced: 2 * 0.85, fast: 3 * 0.85 };
 /** The index takes about 1.8% of the bytes read (200 MB for 11 GB of files). */
 const DISK_SHARE = 0.018;
 
@@ -118,6 +118,17 @@ export const spanText = ([lo, hi]: readonly [number, number]): string => {
 	const b = Math.max(a + 1, Math.round(hi / 60));
 	if (b < 120) return `${a} to ${b} minutes`;
 	return `${Math.round(lo / 3600)} to ${Math.max(Math.round(lo / 3600) + 1, Math.round(hi / 3600))} hours`;
+};
+
+/** The size limit as the setting says it: "200 MB", "1 GB", "No limit". */
+export const limitText = (mb: number): string =>
+	mb <= 0 ? "No limit" : mb >= 1024 ? `${Math.round(mb / 1024)} GB` : `${mb} MB`;
+
+/** "about 10 minutes", "about 40 seconds". */
+export const aboutText = (seconds: number): string => {
+	if (seconds < 90) return `about ${Math.max(1, Math.round(seconds))} seconds`;
+	if (seconds < 7200) return `about ${Math.round(seconds / 60)} minutes`;
+	return `about ${Math.round(seconds / 3600)} hours`;
 };
 
 /** "10.2 GB", "612 MB", "88 KB". */
@@ -216,7 +227,7 @@ export type FilesApi = {
 	query(text: string, opts: { limit: number; kinds?: string[] }): Promise<DocQueryReply | null>;
 	/** One line around the words in each page asked for, with the page's own label. */
 	excerpts(text: string, items: ReadonlyArray<{ path: string; n: number }>): Promise<DocExcerpt[]>;
-	estimate(): Estimate;
+	estimate(): Promise<Estimate>;
 	skipped(): Promise<SkippedFile[]>;
 	/** A file's row in the job table, or null. */
 	fileState(path: string): Promise<{ state: FileRow["state"]; code?: string; size: number } | null>;
@@ -313,12 +324,19 @@ export class FilesUiApi implements FilesApi {
 		return f.excerpts(text, [...items]);
 	}
 
-	estimate(): Estimate {
+	async estimate(): Promise<Estimate> {
 		const files = this.d.app.vault
 			.getFiles()
 			.map((f: TFile) => ({ path: f.path, size: f.stat.size, mtime: f.stat.mtime }));
 		const cores = typeof navigator === "undefined" ? 8 : (navigator.hardwareConcurrency ?? 8);
-		return estimateOf(files, this.d.settings(), new Map(), cores);
+		const rows = await this.rows();
+		// When each file was last read (its stat then): a file whose stat moved on changed since.
+		const readAt = new Map(rows.filter((r) => r.state !== "queued").map((r) => [r.path, r.mtime]));
+		const e = estimateOf(files, this.d.settings(), readAt, cores);
+		e.scannedPdfs = rows.filter(
+			(r) => reasonOf(r.reason ?? "") === "scan" && r.path.toLowerCase().endsWith(".pdf"),
+		).length;
+		return e;
 	}
 
 	/** The job table's rows, read from the files index's own database (read only, when asked). */
