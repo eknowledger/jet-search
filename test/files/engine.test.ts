@@ -495,3 +495,16 @@ describe("words held as typed", () => {
 		expect(exact("climate report")).toMatchObject({ 1: 2, 3: 2 });
 	});
 });
+
+describe("words spread over a file", () => {
+	it("lists a file whose words are on no one page after the files that have them on a page, at its best pages", () => {
+		const e = new DocEngine();
+		const book = Array.from({ length: 30 }, (_, i) => (i % 2 ? "brother brother story" : "arrangement plan"));
+		e.add([input(1, book, "long-book"), input(2, ["a short note", "the arrangement with my brother"])]);
+		const hits = search(e, "arrangement brother");
+		expect(hits.map((h) => h.fileId)).toEqual([2, 1]);
+		expect(hits[0]?.units[0]?.n).toBe(2);
+		// The book's row shows a page with one of the words, not its name.
+		expect(hits[1]?.units.length).toBeGreaterThan(0);
+	});
+});

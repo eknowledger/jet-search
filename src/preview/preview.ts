@@ -273,7 +273,7 @@ export class Preview {
 			if (!u) {
 				fresh.createDiv({
 					cls: "fx-pin",
-					text: page === 0 && !pages.length ? "Its name matched. Only the name is searched here." : "",
+					text: page === 0 && !pages.length ? "Its name matched; no page holds the words." : "",
 				});
 			} else {
 				const box = fresh.createDiv({ cls: "fx-page" });

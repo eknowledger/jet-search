@@ -29,6 +29,11 @@ const SHORT_PREFIX_LIMIT = 8;
 const EXACT_MIN = 0.95;
 /** Matching pages listed per file. */
 const PAGES = 3;
+/**
+ * A file with every word but on no one page, while other files have them on one page: its words are
+ * spread over it (a long book has most words somewhere), so it counts this much and comes after those.
+ */
+const SPREAD = 0.3;
 /** Small segments past which they are merged together (one big segment plus a few small ones). */
 const MAX_SMALL = 3;
 
@@ -93,6 +98,8 @@ class Scratch {
 	readonly topU: Int32Array;
 	readonly topS: Float32Array;
 	readonly topQ: Uint32Array;
+	/** Stamped when the file has a unit with every word. */
+	readonly fullQ: Uint32Array;
 	readonly touchedU: number[] = [];
 	readonly touchedF: number[] = [];
 	readonly touchedX: number[] = [];
@@ -148,6 +155,7 @@ class Scratch {
 		this.topU = new Int32Array(files * PAGES);
 		this.topS = new Float32Array(files * PAGES);
 		this.topQ = new Uint32Array(files);
+		this.fullQ = new Uint32Array(files);
 	}
 }
 
@@ -545,6 +553,7 @@ export class DocEngine {
 			return !opts.allow || opts.allow(p.seg.fileId[f] as number);
 		};
 		// Page level: units with every word, else units with some, scaled by the share; each file keeps its best.
+		// A file with no unit holding every word keeps its best partial ones, so its row shows where its words are.
 		let allUnits = false;
 		for (const p of parts) {
 			const s = p.scratch as Scratch;
@@ -557,11 +566,12 @@ export class DocEngine {
 		}
 		for (const p of parts) {
 			const s = p.scratch as Scratch;
+			for (const u of s.qUnits) if (s.uMatched[u] === n) s.fullQ[p.seg.unitFile[u] as number] = Q;
 			for (const u of s.qUnits) {
 				const m = s.uMatched[u] as number;
-				if (allUnits && m !== n) continue;
 				const f = p.seg.unitFile[u] as number;
-				const sc = allUnits ? (s.uTotal[u] as number) : (s.uTotal[u] as number) * (m / n) ** 2;
+				if (m !== n && s.fullQ[f] === Q) continue;
+				const sc = m === n ? (s.uTotal[u] as number) : (s.uTotal[u] as number) * (m / n) ** 2;
 				const base = f * PAGES;
 				if (s.topQ[f] !== Q) {
 					s.topQ[f] = Q;
@@ -608,7 +618,8 @@ export class DocEngine {
 					opts.each(p.seg.fileId[f] as number, fused, m);
 					if (allFiles && m !== n) continue;
 				}
-				const score = allFiles ? fused : fused * (m / n) ** 2;
+				const spread = allUnits && m === n && s.fullQ[f] !== Q ? SPREAD : 1;
+				const score = (allFiles ? fused : fused * (m / n) ** 2) * spread;
 				const exact = s.fExactQ[f] === Q ? (s.fExact[f] as number) : 0;
 				top.push({ p: pi, f, matched: m, edits: s.fEdits[f] as number, exact, score });
 			}
