@@ -2642,6 +2642,24 @@ table.jet-set-keys {
 	overflow-wrap: anywhere;
 }
 .jet-pv .fx-page h5 { margin: 0 0 6px; font-size: 11.5px; font-weight: 600; color: var(--text-faint); letter-spacing: 0; white-space: normal; }
+
+/* The file itself above its text: a PDF's page (its place kept at a page's shape while it is drawn), an image. */
+.jet-pv .fx-pv-pic {
+	position: relative;
+	margin: 12px 18px 0;
+	border-radius: 6px;
+	overflow: hidden;
+	box-shadow: 0 0 0 1px var(--background-modifier-border);
+	background: var(--background-secondary);
+}
+.jet-pv .fx-pv-pic.is-pdf { aspect-ratio: 1 / 1.414; }
+.jet-pv .fx-pv-pic.is-pdf.is-drawn { background: #fff; }
+.jet-pv .fx-pv-pic.is-image { display: flex; justify-content: center; max-height: 320px; }
+.jet-pv .fx-pv-canvas { display: block; width: 100%; height: 100%; }
+.jet-pv .fx-pv-img { display: block; max-width: 100%; max-height: 320px; object-fit: contain; }
+.jet-pv .fx-pv-marks { position: absolute; inset: 0; pointer-events: none; }
+.jet-pv .fx-pv-mark { position: absolute; border-radius: 2px; background: rgba(255, 208, 0, 0.45); mix-blend-mode: multiply; }
+.jet-pv .fx-pv-mark:first-child { outline: 2px solid var(--interactive-accent); outline-offset: 0; }
 .jet-pv .fx-pin { padding: 12px 18px; color: var(--text-muted); font-size: var(--font-ui-small); }
 
 /* Settings: the extensions a family takes, the extensions field, progress, the summary card. */

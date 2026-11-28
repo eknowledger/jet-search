@@ -1,0 +1,171 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App, pdfJs, TFile } from "obsidian";
+import { markBoxes, PICTURE_MAX_BYTES, type TextItem } from "../src/preview/file-picture";
+import { Preview } from "../src/preview/preview";
+
+const item = (str: string, x: number, y: number, size = 10, turned = false): TextItem => ({
+	str,
+	transform: turned ? [0, size, -size, 0, x, y] : [size, 0, 0, size, x, y],
+	width: str.length * size,
+	height: size,
+});
+const same = (t: readonly number[]) => [...t];
+const chars = (s: string) => s.length;
+
+describe("where the words are on a drawn page", () => {
+	it("marks a whole word from its start, as the index matched it, in the run's proportions", () => {
+		const boxes = markBoxes([item("the climate change", 50, 700)], ["climat"], same, 1, chars);
+		expect(boxes).toEqual([{ x: 90, y: 690, w: 70, h: 11.5 }]);
+	});
+
+	it("never marks inside a word, finds every word and folds case and accents", () => {
+		expect(markBoxes([item("syntax tax Tax", 0, 100)], ["tax"], same, 1, chars).map((b) => b.x)).toEqual([70, 110]);
+		expect(markBoxes([item("Café OPEN", 0, 100)], ["cafe", "open"], same, 1, chars)).toHaveLength(2);
+		expect(markBoxes([item("climate", 0, 100)], ["c", ""], same, 1, chars)).toEqual([]);
+	});
+
+	it("skips turned text and empty runs", () => {
+		expect(markBoxes([item("climate", 0, 100, 10, true), item("", 0, 0)], ["climate"], same, 1, chars)).toEqual([]);
+	});
+});
+
+/** A stand-in for Obsidian's PDF engine: counts what it was asked. */
+const fakePdf = (o: { fail?: boolean } = {}) => {
+	const calls = { open: 0, pages: [] as number[], destroyed: 0, rendered: 0 };
+	pdfJs.lib = {
+		Util: {
+			transform: (a: number[], b: number[]) => [b[0]! * a[0]!, 0, 0, b[3]! * a[0]!, b[4]! * a[0]!, b[5]! * a[0]!],
+		},
+		getDocument: () => {
+			calls.open++;
+			const promise = o.fail
+				? Promise.reject(new Error("PasswordException"))
+				: Promise.resolve({
+						numPages: 3,
+						getPage: async (n: number) => {
+							calls.pages.push(n);
+							return {
+								getViewport: ({ scale }: { scale: number }) => ({
+									width: 600 * scale,
+									height: 800 * scale,
+									scale,
+									transform: [scale, 0, 0, scale, 0, 0],
+								}),
+								render: () => ({
+									promise: Promise.resolve().then(() => void calls.rendered++),
+									cancel: () => undefined,
+								}),
+								getTextContent: async () => ({ items: [item("adverse climate change", 60, 200)] }),
+							};
+						},
+						destroy: async () => undefined,
+					});
+			promise.catch(() => undefined);
+			return { promise, destroy: async () => void calls.destroyed++ };
+		},
+	};
+	return calls;
+};
+
+const flush = async () => {
+	for (let i = 0; i < 20; i++) await Promise.resolve();
+};
+
+describe("the file itself in the preview", () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+			font: "",
+			measureText: (s: string) => ({ width: s.length * 10 }),
+		} as never);
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+		pdfJs.lib = null;
+		document.body.empty();
+	});
+
+	const pdfRow = (n = 2) =>
+		({
+			badge: "PDF",
+			kind: "pdf",
+			terms: ["climate"],
+			pages: 3,
+			size: 1000,
+			units: [{ n, label: `page ${n}`, text: "adverse climate change", marks: [[8, 15]] as [number, number][] }],
+		}) as const;
+
+	it("draws the row's page above its text once the selection rests, the words marked", async () => {
+		const calls = fakePdf();
+		const p = new Preview(new App() as never, document.body, () => {});
+		p.showFile(new TFile("Files/UN/resolution.pdf"), pdfRow(), 2);
+		// The text is there at once; the page waits for the selection to rest.
+		expect(p.el.querySelector(".fx-page")?.textContent).toContain("adverse climate change");
+		expect(calls.open).toBe(0);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls).toMatchObject({ open: 1, pages: [2], rendered: 1 });
+		const pic = p.el.querySelector(".fx-pv-pic.is-pdf")!;
+		expect(pic.classList.contains("is-drawn")).toBe(true);
+		expect(pic.querySelector("canvas")).not.toBeNull();
+		expect(pic.querySelectorAll(".fx-pv-mark")).toHaveLength(1);
+		// The picture comes before the text.
+		expect(pic.nextElementSibling?.classList.contains("fx-page")).toBe(true);
+	});
+
+	it("opens nothing while you move through results, keeps one PDF open for its pages, and lets go on clear", async () => {
+		const calls = fakePdf();
+		const p = new Preview(new App() as never, document.body, () => {});
+		const file = new TFile("Files/UN/resolution.pdf");
+		for (const n of [1, 2, 3]) {
+			p.showFile(new TFile(`Files/UN/other-${n}.pdf`), pdfRow(n), n);
+			await vi.advanceTimersByTimeAsync(60);
+		}
+		expect(calls.open).toBe(0);
+		p.showFile(file, pdfRow(2), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		p.showFile(file, pdfRow(3), 3);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls.open).toBe(1);
+		expect(calls.pages).toEqual([2, 3]);
+		p.clear();
+		expect(calls.destroyed).toBe(1);
+	});
+
+	it("leaves the text alone when the page cannot be drawn (a password, a file too large)", async () => {
+		fakePdf({ fail: true });
+		const p = new Preview(new App() as never, document.body, () => {});
+		p.showFile(new TFile("Files/locked.pdf"), pdfRow(), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(p.el.querySelector(".fx-pv-pic")).toBeNull();
+		expect(p.el.querySelector(".fx-page")?.textContent).toContain("climate");
+		const calls = fakePdf();
+		p.showFile(new TFile("Files/huge.pdf"), { ...pdfRow(), size: PICTURE_MAX_BYTES + 1 }, 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls.open).toBe(0);
+		expect(p.el.querySelector(".fx-pv-pic")).toBeNull();
+	});
+
+	it("shows an image file as the picture above the text read from it, and nothing when it cannot be shown", async () => {
+		const p = new Preview(new App() as never, document.body, () => {});
+		const unit = { n: 1, label: "image", text: "Moonbridge kiosk receipt", marks: [] };
+		p.showFile(
+			new TFile("Files/Receipts/kiosk.png"),
+			{ badge: "Image", kind: "image", pages: 1, units: [unit] },
+			1,
+		);
+		const img = p.el.querySelector<HTMLImageElement>(".fx-pv-pic.is-image img")!;
+		expect(img.getAttribute("src")).toBe("app://local/Files/Receipts/kiosk.png");
+		expect(img.getAttribute("decoding")).toBe("async");
+		img.dispatchEvent(new Event("error"));
+		expect(p.el.querySelector(".fx-pv-pic")).toBeNull();
+		// Other files (a Word file) keep the text preview only.
+		p.showFile(new TFile("Files/a.docx"), { badge: "DOCX", kind: "docx", pages: 1, units: [unit] }, 1);
+		expect(p.el.querySelector(".fx-pv-pic")).toBeNull();
+	});
+});

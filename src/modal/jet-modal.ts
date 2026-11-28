@@ -770,7 +770,11 @@ export class JetModal extends Modal {
 				const key = JSON.stringify([e.path, e.file.page, e.file.units.map((u) => u.text ?? "")]);
 				if (this.preview.path === e.path && this.previewKey === key) return;
 				this.previewKey = key;
-				this.preview.showFile(file, { badge: e.badge ?? "", ...e.file }, e.file.page);
+				this.preview.showFile(
+					file,
+					{ badge: e.badge ?? "", ...e.file, terms: e.hit?.terms ?? [] },
+					e.file.page,
+				);
 				return;
 			}
 			// The same note with other words, or the full-text answer: drawn again.

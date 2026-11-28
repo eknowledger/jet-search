@@ -81,6 +81,11 @@ proto.setCssStyles = function (this: HTMLElement, styles: Partial<CSSStyleDeclar
 (globalThis as unknown as Record<string, unknown>).createDiv = (o: DomInfo | string = {}): HTMLElement =>
 	(globalThis as unknown as { createEl: (t: string, o: DomInfo | string) => HTMLElement }).createEl("div", o);
 
+/** Obsidian's PDF engine: tests set `pdfJs.lib` to a stand-in; none by default (the preview draws no page). */
+export const pdfJs: { lib: unknown } = { lib: null };
+export const loadPdfJs = (): Promise<unknown> =>
+	pdfJs.lib ? Promise.resolve(pdfJs.lib) : Promise.reject(new Error("no PDF engine in tests"));
+
 export const setIcon = (el: HTMLElement, icon: string): void => {
 	el.setAttribute("data-icon", icon);
 };
@@ -213,6 +218,10 @@ export class Vault {
 
 	getName(): string {
 		return "test vault";
+	}
+
+	getResourcePath(file: { path: string }): string {
+		return `app://local/${encodeURI(file.path)}`;
 	}
 
 	getMarkdownFiles(): TFile[] {

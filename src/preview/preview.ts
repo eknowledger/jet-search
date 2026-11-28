@@ -1,7 +1,8 @@
-import { type App, Component, MarkdownRenderer, setIcon, type TFile } from "obsidian";
+import { type App, Component, loadPdfJs, MarkdownRenderer, setIcon, type TFile } from "obsidian";
 import { answerSpans } from "../answers/answers";
 import { findHits } from "../excerpt/excerpt";
 import { crumb, shortLabel, titleOf } from "../modal/format";
+import { FilePicture, type PdfJsLib } from "./file-picture";
 import { sectionAround } from "./section";
 import { warned } from "../diag/diag";
 
@@ -12,6 +13,9 @@ const setFull = (el: HTMLElement, text: string, full = text): void => {
 	el.setText(text);
 	el.setAttr("title", full);
 };
+
+/** A PDF's page is drawn this long after its text shows: arrowing through results opens no PDF. */
+const PICTURE_REST_MS = 150;
 
 /** Properties shown under the title, in this order when present. */
 const PROPS = ["type", "status", "project", "area", "created", "date", "tags"];
@@ -33,6 +37,9 @@ export class Preview {
 	private cur = 0;
 	private token = 0;
 	path: string | null = null;
+	/** The file itself above its text (a PDF's page, an image), drawn once the selection rests a little more. */
+	private readonly picture = new FilePicture(() => loadPdfJs() as Promise<PdfJsLib>);
+	private pictureTimer: number | null = null;
 
 	constructor(
 		private readonly app: App,
@@ -94,6 +101,7 @@ export class Preview {
 	): Promise<void> {
 		const token = ++this.token;
 		this.path = file.path;
+		this.stopPicture();
 		this.unload();
 		const head = this.headEl;
 		setFull(
@@ -193,6 +201,10 @@ export class Preview {
 		file: TFile,
 		f: {
 			badge: string;
+			/** The file's kind ("pdf", "image"...): a PDF's page and an image are drawn above the text. */
+			kind?: string;
+			/** The search's words, marked on the drawn page. */
+			terms?: readonly string[];
 			pages: number;
 			size?: number;
 			units: ReadonlyArray<{
@@ -228,6 +240,7 @@ export class Preview {
 		prop("size", size >= 1e6 ? `${(size / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1e3))} KB`);
 		prop("edited", new Date(file.stat.mtime).toLocaleDateString());
 		const pages = f.units.filter((u) => u.n > 0);
+		const token = this.token;
 		const draw = (n: number): void => {
 			const fresh = createDiv({ cls: "jet-pin" });
 			const at = pages.findIndex((u) => u.n === n);
@@ -245,6 +258,12 @@ export class Preview {
 					c.addEventListener("mousedown", (e) => e.preventDefault());
 					c.addEventListener("click", () => draw(u.n));
 				}
+			}
+			// The file itself: a PDF's page (its first when only the name matched), an image as the picture.
+			if (f.kind === "pdf" || f.kind === "image") {
+				const pic = fresh.createDiv({ cls: `fx-pv-pic is-${f.kind}` });
+				if (f.kind === "image") this.picture.image(this.app.vault.getResourcePath(file), pic);
+				else this.pagePicture(file, f, n > 0 ? n : 1, pic, () => this.token === token && this.bodyEl === fresh);
 			}
 			const u = pages[at];
 			if (!u) {
@@ -279,7 +298,45 @@ export class Preview {
 		draw(page > 0 ? page : (pages[0]?.n ?? 0));
 	}
 
+	/** A PDF's page above its text, once the selection has rested a little more than the text waits. */
+	private pagePicture(
+		file: TFile,
+		f: { terms?: readonly string[]; size?: number },
+		n: number,
+		box: HTMLElement,
+		alive: () => boolean,
+	): void {
+		this.stopPicture();
+		this.pictureTimer = window.setTimeout(() => {
+			this.pictureTimer = null;
+			if (!alive()) return;
+			void this.picture
+				.pdf(
+					{
+						url: this.app.vault.getResourcePath(file),
+						key: `${file.path}:${file.stat.mtime}`,
+						size: f.size ?? file.stat.size,
+						n,
+						terms: f.terms ?? [],
+					},
+					box,
+					alive,
+				)
+				.then((ok) => {
+					if (!ok && alive()) box.remove();
+				});
+		}, PICTURE_REST_MS);
+	}
+
+	private stopPicture(): void {
+		if (this.pictureTimer !== null) window.clearTimeout(this.pictureTimer);
+		this.pictureTimer = null;
+		this.picture.cancel();
+	}
+
 	clear(): void {
+		this.stopPicture();
+		this.picture.close();
 		this.token++;
 		this.path = null;
 		this.unload();
