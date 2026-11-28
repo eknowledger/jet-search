@@ -368,7 +368,10 @@ export class DocEngine {
 			own.forEach((exps, p) => {
 				for (const x of exps) held += (parts[p] as Part).seg.df[x.t] as number;
 			});
-			if (held < TYPOS_BELOW) own = parts.map((p) => expand(p.seg, word, isLast(i), this.config, true, limits));
+			// Near spellings only for a word the index does not hold as typed: "γάτα" does not bring in "γάλα".
+			const asTyped = own.some((exps) => exps.some((x) => x.w >= EXACT_MIN && x.e === 0));
+			if (held < TYPOS_BELOW && !asTyped)
+				own = parts.map((p) => expand(p.seg, word, isLast(i), this.config, true, limits));
 			// The word's terms across segments, by spelling: one idf per term for every segment.
 			const byTerm = new Map<string, { w: number; e: number; at: Array<[number, number]> }>();
 			own.forEach((exps: Expansion[], p) => {
@@ -386,13 +389,18 @@ export class DocEngine {
 					}
 				}
 			});
-			// A typo candidate held by one unit in the whole index is noise (OCR makes such words), not a word.
+			// A typo candidate held by one unit in the whole index is noise (OCR makes such words), not a word,
+			// unless it is all there is: a rare word typed one letter off ("Railcrad") still finds its file.
+			let lone: [string, { w: number; e: number; at: Array<[number, number]> }] | null = null;
 			for (const [term, x] of byTerm) {
 				if (x.e === 0) continue;
 				let df = 0;
 				for (const [p, t] of x.at) df += (parts[p] as Part).seg.df[t] as number;
-				if (df < TYPO_MIN_DF) byTerm.delete(term);
+				if (df >= TYPO_MIN_DF) continue;
+				byTerm.delete(term);
+				if (!lone || x.e < lone[1].e || (x.e === lone[1].e && x.w > lone[1].w)) lone = [term, x];
 			}
+			if (!byTerm.size && lone) byTerm.set(lone[0], lone[1]);
 			const W = ++this.w;
 			const single = byTerm.size === 1;
 			let pageMax = 0;

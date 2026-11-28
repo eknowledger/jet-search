@@ -273,11 +273,25 @@ describe("files ranking", () => {
 		expect(many.query(parseQuery("qz")).terms.length).toBeLessThanOrEqual(8);
 	});
 
-	it("rescues a typo only with terms more than one unit holds", () => {
-		const e = engine([input(1, ["cobalt"]), input(2, ["cobalt"]), input(3, ["walnutz"])]);
+	it("rescues a typo with terms more than one unit holds, and with a term held once only when it is all there is", () => {
+		const e = engine([input(1, ["cobalt"]), input(2, ["cobalt"]), input(3, ["cobale walnutz"])]);
+		// "cobale" is held once (noise as OCR makes it): "cobalt" is the candidate.
 		expect(ids(e, "cobalr ").sort()).toEqual([1, 2]);
-		// "walnutz" is held once: noise as OCR makes it, so it is no typo candidate.
-		expect(ids(e, "walnutx ")).toEqual([]);
+		// A rare word typed one letter off still finds the one file that has it.
+		expect(ids(e, "walnutx ")).toEqual([3]);
+	});
+
+	it("adds no near spellings for a word held as typed, and none for numbers", () => {
+		const e = engine([
+			input(1, ["gata"]),
+			input(2, ["gala"]),
+			input(3, ["gala"]),
+			input(4, ["2020 report"]),
+			input(5, ["2025 report"]),
+		]);
+		expect(ids(e, "gata ")).toEqual([1]);
+		expect(ids(e, "2020 ")).toEqual([4]);
+		expect(ids(e, "2021 ")).toEqual([]);
 	});
 
 	it("drops files with an excluded word, and honours kinds and the allow list", () => {

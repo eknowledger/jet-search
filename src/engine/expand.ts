@@ -182,7 +182,9 @@ export const expand = (
 		if (b >= 0) put(b, EXACT * 0.95, 0);
 	}
 	const len = word.length;
-	if (isLast && len >= 2) {
+	// A number typed is a number: no prefixes for a short one ("20" is not 200, 2025), no near spellings at all.
+	const number = /^\p{N}+$/u.test(word);
+	if (isLast && len >= 2 && !(number && len < 4)) {
 		const [from, to] = prefixRange(terms, word);
 		const cap = limits.prefixLimit?.(len) ?? PREFIX_LIMIT;
 		for (const t of commonest(seg.df, from, to, exact, cap))
@@ -200,7 +202,7 @@ export const expand = (
 			if (t !== exact && (terms[t] as string).length === 2) put(t, EXACT, 0);
 		}
 	}
-	const budget = !typos || noTypos(word) ? 0 : typoBudget(word);
+	const budget = !typos || noTypos(word) || /\p{N}/u.test(word) ? 0 : typoBudget(word);
 	if (budget > 0) {
 		const fuzzy = isLast && len >= 4;
 		let fuzzyCount = 0;
