@@ -297,3 +297,33 @@ describe("doc store in IndexedDB", () => {
 		expect(c.stats().files).toBe(0);
 	});
 });
+
+describe("doc router: words as written", () => {
+	it("keeps only the files with a page that holds a quoted phrase or a run of Chinese characters, that page first", async () => {
+		const v = new Vault()
+			.put("Docs/policy.txt", "The selections policy is short.")
+			.put("Docs/order.txt", "Policy selections were made today.")
+			.put("Docs/tokyo.txt", "東京市、京都市の地図")
+			.put("Docs/metro.txt", "東京都庁の案内");
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		const found = async (q: string) => (await r.search(q)).hits.map((h) => h.path).sort();
+		expect(await found("policy selections")).toEqual(["Docs/order.txt", "Docs/policy.txt"]);
+		expect(await found('"policy selections"')).toEqual(["Docs/order.txt"]);
+		expect(await found("東京都")).toEqual(["Docs/metro.txt"]);
+		expect((await r.search('"policy selections"')).hits[0]?.units[0]?.n).toBeGreaterThan(0);
+	});
+
+	it("finds a file by its name typed with the extension", async () => {
+		const v = new Vault()
+			.put("Docs/CITATION.bib", "@misc{x, title={Walnut}}")
+			.put("Docs/citation.txt", "A bible citation.");
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect((await r.search("CITATION.bib")).hits.map((h) => h.path)).toEqual(["Docs/CITATION.bib"]);
+		// No file of that extension: the words as usual.
+		expect((await r.search("citation.zzz")).hits.map((h) => h.path)).toContain("Docs/citation.txt");
+	});
+});

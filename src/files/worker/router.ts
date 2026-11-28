@@ -1,5 +1,5 @@
 import { parseQuery } from "../../engine/query";
-import { cutExcerpt } from "../../excerpt/excerpt";
+import { cutExcerpt, hasPhrase } from "../../excerpt/excerpt";
 import { DocEngine } from "../engine/engine";
 import { type DocFileInput, DocSegment } from "../engine/segment";
 import { docInput, docInputSteps } from "../engine/input";
@@ -52,6 +52,21 @@ const BATCH_TERMS = 250_000;
 const MAX_ATTEMPTS = 2;
 /** After a query, no new file is started for this long (pause while typing). */
 export const HOLD_MS = 150;
+/** Files whose text is checked for a search's phrases, at most; and the text read whole for it, at most. */
+const PHRASE_FILES = 60;
+const PHRASE_TEXT = 8_000_000;
+
+/**
+ * What a search asks to find as written, in order: its quoted phrases, and each run of Chinese or Japanese
+ * characters of three or more (indexed as overlapping pairs, which alone would match "東京市、京都市" for 東京都).
+ */
+export const phrasesOf = (text: string): string[] => {
+	const quoted = [...text.matchAll(/["“”«»]([^"“”«»]+)["“”«»]/gu)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
+	const rest = text.replace(/["“”«»][^"“”«»]*["“”«»]/gu, " ");
+	const runs = rest.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}ー]{3,}/gu) ?? [];
+	return [...quoted, ...runs];
+};
+
 /** Decoded text chunks kept for excerpts (Tab through a file's pages reads one chunk). */
 const CHUNK_CACHE = 16;
 
@@ -1014,6 +1029,59 @@ export class DocRouter {
 		}
 		const live = new Set(this.engine.segments.map((s) => this.segIds.get(s)));
 		await this.commit({ putSegments: put, deleteSegments: [...this.storedSegments].filter((id) => !live.has(id)) });
+	}
+
+	/**
+	 * The search the window runs: `query`, then, when the text asks for words as written (a quoted phrase, a
+	 * run of Chinese or Japanese), only the files with a page that holds them, that page first.
+	 */
+	async search(
+		text: string,
+		opts: { limit?: number; kinds?: readonly string[]; seq?: number; meaning?: boolean } = {},
+	): Promise<DocQueryReply> {
+		// A file name typed with its extension ("CITATION.bib"): the name's words, in the files with that extension.
+		const named = /^(.*[^\s."])\.([a-z0-9]{1,6})\s*$/iu.exec(text);
+		if (named && !/["“”«»]/u.test(text)) {
+			const ext = `.${(named[2] as string).toLowerCase()}`;
+			const r = this.query(named[1] as string, { ...opts, limit: Math.max(opts.limit ?? 50, PHRASE_FILES) });
+			const hits = r.hits.filter((h) => h.path.toLowerCase().endsWith(ext)).slice(0, opts.limit ?? 50);
+			if (hits.length) return { ...r, hits };
+		}
+		const phrases = phrasesOf(text);
+		if (!phrases.length) return this.query(text, opts);
+		await this.open();
+		const limit = opts.limit ?? 50;
+		const r = this.query(text, { ...opts, limit: Math.max(limit, PHRASE_FILES) });
+		if (r.meaning) return r;
+		const holds = (t: string): boolean => phrases.every((p) => hasPhrase(t, p));
+		const hits: DocHitOut[] = [];
+		let budget = PHRASE_TEXT;
+		for (const h of r.hits.slice(0, PHRASE_FILES)) {
+			const row = this.byPath.get(h.path);
+			if (!row) continue;
+			let at: number | null = holds(h.path.slice(h.path.lastIndexOf("/") + 1)) ? 0 : null;
+			for (const u of h.units) {
+				if (at !== null || u.n === 0) break;
+				const units = await this.unitsNear(row, u.n);
+				if (holds(units.find((x) => x[0] === u.n)?.[2] ?? "")) at = u.n;
+			}
+			if (at === null && budget > 0) {
+				// The phrase may be on a page the words' scores did not put first: the file's text, read once.
+				for (const [n, , t] of await unpackText(await this.d.store.readText(row.id))) {
+					if ((budget -= t.length) < 0) break;
+					if (n > 0 && holds(t)) {
+						at = n;
+						break;
+					}
+				}
+			}
+			if (at === null) continue;
+			const page = at;
+			const first = h.units.find((u) => u.n === page) ?? { n: page, score: h.units[0]?.score ?? 0 };
+			hits.push({ ...h, units: [first, ...h.units.filter((u) => u.n !== page)] });
+			if (hits.length >= limit) break;
+		}
+		return { ...r, hits };
 	}
 
 	query(

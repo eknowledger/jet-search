@@ -129,7 +129,7 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 			await r.renamed(req.from, req.to);
 			return { ok: true };
 		case "docs:query":
-			return r.query(req.text, { limit: req.limit, kinds: req.kinds, seq: req.seq, meaning: req.meaning });
+			return r.search(req.text, { limit: req.limit, kinds: req.kinds, seq: req.seq, meaning: req.meaning });
 		case "docs:meaning":
 			return r.meaning.set(req.model);
 		case "docs:excerpts":
