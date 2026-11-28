@@ -1,4 +1,4 @@
-import { CJK, langInfo, type LangPlan, type RecModel } from "./langs";
+import { CJK, langInfo, type LangPlan, type RecModel, type Script } from "./langs";
 
 /**
  * Which engine reads what. Scanned PDF pages go to Tesseract, except when the vault's main script is
@@ -34,7 +34,11 @@ export type Route = (TessRoute | PpRoute) & {
 	 * Also read with Tesseract when the picture is a page (PP-OCR found at least `minLines` lines): both
 	 * texts are kept. For scripts Tesseract reads better on pages (Arabic, Greek, Tamil, Hindi...).
 	 */
-	also?: TessRoute & { minLines: number };
+	also?: TessRoute & {
+		minLines: number;
+		/** Each language's script, in the order of `langs`: a language runs only when PP-OCR read its script. */
+		scripts: Script[];
+	};
 };
 
 export type NoRoute = { lane: "skip"; reason: "no-model" };
@@ -80,11 +84,15 @@ export const route = (source: OcrSource, plan: LangPlan): Route | NoRoute => {
 	// A page in a script other than Latin, Chinese, Japanese or Korean: Tesseract too (printed Arabic scans
 	// 59.6 with PP-OCR alone, 76.7 with both; Greek 38.4 to 91.4).
 	const other: string[] = [];
+	const scripts: Script[] = [];
 	for (const l of plan.langs) {
 		const i = langInfo(l);
-		if (i?.tess && i.script !== "latin" && !CJK.has(i.script) && !other.includes(i.tess)) other.push(i.tess);
+		if (i?.tess && i.script !== "latin" && !CJK.has(i.script) && !other.includes(i.tess)) {
+			other.push(i.tess);
+			scripts.push(i.script);
+		}
 	}
-	if (other.length) r.also = { lane: "tesseract", langs: other, minLines: PAGE_LINES };
+	if (other.length) r.also = { lane: "tesseract", langs: other, minLines: PAGE_LINES, scripts };
 	return r;
 };
 

@@ -24,9 +24,10 @@ export type OcrCache = {
 
 /**
  * Bump when the OCR output for the same picture and route changes: older entries are not used, and pages
- * the files index has from an older OCR are read again. 2: right-to-left lines in reading order.
+ * the files index has from an older OCR are read again. 2: right-to-left lines in reading order. 3: Tesseract
+ * on pictures of pages only for the scripts PP-OCR read on them.
  */
-export const OCR_VERSION = 2;
+export const OCR_VERSION = 3;
 
 /** What reads pages now: OCR's version and the models the languages pick. Pages read otherwise are read again. */
 export const ocrSignature = (plan: { tess: readonly string[]; rec: readonly string[] }): string =>

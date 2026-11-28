@@ -19,7 +19,9 @@ const decoded = (): Decoded => ({
 });
 
 /** Stand-in engines that say what they were asked and answer what the test sets. */
-const fakeLanes = (o: { gate?: boolean; tess?: number; pp?: number; slow?: boolean; ppLines?: number } = {}) => {
+const fakeLanes = (
+	o: { gate?: boolean; tess?: number; pp?: number; slow?: boolean; ppLines?: number; ppWord?: string } = {},
+) => {
 	const calls: string[] = [];
 	const lanes: Lanes = {
 		tesseract: async (_img, r) => {
@@ -34,7 +36,7 @@ const fakeLanes = (o: { gate?: boolean; tess?: number; pp?: number; slow?: boole
 		ppocr: async (_img, r) => {
 			calls.push(`pp:${r.rec.join("+")}`);
 			const text = o.ppLines
-				? Array.from({ length: o.ppLines }, (_, i) => `line ${i}`).join("\n")
+				? Array.from({ length: o.ppLines }, (_, i) => `${o.ppWord ?? "line"} ${i}`).join("\n")
 				: "photo words";
 			return { text, conf: o.pp ?? 0.95, engine: `ppocr:${r.rec[0]}` };
 		},
@@ -100,13 +102,20 @@ describe("the OCR worker's core", () => {
 	});
 
 	it("reads a picture of an Arabic page with Tesseract too and keeps both texts; a photo with a few lines not", async () => {
-		const page = fakeLanes({ ppLines: 20 });
+		const page = fakeLanes({ ppLines: 20, ppWord: "مكتبة" });
 		const core = new OcrCore(page.lanes, async () => decoded(), null);
-		const out = await core.run(job("image", ["en", "ar"]));
-		expect(page.calls).toEqual(["gate", "pp:v6+arabic", "tess:ara"]);
+		const out = await core.run(job("image", ["en", "ar", "fa", "syr"]));
+		// Arabic letters on the page: Arabic and Persian, not Syriac.
+		expect(page.calls).toEqual(["gate", "pp:v6+arabic", "tess:ara+fas"]);
 		expect(out).toMatchObject({ ok: true, engine: "tesseract:ara+ppocr:v6" });
-		expect(out.ok && out.text.startsWith("scanned words\n\nline 0")).toBe(true);
-		const photo = fakeLanes({ ppLines: 3 });
+		expect(out.ok && out.text.startsWith("scanned words\n\nمكتبة 0")).toBe(true);
+		// A Japanese or an English page in the same vault: PP-OCR alone (Tesseract would print Arabic-script junk).
+		for (const word of ["東京の本", "Invoice"]) {
+			const other = fakeLanes({ ppLines: 20, ppWord: word });
+			await new OcrCore(other.lanes, async () => decoded(), null).run(job("image", ["en", "ar", "fa", "syr"]));
+			expect(other.calls).toEqual(["gate", "pp:v6+arabic"]);
+		}
+		const photo = fakeLanes({ ppLines: 3, ppWord: "مكتبة" });
 		await new OcrCore(photo.lanes, async () => decoded(), null).run(job("image", ["en", "ar"]));
 		expect(photo.calls).toEqual(["gate", "pp:v6+arabic"]);
 		// Latin only: PP-OCR alone, even on a page.

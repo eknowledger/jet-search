@@ -2,6 +2,7 @@ import { cacheKey, type OcrCache } from "./cache";
 import { sha256 } from "./packs";
 import { OcrTimeout } from "./ppocr";
 import type { OcrImage, OcrJob, OcrOutcome } from "./protocol";
+import type { Script } from "./langs";
 import { FALLBACK_BELOW, type PpRoute, type Route, routeKey, type TessRoute } from "./route";
 
 /**
@@ -24,6 +25,34 @@ export type Decoded = {
 export type LaneResult = { text: string; conf: number; engine: string };
 
 const lineCount = (text: string): number => text.split("\n").filter((l) => l.trim()).length;
+
+/** Letters of each script Tesseract may be asked to read on top of PP-OCR. */
+const SCRIPT_LETTERS: Partial<Record<Script, RegExp>> = {
+	arabic: /[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufefc]/gu,
+	hebrew: /[\u0590-\u05ff]/gu,
+	syriac: /[\u0700-\u074f]/gu,
+	greek: /[\u0370-\u03ff\u1f00-\u1fff]/gu,
+	cyrillic: /[\u0400-\u04ff]/gu,
+	devanagari: /[\u0900-\u097f]/gu,
+	bengali: /[\u0980-\u09ff]/gu,
+	tamil: /[\u0b80-\u0bff]/gu,
+	malayalam: /[\u0d00-\u0d7f]/gu,
+	thai: /[\u0e00-\u0e7f]/gu,
+};
+
+/**
+ * The languages worth a Tesseract reading of a page: those whose script makes at least a fifth of the letters
+ * PP-OCR read. A Japanese page in a vault that also has Arabic is not read as Arabic (Tesseract prints junk in
+ * a script that is not on the page).
+ */
+export const alsoLangs = (text: string, langs: readonly string[], scripts: readonly Script[]): string[] => {
+	const letters = text.match(/\p{L}/gu)?.length ?? 0;
+	if (!letters) return [];
+	return langs.filter((_, i) => {
+		const re = SCRIPT_LETTERS[scripts[i]!];
+		return !!re && (text.match(re)?.length ?? 0) >= 0.2 * letters;
+	});
+};
 
 export type Lanes = {
 	tesseract(img: Decoded, r: TessRoute, deadline: number): Promise<LaneResult>;
@@ -158,10 +187,14 @@ export class OcrCore {
 			return { text: "", conf: 0, engine: "checker", noText: true };
 		if (this.now() > deadline) throw new OcrTimeout();
 		const first = await this.lane(img, r, deadline);
-		if (r.also && lineCount(first.text) >= r.also.minLines && this.now() < deadline) {
-			// A page: Tesseract reads it too, and both texts are kept (its reading first: on pages it is the better one).
+		const also =
+			r.also && lineCount(first.text) >= r.also.minLines
+				? alsoLangs(first.text, r.also.langs, r.also.scripts)
+				: [];
+		if (r.also && also.length && this.now() < deadline) {
+			// A page in a script Tesseract reads better: it reads it too, and both texts are kept (its reading first).
 			try {
-				const t = await this.lane(img, r.also, deadline);
+				const t = await this.lane(img, { lane: "tesseract", langs: also }, deadline);
 				if (t.text.trim())
 					return {
 						text: `${t.text}\n\n${first.text}`,

@@ -63,7 +63,7 @@ describe("OCR routing", () => {
 
 	it("reads pictures of pages in Arabic, Greek or Tamil with Tesseract too, never Latin or CJK ones", () => {
 		expect(route("image", langPlan(["en", "ar", "el", "fr"]))).toMatchObject({
-			also: { lane: "tesseract", langs: ["ara", "ell"], minLines: 12 },
+			also: { lane: "tesseract", langs: ["ara", "ell"], minLines: 12, scripts: ["arabic", "greek"] },
 		});
 		expect(routePacks(route("image", langPlan(["en", "ar"])))).toEqual(
 			expect.arrayContaining(["photo", "checker", "photo-arabic", "scan", "scan-ara"]),
