@@ -186,6 +186,20 @@ describe("doc router: text from OCR", () => {
 		expect(r.langs().map((l) => l.tag)).toEqual(["ar"]);
 	});
 
+	it("after Clear, the next listing of the vault builds the index again", async () => {
+		const v = vault();
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(r.stats().files).toBe(2);
+		await r.clear();
+		expect(r.stats().files).toBe(0);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(r.stats().files).toBe(2);
+		expect(paths(r, "hazel")).toEqual(["Scans/lease.pdf"]);
+	});
+
 	it("a picture's text is its unit 1", async () => {
 		const v = vault();
 		const r = router(v);

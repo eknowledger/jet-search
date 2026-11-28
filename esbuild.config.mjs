@@ -2,6 +2,7 @@ import esbuild from "esbuild";
 import process from "process";
 import { builtinModules as builtins } from "node:module";
 import path from "node:path";
+import { deflateRawSync } from "node:zlib";
 
 const prod = process.argv[2] === "production";
 // For the CPU profiler: built like production but not minified, so profiles name functions.
@@ -48,6 +49,21 @@ const inlineWorker = {
 // start (Files' workers are about 600 KB and most vaults never start them). "*/" in the source is written
 // "*\u0001/" (esbuild prints only ASCII, so the source has no raw control character).
 const LAZY_MARK = "@jet-worker-source@";
+// The unpacker every lazy worker starts with, bundled once per build.
+let unpackerCode = null;
+const unpacker = async () =>
+	(unpackerCode ??= (
+		await esbuild.build({
+			entryPoints: [path.resolve("src/files/worker/unpack.ts")],
+			bundle: true,
+			write: false,
+			format: "iife",
+			target: "es2020",
+			minify: true,
+			charset: "ascii",
+			logLevel: "silent",
+		})
+	).outputFiles[0].text);
 const lazyWorker = {
 	name: "lazy-worker",
 	setup(build) {
@@ -67,7 +83,13 @@ const lazyWorker = {
 				charset: "ascii",
 				logLevel: "silent",
 			});
-			const code = out.outputFiles[0].text;
+			const plain = out.outputFiles[0].text;
+			if (plain.includes(LAZY_MARK))
+				throw new Error(`${args.path}: the worker source cannot be carried in a comment`);
+			// Deflated and in base64, with the unpacker in front (src/files/worker/unpack.ts): the worker inflates
+			// its own code when it starts. main.js stays a third of the size, which Obsidian reads at every start.
+			const packed = deflateRawSync(Buffer.from(plain, "utf8"), { level: 9 }).toString("base64");
+			const code = `self.__jetPacked=${JSON.stringify(packed)};${await unpacker()}`;
 			if (code.includes("\u0001") || code.includes(LAZY_MARK))
 				throw new Error(`${args.path}: the worker source cannot be carried in a comment`);
 			const body = code.replaceAll("*/", "*\u0001/");
