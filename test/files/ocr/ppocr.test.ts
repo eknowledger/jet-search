@@ -138,6 +138,17 @@ describe("CTC decoding and order", () => {
 		const cols = [l("b", [10, 0, 30, 200]), l("a", [60, 0, 80, 200]), l("c", [100, 0, 120, 200])];
 		expect(orderLines(cols).map((x) => x.text)).toEqual(["c", "a", "b"]);
 	});
+
+	it("reads a row of right-to-left pieces from the right", () => {
+		const l = (text: string, box: [number, number, number, number]): Line => ({ text, conf: 1, mode: "flat", box });
+		expect(
+			orderLines([
+				l("المدينة", [0, 10, 100, 30]),
+				l("مكتبة", [120, 10, 200, 30]),
+				l("ثانية", [0, 50, 100, 70]),
+			]).map((x) => x.text),
+		).toEqual(["مكتبة", "المدينة", "ثانية"]);
+	});
 });
 
 describe("the PP-OCR pipeline", () => {
@@ -184,6 +195,49 @@ describe("the PP-OCR pipeline", () => {
 		);
 		expect(r.boxes).toBe(1);
 		expect(r.text).toBe("ac");
+		expect(r.conf).toBeCloseTo(0.9, 5);
+	});
+
+	it("gives an Arabic line in reading order, as the index needs it", async () => {
+		// the recogniser prints the line as it looks: ك ت ب from the left, which reads بتك
+		const det: Session = {
+			inputNames: ["x"],
+			outputNames: ["y"],
+			run: async (feeds) => {
+				const dims = (feeds.x as { dims: number[] }).dims;
+				const [, , h, w] = dims as [number, number, number, number];
+				return { y: { data: map(w, h, [[4, 4, 60, 20, 0.95]]), dims: [1, 1, h, w] } };
+			},
+		};
+		const rec = (chars: number[], p: number): Session => ({
+			inputNames: ["x"],
+			outputNames: ["y"],
+			run: async (feeds) => {
+				const B = (feeds.x as { dims: number[] }).dims[0]!;
+				const data = new Float32Array(B * chars.length * 5);
+				for (let k = 0; k < B; k++)
+					chars.forEach((c, t) => {
+						for (let j = 0; j < 5; j++) data[(k * chars.length + t) * 5 + j] = (1 - p) / 4;
+						data[(k * chars.length + t) * 5 + c] = p;
+					});
+				return { y: { data, dims: [B, chars.length, 5] } };
+			},
+		});
+		const dict = parseDict("ب\nت\nك");
+		const iw = 64;
+		const ih = 32;
+		const r = await ppocr(
+			{ rgb: new Uint8Array(iw * ih * 3).fill(255), iw, ih, scaled: async (w, h) => new Uint8Array(w * h * 3) },
+			{
+				tensor: (data, dims) => ({ data, dims }),
+				det,
+				db: DB_V6,
+				rec: [{ session: rec([3, 0, 2, 0, 1], 0.9), dict }],
+				limit: 1280,
+			},
+		);
+		expect(r.boxes).toBe(1);
+		expect(r.text).toBe("بتك");
 		expect(r.conf).toBeCloseTo(0.9, 5);
 	});
 });

@@ -4,6 +4,7 @@
  * tests. Images are RGB bytes (3 per pixel, row major); model inputs are BGR planes, as PaddleOCR's
  * pipeline feeds them. Boxes are parallelograms in the image's own pixels.
  */
+import { isRtlLine, toLogical } from "./bidi";
 
 export type Tensor = { data: Float32Array | ArrayLike<number>; dims: readonly number[] };
 export type Session = {
@@ -552,7 +553,11 @@ export const orderLines = (lines: Line[]): Line[] => {
 				g.s = Math.min(g.s, hgt(l));
 			} else groups.push({ items: [l], c: cy(l), s: hgt(l) });
 		}
-		return groups.flatMap((g) => g.items.sort((a, b) => a.box[0] - b.box[0]));
+		// A row of right-to-left pieces reads from the right.
+		return groups.flatMap((g) => {
+			const rtl = g.items.filter((l) => isRtlLine(l.text)).length * 2 > g.items.length;
+			return g.items.sort((a, b) => (rtl ? b.box[2] - a.box[2] : a.box[0] - b.box[0]));
+		});
 	}
 	const ltr =
 		lines.filter((l) => l.mode === "rotcw").length >
@@ -687,7 +692,8 @@ export const ppocr = async (input: PpInput, o: PpOptions): Promise<PpResult> => 
 	}
 	const lines: Line[] = [];
 	for (const g of best)
-		if (g?.res) lines.push({ text: g.res.text, conf: g.res.conf, mode: g.plan.mode, box: aabb(g.b) });
+		// Right-to-left lines come out as they look on screen; the index needs them in reading order.
+		if (g?.res) lines.push({ text: toLogical(g.res.text), conf: g.res.conf, mode: g.plan.mode, box: aabb(g.b) });
 	const ordered = orderLines(lines);
 	const kept = ordered.filter((l) => l.text.trim().length);
 	const chars = kept.reduce((s, l) => s + l.text.length, 0);
