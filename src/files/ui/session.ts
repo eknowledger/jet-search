@@ -18,6 +18,10 @@ export const JOIN_MS = 6;
 export const FILE_ROWS = 20;
 /** Rows that get their lines (the ones in view and a few more). */
 const LINE_ROWS = 12;
+/** The open search follows a build at most this often: each step of a long build is not a new list. */
+export const REFRESH_MS = 1500;
+/** The notes drawn are reused by a refresh once they have been still this long (their search is over). */
+const NOTES_SETTLED_MS = 1000;
 
 export type Paint = (entries: Entry[], status?: string) => void;
 
@@ -104,6 +108,14 @@ export class FilesSearch {
 	private last: Run | null = null;
 	/** The last run's rows: a live refresh starts from them, so the line does not go back to "searching". */
 	private rows: { seq: number; rows: FileItem[]; total: number } | null = null;
+	/** The last run's lines (excerpts): a refresh shows them until its own come, so no line blinks out. */
+	private lines = new Map<string, FileUnit>();
+	/** The notes last drawn, and when: a refresh draws them again instead of searching the notes again. */
+	private notesLast: { seq: number; entries: Entry[]; status: string; at: number } | null = null;
+	/** What was drawn last: a refresh that would draw the same draws nothing. */
+	private drawnLast: { entries: Entry[]; status: string } | null = null;
+	private refreshAt = -Infinity;
+	private refreshTimer: unknown = null;
 
 	constructor(private readonly d: SessionDeps) {}
 
@@ -128,12 +140,30 @@ export class FilesSearch {
 		this.seq++;
 		this.last = null;
 		this.rows = null;
+		this.lines = new Map();
+		this.notesLast = null;
+		this.drawnLast = null;
+		if (this.refreshTimer !== null) this.d.timers.clear(this.refreshTimer);
+		this.refreshTimer = null;
 	}
 
-	/** The files index changed (a build moved on): the same search again, its rows kept meanwhile. */
+	/**
+	 * The files index changed (a build moved on): the same search again, its rows and lines kept meanwhile,
+	 * at most once in `REFRESH_MS`. Nothing is drawn unless what it finds differs from what is shown.
+	 */
 	refresh(): void {
+		if (!this.last || this.refreshTimer !== null) return;
+		const wait = this.refreshAt + REFRESH_MS - this.d.now();
+		if (wait > 0) {
+			this.refreshTimer = this.d.timers.set(() => {
+				this.refreshTimer = null;
+				this.refresh();
+			}, wait);
+			return;
+		}
+		this.refreshAt = this.d.now();
 		const r = this.last;
-		if (r) this.run(r.text, r.filters, r.scope, r.paint, r.notes, true, r.meaning);
+		this.run(r.text, r.filters, r.scope, r.paint, r.notes, true, r.meaning);
 	}
 
 	/**
@@ -152,6 +182,13 @@ export class FilesSearch {
 	): void {
 		const seq = ++this.seq;
 		const prevRows = live && this.rows ? this.rows : null;
+		// A refresh keeps the lines shown until its own come; a new search starts without them.
+		const prevLines = live ? this.lines : new Map<string, FileUnit>();
+		if (!live) {
+			this.lines = new Map();
+			this.drawnLast = null;
+		}
+		const prevNotes = live ? this.notesLast : null;
 		this.last = { seq, text, filters, scope, paint, notes, ...(meaning === false ? { meaning } : {}) };
 		const now = this.d.now();
 		const w = wantsOf(filters, this.d.scopeFolders(scope), now);
@@ -178,22 +215,27 @@ export class FilesSearch {
 				hold = null;
 			}
 			drawn = true;
-			paint(
-				composeResults({
-					notes: notesIn ?? [],
-					files,
-					layout: this.d.layout(),
-					phase: api.state().phase,
-					filesOnly: !w.notes,
-					total,
-				}),
-				status(),
-			);
+			const entries = composeResults({
+				notes: notesIn ?? [],
+				files,
+				layout: this.d.layout(),
+				phase: api.state().phase,
+				filesOnly: !w.notes,
+				total,
+			});
+			const st = status();
+			// A refresh that finds what is shown draws nothing: the list does not flicker while a build runs.
+			const before = this.drawnLast;
+			this.drawnLast = { entries, status: st };
+			if (live && before && before.status === st && JSON.stringify(before.entries) === JSON.stringify(entries))
+				return;
+			paint(entries, st);
 		};
 		const notesPaint: Paint = (e, st) => {
 			if (seq !== this.seq) return;
 			notesIn = e;
 			notesStatus = st ?? "";
+			this.notesLast = { seq, entries: e, status: notesStatus, at: this.d.now() };
 			// The first paint waits a little for a warm worker's answer, so the files join it.
 			if (!drawn && files === null && api.warm()) {
 				hold ??= this.d.timers.set(() => {
@@ -253,7 +295,7 @@ export class FilesSearch {
 					},
 				]),
 			);
-			show(make(new Map()), kept.length);
+			show(make(prevLines), kept.length);
 			// One line from each row's pages, for the rows in view.
 			const want = kept
 				.slice(0, LINE_ROWS)
@@ -265,19 +307,19 @@ export class FilesSearch {
 				const f = this.facts.get(x.path);
 				if (f) f.labels = { ...f.labels, [x.n]: x.label };
 			}
-			show(
-				make(
-					new Map(
-						ex.map((x) => [`${x.path}#${x.n}`, { n: x.n, label: x.label, text: x.text, marks: x.marks }]),
-					),
-				),
-				kept.length,
+			const lines = new Map(
+				ex.map((x) => [`${x.path}#${x.n}`, { n: x.n, label: x.label, text: x.text, marks: x.marks }]),
 			);
+			this.lines = lines;
+			show(make(lines), kept.length);
 		})().catch(() => {
 			// The files worker failed: the line says none, the notes are untouched.
 			show([], 0);
 		});
-		if (w.notes) notes(notesPaint);
+		// A refresh: the files index changed, not the notes; the notes shown are drawn again once their search is over.
+		if (w.notes && prevNotes && this.d.now() - prevNotes.at >= NOTES_SETTLED_MS)
+			notesPaint(prevNotes.entries, prevNotes.status);
+		else if (w.notes) notes(notesPaint);
 		else notesPaint([], "");
 	}
 }

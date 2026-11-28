@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Entry } from "../../src/modal/jet-modal";
 import type { FilesApi, IndexState } from "../../src/files/ui/api";
-import { FilesSearch, JOIN_MS, wantsOf } from "../../src/files/ui/session";
+import { FilesSearch, JOIN_MS, REFRESH_MS, wantsOf } from "../../src/files/ui/session";
 import type { DocQueryReply } from "../../src/files/worker/protocol";
 import { hasFilesCue } from "../../src/files/ui/layout";
 
@@ -311,5 +311,109 @@ describe("the window's words-only choice reaches the files", () => {
 		);
 		await c.to(30);
 		expect(asked.map((a) => a.meaning)).toEqual([false, false, undefined]);
+	});
+});
+
+describe("the open search while a build runs", () => {
+	const withLines = (answer: () => DocQueryReply) => {
+		const api = fakeApi({ warm: false, answer: async () => answer() });
+		let asked = 0;
+		api.query = async () => {
+			asked++;
+			return answer();
+		};
+		api.excerpts = async (_t, items) =>
+			items.map((i) => ({
+				path: i.path,
+				n: i.n,
+				label: `page ${i.n}`,
+				text: `the tax line of ${i.path}`,
+				marks: [],
+			}));
+		return { api, asked: () => asked };
+	};
+	const lineOf = (e: Entry[], path: string): string | undefined => {
+		const row = e.find((x) => x.type === "item" && x.path === path);
+		return row?.type === "item" ? row.excerpt?.text : undefined;
+	};
+
+	it("a refresh that finds what is shown draws nothing and does not search the notes again", async () => {
+		const c = clock();
+		const { api } = withLines(() => reply(["x.pdf", "y.pdf"]));
+		const paints: Entry[][] = [];
+		let notesRuns = 0;
+		const s = session(api, c);
+		s.run(
+			"tax",
+			[],
+			undefined,
+			(e) => paints.push(e),
+			(p) => {
+				notesRuns++;
+				p(NOTES);
+			},
+		);
+		await c.to(50);
+		const settled = paints.length;
+		expect(lineOf(paints.at(-1)!, "x.pdf")).toBe("the tax line of x.pdf");
+		for (let t = 2000; t <= 20000; t += 2000) {
+			await c.to(t);
+			s.refresh();
+		}
+		await c.to(22000);
+		expect(paints.length).toBe(settled);
+		expect(notesRuns).toBe(1);
+	});
+
+	it("a refresh that finds a new file draws once, and no row loses its line meanwhile", async () => {
+		const c = clock();
+		let paths = ["x.pdf"];
+		const { api } = withLines(() => reply(paths));
+		const paints: Entry[][] = [];
+		const s = session(api, c);
+		s.run(
+			"tax",
+			[],
+			undefined,
+			(e) => paints.push(e),
+			(p) => p(NOTES),
+		);
+		await c.to(50);
+		const before = paints.length;
+		paths = ["x.pdf", "new.pdf"];
+		s.refresh();
+		await c.to(2000);
+		const after = paints.slice(before);
+		expect(after.length).toBeGreaterThanOrEqual(1);
+		expect(after.length).toBeLessThanOrEqual(2);
+		for (const e of after) expect(lineOf(e, "x.pdf")).toBe("the tax line of x.pdf");
+		expect(lineOf(after.at(-1)!, "new.pdf")).toBe("the tax line of new.pdf");
+	});
+
+	it("asks again at most once in 1.5 s however often the index moves", async () => {
+		const c = clock();
+		const { api, asked } = withLines(() => reply(["x.pdf"]));
+		const s = session(api, c);
+		s.run(
+			"tax",
+			[],
+			undefined,
+			() => {},
+			(p) => p(NOTES),
+		);
+		await c.to(10);
+		const first = asked();
+		for (let t = 20; t <= 3000; t += 20) {
+			s.refresh();
+			await c.to(t);
+		}
+		// 3 s of steady news: the first refresh at once, then one per REFRESH_MS.
+		expect(asked() - first).toBeLessThanOrEqual(Math.ceil(3000 / REFRESH_MS) + 1);
+		// The window closed: a refresh waiting draws nothing and asks nothing.
+		s.refresh();
+		s.idle();
+		const n = asked();
+		await c.to(10000);
+		expect(asked()).toBe(n);
 	});
 });

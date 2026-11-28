@@ -760,7 +760,7 @@ export default class JetSearchPlugin extends Plugin {
 	/** OCR moved on: the Files tab drawn again (once a second at most); text indexed: the open search again. */
 	private ocrChanged(indexed: boolean): void {
 		if (indexed) {
-			this.filesApi.onChange?.();
+			this.filesApi.onChange?.(true);
 			return;
 		}
 		const now = Date.now();
@@ -900,8 +900,8 @@ export default class JetSearchPlugin extends Plugin {
 			},
 		};
 		// A build moving on: the open window's search again (its rows kept), the Files tab drawn again.
-		this.filesApi.onChange = () => {
-			if (this.modal?.shown) search.refresh();
+		this.filesApi.onChange = (found) => {
+			if (found && this.modal?.shown) search.refresh();
 			this.settingTab?.filesChanged();
 		};
 	}

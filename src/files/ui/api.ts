@@ -281,8 +281,12 @@ export type FilesApi = {
 	neverRules(): readonly NeverRule[];
 	rebuild(mode: "all" | "changed"): Promise<void>;
 	clear(): Promise<void>;
-	/** Called when the state changes (a build moves on): the window and settings draw it. */
-	onChange: (() => void) | null;
+	/**
+	 * Called when the state changes (a build moves on): the settings draw it. `found`: what a search finds
+	 * may have changed too (the index took new text, or the build started or ended): the open window asks again.
+	 * A count that moved (an OCR picture done, a file waiting) is not that.
+	 */
+	onChange: ((found: boolean) => void) | null;
 };
 
 export type ApiDeps = {
@@ -309,7 +313,7 @@ export class FilesUiApi implements FilesApi {
 	private poll: number | null = null;
 	/** The files object whose worker news this listens to. */
 	private heard: JetFiles | null = null;
-	onChange: (() => void) | null = null;
+	onChange: ((found: boolean) => void) | null = null;
 
 	constructor(private readonly d: ApiDeps) {}
 
@@ -344,7 +348,7 @@ export class FilesUiApi implements FilesApi {
 
 	ocrPause(on: boolean): void {
 		this.d.ocrPause?.(on);
-		this.onChange?.();
+		this.onChange?.(false);
 	}
 
 	async refresh(): Promise<IndexState> {
@@ -387,8 +391,10 @@ export class FilesUiApi implements FilesApi {
 			...(s.ocr ? { ocr: { ...s.ocr, run: null } } : {}),
 		};
 		const changed = JSON.stringify({ ...next, updatedAt: 0 }) !== JSON.stringify({ ...this.last, updatedAt: 0 });
+		// The index committed new text, or a build began or ended: what a search finds may differ.
+		const found = next.updatedAt !== this.last.updatedAt || next.phase !== this.last.phase;
 		this.last = next;
-		if (changed) this.onChange?.();
+		if (changed || found) this.onChange?.(found);
 		// The worker's news carries the state; a slow ask now and then covers a worker that went away.
 		if (busy && this.poll === null)
 			this.poll = window.setTimeout(() => {
@@ -513,7 +519,7 @@ export class FilesUiApi implements FilesApi {
 		if (!f) return;
 		await f.client.call({ op: "docs:clear" });
 		this.last = EMPTY;
-		this.onChange?.();
+		this.onChange?.(true);
 	}
 
 	stop(): void {
