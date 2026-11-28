@@ -23,6 +23,8 @@ export type Decoded = {
 
 export type LaneResult = { text: string; conf: number; engine: string };
 
+const lineCount = (text: string): number => text.split("\n").filter((l) => l.trim()).length;
+
 export type Lanes = {
 	tesseract(img: Decoded, r: TessRoute, deadline: number): Promise<LaneResult>;
 	/** Whether the checker finds text in the picture. */
@@ -94,7 +96,12 @@ export class OcrCore {
 		if (imageBytes(image) > MAX_IMAGE_BYTES)
 			return { ok: false, reason: "too-large", message: "the picture is larger than the OCR limit", ms: ms() };
 		const key = this.cache
-			? cacheKey(await pixelsKey(image), routeKey(r) + (r.fallback ? `>${routeKey(r.fallback)}` : ""))
+			? cacheKey(
+					await pixelsKey(image),
+					routeKey(r) +
+						(r.fallback ? `>${routeKey(r.fallback)}` : "") +
+						(r.also ? `&${routeKey(r.also)}@${r.also.minLines}` : ""),
+				)
 			: "";
 		if (this.cache) {
 			const hit = await this.cache.get(key).catch(() => undefined);
@@ -151,6 +158,22 @@ export class OcrCore {
 			return { text: "", conf: 0, engine: "checker", noText: true };
 		if (this.now() > deadline) throw new OcrTimeout();
 		const first = await this.lane(img, r, deadline);
+		if (r.also && lineCount(first.text) >= r.also.minLines && this.now() < deadline) {
+			// A page: Tesseract reads it too, and both texts are kept (its reading first: on pages it is the better one).
+			try {
+				const t = await this.lane(img, r.also, deadline);
+				if (t.text.trim())
+					return {
+						text: `${t.text}\n\n${first.text}`,
+						conf: Math.max(t.conf, first.conf),
+						engine: `${t.engine}+${first.engine}`,
+						noText: false,
+					};
+			} catch (e) {
+				if (!(e instanceof OcrTimeout)) throw e;
+			}
+			return { ...first, noText: false };
+		}
 		if (!r.fallback || first.conf >= FALLBACK_BELOW || this.now() > deadline) return { ...first, noText: false };
 		try {
 			const second = await this.lane(img, r.fallback, deadline);

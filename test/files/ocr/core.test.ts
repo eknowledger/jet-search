@@ -19,7 +19,7 @@ const decoded = (): Decoded => ({
 });
 
 /** Stand-in engines that say what they were asked and answer what the test sets. */
-const fakeLanes = (o: { gate?: boolean; tess?: number; pp?: number; slow?: boolean } = {}) => {
+const fakeLanes = (o: { gate?: boolean; tess?: number; pp?: number; slow?: boolean; ppLines?: number } = {}) => {
 	const calls: string[] = [];
 	const lanes: Lanes = {
 		tesseract: async (_img, r) => {
@@ -33,7 +33,10 @@ const fakeLanes = (o: { gate?: boolean; tess?: number; pp?: number; slow?: boole
 		},
 		ppocr: async (_img, r) => {
 			calls.push(`pp:${r.rec.join("+")}`);
-			return { text: "photo words", conf: o.pp ?? 0.95, engine: `ppocr:${r.rec[0]}` };
+			const text = o.ppLines
+				? Array.from({ length: o.ppLines }, (_, i) => `line ${i}`).join("\n")
+				: "photo words";
+			return { text, conf: o.pp ?? 0.95, engine: `ppocr:${r.rec[0]}` };
 		},
 		has: () => true,
 	};
@@ -94,6 +97,22 @@ describe("the OCR worker's core", () => {
 		await core.run(job("image", ["en"]));
 		expect(await core.run(job("image", ["en"]))).toMatchObject({ cached: true, noText: true });
 		expect(calls).toEqual(["gate"]);
+	});
+
+	it("reads a picture of an Arabic page with Tesseract too and keeps both texts; a photo with a few lines not", async () => {
+		const page = fakeLanes({ ppLines: 20 });
+		const core = new OcrCore(page.lanes, async () => decoded(), null);
+		const out = await core.run(job("image", ["en", "ar"]));
+		expect(page.calls).toEqual(["gate", "pp:v6+arabic", "tess:ara"]);
+		expect(out).toMatchObject({ ok: true, engine: "tesseract:ara+ppocr:v6" });
+		expect(out.ok && out.text.startsWith("scanned words\n\nline 0")).toBe(true);
+		const photo = fakeLanes({ ppLines: 3 });
+		await new OcrCore(photo.lanes, async () => decoded(), null).run(job("image", ["en", "ar"]));
+		expect(photo.calls).toEqual(["gate", "pp:v6+arabic"]);
+		// Latin only: PP-OCR alone, even on a page.
+		const latin = fakeLanes({ ppLines: 20 });
+		await new OcrCore(latin.lanes, async () => decoded(), null).run(job("image", ["en", "fr"]));
+		expect(latin.calls).toEqual(["gate", "pp:v6"]);
 	});
 
 	it("tries the fallback lane when the first reads poorly and keeps the better", async () => {

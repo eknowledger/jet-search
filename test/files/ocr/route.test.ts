@@ -61,6 +61,18 @@ describe("OCR routing", () => {
 		expect(route("image", langPlan(["ru", "en"]))).toMatchObject({ det: "v6", rec: ["cyrillic", "v6"] });
 	});
 
+	it("reads pictures of pages in Arabic, Greek or Tamil with Tesseract too, never Latin or CJK ones", () => {
+		expect(route("image", langPlan(["en", "ar", "el", "fr"]))).toMatchObject({
+			also: { lane: "tesseract", langs: ["ara", "ell"], minLines: 12 },
+		});
+		expect(routePacks(route("image", langPlan(["en", "ar"])))).toEqual(
+			expect.arrayContaining(["photo", "checker", "photo-arabic", "scan", "scan-ara"]),
+		);
+		for (const l of [["en"], ["en", "fr"], ["en", "zh"], ["ja"]])
+			expect(route("image", langPlan(l))).not.toHaveProperty("also");
+		expect(route("pdf-page", langPlan(["en", "ar"]))).not.toHaveProperty("also");
+	});
+
 	it("names the packs a route needs", () => {
 		expect(routePacks(route("pdf-page", langPlan(["en"])))).toEqual(["scan"]);
 		expect(routePacks(route("pdf-page", langPlan(["fr", "en"])))).toEqual(["scan", "scan-fra"]);
@@ -70,6 +82,9 @@ describe("OCR routing", () => {
 			"checker",
 			"photo-det5",
 			"photo-arabic",
+			// pictures of Arabic pages are read by Tesseract too
+			"scan",
+			"scan-ara",
 		]);
 		expect(routePacks(route("pdf-page", langPlan(["en", "ja"])))).toEqual(["scan", "photo"]);
 		expect(routePacks(route("image", langPlan(["he"])))).toEqual([]);

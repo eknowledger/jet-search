@@ -1,4 +1,4 @@
-import { CJK, type LangPlan, type RecModel } from "./langs";
+import { CJK, langInfo, type LangPlan, type RecModel } from "./langs";
 
 /**
  * Which engine reads what. Scanned PDF pages go to Tesseract, except when the vault's main script is
@@ -30,6 +30,11 @@ export type PpRoute = {
 export type Route = (TessRoute | PpRoute) & {
 	/** Tried when the first lane reads poorly (mean confidence under `FALLBACK_BELOW`). */
 	fallback?: TessRoute | PpRoute;
+	/**
+	 * Also read with Tesseract when the picture is a page (PP-OCR found at least `minLines` lines): both
+	 * texts are kept. For scripts Tesseract reads better on pages (Arabic, Greek, Tamil, Hindi...).
+	 */
+	also?: TessRoute & { minLines: number };
 };
 
 export type NoRoute = { lane: "skip"; reason: "no-model" };
@@ -40,6 +45,11 @@ export const FALLBACK_BELOW = 0.6;
 /** Detector input: photos at 1280 px, pages at 1920 px (fixed per kind, as measured). */
 export const PHOTO_LIMIT = 1280;
 export const PAGE_LIMIT = 1920;
+/**
+ * A picture with this many lines is a page (a scan or a photo of a page): 98% of printed scans and 80% of
+ * noisy ones in the test set, 11% of street and shop photos.
+ */
+export const PAGE_LINES = 12;
 /** The checker reads a small copy: the v6-tiny detector at 640 px. */
 export const GATE_LIMIT = 640;
 
@@ -66,7 +76,16 @@ export const route = (source: OcrSource, plan: LangPlan): Route | NoRoute => {
 		return r;
 	}
 	if (!plan.rec.length) return { lane: "skip", reason: "no-model" };
-	return pp(plan.rec, true, PHOTO_LIMIT);
+	const r: Route = pp(plan.rec, true, PHOTO_LIMIT);
+	// A page in a script other than Latin, Chinese, Japanese or Korean: Tesseract too (printed Arabic scans
+	// 59.6 with PP-OCR alone, 76.7 with both; Greek 38.4 to 91.4).
+	const other: string[] = [];
+	for (const l of plan.langs) {
+		const i = langInfo(l);
+		if (i?.tess && i.script !== "latin" && !CJK.has(i.script) && !other.includes(i.tess)) other.push(i.tess);
+	}
+	if (other.length) r.also = { lane: "tesseract", langs: other, minLines: PAGE_LINES };
+	return r;
 };
 
 /** The packs a lane needs. */
@@ -84,6 +103,7 @@ export const routePacks = (r: Route | NoRoute): string[] => {
 	if (r.lane === "skip") return [];
 	const out = new Set(lanePacks(r));
 	if (r.fallback) for (const p of lanePacks(r.fallback)) out.add(p);
+	if (r.also) for (const p of lanePacks(r.also)) out.add(p);
 	return [...out];
 };
 
