@@ -437,10 +437,13 @@ export class OcrLangs extends Modal {
 		this.sum = btns.createSpan({ cls: "fx-faint fx-lsum" });
 		this.summary();
 		btns.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
-		btns.createEl("button", { cls: "mod-cta", text: "Use these" }).addEventListener("click", () => {
+		const use = btns.createEl("button", { cls: "mod-cta", text: "Use these" });
+		use.addEventListener("click", () => {
 			this.io.save(this.chosen());
 			this.close();
 		});
+		// The keys start on the button, not on the first language (Tab reaches the rows).
+		window.setTimeout(() => use.focus(), 0);
 	}
 
 	onClose(): void {
