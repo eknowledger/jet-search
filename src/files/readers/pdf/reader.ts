@@ -12,12 +12,13 @@ import {
 	type ReadFlag,
 } from "../types";
 import { decodeTextString } from "./encodings";
+import { keepReadable, repairArabic } from "./arabic";
 import { extractPages, type PageOut } from "./extract";
 import { Ref, type PdfDict, type PdfObj } from "./lexer";
 import type { ByteSource } from "./source";
 
 /** Bump when the text this reader returns changes. */
-export const PDF_READER_VERSION = 1;
+export const PDF_READER_VERSION = 2;
 
 /** A page whose text layer is unreliable: low quality, or most glyphs unmapped or private-use. */
 export const isGarbled = (p: PageOut): boolean =>
@@ -85,7 +86,10 @@ export const readPdf = (src: Uint8Array | ByteSource, ctx: ReadContext): FileRea
 				ocrPages.push(n);
 			}
 			if (!p.text) return;
-			let t = p.text;
+			// A garbled page: its broken words left out (or all of it, for OCR to read), so no fragment is indexed.
+			const readable = isGarbled(p) ? keepReadable(p.text) : p.text;
+			if (!readable?.trim()) return;
+			let t = repairArabic(readable);
 			if (chars + t.length > lim.maxOutputChars) {
 				t = t.slice(0, Math.max(0, lim.maxOutputChars - chars));
 				stopped = true;
