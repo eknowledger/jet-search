@@ -119,6 +119,24 @@ describe("OCR at work over the files index", () => {
 		expect(t.jobs.length).toBe(2);
 	});
 
+	it("keeps a page read with too little confidence out: it is done, with no text", async () => {
+		const t = setup({
+			todo: [[scan]],
+			answer: (j) => ({
+				ok: true,
+				text: j.image.type === "pdf" && j.image.page === 2 ? "S BO3BDAIICA IOMO" : "clean words here",
+				conf: j.image.type === "pdf" && j.image.page === 2 ? 0.52 : 0.81,
+				engine: "t",
+				noText: false,
+				cached: false,
+				ms: 1,
+			}),
+		});
+		await t.run.start();
+		await until(() => t.commits.length === 1);
+		expect(t.commits[0]).toMatchObject({ units: [{ n: 3, text: "clean words here" }], done: [2, 3] });
+	});
+
 	it("pause holds the queue after the picture in hand; resume goes on", async () => {
 		const t = setup({ todo: [[scan]] });
 		await t.run.start();

@@ -1,5 +1,6 @@
 import type { App } from "obsidian";
 import type { FileUnit } from "../readers/types";
+import { OCR_KEEP_CONF } from "./cache";
 import { OcrClient } from "./client";
 import { estimateOcr, type OcrCounts, type OcrEstimate } from "./estimate";
 import {
@@ -75,7 +76,7 @@ export const rangeText = ([lo, hi]: [number, number]): string => {
 
 /** The unit to index for a picture that was read; null when nothing was found. */
 export const ocrUnit = (item: OcrItem, outcome: OcrOutcome): FileUnit | null => {
-	if (!outcome.ok || outcome.noText) return null;
+	if (!outcome.ok || outcome.noText || outcome.conf < OCR_KEEP_CONF) return null;
 	const text = outcome.text.trim();
 	return text ? { n: item.unit, label: item.label, text } : null;
 };

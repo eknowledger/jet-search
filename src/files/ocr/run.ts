@@ -3,6 +3,7 @@ import type { OcrCommit, OcrTodo } from "../worker/protocol";
 import type { LangPlan } from "./langs";
 import type { OcrImage, OcrOutcome } from "./protocol";
 import { ActivityIdle, type OcrItem, type OcrProgress, type OcrQueue } from "./queue";
+import { OCR_KEEP_CONF } from "./cache";
 import { route, routePacks } from "./route";
 
 /**
@@ -191,7 +192,7 @@ export class OcrRun {
 		f.left.delete(item.unit);
 		if (final(o)) {
 			f.done.push(item.unit);
-			const text = o.ok && !o.noText ? o.text.trim() : "";
+			const text = o.ok && !o.noText && o.conf >= OCR_KEEP_CONF ? o.text.trim() : "";
 			if (text) f.units.push({ n: item.unit, label: item.label, text });
 		} else this.failed.add(`${item.path}\u0000${f.size}:${f.mtime}\u0000${item.unit}`);
 		if (!f.left.size || f.done.length >= (this.d.commitEvery ?? 16)) this.send(item.path, f);

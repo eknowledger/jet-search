@@ -29,9 +29,22 @@ export type OcrCache = {
  */
 export const OCR_VERSION = 3;
 
+/**
+ * Bump when what is kept of the same OCR output changes (the cache stays good, the pages are committed again).
+ * 1: a page read with too little confidence is kept out.
+ */
+const KEEP_VERSION = 1;
+
+/**
+ * A page OCR read with less confidence than this is no text (measured: pages in a script none of the models
+ * read, Tamil, Thai, Hindi or Hebrew read with Latin, Arabic or Syriac, score 0.47–0.62 and come out as junk
+ * that false-matches; clean pages in a script read score 0.74 and up).
+ */
+export const OCR_KEEP_CONF = 0.65;
+
 /** What reads pages now: OCR's version and the models the languages pick. Pages read otherwise are read again. */
 export const ocrSignature = (plan: { tess: readonly string[]; rec: readonly string[] }): string =>
-	`${OCR_VERSION}|${plan.tess.join("+")}|${plan.rec.join("+")}`;
+	`${OCR_VERSION}.${KEEP_VERSION}|${plan.tess.join("+")}|${plan.rec.join("+")}`;
 
 export const cacheKey = (contentSha: string, route: string): string => `${OCR_VERSION}|${route}|${contentSha}`;
 
