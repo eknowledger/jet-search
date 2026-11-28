@@ -301,7 +301,7 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 
 export const xlsxReader: FileReader = {
 	id: "xlsx",
-	version: 1,
+	version: 2,
 	exts: ["xlsx", "xlsm", "xltx", "xltm"],
 	read: (bytes, ctx) => guard(bytes, ctx, () => readOfficeZip(bytes, ctx)),
 };

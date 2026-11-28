@@ -116,8 +116,21 @@ export const coreProps = async (zip: Zip): Promise<DocMeta> => {
 			if (CORE_KEYS.has(k) && t.trim()) m[k] = (m[k] ?? "") + t;
 		},
 	});
+	for (const k of Object.keys(m)) m[k] = unescapeOffice(m[k] as string).trim();
 	return m;
 };
+
+/**
+ * Office's escapes for characters XML cannot hold (`_x000D_` for a carriage return) decoded; the control
+ * characters they stand for become spaces.
+ */
+export const unescapeOffice = (s: string): string =>
+	s.indexOf("_x") < 0
+		? s
+		: s
+				.replace(/_x([0-9a-f]{4})_/gi, (_m, h: string) => String.fromCharCode(parseInt(h, 16)))
+				// eslint-disable-next-line no-control-regex -- C0 controls become spaces
+				.replace(/[\u0000-\u001f]+/g, " ");
 
 const GUID_LIKE = /^[{(]?[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}[)}]?$/i;
 
@@ -128,7 +141,7 @@ const GUID_LIKE = /^[{(]?[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-
 export const extraProps = async (zip: Zip): Promise<string[]> => {
 	const out: string[] = [];
 	const add = (v: string): void => {
-		const t = v.trim();
+		const t = unescapeOffice(v).trim();
 		if (t && t.length <= 1000 && !GUID_LIKE.test(t) && !out.includes(t)) out.push(t);
 	};
 	const app = zip.get("docProps/app.xml");

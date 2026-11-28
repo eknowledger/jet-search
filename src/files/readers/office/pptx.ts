@@ -259,7 +259,7 @@ export const pptxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 
 export const pptxReader: FileReader = {
 	id: "pptx",
-	version: 1,
+	version: 2,
 	exts: ["pptx", "pptm", "ppsx", "ppsm", "potx", "potm"],
 	read: (bytes, ctx) => guard(bytes, ctx, () => readOfficeZip(bytes, ctx)),
 };

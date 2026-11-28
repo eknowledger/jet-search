@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { unescapeOffice } from "../../../src/files/readers/common/parts";
 import { deflateRawSync } from "node:zlib";
 import { makeBudget, LimitError } from "../../../src/files/readers/common/budget";
 import { sliceText, UnitSink } from "../../../src/files/readers/common/doc";
@@ -123,5 +124,13 @@ describe("budget and units", () => {
 		u.add("c", "3");
 		expect(seen).toEqual([1, 2]);
 		expect(u.truncated).toBe(true);
+	});
+});
+
+describe("Office escapes in properties", () => {
+	it("decodes _xHHHH_ and turns the control characters it stands for into spaces", () => {
+		expect(unescapeOffice("Agenda item 74_x000D__x0007_b")).toBe("Agenda item 74 b");
+		expect(unescapeOffice("Caf_x00E9_")).toBe("Café");
+		expect(unescapeOffice("plain text")).toBe("plain text");
 	});
 });

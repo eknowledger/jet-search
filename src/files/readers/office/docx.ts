@@ -216,7 +216,7 @@ export const docxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 
 export const docxReader: FileReader = {
 	id: "docx",
-	version: 1,
+	version: 2,
 	exts: ["docx", "docm", "dotx", "dotm"],
 	read: (bytes, ctx) => guard(bytes, ctx, () => readOfficeZip(bytes, ctx)),
 };
