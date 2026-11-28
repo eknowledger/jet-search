@@ -414,8 +414,23 @@
 	display: flex;
 	align-items: center;
 	gap: 6px;
+	min-width: 0;
+	flex: 0 1 auto;
 	font-size: 11.5px;
 	color: var(--text-muted);
+}
+
+/* The hit line stays one line beside the buttons; the whole label is in its tooltip. */
+.jet-hitnav .jet-hc {
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.jet-hb,
+.jet-pacts {
+	flex: none;
 }
 
 .jet-hb,
@@ -463,6 +478,13 @@
 	color: var(--h1-color, var(--text-normal));
 	margin-bottom: 10px;
 	unicode-bidi: plaintext;
+	/* A long name: two lines at most, cut with an ellipsis (the whole name is in its tooltip); a name with
+	   no spaces breaks where it must. */
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	overflow-wrap: anywhere;
 }
 
 .jet-ppr {

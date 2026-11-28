@@ -7,6 +7,15 @@ export const crumb = (path: string, max = 3): string => {
 	return [parts[0], "…", ...parts.slice(-(max - 1))].join(" / ");
 };
 
+/**
+ * A file unit's label where room is short (the hit line, the row): its number without its title ("chapter 2: The Lost Letters, part 3" is
+ * "chapter 2, part 3"). The whole label goes in a tooltip or the preview.
+ */
+export const shortLabel = (label: string): string => {
+	const m = /^([^:]{1,24}?\d+):\s.*?(, part \d+)?$/su.exec(label);
+	return m ? `${m[1]}${m[2] ?? ""}` : label;
+};
+
 /** The note's name: the file name without `.md`. */
 export const titleOf = (path: string): string => (path.split("/").pop() ?? path).replace(/\.md$/i, "");
 

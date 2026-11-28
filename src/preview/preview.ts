@@ -1,11 +1,17 @@
 import { type App, Component, MarkdownRenderer, setIcon, type TFile } from "obsidian";
 import { answerSpans } from "../answers/answers";
 import { findHits } from "../excerpt/excerpt";
-import { crumb, titleOf } from "../modal/format";
+import { crumb, shortLabel, titleOf } from "../modal/format";
 import { sectionAround } from "./section";
 import { warned } from "../diag/diag";
 
 export type PreviewAction = "link" | "split" | "open";
+
+/** The header's crumb, title and hit line say all of themselves on hover (they are cut when long). */
+const setFull = (el: HTMLElement, text: string, full = text): void => {
+	el.setText(text);
+	el.setAttr("title", full);
+};
 
 /** Properties shown under the title, in this order when present. */
 const PROPS = ["type", "status", "project", "area", "created", "date", "tags"];
@@ -90,8 +96,12 @@ export class Preview {
 		this.path = file.path;
 		this.unload();
 		const head = this.headEl;
-		(head.querySelector(".jet-pcr") as HTMLElement).setText(crumb(file.path, 4) || "/");
-		(head.querySelector(".jet-pti") as HTMLElement).setText(titleOf(file.path));
+		setFull(
+			head.querySelector(".jet-pcr") as HTMLElement,
+			crumb(file.path, 4) || "/",
+			file.path.split("/").slice(0, -1).join("/") || "/",
+		);
+		setFull(head.querySelector(".jet-pti") as HTMLElement, titleOf(file.path));
 		this.props(file);
 		const text = await this.app.vault.cachedRead(file);
 		if (token !== this.token) return;
@@ -199,8 +209,12 @@ export class Preview {
 		this.unload();
 		const head = this.headEl;
 		const name = file.path.split("/").pop() ?? file.path;
-		(head.querySelector(".jet-pcr") as HTMLElement).setText(crumb(file.path, 4) || "/");
-		(head.querySelector(".jet-pti") as HTMLElement).setText(name.replace(/\.[^.]+$/u, ""));
+		setFull(
+			head.querySelector(".jet-pcr") as HTMLElement,
+			crumb(file.path, 4) || "/",
+			file.path.split("/").slice(0, -1).join("/") || "/",
+		);
+		setFull(head.querySelector(".jet-pti") as HTMLElement, name.replace(/\.[^.]+$/u, ""), name);
 		const props = head.querySelector(".jet-ppr") as HTMLElement;
 		props.empty();
 		const prop = (k: string, v: string): void => {
@@ -240,7 +254,8 @@ export class Preview {
 				});
 			} else {
 				const box = fresh.createDiv({ cls: "fx-page" });
-				box.createEl("h5", { text: (u.label || `page ${u.n}`).toUpperCase() });
+				const full = u.label || `page ${u.n}`;
+				box.createEl("h5", { text: shortLabel(full).toUpperCase(), attr: { title: full } });
 				const text = u.text ?? "";
 				let pos = 0;
 				let first = true;
@@ -257,9 +272,9 @@ export class Preview {
 			this.bodyEl.replaceWith(fresh);
 			this.bodyEl = fresh;
 			this.ticksEl.empty();
-			this.countEl.setText(
-				u ? `${u.label || `page ${u.n}`} · hit ${at + 1} of ${pages.length}` : page === 0 ? "name only" : "",
-			);
+			const label = u ? u.label || `page ${u.n}` : "";
+			const hit = u ? ` · hit ${at + 1} of ${pages.length}` : page === 0 ? "name only" : "";
+			setFull(this.countEl, u ? `${shortLabel(label)}${hit}` : hit, `${label}${hit}`);
 		};
 		draw(page > 0 ? page : (pages[0]?.n ?? 0));
 	}
@@ -271,8 +286,13 @@ export class Preview {
 		this.bodyEl.empty();
 		this.ticksEl.empty();
 		this.countEl.setText("");
+		this.countEl.removeAttribute("title");
 		// The title, path and properties go too: nothing of the last note is left to act on.
-		for (const c of [".jet-pcr", ".jet-pti", ".jet-ppr"]) this.headEl.querySelector<HTMLElement>(c)?.empty();
+		for (const c of [".jet-pcr", ".jet-pti", ".jet-ppr"]) {
+			const el = this.headEl.querySelector<HTMLElement>(c);
+			el?.empty();
+			el?.removeAttribute("title");
+		}
 	}
 
 	/** ⌘G / ⇧⌘G: the next or previous hit. */
@@ -326,6 +346,7 @@ export class Preview {
 	private mark(terms: readonly string[]): void {
 		this.ticksEl.empty();
 		this.countEl.setText("");
+		this.countEl.removeAttribute("title");
 		if (!terms.length) return;
 		const doc = this.bodyEl.ownerDocument;
 		const walker = doc.createTreeWalker(this.bodyEl, NodeFilter.SHOW_TEXT);

@@ -5,7 +5,7 @@
  * row: a late answer only adds rows below it.
  */
 import type { Entry, Ranges } from "../../modal/jet-modal";
-import { age, crumb } from "../../modal/format";
+import { age, crumb, shortLabel } from "../../modal/format";
 import { badgeOf, extOf, KIND_ICON, kindOf, moreLabel, unitLabel } from "./kinds";
 
 export type FilesLayout = "block" | "list";
@@ -106,7 +106,7 @@ export const fileItem = (
 		// Found by meaning alone: Jet's "by meaning" badge, as on notes; otherwise the file's kind.
 		badge: h.meaning?.by === "meaning" ? "by meaning" : badgeOf(h.path),
 		...(h.meaning?.by === "meaning" ? { meaning: true } : {}),
-		reasons: best.label ? [best.label] : [],
+		reasons: best.label ? [shortLabel(best.label)] : [],
 		excerpt: best.text ? { text: best.text, marks: best.marks ?? [], more: 0 } : null,
 		hit: { terms },
 		mtime: h.mtime,
