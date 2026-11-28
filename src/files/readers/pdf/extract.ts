@@ -1,9 +1,13 @@
 /** Bytes to the text of every page, with a kind, a quality score and the limits that stopped the read. */
-import { errText, PdfDoc, type DocOptions } from "./doc";
+import { errText, PdfDoc, type DocOptions, usePdfFonts } from "./doc";
+import { PDF_FONTS } from "./fonts";
 import { Stream, type PdfDict, type PdfObj } from "./lexer";
 import { pageQuality } from "./quality";
 import type { ByteSource } from "./source";
 import { DEFGS, interpret, joinLines, layout, PageText, setLayout, type InterpState } from "./text";
+
+// Reading text needs the font tables; the document gets them from here (doc.ts carries none).
+usePdfFonts(PDF_FONTS);
 
 export type PageKind = "text" | "scan-text" | "scan-notext" | "vector-notext" | "unsupported-font" | "blank" | "error";
 

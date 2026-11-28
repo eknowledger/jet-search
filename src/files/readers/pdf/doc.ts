@@ -2,15 +2,23 @@
  * The document: cross-reference table (or a rebuild by scanning for objects), object streams, decryption, stream
  * decoding with byte budgets, the page tree and fonts.
  */
-import { cidTable } from "./cid";
-import { parseCMap, parseEncCMap, type CodeSpace, type EncCMap, type ToUnicodeMap } from "./cmap";
+import type { CodeSpace, EncCMap, ToUnicodeMap } from "./cmap";
 import { aes256Key, aesCbcDecrypt, md5, PAD, rc4 } from "./crypt";
-import { aglLookup, baseEnc, LEGACY_FONT_RE, legacyLabel, stdWidthsFor } from "./encodings";
 import { ascii85, asciiHex, lzw, lzwHitCap, predictor, runLength } from "./filters";
-import { isSfnt, parseCFF, parseTrueTypeGidToUni, parseType1Encoding, unwrapCFF } from "./fontfile";
+import type { PdfFonts } from "./fonts";
 import { inflate, inflateHitCap } from "./inflate";
 import { CC, Cmd, EMPTY, EOF, Lexer, Ref, Stream, type PdfDict, type PdfObj, type Tok } from "./lexer";
 import type { ByteSource } from "./source";
+
+/** The font support, handed over by the text reader (fonts.ts); code that reads only images has none. */
+let fonts: PdfFonts | null = null;
+export const usePdfFonts = (f: PdfFonts): void => {
+	fonts = f;
+};
+const kit = (): PdfFonts => {
+	if (!fonts) throw new Error("PDF fonts are not loaded (import the text reader)");
+	return fonts;
+};
 
 export type DocOptions = {
 	/** Most bytes one Flate stream may inflate to. */
@@ -995,7 +1003,7 @@ export class PdfDoc {
 			name: "",
 		};
 		if (!fdo) {
-			F.enc = baseEnc("Std");
+			F.enc = kit().baseEnc("Std");
 			return F;
 		}
 		const fd = fdo as PdfDict;
@@ -1013,7 +1021,7 @@ export class PdfDoc {
 				cm = null;
 				if (this.cmapLeft > 0) {
 					try {
-						cm = parseCMap(this.decode(tu), {
+						cm = kit().parseCMap(this.decode(tu), {
 							deadline: this.opts.deadline,
 							maxEntries: Math.min(this.opts.maxCMapEntries, this.cmapLeft),
 						});
@@ -1030,7 +1038,7 @@ export class PdfDoc {
 			}
 		}
 		// 8-bit Indic fonts whose letters sit on Latin codes: the text comes out as Latin soup
-		if (!F.toUni && LEGACY_FONT_RE.test(F.name)) F.legacyFont = true;
+		if (!F.toUni && kit().LEGACY_FONT_RE.test(F.name)) F.legacyFont = true;
 		if (st === "Type0") return this.buildType0(F, fd);
 		// simple font
 		F.first = (this.get(fd.FirstChar) as number) | 0;
@@ -1040,7 +1048,7 @@ export class PdfDoc {
 				const v = this.get(x);
 				return typeof v === "number" ? v : 0;
 			});
-		else F.std = stdWidthsFor(F.name);
+		else F.std = kit().stdWidthsFor(F.name);
 		const desc = (this.get(fd.FontDescriptor) || {}) as PdfDict;
 		const mw = this.get(desc.MissingWidth);
 		if (typeof mw === "number") F.missing = mw;
@@ -1065,18 +1073,18 @@ export class PdfDoc {
 				builtin = null;
 			}
 		}
-		if (base === "WinAnsiEncoding" || base === "MacRomanEncoding") table = baseEnc(base).slice();
+		if (base === "WinAnsiEncoding" || base === "MacRomanEncoding") table = kit().baseEnc(base).slice();
 		else if (builtin) table = builtin;
 		else if (st === "TrueType" || (symbolic && !diffs && !st.startsWith("Type3")))
-			table = baseEnc("WinAnsiEncoding").slice();
-		else table = baseEnc("Std").slice();
+			table = kit().baseEnc("WinAnsiEncoding").slice();
+		else table = kit().baseEnc("Std").slice();
 		if (diffs) {
 			let c = 0;
 			for (const x of diffs as PdfObj[]) {
 				const v = this.get(x);
 				if (typeof v === "number") c = v;
 				else if (typeof v === "string") {
-					if (c < 256) table[c] = aglLookup(v.slice(1));
+					if (c < 256) table[c] = kit().aglLookup(v.slice(1));
 					c++;
 				}
 			}
@@ -1089,7 +1097,7 @@ export class PdfDoc {
 				const v = this.get(x);
 				if (typeof v === "string") {
 					named++;
-					if (aglLookup(v.slice(1))) ok++;
+					if (kit().aglLookup(v.slice(1))) ok++;
 				}
 			}
 			if (named >= 3 && ok < named * 0.5) F.guess = true;
@@ -1107,7 +1115,7 @@ export class PdfDoc {
 						const v = this.get(x);
 						if (typeof v === "string") {
 							named++;
-							if (aglLookup(v.slice(1))) ok++;
+							if (kit().aglLookup(v.slice(1))) ok++;
 						}
 					}
 				if (!named || ok < named * 0.3) {
@@ -1152,7 +1160,7 @@ export class PdfDoc {
 			try {
 				ecm = this.encCache.get(e.num) || null;
 				if (!ecm && this.cmapLeft > 0) {
-					ecm = parseEncCMap(this.decode(e), {
+					ecm = kit().parseEncCMap(this.decode(e), {
 						deadline: this.opts.deadline,
 						maxEntries: Math.min(this.opts.maxCMapEntries, this.cmapLeft),
 					});
@@ -1191,7 +1199,7 @@ export class PdfDoc {
 				}
 			this.widthsLeft -= w2.size;
 		}
-		const leg = ename ? legacyLabel(e as string) : null;
+		const leg = ename ? kit().legacyLabel(e as string) : null;
 		// CID to text for fonts without ToUnicode: the font's own cmap, then the Adobe character collection tables
 		const cidText = (): UniLookup | null => {
 			let m: Map<number, string> | null = null;
@@ -1202,7 +1210,7 @@ export class PdfDoc {
 			}
 			const si = (this.get(df.CIDSystemInfo) || {}) as PdfDict;
 			const ov = this.get(si.Ordering);
-			const tab = cidTable(
+			const tab = kit().cidTable(
 				String(ov instanceof Uint8Array ? String.fromCharCode(...ov) : (ov as string) || "").replace(
 					/^\(|\)$/g,
 					"",
@@ -1269,15 +1277,15 @@ export class PdfDoc {
 		const f3 = this.get(desc.FontFile3),
 			f1 = this.get(desc.FontFile);
 		if (f3 instanceof Stream) {
-			const cff = parseCFF(unwrapCFF(this.decode(f3)));
+			const cff = kit().parseCFF(kit().unwrapCFF(this.decode(f3)));
 			if (cff.isCID) return null;
-			return cff.codeToName.map((n) => (n ? aglLookup(n) : ""));
+			return cff.codeToName.map((n) => (n ? kit().aglLookup(n) : ""));
 		}
 		if (f1 instanceof Stream) {
-			const t1 = parseType1Encoding(this.decode(f1));
+			const t1 = kit().parseType1Encoding(this.decode(f1));
 			if (t1.standard) return null;
 			if (!t1.n) return null;
-			return t1.codeToName.map((n) => (n ? aglLookup(n) : ""));
+			return t1.codeToName.map((n) => (n ? kit().aglLookup(n) : ""));
 		}
 		return null;
 	}
@@ -1287,7 +1295,7 @@ export class PdfDoc {
 		const f2 = this.get(desc.FontFile2),
 			f3 = this.get(desc.FontFile3);
 		if (f2 instanceof Stream) {
-			const g2u = parseTrueTypeGidToUni(this.decode(f2), { deadline: this.opts.deadline });
+			const g2u = kit().parseTrueTypeGidToUni(this.decode(f2), { deadline: this.opts.deadline });
 			if (!g2u) return null;
 			const c2g = this.get(df.CIDToGIDMap);
 			const map = new Map<number, string>();
@@ -1304,12 +1312,12 @@ export class PdfDoc {
 		if (f3 instanceof Stream) {
 			const raw = this.decode(f3);
 			const opts = { deadline: this.opts.deadline };
-			const cff = parseCFF(unwrapCFF(raw));
+			const cff = kit().parseCFF(kit().unwrapCFF(raw));
 			const map = new Map<number, string>();
-			if (isSfnt(raw) && raw[0] === 0x4f) {
+			if (kit().isSfnt(raw) && raw[0] === 0x4f) {
 				// OpenType with CFF outlines: the font's Unicode cmap gives glyph to text, the charset gives glyph to CID
 				this.cnt.openTypeCff = (this.cnt.openTypeCff || 0) + 1;
-				const g2u = parseTrueTypeGidToUni(raw, opts);
+				const g2u = kit().parseTrueTypeGidToUni(raw, opts);
 				if (!g2u) return null;
 				for (let g = 1; g < cff.nGlyphs; g++) {
 					const u = g2u.get(g);
@@ -1320,7 +1328,7 @@ export class PdfDoc {
 			}
 			if (cff.isCID || !cff.gidToName) return null;
 			for (let g = 1; g < cff.gidToName.length; g++) {
-				const u = aglLookup(cff.gidToName[g]!);
+				const u = kit().aglLookup(cff.gidToName[g]!);
 				if (u) map.set(g, u);
 			}
 			return map.size ? map : null;
