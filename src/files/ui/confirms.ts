@@ -4,7 +4,8 @@
  * starts before its button.
  */
 import { type App, Modal, setIcon } from "obsidian";
-import { LANG_TAGS, langInfo } from "../ocr/langs";
+import type { FoundLang } from "../ocr/detect";
+import { knownLang, LANG_TAGS, langInfo } from "../ocr/langs";
 import { LANG_NAMES, mbText, type OcrOffer, ocrOffer } from "../ocr/offer";
 import { PACK_PINS } from "../ocr/pins";
 import { aboutText, type Estimate, sizeText, type Speed, spanText } from "./api";
@@ -308,12 +309,15 @@ export class OcrConfirm extends Modal {
 export type OcrLangsIo = {
 	chosen: readonly string[];
 	installed: ReadonlySet<string>;
+	/** Languages the vault's text is written in (scripts only, most words first): listed first. */
+	found?: readonly FoundLang[];
 	save(langs: string[]): void;
 };
 
 /** Languages for scans and images: each language or script a small download of its own; English always. */
 export class OcrLangs extends Modal {
 	private pick: Set<string>;
+	private sum: HTMLElement | null = null;
 
 	constructor(
 		app: App,
@@ -330,62 +334,111 @@ export class OcrLangs extends Modal {
 		this.draw();
 	}
 
+	private packBytes(id: string): number {
+		return this.io.installed.has(id) ? 0 : (PACK_PINS[id]?.bytes ?? 0);
+	}
+
+	/** One language's row: its check mark, its name and note, its download. A click or Space turns it on or off. */
+	private row(g: HTMLElement, tag: string, found?: FoundLang): void {
+		const info = langInfo(tag);
+		if (!info) return;
+		const locked = tag === "en";
+		const r = g.createDiv({ cls: `fx-lr${locked ? " is-lock" : ""}` });
+		r.setAttr("role", "checkbox");
+		if (!locked) r.tabIndex = 0;
+		const ck = r.createSpan({ cls: `fx-ck${locked ? " is-lock" : ""}` });
+		const nm = r.createSpan({ cls: "nm", text: LANG_NAMES[tag] ?? tag });
+		const scan = info.tess && info.tess !== "eng" ? this.packBytes(`scan-${info.tess}`) : 0;
+		const photo = info.rec && info.rec !== "v6" ? this.packBytes(`photo-${info.rec}`) : 0;
+		const notes: string[] = [];
+		if (found) notes.push(`${found.words.toLocaleString()} words in the vault`);
+		if (locked) notes.push("included · photos use the image download");
+		else if (!info.tess && info.rec === "v6") notes.push("read by the image download");
+		else if (photo && scan) notes.push(`photos add ${mbText(photo)}`);
+		else if (!info.rec) notes.push("scanned pages only");
+		else if (info.tess === "eng") notes.push("read with English");
+		if (notes.length) nm.createEl("i", { text: notes.join(" · ") });
+		r.createSpan({ cls: "sz", text: locked || (!scan && !photo) ? "included" : mbText(scan || photo) });
+		const show = (): void => {
+			const on = this.pick.has(tag);
+			ck.toggleClass("is-on", on);
+			ck.empty();
+			if (on) setIcon(ck, "check");
+			r.setAttr("aria-checked", on ? "true" : "false");
+		};
+		show();
+		if (locked) return;
+		const flip = (): void => {
+			if (this.pick.has(tag)) this.pick.delete(tag);
+			else this.pick.add(tag);
+			show();
+			this.summary();
+		};
+		r.addEventListener("click", flip);
+		r.addEventListener("keydown", (e) => {
+			if (e.key !== " " && e.key !== "Enter") return;
+			e.preventDefault();
+			flip();
+		});
+	}
+
+	private chosen(): string[] {
+		return LANG_TAGS.filter((t) => this.pick.has(t));
+	}
+
+	/** The line by the buttons: the languages on, and what they download. */
+	private summary(): void {
+		if (!this.sum) return;
+		const chosen = this.chosen();
+		const o = ocrOffer({ pages: 1, images: 1 }, chosen, { installed: this.io.installed });
+		const names = chosen.map((t) => LANG_NAMES[t] ?? t);
+		const text = `${names.length > 4 ? `${names.slice(0, 4).join(", ")} and ${names.length - 4} more` : names.join(", ")} · ${o.download ? `${mbText(o.download)} to download` : "nothing to download"}`;
+		this.sum.setText(text);
+		this.sum.setAttr("title", names.join(", "));
+	}
+
 	private draw(): void {
 		const c = this.contentEl;
 		c.empty();
-		c.createEl("p", { text: "Each language or script is a separate, small download." });
-		const packBytes = (id: string): number => (this.io.installed.has(id) ? 0 : (PACK_PINS[id]?.bytes ?? 0));
-		const group = (title: string, tags: readonly string[]): void => {
+		c.createEl("p", {
+			text: "Each language or script is a separate, small download. Turn on the ones your scans and photos are written in.",
+		});
+		const list = c.createDiv({ cls: "fx-lscroll" });
+		const found = (this.io.found ?? []).filter((f) => knownLang(f.tag) && f.tag !== "en");
+		const foundTags = new Set(found.map((f) => f.tag));
+		const group = (title: string, tags: readonly string[], of?: ReadonlyMap<string, FoundLang>): void => {
 			if (!tags.length) return;
-			const g = c.createDiv({ cls: "fx-lg" });
+			const g = list.createDiv({ cls: "fx-lg" });
 			g.createDiv({ cls: "fx-lh", text: title });
-			for (const tag of tags) {
-				const info = langInfo(tag);
-				if (!info) continue;
-				const locked = tag === "en";
-				const on = this.pick.has(tag);
-				const r = g.createDiv({ cls: "fx-lr" });
-				const ck = r.createSpan({ cls: `fx-ck${on ? " is-on" : ""}${locked ? " is-lock" : ""}` });
-				if (on) setIcon(ck, "check");
-				const nm = r.createSpan({ cls: "nm", text: LANG_NAMES[tag] ?? tag });
-				const scan = info.tess && info.tess !== "eng" ? packBytes(`scan-${info.tess}`) : 0;
-				const photo = info.rec && info.rec !== "v6" ? packBytes(`photo-${info.rec}`) : 0;
-				const note = locked
-					? "included · photos use the image download"
-					: !info.tess && info.rec === "v6"
-						? "read by the image download"
-						: photo
-							? `photos add ${mbText(photo)}`
-							: info.tess === "eng"
-								? "read with English"
-								: "";
-				if (note) nm.createEl("i", { text: note });
-				r.createSpan({ cls: "sz", text: locked || (!scan && !photo) ? "included" : mbText(scan || photo) });
-				if (!locked)
-					r.addEventListener("click", () => {
-						if (on) this.pick.delete(tag);
-						else this.pick.add(tag);
-						this.draw();
-					});
-			}
+			for (const tag of tags) this.row(g, tag, of?.get(tag));
 		};
-		const latin = LANG_TAGS.filter((t) => langInfo(t)?.script === "latin" && t !== "nb");
-		const cjk = LANG_TAGS.filter((t) => ["chinese", "japanese", "korean"].includes(langInfo(t)?.script ?? ""));
-		const other = LANG_TAGS.filter((t) => !latin.includes(t) && !cjk.includes(t) && t !== "nb");
-		group("Latin script", latin);
-		group("Other scripts", other);
-		group("Chinese, Japanese and Korean", cjk);
+		const rest = (t: string): boolean => !foundTags.has(t) && t !== "nb";
+		const script = (t: string): string => langInfo(t)?.script ?? "";
+		const cjk = ["chinese", "japanese", "korean"];
+		group(
+			"Found in the vault",
+			found.map((f) => f.tag),
+			new Map(found.map((f) => [f.tag, f])),
+		);
+		group(
+			"Latin script",
+			LANG_TAGS.filter((t) => rest(t) && script(t) === "latin"),
+		);
+		group(
+			"Other scripts",
+			LANG_TAGS.filter((t) => rest(t) && script(t) !== "latin" && !cjk.includes(script(t))),
+		);
+		group(
+			"Chinese, Japanese and Korean",
+			LANG_TAGS.filter((t) => rest(t) && cjk.includes(script(t))),
+		);
 		c.createEl("p", { cls: "jet-mstatus" });
 		const btns = c.createDiv({ cls: "jet-mbtns" });
-		const chosen = LANG_TAGS.filter((t) => this.pick.has(t));
-		const o = ocrOffer({ pages: 1, images: 1 }, chosen, { installed: this.io.installed });
-		const sum = btns.createSpan({ cls: "fx-faint fx-lsum" });
-		sum.setText(
-			`${chosen.map((t) => LANG_NAMES[t] ?? t).join(", ")} · ${o.download ? mbText(o.download) : "installed"}`,
-		);
+		this.sum = btns.createSpan({ cls: "fx-faint fx-lsum" });
+		this.summary();
 		btns.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
 		btns.createEl("button", { cls: "mod-cta", text: "Use these" }).addEventListener("click", () => {
-			this.io.save(chosen);
+			this.io.save(this.chosen());
 			this.close();
 		});
 	}

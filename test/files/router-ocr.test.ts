@@ -170,6 +170,22 @@ describe("doc router: text from OCR", () => {
 		expect(r2.ocrTodo("3|eng|v6").map((t) => t.path)).toEqual(["Scans/lease.pdf"]);
 	});
 
+	it("says which languages the indexed words are written in, and works it out again after new text", async () => {
+		const v = vault();
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(r.langs()).toEqual([]);
+		const L = "بتثجحخدذرزسشصضطظعغفقكلمنهي";
+		const arabic = Array.from(
+			{ length: 40 },
+			(_, i) => `${L[i % 26]}${L[(i * 7 + 3) % 26]}${L[(i * 11 + 5) % 26]}`,
+		).join(" ");
+		await r.ocrCommit(commit(v, "Inbox/IMG_1.png", [{ n: 1, label: "image", text: arabic }], [1]));
+		await r.idle();
+		expect(r.langs().map((l) => l.tag)).toEqual(["ar"]);
+	});
+
 	it("a picture's text is its unit 1", async () => {
 		const v = vault();
 		const r = router(v);

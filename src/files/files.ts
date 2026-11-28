@@ -4,6 +4,7 @@ import { DocFeeder, wanted } from "./discovery/feeder";
 import { LEGACY_EXTENSIONS } from "./readers/exts";
 import { openFileAt } from "./open";
 import { type Estimate, estimateWork } from "./pool/estimate";
+import type { FoundLang } from "./ocr/detect";
 import { DocClient } from "./worker/doc-client";
 import type {
 	DocConfig,
@@ -249,6 +250,12 @@ export class JetFiles {
 	/** A vault file's bytes, read by the vault adapter (a picture for OCR). */
 	readBinary(path: string): Promise<ArrayBuffer> {
 		return this.adapter.readBinary ? this.adapter.readBinary(path) : Promise.reject(new Error("no readBinary"));
+	}
+
+	/** The languages the indexed words are written in (scripts only). */
+	async langs(): Promise<FoundLang[]> {
+		await this.ready();
+		return this.client.call({ op: "docs:langs" });
 	}
 
 	async stats(): Promise<DocStats> {

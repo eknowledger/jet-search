@@ -1399,13 +1399,15 @@ export class JetSettingTab extends PluginSettingTab {
 	/** Languages… (the confirm, or the card while it is on): saved; when on, OCR starts again with them. */
 	private ocrLanguages(done?: () => void): void {
 		const s = this.owner.data.settings;
-		void this.owner.ocr
-			.installed()
-			.catch(() => new Set<string>())
-			.then((installed) =>
+		const files = this.owner.files;
+		// The languages the indexed words are written in, from the running worker only (never waited for long).
+		const found = files?.client.running ? within(files.langs(), ASK_MS, []) : Promise.resolve([]);
+		void Promise.all([this.owner.ocr.installed().catch(() => new Set<string>()), found.catch(() => [])]).then(
+			([installed, found]) =>
 				new OcrLangs(this.app, {
 					chosen: s.filesOcrLangs,
 					installed,
+					found,
 					save: (langs) => {
 						s.filesOcrLangs = ["en", ...langs.filter((l) => l !== "en")];
 						this.owner.save();
@@ -1419,7 +1421,7 @@ export class JetSettingTab extends PluginSettingTab {
 						}
 					},
 				}).open(),
-			);
+		);
 	}
 
 	// ── Index ──────────────────────────────────────────────────────────────────

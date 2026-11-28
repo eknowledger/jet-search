@@ -24,6 +24,7 @@ import type {
 } from "./protocol";
 import type { Commit, DocStore, FileRow, Manifest } from "./store";
 import { wordsFor } from "../meaning/question";
+import { type FoundLang, langsOfWords } from "../ocr/detect";
 import { MeaningRoute } from "../meaning/route";
 import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackText } from "./textstore";
 
@@ -286,6 +287,7 @@ export class DocRouter {
 			ids.push(id);
 		});
 		this.engine.load({ segments, dead });
+		this.commits++;
 		this.engine.segments.forEach((s, i) => this.segIds.set(s, ids[i] as number));
 		this.storedSegments = new Set(ids);
 		for (const r of o.files) {
@@ -539,6 +541,7 @@ export class DocRouter {
 		this.storedSegments = stored;
 		this.manifest = manifest;
 		this.updatedAt = Date.now();
+		this.commits++;
 		this.d.onProgress?.();
 	}
 
@@ -806,6 +809,20 @@ export class DocRouter {
 			...(r.ocrPages?.length ? { ocr: [...r.ocrPages], meta: keptMeta(r.meta) } : {}),
 		});
 		this.batchTerms += terms;
+	}
+
+	/** Commits so far (this session): what was worked out from the index is good until the next one. */
+	private commits = 0;
+	private langsSeen: { at: number; langs: FoundLang[] } | null = null;
+
+	/** The languages the indexed words are written in (scripts only); worked out again after a commit. */
+	langs(): FoundLang[] {
+		if (this.langsSeen && this.langsSeen.at === this.commits) return this.langsSeen.langs;
+		const words = new Set<string>();
+		for (const s of this.engine.segments) for (const t of s.terms) words.add(t);
+		const langs = langsOfWords(words);
+		this.langsSeen = { at: this.commits, langs };
+		return langs;
 	}
 
 	/**
@@ -1352,6 +1369,7 @@ export class DocRouter {
 			this.batch = [];
 			this.queue = null;
 			this.engine.load({ segments: [], dead: [] });
+			this.commits++;
 			this.segIds.clear();
 			this.storedSegments.clear();
 			this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment: 1 };

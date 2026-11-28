@@ -83,4 +83,46 @@ describe("the confirm of scan and image search", () => {
 		buttonNamed(document, "Use these")?.click();
 		expect(saved).toEqual(["en", "ar"]);
 	});
+
+	it("the languages dialog lists the vault's own languages first, keeps its place on a click and works with keys", () => {
+		let saved: string[] = [];
+		const m = new OcrLangs(new App() as never, {
+			chosen: ["en"],
+			installed: new Set(),
+			found: [
+				{ tag: "ar", words: 1200 },
+				{ tag: "el", words: 40 },
+			],
+			save: (l) => (saved = l),
+		});
+		m.open();
+		const groups = [...document.querySelectorAll<HTMLElement>(".fx-lg")];
+		expect(groups.map((g) => g.querySelector(".fx-lh")?.textContent)).toEqual([
+			"Found in the vault",
+			"Latin script",
+			"Other scripts",
+			"Chinese, Japanese and Korean",
+		]);
+		const names = (g: HTMLElement) => [...g.querySelectorAll(".nm")].map((n) => n.firstChild?.textContent);
+		expect(names(groups[0]!)).toEqual(["Arabic", "Greek"]);
+		expect(groups[0]!.textContent).toContain("1,200 words in the vault");
+		// Listed once: not again under Other scripts.
+		expect(names(groups[2]!)).not.toContain("Arabic");
+		const arabic = groups[0]!.querySelector<HTMLElement>(".fx-lr")!;
+		expect(arabic.getAttribute("role")).toBe("checkbox");
+		expect(arabic.getAttribute("aria-checked")).toBe("false");
+		arabic.click();
+		// The same row is updated in place (the list is not drawn again, so it keeps its scroll).
+		expect(groups[0]!.querySelector(".fx-lr")).toBe(arabic);
+		expect(arabic.getAttribute("aria-checked")).toBe("true");
+		expect(arabic.querySelector(".fx-ck")?.classList.contains("is-on")).toBe(true);
+		const greek = groups[0]!.querySelectorAll<HTMLElement>(".fx-lr")[1]!;
+		greek.dispatchEvent(new KeyboardEvent("keydown", { key: " " }));
+		expect(greek.getAttribute("aria-checked")).toBe("true");
+		expect(document.querySelector(".fx-lsum")?.textContent).toMatch(
+			/^English, Arabic, Greek · [\d.]+ MB to download$/,
+		);
+		buttonNamed(document, "Use these")?.click();
+		expect(saved).toEqual(["en", "ar", "el"]);
+	});
 });

@@ -151,6 +151,8 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 			return { ok: true };
 		case "docs:stats":
 			return r.stats();
+		case "docs:langs":
+			return r.langs();
 		case "docs:idle":
 			await r.idle();
 			return { ok: true };

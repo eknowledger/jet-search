@@ -1,4 +1,5 @@
 import type { DocMeaningInfo, DocMeaningMark, DocMeaningStats } from "../meaning/types";
+import type { FoundLang } from "../ocr/detect";
 import type { Estimate } from "../pool/estimate";
 import type { PoolStats } from "../pool/pool";
 import type { SkipReason } from "../pool/reasons";
@@ -138,6 +139,8 @@ export type DocRequest =
 	/** OCR's text for some pages of a file: indexed with the file, the pages marked done. */
 	| { op: "docs:ocr"; commit: OcrCommit }
 	| { op: "docs:stats" }
+	/** The languages the indexed words are written in (scripts only), for the OCR Languages window. */
+	| { op: "docs:langs" }
 	| { op: "docs:idle" }
 	| { op: "docs:clear" };
 
@@ -171,7 +174,9 @@ export type DocReply<R extends DocRequest> = R extends { op: "docs:query" }
 									? DocMeaningStats
 									: R extends { op: "docs:ocr-todo" }
 										? OcrTodo[]
-										: { ok: true };
+										: R extends { op: "docs:langs" }
+											? FoundLang[]
+											: { ok: true };
 
 /** Main thread to doc worker: a request, or the answer to the worker's own ask. */
 export type DocEnvelope = { id: number; req: DocRequest } | DocAskAnswer;
