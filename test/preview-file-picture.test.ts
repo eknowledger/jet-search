@@ -151,6 +151,38 @@ describe("the file itself in the preview", () => {
 		expect(p.el.querySelector(".fx-pv-pic")).toBeNull();
 	});
 
+	it("fetches the text of a page the row came without, and says so when the index has none", async () => {
+		const p = new Preview(new App() as never, document.body, () => {});
+		const asked: number[] = [];
+		const unit = { n: 4, label: "page 4" };
+		p.showFile(
+			new TFile("Files/a.docx"),
+			{
+				badge: "DOCX",
+				kind: "docx",
+				pages: 9,
+				units: [unit],
+				more: async (n) => {
+					asked.push(n);
+					return { label: "page 4", text: "the lentil soup", marks: [[4, 10]] };
+				},
+			},
+			4,
+		);
+		await flush();
+		expect(asked).toEqual([4]);
+		expect(p.el.querySelector(".fx-page")?.textContent).toContain("the lentil soup");
+		expect(p.el.querySelector(".fx-page mark")?.textContent).toBe("lentil");
+		p.showFile(
+			new TFile("Files/b.docx"),
+			{ badge: "DOCX", kind: "docx", pages: 9, units: [unit], more: async () => null },
+			4,
+		);
+		await flush();
+		expect(p.el.querySelector(".fx-page")?.textContent).toContain("no text in the index");
+		expect(p.el.querySelector(".fx-page")?.textContent).not.toContain("once it is read");
+	});
+
 	it("shows an image file as the picture above the text read from it, and nothing when it cannot be shown", async () => {
 		const p = new Preview(new App() as never, document.body, () => {});
 		const unit = { n: 1, label: "image", text: "Moonbridge kiosk receipt", marks: [] };

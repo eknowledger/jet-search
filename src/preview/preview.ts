@@ -205,6 +205,10 @@ export class Preview {
 			kind?: string;
 			/** The search's words, marked on the drawn page. */
 			terms?: readonly string[];
+			/** A page's text from the index, for a page the row came without (rows below the first few). */
+			more?: (
+				n: number,
+			) => Promise<{ label: string; text: string; marks: ReadonlyArray<readonly [number, number]> } | null>;
 			pages: number;
 			size?: number;
 			units: ReadonlyArray<{
@@ -273,20 +277,34 @@ export class Preview {
 				});
 			} else {
 				const box = fresh.createDiv({ cls: "fx-page" });
-				const full = u.label || `page ${u.n}`;
-				box.createEl("h5", { text: shortLabel(full).toUpperCase(), attr: { title: full } });
-				const text = u.text ?? "";
-				let pos = 0;
-				let first = true;
-				for (const [a, b] of [...(u.marks ?? [])].sort((x, y) => x[0] - y[0])) {
-					if (a < pos) continue;
-					box.appendText(text.slice(pos, a));
-					box.createEl("mark", { cls: `jet-pmark${first ? " is-current" : ""}`, text: text.slice(a, b) });
-					first = false;
-					pos = b;
-				}
-				box.appendText(text.slice(pos));
-				if (!text) box.appendText("The text of this page shows once it is read.");
+				const fill = (label: string, text: string, marks: ReadonlyArray<readonly [number, number]>): void => {
+					box.empty();
+					const full = label || `page ${u.n}`;
+					box.createEl("h5", { text: shortLabel(full).toUpperCase(), attr: { title: full } });
+					let pos = 0;
+					let first = true;
+					for (const [a, b] of [...marks].sort((x, y) => x[0] - y[0])) {
+						if (a < pos) continue;
+						box.appendText(text.slice(pos, a));
+						box.createEl("mark", { cls: `jet-pmark${first ? " is-current" : ""}`, text: text.slice(a, b) });
+						first = false;
+						pos = b;
+					}
+					box.appendText(text.slice(pos));
+				};
+				fill(u.label, u.text ?? "", u.marks ?? []);
+				// A row below the first few comes without its text: the index gives it now.
+				if (!u.text && f.more) {
+					const at = u.n;
+					void f
+						.more(at)
+						.then((x) => {
+							if (this.token !== token || this.bodyEl !== fresh) return;
+							if (x?.text) fill(x.label || u.label, x.text, x.marks);
+							else box.appendText("This page has no text in the index.");
+						})
+						.catch(() => undefined);
+				} else if (!u.text) box.appendText("This page has no text in the index.");
 			}
 			this.bodyEl.replaceWith(fresh);
 			this.bodyEl = fresh;

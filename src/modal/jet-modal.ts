@@ -360,6 +360,12 @@ export type ModalHost = {
 		setLayout(l: FilesLayout): void;
 		/** The Kind menu: every file, then each kind, then notes, with counts. */
 		kinds(): Array<{ want: KindWant; label: string; count: number }>;
+		/** A page's line from the index, the search's words marked (for a row listed without it). */
+		text?(
+			query: string,
+			path: string,
+			n: number,
+		): Promise<{ label: string; text: string; marks: ReadonlyArray<readonly [number, number]> } | null>;
 	};
 	/** Filters typed in the box or picked in the bar; absent: no filters. */
 	filters?: {
@@ -772,9 +778,16 @@ export class JetModal extends Modal {
 				const key = JSON.stringify([e.path, e.file.page, e.file.units.map((u) => u.text ?? "")]);
 				if (this.preview.path === e.path && this.previewKey === key) return;
 				this.previewKey = key;
+				const query = this.inputEl.value;
+				const text = this.host.files?.text?.bind(this.host.files);
 				this.preview.showFile(
 					file,
-					{ badge: e.badge ?? "", ...e.file, terms: e.hit?.terms ?? [] },
+					{
+						badge: e.badge ?? "",
+						...e.file,
+						terms: e.hit?.terms ?? [],
+						...(text ? { more: (n: number) => text(query, e.path, n) } : {}),
+					},
 					e.file.page,
 				);
 				return;

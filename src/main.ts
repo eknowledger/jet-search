@@ -885,6 +885,10 @@ export default class JetSearchPlugin extends Plugin {
 		this.host.files = {
 			layout,
 			setLayout: (l) => (this.filesLayoutNow = l),
+			text: async (query, path, n) => {
+				const [x] = await this.filesApi.excerpts(query, [{ path, n }]);
+				return x && x.n === n ? { label: x.label, text: x.text, marks: x.marks } : null;
+			},
 			kinds: () => {
 				const n = new Map<string, number>();
 				for (const f of this.app.vault.getFiles()) {
