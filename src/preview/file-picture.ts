@@ -7,6 +7,8 @@
  * window cannot show) simply has none.
  */
 
+import { normalize } from "../engine/analyzer";
+
 /** The part of pdf.js used here (Obsidian's build, 5.x). */
 export type PdfJsLib = {
 	getDocument(src: Record<string, unknown>): { promise: Promise<PdfDocument>; destroy(): Promise<void> };
@@ -22,7 +24,7 @@ type PdfPage = {
 	};
 	getTextContent(): Promise<{ items: Array<TextItem | { type: string }> }>;
 };
-export type TextItem = { str: string; transform: number[]; width: number; height: number };
+export type TextItem = { str: string; transform: number[]; width: number; height: number; dir?: string };
 
 /** A PDF larger than this is not drawn (the text preview stays): its bytes are read whole by the engine. */
 export const PICTURE_MAX_BYTES = 64 * 1024 * 1024;
@@ -32,7 +34,23 @@ const MAX_DPR = 2;
 /** A word's place on the drawn page, in CSS pixels from its top left corner. */
 export type MarkBox = { x: number; y: number; w: number; h: number };
 
-const fold = (s: string): string => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+/**
+ * A run's text folded as the index folds words (case, accents, Arabic letter forms, presentation forms and
+ * ligatures such as ﻻ), with where each folded character came from in the run.
+ */
+const folded = (s: string): { text: string; at: number[] } => {
+	let text = "";
+	const at: number[] = [];
+	let i = 0;
+	for (const ch of s) {
+		const f = normalize(ch);
+		for (let k = 0; k < f.length; k++) at.push(i);
+		text += f;
+		i += ch.length;
+	}
+	at.push(s.length);
+	return { text, at };
+};
 
 /**
  * Where the words are on the page: each text run that holds a word (at a word's start, as the index matched
@@ -46,13 +64,14 @@ export const markBoxes = (
 	scale: number,
 	measure: (s: string) => number,
 ): MarkBox[] => {
-	const words = [...new Set(terms.map(fold).filter((t) => t.length >= 2))];
+	const words = [...new Set(terms.map(normalize).filter((t) => t.length >= 2))];
 	if (!words.length) return [];
 	const out: MarkBox[] = [];
 	for (const it of items) {
 		if (!it.str || !it.width) continue;
-		const low = fold(it.str);
-		if (low.length !== it.str.length) continue;
+		const { text: low, at } = folded(it.str);
+		// Right to left (Arabic, Hebrew): the run's text starts at its right end.
+		const rtl = it.dir === "rtl";
 		const t = toPage(it.transform);
 		const [, b, c, d, e, f] = t as [number, number, number, number, number, number];
 		if (Math.abs(b) > 1e-3 || Math.abs(c) > 1e-3) continue;
@@ -65,12 +84,11 @@ export const markBoxes = (
 				if (i > 0 && /[\p{L}\p{N}]/u.test(low[i - 1]!)) continue;
 				let end = i + w.length;
 				while (end < low.length && /[\p{L}\p{N}]/u.test(low[end]!)) end++;
-				out.push({
-					x: e + measure(it.str.slice(0, i)) * ratio,
-					y: f - h,
-					w: measure(it.str.slice(i, end)) * ratio,
-					h: h * 1.15,
-				});
+				const a = at[i] as number;
+				const z = at[end] as number;
+				const before = measure(it.str.slice(0, a)) * ratio;
+				const width = measure(it.str.slice(a, z)) * ratio;
+				out.push({ x: rtl ? e + total * ratio - before - width : e + before, y: f - h, w: width, h: h * 1.15 });
 			}
 		}
 	}

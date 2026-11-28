@@ -24,6 +24,18 @@ describe("where the words are on a drawn page", () => {
 		expect(markBoxes([item("climate", 0, 100)], ["c", ""], same, 1, chars)).toEqual([]);
 	});
 
+	it("finds a word in Arabic presentation forms and ligatures, from the right end of a right-to-left run", () => {
+		// "ومن الحب يشرق" as pdf.js gives it: presentation forms, ﻻ-style ligatures folded like the index.
+		const run = {
+			...item("\ufbfe\ufeee\ufee3\ufee6 \ufe8d\ufedf\ufea4\ufe90 \ufef3\ufeb8\ufeae\ufed5", 0, 100),
+			dir: "rtl",
+		};
+		const [box] = markBoxes([run], ["الحب"], same, 1, chars);
+		// Letters 4–8 of 13 (one width each), counted from the right end at 130.
+		expect(box).toEqual({ x: 50, y: 90, w: 40, h: 11.5 });
+		expect(markBoxes([item("\ufefb\ufee3\ufe8e\ufee5", 0, 100)], ["لامان"], same, 1, chars)).toHaveLength(1);
+	});
+
 	it("skips turned text and empty runs", () => {
 		expect(markBoxes([item("climate", 0, 100, 10, true), item("", 0, 0)], ["climate"], same, 1, chars)).toEqual([]);
 	});
