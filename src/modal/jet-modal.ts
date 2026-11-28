@@ -64,6 +64,8 @@ export type Entry =
 			at?: { line: number; ch: number; len: number };
 			/** Shown dimmed: what a fix would find. */
 			dim?: boolean;
+			/** It holds every word it matched as typed (not only a word form, a prefix or a near spelling). */
+			asTyped?: boolean;
 			/** Why it matched beyond the text: "type = status-report", "via project", "summary". */
 			reasons?: string[];
 			/** For sorting. */

@@ -17,6 +17,8 @@ export type DocHitOut = {
 	kind: string;
 	score: number;
 	matched: number;
+	/** Query words the file holds as typed (not only a word form, a prefix or a near spelling). */
+	exact?: number;
 	/** Pages (or windows) in the file. */
 	pages: number;
 	/** Its best units: number (0 is the name and properties) and score. */

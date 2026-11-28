@@ -1040,6 +1040,7 @@ export class DocRouter {
 				kind: kindName(h.kind),
 				score: h.score,
 				matched: h.matched,
+				exact: h.exact,
 				pages: h.pages,
 				units: h.units.map((u) => ({ n: u.n, score: u.score })),
 			});

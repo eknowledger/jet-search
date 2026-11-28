@@ -480,3 +480,18 @@ describe("files input", () => {
 		expect(f.count).toBe(4);
 	});
 });
+
+describe("words held as typed", () => {
+	it("counts a file's words spelled as typed, apart from word forms, prefixes and typos", () => {
+		const e = new DocEngine();
+		e.add([
+			input(1, ["the climate report"]),
+			input(2, ["climates and climatic shifts"]),
+			input(3, ["report on climate"], "climate-report"),
+		]);
+		const exact = (q: string) => Object.fromEntries(search(e, q).map((h) => [h.fileId, h.exact]));
+		expect(exact("climate")).toMatchObject({ 1: 1, 3: 1 });
+		expect(exact("climate")[2] ?? 0).toBe(0);
+		expect(exact("climate report")).toMatchObject({ 1: 2, 3: 2 });
+	});
+});

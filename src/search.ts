@@ -105,6 +105,10 @@ const MAX_META = 20;
 /** Frontmatter keys Tier 0 already covers (aliases, tags) or that say nothing (position, styling). */
 const SKIP_PROPERTIES = new Set(["aliases", "alias", "tags", "tag", "cssclasses", "cssclass", "position"]);
 
+/** Every marked span of a name is a whole word of it ("Climate" in "Climate report", not "Clim"). */
+const wholeWords = (text: string, ranges: ReadonlyArray<readonly [number, number]>): boolean =>
+	ranges.length > 0 && ranges.every(([, b]) => b >= text.length || !/[\p{L}\p{N}]/u.test(text[b] as string));
+
 /**
  * Answers the modal's text: Tier 0 names in the same frame, then the worker's
  * ranked full text, merged so the selection stays put: titles first for a
@@ -659,6 +663,7 @@ export class Search {
 					titleRanges: h.field === "name" ? h.ranges : [],
 					badge: h.field === "alias" ? h.text : h.field === "path" ? "path" : undefined,
 					hit: { terms: reply?.terms ?? [] },
+					...(h.exact || wholeWords(h.text, h.ranges) ? { asTyped: true } : {}),
 				}),
 			);
 			if (titles.length >= MAX_TITLES) break;
@@ -677,6 +682,7 @@ export class Search {
 				this.item(file, now, {
 					excerpt: ex ? { text: ex.text, marks: ex.marks, more: ex.more } : null,
 					hit: { terms: reply?.terms ?? [], offset: ex?.reason ? undefined : ex?.offset },
+					...(h.matched > 0 && h.exact >= h.matched ? { asTyped: true } : {}),
 					...(ex?.reason ? { reasons: [...this.reasons(h.path), ex.reason] } : {}),
 				}),
 			);

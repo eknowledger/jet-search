@@ -25,6 +25,8 @@ const TYPOS_BELOW = 3;
 const TYPO_MIN_DF = 2;
 /** Prefix expansions of a one- or two-letter word, at most (64 otherwise, as notes). */
 const SHORT_PREFIX_LIMIT = 8;
+/** An expansion this strong is the word as typed: the exact term, or the bare Arabic form of it. */
+const EXACT_MIN = 0.95;
 /** Matching pages listed per file. */
 const PAGES = 3;
 /** Small segments past which they are merged together (one big segment plus a few small ones). */
@@ -41,6 +43,8 @@ export type DocHit = {
 	matched: number;
 	/** Typo edits of the best expansions, summed over the words. */
 	edits: number;
+	/** Query words the file holds as typed (or, typed with the article, the bare Arabic word). */
+	exact: number;
 	/** Its best units, best first (up to 3). */
 	units: DocHitUnit[];
 	/** Pages (slides, sheets…) in the file. */
@@ -79,6 +83,10 @@ class Scratch {
 	readonly fTotal: Float32Array;
 	readonly fMatched: Uint16Array;
 	readonly fEdits: Uint16Array;
+	/** Query words held as typed: `fExactW` stamps the word, `fExactQ` the query. */
+	readonly fExact: Uint16Array;
+	readonly fExactW: Uint32Array;
+	readonly fExactQ: Uint32Array;
 	readonly fQ: Uint32Array;
 	readonly fX: Uint32Array;
 	/** Per file: its best units (PAGES slots each) and their scores. */
@@ -132,6 +140,9 @@ class Scratch {
 		this.fTotal = new Float32Array(files);
 		this.fMatched = new Uint16Array(files);
 		this.fEdits = new Uint16Array(files);
+		this.fExact = new Uint16Array(files);
+		this.fExactW = new Uint32Array(files);
+		this.fExactQ = new Uint32Array(files);
 		this.fQ = new Uint32Array(files);
 		this.fX = new Uint32Array(files);
 		this.topU = new Int32Array(files * PAGES);
@@ -150,7 +161,7 @@ const markDead = (part: Part, f: number): void => {
 	part.deadUnits += (part.seg.fileFirst[f + 1] as number) - (part.seg.fileFirst[f] as number);
 };
 
-type Candidate = { p: number; f: number; matched: number; edits: number; score: number };
+type Candidate = { p: number; f: number; matched: number; edits: number; exact: number; score: number };
 const better = (a: Candidate, b: Candidate): boolean =>
 	a.matched !== b.matched ? a.matched > b.matched : a.score > b.score;
 
@@ -438,9 +449,18 @@ export class DocEngine {
 				const idfF = Math.log(1 + (NF - filesWith + 0.5) / (filesWith + 0.5));
 				pageMax = Math.max(pageMax, x.w * idfU);
 				fileMax = Math.max(fileMax, x.w * idfF);
+				const asTyped = x.w >= EXACT_MIN && x.e === 0;
 				for (const p of parts) {
 					const s = p.scratch as Scratch;
 					for (const f of s.touchedX) {
+						if (asTyped && s.fExactW[f] !== W) {
+							s.fExactW[f] = W;
+							if (s.fExactQ[f] !== Q) {
+								s.fExactQ[f] = Q;
+								s.fExact[f] = 0;
+							}
+							s.fExact[f] = (s.fExact[f] as number) + 1;
+						}
 						const tf = s.fTf[f] as number;
 						const c = (x.w * idfF * (K1 + 1) * tf) / (tf + (s.fNorm[f] as number));
 						if (single) {
@@ -589,7 +609,8 @@ export class DocEngine {
 					if (allFiles && m !== n) continue;
 				}
 				const score = allFiles ? fused : fused * (m / n) ** 2;
-				top.push({ p: pi, f, matched: m, edits: s.fEdits[f] as number, score });
+				const exact = s.fExactQ[f] === Q ? (s.fExact[f] as number) : 0;
+				top.push({ p: pi, f, matched: m, edits: s.fEdits[f] as number, exact, score });
 			}
 			s.qFiles.length = 0;
 		});
@@ -614,6 +635,7 @@ export class DocEngine {
 				score: c.score,
 				matched: c.matched,
 				edits: c.edits,
+				exact: c.exact,
 				units: list,
 				pages: seg.pages[c.f] as number,
 			};

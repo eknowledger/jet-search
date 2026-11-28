@@ -269,7 +269,10 @@ export class FilesSearch {
 					if (!st) return [];
 					const units = w.nameOnly ? h.units.filter((u) => u.n === 0) : h.units;
 					const m = h.meaning ? { meaning: { by: h.meaning.by } } : {};
-					return [fileItem({ path: h.path, pages: h.pages, units, ...st, ...m }, lines, r.terms, now)];
+					const asTyped = h.matched > 0 && (h.exact ?? 0) >= h.matched ? { asTyped: true } : {};
+					return [
+						fileItem({ path: h.path, pages: h.pages, units, ...st, ...m, ...asTyped }, lines, r.terms, now),
+					];
 				});
 			const words = text.split(/\s+/u).filter((w) => w && !w.startsWith("-")).length || 1;
 			const listed = kept.slice(0, FILE_ROWS);

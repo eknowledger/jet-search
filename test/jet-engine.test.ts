@@ -470,3 +470,23 @@ describe("for the answers re-rank (experiment)", () => {
 		expect(any).toContain("Pebble.md");
 	});
 });
+
+describe("words held as typed", () => {
+	it("counts a note's words spelled as typed, apart from word forms and prefixes", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["en", "ar"] });
+		e.build([
+			note("Soup.md", "حبة واحدة من الليمون"),
+			note("Love.md", "ومن الحب يشرق نور"),
+			note("Bare.md", "حب الوطن"),
+			note("Runs.md", "She runs every morning."),
+			note("Run.md", "A run in the park."),
+		]);
+		const exact = (q: string) =>
+			Object.fromEntries(e.query(parseQuery(q), { now: 0 }).hits.map((h) => [h.path, h.exact]));
+		// Typed with the article: the word with it, or the bare word, as typed; "حبة" is another word.
+		expect(exact("الحب")).toMatchObject({ "Love.md": 1, "Bare.md": 1, "Soup.md": 0 });
+		expect(exact("run")).toMatchObject({ "Run.md": 1, "Runs.md": 0 });
+		expect(exact("run park")["Run.md"]).toBe(2);
+	});
+});

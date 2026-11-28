@@ -56,6 +56,8 @@ export type FileHitIn = {
 	size: number;
 	/** When the search went by meaning: how this file was found ("meaning": no word of it is in the file). */
 	meaning?: { by: "words" | "meaning" | "both" };
+	/** It holds every word it matched as typed (not only a word form, a prefix or a near spelling). */
+	asTyped?: boolean;
 };
 
 /** The name a file row shows: the file name without its extension. */
@@ -109,6 +111,7 @@ export const fileItem = (
 		reasons: best.label ? [shortLabel(best.label)] : [],
 		excerpt: best.text ? { text: best.text, marks: best.marks ?? [], more: 0 } : null,
 		hit: { terms },
+		...(h.asTyped ? { asTyped: true } : {}),
 		mtime: h.mtime,
 		ctime: h.ctime,
 		file: { kind, pages: h.pages, page: best.n, units, size: h.size },
@@ -144,20 +147,28 @@ export const rowKey = (e: Entry): string | null =>
 
 type Item = Extract<Entry, { type: "item" }>;
 
-/**
- * Notes and files in one list. Notes carry no score that compares with a file's, so each list keeps
- * its own order and the two take turns by rank (reciprocal rank, a note first on a tie): a strong
- * file cannot push the first note down more than one row.
- */
-export const fuse = (notes: readonly Item[], files: readonly Item[]): Item[] => {
-	const out: Item[] = [];
+/** Two lists taking turns by rank (reciprocal rank with the same k for both): equal ranks alternate, a note first. */
+const turns = (notes: readonly Item[], files: readonly Item[], out: Item[]): void => {
 	let i = 0;
 	let j = 0;
 	while (i < notes.length || j < files.length) {
-		// 1/(k + rank) with the same k for both: equal ranks alternate, a note first.
 		if (j >= files.length || (i < notes.length && i <= j)) out.push(notes[i++] as Item);
 		else out.push(files[j++] as Item);
 	}
+};
+
+/**
+ * Notes and files in one list. Notes carry no score that compares with a file's, so each list keeps
+ * its own order and the two take turns by rank, a note first on a tie. What both can say is whether a
+ * row holds the words as typed: those rows come first (taking turns), then the rows found only by a
+ * word form, a prefix or a near spelling, so a note with "حبة" does not come before a file with "الحب".
+ */
+export const fuse = (notes: readonly Item[], files: readonly Item[]): Item[] => {
+	const out: Item[] = [];
+	const typed = (e: Item): boolean => e.asTyped === true;
+	const not = (e: Item): boolean => e.asTyped !== true;
+	turns(notes.filter(typed), files.filter(typed), out);
+	turns(notes.filter(not), files.filter(not), out);
 	return out;
 };
 

@@ -9,7 +9,8 @@ import { STEMMERS, stemmable } from "./stem";
 import { typoMatches } from "./typos";
 
 /** One result: the note, its score, how many query words it matched, and its typo edits in total. */
-export type Hit = { path: string; score: number; matched: number; edits: number };
+/** `exact`: the query words the note holds as typed (or, typed with the article, the bare Arabic word). */
+export type Hit = { path: string; score: number; matched: number; edits: number; exact: number };
 export type QueryResult = {
 	hits: Hit[];
 	terms: string[];
@@ -60,6 +61,8 @@ const RARE_OTHERS = 0.25;
 const FREEZE = 256;
 const MAX_SEGMENTS = 24;
 const DAY = 86_400_000;
+/** An expansion this strong is the word as typed: the exact term, or the bare Arabic form of it. */
+const EXACT_MIN = 0.95;
 
 export type { EngineConfig } from "./expand";
 
@@ -71,6 +74,9 @@ class Scratch {
 	readonly inName: Uint32Array;
 	readonly wInName: Uint8Array;
 	readonly edits: Uint16Array;
+	/** Query words held as typed; `wExact` stamps the word being scored. */
+	readonly exact: Uint16Array;
+	readonly wExact: Uint32Array;
 	readonly qStamp: Uint32Array;
 	readonly best: Float32Array;
 	readonly bestEdits: Uint8Array;
@@ -88,6 +94,8 @@ class Scratch {
 		this.inName = new Uint32Array(n);
 		this.wInName = new Uint8Array(n);
 		this.edits = new Uint16Array(n);
+		this.exact = new Uint16Array(n);
+		this.wExact = new Uint32Array(n);
 		this.qStamp = new Uint32Array(n);
 		this.best = new Float32Array(n);
 		this.bestEdits = new Uint8Array(n);
@@ -99,7 +107,15 @@ class Scratch {
 }
 
 type Part = { seg: Segment; dead: Uint8Array | null; scratch: Scratch; path: (d: number) => string };
-type Candidate = { part: Part; d: number; matched: number; edits: number; score: number; allInName: boolean };
+type Candidate = {
+	part: Part;
+	d: number;
+	matched: number;
+	edits: number;
+	exact: number;
+	score: number;
+	allInName: boolean;
+};
 
 /** The edits-first key: more words matched, then fewer typo edits, then higher score. */
 const byKey = (a: Candidate, b: Candidate): boolean =>
@@ -309,6 +325,7 @@ export class JetEngine implements SearchEngine {
 					const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
 					// The exact spelling (or the bare Arabic form) counts in full; anything else less for a rare word.
 					const weight = rare[i] && x.w < 0.9 && x.e === 0 ? x.w * RARE_OTHERS : x.w;
+					const asTyped = x.w >= EXACT_MIN && x.e === 0;
 					s.e++;
 					const touchedE: number[] = [];
 					for (let k = seg.metaOff[x.t] as number, end = seg.metaOff[x.t + 1] as number; k < end; k++) {
@@ -326,6 +343,7 @@ export class JetEngine implements SearchEngine {
 								touchedW.push(d);
 							}
 							s.wInName[d] = 1;
+							if (asTyped) s.wExact[d] = s.w;
 						}
 					}
 					// Body postings, decoded inline: (doc gap, count) varint pairs.
@@ -352,6 +370,7 @@ export class JetEngine implements SearchEngine {
 						}
 					}
 					if (touchedE.length) terms.add(term);
+					if (asTyped) for (const doc of touchedE) s.wExact[doc] = s.w;
 					// Max over a word's expansions: forty "exp…" words do not add up.
 					for (const doc of touchedE) {
 						const c =
@@ -380,8 +399,10 @@ export class JetEngine implements SearchEngine {
 						s.matched[doc] = 0;
 						s.inName[doc] = 0;
 						s.edits[doc] = 0;
+						s.exact[doc] = 0;
 						touchedQ.push(doc);
 					}
+					if (s.wExact[doc] === s.w) s.exact[doc] = (s.exact[doc] as number) + 1;
 					if (s.wInName[doc]) s.inName[doc] = (s.inName[doc] as number) + 1;
 					s.total[doc] = (s.total[doc] as number) + (s.best[doc] as number);
 					s.matched[doc] = (s.matched[doc] as number) + 1;
@@ -421,6 +442,7 @@ export class JetEngine implements SearchEngine {
 					d,
 					matched: s.matched[d] as number,
 					edits: s.edits[d] as number,
+					exact: s.exact[d] as number,
 					score: s.total[d] as number,
 					allInName: s.inName[d] === n,
 				});
@@ -446,9 +468,13 @@ export class JetEngine implements SearchEngine {
 			top.push(c);
 		}
 		return {
-			hits: top
-				.sorted()
-				.map((c) => ({ path: c.part.path(c.d), score: c.score, matched: c.matched, edits: c.edits })),
+			hits: top.sorted().map((c) => ({
+				path: c.part.path(c.d),
+				score: c.score,
+				matched: c.matched,
+				edits: c.edits,
+				exact: c.exact,
+			})),
 			terms: [...terms],
 			rare: rare.every(Boolean),
 		};

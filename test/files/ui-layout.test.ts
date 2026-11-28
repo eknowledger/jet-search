@@ -182,6 +182,29 @@ describe("where files appear", () => {
 		const n = [note("A"), note("B"), note("C")];
 		expect(fuse(n, [files[0] as FileItem]).map((e) => e.title)).toEqual(["A", "x", "B", "C"]);
 	});
+
+	it("fuse: rows with the words as typed come first, taking turns; then the rest", () => {
+		const typed = <T extends { asTyped?: boolean }>(e: T): T => ({ ...e, asTyped: true });
+		const f = (t: string, asTyped = false) => ({
+			...(files[0] as FileItem),
+			title: t,
+			...(asTyped ? { asTyped } : {}),
+		});
+		// A note found by a word form ("حبة" for "الحب") goes below the files that hold the word.
+		expect(fuse([note("soup")], [f("pdf", true), f("epub", true)]).map((e) => e.title)).toEqual([
+			"pdf",
+			"epub",
+			"soup",
+		]);
+		expect(fuse([typed(note("A")), note("B")], [f("x"), f("y", true)]).map((e) => e.title)).toEqual([
+			"A",
+			"y",
+			"B",
+			"x",
+		]);
+		// No row holds the words as typed (a word being typed): the turns are as before.
+		expect(fuse([note("A"), note("B")], [f("x")]).map((e) => e.title)).toEqual(["A", "x", "B"]);
+	});
 });
 
 describe("no row above the selection after the first paint", () => {
