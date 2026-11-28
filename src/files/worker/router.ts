@@ -57,14 +57,18 @@ const PHRASE_FILES = 60;
 const PHRASE_TEXT = 8_000_000;
 
 /**
- * What a search asks to find as written, in order: its quoted phrases, and each run of Chinese or Japanese
- * characters of three or more (indexed as overlapping pairs, which alone would match "東京市、京都市" for 東京都).
+ * What a search asks to find as written, in order: its quoted phrases; each run of Chinese or Japanese
+ * characters of three or more (indexed as overlapping pairs, which alone would match "東京市、京都市" for 東京都);
+ * and each date, time or figure in parts ("2020-06-20", "00:22:03", "34.90"), indexed as its numbers.
  */
 export const phrasesOf = (text: string): string[] => {
 	const quoted = [...text.matchAll(/["“”«»]([^"“”«»]+)["“”«»]/gu)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
 	const rest = text.replace(/["“”«»][^"“”«»]*["“”«»]/gu, " ");
 	const runs = rest.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}ー]{3,}/gu) ?? [];
-	return [...quoted, ...runs];
+	const figures = [...rest.matchAll(/(^|[^\p{L}\p{N}])(\p{N}+(?:[-:./,]\p{N}+)+)(?![\p{L}\p{N}])/gu)].map(
+		(m) => m[2] as string,
+	);
+	return [...quoted, ...runs, ...figures];
 };
 
 /** Decoded text chunks kept for excerpts (Tab through a file's pages reads one chunk). */

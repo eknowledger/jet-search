@@ -315,6 +315,17 @@ describe("doc router: words as written", () => {
 		expect((await r.search('"policy selections"')).hits[0]?.units[0]?.n).toBeGreaterThan(0);
 	});
 
+	it("keeps a date or a time typed in parts together", async () => {
+		const v = new Vault()
+			.put("Docs/run.txt", "Run logged on 2020-06-20 at 00:22:03.")
+			.put("Docs/spread.txt", "In 2020 we ran 20 times in month 06.");
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect((await r.search("2020-06-20")).hits.map((h) => h.path)).toEqual(["Docs/run.txt"]);
+		expect((await r.search("00:22:03")).hits.map((h) => h.path)).toEqual(["Docs/run.txt"]);
+	});
+
 	it("finds a file by its name typed with the extension", async () => {
 		const v = new Vault()
 			.put("Docs/CITATION.bib", "@misc{x, title={Walnut}}")
