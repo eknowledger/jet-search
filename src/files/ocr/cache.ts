@@ -22,8 +22,15 @@ export type OcrCache = {
 	clear(): Promise<void>;
 };
 
-/** Bump when the OCR output for the same picture and route changes: older entries are not used. */
-export const OCR_VERSION = 1;
+/**
+ * Bump when the OCR output for the same picture and route changes: older entries are not used, and pages
+ * the files index has from an older OCR are read again. 2: right-to-left lines in reading order.
+ */
+export const OCR_VERSION = 2;
+
+/** What reads pages now: OCR's version and the models the languages pick. Pages read otherwise are read again. */
+export const ocrSignature = (plan: { tess: readonly string[]; rec: readonly string[] }): string =>
+	`${OCR_VERSION}|${plan.tess.join("+")}|${plan.rec.join("+")}`;
 
 export const cacheKey = (contentSha: string, route: string): string => `${OCR_VERSION}|${route}|${contentSha}`;
 

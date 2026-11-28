@@ -111,6 +111,7 @@ type Parsed = {
 	/** Pages only OCR reads, those it has done, and the properties kept for indexing again with their text. */
 	ocr?: number[];
 	ocrDone?: number[];
+	ocrSig?: string;
 	meta?: FileRow["meta"];
 };
 
@@ -807,13 +808,16 @@ export class DocRouter {
 		this.batchTerms += terms;
 	}
 
-	/** Pages OCR still has to read, file by file (indexed files only; a picture is its unit 1). */
-	ocrTodo(): OcrTodo[] {
+	/**
+	 * Pages OCR still has to read, file by file (indexed files only; a picture is its unit 1). With `sig`
+	 * (what reads now), pages done by an older OCR or other languages are listed again.
+	 */
+	ocrTodo(sig?: string): OcrTodo[] {
 		const out: OcrTodo[] = [];
 		const image = kindCode("image");
 		for (const row of this.rows.values()) {
 			if (row.state !== "indexed" || !row.ocr?.length) continue;
-			const done = new Set(row.ocrDone ?? []);
+			const done = new Set(sig && row.ocrSig !== sig ? [] : (row.ocrDone ?? []));
 			const pages = row.ocr.filter((n) => !done.has(n));
 			if (pages.length)
 				out.push({ path: row.path, size: row.size, mtime: row.mtime, pages, image: row.kind === image });
@@ -834,12 +838,18 @@ export class DocRouter {
 					if (!this.d.writer || !row || row.state !== "indexed" || !row.ocr?.length) return;
 					if (row.size !== c.size || row.mtime !== c.mtime) return;
 					const marked = new Set(row.ocr);
-					const done = [...new Set([...(row.ocrDone ?? []), ...c.done.filter((n) => marked.has(n))])];
+					// Read by another OCR (a new version, other languages): its earlier pages count again.
+					const again = !!c.sig && row.ocrSig !== c.sig && !!row.ocrDone?.length;
+					const before = again ? [] : (row.ocrDone ?? []);
+					const ours = c.done.filter((n) => marked.has(n));
+					const done = [...new Set([...before, ...ours])];
 					const left = row.ocr.some((n) => !done.includes(n));
 					const units = c.units.filter((u) => marked.has(u.n) && u.text.trim());
-					if (!units.length) {
+					const sig = c.sig ? { ocrSig: c.sig } : row.ocrSig ? { ocrSig: row.ocrSig } : {};
+					if (!units.length && !again) {
 						// Nothing found on these pages: they are done, the entry stays as it is.
 						row.ocrDone = done;
+						if (c.sig) row.ocrSig = c.sig;
 						if (!left && row.reason === "ocr-needed") delete row.reason;
 						await this.d.store.putFiles([row]);
 						this.d.onProgress?.();
@@ -848,6 +858,8 @@ export class DocRouter {
 					const by = new Map<number, FileUnit>();
 					for (const [n, label, text] of await unpackText(await this.d.store.readText(row.id)))
 						by.set(n, { n, label, text });
+					// The pages read now replace what an earlier reading found on them, text or not.
+					if (again) for (const n of ours) by.delete(n);
 					for (const u of units) by.set(u.n, { n: u.n, label: u.label, text: u.text });
 					const all = [...by.values()].sort((a, b) => a.n - b.n);
 					const r: FileReadResult = {
@@ -881,6 +893,7 @@ export class DocRouter {
 						pages: row.pages ?? all.filter((u) => u.n > 0).length,
 						ocr: row.ocr,
 						ocrDone: done,
+						...sig,
 						meta: row.meta,
 					});
 					this.batchTerms += terms;
@@ -941,6 +954,8 @@ export class DocRouter {
 			}
 			if (b.ocrDone?.length) row.ocrDone = b.ocrDone;
 			else delete row.ocrDone;
+			if (b.ocrDone?.length && b.ocrSig) row.ocrSig = b.ocrSig;
+			else delete row.ocrSig;
 			putFiles.push(row);
 			dropText.push(row.id);
 			for (const k of this.chunkCache.keys()) if (k.startsWith(`${row.id}:`)) this.chunkCache.delete(k);

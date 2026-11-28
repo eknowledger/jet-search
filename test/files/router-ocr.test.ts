@@ -136,6 +136,40 @@ describe("doc router: text from OCR", () => {
 		expect(paths(r, "moonbridge")).toEqual(["Scans/lease.pdf"]);
 	});
 
+	it("reads pages again when OCR changed (a new version, other languages), and drops what the old reading found", async () => {
+		const v = vault();
+		const store = memoryDocStore();
+		const r = router(v, store);
+		await r.diff(v.items(), true);
+		await r.idle();
+		const img = (units: FileUnit[], sig: string) => ({ ...commit(v, "Inbox/IMG_1.png", units, [1]), sig });
+		await r.ocrCommit(img([{ n: 1, label: "image", text: "ةبتكم reversed" }], "1|eng|v6"));
+		await r.idle();
+		expect(r.ocrTodo("1|eng|v6").map((t) => t.path)).toEqual(["Scans/lease.pdf"]);
+		// Without a signature (an older caller) nothing changes.
+		expect(r.ocrTodo().map((t) => t.path)).toEqual(["Scans/lease.pdf"]);
+		// Another OCR: the picture is listed again, with all its pages.
+		expect(r.ocrTodo("2|eng+ara|v6+arabic")).toEqual([
+			expect.objectContaining({ path: "Inbox/IMG_1.png", pages: [1] }),
+			expect.objectContaining({ path: "Scans/lease.pdf", pages: [2, 3] }),
+		]);
+		await r.ocrCommit(img([{ n: 1, label: "image", text: "مكتبة library" }], "2|eng+ara|v6+arabic"));
+		await r.idle();
+		expect(paths(r, "مكتبة")).toEqual(["Inbox/IMG_1.png"]);
+		expect(paths(r, "reversed")).toEqual([]);
+		expect(r.ocrTodo("2|eng+ara|v6+arabic").map((t) => t.path)).toEqual(["Scans/lease.pdf"]);
+		// The signature is kept with the row: a restart still knows what read it.
+		const r2 = router(v, store);
+		await r2.diff(v.items(), true);
+		await r2.idle();
+		expect(r2.ocrTodo("2|eng+ara|v6+arabic").map((t) => t.path)).toEqual(["Scans/lease.pdf"]);
+		// Read again and nothing found this time: the old text goes.
+		await r2.ocrCommit(img([], "3|eng|v6"));
+		await r2.idle();
+		expect(paths(r2, "library")).toEqual([]);
+		expect(r2.ocrTodo("3|eng|v6").map((t) => t.path)).toEqual(["Scans/lease.pdf"]);
+	});
+
 	it("a picture's text is its unit 1", async () => {
 		const v = vault();
 		const r = router(v);

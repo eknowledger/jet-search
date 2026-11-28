@@ -230,9 +230,9 @@ export class JetFiles {
 	}
 
 	/** Pages and pictures waiting for OCR (scan and image search). */
-	async ocrTodo(): Promise<OcrTodo[]> {
+	async ocrTodo(sig?: string): Promise<OcrTodo[]> {
 		await this.ready();
-		return this.client.call({ op: "docs:ocr-todo" });
+		return this.client.call({ op: "docs:ocr-todo", ...(sig ? { sig } : {}) });
 	}
 
 	/** OCR's text for some pages of a file, into the index. */

@@ -85,7 +85,15 @@ export type DocConfig = {
 };
 
 /** OCR's text for some pages of a file (or a picture's unit 1), and the pages it has done (text found or not). */
-export type OcrCommit = { path: string; size: number; mtime: number; units: FileUnit[]; done: number[] };
+export type OcrCommit = {
+	path: string;
+	size: number;
+	mtime: number;
+	units: FileUnit[];
+	done: number[];
+	/** What read them (OCR's version and models): pages read by something else are read again. */
+	sig?: string;
+};
 
 /** A file whose pages wait for OCR: the pages still to read and whether it is a picture (unit 1). */
 export type OcrTodo = { path: string; size: number; mtime: number; pages: number[]; image: boolean };
@@ -126,7 +134,7 @@ export type DocRequest =
 	| { op: "docs:rebuild"; mode: "all" | "changed" }
 	| { op: "docs:pause"; on: boolean }
 	/** Pages and pictures waiting for OCR, file by file. */
-	| { op: "docs:ocr-todo" }
+	| { op: "docs:ocr-todo"; sig?: string }
 	/** OCR's text for some pages of a file: indexed with the file, the pages marked done. */
 	| { op: "docs:ocr"; commit: OcrCommit }
 	| { op: "docs:stats" }

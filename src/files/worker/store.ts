@@ -50,6 +50,8 @@ export type FileRow = {
 	/** Pages (units) only OCR can read, as the reader marked them (a picture is unit 1); and those OCR has done. */
 	ocr?: number[];
 	ocrDone?: number[];
+	/** What read the done pages (OCR's version and models): another reading lists them again. */
+	ocrSig?: string;
 	/** A file with such pages: the reader's properties, kept so it can be indexed again with its OCR text. */
 	meta?: { title?: string; author?: string; subject?: string; keywords?: string };
 };

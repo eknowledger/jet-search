@@ -145,7 +145,7 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 			r.pause(req.on);
 			return { ok: true };
 		case "docs:ocr-todo":
-			return r.ocrTodo();
+			return r.ocrTodo(req.sig);
 		case "docs:ocr":
 			await r.ocrCommit(req.commit);
 			return { ok: true };

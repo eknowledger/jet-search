@@ -43,6 +43,7 @@ import { FILE_KINDS, KIND_LABEL, kindOf } from "./files/ui/kinds";
 import { wantedExt } from "./files/ui/families";
 import type { DocConfig } from "./files/worker/protocol";
 import { Ocr } from "./files/ocr";
+import { ocrSignature } from "./files/ocr/cache";
 import { OcrRun } from "./files/ocr/run";
 import { IMAGE_EXTENSIONS } from "./files/readers/exts";
 
@@ -723,12 +724,15 @@ export default class JetSearchPlugin extends Plugin {
 		if (!f || !s.filesOcr || this.ocrRun || this.unloaded) return;
 		const ocr = this.ocr;
 		const langs = s.filesOcrLangs;
+		const plan = ocr.plan(langs);
+		// Pages read by an older OCR, or for other languages, are read again.
+		const sig = ocrSignature(plan);
 		const run = new OcrRun({
-			plan: ocr.plan(langs),
+			plan,
 			installed: () => ocr.installed(),
 			queue: (q) => ocr.queue({ langs, idle: q.idle, onResult: q.onResult, onProgress: q.onProgress }),
-			todo: () => f.ocrTodo(),
-			commit: (c) => f.ocrCommit(c),
+			todo: () => f.ocrTodo(sig),
+			commit: (c) => f.ocrCommit({ ...c, sig }),
 			url: (p) => f.urlOf(p),
 			read: (p) => f.readBinary(p),
 			onChange: (_st, indexed) => this.ocrChanged(indexed),

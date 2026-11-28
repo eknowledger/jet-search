@@ -39,6 +39,8 @@ import { FILES_MAX_MB } from "./data";
 import { FAMILIES, type FamilyId, PILLS, parseExts, shortExts, TEXT_EXTS } from "./files/ui/families";
 import { ASK_MS, limitText, sizeText, spanText, within } from "./files/ui/api";
 import { BuildConfirm, FAST_CORES, OcrConfirm, OcrLangs } from "./files/ui/confirms";
+import { ocrSignature } from "./files/ocr/cache";
+import { langPlan } from "./files/ocr/langs";
 import { ocrOffer } from "./files/ocr/offer";
 import { IMAGE_EXTENSIONS } from "./files/readers/exts";
 import { excluder } from "./index/gather";
@@ -1372,7 +1374,8 @@ export class JetSettingTab extends PluginSettingTab {
 		// This window's WebGPU (the OCR worker's is the same browser's); no worker is started for the confirm.
 		const webgpu = typeof navigator !== "undefined" && "gpu" in navigator;
 		const offer = async () => {
-			const todo = files?.client.running ? await within(files.ocrTodo(), ASK_MS, []) : [];
+			const sig = ocrSignature(langPlan(s.filesOcrLangs));
+			const todo = files?.client.running ? await within(files.ocrTodo(sig), ASK_MS, []) : [];
 			const pages = todo.filter((t) => !t.image).reduce((a, t) => a + t.pages.length, 0);
 			const installed = await ocr.installed().catch(() => new Set<string>());
 			return ocrOffer({ pages, images }, s.filesOcrLangs, { installed, webgpu });
