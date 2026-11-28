@@ -31,6 +31,10 @@ export const PICTURE_MAX_BYTES = 64 * 1024 * 1024;
 /** Pixels drawn per CSS pixel, at most (a sharp page on a Retina screen, no more). */
 const MAX_DPR = 2;
 
+/** Letters of scripts the index does not cut at spaces: Han, kana, Hangul, Thai, Lao, Khmer, Myanmar, Tibetan. */
+const UNSPACED =
+	/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\p{sc=Tibetan}]/u;
+
 /** A word's place on the drawn page, in CSS pixels from its top left corner. */
 export type MarkBox = { x: number; y: number; w: number; h: number };
 
@@ -79,11 +83,13 @@ export const markBoxes = (
 		const total = measure(it.str) || 1;
 		const ratio = (it.width * scale) / total;
 		for (const w of words) {
+			// Scripts written without spaces (Chinese, Japanese, Thai…) and Korean, which the index cuts in pieces:
+			// the piece itself wherever it is. Other scripts: at a word's start ("tax" marks "taxes", not "syntax").
+			const unspaced = UNSPACED.test(w);
 			for (let i = low.indexOf(w); i >= 0; i = low.indexOf(w, i + 1)) {
-				// At a word's start only ("tax" marks "taxes", not "syntax").
-				if (i > 0 && /[\p{L}\p{N}]/u.test(low[i - 1]!)) continue;
+				if (!unspaced && i > 0 && /[\p{L}\p{N}]/u.test(low[i - 1]!)) continue;
 				let end = i + w.length;
-				while (end < low.length && /[\p{L}\p{N}]/u.test(low[end]!)) end++;
+				while (!unspaced && end < low.length && /[\p{L}\p{M}\p{N}]/u.test(low[end]!)) end++;
 				const a = at[i] as number;
 				const z = at[end] as number;
 				const before = measure(it.str.slice(0, a)) * ratio;

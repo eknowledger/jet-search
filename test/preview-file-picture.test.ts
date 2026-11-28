@@ -36,6 +36,16 @@ describe("where the words are on a drawn page", () => {
 		expect(markBoxes([item("\ufefb\ufee3\ufe8e\ufee5", 0, 100)], ["لامان"], same, 1, chars)).toHaveLength(1);
 	});
 
+	it("marks a piece of a word in scripts without spaces, and a word with its vowel signs", () => {
+		expect(markBoxes([item("首都東京都庁", 0, 100)], ["東京"], same, 1, chars)).toEqual([
+			{ x: 20, y: 90, w: 20, h: 11.5 },
+		]);
+		expect(markBoxes([item("ประเทศไทย", 0, 100)], ["ไทย"], same, 1, chars)).toHaveLength(1);
+		expect(markBoxes([item("에이즈도", 0, 100)], ["이즈"], same, 1, chars)).toHaveLength(1);
+		// Devanagari vowel signs are marks: the box runs to the end of the word.
+		expect(markBoxes([item("बिहार में", 0, 100)], ["बिहार"], same, 1, chars)[0]?.w).toBe(50);
+	});
+
 	it("skips turned text and empty runs", () => {
 		expect(markBoxes([item("climate", 0, 100, 10, true), item("", 0, 0)], ["climate"], same, 1, chars)).toEqual([]);
 	});
