@@ -116,6 +116,18 @@ describe("Arabic spellings", () => {
 	});
 });
 
+describe("Vietnamese tones", () => {
+	it("index a toned word folded and as written, and a toned query stands for the word as written", () => {
+		// Only a word with a letter of its own to Vietnamese: và (à, as in French) is folded alone.
+		expect(notes("mẹ và quỹ")).toEqual(["me", "mẹ", "va", "quy", "quỹ"]);
+		const forms = new Map();
+		expect(tokenize("mẹ", { forms })).toEqual(["me"]);
+		expect(forms.get("me")).toEqual({ also: "mẹ", prefix: true, toned: true });
+		// Not French or German accents: those are spellings, not meanings.
+		expect(notes("café für")).toEqual(["cafe", "fur", "fuer"]);
+	});
+});
+
 describe("Arabic names with عبد", () => {
 	it("indexes a name written apart also joined, and joined also apart", () => {
 		expect(notes("عبد الله")).toEqual(expect.arrayContaining(["عبد", "الله", "عبدالله"]));

@@ -493,6 +493,20 @@ describe("words held as typed", () => {
 	});
 });
 
+describe("Vietnamese tones", () => {
+	it("put the word with the tones as typed first, and still find it typed without them", () => {
+		const e = new JetEngine();
+		e.build([note("Me.md", "tell me about it"), note("Mother.md", "mẹ của tôi"), note("Fund.md", "quỹ đầu tư")]);
+		expect(paths(e, "mẹ ")[0]).toBe("Mother.md");
+		const asTyped = e
+			.query(parseQuery("mẹ "), { now: 0 })
+			.hits.filter((h) => h.exact > 0)
+			.map((h) => h.path);
+		expect(asTyped).toEqual(["Mother.md"]);
+		expect(paths(e, "quy ")).toEqual(["Fund.md"]);
+	});
+});
+
 describe("checksums", () => {
 	it("are no word's prefix or near spelling, but a typed hash finds its own", () => {
 		const e = new JetEngine();

@@ -26,6 +26,8 @@ export type ExpandLimits = {
 	alsoWeight?: number;
 	/** A kanji standing for a verb (戻る → 戻): only the pairs where kana follows it. */
 	kanaAfter?: boolean;
+	/** `also` is the word as typed with its tones (mẹ); the folded word (me) counts this much. */
+	plainWeight?: number;
 };
 
 /** The limits for one query word, with what its spelling says (the query's `forms`). */
@@ -42,11 +44,14 @@ export const wordLimits = (
 		...(f.alWord ? { stem: false } : {}),
 		...(f.weak ? { alsoWeight: WEAK_ALSO } : {}),
 		...(f.kanaAfter ? { kanaAfter: true } : {}),
+		...(f.toned ? { alsoWeight: 1, plainWeight: TONELESS } : {}),
 	};
 };
 
 // Expansion weights.
 const EXACT = 1;
+/** A Vietnamese word typed with tones (mẹ, mother) found without them (me): under the word forms. */
+const TONELESS = 0.6;
 /** Compounds ending with a Thai (Lao, Khmer, Burmese) word, only for a word held alone fewer times than this. */
 const COMPOUND_BELOW = 3;
 /** A Hebrew word without the letters before it: under its word forms, as it may be another word. */
@@ -212,7 +217,7 @@ export const expand = (
 		if (!cur || w > cur.w) best.set(t, { t, w, e });
 	};
 	const exact = exactTerm(seg, word);
-	if (exact >= 0) put(exact, EXACT, 0);
+	if (exact >= 0) put(exact, EXACT * (limits.plainWeight ?? 1), 0);
 	// Typed with the article (المكتبة): also the word without it, which notes index (not for أل, ألم);
 	// typed with ä: also with ae.
 	const also = limits.also !== undefined ? limits.also : arabicBare(word);

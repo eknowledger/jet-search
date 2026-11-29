@@ -12,13 +12,21 @@ import { HAN_DIGITS, HAN_FOLD } from "./han-data";
 const MARKS =
 	/[\u0300-\u036f\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]|\p{Variation_Selector}|\u20e3/gu;
 /**
- * The same marks removed from a text before it is cut, but for the hamza and madda over or under a
- * letter, and the diaeresis: they stay until each word is normalized, which reads them (a hamza seat
- * before و, ä also as ae), and a word that starts with أل, إل or آل (ألم, إلى, آلاف) is not taken for one
- * with the article ال.
+ * The same marks removed from a text before it is cut, but for the accents of Latin, Greek and Cyrillic
+ * letters and the hamza and madda over or under a letter: they stay until each word is normalized, which
+ * reads them (a hamza seat before و, ä also as ae, a Vietnamese tone), and a word that starts with أل, إل or
+ * آل (ألم, إلى, آلاف) is not taken for one with the article ال.
  */
 const SRC_MARKS =
-	/[\u0300-\u0307\u0309-\u036f\u0591-\u05c7\u0610-\u061a\u064b-\u0652\u0656-\u065f\u0670\u06d6-\u06ed]|\p{Variation_Selector}|\u20e3/gu;
+	/[\u0591-\u05c7\u0610-\u061a\u064b-\u0652\u0656-\u065f\u0670\u06d6-\u06ed]|\p{Variation_Selector}|\u20e3/gu;
+/** Letters only Vietnamese writes (ă đ ơ ư and the toned vowels): a word with them has a tone that is its meaning. */
+const VIETNAMESE = /[\u0102\u0103\u0110\u0111\u01a0\u01a1\u01af\u01b0\u1ea0-\u1ef9]/u;
+/** A Vietnamese word as written, lower case, tones kept (mẹ, not me): indexed beside the folded word. */
+export const toned = (run: string): string | null => {
+	if (!VIETNAMESE.test(run)) return null;
+	const t = run.normalize("NFC").toLowerCase();
+	return t !== normalize(run) ? t : null;
+};
 /**
  * Invisible characters inside a word that do not end it: the soft hyphen, the zero-width (non-)joiners,
  * the word joiner and a BOM. The zero-width space stays a break (Thai and Khmer use it).
@@ -310,6 +318,8 @@ export type WordForm = {
 	alWord?: true;
 	/** A kanji that stands for a verb whose ending was dropped (戻る → 戻): only pairs with kana after it. */
 	kanaAfter?: true;
+	/** `also` is the word with its Vietnamese tones (mẹ): it is the word as typed; without them, less. */
+	toned?: true;
 	/**
 	 * `also` may be another word (Hebrew הפרות, violations, is ה and פרות, cows): it counts less than the word
 	 * as typed, which comes first.
@@ -482,7 +492,13 @@ const word = (run: string, out: string[], opts: TokenizeOptions): void => {
 		const bare = hebrewQueryBare(whole);
 		if (bare) opts.forms.set(whole, { also: bare, prefix: true, weak: true });
 	} else if (opts.forms && UMLAUT.test(run)) opts.forms.set(whole, { also: umlautsSpelled(run), prefix: true });
+	else if (opts.forms) {
+		const t = toned(run);
+		if (t) opts.forms.set(whole, { also: t, prefix: true, toned: true });
+	}
 	if (!opts.parts) return;
+	const t = toned(run);
+	if (t) out.push(t);
 	if (UMLAUT.test(run)) {
 		const spelled = umlautsSpelled(run);
 		if (spelled !== whole) out.push(spelled);
