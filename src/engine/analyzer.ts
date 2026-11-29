@@ -578,7 +578,8 @@ const word = (run: string, out: string[], opts: TokenizeOptions): void => {
 		const bare = ALLAH_FORMS.has(whole) ? ALLAH_NAME : bareOf(run);
 		if (bare && bare !== whole) out.push(bare);
 		// A word's other common spelling (شئ, شيئا are شيء; امرأة is the woman of المرأة).
-		const sp = AR_SPELLINGS.get(bare ?? whole);
+		// Not شي itself: it is also a Persian and Pashto word (شی, "becomes"); typed شئ, a query finds شيء.
+		const sp = (bare ?? whole) === "\u0634\u064a" ? undefined : AR_SPELLINGS.get(bare ?? whole);
 		if (sp && sp !== whole) out.push(sp);
 		// A name written joined (عبدالله, عبدالرحمن) is also indexed as written apart.
 		const abd = /^(\u0639\u0628\u062f)(\u0627\u0644.{2,})$/u.exec(whole);
@@ -648,7 +649,8 @@ const formOf = (run: string, whole: string): WordForm => {
 		also,
 		prefix,
 		...(AR_HAMZA_LAM.test(run) ? { alWord: true as const } : {}),
-		...(PERSIAN_LETTER.test(run) ? { persian: true as const } : {}),
+		// Urdu's final ہ is its singular ending (مراسلہ, مراسلے, مراسلوں): the Arabic-letter rules join those.
+		...(PERSIAN_LETTER.test(run) && !run.endsWith("\u06c1") ? { persian: true as const } : {}),
 		...(art !== null && !hamza && [...run].length - art[0].length <= 1 ? { fragment: true as const } : {}),
 	};
 };

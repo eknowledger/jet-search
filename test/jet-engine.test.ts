@@ -525,6 +525,13 @@ describe("Persian and Urdu words", () => {
 		expect(paths(e, "جامعه ")).toEqual([]);
 	});
 
+	it("join an Urdu singular with its plural and oblique forms", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["ar"] });
+		e.build([note("Letters.md", "خلفاء کے مراسلوں میں"), note("One.md", "یہ مراسلہ")]);
+		expect(paths(e, "مراسلہ ").sort()).toEqual(["Letters.md", "One.md"]);
+	});
+
 	it("read Pashto ګ as گ and ې as ی", () => {
 		const e = new JetEngine();
 		e.build([note("Jirga.md", "د جرګې غونډه"), note("Arg.md", "ارګ")]);
@@ -645,6 +652,10 @@ describe("Arabic words that start like the article", () => {
 			note("Basmala.md", "بسم الله الرحمن الرحيم"),
 		]);
 		expect(paths(e, "شئ ").sort()).toEqual(["Some.md", "Thing.md"]);
+		// Persian and Pashto شی ("becomes") is not شيء.
+		const p = new JetEngine();
+		p.build([note("Pashto.md", "ډېره لوړه شي"), note("Thing.md", "لا شيء هنا")]);
+		expect(paths(p, "شيء ")).toEqual(["Thing.md"]);
 		expect(paths(e, "شيء ").sort()).toEqual(["Some.md", "Thing.md"]);
 		expect(paths(e, "امرأة ")).toEqual(["Woman.md"]);
 		expect(paths(e, "الرحمان ")).toEqual(["Basmala.md"]);
