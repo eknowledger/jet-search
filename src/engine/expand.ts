@@ -300,9 +300,10 @@ export const expand = (
 		}
 	}
 	// Compound parts, for compounding languages: compounds that start or end with the
-	// word, where the rest is itself a word of the index (no dictionary needed).
-	if (len >= 4 && !noTypos(word) && config.stemming.some((l) => COMPOUND_LANGS.has(l))) {
-		const isWord = (s: string): boolean => s.length >= 3 && exactTerm(seg, s) >= 0;
+	// word, where the rest is itself a word of the index (no dictionary needed). Five letters and a rest of
+	// four: Fenster in Fensterbank, Arbeit in Arbeitszeit; not cast in forecast or tag in Montag.
+	if (len >= 5 && !noTypos(word) && config.stemming.some((l) => COMPOUND_LANGS.has(l))) {
+		const isWord = (s: string): boolean => s.length >= 4 && exactTerm(seg, s) >= 0;
 		const rest = (r: string): boolean => LINKS.some((l) => r.startsWith(l) && isWord(r.slice(l.length)));
 		let k = 0;
 		const [from, to] = prefixRange(terms, word);

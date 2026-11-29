@@ -355,6 +355,13 @@ describe("Jet engine word forms and compounds", () => {
 		e.warm();
 		expect(paths(e, "datenbank ")).toEqual(["db.md"]);
 	});
+
+	it("takes no short word for a compound's part (cast is not in forecast)", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["en", "de"] });
+		e.build([note("Weather.md", "the forecast for fore and aft"), note("Pan.md", "a cast iron pan")]);
+		expect(paths(e, "cast ")).toEqual(["Pan.md"]);
+	});
 });
 
 describe("an Excalidraw drawing", () => {
