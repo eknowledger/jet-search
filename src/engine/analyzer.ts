@@ -113,7 +113,8 @@ const foldKana = (s: string): string =>
  * A Hebrew abbreviation's quote mark (gershayim ״ or ", geresh ׳ or ') between two letters, points allowed:
  * dropped, so דו"ח is the word דוח.
  */
-const HEBREW_QUOTE = /([\u05d0-\u05ea][\u0591-\u05c7]*)["'\u05f3\u05f4\u2018\u2019\u201c\u201d](?=[\u05d0-\u05ea])/g;
+const HEBREW_QUOTE =
+	/([\u05d0-\u05ea][\u0591-\u05c7]*)["'\u05f3\u05f4\u2018\u2019\u201c\u201d]{1,2}(?=[\u05d0-\u05ea])/g;
 /** The Hebrew letters joined before a word: the, and, in, to, as, that (ה ו ב ל כ ש). */
 const HE_PREFIX = /^[\u05d4\u05d5\u05d1\u05dc\u05db\u05e9]/;
 /** Two of them: and or that, then the, in, to or as (והבית, שבבית). */
@@ -595,8 +596,11 @@ const word = (run: string, out: string[], opts: TokenizeOptions): void => {
  */
 const hebrewBare = (whole: string): string[] => {
 	const out: string[] = [];
-	if (HE_PREFIX.test(whole) && whole.length >= 4) out.push(whole.slice(1));
-	if (HE_PREFIX2.test(whole) && whole.length >= 5) out.push(whole.slice(2));
+	// Three letters are left only after ה, the article (הבית → בית): after ש, כ, ל, ב or ו they are likelier
+	// the word's own (שלום is not ש and לום, כלום not כ and לום).
+	const left = (n: number): boolean => whole.length - n >= 4 || whole[n - 1] === "\u05d4";
+	if (HE_PREFIX.test(whole) && whole.length >= 4 && left(1)) out.push(whole.slice(1));
+	if (HE_PREFIX2.test(whole) && whole.length >= 5 && left(2)) out.push(whole.slice(2));
 	return out;
 };
 
@@ -608,7 +612,8 @@ const hebrewQueryBare = (whole: string): string | null => {
 	let w = whole;
 	for (let k = 0; k < 4; k++) {
 		const n = w.startsWith("\u05de\u05d4") ? 2 : HE_PREFIX.test(w) ? 1 : 0;
-		if (!n || w.length - n < 3) break;
+		// Three letters left only after ה (המחשב, מהספר); four after the others (שלום, שמים stay whole).
+		if (!n || w.length - n < (w[n - 1] === "\u05d4" ? 3 : 4)) break;
 		w = w.slice(n);
 	}
 	return w === whole ? null : w;

@@ -230,7 +230,7 @@ const unitSource = (u: string, last: boolean, seen: Present | null): string => {
 	if (u === "\u0902") return `(?:${classOf(u, last, seen)}|[\u0919\u091e\u0923\u0928\u092e]\u094d)${m}`;
 	// A Hebrew abbreviation's quote mark between letters (דו"ח is דוח).
 	if (cps.length === 1 && !last && u >= "\u05d0" && u <= "\u05ea")
-		return `${classOf(u, last, seen)}${m}["'\u05f3\u05f4\u201d\u2019]?`;
+		return `${classOf(u, last, seen)}${m}["'\u05f3\u05f4\u201d\u2019]{0,2}`;
 	if (cps.length === 1) return classOf(u, last, seen) + m;
 	const [a = "", b = ""] = cps;
 	const pair = variantsOf(u).filter((x) => seen?.chars.has(x));

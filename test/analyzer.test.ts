@@ -143,6 +143,7 @@ describe("Hebrew spellings", () => {
 		expect(tokenize("דו״ח תשפ״א")).toEqual(["דוח", "תשפא"]);
 		// Typed with curly quotes (a phone or a word processor).
 		expect(tokenize("דו”ח ארה”ב")).toEqual(["דוח", "ארהב"]);
+		expect(tokenize("דו''ח ש''ח")).toEqual(["דוח", "שח"]);
 		expect(tokenize("ת'א")).toEqual(["תא"]);
 		// Quotes around a word stay quotes.
 		expect(tokenize('"שלום" עולם')).toEqual(["שלומ", "עולמ"]);
@@ -168,6 +169,11 @@ describe("Hebrew spellings", () => {
 		expect(form("ומחשב")?.also).toBe("מחשב");
 		expect(form("וכשהמחשב")?.also).toBe("מחשב");
 		expect(form("מהספר")?.also).toBe("ספר");
+		// Three letters stay only after ה: שלום, שמים and שושנה are words of their own.
+		expect(form("שלום")).toBeUndefined();
+		expect(form("שמים")).toBeUndefined();
+		expect(notes("כלום")).toEqual(["כלומ"]);
+		expect(notes("הבית")).toContain("בית");
 		// Not מ alone (מחשב is a word), and three letters stay.
 		expect(form("מחשב")).toBeUndefined();
 		expect(form("בית")).toBeUndefined();

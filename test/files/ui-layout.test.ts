@@ -235,6 +235,9 @@ describe("where files appear", () => {
 		});
 		// "cast": a file has it; the notes only have cat and cost.
 		expect(fuse([near(note("cat")), near(note("cost"))], [f("cast", true)]).map((e) => e.title)).toEqual(["cast"]);
+		// A row with a form of the word (столом for стол) is no guess either: the near spellings go.
+		const form = { ...(files[0] as FileItem), title: "stolom" };
+		expect(fuse([near(note("stal"))], [form]).map((e) => e.title)).toEqual(["stolom"]);
 		// Nothing as typed: the guesses are all there is.
 		expect(fuse([near(note("cat"))], [near(f("cost"))]).map((e) => e.title)).toEqual(["cat", "cost"]);
 	});

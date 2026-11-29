@@ -175,7 +175,8 @@ const turns = (notes: readonly Item[], files: readonly Item[], out: Item[]): voi
 export const fuse = (notes: readonly Item[], files: readonly Item[]): Item[] => {
 	const out: Item[] = [];
 	const typed = (e: Item): boolean => e.asTyped === true;
-	const sure = notes.some(typed) || files.some(typed);
+	// Rows found without a guess: the word as typed, or one of its forms (столом for стол).
+	const sure = notes.some((e) => !e.near) || files.some((e) => !e.near);
 	// A row with only some of the words goes when a note or file has them all ("do thi": not every To-do note).
 	const full = notes.some((e) => !e.partial) || files.some((e) => !e.partial);
 	const keep = (e: Item): boolean => !(full && e.partial === true);
@@ -243,7 +244,7 @@ export const composeResults = (c: Compose): Entry[] => {
 	}
 	// Rows found only by a near spelling go when a note or file holds the words as typed (as in `fuse`).
 	const typed = (e: Entry): boolean => e.type === "item" && e.asTyped === true;
-	const sure = c.notes.some(typed) || files.some(typed);
+	const sure = c.notes.some((e) => e.type === "item" && !e.dim && !e.near) || files.some((e) => !e.near);
 	const full = c.notes.some((e) => e.type === "item" && !e.dim && !e.partial) || files.some((e) => !e.partial);
 	const near = (e: Entry): boolean =>
 		e.type === "item" && !e.dim && ((sure && e.near === true) || (full && e.partial === true));
