@@ -1,7 +1,7 @@
 /**
  * SubRip (.srt) and WebVTT (.vtt) subtitles: the text of every cue, tags and styling codes removed, one line per
- * cue, with the start time of each cue. Cues are grouped into units of about a page, labelled by the time of
- * their first cue.
+ * cue, with the start time of each cue. Cues are grouped into units of at most a page and ten seconds, labelled
+ * by the time of their first cue.
  */
 
 import { budgetFor } from "../common/budget";
@@ -98,6 +98,9 @@ export const extractSubs = (s: string): SubsText => {
 	return { text, off: Uint32Array.from(off), t: Uint32Array.from(t), notes };
 };
 
+/** The longest stretch of time one unit holds: its label, the time of its first cue, is at most this far from a line. */
+const UNIT_SPAN_MS = 10_000;
+
 const p2 = (n: number): string => (n < 10 ? "0" : "") + String(n);
 
 /** Milliseconds as "hh:mm:ss". */
@@ -109,7 +112,7 @@ export const clock = (ms: number): string => {
 /** Subtitles. */
 export const subsReader: FileReader = {
 	id: "subtitles",
-	version: 1,
+	version: 2,
 	exts: ["srt", "vtt"],
 	read: (bytes, ctx) =>
 		guardSync(bytes, ctx, () => {
@@ -122,8 +125,9 @@ export const subsReader: FileReader = {
 			for (let k = 1; k <= n; k++) {
 				const end = k < n ? r.off[k]! - 1 : r.text.length;
 				const nextEnd = k < n ? (k + 1 < n ? r.off[k + 1]! - 1 : r.text.length) : 0;
-				// close the unit at cue k when adding the next cue would pass a page
-				if (k === n || nextEnd - r.off[k0]! > SLICE_CHARS) {
+				// close the unit at cue k when adding the next cue would pass a page, or when the next cue starts well after
+				// the unit's first: a line found is then shown with a time near its own
+				if (k === n || nextEnd - r.off[k0]! > SLICE_CHARS || r.t[k]! - r.t[k0]! >= UNIT_SPAN_MS) {
 					const label = `from ${clock(r.t[k0]!)}`;
 					const text = r.text.slice(r.off[k0], end);
 					if (!sink.addSliced(label, text, (j) => (j === 1 ? label : `${label}, part ${j}`))) break;

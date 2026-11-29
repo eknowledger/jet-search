@@ -34,6 +34,22 @@ describe("subtitles", () => {
 		expect(r.units[1]!.text).toBe("Kiosk launch\nnarration of the Atlas demo\nby Hazel\nintro");
 		expect(allText(r)).not.toMatch(/lime|fred|captions/);
 	});
+	it("starts a new unit when a cue comes well after the unit's first, so a line's label is near its own time", async () => {
+		const at = (n: number, t: string, line: string): string => `${n}\n${t},000 --> ${t},900\n${line}`;
+		const srt = [
+			at(1, "00:00:01", "Hazel opens the kiosk"),
+			at(2, "00:00:04", "Atlas replies"),
+			at(3, "00:01:47", "Moonbridge at dawn"),
+			at(4, "00:03:48", "Good night, Cobalt"),
+		].join("\n\n");
+		const r = await read(subsReader, utf8(srt), "srt");
+		expect(r.units.map((u) => [u.label, u.text])).toEqual([
+			["from 00:00:01", "Hazel opens the kiosk\nAtlas replies"],
+			["from 00:01:47", "Moonbridge at dawn"],
+			["from 00:03:48", "Good night, Cobalt"],
+		]);
+		expect(allText(r)).not.toMatch(/\d\d:\d\d/);
+	});
 	it("groups many cues into units labelled by their first cue", async () => {
 		const cues: string[] = [];
 		for (let i = 0; i < 300; i++)
