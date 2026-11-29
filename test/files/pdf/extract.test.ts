@@ -33,12 +33,26 @@ describe("pdf text", () => {
 		expect(run("BT /F1 12 Tf 72 700 Td (ab) Tj 1 0 0 1 130 700 Tm [-3000 (cd)] TJ ET")).toBe("ab cd");
 	});
 
-	it("puts a word part drawn last back in its place, and keeps an overprinted copy on its own line", () => {
+	it("puts a word part drawn last back in its place, and drops an overprinted copy", () => {
 		expect(run("BT /F1 12 Tf 1 0 0 1 104 700 Tm (apporter) Tj ET BT /F1 12 Tf 1 0 0 1 101 700 Tm (r) Tj ET")).toBe(
 			"rapporter",
 		);
 		expect(run("BT /F1 12 Tf 1 0 0 1 100 700 Tm (bold) Tj ET BT /F1 12 Tf 1 0 0 1 100 700 Tm (bold) Tj ET")).toBe(
-			"bold\nbold",
+			"bold",
+		);
+		expect(
+			run("BT /F1 12 Tf 1 0 0 1 100 700 Tm (bold text) Tj ET BT /F1 12 Tf 1 0 0 1 100.4 700 Tm (bold) Tj ET"),
+		).toBe("bold text");
+	});
+
+	it("puts a word drawn after the paragraph back in its own line", () => {
+		// "Gates " ends at 107.35 and "MUST" is 34 wide: the bold word is drawn once the lines below are done
+		const body = "BT /F1 12 Tf 72 700 Td (Gates ) Tj 69.4 0 Td ( stay shut) Tj 72 684 Tm (Cobalt line) Tj ET";
+		const bold = "BT /F1 11 Tf 1 0 0 1 107.35 700 Tm (MUST) Tj ET";
+		expect(run(`${body} ${bold}`)).toBe("Gates MUST stay shut\nCobalt line");
+		// on the same baseline but well apart (another column): a line of its own
+		expect(run(`${body} BT /F1 12 Tf 1 0 0 1 330 700 Tm (Hazel column) Tj ET`)).toBe(
+			"Gates stay shut\nCobalt line\nHazel column",
 		);
 	});
 
@@ -122,7 +136,9 @@ describe("pdf limits", () => {
 		expect(words).toBeLessThan(200);
 		const full = extractPages(bytes);
 		expect(full.pages[0]!.truncated).toBeUndefined();
-		expect(full.pages[0]!.text.split(/\s+/).filter((w) => w === "hello").length).toBe(2000);
+		// every copy is drawn, at the same place: read once, the overprinted copies dropped
+		expect(full.pages[0]!.gl![0]).toBe(2000 * "hello world".length);
+		expect(full.pages[0]!.text).toBe("hello world");
 		const doc = new PdfDoc(bytes);
 		let raw = 0;
 		const orig = doc.decodeRaw.bind(doc);
@@ -321,5 +337,18 @@ describe("pdf limits", () => {
 		const t0 = performance.now();
 		expect(parseTrueTypeGidToUni(buf, { codes: 100000 })!.size).toBeLessThanOrEqual(100001);
 		expect(performance.now() - t0).toBeLessThan(500);
+	});
+});
+
+describe("pdf limits: lines drawn late", () => {
+	it("keeps the scan for late lines bounded on a page of runs all on one baseline", () => {
+		const runs = Array.from(
+			{ length: 4000 },
+			(_, i) => `1 0 0 1 ${(i * 37) % 500} 700 Tm (w${i}) Tj 1 0 0 1 72 ${600 - (i % 50)} Tm (x) Tj`,
+		);
+		const t = performance.now();
+		const text = run(`BT /F1 12 Tf ${runs.join(" ")} ET`);
+		expect(performance.now() - t).toBeLessThan(2000);
+		expect(text).toContain("w3999");
 	});
 });

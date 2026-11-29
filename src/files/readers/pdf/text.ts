@@ -585,7 +585,7 @@ export type Line = {
 
 // A run drawn after the end of its line but placed inside it (a word whose first letters were written last): accept it into the
 // line when it lies within the span of the line and does not overlap what is already there (a doubled run, drawn for emphasis,
-// still starts its own line).
+// starts its own line, which `mergeLate` then drops).
 const insertRun = (L: Line, r: Run, u: number): boolean => {
 	const segs = L.segs!;
 	if (segs.length > 300) return false; // a line this long is not a line of text: stop scanning it (keeps the scan linear)
@@ -689,6 +689,98 @@ const closeRtlLine = (L: Line): void => {
 		}
 	L.text = out;
 	L.rtlDone = true;
+};
+
+/** The result of looking for the line a late line belongs to: none, that line, or a copy of its text to drop. */
+const COPY = "copy";
+
+/** The line drawn earlier on the same baseline that a late line goes into: it lies inside it or touches it. */
+const hostOf = (
+	L: Line,
+	rows: Map<number, Line[]>,
+	key: number,
+	budget: { left: number },
+): Line | typeof COPY | null => {
+	const segs = L.segs!;
+	for (let k = key - 1; k <= key + 1; k++)
+		for (const T of rows.get(k) ?? []) {
+			if (T.ux !== L.ux || T.uy !== L.uy || T.hasRtl || T.segs!.length + segs.length > 300) continue;
+			const fs = Math.max(T.fs, L.fs, 1);
+			if (Math.min(T.fs, L.fs) < 0.75 * fs) continue;
+			if (Math.abs(across(T) - across(L)) > 0.25 * fs) continue;
+			if (L.u0! > T.u1! + fs || L.u1! < T.u0! - fs) continue;
+			budget.left -= T.segs!.length * segs.length;
+			if (budget.left < 0) return null;
+			let under = "";
+			for (const t of T.segs!)
+				for (const g of segs) {
+					const tol = 0.3 * Math.min(fs, Math.max(t.w, 0.5), Math.max(g.w, 0.5));
+					if (g.u < t.u + t.w - tol && g.u + g.w > t.u + tol) {
+						under += t.s;
+						break;
+					}
+				}
+			if (!under) return T;
+			// drawn over the line's own text: a copy (bold made by printing twice) is dropped, anything else is not this line's
+			const own = L.text.trim();
+			budget.left -= under.length + own.length;
+			if (budget.left < 0) return null;
+			if (own && under.includes(own)) return COPY;
+		}
+	return null;
+};
+
+/** The lines kept per baseline as hosts for late lines (bounds the scan; a line of text has a few). */
+const ROW_LINES = 16;
+/** Run pairs and letters compared per page in looking for the lines late lines go into; past it, they stay as they are. */
+const MERGE_BUDGET = 2e6;
+
+/** Where a line sits across its writing direction (for upright text, its baseline's height). */
+const across = (L: Line): number => L.y * L.ux - L.x * L.uy;
+
+/**
+ * Lines drawn after others on the baseline of an earlier line, inside it or right next to it (a bold word, a link, a list
+ * bullet written in a pass of their own once the paragraph is done): each is put into that line in its place. An exact
+ * copy over a line's own text is dropped. Right-to-left lines, and the lines on their baselines, are left as they are.
+ */
+const mergeLate = (lines: Line[]): Line[] => {
+	if (lines.length < 2) return lines;
+	const out: Line[] = [];
+	const rows = new Map<number, Line[]>();
+	// a baseline with right-to-left text: its Latin words and numbers come as lines of their own, ordered when the line closes
+	const rtl = new Set<number>();
+	const budget = { left: MERGE_BUDGET };
+	for (const L of lines) if (L.hasRtl) rtl.add(Math.round(across(L) / 2));
+	for (const L of lines) {
+		const key = Math.round(across(L) / 2);
+		const host =
+			L.hasRtl || !L.segs || L.segs.length > 300 || rtl.has(key - 1) || rtl.has(key) || rtl.has(key + 1)
+				? null
+				: hostOf(L, rows, key, budget);
+		if (host === COPY) {
+			if (CNT) CNT.overprintDropped = (CNT.overprintDropped || 0) + 1;
+			continue;
+		}
+		if (host) {
+			host.segs!.push(...L.segs!);
+			host.reordered = true;
+			if (L.u0! < host.u0!) {
+				host.u0 = L.u0;
+				host.x = L.x;
+			}
+			if (L.u1! > host.u1!) {
+				host.u1 = L.u1;
+				host.x1 = L.x1;
+			}
+			if (CNT) CNT.lateLines = (CNT.lateLines || 0) + 1;
+			continue;
+		}
+		out.push(L);
+		const row = rows.get(key);
+		if (!row) rows.set(key, [L]);
+		else if (row.length < ROW_LINES) row.push(L); // a baseline holding this many lines is no line of text: not scanned further
+	}
+	return out;
 };
 
 /** Vertical text set with upright fonts arrives as one glyph per line, stacked in a column: join stacks of three or more. */
@@ -857,12 +949,13 @@ export const layout = (pt: PageText, deadline: number): Line[] => {
 		r.rtl = rtl;
 		prev = r;
 	}
-	for (const L of lines) {
+	const merged = mergeLate(lines);
+	for (const L of merged) {
 		if (L.reordered) rebuildSorted(L);
 		if (L.hasRtl) closeRtlLine(L);
 		L.segs = null;
 	}
-	return mergeColumns(lines);
+	return mergeColumns(merged);
 };
 
 // A word broken at the end of a line ("ab-" / "sorption"): with `dehyphenate` the halves are joined in the text; otherwise the
