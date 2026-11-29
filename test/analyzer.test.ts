@@ -88,7 +88,8 @@ describe("Arabic spellings", () => {
 	});
 
 	it("keeps Allah's name whole: الله is not the article on له", () => {
-		expect(notes("الله والله اللهم")).toEqual(["الله", "والله", "اللهم"]);
+		// والله (and by God) also stands for the name itself.
+		expect(notes("الله والله اللهم")).toEqual(["الله", "والله", "الله", "اللهم"]);
 	});
 
 	it("writes a hamza before و on a و seat, so مسئولية and مسؤولية are one word", () => {

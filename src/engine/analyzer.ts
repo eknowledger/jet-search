@@ -69,6 +69,17 @@ const AR_PREFIX =
 const AR_ARTICLE = /^[\u0648\u0641]?(?:[\u0628\u0643]?[\u0627\u0671]\u0644|\u0644\u0644)/;
 /** A word that starts with an alef carrying hamza or madda, then lam (after و ف ب ك ل if any): أل, إل, آل. */
 const AR_HAMZA_LAM = /^[\u0648\u0641]?[\u0628\u0643\u0644]?(?:[\u0622\u0623\u0625]|\u0627[\u0653-\u0655])\u0644/;
+/** Allah's name after a preposition or و (لله, بالله, والله): the name itself, الله. */
+const ALLAH_NAME = "\u0627\u0644\u0644\u0647";
+const ALLAH_FORMS = new Set([
+	"\u0644\u0644\u0647",
+	"\u0628\u0627\u0644\u0644\u0647",
+	"\u0648\u0627\u0644\u0644\u0647",
+	"\u0641\u0627\u0644\u0644\u0647",
+	"\u062a\u0627\u0644\u0644\u0647",
+	"\u0648\u0644\u0644\u0647",
+	"\u0641\u0644\u0644\u0647",
+]);
 /** عبد (servant of), which names join to what follows: عبد الله, عبدالله. */
 const ABD = /^\u0639\u0628\u062f$/;
 /** What follows ال in Allah's name (الله, اللهم): never the article on له, "to him". */
@@ -511,7 +522,7 @@ const word = (run: string, out: string[], opts: TokenizeOptions): void => {
 			if (keep(t) && t !== whole) out.push(t);
 		}
 	if (ARABIC.test(whole)) {
-		const bare = bareOf(run);
+		const bare = ALLAH_FORMS.has(whole) ? ALLAH_NAME : bareOf(run);
 		if (bare && bare !== whole) out.push(bare);
 		// A name written joined (عبدالله, عبدالرحمن) is also indexed as written apart.
 		const abd = /^(\u0639\u0628\u062f)(\u0627\u0644.{2,})$/u.exec(whole);
@@ -570,7 +581,7 @@ const formOf = (run: string, whole: string): WordForm => {
 	const hamza = art !== null && /^(?:[\u0622\u0623\u0625]|\u0627[\u0653-\u0655])/u.test(run.slice(art[0].length));
 	const prefix = AR_HAMZA_LAM.test(run) ? whole.length >= 5 : (rest ?? whole).length >= 2 || hamza;
 	// A bare form that is a particle (الإن → إن, المن → من) is not what was meant: the start of a longer word.
-	const bare = bareOf(run);
+	const bare = ALLAH_FORMS.has(whole) ? ALLAH_NAME : bareOf(run);
 	const also = bare !== null && AR_PARTICLES.has(bare) ? null : bare;
 	return { also, prefix, ...(AR_HAMZA_LAM.test(run) ? { alWord: true as const } : {}) };
 };

@@ -585,6 +585,19 @@ describe("Arabic words that start like the article", () => {
 		expect(paths(arabic(), "الله ")).toEqual(["Prayer.md"]);
 	});
 
+	it("finds Allah's name after a preposition or و (لله, بالله, والله), and the name finds them", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["ar"] });
+		e.build([
+			note("Praise.md", "الحمد لله رب العالمين"),
+			note("Oath.md", "أقسم بالله"),
+			note("Lam.md", "حرف اللام"),
+		]);
+		expect(paths(e, "الله ").sort()).toEqual(["Oath.md", "Praise.md"]);
+		expect(paths(e, "لله ").sort()).toEqual(["Oath.md", "Praise.md"]);
+		expect(paths(e, "الله")).not.toContain("Lam.md");
+	});
+
 	it("still finds a word typed with the article in notes that have it without", () => {
 		expect(paths(arabic(), "الكتاب ")).toEqual(["Book.md"]);
 		expect(paths(arabic(), "كتاب ")).toEqual(["Book.md"]);
