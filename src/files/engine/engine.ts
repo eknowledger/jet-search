@@ -1,4 +1,4 @@
-import { type EngineConfig, type Expansion, exactTerm, expand, wordLimits } from "../../engine/expand";
+import { type EngineConfig, type Expansion, exactTerm, expand, markTerms, wordLimits } from "../../engine/expand";
 import type { Query } from "../../engine/query";
 import { K1 } from "../../engine/segment";
 import {
@@ -678,7 +678,7 @@ export class DocEngine {
 				pages: seg.pages[c.f] as number,
 			};
 		});
-		return { hits, terms: [...matchedTerms] };
+		return { hits, terms: markTerms(q, [...matchedTerms]) };
 	}
 }
 

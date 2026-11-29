@@ -1,5 +1,14 @@
 import { noTypos } from "./analyzer";
-import { COMPOUND_LANGS, type EngineConfig, exactTerm, expand, reversedTerms, rootGroup, wordLimits } from "./expand";
+import {
+	COMPOUND_LANGS,
+	type EngineConfig,
+	exactTerm,
+	expand,
+	markTerms,
+	reversedTerms,
+	rootGroup,
+	wordLimits,
+} from "./expand";
 import { type ExplainOptions, explainWords, type WordsExplanation } from "./explain";
 import type { NoteInput } from "./fields";
 import { FIELDS } from "./fields";
@@ -491,7 +500,7 @@ export class JetEngine implements SearchEngine {
 				edits: c.edits,
 				exact: c.exact,
 			})),
-			terms: [...terms],
+			terms: markTerms(q, [...terms]),
 			rare: rare.every(Boolean),
 			...(left.length ? { left } : {}),
 		};

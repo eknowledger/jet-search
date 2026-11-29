@@ -218,6 +218,27 @@ export const commonest = (df: Uint32Array, from: number, to: number, skip: numbe
 	return heap.sort((a, b) => (df[b] as number) - (df[a] as number) || a - b);
 };
 
+/**
+ * The terms to mark for a search: a Chinese or Japanese character typed alone is marked alone, not with
+ * the character beside it in each pair it matched (的 in 到的 and 中的).
+ */
+export const markTerms = (
+	q: { words: readonly string[]; forms?: ReadonlyMap<string, WordForm> },
+	terms: readonly string[],
+): string[] => {
+	const words = q.words;
+	// Not a verb's kanji (戻る → 戻): its pairs with kana are the verb's forms, marked whole.
+	const singles = words.filter((w) => cjkChar(w) && !q.forms?.get(w)?.kanaAfter);
+	if (!singles.length) return [...terms];
+	const own = new Set(words);
+	const out = new Set<string>();
+	for (const t of terms) {
+		const s = !own.has(t) && [...t].length === 2 ? singles.find((c) => t.includes(c)) : undefined;
+		out.add(s ?? t);
+	}
+	return [...out];
+};
+
 /** The index terms a typed word matches, with how much each counts; typos only when asked. */
 export const expand = (
 	seg: TermTable,

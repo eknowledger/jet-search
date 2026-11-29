@@ -729,6 +729,12 @@ describe("words of scripts written without spaces", () => {
 		expect(paths(v, "行きます ")).toEqual(["Go.md"]);
 	});
 
+	it("gives a Chinese character typed alone as the term to mark, not its pairs", () => {
+		const e = new JetEngine();
+		e.build([note("A.md", "我们收到的信"), note("B.md", "其中的问题")]);
+		expect(e.query(parseQuery("的"), { now: 0 }).terms).toEqual(["的"]);
+	});
+
 	it("finds a Chinese word of three characters or more only where they stand together", async () => {
 		const e = new JetEngine();
 		e.build([note("Dev.md", "发展中国家的经济"), note("Apart.md", "发展中心。中国家庭")]);
