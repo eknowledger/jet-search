@@ -45,7 +45,11 @@ export const parseQuery = (text: string): Query => {
 		else if (terms.length === 1) excluded.push(...terms);
 		else if (terms.length > 1) groups.push([...new Set(terms)]);
 	}
-	const unique = [...new Set(words)];
+	let unique = [...new Set(words)];
+	// Typing "مجلس ال": the article alone, or with a letter, is a word not begun yet: the others are searched.
+	const end = unique.at(-1);
+	if (unique.length > 1 && end !== undefined && !/\s$/.test(text) && forms.get(end)?.fragment)
+		unique = unique.slice(0, -1);
 	const last = unique.at(-1);
 	return {
 		words: unique,

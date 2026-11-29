@@ -69,6 +69,18 @@ const AR_PREFIX =
 const AR_ARTICLE = /^[\u0648\u0641]?(?:[\u0628\u0643]?[\u0627\u0671]\u0644|\u0644\u0644)/;
 /** A word that starts with an alef carrying hamza or madda, then lam (after و ف ب ك ل if any): أل, إل, آل. */
 const AR_HAMZA_LAM = /^[\u0648\u0641]?[\u0628\u0643\u0644]?(?:[\u0622\u0623\u0625]|\u0627[\u0653-\u0655])\u0644/;
+/**
+ * Arabic words with another common spelling, folded: شيء written شئ, شيئ, شيئا; امرأة, whose definite form
+ * is المرأة; الرحمان for الرحمن.
+ */
+const AR_SPELLINGS = new Map([
+	["\u0634\u064a", "\u0634\u064a\u0621"],
+	["\u0634\u064a\u064a", "\u0634\u064a\u0621"],
+	["\u0634\u064a\u064a\u0627", "\u0634\u064a\u0621"],
+	["\u0634\u064a\u0621\u0627", "\u0634\u064a\u0621"],
+	["\u0627\u0645\u0631\u0627\u0647", "\u0645\u0631\u0627\u0647"],
+	["\u0631\u062d\u0645\u0627\u0646", "\u0631\u062d\u0645\u0646"],
+]);
 /** Allah's name after a preposition or و (لله, بالله, والله): the name itself, الله. */
 const ALLAH_NAME = "\u0627\u0644\u0644\u0647";
 const ALLAH_FORMS = new Set([
@@ -368,6 +380,8 @@ export type WordForm = {
 	toned?: true;
 	/** Typed with Persian or Urdu letters (ی ک گ پ چ ژ ہ ے…): only their word forms, not Arabic ones. */
 	persian?: true;
+	/** The article and a letter at most (ال, الع): a word not begun yet. */
+	fragment?: true;
 	/**
 	 * `also` may be another word (Hebrew הפרות, violations, is ה and פרות, cows): it counts less than the word
 	 * as typed, which comes first.
@@ -560,6 +574,9 @@ const word = (run: string, out: string[], opts: TokenizeOptions): void => {
 	if (ARABIC.test(whole)) {
 		const bare = ALLAH_FORMS.has(whole) ? ALLAH_NAME : bareOf(run);
 		if (bare && bare !== whole) out.push(bare);
+		// A word's other common spelling (شئ, شيئا are شيء; امرأة is the woman of المرأة).
+		const sp = AR_SPELLINGS.get(bare ?? whole);
+		if (sp && sp !== whole) out.push(sp);
 		// A name written joined (عبدالله, عبدالرحمن) is also indexed as written apart.
 		const abd = /^(\u0639\u0628\u062f)(\u0627\u0644.{2,})$/u.exec(whole);
 		if (abd) {
@@ -618,12 +635,14 @@ const formOf = (run: string, whole: string): WordForm => {
 	const prefix = AR_HAMZA_LAM.test(run) ? whole.length >= 5 : (rest ?? whole).length >= 2 || hamza;
 	// A bare form that is a particle (الإن → إن, المن → من) is not what was meant: the start of a longer word.
 	const bare = ALLAH_FORMS.has(whole) ? ALLAH_NAME : bareOf(run);
-	const also = bare !== null && AR_PARTICLES.has(bare) ? null : bare;
+	const b = bare !== null ? (AR_SPELLINGS.get(bare) ?? bare) : (AR_SPELLINGS.get(whole) ?? null);
+	const also = b !== null && AR_PARTICLES.has(b) ? null : b;
 	return {
 		also,
 		prefix,
 		...(AR_HAMZA_LAM.test(run) ? { alWord: true as const } : {}),
 		...(PERSIAN_LETTER.test(run) ? { persian: true as const } : {}),
+		...(art !== null && !hamza && [...run].length - art[0].length <= 1 ? { fragment: true as const } : {}),
 	};
 };
 

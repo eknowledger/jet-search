@@ -636,6 +636,20 @@ describe("Arabic words that start like the article", () => {
 		expect(paths(arabic(), "الله ")).toEqual(["Prayer.md"]);
 	});
 
+	it("finds a word in its other common spelling (شئ, شيئا, شيء; امرأة, المرأة; الرحمان, الرحمن)", () => {
+		const e = new JetEngine();
+		e.build([
+			note("Thing.md", "لا شيء هنا"),
+			note("Some.md", "رأيت شيئا"),
+			note("Woman.md", "حقوق المرأة"),
+			note("Basmala.md", "بسم الله الرحمن الرحيم"),
+		]);
+		expect(paths(e, "شئ ").sort()).toEqual(["Some.md", "Thing.md"]);
+		expect(paths(e, "شيء ").sort()).toEqual(["Some.md", "Thing.md"]);
+		expect(paths(e, "امرأة ")).toEqual(["Woman.md"]);
+		expect(paths(e, "الرحمان ")).toEqual(["Basmala.md"]);
+	});
+
 	it("finds Allah's name after a preposition or و (لله, بالله, والله), and the name finds them", () => {
 		const e = new JetEngine();
 		e.configure({ stemming: ["ar"] });
@@ -652,6 +666,13 @@ describe("Arabic words that start like the article", () => {
 	it("still finds a word typed with the article in notes that have it without", () => {
 		expect(paths(arabic(), "الكتاب ")).toEqual(["Book.md"]);
 		expect(paths(arabic(), "كتاب ")).toEqual(["Book.md"]);
+	});
+
+	it("searches the other words while only the article of the last one is typed (مجلس ال)", () => {
+		expect(parseQuery("مجلس ال").words).toEqual(["مجلس"]);
+		expect(parseQuery("شوربة الع").words).toEqual(["شوربه"]);
+		expect(parseQuery("مجلس الأ").words).toEqual(["مجلس", "الا"]);
+		expect(parseQuery("مجلس ال ").words).toEqual(["مجلس", "ال"]);
 	});
 
 	it("takes a word with the article being typed for the start of a word, not its two letters bare", () => {
