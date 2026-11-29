@@ -724,12 +724,13 @@ const closeRtlLine = (L: Line): void => {
 	let out = "";
 	if (rl >= ll && segs.length > 1) {
 		// Runs in stream order left to right (visual order): the whole line is turned around as one piece.
-		// Marks and zero-width runs are left out of the count.
+		// Marks, spaces and zero-width runs are left out of the count; punctuation counts (a colon drawn after a word, to its
+		// left, shows the runs come in reading order).
 		let inc = 0,
 			dec = 0,
 			last: number | null = null;
 		for (const g of segs) {
-			if (g.w <= 0.01 || MARK0.test(g.s) || (!LTRCH.test(g.s) && !RTL_RE.test(g.s))) continue;
+			if (g.w <= 0.01 || MARK0.test(g.s) || !g.s.trim()) continue;
 			if (last !== null) {
 				if (g.u >= last - 0.3) inc++;
 				else dec++;

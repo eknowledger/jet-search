@@ -364,6 +364,9 @@ describe("pdf reader: layout", () => {
 		const content =
 			"BT /F1 12 Tf 1 0 0 1 300 700 Tm (abcd) Tj 1 0 0 1 260 700 Tm (aba) Tj 1 0 0 1 230 700 Tm (!) Tj ET";
 		expect(read(mappedPdf(font, content)).units[0]!.text).toBe("كتاب باب !");
+		// one word, then its colon drawn to its left: the colon ends the line
+		const one = "BT /F1 12 Tf 1 0 0 1 300 700 Tm (abcd) Tj 1 0 0 1 294 700 Tm (:) Tj ET";
+		expect(read(mappedPdf({ ...font, "3A": "003A" }, one)).units[0]!.text).toBe("كتاب:");
 	});
 
 	it("keeps the letters of an Arabic ligature glyph in the order its ToUnicode gives them", () => {
