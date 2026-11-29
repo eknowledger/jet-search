@@ -755,11 +755,22 @@ const closeRtlLine = (L: Line): void => {
 			out += t;
 			if (g.u < edge) edge = g.u;
 		}
-	} else
+	} else {
+		// mostly left to right: the runs in stream order. Right-to-left runs that come left to right (screen order, often a
+		// letter each) read backwards as one stretch; otherwise each run is turned on its own.
+		let screen = 0,
+			last: number | null = null;
+		for (const g of segs) {
+			if (!g.rtl || MARK0.test(g.s)) continue;
+			if (last !== null) screen += g.u >= last - 0.3 ? 1 : -1;
+			last = g.u;
+		}
 		for (const g of segs) {
 			if (g.sp && out && !out.endsWith(" ") && !g.s.startsWith(" ")) out += " ";
-			out += RTL_RE.test(g.s) ? bidiFix(g.s) : g.s;
+			out += screen > 0 || !RTL_RE.test(g.s) ? g.s : bidiFix(g.s);
 		}
+		if (screen > 0) out = bidiFix(out);
+	}
 	L.text = out;
 	L.rtlDone = true;
 };

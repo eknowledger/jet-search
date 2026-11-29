@@ -212,6 +212,28 @@ describe("pdf reader: layout", () => {
 		expect(read(bytes).units[0]!.text).toBe("שלום");
 	});
 
+	it("reads Arabic letters drawn one by one in screen order between Latin words in reading order", () => {
+		// F2: codes a.. = beh, alef, teh, kaf (each its own run, left to right); F1: Latin
+		const cmap = [
+			"begincmap 1 begincodespacerange <00> <FF> endcodespacerange",
+			"4 beginbfchar <61> <0628> <62> <0627> <63> <062A> <64> <0643> endbfchar endcmap",
+		].join("\n");
+		const glyphs = ["a", "b", "c", "d"].map((c, i) => `1 0 0 1 ${200 + 6 * i} 700 Tm (${c}) Tj`).join(" ");
+		const content = `BT /F1 10 Tf 1 0 0 1 30 700 Tm (www.cobalt.example) Tj /F2 10 Tf ${glyphs} /F1 10 Tf 1 0 0 1 300 700 Tm (www.hazel.example) Tj ET`;
+		const bytes = makePdf({
+			objects: {
+				1: "<< /Type /Catalog /Pages 2 0 R >>",
+				2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>",
+				4: { dict: "", data: content },
+				5: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+				6: "<< /Type /Font /Subtype /Type1 /BaseFont /Atlas-Naskh /FirstChar 97 /LastChar 100 /Widths [600 600 600 600] /ToUnicode 7 0 R >>",
+				7: { dict: "", data: cmap },
+			},
+		});
+		expect(read(bytes).units[0]!.text).toBe("www.cobalt.example كتاب www.hazel.example");
+	});
+
 	it("keeps right-to-left ActualText in its reading order", () => {
 		// the span's glyphs say nothing; its ActualText gives the word "kitab" in reading order
 		const bytes = textPdf([
