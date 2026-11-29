@@ -173,6 +173,25 @@ const parts = (run: string): string[] => run.match(/\p{Lu}+(?!\p{Ll})|\p{Lu}?\p{
 
 const keep = (t: string): boolean => t.length > 1 || /\p{N}/u.test(t);
 
+/** Kana after kanji or katakana at a word's end: a verb's ending or a particle (戻る, 眺める, 東京の, コーヒーを). */
+const OKURIGANA = /([\p{Script=Han}\p{Script=Katakana}ー])\p{Script=Hiragana}{1,5}$/u;
+/** Korean particles that end a word and hardly end a noun of their own. */
+const PARTICLE = /(?:에서|에게|께서|한테|으로|까지|부터|처럼|보다|은|는|을|를|도|만|에)$/u;
+
+/**
+ * A Chinese, Japanese or Korean stretch of a query without its grammatical ending, which a text has in
+ * another form or not at all: a Japanese verb's ending or a particle after kanji (戻る finds 戻った, as 戻
+ * alone), a Korean particle after a word of two syllables or more (에이즈도 finds 에이즈가).
+ */
+export const queryStem = (run: string): string => {
+	const ja = OKURIGANA.exec(run);
+	if (ja) return run.slice(0, ja.index + (ja[1] as string).length);
+	const ko = PARTICLE.exec(run);
+	if (ko && /^\p{Script=Hangul}+$/u.test(run) && [...run].length - [...ko[0]].length >= 2)
+		return run.slice(0, run.length - ko[0].length);
+	return run;
+};
+
 /** Two-character pairs of a Chinese/Japanese run; a single character stands alone. */
 const pairs = (run: string, out: string[]): void => {
 	const chars = [...run];
@@ -250,7 +269,7 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 			for (const c of run.matchAll(CJK_RUN)) {
 				const at = c.index ?? 0;
 				if (at > last) word(run.slice(last, at), out, opts);
-				pairs(c[0], out);
+				pairs(opts.parts ? c[0] : queryStem(c[0]), out);
 				last = at + c[0].length;
 			}
 			if (last < run.length) word(run.slice(last), out, opts);

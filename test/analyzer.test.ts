@@ -52,7 +52,9 @@ describe("tokenize", () => {
 		expect(tokenize("東京")).toEqual(["东京"]);
 		expect(tokenize("会")).toEqual(["会"]);
 		expect(tokenize("コンピューター")).toEqual(["コン", "ンピ", "ピュ", "ュー", "ータ", "ター"]);
-		expect(tokenize("新しいAPIの設計")).toEqual(["新し", "しい", "api", "の设", "设计"]);
+		expect(notes("新しいAPIの設計")).toEqual(["新し", "しい", "api", "の设", "设计"]);
+		// A query drops the ending after kanji (新しい → 新).
+		expect(tokenize("新しいAPIの設計")).toEqual(["新", "api", "の设", "设计"]);
 	});
 
 	it("segments Thai with the word segmenter", () => {
@@ -183,5 +185,25 @@ describe("Chinese characters", () => {
 			expect(from).not.toBe(to);
 			expect(t.has(to)).toBe(false);
 		}
+	});
+});
+
+describe("Japanese and Korean endings in a query", () => {
+	it("drops a Japanese verb ending or particle after kanji or katakana, never in notes", () => {
+		expect(tokenize("戻る")).toEqual([normalize("戻")]);
+		expect(tokenize("眺める")).toEqual(["眺"]);
+		expect(tokenize("東京の")).toEqual(["东京"]);
+		expect(tokenize("コーヒーを")).toEqual(["コー", "ーヒ", "ヒー"]);
+		expect(tokenize("ありがとう")).toEqual(["あり", "りが", "がと", "とう"]);
+		expect(notes("戻る")).toEqual([`${normalize("戻")}る`]);
+	});
+
+	it("drops a Korean particle after a word of two syllables or more", () => {
+		expect(tokenize("에이즈도")).toEqual(["에이", "이즈"]);
+		expect(tokenize("검색을")).toEqual(["검색"]);
+		expect(tokenize("고양이")).toEqual(["고양", "양이"]);
+		expect(tokenize("영화는")).toEqual(["영화"]);
+		expect(tokenize("도")).toEqual(["도"]);
+		expect(notes("에이즈도")).toEqual(["에이", "이즈", "즈도"]);
 	});
 });

@@ -541,3 +541,16 @@ describe("umlauts", () => {
 		expect(paths(e, "Mueller ")).toEqual(["Umlaut.md"]);
 	});
 });
+
+describe("words of scripts written without spaces", () => {
+	it("finds a Japanese verb typed in its dictionary form, and a Korean word typed with a particle", () => {
+		const e = new JetEngine();
+		e.build([
+			note("Aozora.md", "その時分の心持に戻つたとは"),
+			note("Aids.md", "에이즈가 확산되었다"),
+			note("Place.md", "모즈도크 에이 이즈"),
+		]);
+		expect(paths(e, "戻る ")).toEqual(["Aozora.md"]);
+		expect(paths(e, "에이즈도 ")[0]).toBe("Aids.md");
+	});
+});

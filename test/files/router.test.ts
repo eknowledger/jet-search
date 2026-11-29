@@ -315,6 +315,15 @@ describe("doc router: words as written", () => {
 		expect((await r.search('"policy selections"')).hits[0]?.units[0]?.n).toBeGreaterThan(0);
 	});
 
+	it("finds a Japanese verb typed in its dictionary form in a file that has another form of it", async () => {
+		const v = new Vault().put("Docs/aozora.txt", "心の光景を眺め返して見た").put("Docs/other.txt", "遠くを見る");
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect((await r.search("眺める")).hits.map((h) => h.path)).toEqual(["Docs/aozora.txt"]);
+		expect((await r.search("東京都")).hits).toEqual([]);
+	});
+
 	it("reads a Hebrew abbreviation's quote mark as part of the word, not a phrase", async () => {
 		const v = new Vault().put("Docs/report.txt", 'הוגש הדו"ח השנתי').put("Docs/other.txt", "דו קיום");
 		const r = router(v);
