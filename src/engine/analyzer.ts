@@ -61,6 +61,8 @@ const AR_PREFIX =
 const AR_ARTICLE = /^[\u0648\u0641]?(?:[\u0628\u0643]?[\u0627\u0671]\u0644|\u0644\u0644)/;
 /** A word that starts with an alef carrying hamza or madda, then lam (after و ف ب ك ل if any): أل, إل, آل. */
 const AR_HAMZA_LAM = /^[\u0648\u0641]?[\u0628\u0643\u0644]?(?:[\u0622\u0623\u0625]|\u0627[\u0653-\u0655])\u0644/;
+/** عبد (servant of), which names join to what follows: عبد الله, عبدالله. */
+const ABD = /^\u0639\u0628\u062f$/;
 /** What follows ال in Allah's name (الله, اللهم): never the article on له, "to him". */
 const ALLAH = new Set(["\u0644\u0647", "\u0644\u0647\u0645"]);
 const ARABIC = /[\u0600-\u06ff]/;
@@ -348,9 +350,22 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 		if (group.length > 1 && opts.parts) out.push(normalize(group.join("")));
 		group = [];
 	};
+	let prevRun = "";
+	let prevEnd = -1;
 	for (const m of src.matchAll(RUN)) {
 		const run = m[0];
 		const at = m.index ?? 0;
+		// A name written apart (عبد الله) is also indexed as written joined (عبدالله).
+		if (
+			opts.parts &&
+			prevEnd === at - 1 &&
+			src[prevEnd] === " " &&
+			ABD.test(prevRun) &&
+			/^[\u0627\u0671]\u0644/.test(run)
+		)
+			out.push(normalize(prevRun + run));
+		prevRun = run;
+		prevEnd = at + run.length;
 		// French, Italian, Catalan elision (l'eau, d'un, qu'il, dell'arte): the word after it stands alone.
 		const next = src.charCodeAt(at + run.length);
 		if (
@@ -482,6 +497,13 @@ const word = (run: string, out: string[], opts: TokenizeOptions): void => {
 	if (ARABIC.test(whole)) {
 		const bare = bareOf(run);
 		if (bare && bare !== whole) out.push(bare);
+		// A name written joined (عبدالله, عبدالرحمن) is also indexed as written apart.
+		const abd = /^(\u0639\u0628\u062f)(\u0627\u0644.{2,})$/u.exec(whole);
+		if (abd) {
+			out.push(abd[1] as string, abd[2] as string);
+			const rest = arabicBare(abd[2] as string);
+			if (rest) out.push(rest);
+		}
 	} else if (HEBREW.test(whole)) for (const b of hebrewBare(whole)) out.push(b);
 };
 

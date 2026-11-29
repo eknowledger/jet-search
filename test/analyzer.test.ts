@@ -116,6 +116,14 @@ describe("Arabic spellings", () => {
 	});
 });
 
+describe("Arabic names with عبد", () => {
+	it("indexes a name written apart also joined, and joined also apart", () => {
+		expect(notes("عبد الله")).toEqual(expect.arrayContaining(["عبد", "الله", "عبدالله"]));
+		expect(notes("عبدالرحمن")).toEqual(expect.arrayContaining(["عبدالرحمن", "عبد", "الرحمن", "رحمن"]));
+		expect(notes("عبد كريم")).toEqual(["عبد", "كريم"]);
+	});
+});
+
 describe("Hebrew spellings", () => {
 	it("drops the quote mark of an abbreviation, ASCII or Hebrew", () => {
 		expect(tokenize('דו"ח')).toEqual(["דוח"]);
