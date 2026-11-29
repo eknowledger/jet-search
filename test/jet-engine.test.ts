@@ -691,6 +691,12 @@ describe("Arabic words that start like the article", () => {
 		expect(parseQuery("مجلس ال ").words).toEqual(["مجلس", "ال"]);
 	});
 
+	it("finds a word typed with the article while typing where the text has it with و or ل", () => {
+		const e = new JetEngine();
+		e.build([note("Edu.md", "مؤسسة للتعليم والثقافة"), note("Other.md", "كتاب")]);
+		expect(paths(e, "التعلي")).toEqual(["Edu.md"]);
+	});
+
 	it("takes a word with the article being typed for the start of a word, not its two letters bare", () => {
 		const e = new JetEngine();
 		e.build([note("UN.md", "حقوق الإنسان"), note("Law.md", "إلا أن"), note("Soup.md", "قواماً أنعم")]);

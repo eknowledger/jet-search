@@ -55,6 +55,7 @@ export const wordLimits = (
 const EXACT = 1;
 /** A Vietnamese word typed with tones (mẹ, mother) found without them (me): under the word forms. */
 const TONELESS = 0.6;
+const ARABIC_LETTER = /[\u0600-\u06ff]/u;
 /** Particles after a noun, which no verb's kanji is followed by. */
 const JA_PARTICLES = new Set(["の", "は", "が", "を", "に", "で", "と", "も", "へ", "や", "ね", "よ"]);
 /** Compounds ending with a Thai (Lao, Khmer, Burmese) word, only for a word held alone fewer times than this. */
@@ -280,6 +281,12 @@ export const expand = (
 		const cap = limits.prefixLimit?.(len) ?? PREFIX_LIMIT;
 		for (const t of commonest(seg.df, from, to, exact, cap))
 			put(t, PREFIX * Math.sqrt(len / (terms[t] as string).length), 0);
+		// Typed with the article (التعلي…): the word also begins bare, as والتعليم and للتعليم index it.
+		if (also && ARABIC_LETTER.test(also) && also.length >= 3) {
+			const [af, at] = prefixRange(terms, also);
+			for (const t of commonest(seg.df, af, at, -1, cap))
+				put(t, PREFIX * 0.95 * Math.sqrt(also.length / (terms[t] as string).length), 0);
+		}
 	}
 	// One Chinese or Japanese character: the pairs that start or end with it (猫 in 我的猫很可爱).
 	if (cjkChar(word) && limits.kanaAfter) {

@@ -26,10 +26,11 @@ const B_META = 0.5;
 /** A word in the file's name, folders or title counts this much more than in a page. */
 export const META_WEIGHT = 5;
 /**
- * A word in its author, subject or keywords counts as in a page: a name there says who made the file, not
- * what it is about (عبيد الله as the author of a book that never says الله).
+ * A word in its author, subject or keywords counts half as much as in a page: a name there says who made
+ * the file, not what it is about (عبيد الله as the author of a book that never says الله; a publisher
+ * named for التعليم). The field is short, so even half ranks it beside a page that has the word once.
  */
-export const PROPS_WEIGHT = 1;
+export const PROPS_WEIGHT = 0.5;
 /** The best page's share of the fused score. */
 const MU = 1;
 /** Typos only rescue a word held by fewer units than this. */
