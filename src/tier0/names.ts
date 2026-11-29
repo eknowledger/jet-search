@@ -317,7 +317,10 @@ const score = (t: Text, w: Word, rec: number[] | null): number => {
  */
 const guessed = (t: Text, w: Word, rec: number[]): boolean => {
 	const at = rec.length;
-	if (score(t, w, rec) >= SUBSTRING) return false;
+	const s = score(t, w, rec);
+	if (s >= PREFIX) return false;
+	// Inside another word (cast in Podcasts): a guess, but in Chinese or Japanese, where words are not spaced.
+	if (s >= SUBSTRING) return !w.cjk;
 	if (rec.length - at !== 2) return true;
 	const span = t.sq.slice(rec[at], rec[at + 1]);
 	return !(span.length >= 4 && (w.text.startsWith(span) || span.startsWith(w.text)));
@@ -757,7 +760,7 @@ export class NameIndex {
 				const base = e.base;
 				near = words.some((w) => {
 					const sd = e.dir ? score(e.dir, w, null) : -1;
-					return Math.max(sd, base ? score(base, w, null) : -1) < SUBSTRING;
+					return Math.max(sd, base ? score(base, w, null) : -1) < (w.cjk ? SUBSTRING : PREFIX);
 				});
 				const recDir: number[] = [];
 				const recBase: number[] = [];

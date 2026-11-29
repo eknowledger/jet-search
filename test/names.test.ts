@@ -202,6 +202,12 @@ describe("near matches", () => {
 		expect(index.match("form").find((h) => h.text === "Ideas for the server")?.near ?? true).toBe(true);
 		expect(near("lanern")).toEqual({ Lantern: true });
 		expect(near("lant")).toEqual({ Lantern: false });
+		// Inside another word: a guess.
+		const pods = new NameIndex(items("Podcasts", "Cast list"));
+		expect(Object.fromEntries(pods.match("cast").map((h) => [h.text, h.near]))).toEqual({
+			"Cast list": false,
+			Podcasts: true,
+		});
 	});
 });
 
