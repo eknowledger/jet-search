@@ -215,6 +215,13 @@ describe("scripts", () => {
 		expect(cutExcerpt("ממחשב", ["מחשב"])).toBeNull();
 	});
 
+	it("marks words spelled with a letter the analyzer writes another way", () => {
+		expect(marked(cut("ערך השלום", ["ערכ", "שלומ"]))).toEqual(["ערך", "השלום"]);
+		expect(marked(cut("در سرفھ و تب", ["سرفه"]))).toEqual(["سرفھ"]);
+		expect(marked(cut("Война и мир", ["война"]))).toEqual(["Война"]);
+		expect(cutExcerpt("воина", ["война"])).toBeNull();
+	});
+
 	it("matches Thai words from the segmenter inside a run", () => {
 		expect(marked(cut("ภาษาไทยง่าย", ["ไทย"]))).toEqual(["ไทย"]);
 	});

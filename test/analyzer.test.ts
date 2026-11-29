@@ -122,7 +122,7 @@ describe("Hebrew spellings", () => {
 		expect(tokenize("דו״ח תשפ״א")).toEqual(["דוח", "תשפא"]);
 		expect(tokenize("ת'א")).toEqual(["תא"]);
 		// Quotes around a word stay quotes.
-		expect(tokenize('"שלום" עולם')).toEqual(["שלום", "עולם"]);
+		expect(tokenize('"שלום" עולם')).toEqual(["שלומ", "עולמ"]);
 	});
 
 	it("indexes a word without the letters joined before it, when three letters are left", () => {
@@ -131,7 +131,7 @@ describe("Hebrew spellings", () => {
 		// מ starts too many words of its own; two letters left is too short.
 		expect(notes("מחשב")).toEqual(["מחשב"]);
 		expect(notes('הדו"ח')).toEqual(["הדוח", "דוח"]);
-		expect(notes("לחם")).toEqual(["לחם"]);
+		expect(notes("לחם")).toEqual(["לחמ"]);
 	});
 
 	it("says a query word typed with the article stands also for the word without it", () => {
@@ -194,6 +194,45 @@ describe("Chinese characters", () => {
 			expect(from).not.toBe(to);
 			expect(t.has(to)).toBe(false);
 		}
+	});
+});
+
+describe("letters of their own, and spellings that are the same letter", () => {
+	it("keeps Cyrillic й, ў and ї, which are letters, not и, у and і with a mark", () => {
+		expect(normalize("война")).not.toBe(normalize("воина"));
+		expect(tokenize("Война и мир")).toEqual(["война", "мир"]);
+		expect(normalize("ўсё")).toBe("ўсе");
+		expect(normalize("їжа")).not.toBe(normalize("іжа"));
+		// ё is written е in most Russian text.
+		expect(normalize("ёлка")).toBe("елка");
+	});
+
+	it("writes the heh forms of Persian and Urdu as ه", () => {
+		expect(normalize("سرفھ")).toBe(normalize("سرفه"));
+		expect(normalize("نہیں")).toBe(normalize("نهیں"));
+		expect(normalize("توسعۀ")).toBe(normalize("توسعه"));
+		expect(tokenize("عمدۀ")).toEqual(tokenize("عمده"));
+	});
+
+	it("writes Hebrew final letters as the plain ones, and the Yiddish double letters as two", () => {
+		expect(normalize("שלום")).toBe(normalize("שלומ"));
+		expect(normalize("ערך")).toBe("ערכ");
+		expect(tokenize("ץ ף ן")).toEqual([]);
+		expect(normalize("הװעדה")).toBe("הוועדה");
+		expect(normalize("ײַ")).toBe("יי");
+	});
+
+	it("writes a Devanagari nasal one way: candrabindu and a nasal consonant before another as anusvara", () => {
+		expect(normalize("केन्द्र")).toBe(normalize("केंद्र"));
+		expect(normalize("परम्परा")).toBe(normalize("परंपरा"));
+		expect(normalize("हिन्दुत्व")).toBe(normalize("हिंदुत्व"));
+		expect(normalize("चाँद")).toBe(normalize("चांद"));
+		// ऑ typed as अ and the vowel sign.
+		expect(normalize("\u0905\u0949फिस")).toBe(normalize("ऑफिस"));
+	});
+
+	it("writes Lao ຼ (lo below) as ລ", () => {
+		expect(normalize("ຫຼວງ")).toBe(normalize("ຫລວງ"));
 	});
 });
 

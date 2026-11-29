@@ -65,6 +65,9 @@ const AR_HAMZA_LAM = /^[\u0648\u0641]?[\u0628\u0643\u0644]?(?:[\u0622\u0623\u062
 const ALLAH = new Set(["\u0644\u0647", "\u0644\u0647\u0645"]);
 const ARABIC = /[\u0600-\u06ff]/;
 const HEBREW = /[\u05d0-\u05ea]/;
+/** Hebrew letters with the Yiddish ones. */
+const HEBREW_ANY = /[\u05d0-\u05f2]/;
+const DEVANAGARI = /[\u0900-\u097f]/;
 /**
  * A Hebrew abbreviation's quote mark (gershayim ״ or ", geresh ׳ or ') between two letters, points allowed:
  * dropped, so דו"ח is the word דוח.
@@ -104,8 +107,40 @@ const foldArabic = (s: string): string =>
 		.replace(/[\u0649\u06cc]/g, "\u064a")
 		// Persian keheh is Arabic kaf.
 		.replace(/\u06a9/g, "\u0643")
-		.replace(/\u0629/g, "\u0647")
+		// Taa marbuta, and the heh forms of Persian and Urdu (ھ, ہ): ه.
+		.replace(/[\u0629\u06be\u06c1]/g, "\u0647")
 		.replace(/\u0640/g, "");
+
+/**
+ * Letters NFKD splits into a letter and a mark that are letters of their own, put back together before
+ * the marks go: Cyrillic й, ў and ї (война is not воина). ё stays е, as most Russian text writes it.
+ */
+const CYRILLIC_LETTERS = /[\u0418\u0438\u0423\u0443]\u0306|[\u0406\u0456]\u0308/g;
+const keepLetters = (t: string): string =>
+	/[\u0400-\u04ff]/.test(t) ? t.replace(CYRILLIC_LETTERS, (m) => m.normalize("NFC")) : t;
+
+/** Hebrew final letters as the plain ones (ך as כ), and the Yiddish double letters (װ ױ ײ) as two. */
+const HEBREW_FINALS: Record<string, string> = {
+	"\u05da": "\u05db",
+	"\u05dd": "\u05de",
+	"\u05df": "\u05e0",
+	"\u05e3": "\u05e4",
+	"\u05e5": "\u05e6",
+	"\u05f0": "\u05d5\u05d5",
+	"\u05f1": "\u05d5\u05d9",
+	"\u05f2": "\u05d9\u05d9",
+};
+const HEBREW_FINAL = /[\u05da\u05dd\u05df\u05e3\u05e5\u05f0-\u05f2]/g;
+
+/**
+ * Devanagari nasals written one way: candrabindu as anusvara (चाँद, चांद), a nasal consonant with virama
+ * before another consonant as anusvara (केन्द्र, केंद्र; परम्परा, परंपरा), and ऑ typed as अ and its sign.
+ */
+const foldDevanagari = (s: string): string =>
+	s
+		.replace(/\u0901/g, "\u0902")
+		.replace(/[\u0919\u091e\u0923\u0928\u092e]\u094d(?=[\u0915-\u0939])/g, "\u0902")
+		.replace(/\u0905\u0949/g, "\u0911");
 
 /** Chinese characters of the Basic Multilingual Plane (after NFKD, compatibility ideographs are among them). */
 const HAN_CHAR = /[\u3400-\u9fff]/;
@@ -158,10 +193,15 @@ const digitOf = (ch: string): string => {
 /** Lower case; accents and similar marks removed only when the text is not plain ASCII (fast path). */
 export const normalize = (s: string): string => {
 	if (!NON_ASCII.test(s)) return s.toLowerCase();
-	let t = hebrewAbbreviations(s.replace(JOINERS, "")).normalize("NFKD");
+	// ۀ is ه with a hamza (NFKD would make it ە, another letter).
+	let t = keepLetters(hebrewAbbreviations(s.replace(JOINERS, "").replace(/\u06c0/g, "\u0647")).normalize("NFKD"));
 	if (ARABIC.test(t)) t = t.replace(HAMZA_BEFORE_WAW, "\u0648\u0654");
 	t = foldHan(t.replace(MARKS, "").normalize("NFC").toLowerCase());
 	if (ARABIC.test(t)) t = foldArabic(t);
+	if (HEBREW_ANY.test(t)) t = t.replace(HEBREW_FINAL, (c) => HEBREW_FINALS[c] ?? c);
+	if (DEVANAGARI.test(t)) t = foldDevanagari(t);
+	// Lao ຼ (lo below a letter) is ລ written small: ຫຼວງ is ຫລວງ.
+	if (t.includes("\u0ebc")) t = t.replace(/\u0ebc/g, "\u0ea5");
 	return t
 		.replace(/\u00df/g, "ss")
 		.replace(PLAIN_RE, (c) => PLAIN[c] ?? c)
@@ -232,6 +272,7 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 		: foldHan(
 				hebrewAbbreviations(text.replace(JOINERS, keepZwnj))
 					.normalize("NFKD")
+					.replace(CYRILLIC_LETTERS, (m) => m.normalize("NFC"))
 					.replace(SRC_MARKS, "")
 					.normalize("NFC"),
 			);

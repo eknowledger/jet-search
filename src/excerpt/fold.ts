@@ -35,7 +35,7 @@ export const LATIN_FOLDS = new RegExp(`[\\u0300-\\u036f${LATIN_VARIANTS}]`, "g")
 
 /** Any character that may fold to more than its lower case, in any script, or a mark: a cheap superset test. */
 export const MAY_FOLD = new RegExp(
-	`[${MARKS}${LATIN_VARIANTS}\\u0370-\\u052f\\u0600-\\u06ff\\u1f00-\\u1fff\\u2f00-\\u2fdf\\u3400-\\u9fff\\uf900-\\ufaff` +
+	`[${MARKS}${LATIN_VARIANTS}\\u0370-\\u052f\\u05d0-\\u05f2\\u0600-\\u06ff\\u0900-\\u097f\\u0ebc\\u1f00-\\u1fff\\u2f00-\\u2fdf\\u3400-\\u9fff\\uf900-\\ufaff` +
 		"\\ufb1d-\\ufdff\\ufe70-\\ufeff\\uff61-\\uffef]",
 );
 
@@ -59,7 +59,10 @@ const GROUPS: ReadonlyArray<readonly Range[]> = [
 		[0x1f00, 0x1fff],
 	],
 	[[0x400, 0x52f]],
-	[[0xfb1d, 0xfb4f]],
+	[
+		[0x5d0, 0x5f2],
+		[0xfb1d, 0xfb4f],
+	],
 	[
 		[0x600, 0x6ff],
 		[0xfe70, 0xfeff],
@@ -69,6 +72,11 @@ const GROUPS: ReadonlyArray<readonly Range[]> = [
 		[0xf900, 0xfaff],
 		[0xff61, 0xffdc],
 	],
+	// Devanagari (candrabindu for anusvara) and Lao (ຼ for ລ).
+	[
+		[0x900, 0x97f],
+		[0xebc, 0xebc],
+	],
 ];
 const groupOf = (cp: number): number => {
 	if (cp < 0x370 || (cp >= 0x1e00 && cp < 0x1f00)) return 0;
@@ -76,6 +84,7 @@ const groupOf = (cp: number): number => {
 	if (cp < 0x530) return 2;
 	if (cp >= 0x590 && cp < 0x600) return 3;
 	if (cp >= 0x600 && cp < 0x700) return 4;
+	if ((cp >= 0x900 && cp < 0x980) || (cp >= 0xe80 && cp < 0xf00)) return 6;
 	return cp >= 0x2e80 ? 5 : -1;
 };
 
