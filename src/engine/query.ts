@@ -51,6 +51,15 @@ export const parseQuery = (text: string): Query => {
 	if (unique.length > 1 && end !== undefined && !/\s$/.test(text) && forms.get(end)?.fragment)
 		unique = unique.slice(0, -1);
 	const last = unique.at(-1);
+	const typing =
+		!/\s$/.test(text) && !text.trim().endsWith('"') && !(text.split(/\s+/u).at(-1) ?? "").startsWith("-");
+	const lf = last === undefined ? undefined : forms.get(last);
+	if (typing && last !== undefined && lf) {
+		// Typing the article and a letter alone (الع): the words that begin so, not the scrap ال‌ع itself.
+		if (lf.fragment && unique.length === 1) forms.set(last, { ...lf, prefix: true });
+		// Typing العد: its two letters bare (عد) count little beside the words that begin so (العدالة).
+		else if (lf.also && [...lf.also].length < 3) forms.set(last, { ...lf, faint: true });
+	}
 	return {
 		words: unique,
 		excluded: [...new Set(excluded)],

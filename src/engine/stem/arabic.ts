@@ -51,6 +51,9 @@ const PERSIAN_SUFFIXES: ReadonlyArray<readonly [string, number]> = [
 	["\u06d2", 4],
 ];
 
+/** Prepositions a pronoun joins (عليكم, إليه, لديها, منهم, عنكم, معنا), folded. */
+const PREPOSITIONS = new Set(["علي", "الي", "لدي", "من", "عن", "مع", "في", "عند", "بين"]);
+
 /** The pronoun endings, after which a ة is written ت. */
 const PRONOUNS = new Set(["هما", "هم", "هن", "كم", "نا", "ها", "ه", "ي"]);
 
@@ -89,5 +92,7 @@ export const stemArabic = (word: string, keepWaw = false, persian = false): stri
 	}
 	// After ي (حياتي), the ه rule has run: it is read once more.
 	if (pronoun && w.endsWith("\u0647") && w.length >= 5) w = w.slice(0, -1);
+	// A preposition with a pronoun (عليكم, إليهم, لديها) is no form of a word: علي is the name Ali.
+	if (w !== word && PREPOSITIONS.has(w)) return word;
 	return w;
 };

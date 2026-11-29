@@ -504,7 +504,7 @@ describe("words held as typed", () => {
 			Object.fromEntries(e.query(parseQuery(q), { now: 0 }).hits.map((h) => [h.path, h.exact]));
 		// Typed with the article: the word with it, or the bare word, as typed; "حبة" is another word, and
 		// not a form of it either (two letters and ة).
-		expect(exact("الحب")).toEqual({ "Love.md": 1, "Bare.md": 1 });
+		expect(exact("الحب ")).toEqual({ "Love.md": 1, "Bare.md": 1 });
 		expect(exact("run")).toMatchObject({ "Run.md": 1, "Runs.md": 0 });
 		expect(exact("run park")["Run.md"]).toBe(2);
 	});
@@ -677,6 +677,21 @@ describe("Arabic words that start like the article", () => {
 	it("still finds a word typed with the article in notes that have it without", () => {
 		expect(paths(arabic(), "الكتاب ")).toEqual(["Book.md"]);
 		expect(paths(arabic(), "كتاب ")).toEqual(["Book.md"]);
+	});
+
+	it("while typing, finds the words that begin with the article and a letter, and counts two bare letters little", () => {
+		const e = new JetEngine();
+		e.build([note("Arab.md", "اللغة العربية جميلة"), note("Scrap.md", "الع الع"), note("Count.md", "عد الى عشرة")]);
+		expect(paths(e, "الع")).toContain("Arab.md");
+		expect(paths(e, "الع")).not.toContain("Scrap.md");
+		expect(parseQuery("العد").forms?.get("العد")?.faint).toBe(true);
+	});
+
+	it("keeps a preposition with a pronoun apart from a name (عليكم is not علي)", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["ar"] });
+		e.build([note("Peace.md", "السلام عليكم"), note("Ali.md", "جبل علي")]);
+		expect(paths(e, "عليكم ")).toEqual(["Peace.md"]);
 	});
 
 	it("takes no word before a minus word for one still being typed", () => {

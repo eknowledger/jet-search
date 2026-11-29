@@ -30,6 +30,8 @@ export type ExpandLimits = {
 	plainWeight?: number;
 	/** Typed in Persian or Urdu letters: their word forms only (ثانیه is not الثاني). */
 	persian?: boolean;
+	/** The word as typed is a scrap (ال and a letter): its own term is not matched, only words beginning so. */
+	noExact?: boolean;
 };
 
 /** The limits for one query word, with what its spelling says (the query's `forms`). */
@@ -48,6 +50,8 @@ export const wordLimits = (
 		...(f.kanaAfter ? { kanaAfter: true } : {}),
 		...(f.toned ? { alsoWeight: 1, plainWeight: TONELESS } : {}),
 		...(f.persian ? { persian: true } : {}),
+		...(f.faint ? { alsoWeight: 0.3 } : {}),
+		...(f.fragment && f.prefix ? { noExact: true } : {}),
 	};
 };
 
@@ -259,7 +263,7 @@ export const expand = (
 		if (!cur || w > cur.w) best.set(t, { t, w, e });
 	};
 	const exact = exactTerm(seg, word);
-	if (exact >= 0 && !limits.kanaAfter) put(exact, EXACT * (limits.plainWeight ?? 1), 0);
+	if (exact >= 0 && !limits.kanaAfter && !limits.noExact) put(exact, EXACT * (limits.plainWeight ?? 1), 0);
 	// Typed with the article (المكتبة): also the word without it, which notes index (not for أل, ألم);
 	// typed with ä: also with ae.
 	const also = limits.also !== undefined ? limits.also : arabicBare(word);

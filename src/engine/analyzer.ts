@@ -414,6 +414,8 @@ export type WordForm = {
 	persian?: true;
 	/** The article and a letter at most (ال, الع): a word not begun yet. */
 	fragment?: true;
+	/** Its `also` is two letters of a word still being typed (العد → عد): it counts little. */
+	faint?: true;
 	/**
 	 * `also` may be another word (Hebrew הפרות, violations, is ה and פרות, cows): it counts less than the word
 	 * as typed, which comes first.
