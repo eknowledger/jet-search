@@ -228,6 +228,7 @@ describe("scripts", () => {
 	it("marks a Hindi word spelt with a half nasal, and a Hebrew abbreviation with its quote", () => {
 		expect(marked(cut("हिन्दुत्व का इतिहास", [normalize("हिन्दुत्व")]))).toEqual(["हिन्दुत्व"]);
 		expect(marked(cut('הגשת דו"ח שנתי', ["דוח"]))).toEqual(['דו"ח']);
+		expect(marked(cut("बच्चे हँसते हुए गाँव गए", [normalize("गाँव")]))).toEqual(["गाँव"]);
 	});
 
 	it("marks a word with a zero-width non-joiner inside as the word whole", () => {

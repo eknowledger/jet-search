@@ -95,7 +95,7 @@ const variants = new Map<string, string[]>();
 /** First letter of a two-letter fold → its raw characters (`s` → ß), for a prefix term's last letter. */
 const pairsByFirst = new Map<string, string[]>();
 const built = new Set<number>();
-const WORDLIKE = /^[\p{L}\p{N}]{1,2}$/u;
+const WORDLIKE = /^[\p{L}\p{M}\p{N}]{1,2}$/u;
 
 const push = (map: Map<string, string[]>, key: string, ch: string): void => {
 	const list = map.get(key);
