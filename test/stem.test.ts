@@ -626,6 +626,9 @@ describe("stemmable", () => {
 		expect(stemmable("el", "привет")).toBe(false);
 		expect(stemmable("he", normalize("ספרים"))).toBe(true);
 		expect(stemmable("he", "привет")).toBe(false);
+		expect(stemmable("hi", normalize("किताबें"))).toBe(true);
+		expect(stemmable("mr", normalize("शाळेत"))).toBe(true);
+		expect(stemmable("hi", "привет")).toBe(false);
 	});
 
 	it("never applies to words with digits, CJK pairs or words under 3 characters", () => {
@@ -658,6 +661,8 @@ const ENDINGS: Record<StemLanguage, readonly string[]> = {
 	pl: ["", "a", "y", "u", "em", "ow", "ami", "ach", "om", "ego", "ych", "ymi", "owie", "iemu"],
 	cs: ["", "a", "y", "u", "em", "ovi", "ami", "ech", "um", "eho", "ych", "ymi", "ou", "imu"],
 	he: ["", "\u05d9\u05de", "ות", "ה", "\u05d9\u05d9\u05de", "י"],
+	hi: ["", "ा", "े", "ों", "ें", "ियां", "ियों", "ाएं", "ाओं", "ुएं", "ी", "ि"],
+	mr: ["", "ाचा", "ेत", "ेचा", "ांमध्ये", "ाला", "ावर", "ासाठी", "ाने", "ांना", "ेच्या", "ा"],
 	ru: ["", "а", "ами", "ов", "ому", "ыми", "ейшими", "ость", "ившись", "ался", "ющий", "ает", "ить", "ии"],
 };
 const LATIN_LETTERS = "aeiouybcdfghjklmnprstvwxz";
@@ -667,6 +672,8 @@ const LETTERS: Partial<Record<StemLanguage, string>> = {
 	ru: "абвгдежзийклмнопрстуфхцчшщъыьэюя",
 	el: "αβγδεζηθικλμνξοπρστυφχψω",
 	he: "אבגדהוזחטיכלמנסעפצקרשת",
+	hi: "कखगघचछजझटठडढणतथदधनपफबभमयरलवशसह",
+	mr: "कखगघचछजझटठडढणतथदधनपफबभमयरलवशसहळ",
 };
 const ARABIC_PREFIXES = ["", "", "ال", "وال", "بال", "و", "لل"];
 
@@ -683,6 +690,41 @@ const generate = (lang: StemLanguage, count: number): string[] => {
 	}
 	return out;
 };
+
+describe("Hindi and Marathi (light stemmers)", () => {
+	it("Hindi: joins plural and oblique forms", () => {
+		sameStem("hi", ["लड़का", "लड़के", "लड़कों"]);
+		sameStem("hi", ["लड़की", "लड़कियां", "लड़कियाँ", "लड़कियों"]);
+		sameStem("hi", ["घर", "घरों"]);
+		sameStem("hi", ["बात", "बातें", "बातों"]);
+		sameStem("hi", ["किताब", "किताबें", "किताबों"]);
+		sameStem("hi", ["भाषा", "भाषाएं", "भाषाओं"]);
+		sameStem("hi", ["वस्तु", "वस्तुएं", "वस्तुओं"]);
+		sameStem("hi", ["नदी", "नदियां", "नदियों"]);
+	});
+
+	it("Hindi: keeps the genders and look-alikes apart", () => {
+		differentStems("hi", "लड़का", "लड़की");
+		differentStems("hi", "काला", "काल");
+		differentStems("hi", "पहला", "पहल");
+		differentStems("hi", "कमरा", "कमर");
+		differentStems("hi", "सितारा", "सितार");
+		differentStems("hi", "कहानी", "कहा");
+		differentStems("hi", "कविता", "कवि");
+	});
+
+	it("Marathi: joins a noun's forms before a postposition", () => {
+		sameStem("mr", ["शाळा", "शाळेत", "शाळेचा", "शाळेला", "शाळांमध्ये", "शाळेसाठी"]);
+		sameStem("mr", ["घराचा", "घराला", "घरावर", "घरासाठी", "घराची"]);
+		sameStem("mr", ["रामाचा", "रामाला", "रामाने"]);
+		sameStem("mr", ["भारताचा", "भारतात", "भारताला"]);
+	});
+
+	it("Marathi: keeps short words and look-alikes whole", () => {
+		for (const w of ["साचा", "केला", "मला", "बंगला", "हात", "आयात", "चर्चा", "मसाला", "जनावर"])
+			expect(stem("mr", w)).toBe(normalize(w));
+	});
+});
 
 describe("languages", () => {
 	it("offers every language with a stemmer", () => {

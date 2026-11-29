@@ -64,6 +64,8 @@ const LANGUAGE_NAMES: Record<string, string> = {
 	pl: "Polish",
 	cs: "Czech",
 	he: "Hebrew",
+	hi: "Hindi",
+	mr: "Marathi",
 };
 
 /** Control keys of the word-forms toggles: `stem:<language>`. */

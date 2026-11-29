@@ -13,7 +13,9 @@ import { stemFrench } from "./french";
 import { stemGerman } from "./german";
 import { stemGreek } from "./greek";
 import { stemHebrew } from "./hebrew";
+import { stemHindi } from "./hindi";
 import { stemItalian } from "./italian";
+import { stemMarathi } from "./marathi";
 import { stemNorwegian } from "./norwegian";
 import { stemPolish } from "./polish";
 import { stemPortuguese } from "./portuguese";
@@ -43,7 +45,9 @@ export type StemLanguage =
 	| "tr"
 	| "pl"
 	| "cs"
-	| "he";
+	| "he"
+	| "hi"
+	| "mr";
 
 /**
  * The stemmer of each language: Snowball (adapted to unaccented input) for the Latin-script languages
@@ -67,6 +71,8 @@ export const STEMMERS: Record<StemLanguage, Stemmer> = {
 	pl: stemPolish,
 	cs: stemCzech,
 	he: stemHebrew,
+	hi: stemHindi,
+	mr: stemMarathi,
 };
 
 /** Every language with a stemmer, English first (the default). */
@@ -88,6 +94,8 @@ export const STEM_LANGUAGES: readonly StemLanguage[] = [
 	"pl",
 	"cs",
 	"he",
+	"hi",
+	"mr",
 ];
 
 const LATIN_WORD = /^\p{Script=Latin}+$/u;
@@ -97,6 +105,8 @@ const SCRIPT_WORD: Partial<Record<StemLanguage, RegExp>> = {
 	ru: /^\p{Script=Cyrillic}+$/u,
 	el: /^\p{Script=Greek}+$/u,
 	he: /^\p{Script=Hebrew}+$/u,
+	hi: /^\p{Script=Devanagari}+$/u,
+	mr: /^\p{Script=Devanagari}+$/u,
 };
 const DIGIT = /\p{N}/u;
 
@@ -113,7 +123,7 @@ const latinWord = (word: string): boolean => {
 
 /**
  * Whether a stemmer applies to a word: Latin-script languages to Latin-letter words, the others to
- * words of their own script (Arabic, Cyrillic, Greek, Hebrew); never to words with digits, CJK pairs or words under 3
+ * words of their own script (Arabic, Cyrillic, Greek, Hebrew, Devanagari); never to words with digits, CJK pairs or words under 3
  * characters.
  */
 export const stemmable = (lang: StemLanguage, word: string): boolean => {
