@@ -352,6 +352,7 @@ describe("katakana and stretches that stand together", () => {
 		expect(runPhrases("律师 -安理会")).toEqual([]);
 		expect(runPhrases("6月4日の会議")).toContain("6月4日");
 		expect(runPhrases("11月")).toEqual(["11月"]);
+		expect(runPhrases("1987년 9월 28일")).toEqual(["1987년 9월 28일"]);
 		expect(runPhrases("grand-mère recette")).toEqual(["grand-mère"]);
 		expect(runPhrases("item 11")).toEqual([]);
 		expect(runPhrases("on 2026-10-05")).toEqual(["2026-10-05"]);
@@ -363,6 +364,7 @@ describe("Japanese and Korean endings in a query", () => {
 		expect(tokenize("戻る")).toEqual([normalize("戻")]);
 		expect(tokenize("眺める")).toEqual(["眺め"]);
 		expect(tokenize("大きい")).toEqual(["大き"]);
+		expect(tokenize("生まれる")).toEqual(["生ま"]);
 		expect(tokenize("東京の")).toEqual(["东京"]);
 		expect(tokenize("コーヒーを")).toEqual(["こー", "ーひ"]);
 		// One kana after one kanji: the kanji, for words whose next letter is kana (戻った, 戻り).
@@ -381,6 +383,8 @@ describe("Japanese and Korean endings in a query", () => {
 		// A verb typed in its dictionary form: by its noun or its stem.
 		expect(tokenize("허용하다")).toEqual(["허용"]);
 		expect(tokenize("공부했다")).toEqual(["공부"]);
+		expect(tokenize("예방하면")).toEqual(["예방"]);
+		expect(tokenize("공부하기")).toEqual(["공부"]);
 		// A verb before 다 loses its last syllable, which conjugation changes (돌아갑니다).
 		expect(tokenize("돌아가다")).toEqual(["돌아"]);
 		expect(tokenize("도")).toEqual(["도"]);

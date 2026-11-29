@@ -293,14 +293,15 @@ export const hashLike = (term: string): boolean => {
 
 /** Okurigana whose first kana stays in every form: an い adjective (大きい, 新しい), an ichidan verb (食べる). */
 const KEEPS_KANA =
-	/^(?:.+い|[いきしちにひみりぎじびぴえけせてねへめれげぜでべぺ]る|[えけせてねへめれげぜでべぺ](?:た|て|ます|ました|ません|ない|なかった|られる))$/u;
+	/^(?:.+い|.*[いきしちにひみりぎじびぴえけせてねへめれげぜでべぺ]る|.*[えけせてねへめれげぜでべぺ](?:た|て|ます|ました|ません|ない|なかった|られる))$/u;
 /** Kana after kanji or katakana at a word's end: a verb's ending or a particle (戻る, 眺める, 東京の, コーヒーを). */
 const OKURIGANA = /([\p{Script=Han}\p{Script=Katakana}]ー?)\p{Script=Hiragana}{1,5}$/u;
 /**
  * Korean verb endings of a word typed in its dictionary or a common form: 하다 verbs (허용하다, 공부했다) are
  * found by their noun, other verbs (돌아가다) by their stem before 다.
  */
-const VERB_END = /(?:하다|했다|한다|합니다|했습니다|하는|하고|해서|하여|하지|해야|했던|다)$/u;
+const VERB_END =
+	/(?:하다|했다|한다|합니다|했습니다|하는|하고|해서|하여|하지|해야|했던|하기|하면|하며|해요|했어|합시다|해|다)$/u;
 /** Korean particles that end a word and hardly end a noun of their own. */
 const PARTICLE = /(?:에서|에게|께서|한테|으로|까지|부터|처럼|보다|은|는|을|를|도|만|에)$/u;
 
@@ -374,7 +375,7 @@ export const runPhrases = (text: string): string[] => {
 	// Dates, times, amounts and codes (2020-06-20, 126,000, 6月4日, a Korean case number 2014다22789): as written.
 	const figures = [
 		...t.matchAll(
-			/(^|[^\p{L}\p{N}])(\p{N}+(?:(?:[-:./,]|\p{sc=Hangul}{1,2}|[年月日時分])\p{N}+)+(?:[年月日時分]|(?![\p{L}\p{N}]))|\p{N}+[年月日時分])/gu,
+			/(^|[^\p{L}\p{N}])(\p{N}+(?:(?:[-:./,]|\p{sc=Hangul}{1,2}|[年月日時分])\p{N}+)+(?:[年月日時分]|(?![\p{L}\p{N}]))|\p{N}+[年月日時分년월일](?:\s?\p{N}+[年月日時分년월일])*)/gu,
 		),
 	].map((m) => m[2] as string);
 	// A hyphenated word (grand-mère, peace-keeping): its parts side by side, not anywhere.
