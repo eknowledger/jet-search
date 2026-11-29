@@ -456,8 +456,15 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 	const flush = (): void => {
 		if (group.length > 1 && opts.parts) {
 			out.push(normalize(group.join("")));
-			const kept = keptForm(src.slice(groupAt, groupEnd));
+			const raw = src.slice(groupAt, groupEnd);
+			const kept = keptForm(raw);
 			if (kept) out.push(kept);
+			// Each end of a range as written too (€1,300–1,450: 1,300 and 1,450).
+			if (raw.includes("\u2013"))
+				for (const side of raw.split("\u2013")) {
+					const k = keptForm(side);
+					if (k) out.push(k);
+				}
 		}
 		group = [];
 	};

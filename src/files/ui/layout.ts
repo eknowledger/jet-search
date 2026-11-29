@@ -230,9 +230,12 @@ export const composeResults = (c: Compose): Entry[] => {
 			];
 		return [{ type: "header", label: "Results", count: c.total ?? c.files.length }, ...c.files];
 	}
-	const found = c.files === null ? null : (c.total ?? c.files.length);
-	const line: Entry = { type: "files", line: lineView({ found, phase: c.phase, layout: c.layout }) };
 	const files = c.files ?? [];
+	// The count on the Files line: the files found, or those listed when guesses were left out.
+	const lineOf = (listed: number): Entry => {
+		const found = c.files === null ? null : listed < files.length ? listed : (c.total ?? files.length);
+		return { type: "files", line: lineView({ found, phase: c.phase, layout: c.layout }) };
+	};
 	if (c.layout === "list" && files.length) {
 		const notes = c.notes.filter((e): e is Item => e.type === "item" && !e.dim);
 		// What the notes search adds below its rows (create, widen, Obsidian Search) stays below; its
@@ -240,7 +243,8 @@ export const composeResults = (c: Compose): Entry[] => {
 		const rest = c.notes.filter((e) => e.type !== "item" && e.type !== "header" && e.type !== "notice");
 		const dim = c.notes.filter((e) => e.type === "item" && e.dim);
 		const all = fuse(notes, files);
-		return [line, { type: "header", label: "Results", count: all.length }, ...all, ...rest, ...dim];
+		const listed = all.filter((e) => e.file).length;
+		return [lineOf(listed), { type: "header", label: "Results", count: all.length }, ...all, ...rest, ...dim];
 	}
 	// Rows found only by a near spelling go when a note or file holds the words as typed (as in `fuse`).
 	const typed = (e: Entry): boolean => e.type === "item" && e.asTyped === true;
@@ -251,10 +255,15 @@ export const composeResults = (c: Compose): Entry[] => {
 	const notes = c.notes.some(near) ? recount(c.notes.filter((e) => !near(e))) : c.notes;
 	// The files that hold the words as typed first, as in the merged list (الإنسان before الإنسانية only).
 	const kept = [...files.filter((e) => !near(e) && typed(e)), ...files.filter((e) => !near(e) && !typed(e))];
+	const line = lineOf(kept.length);
 	if (!kept.length) return [line, ...notes];
 	// The notes' "nothing found" says nothing above files that were found.
 	const shown = notes.some((e) => e.type === "item") ? notes : notes.filter((e) => e.type !== "notice");
-	return [line, ...shown, filesHeader(c, kept.length), ...kept];
+	const header =
+		kept.length < files.length
+			? filesHeader({ ...c, total: kept.length }, kept.length)
+			: filesHeader(c, kept.length);
+	return [line, ...shown, header, ...kept];
 };
 
 /** Headers counted again after rows were left out (a header with no row left goes too). */
