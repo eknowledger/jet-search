@@ -684,6 +684,12 @@ const generate = (lang: StemLanguage, count: number): string[] => {
 	return out;
 };
 
+describe("languages", () => {
+	it("offers every language with a stemmer", () => {
+		expect([...STEM_LANGUAGES].sort()).toEqual(Object.keys(STEMMERS).sort());
+	});
+});
+
 describe("performance and totality", () => {
 	for (const lang of STEM_LANGUAGES)
 		it(`${lang}: stems 50,000 generated words in under 0.5 s, each to a non-empty stem`, () => {

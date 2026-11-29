@@ -83,6 +83,10 @@ export const STEM_LANGUAGES: readonly StemLanguage[] = [
 	"ru",
 	"nb",
 	"da",
+	"el",
+	"tr",
+	"pl",
+	"cs",
 	"he",
 ];
 
