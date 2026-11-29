@@ -212,6 +212,32 @@ describe("pdf reader: layout", () => {
 		expect(read(bytes).units[0]!.text).toBe("שלום");
 	});
 
+	it("keeps a Hebrew word whole when its vowel mark is drawn over a letter that comes after it", () => {
+		// a simple font: codes a.. = shin, qamats, lamed, vav, final mem; letters 500 wide, the mark none
+		const cmap = [
+			"begincmap 1 begincodespacerange <00> <FF> endcodespacerange",
+			"5 beginbfchar <61> <05E9> <62> <05B8> <63> <05DC> <64> <05D5> <65> <05DD> endbfchar endcmap",
+		].join("\n");
+		const page = (content: string): Uint8Array =>
+			makePdf({
+				objects: {
+					1: "<< /Type /Catalog /Pages 2 0 R >>",
+					2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+					3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> >> /Contents 4 0 R >>",
+					4: { dict: "", data: content },
+					6: "<< /Type /Font /Subtype /Type1 /BaseFont /Cobalt-Hebrew /FirstChar 97 /LastChar 101 /Widths [500 0 500 500 500] /ToUnicode 7 0 R >>",
+					7: { dict: "", data: cmap },
+				},
+			});
+		const at = (x: number, code: string): string => `1 0 0 1 ${x} 700 Tm (${code}) Tj`;
+		// drawn left to right: final mem, vav, lamed, then the mark over shin, then shin
+		const word = `BT /F1 12 Tf ${at(100, "e")} ${at(106, "d")} ${at(112, "c")} ${at(121, "b")} ${at(118, "a")} ET`;
+		expect(read(page(word)).units[0]!.text).toBe("שָלום");
+		// the same letters as two words: the space goes before the mark of the second
+		const two = `BT /F1 12 Tf ${at(100, "e")} ${at(106, "d")} ${at(112, "c")} ${at(133, "b")} ${at(130, "a")} ET`;
+		expect(read(page(two)).units[0]!.text).toBe("שָ לום");
+	});
+
 	/** One page in a simple font whose ToUnicode CMap holds `entries` (code to hex UTF-16), drawing `content`. */
 	const mappedPdf = (entries: Record<string, string>, content: string): Uint8Array => {
 		const pairs = Object.entries(entries).map(([c, u]) => `<${c}> <${u}>`);

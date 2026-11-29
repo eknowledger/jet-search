@@ -887,6 +887,9 @@ export const layout = (pt: PageText, deadline: number): Line[] => {
 	let pbEnd: number | null = null,
 		spaced = false;
 	let zw = "";
+	// where in the line a run of marks drawn away from the text so far starts: marks sit over a letter that may come later
+	// (right-to-left text drawn left to right), so a gap before them is judged at the next letter and its space put here
+	let markAt = -1;
 	for (const r of runs) {
 		if (!r.s) continue;
 		if (ZW_ONLY.test(r.s)) {
@@ -899,7 +902,8 @@ export const layout = (pt: PageText, deadline: number): Line[] => {
 			break;
 		}
 		let nl = false,
-			sp = false;
+			sp = false,
+			gapAt = 0;
 		const rtl = RTL_RE.test(r.s);
 		if (prev) {
 			if (prev.ux * r.ux + prev.uy * r.uy < 0.97) nl = true; // another writing direction: another line
@@ -913,6 +917,7 @@ export const layout = (pt: PageText, deadline: number): Line[] => {
 					const gap = dx * r.ux + dy * r.uy - prev.w;
 					// spacing is judged against the last run that has width: marks do not move it
 					const gapBase = pbEnd === null ? gap : r.x * r.ux + r.y * r.uy - pbEnd;
+					gapAt = gapBase / (Math.max(prev.fs, 1) * (rtl || prev.rtl ? GAP_RTL : GAP));
 					// right-to-left words placed one after the other towards the left stay on the line (sorted when the line closes)
 					if (gap < -prev.fs * 1.5 && prev.w > 0) {
 						if (rtl && cur && cur.hasRtl && dx * r.ux + dy * r.uy < 0) {
@@ -974,7 +979,20 @@ export const layout = (pt: PageText, deadline: number): Line[] => {
 			const lg = cur.segs![cur.segs!.length - 1];
 			if (lg && lg.s.endsWith(" ")) lg.s = lg.s.slice(0, -1);
 		}
+		const mark = MARK0.test(r.s);
+		if (mark && sp && cur && !nl) {
+			sp = false;
+			if (markAt < 0) markAt = cur.text.length;
+		} else if (!mark && cur && !nl && markAt >= 0) {
+			// after marks drawn away from the text, a narrower gap is enough: the letter does not touch the text before
+			if ((sp || gapAt > 0.4) && cur.text[markAt - 1] !== " " && !r.s.startsWith(" ")) {
+				cur.text = cur.text.slice(0, markAt) + " " + cur.text.slice(markAt);
+				sp = false;
+			}
+			markAt = -1;
+		}
 		if (!cur || nl) {
+			markAt = -1;
 			cur = {
 				text: r.s,
 				x: r.x,
@@ -1005,7 +1023,7 @@ export const layout = (pt: PageText, deadline: number): Line[] => {
 			pbEnd = null;
 		}
 		if (sp) spaced = true;
-		if (!MARK0.test(r.s)) {
+		if (!mark) {
 			pbEnd = u + r.w;
 			spaced = false;
 		} else if (!rtl && pbEnd !== null && r.w > 0.05 * r.fs && u + r.w > pbEnd) pbEnd = u + r.w; // a mark the font gives a real advance (a spacing virama) moves the text end
