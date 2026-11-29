@@ -1,3 +1,4 @@
+import type { StemLanguage } from "../../engine/stem";
 import type { DocMeaningInfo, DocMeaningMark, DocMeaningStats } from "../meaning/types";
 import type { FoundLang } from "../ocr/detect";
 import type { Estimate } from "../pool/estimate";
@@ -85,6 +86,8 @@ export type DocConfig = {
 	legacy?: boolean;
 	/** Never index: these files' text is not read; their names stay searchable. */
 	never?: string[];
+	/** The languages whose word forms a word also finds ("recalls" finds "recall"), as for notes. */
+	stemming?: StemLanguage[];
 };
 
 /** OCR's text for some pages of a file (or a picture's unit 1), and the pages it has done (text found or not). */

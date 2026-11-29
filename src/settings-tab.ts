@@ -295,6 +295,7 @@ export class JetSettingTab extends PluginSettingTab {
 			s.stemming = value === true ? [...new Set([...s.stemming, lang])] : s.stemming.filter((x) => x !== lang);
 			this.owner.save();
 			if (this.owner.client.running) void this.owner.client.call({ op: "configure", stemming: s.stemming });
+			void this.owner.files?.configure(this.owner.filesConfig()).catch(() => undefined);
 			return;
 		}
 		switch (key) {

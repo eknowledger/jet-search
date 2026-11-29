@@ -42,6 +42,7 @@ import type { FilesLayout } from "./files/ui/layout";
 import { FILE_KINDS, KIND_LABEL, kindOf } from "./files/ui/kinds";
 import { wantedExt } from "./files/ui/families";
 import type { DocConfig } from "./files/worker/protocol";
+import { STEM_LANGUAGES } from "./engine/stem";
 import { Ocr } from "./files/ocr";
 import { ocrSignature } from "./files/ocr/cache";
 import { OcrRun } from "./files/ocr/run";
@@ -789,6 +790,7 @@ export default class JetSearchPlugin extends Plugin {
 			workers: s.filesSpeed === "fast" ? 3 : s.filesSpeed === "balanced" ? 2 : 1,
 			legacy: s.filesFamilies.legacy === true,
 			never: s.filesNever.map((r) => r.path),
+			stemming: STEM_LANGUAGES.filter((l) => s.stemming.includes(l)),
 		};
 	}
 

@@ -94,6 +94,7 @@ const open = (vaultId: string, poolCode: string | undefined, config: DocConfig =
 			...(config.never ? { never: config.never } : {}),
 			onProgress: progress,
 		});
+		if (config.stemming) r.engine.configure({ stemming: config.stemming });
 		await r.open();
 		router = r;
 		return r;
@@ -108,6 +109,7 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 			if (req.config.maxFileBytes !== undefined) await r.setMaxFileBytes(req.config.maxFileBytes);
 			if (req.config.legacy !== undefined) await r.setLegacy(req.config.legacy);
 			if (req.config.never !== undefined) await r.setNever(req.config.never);
+			if (req.config.stemming !== undefined) r.engine.configure({ stemming: req.config.stemming });
 			return { ok: true };
 		case "docs:skipped":
 			return r.skipped();

@@ -522,3 +522,14 @@ describe("words spread over a file", () => {
 		expect(hits[1]?.units.length).toBeGreaterThan(0);
 	});
 });
+
+describe("word forms", () => {
+	it("finds a file holding the singular for a plural word, with the word-forms languages set", () => {
+		const e = new DocEngine();
+		e.add([input(1, ["the recall of members"]), input(2, ["a quiet harbour"])]);
+		// Without word forms only a near spelling reaches it.
+		expect(search(e, "recalls ").map((h) => [h.fileId, h.edits])).toEqual([[1, 1]]);
+		e.configure({ stemming: ["en"] });
+		expect(search(e, "recalls ").map((h) => [h.fileId, h.edits])).toEqual([[1, 0]]);
+	});
+});
