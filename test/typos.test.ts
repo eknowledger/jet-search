@@ -35,6 +35,7 @@ describe("typo budget", () => {
 		// Vowel signs are no letters: कमरा has three.
 		expect(typoBudget("कमरा")).toBe(0);
 		expect(typoBudget("विद्यालय")).toBe(1);
+		expect(typoBudget("c'est")).toBe(0);
 	});
 });
 

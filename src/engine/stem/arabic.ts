@@ -51,6 +51,9 @@ const PERSIAN_SUFFIXES: ReadonlyArray<readonly [string, number]> = [
 	["\u06d2", 4],
 ];
 
+/** The pronoun endings, after which a ة is written ت. */
+const PRONOUNS = new Set(["هما", "هم", "هن", "كم", "نا", "ها", "ه", "ي"]);
+
 /** The tens, folded, in both cases (-ون, -ين), to one stem of their own. */
 const TENS = new Map<string, string>();
 for (const t of ["عشر", "ثلاث", "اربع", "خمس", "ست", "سبع", "ثمان", "تسع"])
@@ -69,7 +72,22 @@ export const stemArabic = (word: string, keepWaw = false, persian = false): stri
 	// The tens (عشرون, أربعين): their ون and ين are no plural, and forty is not four. One stem for both cases.
 	const ten = TENS.get(w);
 	if (ten !== undefined) return ten;
-	for (const [s, keep] of persian ? PERSIAN_SUFFIXES : SUFFIXES)
-		if (w.length >= s.length + keep && w.endsWith(s)) w = w.slice(0, -s.length);
+	let pronoun = false;
+	for (const [s, keep] of persian ? PERSIAN_SUFFIXES : SUFFIXES) {
+		if (!(w.length >= s.length + keep && w.endsWith(s))) continue;
+		w = w.slice(0, -s.length);
+		if (persian) continue;
+		// A plural in ات is its singular's ة (حريات, حرية; كلمات, كلمة), and a ة before a pronoun is written ت
+		// (حياتي, مدينتنا): both stand as ه, which the rules then read as for the noun itself.
+		// A plural in ات keeps three letters before it (سيارات); حيات (حياة before a pronoun) does not.
+		const plural = w.endsWith("\u0627\u062a") && w.length >= 5;
+		if (s === "\u0627\u062a" || (PRONOUNS.has(s) && w.endsWith("\u062a") && !plural && w.length >= 3)) {
+			if (s !== "\u0627\u062a") w = w.slice(0, -1);
+			w = `${w}\u0647`;
+			pronoun = true;
+		}
+	}
+	// After ي (حياتي), the ه rule has run: it is read once more.
+	if (pronoun && w.endsWith("\u0647") && w.length >= 5) w = w.slice(0, -1);
 	return w;
 };

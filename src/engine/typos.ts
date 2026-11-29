@@ -19,6 +19,8 @@ const MARK = /\p{M}/u;
  * three or four root letters with one changed is another real word (الهام, الحامض; حامد, حامض), not a typo.
  */
 export const typoBudget = (word: string): number => {
+	// A word with an apostrophe or a figure (c'est, 19:30) is typed as written: c'est is not chest.
+	if (/['.,:/\u2013]/u.test(word)) return 0;
 	// Letters, not vowel signs (कमरा is three letters and a sign: a typo of it is another word).
 	let n = [...(arabicBare(word) ?? word)].filter((c) => !MARK.test(c)).length;
 	if (ROOTED.test(word)) n--;

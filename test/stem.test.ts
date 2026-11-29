@@ -485,6 +485,13 @@ describe("Arabic (light stemmer)", () => {
 		differentStems("ar", "درهم", "در");
 		expect(stem("ar", "فهم")).toBe("فهم");
 		expect(stem("ar", "كرونا")).toBe("كرونا");
+		// A ة before a pronoun is written ت, and a plural in ات is the singular's ة.
+		sameStem("ar", ["حياة", "حياتي", "حياتنا"]);
+		sameStem("ar", ["مدينة", "مدينتنا", "مدينتهم"]);
+		sameStem("ar", ["الحرية", "الحريات", "حريتها"]);
+		sameStem("ar", ["كلمة", "كلمات"]);
+		sameStem("ar", ["سيارة", "سيارات", "سياراتهم"]);
+		expect(stem("ar", "بيتي")).toBe("بيتي");
 	});
 
 	it("keeps the tens apart from the units, and joins their two cases", () => {

@@ -125,6 +125,8 @@ const HEBREW_QUOTE =
 	/([\u05d0-\u05ea][\u0591-\u05c7]*)["'\u05f3\u05f4\u2018\u2019\u201c\u201d]{1,2}(?=[\u05d0-\u05ea])/g;
 /** The Hebrew letters joined before a word: the, and, in, to, as, that (ה ו ב ל כ ש). */
 const HE_PREFIX = /^[\u05d4\u05d5\u05d1\u05dc\u05db\u05e9]/;
+/** The Hebrew prefix letters, in the order they join a word (מה, from the, as one). */
+const HE_ORDER = ["\u05d5\u05e9", "\u05de\u05d4", "\u05d1\u05db\u05dc", "\u05e9", "\u05d4"];
 /** The prefix letters after which a word of three letters is left: the, and, in, to. */
 const SHORT_PREFIX = /^[\u05d4\u05d5\u05d1\u05dc]$/;
 /** Two of them: and or that, then the, in, to or as (והבית, שבבית). */
@@ -497,7 +499,9 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 		// - . ' ’ _, the zero-width non-joiner inside a Persian word (می‌پذیرد, کتاب‌ها), the Catalan middle dot
 		// (cancel·lació), and , : or / between digits (126,000, 19:30, 43/19).
 		const digits =
-			(sep === 44 || sep === 58 || sep === 47) && /\p{N}$/u.test(group.at(-1) ?? "") && /^\p{N}/u.test(run);
+			(sep === 44 || sep === 58 || sep === 47 || sep === 0x2013 || sep === 0x2044) &&
+			/\p{N}$/u.test(group.at(-1) ?? "") &&
+			/^\p{N}/u.test(run);
 		const glued =
 			sep === 45 ||
 			sep === 46 ||
@@ -582,7 +586,7 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
  */
 const keptForm = (raw: string): string | null => {
 	if (/^[\p{L}\p{M}]+(?:['\u2019][\p{L}\p{M}]+)+$/u.test(raw)) return normalize(raw.replace(/\u2019/gu, "'"));
-	if (/^\p{N}+(?:[.,:/]\p{N}+)+$/u.test(raw)) return normalize(raw);
+	if (/^\p{N}+(?:[.,:/\u2013\u2044]\p{N}+)+$/u.test(raw)) return normalize(raw.replace(/\u2044/gu, "/"));
 	return null;
 };
 
@@ -690,10 +694,12 @@ const hebrewBare = (whole: string): string[] => {
  */
 const hebrewQueryBare = (whole: string): string | null => {
 	let w = whole;
-	for (let k = 0; k < 4; k++) {
-		const n = w.startsWith("\u05de\u05d4") ? 2 : HE_PREFIX.test(w) ? 1 : 0;
+	// In the order Hebrew joins them: and or that (ו, ש), from the (מה), in, as or to (ב, כ, ל), that again
+	// (כש, when), then the (ה).
+	for (const set of HE_ORDER) {
+		const n = set === "\u05de\u05d4" ? (w.startsWith(set) ? 2 : 0) : set.includes(w[0] ?? "") ? 1 : 0;
 		// Three letters left only after ה, ו, ב or ל (המחשב, ובנק, לשנה); four after ש and כ (שלום, שמים).
-		if (!n || w.length - n < (SHORT_PREFIX.test(w[n - 1] ?? "") ? 3 : 4)) break;
+		if (!n || w.length - n < (SHORT_PREFIX.test(w[n - 1] ?? "") ? 3 : 4)) continue;
 		w = w.slice(n);
 	}
 	return w === whole ? null : w;

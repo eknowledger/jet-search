@@ -182,6 +182,9 @@ describe("Hebrew spellings", () => {
 		expect(form("שמים")).toBeUndefined();
 		expect(form("ובנק")?.also).toBe("בנק");
 		expect(form("לשנה")?.also).toBe("שנה");
+		// The prefixes in Hebrew's order only: שלושים is not ש, ל, ו and שים.
+		expect(form("שלושים")?.also).not.toBe("שים");
+		expect(form("וכשהמחשב")?.also).toBe("מחשב");
 		expect(notes("כלום")).toEqual(["כלומ"]);
 		expect(notes("הבית")).toContain("בית");
 		// Not מ alone (מחשב is a word), and three letters stay.
@@ -334,6 +337,8 @@ describe("French and Italian elision", () => {
 		);
 		expect(tokenize("cancel·lació")).toEqual(tokenize("cancellació"));
 		expect(tokenize("قراره 43/19")).toEqual(["قراره", "43/19"]);
+		expect(tokenize("20–25 min")).toEqual(["20–25", "min"]);
+		expect(tokenize("½ cup")).toEqual(["1/2", "cup"]);
 	});
 });
 
