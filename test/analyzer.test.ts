@@ -266,6 +266,12 @@ describe("letters of their own, and spellings that are the same letter", () => {
 		expect(normalize("\u0905\u0949फिस")).toBe(normalize("ऑफिस"));
 	});
 
+	it("keeps Thai and Lao sara am (ำ, ຳ) one vowel, so the segmenter reads the word", () => {
+		expect(tokenize("ดำเนินการ")).toEqual(["ดำเนิน", "การ"]);
+		expect(tokenize("การดำเนินการตามแผนสำคัญมาก", { parts: true })).toContain("สำคัญ");
+		expect(normalize("ສຳເລັດ")).toBe("ສຳເລັດ");
+	});
+
 	it("writes Lao ຼ (lo below) as ລ", () => {
 		expect(normalize("ຫຼວງ")).toBe(normalize("ຫລວງ"));
 	});

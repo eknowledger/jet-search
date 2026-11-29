@@ -137,8 +137,12 @@ const foldArabic = (s: string): string =>
  * the marks go: Cyrillic й, ў and ї (война is not воина). ё stays е, as most Russian text writes it.
  */
 const CYRILLIC_LETTERS = /[\u0418\u0438\u0423\u0443]\u0306|[\u0406\u0456]\u0308/g;
-const keepLetters = (t: string): string =>
-	/[\u0400-\u04ff]/.test(t) ? t.replace(CYRILLIC_LETTERS, (m) => m.normalize("NFC")) : t;
+const keepLetters = (t: string): string => {
+	let s = /[\u0400-\u04ff]/.test(t) ? t.replace(CYRILLIC_LETTERS, (m) => m.normalize("NFC")) : t;
+	// Thai and Lao sara am (ำ, ຳ) is one vowel: NFKD would cut it in two, which the word segmenter misreads.
+	if (/[\u0e4d\u0ecd]/.test(s)) s = s.replace(/\u0e4d\u0e32/g, "\u0e33").replace(/\u0ecd\u0eb2/g, "\u0eb3");
+	return s;
+};
 
 /** Hebrew final letters as the plain ones (ך as כ), and the Yiddish double letters (װ ױ ײ) as two. */
 const HEBREW_FINALS: Record<string, string> = {
@@ -356,9 +360,7 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 	const src = ascii
 		? text
 		: foldHan(
-				hebrewAbbreviations(text.replace(JOINERS, keepZwnj))
-					.normalize("NFKD")
-					.replace(CYRILLIC_LETTERS, (m) => m.normalize("NFC"))
+				keepLetters(hebrewAbbreviations(text.replace(JOINERS, keepZwnj)).normalize("NFKD"))
 					.replace(SRC_MARKS, "")
 					.normalize("NFC"),
 			);
