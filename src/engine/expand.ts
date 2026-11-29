@@ -13,9 +13,9 @@ export type TermTable = { readonly terms: string[]; readonly df: Uint32Array };
 
 /**
  * Limits an engine may set for its own index (the notes engine sets none): fewer prefix expansions for a
- * short word. And what the word's spelling says (`wordLimits`): its form without the Arabic article.
+ * short word. And what the word's spelling says (`wordLimits`): another spelling it stands for in full.
  */
-export type ExpandLimits = { prefixLimit?: (len: number) => number; bare?: string | null };
+export type ExpandLimits = { prefixLimit?: (len: number) => number; also?: string | null };
 
 /** The limits for one query word, with what its spelling says (the query's `forms`). */
 export const wordLimits = (
@@ -24,7 +24,7 @@ export const wordLimits = (
 	limits: ExpandLimits = {},
 ): ExpandLimits => {
 	const f = q.forms?.get(word);
-	return f ? { ...limits, bare: f.bare } : limits;
+	return f ? { ...limits, also: f.also } : limits;
 };
 
 // Expansion weights.
@@ -188,10 +188,11 @@ export const expand = (
 	};
 	const exact = exactTerm(seg, word);
 	if (exact >= 0) put(exact, EXACT, 0);
-	// Typed with the article (المكتبة): also the word without it, which notes index. Not for أل (ألم).
-	const bare = limits.bare !== undefined ? limits.bare : arabicBare(word);
-	if (bare) {
-		const b = exactTerm(seg, bare);
+	// Typed with the article (المكتبة): also the word without it, which notes index (not for أل, ألم);
+	// typed with ä: also with ae.
+	const also = limits.also !== undefined ? limits.also : arabicBare(word);
+	if (also) {
+		const b = exactTerm(seg, also);
 		if (b >= 0) put(b, EXACT * 0.95, 0);
 	}
 	const len = word.length;

@@ -102,14 +102,14 @@ describe("Arabic spellings", () => {
 			const [t] = tokenize(w, { forms });
 			return forms.get(t);
 		};
-		expect(form("الكتاب")).toEqual({ bare: "كتاب", prefix: true });
-		expect(form("الحب")).toEqual({ bare: "حب", prefix: true });
-		expect(form("ألم")).toEqual({ bare: null, prefix: false });
-		expect(form("آلاف")).toEqual({ bare: null, prefix: false });
-		expect(form("إلهام")).toEqual({ bare: null, prefix: true });
+		expect(form("الكتاب")).toEqual({ also: "كتاب", prefix: true });
+		expect(form("الحب")).toEqual({ also: "حب", prefix: true });
+		expect(form("ألم")).toEqual({ also: null, prefix: false });
+		expect(form("آلاف")).toEqual({ also: null, prefix: false });
+		expect(form("إلهام")).toEqual({ also: null, prefix: true });
 		// ال and one letter: too short to stand for longer words.
-		expect(form("الم")).toEqual({ bare: null, prefix: false });
-		expect(form("كتاب")).toEqual({ bare: null, prefix: true });
+		expect(form("الم")).toEqual({ also: null, prefix: false });
+		expect(form("كتاب")).toEqual({ also: null, prefix: true });
 	});
 });
 
@@ -134,7 +134,7 @@ describe("Hebrew spellings", () => {
 	it("says a query word typed with the article stands also for the word without it", () => {
 		const forms = new Map();
 		tokenize("המחשב", { forms });
-		expect(forms.get("המחשב")).toEqual({ bare: "מחשב", prefix: true });
+		expect(forms.get("המחשב")).toEqual({ also: "מחשב", prefix: true });
 	});
 });
 
@@ -148,5 +148,19 @@ describe("Persian words joined by a zero-width non-joiner", () => {
 
 	it("drops it elsewhere, as before", () => {
 		expect(tokenize("क्‌ष")).toEqual(tokenize("क्ष"));
+	});
+});
+
+describe("umlauts", () => {
+	it("indexes a word with ä, ö, ü also spelled ae, oe, ue", () => {
+		expect(notes("Pflegebeiträge Müller")).toEqual(["pflegebeitrage", "pflegebeitraege", "muller", "mueller"]);
+		expect(notes("Pflegebeitraege")).toEqual(["pflegebeitraege"]);
+		expect(tokenize("Größe")).toEqual(["grosse"]);
+	});
+
+	it("says a query word typed with an umlaut stands also for its ae spelling", () => {
+		const forms = new Map();
+		tokenize("Selbstständige", { forms });
+		expect(forms.get("selbststandige")).toEqual({ also: "selbststaendige", prefix: true });
 	});
 });

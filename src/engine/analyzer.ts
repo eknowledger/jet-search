@@ -11,11 +11,12 @@ const MARKS =
 	/[\u0300-\u036f\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]|\p{Variation_Selector}|\u20e3/gu;
 /**
  * The same marks removed from a text before it is cut, but for the hamza and madda over or under a
- * letter: they stay until each word is normalized, which reads them (a hamza seat before و), and a word
- * that starts with أل, إل or آل (ألم, إلى, آلاف) is not taken for one with the article ال.
+ * letter, and the diaeresis: they stay until each word is normalized, which reads them (a hamza seat
+ * before و, ä also as ae), and a word that starts with أل, إل or آل (ألم, إلى, آلاف) is not taken for one
+ * with the article ال.
  */
 const SRC_MARKS =
-	/[\u0300-\u036f\u0591-\u05c7\u0610-\u061a\u064b-\u0652\u0656-\u065f\u0670\u06d6-\u06ed]|\p{Variation_Selector}|\u20e3/gu;
+	/[\u0300-\u0307\u0309-\u036f\u0591-\u05c7\u0610-\u061a\u064b-\u0652\u0656-\u065f\u0670\u06d6-\u06ed]|\p{Variation_Selector}|\u20e3/gu;
 /**
  * Invisible characters inside a word that do not end it: the soft hyphen, the zero-width (non-)joiners,
  * the word joiner and a BOM. The zero-width space stays a break (Thai and Khmer use it).
@@ -146,10 +147,13 @@ const pairs = (run: string, out: string[]): void => {
 	for (let i = 0; i + 1 < chars.length; i++) out.push((chars[i] as string) + (chars[i + 1] as string));
 };
 
-/** What a query word's spelling says beyond its term (Arabic: whether it had the article). */
+/** What a query word's spelling says beyond its term (whether it had the Arabic article, an umlaut). */
 export type WordForm = {
-	/** The word without its article, or null when it has none (أل in ألم is not the article). */
-	bare: string | null;
+	/**
+	 * Another spelling the word stands for in full, or null: without the article (المكتبة → مكتبة, not ألم;
+	 * המחשב → מחשב), or with ae, oe, ue for ä, ö, ü (Pflegebeiträge → pflegebeitraege).
+	 */
+	also: string | null;
 	/** Whether the word, still being typed, may stand for longer words: not ألم for every الم… word. */
 	prefix: boolean;
 };
@@ -236,6 +240,11 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 	return out;
 };
 
+const UMLAUT = /[\u00e4\u00f6\u00fc\u00c4\u00d6\u00dc]/;
+const UMLAUTS = /[\u00e4\u00f6\u00fc\u00c4\u00d6\u00dc]/g;
+/** A word with ä, ö, ü written ae, oe, ue, normalized: German spells them both ways (Müller, Mueller). */
+const umlautsSpelled = (run: string): string => normalize(run.replace(UMLAUTS, (c) => `${normalize(c)}e`));
+
 /**
  * An invisible joiner dropped from a text before it is cut, but for the zero-width non-joiner after an
  * Arabic-script letter: in Persian it joins the parts of a word (می‌پذیرد), which is indexed whole and in
@@ -252,9 +261,13 @@ const word = (run: string, out: string[], opts: TokenizeOptions): void => {
 		// Typed with the article (המחשב, והמחשב): also the word without it.
 		const m = /^\u05d5?\u05d4/.exec(whole);
 		const bare = m && whole.length - m[0].length >= 3 ? whole.slice(m[0].length) : null;
-		if (bare) opts.forms.set(whole, { bare, prefix: true });
-	}
+		if (bare) opts.forms.set(whole, { also: bare, prefix: true });
+	} else if (opts.forms && UMLAUT.test(run)) opts.forms.set(whole, { also: umlautsSpelled(run), prefix: true });
 	if (!opts.parts) return;
+	if (UMLAUT.test(run)) {
+		const spelled = umlautsSpelled(run);
+		if (spelled !== whole) out.push(spelled);
+	}
 	const ps = parts(run);
 	if (ps.length > 1)
 		for (const p of ps) {
@@ -296,7 +309,7 @@ const formOf = (run: string, whole: string): WordForm => {
 	// every word with the article and a م.
 	const rest = afterArticle(run);
 	const prefix = AR_HAMZA_LAM.test(run) ? whole.length >= 5 : (rest ?? whole).length >= 2;
-	return { bare: bareOf(run), prefix };
+	return { also: bareOf(run), prefix };
 };
 
 /**

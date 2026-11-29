@@ -527,3 +527,17 @@ describe("Persian words joined by a zero-width non-joiner", () => {
 		expect(paths(e, "میپذیرد ")).toEqual(["Law.md"]);
 	});
 });
+
+describe("umlauts", () => {
+	it("finds a word spelled with ä or ae, typed either way", () => {
+		const e = new JetEngine();
+		e.build([
+			note("Umlaut.md", "Die Pflegebeiträge für Selbstständige, Herr Müller"),
+			note("Spelled.md", "Abrechnung Pflegebeitraege Selbststaendige"),
+		]);
+		expect(paths(e, "Pflegebeiträge ").sort()).toEqual(["Spelled.md", "Umlaut.md"]);
+		expect(paths(e, "Pflegebeitraege ").sort()).toEqual(["Spelled.md", "Umlaut.md"]);
+		expect(paths(e, "Selbstständige ").sort()).toEqual(["Spelled.md", "Umlaut.md"]);
+		expect(paths(e, "Mueller ")).toEqual(["Umlaut.md"]);
+	});
+});
