@@ -321,6 +321,7 @@ describe("French and Italian elision", () => {
 		expect(tokenize("1.7% and 126,000 at 19:30")).toEqual(["1.7", "and", "126,000", "at", "19:30"]);
 		expect(tokenize("126,000", { parts: true })).toEqual(expect.arrayContaining(["126", "000", "126,000"]));
 		expect(tokenize("cancel·lació")).toEqual(tokenize("cancellació"));
+		expect(tokenize("قراره 43/19")).toEqual(["قراره", "43/19"]);
 	});
 });
 

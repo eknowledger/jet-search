@@ -484,6 +484,7 @@ describe("Arabic (light stemmer)", () => {
 		sameStem("ar", ["بلاد", "بلادهم"]);
 		differentStems("ar", "درهم", "در");
 		expect(stem("ar", "فهم")).toBe("فهم");
+		expect(stem("ar", "كرونا")).toBe("كرونا");
 	});
 
 	it("keeps the tens apart from the units, and joins their two cases", () => {

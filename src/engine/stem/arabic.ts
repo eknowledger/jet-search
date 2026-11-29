@@ -21,7 +21,8 @@ const SUFFIXES: ReadonlyArray<readonly [string, number]> = [
 	["هم", 3],
 	["هن", 3],
 	["كم", 3],
-	["نا", 3],
+	// Four letters before نا: كتابنا, بلادنا; كرونا is a word of its own.
+	["نا", 4],
 	["ها", 3],
 	["ان", 4],
 	["ات", 3],

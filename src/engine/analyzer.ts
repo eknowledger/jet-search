@@ -490,8 +490,9 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 		}
 		const sep = end >= 0 && at === end + 1 ? src.charCodeAt(end) : 0;
 		// - . ' ’ _, the zero-width non-joiner inside a Persian word (می‌پذیرد, کتاب‌ها), the Catalan middle dot
-		// (cancel·lació), and , or : between digits (126,000, 19:30).
-		const digits = (sep === 44 || sep === 58) && /\p{N}$/u.test(group.at(-1) ?? "") && /^\p{N}/u.test(run);
+		// (cancel·lació), and , : or / between digits (126,000, 19:30, 43/19).
+		const digits =
+			(sep === 44 || sep === 58 || sep === 47) && /\p{N}$/u.test(group.at(-1) ?? "") && /^\p{N}/u.test(run);
 		const glued =
 			sep === 45 ||
 			sep === 46 ||
@@ -575,7 +576,7 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
  */
 const keptForm = (raw: string): string | null => {
 	if (/^[\p{L}\p{M}]+(?:['\u2019][\p{L}\p{M}]+)+$/u.test(raw)) return normalize(raw.replace(/\u2019/gu, "'"));
-	if (/^\p{N}+(?:[.,:]\p{N}+)+$/u.test(raw)) return normalize(raw);
+	if (/^\p{N}+(?:[.,:/]\p{N}+)+$/u.test(raw)) return normalize(raw);
 	return null;
 };
 
