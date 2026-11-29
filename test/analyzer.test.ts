@@ -65,3 +65,11 @@ describe("tokenize", () => {
 		expect(noTypos("orchid")).toBe(false);
 	});
 });
+
+describe("digits", () => {
+	it("writes the digits of every script as 0 to 9", () => {
+		expect(tokenize("٢٠٢٢ ۱۳۵۶ ١٣۵۶ २०२० ๒๕๖๑ １９９５")).toEqual(["2022", "1356", "1356", "2020", "2561", "1995"]);
+		expect(tokenize("۱۸ حمل ۱۴۰۰")).toEqual(["18", "حمل", "1400"]);
+		expect(normalize("٣")).toBe("3");
+	});
+});

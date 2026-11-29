@@ -43,8 +43,11 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
  * version changes, or when the user retries.
  */
 
-/** Bump when the index layout or what goes into it changes: an older index is cleared and rebuilt. */
-export const DOC_INDEX_VERSION = 1;
+/**
+ * Bump when the index layout or what goes into it changes: an older index is cleared and rebuilt.
+ * 2: the words as notes now index them (digits of every script as 0 to 9).
+ */
+export const DOC_INDEX_VERSION = 2;
 /** Files read per segment, and terms, at most: a batch is committed when either is reached. */
 const BATCH_FILES = 64;
 const BATCH_TERMS = 250_000;

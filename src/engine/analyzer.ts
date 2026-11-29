@@ -66,12 +66,32 @@ const foldArabic = (s: string): string =>
 		.replace(/\u0629/g, "\u0647")
 		.replace(/\u0640/g, "");
 
+/** A digit of another script (Arabic-Indic, Persian, Devanagari, Thai…): written as 0 to 9. */
+const NATIVE_DIGIT = /[^\P{Nd}0-9]/gu;
+const IS_DIGIT = /^\p{Nd}$/u;
+const digitValues = new Map<string, string>();
+/** A digit's value: Unicode puts each script's digits in a run from zero to nine. */
+const digitOf = (ch: string): string => {
+	let v = digitValues.get(ch);
+	if (v === undefined) {
+		const cp = ch.codePointAt(0) ?? 0;
+		let zero = cp;
+		while (zero > 0 && IS_DIGIT.test(String.fromCodePoint(zero - 1))) zero--;
+		v = String((cp - zero) % 10);
+		digitValues.set(ch, v);
+	}
+	return v;
+};
+
 /** Lower case; accents and similar marks removed only when the text is not plain ASCII (fast path). */
 export const normalize = (s: string): string => {
 	if (!NON_ASCII.test(s)) return s.toLowerCase();
 	let t = s.replace(JOINERS, "").normalize("NFKD").replace(MARKS, "").normalize("NFC").toLowerCase();
 	if (ARABIC.test(t)) t = foldArabic(t);
-	return t.replace(/\u00df/g, "ss").replace(PLAIN_RE, (c) => PLAIN[c] ?? c);
+	return t
+		.replace(/\u00df/g, "ss")
+		.replace(PLAIN_RE, (c) => PLAIN[c] ?? c)
+		.replace(NATIVE_DIGIT, digitOf);
 };
 
 /** A run's compound parts: camelCase and letter–digit boundaries (`NebulaSDK` → Nebula, SDK). */

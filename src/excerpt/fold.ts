@@ -18,10 +18,18 @@ import { isFree } from "./chars";
 const MARKS = "\\u0300-\\u036f\\u0591-\\u05c7\\u0610-\\u061a\\u064b-\\u065f\\u0670\\u06d6-\\u06ed\\u0640";
 const IS_MARK = new RegExp(`^[${MARKS}]$`);
 
-/** Raw characters that may fold to a Latin letter or digit beyond its case (`é`, `ß`, `ﬁ`, `²`, `Ａ`). */
+/** Where each script's digits start (Arabic-Indic, Persian, N'Ko, Devanagari… Thai… Myanmar…): each folds to 0–9. */
+const DIGIT_ZEROS = [
+	0x660, 0x6f0, 0x7c0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0xde6, 0xe50, 0xed0, 0xf20,
+	0x1040, 0x1090, 0x17e0, 0x1810, 0x1946, 0x19d0, 0x1a80, 0x1a90, 0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620, 0xa8d0,
+	0xa900, 0xa9d0, 0xa9f0, 0xaa50, 0xabf0,
+];
+const hex = (cp: number): string => `\\u${cp.toString(16).padStart(4, "0")}`;
+/** Raw characters that may fold to a Latin letter or digit beyond its case (`é`, `ß`, `ﬁ`, `²`, `Ａ`, `٣`). */
 const LATIN_VARIANTS =
 	"\\u00aa\\u00b2\\u00b3\\u00b5\\u00b9\\u00ba\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u024f" +
-	"\\u1e00-\\u1eff\\u2070-\\u209f\\u2100-\\u218f\\u2460-\\u24ff\\ufb00-\\ufb06\\uff01-\\uff5e";
+	"\\u1e00-\\u1eff\\u2070-\\u209f\\u2100-\\u218f\\u2460-\\u24ff\\ufb00-\\ufb06\\uff01-\\uff5e" +
+	DIGIT_ZEROS.map((z) => `${hex(z)}-${hex(z + 9)}`).join("");
 /** Every Latin variant and combining accent in a text (for terms of Latin letters and digits only). */
 export const LATIN_FOLDS = new RegExp(`[\\u0300-\\u036f${LATIN_VARIANTS}]`, "g");
 
@@ -44,6 +52,7 @@ const GROUPS: ReadonlyArray<readonly Range[]> = [
 		[0x2460, 0x24ff],
 		[0xfb00, 0xfb06],
 		[0xff01, 0xff5e],
+		...DIGIT_ZEROS.map((z): Range => [z, z + 9]),
 	],
 	[
 		[0x370, 0x3ff],

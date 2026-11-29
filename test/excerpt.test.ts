@@ -193,6 +193,13 @@ describe("scripts", () => {
 		expect(cutExcerpt("زكتاب", ["كتاب"])).toBeNull();
 	});
 
+	it("matches a number written in the digits of another script", () => {
+		expect(marked(cut("صدر في ٢٠٢٢ م", ["2022"]))).toEqual(["٢٠٢٢"]);
+		expect(marked(cut("۱۸ حمل ۱۴۰۰", ["1400"]))).toEqual(["۱۴۰۰"]);
+		expect(marked(cut("वर्ष २०२० में", ["2020"]))).toEqual(["२०२०"]);
+		expect(marked(cut("plain 2020 here", ["2020"]))).toEqual(["2020"]);
+	});
+
 	it("matches Thai words from the segmenter inside a run", () => {
 		expect(marked(cut("ภาษาไทยง่าย", ["ไทย"]))).toEqual(["ไทย"]);
 	});
