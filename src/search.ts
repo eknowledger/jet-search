@@ -662,6 +662,9 @@ export class Search {
 			const left = new Set(reply.left);
 			tier0 = tier0.filter((h) => !left.has(this.pathOf.get(h.id) ?? ""));
 		}
+		// A word typed with an apostrophe (we'll, it's): a title without one is a guess (Well Made).
+		if (/\p{L}['\u2019]\p{L}/u.test(this.current?.text ?? ""))
+			tier0 = tier0.map((h) => (/['\u2019]/u.test(h.text) ? h : { ...h, near: true }));
 		const sureTitle = tier0.some((h) => !h.near);
 		const queryWords = this.current ? parseQuery(this.current.text).words.length : 0;
 		let sure = sureTitle ? Number.POSITIVE_INFINITY : 0;
