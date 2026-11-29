@@ -48,7 +48,8 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
  * Bump when the index layout or what goes into it changes: an older index is cleared and rebuilt.
  * 2: the words as notes now index them (digits of every script as 0 to 9, a hamza before و on a و seat, the
  * Arabic article only on a plain alef, Hebrew abbreviations and prefixes, Persian
- * words joined by a zero-width non-joiner also in parts, ä ö ü also as ae oe ue).
+ * words joined by a zero-width non-joiner also in parts, ä ö ü also as ae oe ue, traditional Chinese as
+ * simplified).
  */
 export const DOC_INDEX_VERSION = 2;
 /** Files read per segment, and terms, at most: a batch is committed when either is reached. */

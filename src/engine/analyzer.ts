@@ -1,3 +1,5 @@
+import { HAN_DIGITS, HAN_FOLD } from "./han-data";
+
 /**
  * Text analysis: the one set of rules that turns text into index terms, used for
  * notes and queries alike, so a word typed matches the word stored. Pure: runs in the worker and tests.
@@ -105,6 +107,37 @@ const foldArabic = (s: string): string =>
 		.replace(/\u0629/g, "\u0647")
 		.replace(/\u0640/g, "");
 
+/** Chinese characters of the Basic Multilingual Plane (after NFKD, compatibility ideographs are among them). */
+const HAN_CHAR = /[\u3400-\u9fff]/;
+const HAN_CHARS = /[\u3400-\u9fff]/g;
+let hanTable: Map<string, string> | null = null;
+/** Chinese characters folded to one form (traditional to simplified, Japanese new forms too), unpacked once. */
+export const hanFolds = (): ReadonlyMap<string, string> => {
+	if (hanTable) return hanTable;
+	const t = new Map<string, string>();
+	let at = 0;
+	const next = (): number => {
+		let n = 0;
+		for (let shift = 0; ; shift += 5) {
+			const v = HAN_DIGITS.indexOf(HAN_FOLD[at++] as string);
+			n += (v & 31) * 2 ** shift;
+			if (v < 32) return n;
+		}
+	};
+	for (let c = 0; at < HAN_FOLD.length;) {
+		c += next();
+		const z = next();
+		t.set(String.fromCharCode(c), String.fromCharCode(c + (z % 2 ? -(z + 1) / 2 : z / 2)));
+	}
+	return (hanTable = t);
+};
+/** Traditional Chinese written simplified, Japanese new forms as the same character: 經濟, 経済 → 经济. */
+const foldHan = (s: string): string => {
+	if (!HAN_CHAR.test(s)) return s;
+	const t = hanFolds();
+	return s.replace(HAN_CHARS, (c) => t.get(c) ?? c);
+};
+
 /** A digit of another script (Arabic-Indic, Persian, Devanagari, Thai…): written as 0 to 9. */
 const NATIVE_DIGIT = /[^\P{Nd}0-9]/gu;
 const IS_DIGIT = /^\p{Nd}$/u;
@@ -127,7 +160,7 @@ export const normalize = (s: string): string => {
 	if (!NON_ASCII.test(s)) return s.toLowerCase();
 	let t = hebrewAbbreviations(s.replace(JOINERS, "")).normalize("NFKD");
 	if (ARABIC.test(t)) t = t.replace(HAMZA_BEFORE_WAW, "\u0648\u0654");
-	t = t.replace(MARKS, "").normalize("NFC").toLowerCase();
+	t = foldHan(t.replace(MARKS, "").normalize("NFC").toLowerCase());
 	if (ARABIC.test(t)) t = foldArabic(t);
 	return t
 		.replace(/\u00df/g, "ss")
@@ -175,10 +208,12 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 	const ascii = !NON_ASCII.test(text);
 	const src = ascii
 		? text
-		: hebrewAbbreviations(text.replace(JOINERS, keepZwnj))
-				.normalize("NFKD")
-				.replace(SRC_MARKS, "")
-				.normalize("NFC");
+		: foldHan(
+				hebrewAbbreviations(text.replace(JOINERS, keepZwnj))
+					.normalize("NFKD")
+					.replace(SRC_MARKS, "")
+					.normalize("NFC"),
+			);
 	// Runs joined by one hyphen, dot, apostrophe or underscore (e-mail, Wi-Fi, Node.js, COVID-19) are also
 	// a word as typed joined: notes index the joined form too; a query joins them when a piece
 	// would be dropped (the "e" of e-mail), so it finds both spellings.

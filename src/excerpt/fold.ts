@@ -1,4 +1,4 @@
-import { normalize } from "../engine/analyzer";
+import { hanFolds, normalize } from "../engine/analyzer";
 import { isFree } from "./chars";
 
 /**
@@ -35,7 +35,7 @@ export const LATIN_FOLDS = new RegExp(`[\\u0300-\\u036f${LATIN_VARIANTS}]`, "g")
 
 /** Any character that may fold to more than its lower case, in any script, or a mark: a cheap superset test. */
 export const MAY_FOLD = new RegExp(
-	`[${MARKS}${LATIN_VARIANTS}\\u0370-\\u052f\\u0600-\\u06ff\\u1f00-\\u1fff\\u2f00-\\u2fdf\\uf900-\\ufaff` +
+	`[${MARKS}${LATIN_VARIANTS}\\u0370-\\u052f\\u0600-\\u06ff\\u1f00-\\u1fff\\u2f00-\\u2fdf\\u3400-\\u9fff\\uf900-\\ufaff` +
 		"\\ufb1d-\\ufdff\\ufe70-\\ufeff\\uff61-\\uffef]",
 );
 
@@ -113,6 +113,8 @@ const scanGroup = (g: number): void => {
 		}
 	// A hamza before و is written on a و seat by the analyzer (مسئولية is مسؤولية): ئ and ء may stand for و.
 	if (g === 4) for (const ch of ["\u0626", "\u0621"]) push(variants, "\u0648", ch);
+	// Traditional Chinese and Japanese forms stand for the character the analyzer folds them to (經 for 经).
+	if (g === 5) for (const [from, to] of hanFolds()) push(variants, to, from);
 };
 
 /** Raw characters folding to a letter or pair, other than its cases (Latin-1 always: µ folds to Greek μ). */

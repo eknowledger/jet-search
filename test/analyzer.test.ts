@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalize, noTypos, tokenize } from "../src/engine/analyzer";
+import { hanFolds, normalize, noTypos, tokenize } from "../src/engine/analyzer";
 
 const notes = (s: string): string[] => tokenize(s, { parts: true });
 
@@ -48,10 +48,11 @@ describe("tokenize", () => {
 
 	it("cuts Chinese and Japanese into two-character pairs", () => {
 		expect(tokenize("语音模型")).toEqual(["语音", "音模", "模型"]);
-		expect(tokenize("東京")).toEqual(["東京"]);
+		// Traditional and Japanese forms fold to simplified ones (東 → 东, 設 → 设).
+		expect(tokenize("東京")).toEqual(["东京"]);
 		expect(tokenize("会")).toEqual(["会"]);
 		expect(tokenize("コンピューター")).toEqual(["コン", "ンピ", "ピュ", "ュー", "ータ", "ター"]);
-		expect(tokenize("新しいAPIの設計")).toEqual(["新し", "しい", "api", "の設", "設計"]);
+		expect(tokenize("新しいAPIの設計")).toEqual(["新し", "しい", "api", "の设", "设计"]);
 	});
 
 	it("segments Thai with the word segmenter", () => {
@@ -162,5 +163,25 @@ describe("umlauts", () => {
 		const forms = new Map();
 		tokenize("Selbstständige", { forms });
 		expect(forms.get("selbststandige")).toEqual({ also: "selbststaendige", prefix: true });
+	});
+});
+
+describe("Chinese characters", () => {
+	it("folds traditional to simplified and Japanese new forms to the same character", () => {
+		expect(tokenize("經濟")).toEqual(tokenize("经济"));
+		expect(tokenize("経済")).toEqual(tokenize("经济"));
+		expect(tokenize("社團 律師 國家")).toEqual(tokenize("社团 律师 国家"));
+		expect(normalize("學")).toBe("学");
+		// A character that is its own simplified form stays (乾 in 乾坤).
+		expect(normalize("乾")).toBe("乾");
+	});
+
+	it("unpacks a table of thousands of characters, each folding to a different one", () => {
+		const t = hanFolds();
+		expect(t.size).toBeGreaterThan(2500);
+		for (const [from, to] of t) {
+			expect(from).not.toBe(to);
+			expect(t.has(to)).toBe(false);
+		}
 	});
 });

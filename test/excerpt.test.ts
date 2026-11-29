@@ -204,6 +204,11 @@ describe("scripts", () => {
 		expect(marked(cut("plain 2020 here", ["2020"]))).toEqual(["2020"]);
 	});
 
+	it("matches a Chinese word written in traditional or Japanese forms", () => {
+		expect(marked(cut("第一章日露經濟關係", ["经济"]))).toEqual(["經濟"]);
+		expect(marked(cut("日本の経済", ["经济"]))).toEqual(["経済"]);
+	});
+
 	it("matches Hebrew words with the letters joined before them, marked whole", () => {
 		expect(marked(cut("מבוא למדעי המחשב", ["מחשב"]))).toEqual(["המחשב"]);
 		expect(marked(cut("והבית גדול", ["בית"]))).toEqual(["והבית"]);
