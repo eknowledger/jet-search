@@ -565,9 +565,41 @@ const formOf = (run: string, whole: string): WordForm => {
 	// A prefix needs two letters after the article; أل at the start folds to ال, so ألم would stand for
 	// every word with the article and a م.
 	const rest = afterArticle(run);
-	const prefix = AR_HAMZA_LAM.test(run) ? whole.length >= 5 : (rest ?? whole).length >= 2;
-	return { also: bareOf(run), prefix, ...(AR_HAMZA_LAM.test(run) ? { alWord: true as const } : {}) };
+	// The article and a hamza on alef (الإ, الأ): the start of الإنسان, الأمم, worth finding as typed.
+	const art = AR_ARTICLE.exec(run);
+	const hamza = art !== null && /^(?:[\u0622\u0623\u0625]|\u0627[\u0653-\u0655])/u.test(run.slice(art[0].length));
+	const prefix = AR_HAMZA_LAM.test(run) ? whole.length >= 5 : (rest ?? whole).length >= 2 || hamza;
+	// A bare form that is a particle (الإن → إن, المن → من) is not what was meant: the start of a longer word.
+	const bare = bareOf(run);
+	const also = bare !== null && AR_PARTICLES.has(bare) ? null : bare;
+	return { also, prefix, ...(AR_HAMZA_LAM.test(run) ? { alWord: true as const } : {}) };
 };
+
+/** Arabic particles and pronouns of two letters, folded: never the bare form of a word typed with ال. */
+const AR_PARTICLES = new Set([
+	"ان",
+	"من",
+	"في",
+	"عن",
+	"ما",
+	"لا",
+	"لم",
+	"لن",
+	"قد",
+	"هو",
+	"هي",
+	"او",
+	"ذا",
+	"به",
+	"له",
+	"لك",
+	"ثم",
+	"كل",
+	"مع",
+	"اي",
+	"يا",
+	"ها",
+]);
 
 /**
  * An Arabic term without its article or prefix (المكتبة → مكتبة), or null. From the normalized term, so

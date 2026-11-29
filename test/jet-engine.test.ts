@@ -590,6 +590,13 @@ describe("Arabic words that start like the article", () => {
 		expect(paths(arabic(), "كتاب ")).toEqual(["Book.md"]);
 	});
 
+	it("takes a word with the article being typed for the start of a word, not its two letters bare", () => {
+		const e = new JetEngine();
+		e.build([note("UN.md", "حقوق الإنسان"), note("Law.md", "إلا أن"), note("Soup.md", "قواماً أنعم")]);
+		expect(paths(e, "الإن")).toEqual(["UN.md"]);
+		expect(paths(e, "حقوق الإ")).toEqual(["UN.md"]);
+	});
+
 	it("does not take a word with one root letter changed for a typo of it", () => {
 		const e = new JetEngine();
 		e.configure({ stemming: ["ar"] });
