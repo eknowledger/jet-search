@@ -191,6 +191,8 @@ describe("scripts", () => {
 		expect(marked(x)).toEqual(["كِتَابُ"]);
 		expect(marked(cut("قرأت والكتاب", ["كتاب"]))).toEqual(["كتاب"]);
 		expect(cutExcerpt("زكتاب", ["كتاب"])).toBeNull();
+		// A hamza before و on a ي seat or on the line: the analyzer writes it on a و seat.
+		expect(marked(cut("تقع المسئولية على", ["المسووليه"]))).toEqual(["المسئولية"]);
 	});
 
 	it("matches a number written in the digits of another script", () => {

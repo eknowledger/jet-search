@@ -36,6 +36,10 @@ describe("where the words are on a drawn page", () => {
 		expect(markBoxes([item("\ufefb\ufee3\ufe8e\ufee5", 0, 100)], ["لامان"], same, 1, chars)).toHaveLength(1);
 	});
 
+	it("marks a word with a hamza spelled on another seat", () => {
+		expect(markBoxes([item("المسئولية", 0, 100)], ["المسووليه"], same, 1, chars)).toHaveLength(1);
+	});
+
 	it("marks a piece of a word in scripts without spaces, and a word with its vowel signs", () => {
 		expect(markBoxes([item("首都東京都庁", 0, 100)], ["東京"], same, 1, chars)).toEqual([
 			{ x: 20, y: 90, w: 20, h: 11.5 },

@@ -10,6 +10,12 @@
 const MARKS =
 	/[\u0300-\u036f\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]|\p{Variation_Selector}|\u20e3/gu;
 /**
+ * The same marks removed from a text before it is cut, but for the hamza and madda over or under a
+ * letter: they stay until each word is normalized, which reads them (a hamza seat before و).
+ */
+const SRC_MARKS =
+	/[\u0300-\u036f\u0591-\u05c7\u0610-\u061a\u064b-\u0652\u0656-\u065f\u0670\u06d6-\u06ed]|\p{Variation_Selector}|\u20e3/gu;
+/**
  * Invisible characters inside a word that do not end it: the soft hyphen, the zero-width (non-)joiners,
  * the word joiner and a BOM. The zero-width space stays a break (Thai and Khmer use it).
  */
@@ -56,6 +62,12 @@ const segment = (s: string): string[] => {
 	return out;
 };
 
+/**
+ * A hamza before و, on a ي seat or on the line (مسئول, مرءوس), is written on a و seat (مسؤول, مرؤوس), as
+ * the two spellings of these words differ only there. Runs on NFKD text, where ئ is ي and a hamza mark.
+ */
+const HAMZA_BEFORE_WAW = /(?:\u064a\u0654|\u0621)(?=\u0648)/g;
+
 /** Arabic letter variants folded (hamza on alef, alef maqsura, taa marbuta) and tatweel dropped. */
 const foldArabic = (s: string): string =>
 	s
@@ -86,7 +98,9 @@ const digitOf = (ch: string): string => {
 /** Lower case; accents and similar marks removed only when the text is not plain ASCII (fast path). */
 export const normalize = (s: string): string => {
 	if (!NON_ASCII.test(s)) return s.toLowerCase();
-	let t = s.replace(JOINERS, "").normalize("NFKD").replace(MARKS, "").normalize("NFC").toLowerCase();
+	let t = s.replace(JOINERS, "").normalize("NFKD");
+	if (ARABIC.test(t)) t = t.replace(HAMZA_BEFORE_WAW, "\u0648\u0654");
+	t = t.replace(MARKS, "").normalize("NFC").toLowerCase();
 	if (ARABIC.test(t)) t = foldArabic(t);
 	return t
 		.replace(/\u00df/g, "ss")
@@ -119,7 +133,7 @@ export type TokenizeOptions = {
 export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => {
 	const out: string[] = [];
 	const ascii = !NON_ASCII.test(text);
-	const src = ascii ? text : text.replace(JOINERS, "").normalize("NFKD").replace(MARKS, "").normalize("NFC");
+	const src = ascii ? text : text.replace(JOINERS, "").normalize("NFKD").replace(SRC_MARKS, "").normalize("NFC");
 	// Runs joined by one hyphen, dot, apostrophe or underscore (e-mail, Wi-Fi, Node.js, COVID-19) are also
 	// a word as typed joined: notes index the joined form too; a query joins them when a piece
 	// would be dropped (the "e" of e-mail), so it finds both spellings.

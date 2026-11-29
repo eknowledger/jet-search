@@ -16,7 +16,8 @@ import type { Store } from "./store";
  * rebuilt. Bump when the analyzer, the fields or the segment layout change.
  */
 /**
- * 2: hyphen joins, more folded letters, invisible joiners. 3: digits of every script as 0 to 9.
+ * 2: hyphen joins, more folded letters, invisible joiners. 3: digits of every script as 0 to 9, a
+ * hamza before و on a و seat.
  * An older index is built again.
  */
 export const INDEX_VERSION = 3;

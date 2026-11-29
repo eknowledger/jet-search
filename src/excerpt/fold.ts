@@ -111,6 +111,8 @@ const scanGroup = (g: number): void => {
 			const cps = Array.from(n);
 			if (cps.length === 2) push(pairsByFirst, cps[0] ?? "", ch);
 		}
+	// A hamza before و is written on a و seat by the analyzer (مسئولية is مسؤولية): ئ and ء may stand for و.
+	if (g === 4) for (const ch of ["\u0626", "\u0621"]) push(variants, "\u0648", ch);
 };
 
 /** Raw characters folding to a letter or pair, other than its cases (Latin-1 always: µ folds to Greek μ). */

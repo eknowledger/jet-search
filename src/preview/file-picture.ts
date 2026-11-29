@@ -42,7 +42,9 @@ export type MarkBox = { x: number; y: number; w: number; h: number };
  * A run's text folded as the index folds words (case, accents, Arabic letter forms, presentation forms and
  * ligatures such as ﻻ), with where each folded character came from in the run.
  */
-const folded = (s: string): { text: string; at: number[] } => {
+const folded = (raw: string): { text: string; at: number[] } => {
+	// A hamza before و is on a و seat for the index (مسئولية is مسؤولية); one character for one.
+	const s = raw.replace(/[\u0626\u0621](?=\u0648)/g, "\u0624");
 	let text = "";
 	const at: number[] = [];
 	let i = 0;

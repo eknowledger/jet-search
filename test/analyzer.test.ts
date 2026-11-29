@@ -73,3 +73,13 @@ describe("digits", () => {
 		expect(normalize("٣")).toBe("3");
 	});
 });
+
+describe("Arabic spellings", () => {
+	it("writes a hamza before و on a و seat, so مسئولية and مسؤولية are one word", () => {
+		expect(tokenize("مسئولية")).toEqual(tokenize("مسؤولية"));
+		expect(tokenize("شئون")).toEqual(tokenize("شؤون"));
+		expect(tokenize("مرءوس")).toEqual(tokenize("مرؤوس"));
+		// Elsewhere ئ stays a ي seat.
+		expect(tokenize("بئر")).toEqual(["بير"]);
+	});
+});
