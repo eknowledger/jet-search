@@ -275,4 +275,4 @@ Jet Search is under active development, by one maintainer. Please open an [issue
 
 ## Licence
 
-Jet Search is released under the [MIT licence](https://github.com/eknowledger/jet-search/blob/main/LICENSE). The meaning model, potion-base-8M by Minish Lab, is MIT-licensed.
+Jet Search is released under the [MIT licence](https://github.com/eknowledger/jet-search/blob/main/LICENSE). The meaning model, potion-base-8M by Minish Lab, is MIT-licensed. Code and data from pdf.js, Adobe and Unicode are under their own licences: see [THIRD_PARTY_NOTICES.md](https://github.com/eknowledger/jet-search/blob/main/THIRD_PARTY_NOTICES.md).
