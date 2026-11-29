@@ -72,7 +72,7 @@ const DEVANAGARI = /[\u0900-\u097f]/;
  * A Hebrew abbreviation's quote mark (gershayim ״ or ", geresh ׳ or ') between two letters, points allowed:
  * dropped, so דו"ח is the word דוח.
  */
-const HEBREW_QUOTE = /([\u05d0-\u05ea][\u0591-\u05c7]*)["'\u05f3\u05f4\u2019](?=[\u05d0-\u05ea])/g;
+const HEBREW_QUOTE = /([\u05d0-\u05ea][\u0591-\u05c7]*)["'\u05f3\u05f4\u2018\u2019\u201c\u201d](?=[\u05d0-\u05ea])/g;
 /** The Hebrew letters joined before a word: the, and, in, to, as, that (ה ו ב ל כ ש). */
 const HE_PREFIX = /^[\u05d4\u05d5\u05d1\u05dc\u05db\u05e9]/;
 /** Two of them: and or that, then the, in, to or as (והבית, שבבית). */

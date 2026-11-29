@@ -120,6 +120,8 @@ describe("Hebrew spellings", () => {
 	it("drops the quote mark of an abbreviation, ASCII or Hebrew", () => {
 		expect(tokenize('דו"ח')).toEqual(["דוח"]);
 		expect(tokenize("דו״ח תשפ״א")).toEqual(["דוח", "תשפא"]);
+		// Typed with curly quotes (a phone or a word processor).
+		expect(tokenize("דו”ח ארה”ב")).toEqual(["דוח", "ארהב"]);
 		expect(tokenize("ת'א")).toEqual(["תא"]);
 		// Quotes around a word stay quotes.
 		expect(tokenize('"שלום" עולם')).toEqual(["שלומ", "עולמ"]);

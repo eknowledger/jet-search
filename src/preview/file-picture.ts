@@ -64,7 +64,7 @@ const folded = (raw: string): { text: string; at: number[] } => {
 	return { text, at };
 };
 
-const QUOTE = /["'\u05f3\u05f4\u2019]/u;
+const QUOTE = /["'\u05f3\u05f4\u2018\u2019\u201c\u201d]/u;
 const HEBREW_LETTER = /[\u05d0-\u05ea]/u;
 const HEBREW_BEFORE = /[\u0591-\u05c7\u05d0-\u05ea]/u;
 
