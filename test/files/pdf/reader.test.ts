@@ -369,6 +369,14 @@ describe("pdf reader: layout", () => {
 		expect(read(mappedPdf({ ...font, "3A": "003A" }, one)).units[0]!.text).toBe("كتاب:");
 	});
 
+	it("puts an Arabic mark a font gives in its spacing form on its letter, with no space", () => {
+		// codes a.. = ain, lam, meem, shadda with fatha in its spacing (isolated) form; drawn left to right
+		const font = { "61": "0639", "62": "0644", "63": "0645", "64": "FC60" };
+		const content =
+			"BT /F1 12 Tf 1 0 0 1 300 700 Tm (c) Tj 1 0 0 1 308 700 Tm (d) Tj 1 0 0 1 306 700 Tm (b) Tj 1 0 0 1 312 700 Tm (a) Tj ET";
+		expect(read(mappedPdf(font, content)).units[0]!.text).toBe("عل\u064e\u0651م");
+	});
+
 	it("keeps the letters of an Arabic ligature glyph in the order its ToUnicode gives them", () => {
 		// codes: a = the ya-ra ligature, b = beh, c = kaf, d = meem, e = the lam-alef ligature, f = seen
 		const font = { "61": "064A0631", "62": "0628", "63": "0643", "64": "0645", "65": "06440627", "66": "0633" };

@@ -21,6 +21,11 @@ const NO_WIDTH = "\u200b";
  */
 const THAI_AM_CIRCLE = /([\u0e01-\u0e2e][\u0e31\u0e34-\u0e3a\u0e47-\u0e4c]*)\u200b(?=\u0e32)/gu;
 /**
+ * Arabic marks in their spacing forms (shadda with fatha, a lone fatha): NFKC gives them a space before the mark, which
+ * would cut the word; taken as the marks they are, they sit on their letter.
+ */
+const SPACING_HARAKA = /^[\ufc5e-\ufc63\ufe70\ufe72\ufe74\ufe76\ufe78\ufe7a\ufe7c\ufe7e]$/u;
+/**
  * A glyph that stands for several right-to-left letters (a ligature: lam-alef, ya-ra). Its text is in reading order, but
  * a line's glyphs come in screen order and are turned around letter by letter, so it is put in screen order first.
  */
@@ -216,6 +221,7 @@ export const interpret = (
 			if (!F.type0 && code === 32) a += gs.tw;
 			else if (F.type0 && code === 32 && F.codeBytes === 1) a += gs.tw;
 			if (s === " " && Math.abs(a) < 0.01 * fs) str += NO_WIDTH;
+			else if (s.length === 1 && SPACING_HARAKA.test(s)) str += s.normalize("NFKC").replace(/^ /, "");
 			else str += s.length > 1 && !F.rtlScreenOrder && RTL_LIG.test(s) ? Array.from(s).reverse().join("") : s;
 			const ad = F.vertical ? a : a * th;
 			adv += ad;
