@@ -5,12 +5,21 @@
  * letter must match. Also finds fuzzy prefixes: terms whose beginning is within the budget of the
  * typed word (for the word being typed).
  */
+import { arabicBare } from "./analyzer";
 
 export type TypoMatch = { index: number; edits: number; prefix: boolean };
 
-/** Edits allowed for a typed word: none under 4 letters, 1 for 4–8, 2 for 9 or more. */
+/** Arabic and Hebrew letters: words built on short roots, written mostly without vowels. */
+const ROOTED = /[\u0590-\u05ff\u0600-\u06ff]/u;
+
+/**
+ * Edits allowed for a typed word: none under 4 letters, 1 for 4–8, 2 for 9 or more. An Arabic word counts
+ * without its article (ال is not part of the word), and Arabic and Hebrew want a letter more: a word of
+ * three or four root letters with one changed is another real word (الهام, الحامض; حامد, حامض), not a typo.
+ */
 export const typoBudget = (word: string): number => {
-	const n = [...word].length;
+	let n = [...(arabicBare(word) ?? word)].length;
+	if (ROOTED.test(word)) n--;
 	return n < 4 ? 0 : n <= 8 ? 1 : 2;
 };
 

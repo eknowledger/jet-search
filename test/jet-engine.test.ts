@@ -516,6 +516,14 @@ describe("Arabic words that start like the article", () => {
 		expect(paths(arabic(), "الكتاب ")).toEqual(["Book.md"]);
 		expect(paths(arabic(), "كتاب ")).toEqual(["Book.md"]);
 	});
+
+	it("does not take a word with one root letter changed for a typo of it", () => {
+		const e = new JetEngine();
+		e.build([note("Soup.md", "أضف عصير الحامض قبل التقديم"), note("Muse.md", "جاء الإلهام فجأة")]);
+		// الهام and الحامض: ال, then three letters, one of them changed. Another word, not a near spelling.
+		expect(paths(e, "إلهام")).toEqual(["Muse.md"]);
+		expect(paths(e, "إلهام ")).toEqual(["Muse.md"]);
+	});
 });
 
 describe("Persian words joined by a zero-width non-joiner", () => {

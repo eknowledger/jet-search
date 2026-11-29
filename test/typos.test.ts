@@ -23,6 +23,16 @@ describe("typo budget", () => {
 			0, 1, 1, 2,
 		]);
 	});
+
+	it("counts an Arabic word without its article, and wants a letter more in Arabic and Hebrew", () => {
+		// الهام (from إلهام) is ال and three root letters: one changed is another word (الحامض), not a typo.
+		expect(typoBudget("الهام")).toBe(0);
+		expect(typoBudget("والهام")).toBe(0);
+		// Four letters of Arabic or Hebrew: another word one letter away (حامد, حامض), so none.
+		expect([typoBudget("حامد"), typoBudget("מחשב")]).toEqual([0, 0]);
+		expect([typoBudget("برنامج"), typoBudget("المكتبة"), typoBudget("תכנות")]).toEqual([1, 1, 1]);
+		expect(typoBudget("الاستراتيجية")).toBe(2);
+	});
 });
 
 describe("prefix range", () => {
