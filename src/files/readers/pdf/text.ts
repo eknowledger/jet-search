@@ -13,6 +13,11 @@ const NOSPACE_RE =
 const SEA_MARK_SPACE =
 	/([\u0e31\u0e34-\u0e3a\u0e47-\u0e4e\u0eb1\u0eb4-\u0ebc\u0ec8-\u0ecd\u102d-\u1030\u1032-\u1037\u1039\u103a\u103d\u103e\u17b7-\u17bd\u17c6-\u17d3]) +(?=[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff])/gu;
 const ZW_ONLY = /^[\u200c\u200d]+$/;
+/**
+ * A glyph that stands for several right-to-left letters (a ligature: lam-alef, ya-ra). Its text is in reading order, but
+ * a line's glyphs come in screen order and are turned around letter by letter, so it is put in screen order first.
+ */
+const RTL_LIG = /^[\u0590-\u065f\u066a-\u06ef\u06fa-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]{2,}$/u;
 
 /** Word space in em: 0.12 for left-to-right text, 0.18 where right-to-left runs and their marks are involved. */
 let GAP = 0.12;
@@ -166,7 +171,7 @@ export const interpret = (
 				pt.emptyGlyphs++;
 				if (F.unsupported) pt.unsupportedChars++;
 			}
-			str += s;
+			str += s.length > 1 && !F.rtlScreenOrder && RTL_LIG.test(s) ? Array.from(s).reverse().join("") : s;
 			let a = (w / 1000) * fs + gs.tc;
 			if (!F.type0 && code === 32) a += gs.tw;
 			else if (F.type0 && code === 32 && F.codeBytes === 1) a += gs.tw;

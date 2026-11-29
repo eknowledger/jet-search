@@ -95,6 +95,26 @@ export type Font = {
 	fm?: PdfObj;
 	wscale?: number;
 	guessed?: number;
+	/**
+	 * The font's ToUnicode gives its right-to-left ligatures in screen order (its lam-alef glyph maps to alef then lam),
+	 * against the standard: such glyphs read right once their line is turned around, like single letters.
+	 */
+	rtlScreenOrder?: boolean;
+};
+
+/** A lam-alef ligature's text as a font in screen order writes it: an alef form, then lam. */
+const ALEF_LAM = /^[\u0622\u0623\u0625\u0627]\u0644$/u;
+const LAM_ALEF = /^\u0644[\u0622\u0623\u0625\u0627]$/u;
+
+/** Whether a ToUnicode map writes lam-alef backwards (alef, lam) and never forwards. */
+const screenOrder = (map: Map<number | string, string | [number, number]>): boolean => {
+	let back = false;
+	for (const v of map.values()) {
+		if (typeof v !== "string" || v.length !== 2) continue;
+		if (LAM_ALEF.test(v)) return false;
+		if (ALEF_LAM.test(v)) back = true;
+	}
+	return back;
 };
 
 /** A message from anything thrown, as the reader reports it. */
@@ -1035,6 +1055,7 @@ export class PdfDoc {
 			if (cm && cm.map.size) {
 				F.toUni = cm.map as unknown as UniLookup;
 				F.spaces = cm.spaces;
+				if (screenOrder(cm.map)) F.rtlScreenOrder = true;
 			}
 		}
 		// 8-bit Indic fonts whose letters sit on Latin codes: the text comes out as Latin soup

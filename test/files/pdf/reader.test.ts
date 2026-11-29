@@ -211,6 +211,40 @@ describe("pdf reader: layout", () => {
 		});
 		expect(read(bytes).units[0]!.text).toBe("שלום");
 	});
+
+	/** One page in a simple font whose ToUnicode CMap holds `entries` (code to hex UTF-16), drawing `content`. */
+	const mappedPdf = (entries: Record<string, string>, content: string): Uint8Array => {
+		const pairs = Object.entries(entries).map(([c, u]) => `<${c}> <${u}>`);
+		const cmap = [
+			"begincmap 1 begincodespacerange <00> <FF> endcodespacerange",
+			`${pairs.length} beginbfchar ${pairs.join(" ")} endbfchar endcmap`,
+		].join("\n");
+		return makePdf({
+			objects: {
+				1: "<< /Type /Catalog /Pages 2 0 R >>",
+				2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> >> /Contents 4 0 R >>",
+				4: { dict: "", data: content },
+				6: "<< /Type /Font /Subtype /Type1 /BaseFont /Cobalt-Naskh /ToUnicode 7 0 R >>",
+				7: { dict: "", data: cmap },
+			},
+		});
+	};
+
+	it("keeps the letters of an Arabic ligature glyph in the order its ToUnicode gives them", () => {
+		// codes: a = the ya-ra ligature, b = beh, c = kaf, d = meem, e = the lam-alef ligature, f = seen
+		const font = { "61": "064A0631", "62": "0628", "63": "0643", "64": "0645", "65": "06440627", "66": "0633" };
+		// "kabir" and "salam" drawn left to right: the ligature is the leftmost glyph of the first, inside the second
+		const bytes = mappedPdf(font, "BT /F1 12 Tf 300 700 Td (abc) Tj ET BT /F1 12 Tf 300 680 Td (def) Tj ET");
+		expect(read(bytes).units[0]!.text).toBe("كبير\nسلام");
+	});
+
+	it("reads a font whose lam-alef entries are written backwards as before", () => {
+		// the ToUnicode gives alef then lam for the lam-alef glyph: the font's table is in screen order
+		const font = { "61": "0627", "64": "0645", "65": "06230644", "66": "06270644", "67": "0633" };
+		const bytes = mappedPdf(font, "BT /F1 12 Tf 300 700 Td (ddea) Tj ET BT /F1 12 Tf 300 680 Td (dfg) Tj ET");
+		expect(read(bytes).units[0]!.text).toBe("الأمم\nسلام");
+	});
 });
 
 describe("pdf reader: flags", () => {

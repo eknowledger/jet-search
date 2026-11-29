@@ -18,7 +18,7 @@ import { Ref, type PdfDict, type PdfObj } from "./lexer";
 import type { ByteSource } from "./source";
 
 /** Bump when the text this reader returns changes. */
-export const PDF_READER_VERSION = 2;
+export const PDF_READER_VERSION = 3;
 
 /** A page whose text layer is unreliable: low quality, or most glyphs unmapped or private-use. */
 export const isGarbled = (p: PageOut): boolean =>
