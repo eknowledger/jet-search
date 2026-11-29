@@ -134,10 +134,20 @@ describe("Hebrew spellings", () => {
 		expect(notes("לחם")).toEqual(["לחמ"]);
 	});
 
-	it("says a query word typed with the article stands also for the word without it", () => {
-		const forms = new Map();
-		tokenize("המחשב", { forms });
-		expect(forms.get("המחשב")).toEqual({ also: "מחשב", prefix: true });
+	it("says a query word typed with letters joined before it stands also, a little less, for the word", () => {
+		const form = (w: string) => {
+			const forms = new Map();
+			const [t] = tokenize(w, { forms });
+			return forms.get(t);
+		};
+		expect(form("המחשב")).toEqual({ also: "מחשב", prefix: true, weak: true });
+		// And, in, to, as, that, from the: one or several (ומחשב, וכשהמחשב, מהספר).
+		expect(form("ומחשב")?.also).toBe("מחשב");
+		expect(form("וכשהמחשב")?.also).toBe("מחשב");
+		expect(form("מהספר")?.also).toBe("ספר");
+		// Not מ alone (מחשב is a word), and three letters stay.
+		expect(form("מחשב")).toBeUndefined();
+		expect(form("בית")).toBeUndefined();
 	});
 });
 

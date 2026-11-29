@@ -250,6 +250,11 @@ export type WordForm = {
 	prefix: boolean;
 	/** Its ال is part of the word, not the article (إلهام, ألم): its word forms are not those without it. */
 	alWord?: true;
+	/**
+	 * `also` may be another word (Hebrew הפרות, violations, is ה and פרות, cows): it counts less than the word
+	 * as typed, which comes first.
+	 */
+	weak?: true;
 };
 
 export type TokenizeOptions = {
@@ -393,10 +398,9 @@ const word = (run: string, out: string[], opts: TokenizeOptions): void => {
 	if (keep(whole)) out.push(whole);
 	if (opts.forms && ARABIC.test(whole)) opts.forms.set(whole, formOf(run, whole));
 	else if (opts.forms && HEBREW.test(whole)) {
-		// Typed with the article (המחשב, והמחשב): also the word without it.
-		const m = /^\u05d5?\u05d4/.exec(whole);
-		const bare = m && whole.length - m[0].length >= 3 ? whole.slice(m[0].length) : null;
-		if (bare) opts.forms.set(whole, { also: bare, prefix: true });
+		// Typed with letters joined before it (המחשב, ומחשב, וכשהמחשב, מהספר): also the word without them.
+		const bare = hebrewQueryBare(whole);
+		if (bare) opts.forms.set(whole, { also: bare, prefix: true, weak: true });
 	} else if (opts.forms && UMLAUT.test(run)) opts.forms.set(whole, { also: umlautsSpelled(run), prefix: true });
 	if (!opts.parts) return;
 	if (UMLAUT.test(run)) {
@@ -424,6 +428,20 @@ const hebrewBare = (whole: string): string[] => {
 	if (HE_PREFIX.test(whole) && whole.length >= 4) out.push(whole.slice(1));
 	if (HE_PREFIX2.test(whole) && whole.length >= 5) out.push(whole.slice(2));
 	return out;
+};
+
+/**
+ * A Hebrew query word without the letters joined before it (ו ש כ ל ב ה, and מה, "from the"), one or
+ * several, while three letters are left; null when it has none. Not מ alone: it starts too many words.
+ */
+const hebrewQueryBare = (whole: string): string | null => {
+	let w = whole;
+	for (let k = 0; k < 4; k++) {
+		const n = w.startsWith("\u05de\u05d4") ? 2 : HE_PREFIX.test(w) ? 1 : 0;
+		if (!n || w.length - n < 3) break;
+		w = w.slice(n);
+	}
+	return w === whole ? null : w;
 };
 
 /** What follows the article of an Arabic word as cut (hamza marks kept), normalized; null without one. */

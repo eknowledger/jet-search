@@ -20,6 +20,8 @@ export type ExpandLimits = {
 	also?: string | null;
 	/** False: no word forms (an Arabic word whose ال is its own, which the stemmer would take for the article). */
 	stem?: boolean;
+	/** `also` may be another word: it counts this much (else 0.95, nearly the word as typed). */
+	alsoWeight?: number;
 };
 
 /** The limits for one query word, with what its spelling says (the query's `forms`). */
@@ -29,11 +31,19 @@ export const wordLimits = (
 	limits: ExpandLimits = {},
 ): ExpandLimits => {
 	const f = q.forms?.get(word);
-	return f ? { ...limits, also: f.also, ...(f.alWord ? { stem: false } : {}) } : limits;
+	if (!f) return limits;
+	return {
+		...limits,
+		also: f.also,
+		...(f.alWord ? { stem: false } : {}),
+		...(f.weak ? { alsoWeight: WEAK_ALSO } : {}),
+	};
 };
 
 // Expansion weights.
 const EXACT = 1;
+/** A Hebrew word without the letters before it: under its word forms, as it may be another word. */
+const WEAK_ALSO = 0.7;
 const PREFIX = 0.7;
 const PREFIX_LIMIT = 64;
 const TYPO1 = 0.55;
@@ -198,7 +208,7 @@ export const expand = (
 	const also = limits.also !== undefined ? limits.also : arabicBare(word);
 	if (also) {
 		const b = exactTerm(seg, also);
-		if (b >= 0) put(b, EXACT * 0.95, 0);
+		if (b >= 0) put(b, EXACT * (limits.alsoWeight ?? 0.95), 0);
 	}
 	const len = word.length;
 	// A number typed is a number: no prefixes for a short one ("20" is not 200, 2025), no near spellings at all.

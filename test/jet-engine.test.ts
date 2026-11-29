@@ -491,6 +491,23 @@ describe("words held as typed", () => {
 	});
 });
 
+describe("Hebrew words with letters joined before them", () => {
+	it("finds the word typed with and, from the, or several, and puts the word as typed first", () => {
+		const e = new JetEngine();
+		e.build([
+			note("Book.md", "מבוא למדעי המחשב"),
+			note("Library.md", "קראתי את הספר"),
+			note("Cows.md", "פרות רועות בשדה"),
+			note("Law.md", "הפרות של החוזה"),
+		]);
+		expect(paths(e, "ומחשב ")[0]).toBe("Book.md");
+		expect(paths(e, "וכשהמחשב ")[0]).toBe("Book.md");
+		expect(paths(e, "מהספר ")[0]).toBe("Library.md");
+		// הפרות (violations) as typed before פרות (cows), which is ה and another word.
+		expect(paths(e, "הפרות ")[0]).toBe("Law.md");
+	});
+});
+
 describe("Arabic words that start like the article", () => {
 	const arabic = (): JetEngine => {
 		const e = new JetEngine();
