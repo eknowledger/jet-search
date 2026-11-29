@@ -40,6 +40,8 @@ const TYPO_MIN_DF = 2;
 const SHORT_PREFIX_LIMIT = 8;
 /** An expansion this strong is the word as typed: the exact term, or the bare Arabic form of it. */
 const EXACT_MIN = 0.95;
+/** An excluded word's expansions this strong go with it: the word, its bare form, its word forms. */
+const EXCLUDE_MIN = 0.8;
 /** Matching pages listed per file. */
 const PAGES = 3;
 /**
@@ -553,10 +555,10 @@ export class DocEngine {
 		for (const p of parts) {
 			const s = p.scratch as Scratch;
 			const { seg } = p;
-			for (const word of q.excluded) {
-				const t = exactTerm(seg, word);
-				if (t >= 0) seg.forPostings(t, (u) => (s.fX[seg.unitFile[u] as number] = Q));
-			}
+			// An excluded word goes with its forms (-backup leaves out "backups" too).
+			for (const word of q.excluded)
+				for (const x of expand(seg, word, false, this.config, false, wordLimits(q, word)))
+					if (x.w >= EXCLUDE_MIN) seg.forPostings(x.t, (u) => (s.fX[seg.unitFile[u] as number] = Q));
 			for (const g of q.groups ?? []) {
 				let has = null as Set<number> | null;
 				for (const word of g) {

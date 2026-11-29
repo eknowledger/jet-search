@@ -492,6 +492,20 @@ describe("words held as typed", () => {
 	});
 });
 
+describe("excluded words", () => {
+	it("leave out the notes with the word's forms too, and say which notes went", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["en"] });
+		e.build([
+			note("Backups with restic.md", "restic backups run every night"),
+			note("Restic tips.md", "restic snapshots and prune"),
+		]);
+		const r = e.query(parseQuery("restic -backup"), { now: 0 });
+		expect(r.hits.map((h) => h.path)).toEqual(["Restic tips.md"]);
+		expect(r.left).toEqual(["Backups with restic.md"]);
+	});
+});
+
 describe("English word forms", () => {
 	it("are the word's inflections, not words Porter2 gives the same stem", () => {
 		const e = new JetEngine();

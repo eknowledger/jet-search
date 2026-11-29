@@ -14,6 +14,8 @@ export type Hit = { path: string; score: number; matched: number; edits: number;
 export type QueryResult = {
 	hits: Hit[];
 	terms: string[];
+	/** Notes left out for an excluded word (`-word`), at most a few thousand: a title row goes with them. */
+	left?: string[];
 	/** Every word of the query is spelled exactly in only one or two notes (those notes come first). */
 	rare?: boolean;
 };
@@ -48,6 +50,10 @@ export type SearchEngine = {
  * a prefix, as a word form) are in fewer notes than this. "world" never brings "would" and "words".
  */
 const TYPOS_BELOW = 3;
+/** An excluded word's expansions this strong go with it: the word, its bare form, its word forms. */
+const EXCLUDE_MIN = 0.8;
+/** Notes left out by an excluded word, at most, reported for the title rows. */
+const LEFT_MAX = 5000;
 /**
  * A word spelled exactly in at least one note but in fewer than TYPOS_BELOW (it is rare here) puts those
  * notes first: wherever it sits, it counts at least as much as in a heading (RARE_FLOOR), and the word's
@@ -297,6 +303,7 @@ export class JetEngine implements SearchEngine {
 		const N = Math.max(1, this.size);
 		const terms = new Set<string>();
 		const candidates: Candidate[] = [];
+		const left: string[] = [];
 		// Each word's own expansions in every part, and in how many notes they occur (for TYPOS_BELOW).
 		const isLast = (i: number): boolean => q.lastIsPrefix && i === n - 1;
 		const own = parts.map((part) =>
@@ -431,13 +438,18 @@ export class JetEngine implements SearchEngine {
 				}
 				for (const d of docs ?? []) s.xStamp[d] = s.q;
 			}
-			for (const word of q.excluded) {
-				const t = exactTerm(seg, word);
-				if (t < 0) continue;
-				for (let k = seg.metaOff[t] as number, end = seg.metaOff[t + 1] as number; k < end; k++)
-					s.xStamp[seg.metaDocs[k] as number] = s.q;
-				seg.forBody(t, (doc) => (s.xStamp[doc] = s.q));
-			}
+			// An excluded word goes with its forms (-backup leaves out "backups" too), not its prefixes or near spellings.
+			for (const word of q.excluded)
+				for (const x of expand(seg, word, false, this.config, false, wordLimits(q, word))) {
+					if (x.w < EXCLUDE_MIN) continue;
+					const t = x.t;
+					for (let k = seg.metaOff[t] as number, end = seg.metaOff[t + 1] as number; k < end; k++)
+						s.xStamp[seg.metaDocs[k] as number] = s.q;
+					seg.forBody(t, (doc) => (s.xStamp[doc] = s.q));
+				}
+			if (q.excluded.length || q.groups?.length)
+				for (let d = 0; d < s.xStamp.length && left.length < LEFT_MAX; d++)
+					if (s.xStamp[d] === s.q && !dead?.[d]) left.push(part.path(d));
 			for (const d of touchedQ) {
 				if (s.xStamp[d] === s.q) continue;
 				if (opts.allow && !opts.allow(part.path(d))) continue;
@@ -481,6 +493,7 @@ export class JetEngine implements SearchEngine {
 			})),
 			terms: [...terms],
 			rare: rare.every(Boolean),
+			...(left.length ? { left } : {}),
 		};
 	}
 

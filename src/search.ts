@@ -648,6 +648,11 @@ export class Search {
 		const shown = new Set<string>();
 		// Rows found only by a near spelling of a word (or a name by scattered letters) are guesses: left out
 		// when other rows hold as many of the words without one ("cast" in a note, not cat and cost).
+		// A note the worker left out for an excluded word goes from the titles too (-pommes and Tarte Tatin).
+		if (reply?.left?.length) {
+			const left = new Set(reply.left);
+			tier0 = tier0.filter((h) => !left.has(this.pathOf.get(h.id) ?? ""));
+		}
 		const sureTitle = tier0.some((h) => !h.near);
 		let sure = sureTitle ? Number.POSITIVE_INFINITY : 0;
 		for (const h of reply?.hits ?? []) if (h.edits === 0 && h.matched > sure) sure = h.matched;
