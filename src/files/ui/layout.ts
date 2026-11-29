@@ -252,7 +252,9 @@ export const composeResults = (c: Compose): Entry[] => {
 	// The files that hold the words as typed first, as in the merged list (الإنسان before الإنسانية only).
 	const kept = [...files.filter((e) => !near(e) && typed(e)), ...files.filter((e) => !near(e) && !typed(e))];
 	if (!kept.length) return [line, ...notes];
-	return [line, ...notes, filesHeader(c, kept.length), ...kept];
+	// The notes' "nothing found" says nothing above files that were found.
+	const shown = notes.some((e) => e.type === "item") ? notes : notes.filter((e) => e.type !== "notice");
+	return [line, ...shown, filesHeader(c, kept.length), ...kept];
 };
 
 /** Headers counted again after rows were left out (a header with no row left goes too). */

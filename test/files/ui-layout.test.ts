@@ -206,6 +206,18 @@ describe("where files appear", () => {
 		expect(fuse([note("A"), note("B")], [f("x")]).map((e) => e.title)).toEqual(["A", "x", "B"]);
 	});
 
+	it("block: no notes' nothing-found notice above a Files block with files", () => {
+		const notes: Entry[] = [{ type: "notice", title: "No results" }];
+		const out = composeResults({
+			notes,
+			files: [files[0] as FileItem],
+			layout: "block",
+			phase: "ready",
+			filesOnly: false,
+		});
+		expect(out.some((e) => e.type === "notice")).toBe(false);
+	});
+
 	it("rows with only some of the words go when a note or file has them all", () => {
 		const part = <T extends object>(e: T): T => ({ ...e, partial: true });
 		const both = { ...(files[0] as FileItem), title: "do thi" };
