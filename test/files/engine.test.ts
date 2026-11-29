@@ -466,6 +466,20 @@ describe("files input", () => {
 		expect(f.units[1]?.terms).toEqual(["hazel"]);
 	});
 
+	it("takes a reader's unit 0 extra (publisher, description) as the properties, not the name", () => {
+		const f = docInput(
+			{ fileId: 1, path: "Books/Atlas.epub", kind: 1, mtime: 0, size: 0 },
+			{
+				kind: "epub",
+				meta: {},
+				flags: [],
+				units: [{ n: 0, label: "properties", text: "Atlas of Cobalt", extra: "Moonbridge Press" }],
+			},
+		);
+		expect(f.units.find((u) => u.kind === UnitKind.props)?.terms).toEqual(["moonbridge", "press"]);
+		expect(f.units.find((u) => u.kind === UnitKind.meta)?.terms).not.toContain("moonbridge");
+	});
+
 	it("ranks a file with the word on its pages above one with it only in its author", () => {
 		const withMeta = (id: number, author: string, pages: string[]): DocFileInput =>
 			docInput(

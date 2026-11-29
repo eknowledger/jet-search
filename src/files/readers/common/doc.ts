@@ -332,6 +332,22 @@ export const metaText = (doc: Doc, extra: readonly string[] = []): string => {
 	return o.filter((s) => s !== "").join("\n");
 };
 
+/**
+ * Unit 0 in two parts: what names the file (its title, headings, sheet names) and who made it or what is said
+ * of it (author, subject, keywords, description, publisher), which counts less (a publisher named for التعليم).
+ */
+const metaParts = (doc: Doc, extra: readonly string[]): { own: string; props: string } => {
+	// No title: the subject names it (a mail's subject).
+	const named = typeof doc.meta.title === "string" && doc.meta.title ? "title" : "subject";
+	const title = typeof doc.meta[named] === "string" ? doc.meta[named] : "";
+	const own = [title, ...doc.headings, ...extra].filter((s) => s !== "").join("\n");
+	const props = META_TEXT.filter((k) => k !== "title" && k !== named)
+		.map((k) => doc.meta[k])
+		.filter((v): v is string => typeof v === "string" && v !== "")
+		.join("\n");
+	return { own, props };
+};
+
 export type ResultOptions = {
 	/** The contract's label of each unit. */
 	label?: (u: DocUnit, i: number) => string;
@@ -352,8 +368,8 @@ export const toResult = (doc: Doc, ctx: ReadContext, kind: string, opts: ResultO
 		if (opts.toMeta?.(u)) extraMeta.push(u.text);
 		else body.push(u);
 	}
-	const mt = metaText(doc, extraMeta);
-	if (mt.trim()) sink.add("properties", mt, undefined, 0);
+	const mt = metaParts(doc, extraMeta);
+	if (mt.own.trim() || mt.props.trim()) sink.add("properties", mt.own, mt.props || undefined, 0);
 	const label = opts.label ?? ((u: DocUnit) => u.ref);
 	for (let i = 0; i < body.length; i++) {
 		const u = body[i]!;

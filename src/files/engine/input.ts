@@ -43,13 +43,16 @@ export const docInput = (file: FileStat, read: FileReadResult | null): DocFileIn
 export const docInputSteps = function* (file: FileStat, read: FileReadResult | null): Generator<void, DocFileInput> {
 	const m = read?.meta ?? {};
 	const head = [nameWords(file.path), m.title];
+	const extraProps: string[] = [];
 	const units: DocUnitInput[] = [];
 	const pages: DocUnitInput[] = [];
 	let total = 0;
 	let count = 0;
 	for (const u of read?.units ?? []) {
 		if (u.n === 0) {
-			head.push(u.text, u.extra);
+			// A reader's unit 0: its own words name the file; its extra is the properties (author, publisher).
+			head.push(u.text);
+			if (u.extra) extraProps.push(u.extra);
 			continue;
 		}
 		count = Math.max(count, u.n);
@@ -63,7 +66,7 @@ export const docInputSteps = function* (file: FileStat, read: FileReadResult | n
 	}
 	const meta = terms(head.filter((x): x is string => !!x).join("\n"));
 	if (meta.length) units.push({ n: 0, kind: UnitKind.meta, terms: meta });
-	const props = terms([m.author, m.subject, m.keywords].filter((x): x is string => !!x).join("\n"));
+	const props = terms([m.author, m.subject, m.keywords, ...extraProps].filter((x): x is string => !!x).join("\n"));
 	if (props.length) units.push({ n: 0, kind: UnitKind.props, terms: props });
 	units.push(...pages);
 	return {
