@@ -172,6 +172,8 @@ describe("Hebrew spellings", () => {
 		// Three letters stay only after ה: שלום, שמים and שושנה are words of their own.
 		expect(form("שלום")).toBeUndefined();
 		expect(form("שמים")).toBeUndefined();
+		expect(form("ובנק")?.also).toBe("בנק");
+		expect(form("לשנה")?.also).toBe("שנה");
 		expect(notes("כלום")).toEqual(["כלומ"]);
 		expect(notes("הבית")).toContain("בית");
 		// Not מ alone (מחשב is a word), and three letters stay.

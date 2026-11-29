@@ -125,6 +125,8 @@ const HEBREW_QUOTE =
 	/([\u05d0-\u05ea][\u0591-\u05c7]*)["'\u05f3\u05f4\u2018\u2019\u201c\u201d]{1,2}(?=[\u05d0-\u05ea])/g;
 /** The Hebrew letters joined before a word: the, and, in, to, as, that (ה ו ב ל כ ש). */
 const HE_PREFIX = /^[\u05d4\u05d5\u05d1\u05dc\u05db\u05e9]/;
+/** The prefix letters after which a word of three letters is left: the, and, in, to. */
+const SHORT_PREFIX = /^[\u05d4\u05d5\u05d1\u05dc]$/;
 /** Two of them: and or that, then the, in, to or as (והבית, שבבית). */
 const HE_PREFIX2 = /^[\u05d5\u05e9][\u05d4\u05d1\u05dc\u05db]/;
 
@@ -627,9 +629,9 @@ const word = (run: string, out: string[], opts: TokenizeOptions): void => {
  */
 const hebrewBare = (whole: string): string[] => {
 	const out: string[] = [];
-	// Three letters are left only after ה, the article (הבית → בית): after ש, כ, ל, ב or ו they are likelier
-	// the word's own (שלום is not ש and לום, כלום not כ and לום).
-	const left = (n: number): boolean => whole.length - n >= 4 || whole[n - 1] === "\u05d4";
+	// Three letters are left only after ה, ו, ב or ל (הבית, ובנק, לשנה): after ש or כ they are likelier the
+	// word's own (שלום is not ש and לום, כלום not כ and לום).
+	const left = (n: number): boolean => whole.length - n >= 4 || SHORT_PREFIX.test(whole[n - 1] ?? "");
 	if (HE_PREFIX.test(whole) && whole.length >= 4 && left(1)) out.push(whole.slice(1));
 	if (HE_PREFIX2.test(whole) && whole.length >= 5 && left(2)) out.push(whole.slice(2));
 	return out;
@@ -643,8 +645,8 @@ const hebrewQueryBare = (whole: string): string | null => {
 	let w = whole;
 	for (let k = 0; k < 4; k++) {
 		const n = w.startsWith("\u05de\u05d4") ? 2 : HE_PREFIX.test(w) ? 1 : 0;
-		// Three letters left only after ה (המחשב, מהספר); four after the others (שלום, שמים stay whole).
-		if (!n || w.length - n < (w[n - 1] === "\u05d4" ? 3 : 4)) break;
+		// Three letters left only after ה, ו, ב or ל (המחשב, ובנק, לשנה); four after ש and כ (שלום, שמים).
+		if (!n || w.length - n < (SHORT_PREFIX.test(w[n - 1] ?? "") ? 3 : 4)) break;
 		w = w.slice(n);
 	}
 	return w === whole ? null : w;
