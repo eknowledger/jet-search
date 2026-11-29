@@ -266,6 +266,11 @@ export const hashLike = (term: string): boolean => {
 const KEEPS_KANA = /^(?:.+い|[いきしちにひみりぎじびぴえけせてねへめれげぜでべぺ]る)$/u;
 /** Kana after kanji or katakana at a word's end: a verb's ending or a particle (戻る, 眺める, 東京の, コーヒーを). */
 const OKURIGANA = /([\p{Script=Han}\p{Script=Katakana}]ー?)\p{Script=Hiragana}{1,5}$/u;
+/**
+ * Korean verb endings of a word typed in its dictionary or a common form: 하다 verbs (허용하다, 공부했다) are
+ * found by their noun, other verbs (돌아가다) by their stem before 다.
+ */
+const VERB_END = /(?:하다|했다|한다|합니다|했습니다|하는|하고|해서|하여|하지|해야|했던|다)$/u;
 /** Korean particles that end a word and hardly end a noun of their own. */
 const PARTICLE = /(?:에서|에게|께서|한테|으로|까지|부터|처럼|보다|은|는|을|를|도|만|에)$/u;
 
@@ -296,7 +301,7 @@ export const cjkStem = (run: string): { stem: string; kanaAfter: boolean } => {
 				: { stem: base, kanaAfter: true };
 		return { stem: longVowel(base), kanaAfter: false };
 	}
-	const ko = PARTICLE.exec(r);
+	const ko = PARTICLE.exec(r) ?? VERB_END.exec(r);
 	if (ko && /^\p{Script=Hangul}+$/u.test(r) && [...r].length - [...ko[0]].length >= 2)
 		return { stem: r.slice(0, r.length - ko[0].length), kanaAfter: false };
 	return { stem: longVowel(r), kanaAfter: false };

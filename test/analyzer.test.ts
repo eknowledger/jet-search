@@ -346,6 +346,10 @@ describe("Japanese and Korean endings in a query", () => {
 		expect(tokenize("검색을")).toEqual(["검색"]);
 		expect(tokenize("고양이")).toEqual(["고양", "양이"]);
 		expect(tokenize("영화는")).toEqual(["영화"]);
+		// A verb typed in its dictionary form: by its noun or its stem.
+		expect(tokenize("허용하다")).toEqual(["허용"]);
+		expect(tokenize("공부했다")).toEqual(["공부"]);
+		expect(tokenize("돌아가다")).toEqual(["돌아", "아가"]);
 		expect(tokenize("도")).toEqual(["도"]);
 		expect(notes("에이즈도")).toEqual(["에이", "이즈", "즈도"]);
 	});
