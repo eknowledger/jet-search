@@ -32,6 +32,11 @@ const SUFFIXES: ReadonlyArray<readonly [string, number]> = [
 
 const ALLAH = new Set(["\u0644\u0647", "\u0644\u0647\u0645"]);
 
+/** The tens, folded, in both cases (-ون, -ين), to one stem of their own. */
+const TENS = new Map<string, string>();
+for (const t of ["عشر", "ثلاث", "اربع", "خمس", "ست", "سبع", "ثمان", "تسع"])
+	for (const end of ["ون", "ين"]) TENS.set(t + end, `${t}ين`);
+
 /**
  * Light stem of a folded Arabic word. `keepWaw`: a leading و stays (a word the index holds as typed, such as
  * وزير, is likelier a word of its own than و and زير).
@@ -42,6 +47,9 @@ export const stemArabic = (word: string, keepWaw = false): string => {
 	// ال before له is Allah's name (الله, اللهم), not the article on له, "to him".
 	if (p !== undefined && !ALLAH.has(w.slice(p.length))) w = w.slice(p.length);
 	else if (!keepWaw && w.length >= 4 && w.startsWith(WAW)) w = w.slice(1);
+	// The tens (عشرون, أربعين): their ون and ين are no plural, and forty is not four. One stem for both cases.
+	const ten = TENS.get(w);
+	if (ten !== undefined) return ten;
 	for (const [s, keep] of SUFFIXES) if (w.length >= s.length + keep && w.endsWith(s)) w = w.slice(0, -s.length);
 	return w;
 };

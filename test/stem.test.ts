@@ -413,6 +413,13 @@ describe("Arabic (light stemmer)", () => {
 		expect(stem("ar", "كتبها")).toBe("كتب");
 	});
 
+	it("keeps the tens apart from the units, and joins their two cases", () => {
+		sameStem("ar", ["الأربعين", "أربعون", "أربعين"]);
+		differentStems("ar", "الأربعين", "أربعة");
+		differentStems("ar", "عشرون", "عشرة");
+		sameStem("ar", ["ثمانون", "ثمانين"]);
+	});
+
 	it("joins Urdu singular, plural and oblique forms", () => {
 		sameStem("ar", ["مراسلہ", "مراسلے", "مراسلوں"]);
 		sameStem("ar", ["کتاب", "کتابیں"]);
