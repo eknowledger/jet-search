@@ -316,6 +316,10 @@ describe("katakana and stretches that stand together", () => {
 		expect(runPhrases("眺める")).toEqual([]);
 		expect(runPhrases("ดำเนินการ")).toEqual(["ดำเนินการ"]);
 		expect(runPhrases('"東京都" 京都')).toEqual([]);
+		// Figures as written: dates, amounts, codes.
+		expect(runPhrases("ryokan 126,000")).toEqual(["126,000"]);
+		expect(runPhrases("6月4日の会議")).toContain("6月4日");
+		expect(runPhrases("on 2026-10-05")).toEqual(["2026-10-05"]);
 	});
 });
 

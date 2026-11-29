@@ -312,7 +312,8 @@ export const longVowel = (run: string): string =>
 		: run;
 
 /**
- * Stretches of a query that must stand together in a text, as written: Chinese and Japanese of three
+ * Stretches of a query that must stand together in a text, as written: figures (dates, amounts, codes),
+ * Chinese and Japanese of three
  * characters or more (pairs would also match them across words: 中国 in 发展中国家), and Thai, Lao, Khmer
  * or Burmese of four or more (ดำเนินการ, which the segmenter cuts into ดำ, เนิน, การ). Without a verb ending
  * or particle; half-width katakana as full width.
@@ -326,7 +327,13 @@ export const runPhrases = (text: string): string[] => {
 		t.match(
 			/[\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}][\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\p{M}]{3,}/gu,
 		) ?? [];
-	return [...cjk, ...seg];
+	// Dates, times, amounts and codes (2020-06-20, 126,000, 6月4日, a Korean case number 2014다22789): as written.
+	const figures = [
+		...t.matchAll(
+			/(^|[^\p{L}\p{N}])(\p{N}+(?:(?:[-:./,]|\p{sc=Hangul}{1,2}|[年月日時分])\p{N}+)+(?:[年月日時分]|(?![\p{L}\p{N}])))/gu,
+		),
+	].map((m) => m[2] as string);
+	return [...cjk, ...seg, ...figures];
 };
 
 /** Two-character pairs of a Chinese/Japanese run; a single character stands alone. */
