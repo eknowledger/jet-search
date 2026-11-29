@@ -484,8 +484,9 @@ describe("words held as typed", () => {
 		]);
 		const exact = (q: string) =>
 			Object.fromEntries(e.query(parseQuery(q), { now: 0 }).hits.map((h) => [h.path, h.exact]));
-		// Typed with the article: the word with it, or the bare word, as typed; "حبة" is another word.
-		expect(exact("الحب")).toMatchObject({ "Love.md": 1, "Bare.md": 1, "Soup.md": 0 });
+		// Typed with the article: the word with it, or the bare word, as typed; "حبة" is another word, and
+		// not a form of it either (two letters and ة).
+		expect(exact("الحب")).toEqual({ "Love.md": 1, "Bare.md": 1 });
 		expect(exact("run")).toMatchObject({ "Run.md": 1, "Runs.md": 0 });
 		expect(exact("run park")["Run.md"]).toBe(2);
 	});

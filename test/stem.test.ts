@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalize } from "../src/engine/analyzer";
 import { STEM_LANGUAGES, STEMMERS, stemmable, type StemLanguage } from "../src/engine/stem";
+import { stemArabic } from "../src/engine/stem/arabic";
 import { budget } from "./budget";
 
 /** A seeded random generator (mulberry32), so failures repeat. */
@@ -377,6 +378,20 @@ describe("Arabic (light stemmer)", () => {
 		expect(stem("ar", "وكتب")).toBe("كتب");
 		expect(stem("ar", "ولد")).toBe("ولد");
 		expect(stem("ar", "هو")).toBe("هو");
+	});
+
+	it("leaves an ending that would leave three letters: it is likelier the word's own", () => {
+		// لبنان is not لبن (milk) and a dual, عشرين (20) not عشر (10), ليمون not ليم, سمين not سم.
+		for (const w of ["لبنان", "عشرين", "ليمون", "قانون", "ياسين", "سمين"]) expect(stem("ar", w)).toBe(normalize(w));
+		// Persian words in Arabic letters: هفته (week) is not هفت (seven), خانه not خان, مهمان not مهم.
+		for (const w of ["هفته", "خانه", "مهمان", "جوان", "بازی"]) expect(stem("ar", w)).toBe(normalize(w));
+		// The plural markers ات and ها still go with three letters left.
+		expect(stem("ar", "كتبها")).toBe("كتب");
+	});
+
+	it("keeps a leading و of a word known as typed", () => {
+		expect(stemArabic(normalize("وزير"), true)).toBe(normalize("وزير"));
+		expect(stem("ar", "وقال")).toBe("قال");
 	});
 });
 

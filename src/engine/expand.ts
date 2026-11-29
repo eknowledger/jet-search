@@ -1,5 +1,6 @@
 import { arabicBare, cjkChar, noTypos, segmented, type WordForm } from "./analyzer";
 import { STEMMERS, type StemLanguage, stemmable } from "./stem";
+import { stemArabic } from "./stem/arabic";
 import { lowerBound, prefixRange, typoBudget, typoMatches } from "./typos";
 
 /**
@@ -249,7 +250,9 @@ export const expand = (
 	// Word forms: the root group of the word in each stemming language.
 	for (const lang of limits.stem === false ? [] : config.stemming) {
 		if (!stemmable(lang, word)) continue;
-		const group = rootGroup(seg, lang, STEMMERS[lang](word));
+		// An Arabic word the index holds as typed keeps its leading و (وزير is not و and زير).
+		const stem = lang === "ar" ? stemArabic(word, exact >= 0) : STEMMERS[lang](word);
+		const group = rootGroup(seg, lang, stem);
 		let k = 0;
 		for (const t of group) {
 			if (t === exact) continue;
