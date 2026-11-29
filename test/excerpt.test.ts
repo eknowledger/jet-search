@@ -220,6 +220,7 @@ describe("scripts", () => {
 		expect(marked(cut("در سرفھ و تب", ["سرفه"]))).toEqual(["سرفھ"]);
 		expect(marked(cut("Война и мир", ["война"]))).toEqual(["Война"]);
 		expect(cutExcerpt("воина", ["война"])).toBeNull();
+		expect(marked(cut("chaque l'environnement compte", ["environnement"]))).toEqual(["environnement"]);
 	});
 
 	it("matches Thai words from the segmenter inside a run", () => {

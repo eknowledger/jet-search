@@ -288,6 +288,17 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 	for (const m of src.matchAll(RUN)) {
 		const run = m[0];
 		const at = m.index ?? 0;
+		// French, Italian, Catalan elision (l'eau, d'un, qu'il, dell'arte): the word after it stands alone.
+		const next = src.charCodeAt(at + run.length);
+		if (
+			(next === 39 || next === 8217) &&
+			ELISION.has(run.toLowerCase()) &&
+			/\p{L}/u.test(src[at + run.length + 1] ?? "")
+		) {
+			flush();
+			end = -1;
+			continue;
+		}
 		const sep = end >= 0 && at === end + 1 ? src.charCodeAt(end) : 0;
 		// - . ' ’ _, and the zero-width non-joiner inside a Persian word (می‌پذیرد, کتاب‌ها)
 		const glued = sep === 45 || sep === 46 || sep === 39 || sep === 8217 || sep === 95 || sep === 0x200c;
@@ -336,6 +347,33 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 	flush();
 	return out;
 };
+
+/** Words elided before an apostrophe in French, Italian and Catalan. */
+const ELISION = new Set([
+	"l",
+	"d",
+	"j",
+	"m",
+	"n",
+	"s",
+	"t",
+	"c",
+	"qu",
+	"jusqu",
+	"lorsqu",
+	"puisqu",
+	"quoiqu",
+	"presqu",
+	"dell",
+	"all",
+	"dall",
+	"nell",
+	"sull",
+	"coll",
+	"quell",
+	"quest",
+	"un",
+]);
 
 const UMLAUT = /[\u00e4\u00f6\u00fc\u00c4\u00d6\u00dc]/;
 const UMLAUTS = /[\u00e4\u00f6\u00fc\u00c4\u00d6\u00dc]/g;

@@ -236,6 +236,20 @@ describe("letters of their own, and spellings that are the same letter", () => {
 	});
 });
 
+describe("French and Italian elision", () => {
+	it("indexes the word after l', d', qu' and the like on its own", () => {
+		expect(tokenize("l'eau d'un ami qu'il", { parts: true })).toEqual(
+			expect.arrayContaining(["eau", "un", "ami", "il"]),
+		);
+		expect(tokenize("l'eau")).toEqual(["eau"]);
+		expect(tokenize("d'un")).toEqual(["un"]);
+		expect(tokenize("l’environnement")).toEqual(["environnement"]);
+		expect(tokenize("dell'arte")).toEqual(["arte"]);
+		// Not a word that only has an apostrophe in it.
+		expect(tokenize("O'Brien")).toEqual(["obrien"]);
+	});
+});
+
 describe("Japanese and Korean endings in a query", () => {
 	it("drops a Japanese verb ending or particle after kanji or katakana, never in notes", () => {
 		expect(tokenize("戻る")).toEqual([normalize("戻")]);
