@@ -63,6 +63,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
 	tr: "Turkish",
 	pl: "Polish",
 	cs: "Czech",
+	he: "Hebrew",
 };
 
 /** Control keys of the word-forms toggles: `stem:<language>`. */

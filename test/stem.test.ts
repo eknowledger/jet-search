@@ -589,6 +589,28 @@ describe("Polish and Czech (light stemmers)", () => {
 	});
 });
 
+describe("Hebrew (light stemmer)", () => {
+	it("joins a noun with its plural", () => {
+		sameStem("he", ["ספר", "ספרים"]);
+		sameStem("he", ["מחשב", "מחשבים"]);
+		sameStem("he", ["ילד", "ילדים"]);
+		sameStem("he", ["תלמיד", "תלמידים"]);
+		sameStem("he", ["עבודה", "עבודות"]);
+		sameStem("he", ["תמונה", "תמונות"]);
+	});
+
+	it("never cuts a word of three letters, and keeps look-alikes apart", () => {
+		expect(stem("he", "מים")).toBe(normalize("מים"));
+		expect(stem("he", "חיים")).toBe(normalize("חיים"));
+		differentStems("he", "עשרים", "עשר");
+		differentStems("he", "שישים", "שיש");
+		differentStems("he", "מספריים", "מספר");
+		differentStems("he", "כמות", "כמה");
+		differentStems("he", "אחריות", "אחריה");
+		differentStems("he", "התנהגות", "התנהגה");
+	});
+});
+
 describe("stemmable", () => {
 	it("applies Latin-script stemmers to Latin words and the Arabic one to Arabic words", () => {
 		expect(stemmable("en", "running")).toBe(true);
@@ -602,6 +624,8 @@ describe("stemmable", () => {
 		expect(stemmable("ru", "running")).toBe(false);
 		expect(stemmable("el", "αθηνα")).toBe(true);
 		expect(stemmable("el", "привет")).toBe(false);
+		expect(stemmable("he", normalize("ספרים"))).toBe(true);
+		expect(stemmable("he", "привет")).toBe(false);
 	});
 
 	it("never applies to words with digits, CJK pairs or words under 3 characters", () => {
@@ -633,6 +657,7 @@ const ENDINGS: Record<StemLanguage, readonly string[]> = {
 	tr: ["", "lar", "ler", "i", "in", "nin", "da", "ten", "ya", "imiz", "si", "lari", "ligi", "abi"],
 	pl: ["", "a", "y", "u", "em", "ow", "ami", "ach", "om", "ego", "ych", "ymi", "owie", "iemu"],
 	cs: ["", "a", "y", "u", "em", "ovi", "ami", "ech", "um", "eho", "ych", "ymi", "ou", "imu"],
+	he: ["", "\u05d9\u05de", "ות", "ה", "\u05d9\u05d9\u05de", "י"],
 	ru: ["", "а", "ами", "ов", "ому", "ыми", "ейшими", "ость", "ившись", "ался", "ющий", "ает", "ить", "ии"],
 };
 const LATIN_LETTERS = "aeiouybcdfghjklmnprstvwxz";
@@ -641,6 +666,7 @@ const LETTERS: Partial<Record<StemLanguage, string>> = {
 	ar: "ابتثجحخدذرزسشصضطظعغفقكلمنهوي",
 	ru: "абвгдежзийклмнопрстуфхцчшщъыьэюя",
 	el: "αβγδεζηθικλμνξοπρστυφχψω",
+	he: "אבגדהוזחטיכלמנסעפצקרשת",
 };
 const ARABIC_PREFIXES = ["", "", "ال", "وال", "بال", "و", "لل"];
 
