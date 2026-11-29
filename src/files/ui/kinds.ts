@@ -141,11 +141,11 @@ export const badgeOf = (path: string): string => (kindOf(path) === "image" ? "Im
 
 /**
  * Where a hit is, in words: the reader's own label when it has one ("sheet Plan · rows 1–24", "lines
- * 10–40"), else the page of a paged file ("page 3 of 12"), the slide of a deck. Unit 0 is the name and
- * properties: "name only".
+ * 10–40"), else the page of a paged file ("page 3 of 12"), the slide of a deck. Unit 0 is the name, folders
+ * and title ("name only"), or with `props` the author, subject and keywords ("properties").
  */
-export const unitLabel = (path: string, n: number, pages: number, label = ""): string => {
-	if (n === 0) return "name only";
+export const unitLabel = (path: string, n: number, pages: number, label = "", props?: boolean): string => {
+	if (n === 0) return props ? "properties" : "name only";
 	const k = kindOf(path);
 	if (k === "pdf" || /^page\b/iu.test(label)) return pages > 1 ? `page ${n} of ${pages}` : `page ${n}`;
 	if (label) return label;

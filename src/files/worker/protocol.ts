@@ -22,8 +22,8 @@ export type DocHitOut = {
 	exact?: number;
 	/** Pages (or windows) in the file. */
 	pages: number;
-	/** Its best units: number (0 is the name and properties) and score. */
-	units: Array<{ n: number; score: number }>;
+	/** Its best units: number (0 is the name or the properties; `props`: the properties) and score. */
+	units: Array<{ n: number; score: number; props?: true }>;
 	/** When the search went by meaning: how this file was found ("by meaning" badge), and where. */
 	meaning?: DocMeaningMark;
 };

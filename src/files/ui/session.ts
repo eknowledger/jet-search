@@ -261,13 +261,13 @@ export class FilesSearch {
 			const kept = r.hits.filter((h) => {
 				const st = this.d.stat(h.path);
 				if (!st || !w.keep(h.path, st)) return false;
-				return !w.nameOnly || h.units.some((u) => u.n === 0);
+				return !w.nameOnly || h.units.some((u) => u.n === 0 && !u.props);
 			});
 			const make = (lines: ReadonlyMap<string, FileUnit>): FileItem[] =>
 				kept.slice(0, FILE_ROWS).flatMap((h) => {
 					const st = this.d.stat(h.path);
 					if (!st) return [];
-					const units = w.nameOnly ? h.units.filter((u) => u.n === 0) : h.units;
+					const units = w.nameOnly ? h.units.filter((u) => u.n === 0 && !u.props) : h.units;
 					const m = h.meaning ? { meaning: { by: h.meaning.by } } : {};
 					const asTyped = h.matched > 0 && (h.exact ?? 0) >= h.matched ? { asTyped: true } : {};
 					return [

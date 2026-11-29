@@ -3,9 +3,10 @@ import type { FileReadResult } from "../readers/types";
 import { type DocFileInput, type DocUnitInput, UnitKind } from "./segment";
 
 /**
- * A file as the engine indexes it, from what a reader returned: the meta unit (name, folders,
- * properties and the reader's own unit 0, such as an outline or slide titles) and one unit per page,
- * tokenized with the notes' analyzer. Pure.
+ * A file as the engine indexes it, from what a reader returned: the meta unit (name, folders, title and
+ * the reader's own unit 0, such as an outline or slide titles), the properties unit (author, subject,
+ * keywords: a name in an author field is not what the file is about) and one unit per page, tokenized
+ * with the notes' analyzer. Pure.
  */
 
 /** Terms indexed per file, at most: past this the rest of the file is left out. */
@@ -41,7 +42,7 @@ export const docInput = (file: FileStat, read: FileReadResult | null): DocFileIn
  */
 export const docInputSteps = function* (file: FileStat, read: FileReadResult | null): Generator<void, DocFileInput> {
 	const m = read?.meta ?? {};
-	const head = [nameWords(file.path), m.title, m.author, m.subject, m.keywords];
+	const head = [nameWords(file.path), m.title];
 	const units: DocUnitInput[] = [];
 	const pages: DocUnitInput[] = [];
 	let total = 0;
@@ -62,6 +63,8 @@ export const docInputSteps = function* (file: FileStat, read: FileReadResult | n
 	}
 	const meta = terms(head.filter((x): x is string => !!x).join("\n"));
 	if (meta.length) units.push({ n: 0, kind: UnitKind.meta, terms: meta });
+	const props = terms([m.author, m.subject, m.keywords].filter((x): x is string => !!x).join("\n"));
+	if (props.length) units.push({ n: 0, kind: UnitKind.props, terms: props });
 	units.push(...pages);
 	return {
 		fileId: file.fileId,

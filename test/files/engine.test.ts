@@ -447,7 +447,11 @@ describe("files input", () => {
 			},
 		);
 		expect(f.count).toBe(12);
-		expect(f.units.map((u) => u.n)).toEqual([0, 1]);
+		expect(f.units.map((u) => [u.n, u.kind])).toEqual([
+			[0, UnitKind.meta],
+			[0, UnitKind.props],
+			[1, UnitKind.body],
+		]);
 		expect(f.units[0]?.terms).toEqual([
 			"quarterly",
 			"review",
@@ -455,10 +459,34 @@ describe("files input", () => {
 			"cobalt",
 			"moonbridge",
 			"plan",
-			"hazel",
 			"chapter",
 			"kiosk",
 		]);
+		// Author, subject and keywords: a unit of their own, which counts less than the name.
+		expect(f.units[1]?.terms).toEqual(["hazel"]);
+	});
+
+	it("ranks a file with the word on its pages above one with it only in its author", () => {
+		const withMeta = (id: number, author: string, pages: string[]): DocFileInput =>
+			docInput(
+				{ fileId: id, path: `Docs/file${id}.pdf`, kind: 1, mtime: id, size: 1000 },
+				{
+					kind: "pdf",
+					meta: { author },
+					flags: [],
+					units: pages.map((text, i) => ({ n: i + 1, label: `page ${i + 1}`, text })),
+				},
+			);
+		const e = new DocEngine();
+		e.add([
+			withMeta(1, "Walnut Hazel", ["a talk about kiosks", "the atlas of trees"]),
+			withMeta(2, "Amber Studio", ["hazel trees grow here", "a field of hazel", "more about kiosks"]),
+			...randomFiles(7, 30).map((f) => input(f.id, f.pages)),
+		]);
+		const hits = search(e, "hazel");
+		expect(hits.map((h) => h.fileId).slice(0, 2)).toEqual([2, 1]);
+		// The author's match is its unit 0, told apart from the name's.
+		expect(hits[1]?.units).toEqual([{ n: 0, kind: UnitKind.props, score: expect.any(Number) }]);
 	});
 
 	it("joins words broken at a line end and keeps both forms", () => {

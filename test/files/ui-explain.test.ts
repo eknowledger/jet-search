@@ -37,6 +37,23 @@ describe("Explain, for a file", () => {
 		expect(fileLines(v).join("\n")).not.toContain("Tax Return");
 	});
 
+	it("a file found by its author only says so, not by its name", () => {
+		const base = {
+			path: "Library/Atlas.pdf",
+			rank: 1,
+			of: 9,
+			words: 1,
+			matched: 1,
+			pages: 24,
+			score: 2,
+			top: { score: 2, unit: 1 },
+		};
+		expect(listedView({ ...base, units: [{ n: 0, score: 5, props: true }] }).head).toBe(
+			"Ranked 1st: the word is in its properties (author, subject or keywords)",
+		);
+		expect(listedView({ ...base, units: [{ n: 0, score: 5 }] }).head).toBe("Ranked 1st: the word is in its name");
+	});
+
 	it("a file found by meaning: its rank, its closest page and block, what the search scored, no words", () => {
 		const v = listedView({
 			path: "Home/Flat/Documents/Tenancy handbook.pdf",

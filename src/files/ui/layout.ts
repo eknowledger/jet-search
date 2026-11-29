@@ -49,8 +49,8 @@ export type FileItem = Extract<Entry, { type: "item" }> & {
 export type FileHitIn = {
 	path: string;
 	pages: number;
-	/** Its best pages, best first (0: the name and properties). */
-	units: ReadonlyArray<{ n: number }>;
+	/** Its best pages, best first (0: the name, or with `props` its author, subject or keywords). */
+	units: ReadonlyArray<{ n: number; props?: true }>;
 	mtime: number;
 	ctime: number;
 	size: number;
@@ -92,7 +92,8 @@ export const fileItem = (
 	const kind = kindOf(h.path);
 	const units: FileUnit[] = h.units.map((u) => {
 		const l = lines.get(`${h.path}#${u.n}`);
-		return { n: u.n, label: unitLabel(h.path, u.n, h.pages, l?.label ?? ""), text: l?.text, marks: l?.marks };
+		const label = unitLabel(h.path, u.n, h.pages, l?.label ?? "", u.props);
+		return { n: u.n, label, text: l?.text, marks: l?.marks };
 	});
 	// Its best page; the name only when no page holds the words.
 	const best = units.find((u) => u.n > 0) ?? units[0] ?? { n: 0, label: "name only" };

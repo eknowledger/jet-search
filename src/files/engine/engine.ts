@@ -1,7 +1,15 @@
 import { type EngineConfig, type Expansion, exactTerm, expand, wordLimits } from "../../engine/expand";
 import type { Query } from "../../engine/query";
 import { K1 } from "../../engine/segment";
-import { buildSteps, type DocFileInput, type DocMergePart, DocSegment, mergeSteps, UnitKind } from "./segment";
+import {
+	buildSteps,
+	type DocFileInput,
+	type DocMergePart,
+	DocSegment,
+	isMetaKind,
+	mergeSteps,
+	UnitKind,
+} from "./segment";
 
 /**
  * The files engine: segments of units (pages and meta units) with tombstones by file, searched with
@@ -15,8 +23,13 @@ import { buildSteps, type DocFileInput, type DocMergePart, DocSegment, mergeStep
 const B_UNIT = 0.75;
 const B_FILE = 0.75;
 const B_META = 0.5;
-/** A word in the file's name, folders or properties counts this much more than in a page. */
+/** A word in the file's name, folders or title counts this much more than in a page. */
 export const META_WEIGHT = 5;
+/**
+ * A word in its author, subject or keywords counts as in a page: a name there says who made the file, not
+ * what it is about (عبيد الله as the author of a book that never says الله).
+ */
+export const PROPS_WEIGHT = 1;
 /** The best page's share of the fused score. */
 const MU = 1;
 /** Typos only rescue a word held by fewer units than this. */
@@ -121,10 +134,11 @@ class Scratch {
 		this.normsFor = key;
 		for (let u = 0; u < seg.unitCount; u++) {
 			const len = seg.unitLen[u] as number;
-			const meta = seg.unitKind[u] === UnitKind.meta;
+			const kind = seg.unitKind[u] as number;
+			const meta = isMetaKind(kind);
 			const b = meta ? B_META : B_UNIT;
 			this.uNorm[u] = K1 * (1 - b + (b * len) / Math.max(1, meta ? avgMeta : avgBody));
-			this.uK[u] = (meta ? META_WEIGHT : 1) * (K1 + 1);
+			this.uK[u] = (kind === UnitKind.props ? PROPS_WEIGHT : meta ? META_WEIGHT : 1) * (K1 + 1);
 		}
 		for (let f = 0; f < seg.fileCount; f++)
 			this.fNorm[f] = K1 * (1 - B_FILE + (B_FILE * (seg.fileLen[f] as number)) / Math.max(1, avgFile));
@@ -643,6 +657,8 @@ export class DocEngine {
 				for (let k = 0; k < slots; k++) {
 					const u = s.topU[c.f * PAGES + k] as number;
 					if (u < 0) break;
+					// Name and properties are both unit 0: the better one only.
+					if (list.some((x) => x.n === (seg.unitNo[u] as number))) continue;
 					list.push({
 						n: seg.unitNo[u] as number,
 						kind: seg.unitKind[u] as UnitKind,

@@ -16,9 +16,15 @@
  * each list is rewritten), so a merge is identical to a build from the same files.
  */
 
-/** What a unit is: the file's meta unit, a page of text, or a page read by OCR. */
-export const UnitKind = { meta: 0, body: 1, ocr: 2 } as const;
+/**
+ * What a unit is: the file's meta unit (its name, folders, title), a page of text, a page read by OCR, or
+ * its properties (author, subject, keywords). Meta and properties are both unit 0, short, counted apart
+ * from pages.
+ */
+export const UnitKind = { meta: 0, body: 1, ocr: 2, props: 3 } as const;
 export type UnitKind = (typeof UnitKind)[keyof typeof UnitKind];
+/** Whether a unit of this kind is the file's own (unit 0), not a page. */
+export const isMetaKind = (k: number): boolean => k === UnitKind.meta || k === UnitKind.props;
 
 export type DocUnitInput = { n: number; kind: UnitKind; terms: readonly string[] };
 /** One file to index: its id (never reused), kind code, stat, page count and units, meta unit first. */
@@ -262,7 +268,7 @@ const fileTables = (files: readonly DocFileInput[]) => {
 			t.unitFile[u] = i;
 			t.unitNo[u] = unit.n;
 			t.unitKind[u] = unit.kind;
-			if (unit.kind === UnitKind.meta) {
+			if (isMetaKind(unit.kind)) {
 				t.stats[2] = (t.stats[2] as number) + n;
 				t.stats[3] = (t.stats[3] as number) + 1;
 			} else {
@@ -670,7 +676,7 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 				unitFile[nu] = nf;
 				unitNo[nu] = seg.unitNo[u] as number;
 				unitKind[nu] = seg.unitKind[u] as number;
-				const k = unitKind[nu] === UnitKind.meta ? 2 : 0;
+				const k = isMetaKind(unitKind[nu] as number) ? 2 : 0;
 				stats[k] = (stats[k] as number) + len;
 				stats[k + 1] = (stats[k + 1] as number) + 1;
 				nu++;

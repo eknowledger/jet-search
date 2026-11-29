@@ -53,6 +53,7 @@ describe("file kinds", () => {
 		expect(unitLabel("a.pdf", 37, 214)).toBe("page 37 of 214");
 		expect(unitLabel("a.pdf", 1, 1)).toBe("page 1");
 		expect(unitLabel("a.pdf", 0, 12)).toBe("name only");
+		expect(unitLabel("a.pdf", 0, 12, "", true)).toBe("properties");
 		expect(unitLabel("b.xlsx", 2, 3, "sheet Plan · rows 1–24")).toBe("sheet Plan · rows 1–24");
 		expect(unitLabel("c.pptx", 7, 20)).toBe("slide 7");
 		expect(unitLabel("d.txt", 2, 4, "lines 40–80")).toBe("lines 40–80");

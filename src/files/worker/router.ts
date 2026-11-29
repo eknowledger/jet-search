@@ -2,7 +2,7 @@ import { hebrewAbbreviations, queryStem } from "../../engine/analyzer";
 import { parseQuery } from "../../engine/query";
 import { cutExcerpt, hasPhrase } from "../../excerpt/excerpt";
 import { DocEngine } from "../engine/engine";
-import { type DocFileInput, DocSegment } from "../engine/segment";
+import { type DocFileInput, DocSegment, UnitKind } from "../engine/segment";
 import { docInput, docInputSteps } from "../engine/input";
 import { FALLBACK_MAX_BYTES, limitsFor, sizeLimit } from "../pool/budget";
 import { calibrate, type Estimate, estimateWork, readMs } from "../pool/estimate";
@@ -50,8 +50,9 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
  * Arabic article only on a plain alef, Hebrew abbreviations and prefixes, Persian
  * words joined by a zero-width non-joiner also in parts, ä ö ü also as ae oe ue, traditional Chinese as
  * simplified).
+ * 3: a file's author, subject and keywords in a unit of their own, apart from its name and title.
  */
-export const DOC_INDEX_VERSION = 2;
+export const DOC_INDEX_VERSION = 3;
 /** Files read per segment, and terms, at most: a batch is committed when either is reached. */
 const BATCH_FILES = 64;
 const BATCH_TERMS = 250_000;
@@ -1126,7 +1127,11 @@ export class DocRouter {
 				matched: h.matched,
 				exact: h.exact,
 				pages: h.pages,
-				units: h.units.map((u) => ({ n: u.n, score: u.score })),
+				units: h.units.map((u) => ({
+					n: u.n,
+					score: u.score,
+					...(u.kind === UnitKind.props ? { props: true as const } : {}),
+				})),
 			});
 		}
 		return {

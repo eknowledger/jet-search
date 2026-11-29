@@ -20,7 +20,7 @@ export type FileFacts = {
 	pages: number;
 	score: number;
 	/** Its best pages, best first. */
-	units: ReadonlyArray<{ n: number; score: number }>;
+	units: ReadonlyArray<{ n: number; score: number; props?: true }>;
 	/** The listed files' best score and best page score: scores are said against them (1 is the best). */
 	top: { score: number; unit: number };
 	/** Each page's own label, once its line came ("lines 40–80", "sheet Plan · rows 1–24"). */
@@ -114,7 +114,9 @@ export const listedView = (f: FileFacts): View => {
 	if (fused && f.meaning?.by === "meaning") return meaningView(f, f.meaning, fused);
 	const best = f.units.find((u) => u.n > 0);
 	const label = best ? (f.labels?.[best.n] ?? unitLabel(f.path, best.n, f.pages)) : "";
-	const where = best ? label.replace(/ of \d[\d,]*$/u, "") : "its name";
+	// No page: its name and title, or its properties (an author named عبيد الله).
+	const zero = f.units[0]?.props ? "its properties (author, subject or keywords)" : "its name";
+	const where = best ? label.replace(/ of \d[\d,]*$/u, "") : zero;
 	const all = f.matched >= f.words;
 	const words =
 		f.words === 1
@@ -123,7 +125,7 @@ export const listedView = (f: FileFacts): View => {
 				? "both words are"
 				: `all ${f.words === 3 ? "three" : f.words} words are`;
 	const head = all
-		? `Ranked ${ordinal(f.rank)}: ${words} ${best ? `on ${where}` : "in its name"}`
+		? `Ranked ${ordinal(f.rank)}: ${words} ${best ? `on ${where}` : `in ${zero}`}`
 		: `Ranked ${ordinal(f.rank)}: ${f.matched} of ${f.words} words, best on ${where}`;
 	const rest = f.units.filter((u) => u.n > 0 && u !== best);
 	// Pages in a PDF, slides in a deck, parts elsewhere (a text file's windows, a sheet's blocks).
