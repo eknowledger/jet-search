@@ -137,3 +137,16 @@ describe("Hebrew spellings", () => {
 		expect(forms.get("המחשב")).toEqual({ bare: "מחשב", prefix: true });
 	});
 });
+
+describe("Persian words joined by a zero-width non-joiner", () => {
+	it("indexes the word whole and in parts, so it is found typed with a space or without", () => {
+		expect(notes("می‌پذیرد")).toEqual(["مي", "پذيرد", "ميپذيرد"]);
+		expect(notes("کتاب‌ها")).toEqual(["كتاب", "ها", "كتابها"]);
+		expect(tokenize("می‌پذیرد")).toEqual(["مي", "پذيرد"]);
+		expect(tokenize("می پذیرد")).toEqual(["مي", "پذيرد"]);
+	});
+
+	it("drops it elsewhere, as before", () => {
+		expect(tokenize("क्‌ष")).toEqual(tokenize("क्ष"));
+	});
+});

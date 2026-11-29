@@ -517,3 +517,13 @@ describe("Arabic words that start like the article", () => {
 		expect(paths(arabic(), "كتاب ")).toEqual(["Book.md"]);
 	});
 });
+
+describe("Persian words joined by a zero-width non-joiner", () => {
+	it("finds the word typed with a space, with the joiner, or run together", () => {
+		const e = new JetEngine();
+		e.build([note("Law.md", "این کار انجام می‌پذیرد"), note("Other.md", "پذیرش دانشجو")]);
+		expect(paths(e, "می پذیرد ")).toEqual(["Law.md"]);
+		expect(paths(e, "می‌پذیرد ")).toEqual(["Law.md"]);
+		expect(paths(e, "میپذیرد ")).toEqual(["Law.md"]);
+	});
+});

@@ -171,7 +171,10 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 	const ascii = !NON_ASCII.test(text);
 	const src = ascii
 		? text
-		: hebrewAbbreviations(text.replace(JOINERS, "")).normalize("NFKD").replace(SRC_MARKS, "").normalize("NFC");
+		: hebrewAbbreviations(text.replace(JOINERS, keepZwnj))
+				.normalize("NFKD")
+				.replace(SRC_MARKS, "")
+				.normalize("NFC");
 	// Runs joined by one hyphen, dot, apostrophe or underscore (e-mail, Wi-Fi, Node.js, COVID-19) are also
 	// a word as typed joined: notes index the joined form too; a query joins them when a piece
 	// would be dropped (the "e" of e-mail), so it finds both spellings.
@@ -185,8 +188,8 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 		const run = m[0];
 		const at = m.index ?? 0;
 		const sep = end >= 0 && at === end + 1 ? src.charCodeAt(end) : 0;
-		// - . ' ’ _
-		const glued = sep === 45 || sep === 46 || sep === 39 || sep === 8217 || sep === 95;
+		// - . ' ’ _, and the zero-width non-joiner inside a Persian word (می‌پذیرد, کتاب‌ها)
+		const glued = sep === 45 || sep === 46 || sep === 39 || sep === 8217 || sep === 95 || sep === 0x200c;
 		end = at + run.length;
 		const cjk = !ascii && CJK.test(run);
 		const seg = !ascii && !cjk && SEGMENTED.test(run);
@@ -232,6 +235,14 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 	flush();
 	return out;
 };
+
+/**
+ * An invisible joiner dropped from a text before it is cut, but for the zero-width non-joiner after an
+ * Arabic-script letter: in Persian it joins the parts of a word (می‌پذیرد), which is indexed whole and in
+ * parts, so the word typed with a space (می پذیرد) finds it too.
+ */
+const keepZwnj = (j: string, at: number, s: string): string =>
+	j === "\u200c" && ARABIC.test(s[at - 1] ?? "") ? j : "";
 
 const word = (run: string, out: string[], opts: TokenizeOptions): void => {
 	const whole = normalize(run);
