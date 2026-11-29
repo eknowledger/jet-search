@@ -104,8 +104,14 @@ const HEBREW = /[\u05d0-\u05ea]/;
 /** Hebrew letters with the Yiddish ones. */
 const HEBREW_ANY = /[\u05d0-\u05f2]/;
 const DEVANAGARI = /[\u0900-\u097f]/;
-const INDIC_VIRAMA = /[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d]/u;
-const INDIC_DOUBLE = /([\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d])(\p{L})\2/gu;
+const MALAYALAM_CHILLU: Record<string, string> = {
+	"\u0d7a": "\u0d23\u0d4d",
+	"\u0d7b": "\u0d28\u0d4d",
+	"\u0d7c": "\u0d30\u0d4d",
+	"\u0d7d": "\u0d32\u0d4d",
+	"\u0d7e": "\u0d33\u0d4d",
+	"\u0d7f": "\u0d15\u0d4d",
+};
 const KATAKANA = /[\u30a1-\u30f6]/;
 const KATAKANA_ALL = /[\u30a1-\u30f6]/g;
 /** Katakana written as hiragana. */
@@ -191,6 +197,8 @@ const foldDevanagari = (s: string): string =>
 		.replace(/\u0901/g, "\u0902")
 		.replace(/[\u0919\u091e\u0923\u0928\u092e]\u094d(?=[\u0915-\u0939])/g, "\u0902")
 		.replace(/\u0905\u0949/g, "\u0911")
+		// A nukta is often left out (फ़ोन, फोन; ज़िला, जिला), but on ड़ and ढ़, which are letters of their own.
+		.replace(/([^\u0921\u0922])\u093c/gu, "$1")
 		// A virama ending a word (भगवान्, अर्थात्) is how Sanskrit-style spelling writes the same word.
 		.replace(/(\p{L})\u094d$/u, "$1");
 
@@ -252,8 +260,8 @@ export const normalize = (s: string): string => {
 	if (ARABIC.test(t)) t = foldArabic(t);
 	if (HEBREW_ANY.test(t)) t = t.replace(HEBREW_FINAL, (c) => HEBREW_FINALS[c] ?? c);
 	if (DEVANAGARI.test(t)) t = foldDevanagari(t);
-	// Indic: a consonant written twice right after a virama (वर्गग for वर्ग, as some PDFs give it) once.
-	if (INDIC_VIRAMA.test(t)) t = t.replace(INDIC_DOUBLE, "$1$2");
+	// Malayalam chillu letters (ൽ) as the older spelling, the consonant and virama (ല്), which joiners left.
+	if (/[\u0d7a-\u0d7f]/u.test(t)) t = t.replace(/[\u0d7a-\u0d7f]/gu, (c) => MALAYALAM_CHILLU[c] ?? c);
 	// Katakana as hiragana: Japanese writes many words either way (ワカメ, わかめ; ラーメン, らーめん).
 	t = foldKana(t);
 	// Lao ຼ (lo below a letter) is ລ written small: ຫຼວງ is ຫລວງ.

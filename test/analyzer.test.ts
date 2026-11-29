@@ -278,8 +278,14 @@ describe("letters of their own, and spellings that are the same letter", () => {
 		// ऑ typed as अ and the vowel sign.
 		expect(normalize("\u0905\u0949फिस")).toBe(normalize("ऑफिस"));
 		expect(normalize("भगवान्")).toBe(normalize("भगवान"));
-		expect(normalize("वर्गग")).toBe(normalize("वर्ग"));
-		expect(normalize("సంఖ్యయ")).toBe(normalize("సంఖ్య"));
+		// A doubled letter after a virama is a word's own (अध्ययन): left as it is.
+		expect(normalize("अध्ययन")).not.toBe(normalize("अध्यन"));
+		// Nukta: left out as people type it, but on ड़ and ढ़.
+		expect(normalize("फ़ोन")).toBe(normalize("फोन"));
+		expect(normalize("ज़िला")).toBe(normalize("जिला"));
+		expect(normalize("पढ़")).not.toBe(normalize("पढ"));
+		// Malayalam chillu letters in both encodings.
+		expect(normalize("അവൻ")).toBe(normalize("അവന്\u200d"));
 	});
 
 	it("keeps Thai and Lao sara am (ำ, ຳ) one vowel, so the segmenter reads the word", () => {

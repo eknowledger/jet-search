@@ -16,7 +16,7 @@ import { isFree } from "./chars";
  * Classes list the marks first, so no mark follows a letter in the source (eslint no-misleading-character-class).
  */
 const MARKS =
-	"\\u0300-\\u036f\\u0591-\\u05c7\\u0610-\\u061a\\u064b-\\u065f\\u0670\\u06d6-\\u06ed\\u0640\\u00ad\\u200c\\u2060";
+	"\\u0300-\\u036f\\u0591-\\u05c7\\u0610-\\u061a\\u064b-\\u065f\\u0670\\u06d6-\\u06ed\\u093c\\u0640\\u00ad\\u200c\\u2060";
 const IS_MARK = new RegExp(`^[${MARKS}]$`);
 
 /** Where each script's digits start (Arabic-Indic, Persian, N'Ko, Devanagari… Thai… Myanmar…): each folds to 0–9. */
