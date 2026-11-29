@@ -184,6 +184,13 @@ describe("Persian words joined by a zero-width non-joiner", () => {
 		expect(tokenize("می پذیرد")).toEqual(["مي", "پذيرد"]);
 	});
 
+	it("indexes a verb prefix or plural ending written apart also joined, and drops an ezafe from a query", () => {
+		expect(notes("من می خوام")).toEqual(expect.arrayContaining(["مي", "خوام", "ميخوام"]));
+		expect(notes("صندوق های بزرگ")).toEqual(expect.arrayContaining(["صندوق", "هاي", "صندوقهاي"]));
+		expect(notes("کتاب ها")).toEqual(expect.arrayContaining(["كتابها"]));
+		expect(tokenize("خانه‌ی")).toEqual(["خانه"]);
+	});
+
 	it("drops it elsewhere, as before", () => {
 		expect(tokenize("क्‌ष")).toEqual(tokenize("क्ष"));
 	});

@@ -80,6 +80,9 @@ const ALLAH_FORMS = new Set([
 	"\u0648\u0644\u0644\u0647",
 	"\u0641\u0644\u0644\u0647",
 ]);
+/** Persian's verb prefix (می, نمی) and plural or comparative endings (ها, های, هایی, تر, ترین), as cut. */
+const FA_PREFIX = /^\u0646?\u0645\u06cc$/;
+const FA_SUFFIX = /^(?:\u0647\u0627(?:\u06cc(?:\u06cc)?)?|\u062a\u0631(?:\u06cc\u0646)?)$/;
 /** عبد (servant of), which names join to what follows: عبد الله, عبدالله. */
 const ABD = /^\u0639\u0628\u062f$/;
 /** What follows ال in Allah's name (الله, اللهم): never the article on له, "to him". */
@@ -382,15 +385,14 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 	for (const m of src.matchAll(RUN)) {
 		const run = m[0];
 		const at = m.index ?? 0;
-		// A name written apart (عبد الله) is also indexed as written joined (عبدالله).
-		if (
-			opts.parts &&
-			prevEnd === at - 1 &&
-			src[prevEnd] === " " &&
-			ABD.test(prevRun) &&
-			/^[\u0627\u0671]\u0644/.test(run)
-		)
-			out.push(normalize(prevRun + run));
+		// Written apart, also indexed as written joined: a name (عبد الله, عبدالله), and Persian's verb prefix
+		// and plural endings (می خوام, کتاب ها), which are written joined, apart or with a non-joiner.
+		if (opts.parts && prevEnd === at - 1 && src[prevEnd] === " ") {
+			if (ABD.test(prevRun) && /^[\u0627\u0671]\u0644/.test(run)) out.push(normalize(prevRun + run));
+			else if (FA_PREFIX.test(prevRun) && ARABIC.test(run)) out.push(normalize(prevRun + run));
+			else if (FA_SUFFIX.test(run) && ARABIC.test(prevRun) && !FA_PREFIX.test(prevRun))
+				out.push(normalize(prevRun + run));
+		}
 		prevRun = run;
 		prevEnd = at + run.length;
 		// French, Italian, Catalan elision (l'eau, d'un, qu'il, dell'arte): the word after it stands alone.
@@ -420,7 +422,9 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 				// A query word like e-mail: the joined form stands for the pieces already given.
 				const pieces = new Set(group.slice(0, -1).map(normalize));
 				while (out.length && pieces.has(out.at(-1) as string)) out.pop();
-				out.push(normalize(group.join("")));
+				// A Persian ezafe after a non-joiner (خانه‌ی) is no part of the word: خانه.
+				const ezafe = sep === 0x200c && /^[\u06cc\u064a]$/.test(run);
+				out.push(normalize((ezafe ? group.slice(0, -1) : group).join("")));
 				continue;
 			}
 		}
