@@ -213,6 +213,18 @@ const parts = (run: string): string[] => run.match(/\p{Lu}+(?!\p{Ll})|\p{Lu}?\p{
 
 const keep = (t: string): boolean => t.length > 1 || /\p{N}/u.test(t);
 
+/** Whether a term looks like a checksum, a key or an encoded blob: long, letters and digits mixed. */
+export const hashLike = (term: string): boolean => {
+	if (term.length < 16) return false;
+	if (term.length >= 40) return true;
+	let digits = 0;
+	for (let i = 0; i < term.length; i++) {
+		const c = term.charCodeAt(i);
+		if (c >= 48 && c <= 57) digits++;
+	}
+	return digits >= 3 && digits <= term.length - 3;
+};
+
 /** Kana after kanji or katakana at a word's end: a verb's ending or a particle (戻る, 眺める, 東京の, コーヒーを). */
 const OKURIGANA = /([\p{Script=Han}\p{Script=Katakana}ー])\p{Script=Hiragana}{1,5}$/u;
 /** Korean particles that end a word and hardly end a noun of their own. */
@@ -407,7 +419,8 @@ const word = (run: string, out: string[], opts: TokenizeOptions): void => {
 		const spelled = umlautsSpelled(run);
 		if (spelled !== whole) out.push(spelled);
 	}
-	const ps = parts(run);
+	// A checksum is one term, not pieces of words (zimt in zimt3e8a9c…).
+	const ps = hashLike(whole) ? [run] : parts(run);
 	if (ps.length > 1)
 		for (const p of ps) {
 			const t = normalize(p);

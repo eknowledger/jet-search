@@ -1,4 +1,4 @@
-import { arabicBare, cjkChar, noTypos, segmented, type WordForm } from "./analyzer";
+import { arabicBare, cjkChar, hashLike, noTypos, segmented, type WordForm } from "./analyzer";
 import { STEMMERS, type StemLanguage, stemmable } from "./stem";
 import { stemArabic } from "./stem/arabic";
 import { englishForm } from "./stem/english";
@@ -198,8 +198,11 @@ export const expand = (
 	limits: ExpandLimits = {},
 ): Expansion[] => {
 	const terms = seg.terms;
+	const wordy = !/\p{N}/u.test(word);
 	const best = new Map<number, Expansion>();
 	const put = (t: number, w: number, e: number): void => {
+		// A checksum or an encoded blob is no word's prefix or near spelling (but a typed hash's: 9f86d0).
+		if (wordy && w < EXACT * 0.95 && hashLike(terms[t] as string)) return;
 		const cur = best.get(t);
 		if (!cur || w > cur.w) best.set(t, { t, w, e });
 	};

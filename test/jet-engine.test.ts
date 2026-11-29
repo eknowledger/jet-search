@@ -492,6 +492,18 @@ describe("words held as typed", () => {
 	});
 });
 
+describe("checksums", () => {
+	it("are no word's prefix or near spelling, but a typed hash finds its own", () => {
+		const e = new JetEngine();
+		e.build([
+			note("Lock.md", "integrity zimt3e8a9c0d1f2b4a6c8e0d2f4a6b8c0d2e4f6a8b"),
+			note("Spice.md", "zimtstern recipe"),
+		]);
+		expect(paths(e, "zimt")).toEqual(["Spice.md"]);
+		expect(paths(e, "zimt3e8a")).toEqual(["Lock.md"]);
+	});
+});
+
 describe("excluded words", () => {
 	it("leave out the notes with the word's forms too, and say which notes went", () => {
 		const e = new JetEngine();
