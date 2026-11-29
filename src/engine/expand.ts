@@ -1,4 +1,4 @@
-import { arabicBare, cjkChar, noTypos, type WordForm } from "./analyzer";
+import { arabicBare, cjkChar, noTypos, segmented, type WordForm } from "./analyzer";
 import { STEMMERS, type StemLanguage, stemmable } from "./stem";
 import { lowerBound, prefixRange, typoBudget, typoMatches } from "./typos";
 
@@ -240,6 +240,23 @@ export const expand = (
 			if (t === exact) continue;
 			put(t, STEM, 0);
 			if (++k >= STEM_LIMIT) break;
+		}
+	}
+	// Thai, Lao, Khmer, Burmese: the segmenter keeps a compound whole (ประเทศไทย, กรุงเทพมหานคร), so a word
+	// also finds the compounds that end with it after two letters or more (ไทย, มหานคร). Its start is found
+	// as a prefix. The first part need not be a term of this segment: a file's segment may not hold it.
+	if (len >= 3 && segmented(word)) {
+		const rev = reversedTerms(seg);
+		const key = reverse(word);
+		let k = 0;
+		for (let lo = lowerBound(rev.keys, key); lo < rev.keys.length && k < COMPOUND_LIMIT; lo++) {
+			if (!(rev.keys[lo] as string).startsWith(key)) break;
+			const t = rev.ids[lo] as number;
+			const head = (terms[t] as string).slice(0, -len);
+			if (t !== exact && head.length >= 2) {
+				put(t, COMPOUND, 0);
+				k++;
+			}
 		}
 	}
 	// Compound parts, for compounding languages: compounds that start or end with the

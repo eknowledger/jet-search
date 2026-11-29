@@ -553,4 +553,11 @@ describe("words of scripts written without spaces", () => {
 		expect(paths(e, "戻る ")).toEqual(["Aozora.md"]);
 		expect(paths(e, "에이즈도 ")[0]).toBe("Aids.md");
 	});
+
+	it("finds a Thai word at the end of a compound the segmenter keeps whole", () => {
+		const e = new JetEngine();
+		e.build([note("Bangkok.md", "จังหวัดกรุงเทพมหานคร ประเทศไทย"), note("Other.md", "สวัสดีครับ")]);
+		expect(paths(e, "ไทย ")).toEqual(["Bangkok.md"]);
+		expect(paths(e, "มหานคร ")).toEqual(["Bangkok.md"]);
+	});
 });

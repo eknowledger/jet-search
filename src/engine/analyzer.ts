@@ -381,3 +381,6 @@ export const arabicBare = (term: string): string | null => {
 export const cjkChar = (term: string): boolean => [...term].length === 1 && CJK.test(term);
 
 export const noTypos = (term: string): boolean => CJK.test(term) || SEGMENTED.test(term);
+
+/** Whether a term is from Thai, Lao, Khmer or Burmese, which the segmenter cuts (compounds stay whole). */
+export const segmented = (term: string): boolean => SEGMENTED.test(term);
