@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cutExcerpt, excerptCacheStats, findHits, frontmatterEnd, hasPhrase } from "../src/excerpt/excerpt";
 import type { Excerpt } from "../src/excerpt/excerpt";
+import { normalize } from "../src/engine/analyzer";
 import { budget } from "./budget";
 
 /** A seeded random generator (mulberry32), so failures repeat. */
@@ -221,6 +222,11 @@ describe("scripts", () => {
 			[11, 17],
 		]);
 		expect(hasPhrase("این متن تاکرسافت بازی‌های زیادی دارد", "تاکرسافت بازی‌های")).toBe(true);
+	});
+
+	it("marks a Hindi word spelt with a half nasal, and a Hebrew abbreviation with its quote", () => {
+		expect(marked(cut("हिन्दुत्व का इतिहास", [normalize("हिन्दुत्व")]))).toEqual(["हिन्दुत्व"]);
+		expect(marked(cut('הגשת דו"ח שנתי', ["דוח"]))).toEqual(['דו"ח']);
 	});
 
 	it("marks a word with a zero-width non-joiner inside as the word whole", () => {
