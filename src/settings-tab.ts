@@ -56,6 +56,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
 	nl: "Dutch (and compounds)",
 	sv: "Swedish (and compounds)",
 	ar: "Arabic",
+	ru: "Russian",
 };
 
 /** Control keys of the word-forms toggles: `stem:<language>`. */

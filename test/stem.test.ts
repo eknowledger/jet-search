@@ -34,7 +34,7 @@ const differentStems = (lang: StemLanguage, a: string, b: string): void => {
  * the words reach the stemmer (unaccented); each matches Snowball's own output for the word with its
  * accents, accents removed.
  */
-const SNOWBALL: Record<Exclude<StemLanguage, "ar">, readonly (readonly [string, string])[]> = {
+const SNOWBALL: Partial<Record<StemLanguage, readonly (readonly [string, string])[]>> = {
 	en: [
 		["consign", "consign"],
 		["consigned", "consign"],
@@ -211,6 +211,26 @@ const SNOWBALL: Record<Exclude<StemLanguage, "ar">, readonly (readonly [string, 
 		["flickan", "flickan"],
 		["friskt", "frisk"],
 		["universitetet", "universitet"],
+	],
+	ru: [
+		["книга", "книг"],
+		["книги", "книг"],
+		["книгами", "книг"],
+		["вагоне", "вагон"],
+		["красивый", "красив"],
+		["красивая", "красив"],
+		["красивыми", "красив"],
+		["важнейшими", "важн"],
+		["важности", "важност"],
+		["длинный", "длин"],
+		["читать", "чита"],
+		["читает", "чита"],
+		["читали", "чита"],
+		["прочитав", "прочита"],
+		["делавшая", "дела"],
+		["любить", "люб"],
+		["стола", "стол"],
+		["столица", "столиц"],
 	],
 };
 
@@ -431,6 +451,23 @@ describe("Arabic (light stemmer)", () => {
 	});
 });
 
+describe("Russian", () => {
+	it("joins case, number and gender forms", () => {
+		sameStem("ru", ["книга", "книги", "книгу", "книгой", "книге", "книгами", "книгах"]);
+		sameStem("ru", ["стол", "стола", "столу", "столом", "столе", "столы", "столов"]);
+		sameStem("ru", ["красивый", "красивая", "красивое", "красивые", "красивого", "красивыми"]);
+		sameStem("ru", ["читать", "читаю", "читает", "читали", "читала"]);
+		sameStem("ru", ["Ёлка", "елка", "ёлки"]);
+	});
+
+	it("keeps й, and words that only look like forms of each other apart", () => {
+		differentStems("ru", "война", "воина");
+		differentStems("ru", "стол", "столица");
+		differentStems("ru", "кот", "котёл");
+		differentStems("ru", "мама", "мамонт");
+	});
+});
+
 describe("stemmable", () => {
 	it("applies Latin-script stemmers to Latin words and the Arabic one to Arabic words", () => {
 		expect(stemmable("en", "running")).toBe(true);
@@ -440,6 +477,8 @@ describe("stemmable", () => {
 		expect(stemmable("en", "مكتبه")).toBe(false);
 		expect(stemmable("ar", "running")).toBe(false);
 		expect(stemmable("fr", "привет")).toBe(false);
+		expect(stemmable("ru", "привет")).toBe(true);
+		expect(stemmable("ru", "running")).toBe(false);
 	});
 
 	it("never applies to words with digits, CJK pairs or words under 3 characters", () => {
@@ -465,14 +504,19 @@ const ENDINGS: Record<StemLanguage, readonly string[]> = {
 	nl: ["", "en", "e", "s", "heden", "heid", "ing", "ingen", "lijk", "baar", "ig", "tje", "se"],
 	sv: ["", "a", "ar", "arna", "en", "et", "ets", "heterna", "lig", "els", "ost", "fullt", "ande"],
 	ar: ["", "ها", "ان", "ات", "ون", "ين", "يه", "ه", "ي"],
+	ru: ["", "а", "ами", "ов", "ому", "ыми", "ейшими", "ость", "ившись", "ался", "ющий", "ает", "ить", "ии"],
 };
 const LATIN_LETTERS = "aeiouybcdfghjklmnprstvwxz";
-const ARABIC_LETTERS = "ابتثجحخدذرزسشصضطظعغفقكلمنهوي";
+/** The letters of the generated words of a language not written in Latin letters. */
+const LETTERS: Partial<Record<StemLanguage, string>> = {
+	ar: "ابتثجحخدذرزسشصضطظعغفقكلمنهوي",
+	ru: "абвгдежзийклмнопрстуфхцчшщъыьэюя",
+};
 const ARABIC_PREFIXES = ["", "", "ال", "وال", "بال", "و", "لل"];
 
 const generate = (lang: StemLanguage, count: number): string[] => {
 	const r = rng(lang.charCodeAt(0) * 31 + lang.charCodeAt(1));
-	const letters = lang === "ar" ? ARABIC_LETTERS : LATIN_LETTERS;
+	const letters = LETTERS[lang] ?? LATIN_LETTERS;
 	const endings = ENDINGS[lang];
 	const out: string[] = [];
 	for (let i = 0; i < count; i++) {

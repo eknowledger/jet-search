@@ -11,6 +11,7 @@ import { stemFrench } from "./french";
 import { stemGerman } from "./german";
 import { stemItalian } from "./italian";
 import { stemPortuguese } from "./portuguese";
+import { stemRussian } from "./russian";
 import { stemSpanish } from "./spanish";
 import { stemSwedish } from "./swedish";
 
@@ -18,11 +19,11 @@ import { stemSwedish } from "./swedish";
 export type Stemmer = (word: string) => string;
 
 /** Languages with a stemmer (ISO 639-1 codes). */
-export type StemLanguage = "en" | "fr" | "de" | "es" | "it" | "pt" | "nl" | "sv" | "ar";
+export type StemLanguage = "en" | "fr" | "de" | "es" | "it" | "pt" | "nl" | "sv" | "ar" | "ru";
 
 /**
- * The stemmer of each language: Snowball (adapted to unaccented input) for the Latin-script languages,
- * a light stemmer for Arabic.
+ * The stemmer of each language: Snowball (adapted to unaccented input) for the Latin-script languages
+ * and Russian, a light stemmer for Arabic.
  */
 export const STEMMERS: Record<StemLanguage, Stemmer> = {
 	en: stemEnglish,
@@ -34,13 +35,18 @@ export const STEMMERS: Record<StemLanguage, Stemmer> = {
 	nl: stemDutch,
 	sv: stemSwedish,
 	ar: stemArabic,
+	ru: stemRussian,
 };
 
 /** Every language with a stemmer, English first (the default). */
-export const STEM_LANGUAGES: readonly StemLanguage[] = ["en", "fr", "de", "es", "it", "pt", "nl", "sv", "ar"];
+export const STEM_LANGUAGES: readonly StemLanguage[] = ["en", "fr", "de", "es", "it", "pt", "nl", "sv", "ar", "ru"];
 
 const LATIN_WORD = /^\p{Script=Latin}+$/u;
-const ARABIC_WORD = /^\p{Script=Arabic}+$/u;
+/** The words of the languages not written in Latin letters, by language. */
+const SCRIPT_WORD: Partial<Record<StemLanguage, RegExp>> = {
+	ar: /^\p{Script=Arabic}+$/u,
+	ru: /^\p{Script=Cyrillic}+$/u,
+};
 const DIGIT = /\p{N}/u;
 
 /** Whether every character of `word` is a Latin letter (ASCII letters checked without a regular expression). */
@@ -55,11 +61,13 @@ const latinWord = (word: string): boolean => {
 };
 
 /**
- * Whether a stemmer applies to a word: Latin-script languages to Latin-letter words, Arabic to
- * Arabic-script words; never to words with digits, CJK pairs or words under 3 characters.
+ * Whether a stemmer applies to a word: Latin-script languages to Latin-letter words, the others to
+ * words of their own script (Arabic, Cyrillic); never to words with digits, CJK pairs or words under 3
+ * characters.
  */
 export const stemmable = (lang: StemLanguage, word: string): boolean => {
 	if (word.length < 3) return false;
-	if (lang === "ar") return ARABIC_WORD.test(word) && !DIGIT.test(word);
+	const script = SCRIPT_WORD[lang];
+	if (script !== undefined) return script.test(word) && !DIGIT.test(word);
 	return latinWord(word);
 };
