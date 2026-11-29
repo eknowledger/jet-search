@@ -519,8 +519,14 @@ describe("Arabic words that start like the article", () => {
 
 	it("does not take a word with one root letter changed for a typo of it", () => {
 		const e = new JetEngine();
-		e.build([note("Soup.md", "أضف عصير الحامض قبل التقديم"), note("Muse.md", "جاء الإلهام فجأة")]);
+		e.configure({ stemming: ["ar"] });
+		e.build([
+			note("Soup.md", "أضف عصير الحامض قبل التقديم"),
+			note("Muse.md", "جاء الإلهام فجأة"),
+			note("Place.md", "بقعة هامة من الأرض"),
+		]);
 		// الهام and الحامض: ال, then three letters, one of them changed. Another word, not a near spelling.
+		// And إلهام has no article: its word forms are not those of هام (هامة, "important").
 		expect(paths(e, "إلهام")).toEqual(["Muse.md"]);
 		expect(paths(e, "إلهام ")).toEqual(["Muse.md"]);
 	});

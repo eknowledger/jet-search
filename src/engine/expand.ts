@@ -15,7 +15,12 @@ export type TermTable = { readonly terms: string[]; readonly df: Uint32Array };
  * Limits an engine may set for its own index (the notes engine sets none): fewer prefix expansions for a
  * short word. And what the word's spelling says (`wordLimits`): another spelling it stands for in full.
  */
-export type ExpandLimits = { prefixLimit?: (len: number) => number; also?: string | null };
+export type ExpandLimits = {
+	prefixLimit?: (len: number) => number;
+	also?: string | null;
+	/** False: no word forms (an Arabic word whose ال is its own, which the stemmer would take for the article). */
+	stem?: boolean;
+};
 
 /** The limits for one query word, with what its spelling says (the query's `forms`). */
 export const wordLimits = (
@@ -24,7 +29,7 @@ export const wordLimits = (
 	limits: ExpandLimits = {},
 ): ExpandLimits => {
 	const f = q.forms?.get(word);
-	return f ? { ...limits, also: f.also } : limits;
+	return f ? { ...limits, also: f.also, ...(f.alWord ? { stem: false } : {}) } : limits;
 };
 
 // Expansion weights.
@@ -232,7 +237,7 @@ export const expand = (
 		if (!corrected) for (const m of longer) put(m.index, FUZZY_PREFIX, m.edits);
 	}
 	// Word forms: the root group of the word in each stemming language.
-	for (const lang of config.stemming) {
+	for (const lang of limits.stem === false ? [] : config.stemming) {
 		if (!stemmable(lang, word)) continue;
 		const group = rootGroup(seg, lang, STEMMERS[lang](word));
 		let k = 0;

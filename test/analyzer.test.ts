@@ -107,9 +107,9 @@ describe("Arabic spellings", () => {
 		};
 		expect(form("الكتاب")).toEqual({ also: "كتاب", prefix: true });
 		expect(form("الحب")).toEqual({ also: "حب", prefix: true });
-		expect(form("ألم")).toEqual({ also: null, prefix: false });
-		expect(form("آلاف")).toEqual({ also: null, prefix: false });
-		expect(form("إلهام")).toEqual({ also: null, prefix: true });
+		expect(form("ألم")).toEqual({ also: null, prefix: false, alWord: true });
+		expect(form("آلاف")).toEqual({ also: null, prefix: false, alWord: true });
+		expect(form("إلهام")).toEqual({ also: null, prefix: true, alWord: true });
 		// ال and one letter: too short to stand for longer words.
 		expect(form("الم")).toEqual({ also: null, prefix: false });
 		expect(form("كتاب")).toEqual({ also: null, prefix: true });

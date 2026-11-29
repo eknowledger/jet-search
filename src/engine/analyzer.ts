@@ -208,6 +208,8 @@ export type WordForm = {
 	also: string | null;
 	/** Whether the word, still being typed, may stand for longer words: not ألم for every الم… word. */
 	prefix: boolean;
+	/** Its ال is part of the word, not the article (إلهام, ألم): its word forms are not those without it. */
+	alWord?: true;
 };
 
 export type TokenizeOptions = {
@@ -363,7 +365,7 @@ const formOf = (run: string, whole: string): WordForm => {
 	// every word with the article and a م.
 	const rest = afterArticle(run);
 	const prefix = AR_HAMZA_LAM.test(run) ? whole.length >= 5 : (rest ?? whole).length >= 2;
-	return { also: bareOf(run), prefix };
+	return { also: bareOf(run), prefix, ...(AR_HAMZA_LAM.test(run) ? { alWord: true as const } : {}) };
 };
 
 /**
