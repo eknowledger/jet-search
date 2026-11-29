@@ -59,15 +59,11 @@ const remember = <K, V>(map: Map<K, V>, key: K, value: V, size: number): V => {
 };
 
 /**
- * Terms as the pattern takes them: normalized, distinct, and without any term that another one begins
- * (`speech` adds nothing when `spee` is there: hits are word prefixes), longest first.
+ * Terms as the pattern takes them: normalized and distinct, longest first. A term that another begins is
+ * kept (مستشرقين beside مستشرق): with whole words only, the longer one is a hit the shorter is not.
  */
-const prepare = (terms: readonly string[]): string[] => {
-	const list = [...new Set(terms.map(normalize).filter((t) => t.length > 0))].sort((a, b) => a.length - b.length);
-	const kept: string[] = [];
-	for (const t of list) if (!kept.some((k) => t.startsWith(k))) kept.push(t);
-	return kept.reverse();
-};
+const prepare = (terms: readonly string[]): string[] =>
+	[...new Set(terms.map(normalize).filter((t) => t.length > 0))].sort((a, b) => b.length - a.length);
 
 const JOINED = /^[\u0600-\u06ff\u05d0-\u05ea]/;
 
@@ -449,7 +445,8 @@ const phraseWords = (phrase: string): PhraseWord[] => {
 		const words = tokenize(p);
 		for (const w of words.length > 0 || free ? words : [normalize(p)]) add(w, free);
 	};
-	for (const m of phrase.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+	// A zero-width non-joiner inside a word (بازی‌های) keeps it one word, as the analyzer does.
+	for (const m of phrase.matchAll(/[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}]|\u200c(?=\p{L}))*/gu)) {
 		const run = m[0];
 		let last = 0;
 		for (const c of run.matchAll(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]+/gu)) {

@@ -215,6 +215,14 @@ describe("scripts", () => {
 		expect(cutExcerpt("ממחשב", ["מחשב"])).toBeNull();
 	});
 
+	it("marks a whole word that a shorter term begins, and finds a phrase with a joined Persian word", () => {
+		expect(findHits("مستشرقین و مستشرق", ["مستشرقين", "مستشرق"], { whole: true })).toEqual([
+			[0, 8],
+			[11, 17],
+		]);
+		expect(hasPhrase("این متن تاکرسافت بازی‌های زیادی دارد", "تاکرسافت بازی‌های")).toBe(true);
+	});
+
 	it("marks a word with a zero-width non-joiner inside as the word whole", () => {
 		expect(marked(cut("این کار انجام می‌پذیرد", ["ميپذيرد"]))).toEqual(["می‌پذیرد"]);
 	});
