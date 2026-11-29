@@ -178,6 +178,15 @@ describe("Chinese characters", () => {
 		expect(normalize("乾")).toBe("乾");
 	});
 
+	it("folds to the form simplified text is written in, and leaves Chinese words apart", () => {
+		// 線 is simplified as 线 (Unihan names the rare 缐), 裡 as 里, Japanese 闘 as 斗.
+		expect(normalize("路線")).toBe("路线");
+		expect(normalize("那裡")).toBe("那里");
+		expect(normalize("戦闘")).toBe("战斗");
+		// 欠 (owe) is the Japanese new form of 缺 (lack): two words in Chinese.
+		expect(normalize("欠")).not.toBe(normalize("缺"));
+	});
+
 	it("unpacks a table of thousands of characters, each folding to a different one", () => {
 		const t = hanFolds();
 		expect(t.size).toBeGreaterThan(2500);
