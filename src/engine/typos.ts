@@ -11,6 +11,7 @@ export type TypoMatch = { index: number; edits: number; prefix: boolean };
 
 /** Arabic and Hebrew letters: words built on short roots, written mostly without vowels. */
 const ROOTED = /[\u0590-\u05ff\u0600-\u06ff]/u;
+const MARK = /\p{M}/u;
 
 /**
  * Edits allowed for a typed word: none under 4 letters, 1 for 4–8, 2 for 9 or more. An Arabic word counts
@@ -18,7 +19,8 @@ const ROOTED = /[\u0590-\u05ff\u0600-\u06ff]/u;
  * three or four root letters with one changed is another real word (الهام, الحامض; حامد, حامض), not a typo.
  */
 export const typoBudget = (word: string): number => {
-	let n = [...(arabicBare(word) ?? word)].length;
+	// Letters, not vowel signs (कमरा is three letters and a sign: a typo of it is another word).
+	let n = [...(arabicBare(word) ?? word)].filter((c) => !MARK.test(c)).length;
 	if (ROOTED.test(word)) n--;
 	return n < 4 ? 0 : n <= 8 ? 1 : 2;
 };

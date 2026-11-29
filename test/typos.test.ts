@@ -32,6 +32,9 @@ describe("typo budget", () => {
 		expect([typoBudget("حامد"), typoBudget("מחשב")]).toEqual([0, 0]);
 		expect([typoBudget("برنامج"), typoBudget("المكتبة"), typoBudget("תכנות")]).toEqual([1, 1, 1]);
 		expect(typoBudget("الاستراتيجية")).toBe(2);
+		// Vowel signs are no letters: कमरा has three.
+		expect(typoBudget("कमरा")).toBe(0);
+		expect(typoBudget("विद्यालय")).toBe(1);
 	});
 });
 
