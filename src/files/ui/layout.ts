@@ -227,8 +227,31 @@ export const composeResults = (c: Compose): Entry[] => {
 		const all = fuse(notes, files);
 		return [line, { type: "header", label: "Results", count: all.length }, ...all, ...rest, ...dim];
 	}
-	if (!files.length) return [line, ...c.notes];
-	return [line, ...c.notes, filesHeader(c, files.length), ...files];
+	// Rows found only by a near spelling go when a note or file holds the words as typed (as in `fuse`).
+	const typed = (e: Entry): boolean => e.type === "item" && e.asTyped === true;
+	const sure = c.notes.some(typed) || files.some(typed);
+	const near = (e: Entry): boolean => sure && e.type === "item" && e.near === true && !e.dim;
+	const notes = c.notes.some(near) ? recount(c.notes.filter((e) => !near(e))) : c.notes;
+	const kept = files.filter((e) => !near(e));
+	if (!kept.length) return [line, ...notes];
+	return [line, ...notes, filesHeader(c, kept.length), ...kept];
+};
+
+/** Headers counted again after rows were left out (a header with no row left goes too). */
+const recount = (entries: readonly Entry[]): Entry[] => {
+	const out: Entry[] = [];
+	for (let i = 0; i < entries.length; i++) {
+		const e = entries[i] as Entry;
+		if (e.type !== "header" || e.count === undefined) {
+			out.push(e);
+			continue;
+		}
+		let n = 0;
+		for (let j = i + 1; j < entries.length && entries[j]?.type !== "header"; j++)
+			if (entries[j]?.type === "item") n++;
+		if (n) out.push({ ...e, count: n });
+	}
+	return out;
 };
 
 /**

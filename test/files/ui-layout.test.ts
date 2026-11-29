@@ -206,6 +206,15 @@ describe("where files appear", () => {
 		expect(fuse([note("A"), note("B")], [f("x")]).map((e) => e.title)).toEqual(["A", "x", "B"]);
 	});
 
+	it("block: notes found only by a near spelling go when a file holds the words as typed", () => {
+		const near = <T extends object>(e: T): T => ({ ...e, near: true });
+		const notes: Entry[] = [{ type: "header", label: "Results", count: 2 }, near(note("cat")), near(note("cost"))];
+		const cast = { ...(files[0] as FileItem), title: "cast", asTyped: true };
+		const out = composeResults({ notes, files: [cast], layout: "block", phase: "ready", filesOnly: false });
+		expect(out.filter((e) => e.type === "item").map((e) => (e as Item).title)).toEqual(["cast"]);
+		expect(out.some((e) => e.type === "header" && e.label === "Results")).toBe(false);
+	});
+
 	it("fuse: rows found only by a near spelling are left out when a row holds the words as typed", () => {
 		const near = <T extends object>(e: T): T => ({ ...e, near: true });
 		const f = (t: string, asTyped = false) => ({
