@@ -330,6 +330,8 @@ describe("katakana and stretches that stand together", () => {
 		expect(runPhrases("ระบบ -กางเกง")).toEqual(["ระบบ"]);
 		expect(runPhrases("律师 -安理会")).toEqual([]);
 		expect(runPhrases("6月4日の会議")).toContain("6月4日");
+		expect(runPhrases("11月")).toEqual(["11月"]);
+		expect(runPhrases("item 11")).toEqual([]);
 		expect(runPhrases("on 2026-10-05")).toEqual(["2026-10-05"]);
 	});
 });
@@ -357,7 +359,8 @@ describe("Japanese and Korean endings in a query", () => {
 		// A verb typed in its dictionary form: by its noun or its stem.
 		expect(tokenize("허용하다")).toEqual(["허용"]);
 		expect(tokenize("공부했다")).toEqual(["공부"]);
-		expect(tokenize("돌아가다")).toEqual(["돌아", "아가"]);
+		// A verb before 다 loses its last syllable, which conjugation changes (돌아갑니다).
+		expect(tokenize("돌아가다")).toEqual(["돌아"]);
 		expect(tokenize("도")).toEqual(["도"]);
 		expect(notes("에이즈도")).toEqual(["에이", "이즈", "즈도"]);
 	});

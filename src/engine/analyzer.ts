@@ -276,7 +276,8 @@ export const hashLike = (term: string): boolean => {
 };
 
 /** Okurigana whose first kana stays in every form: an い adjective (大きい, 新しい), an ichidan verb (食べる). */
-const KEEPS_KANA = /^(?:.+い|[いきしちにひみりぎじびぴえけせてねへめれげぜでべぺ]る)$/u;
+const KEEPS_KANA =
+	/^(?:.+い|[いきしちにひみりぎじびぴえけせてねへめれげぜでべぺ]る|[えけせてねへめれげぜでべぺ](?:た|て|ます|ました|ません|ない|なかった|られる))$/u;
 /** Kana after kanji or katakana at a word's end: a verb's ending or a particle (戻る, 眺める, 東京の, コーヒーを). */
 const OKURIGANA = /([\p{Script=Han}\p{Script=Katakana}]ー?)\p{Script=Hiragana}{1,5}$/u;
 /**
@@ -315,8 +316,12 @@ export const cjkStem = (run: string): { stem: string; kanaAfter: boolean } => {
 		return { stem: longVowel(base), kanaAfter: false };
 	}
 	const ko = PARTICLE.exec(r) ?? VERB_END.exec(r);
-	if (ko && /^\p{Script=Hangul}+$/u.test(r) && [...r].length - [...ko[0]].length >= 2)
-		return { stem: r.slice(0, r.length - ko[0].length), kanaAfter: false };
+	if (ko && /^\p{Script=Hangul}+$/u.test(r) && [...r].length - [...ko[0]].length >= 2) {
+		const stem = r.slice(0, r.length - ko[0].length);
+		// A verb's last syllable before 다 changes as it is conjugated (돌아가다, 돌아갑니다): it goes too.
+		if (ko[0] === "다" && [...stem].length >= 3) return { stem: [...stem].slice(0, -1).join(""), kanaAfter: false };
+		return { stem, kanaAfter: false };
+	}
 	return { stem: longVowel(r), kanaAfter: false };
 };
 
@@ -353,7 +358,7 @@ export const runPhrases = (text: string): string[] => {
 	// Dates, times, amounts and codes (2020-06-20, 126,000, 6月4日, a Korean case number 2014다22789): as written.
 	const figures = [
 		...t.matchAll(
-			/(^|[^\p{L}\p{N}])(\p{N}+(?:(?:[-:./,]|\p{sc=Hangul}{1,2}|[年月日時分])\p{N}+)+(?:[年月日時分]|(?![\p{L}\p{N}])))/gu,
+			/(^|[^\p{L}\p{N}])(\p{N}+(?:(?:[-:./,]|\p{sc=Hangul}{1,2}|[年月日時分])\p{N}+)+(?:[年月日時分]|(?![\p{L}\p{N}]))|\p{N}+[年月日時分])/gu,
 		),
 	].map((m) => m[2] as string);
 	return [...cjk, ...ko, ...seg, ...figures];

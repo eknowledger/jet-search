@@ -759,6 +759,10 @@ describe("words of scripts written without spaces", () => {
 		v.build([note("Write.md", "手紙を書きます"), note("Report.md", "報告書の書は"), note("Go.md", "学校へ行った")]);
 		expect(paths(v, "書いた ")).toEqual(["Write.md"]);
 		expect(paths(v, "行きます ")).toEqual(["Go.md"]);
+		// An ichidan verb keeps its first kana in every form: 食べた is 食べ, not 食す or 飲食.
+		const t = new JetEngine();
+		t.build([note("Ate.md", "ご飯を食べました"), note("Food.md", "飲食する店で食す")]);
+		expect(paths(t, "食べた ")).toEqual(["Ate.md"]);
 	});
 
 	it("gives a Chinese character typed alone as the term to mark, not its pairs", () => {
