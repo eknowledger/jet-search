@@ -29,6 +29,11 @@ export type NameHit = {
 	ranges: Array<[number, number]>;
 	/** The typed text equals the name or an alias (ignoring case, accents and punctuation). */
 	exact: boolean;
+	/**
+	 * Some word matched only by a near spelling or by scattered letters (form in "Ideas for the server"):
+	 * a guess, which a row with the word as typed goes before.
+	 */
+	near: boolean;
 };
 
 /** Match kinds, best first; each word scores its tier plus 0–99 within it. */
@@ -304,6 +309,18 @@ const score = (t: Text, w: Word, rec: number[] | null): number => {
 	}
 	if (w.marks && t.starts & w.first) return typo(t, w.marks, w.text.length, rec);
 	return -1;
+};
+
+/**
+ * Whether a word matched a name only as a guess: by scattered letters, or by a near spelling that is not
+ * the word with letters more or fewer at its end (trip for trips is its form, not a guess). Pushes its run.
+ */
+const guessed = (t: Text, w: Word, rec: number[]): boolean => {
+	const at = rec.length;
+	if (score(t, w, rec) >= SUBSTRING) return false;
+	if (rec.length - at !== 2) return true;
+	const span = t.sq.slice(rec[at], rec[at + 1]);
+	return !(span.length >= 4 && (w.text.startsWith(span) || span.startsWith(w.text)));
 };
 
 /** Every word's score in a name or alias summed with its bias, or -Infinity; word scores go to `out`. */
@@ -735,7 +752,13 @@ export class NameIndex {
 			const exact = this.hExact[h] === 1;
 			const raw: Array<[number, number]> = [];
 			let text = e.path;
+			let near = false;
 			if (field === PATH) {
+				const base = e.base;
+				near = words.some((w) => {
+					const sd = e.dir ? score(e.dir, w, null) : -1;
+					return Math.max(sd, base ? score(base, w, null) : -1) < SUBSTRING;
+				});
 				const recDir: number[] = [];
 				const recBase: number[] = [];
 				this.pathScore(e, words, false, recDir, recBase);
@@ -745,7 +768,7 @@ export class NameIndex {
 				const t = (field === 0 ? e.name : e.aliases[field - 1]) as Text;
 				const rec: number[] = [];
 				if (exact) score(t, whole, rec);
-				else for (const w of words) score(t, w, rec);
+				else for (const w of words) near = guessed(t, w, rec) || near;
 				toRanges(t, rec, 0, raw);
 				text = t.text;
 			}
@@ -756,6 +779,7 @@ export class NameIndex {
 				text,
 				ranges: merged(raw),
 				exact,
+				near,
 			};
 		});
 	}

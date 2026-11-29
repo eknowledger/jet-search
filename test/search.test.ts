@@ -400,6 +400,61 @@ describe("titles and a rare exact word in the text", () => {
 	});
 });
 
+describe("rows found only by a near spelling", () => {
+	const run = async (hits: Array<{ path: string; edits: number }>, titled = true): Promise<string[]> => {
+		const app = new App();
+		const files = (app.vault as unknown as { files: Map<string, TFile> }).files;
+		for (const p of [
+			"Ideas for the server.md",
+			"Cats.md",
+			"Costs.md",
+			"Plays.md",
+			...(titled ? ["Cast list.md"] : []),
+		])
+			files.set(p, new TFile(p));
+		const client = {
+			query: () =>
+				Promise.resolve({
+					seq: 1,
+					terms: ["cast"],
+					hits: hits.map((h) => ({ ...h, score: 1, matched: 1, exact: h.edits ? 0 : 1 })),
+				}),
+		};
+		const feeder = { progress: null, ensure: () => Promise.resolve() } as unknown as Feeder;
+		const data = normalizeData(null);
+		data.indexedAt = 1;
+		data.settings.excerpts = false;
+		const s = new Search(app, client as unknown as JetClient, feeder, () => data);
+		let last: Entry[] = [];
+		s.list("cast ", (e) => (last = e));
+		for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+		return last.filter((e): e is Item => e.type === "item").map((e) => e.path);
+	};
+
+	it("are left out when a row holds the word as typed", async () => {
+		const rows = await run([
+			{ path: "Plays.md", edits: 0 },
+			{ path: "Cats.md", edits: 1 },
+			{ path: "Costs.md", edits: 1 },
+		]);
+		expect(rows).toContain("Plays.md");
+		expect(rows).toContain("Cast list.md");
+		expect(rows).not.toContain("Cats.md");
+		expect(rows).not.toContain("Costs.md");
+	});
+
+	it("stay when they are all there is", async () => {
+		const rows = await run(
+			[
+				{ path: "Cats.md", edits: 1 },
+				{ path: "Costs.md", edits: 1 },
+			],
+			false,
+		);
+		expect(rows).toEqual(expect.arrayContaining(["Cats.md", "Costs.md"]));
+	});
+});
+
 describe("titles that only hold another form of a rare word", () => {
 	const run = async (rare: boolean): Promise<string[]> => {
 		const app = new App();

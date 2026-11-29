@@ -270,8 +270,14 @@ export class FilesSearch {
 					const units = w.nameOnly ? h.units.filter((u) => u.n === 0 && !u.props) : h.units;
 					const m = h.meaning ? { meaning: { by: h.meaning.by } } : {};
 					const asTyped = h.matched > 0 && (h.exact ?? 0) >= h.matched ? { asTyped: true } : {};
+					const near = h.edits ? { near: true } : {};
 					return [
-						fileItem({ path: h.path, pages: h.pages, units, ...st, ...m, ...asTyped }, lines, r.terms, now),
+						fileItem(
+							{ path: h.path, pages: h.pages, units, ...st, ...m, ...asTyped, ...near },
+							lines,
+							r.terms,
+							now,
+						),
 					];
 				});
 			const words = text.split(/\s+/u).filter((w) => w && !w.startsWith("-")).length || 1;

@@ -58,6 +58,8 @@ export type FileHitIn = {
 	meaning?: { by: "words" | "meaning" | "both" };
 	/** It holds every word it matched as typed (not only a word form, a prefix or a near spelling). */
 	asTyped?: boolean;
+	/** A word of it is only there as a near spelling. */
+	near?: boolean;
 };
 
 /** The name a file row shows: the file name without its extension. */
@@ -113,6 +115,7 @@ export const fileItem = (
 		excerpt: best.text ? { text: best.text, marks: best.marks ?? [], more: 0 } : null,
 		hit: { terms },
 		...(h.asTyped ? { asTyped: true } : {}),
+		...(h.near ? { near: true } : {}),
 		mtime: h.mtime,
 		ctime: h.ctime,
 		file: { kind, pages: h.pages, page: best.n, units, size: h.size },
@@ -163,11 +166,14 @@ const turns = (notes: readonly Item[], files: readonly Item[], out: Item[]): voi
  * its own order and the two take turns by rank, a note first on a tie. What both can say is whether a
  * row holds the words as typed: those rows come first (taking turns), then the rows found only by a
  * word form, a prefix or a near spelling, so a note with "حبة" does not come before a file with "الحب".
+ * When a row holds the words as typed, the rows found only by a near spelling are left out: a file with
+ * "cast" is the answer, not notes with "cat" and "cost" (each search guesses only from its own words).
  */
 export const fuse = (notes: readonly Item[], files: readonly Item[]): Item[] => {
 	const out: Item[] = [];
 	const typed = (e: Item): boolean => e.asTyped === true;
-	const not = (e: Item): boolean => e.asTyped !== true;
+	const sure = notes.some(typed) || files.some(typed);
+	const not = (e: Item): boolean => e.asTyped !== true && !(sure && e.near === true);
 	turns(notes.filter(typed), files.filter(typed), out);
 	turns(notes.filter(not), files.filter(not), out);
 	return out;

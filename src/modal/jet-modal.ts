@@ -66,6 +66,8 @@ export type Entry =
 			dim?: boolean;
 			/** It holds every word it matched as typed (not only a word form, a prefix or a near spelling). */
 			asTyped?: boolean;
+			/** Found only by a near spelling of a word: left out of the list when a row holds the words as typed. */
+			near?: boolean;
 			/** Why it matched beyond the text: "type = status-report", "via project", "summary". */
 			reasons?: string[];
 			/** For sorting. */

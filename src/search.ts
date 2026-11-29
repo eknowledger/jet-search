@@ -646,6 +646,14 @@ export class Search {
 	): Entry[] {
 		const titles: Item[] = [];
 		const shown = new Set<string>();
+		// Rows found only by a near spelling of a word (or a name by scattered letters) are guesses: left out
+		// when other rows hold as many of the words without one ("cast" in a note, not cat and cost).
+		const sureTitle = tier0.some((h) => !h.near);
+		let sure = sureTitle ? Number.POSITIVE_INFINITY : 0;
+		for (const h of reply?.hits ?? []) if (h.edits === 0 && h.matched > sure) sure = h.matched;
+		const most = Math.max(0, ...(reply?.hits ?? []).map((h) => h.matched));
+		const guess = (matched: number): boolean => sure >= matched && sure > 0;
+		tier0 = tier0.filter((h) => !h.near || !(sureTitle || (most > 0 && guess(most))));
 		// A word that is rare here puts the notes that hold it before names and folders that only come close
 		// (another form of the word, a near spelling, a folder called that); a name equal to it stays first.
 		const later: NameHit[] = [];
@@ -664,12 +672,14 @@ export class Search {
 					badge: h.field === "alias" ? h.text : h.field === "path" ? "path" : undefined,
 					hit: { terms: reply?.terms ?? [] },
 					...(h.exact || wholeWords(h.text, h.ranges) ? { asTyped: true } : {}),
+					...(h.near ? { near: true } : {}),
 				}),
 			);
 			if (titles.length >= MAX_TITLES) break;
 		}
 		const data = this.data();
 		const hits = (reply?.hits ?? [])
+			.filter((h) => h.edits === 0 || !guess(h.matched))
 			.map((h) => ({ ...h, score: h.score * frecency(data, h.path, now) }))
 			.sort((a, b) => b.matched - a.matched || b.score - a.score);
 		const text: Item[] = [];
@@ -683,6 +693,7 @@ export class Search {
 					excerpt: ex ? { text: ex.text, marks: ex.marks, more: ex.more } : null,
 					hit: { terms: reply?.terms ?? [], offset: ex?.reason ? undefined : ex?.offset },
 					...(h.matched > 0 && h.exact >= h.matched ? { asTyped: true } : {}),
+					...(h.edits > 0 ? { near: true } : {}),
 					...(ex?.reason ? { reasons: [...this.reasons(h.path), ex.reason] } : {}),
 				}),
 			);

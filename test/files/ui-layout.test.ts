@@ -205,6 +205,19 @@ describe("where files appear", () => {
 		// No row holds the words as typed (a word being typed): the turns are as before.
 		expect(fuse([note("A"), note("B")], [f("x")]).map((e) => e.title)).toEqual(["A", "x", "B"]);
 	});
+
+	it("fuse: rows found only by a near spelling are left out when a row holds the words as typed", () => {
+		const near = <T extends object>(e: T): T => ({ ...e, near: true });
+		const f = (t: string, asTyped = false) => ({
+			...(files[0] as FileItem),
+			title: t,
+			...(asTyped ? { asTyped } : {}),
+		});
+		// "cast": a file has it; the notes only have cat and cost.
+		expect(fuse([near(note("cat")), near(note("cost"))], [f("cast", true)]).map((e) => e.title)).toEqual(["cast"]);
+		// Nothing as typed: the guesses are all there is.
+		expect(fuse([near(note("cat"))], [near(f("cost"))]).map((e) => e.title)).toEqual(["cat", "cost"]);
+	});
 });
 
 describe("no row above the selection after the first paint", () => {

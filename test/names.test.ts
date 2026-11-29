@@ -192,6 +192,19 @@ describe("compounds and typos", () => {
 	});
 });
 
+describe("near matches", () => {
+	it("says which hits match a word only by a near spelling or scattered letters", () => {
+		const index = new NameIndex(
+			items("Ideas for the server", "Form letters", "Lantern", { name: "Plan", path: "Formats/Plan.md" }),
+		);
+		const near = (q: string) => Object.fromEntries(index.match(q).map((h) => [h.text, h.near]));
+		expect(near("form")).toMatchObject({ "Form letters": false, "Formats/Plan.md": false });
+		expect(index.match("form").find((h) => h.text === "Ideas for the server")?.near ?? true).toBe(true);
+		expect(near("lanern")).toEqual({ Lantern: true });
+		expect(near("lant")).toEqual({ Lantern: false });
+	});
+});
+
 describe("aliases and paths", () => {
 	it("an exact alias ranks first and shows the alias", () => {
 		const index = new NameIndex(

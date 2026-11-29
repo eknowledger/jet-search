@@ -20,6 +20,8 @@ export type DocHitOut = {
 	matched: number;
 	/** Query words the file holds as typed (not only a word form, a prefix or a near spelling). */
 	exact?: number;
+	/** Typo edits of its best word matches, summed: above 0, a word is only there as a near spelling. */
+	edits?: number;
 	/** Pages (or windows) in the file. */
 	pages: number;
 	/** Its best units: number (0 is the name or the properties; `props`: the properties) and score. */

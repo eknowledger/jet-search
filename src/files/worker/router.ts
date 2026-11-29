@@ -1126,6 +1126,7 @@ export class DocRouter {
 				score: h.score,
 				matched: h.matched,
 				exact: h.exact,
+				...(h.edits ? { edits: h.edits } : {}),
 				pages: h.pages,
 				units: h.units.map((u) => ({
 					n: u.n,
