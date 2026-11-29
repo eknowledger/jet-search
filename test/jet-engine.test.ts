@@ -711,6 +711,11 @@ describe("words of scripts written without spaces", () => {
 		]);
 		expect(paths(e, "切る ")).toEqual(["Cut.md"]);
 		expect(paths(e, "大きい ")).toEqual(["Big.md"]);
+		// A verb's past and polite forms change its first kana: the kanji with kana after it, not a noun.
+		const v = new JetEngine();
+		v.build([note("Write.md", "手紙を書きます"), note("Report.md", "報告書の書は"), note("Go.md", "学校へ行った")]);
+		expect(paths(v, "書いた ")).toEqual(["Write.md"]);
+		expect(paths(v, "行きます ")).toEqual(["Go.md"]);
 	});
 
 	it("finds a Chinese word of three characters or more only where they stand together", async () => {

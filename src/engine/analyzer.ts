@@ -255,6 +255,8 @@ export const hashLike = (term: string): boolean => {
 	return digits >= 3 && digits <= term.length - 3;
 };
 
+/** Okurigana whose first kana stays in every form: an い adjective (大きい, 新しい), an ichidan verb (食べる). */
+const KEEPS_KANA = /^(?:.+い|[いきしちにひみりぎじびぴえけせてねへめれげぜでべぺ]る)$/u;
 /** Kana after kanji or katakana at a word's end: a verb's ending or a particle (戻る, 眺める, 東京の, コーヒーを). */
 const OKURIGANA = /([\p{Script=Han}\p{Script=Katakana}ー])\p{Script=Hiragana}{1,5}$/u;
 /** Korean particles that end a word and hardly end a noun of their own. */
@@ -279,8 +281,10 @@ export const cjkStem = (run: string): { stem: string; kanaAfter: boolean } => {
 	if (ja) {
 		const base = r.slice(0, ja.index + (ja[1] as string).length);
 		const kana = r.slice(base.length);
+		// An adjective (大きい) or a verb that keeps its first kana (食べる, 眺める): that kana stays. Others
+		// change it (書く, 書いた, 書きます; 戻った, 戻ります): the kanji, with any kana after it.
 		if ([...base].length === 1 && /\p{Script=Han}/u.test(base))
-			return kana.length >= 2
+			return kana.length >= 2 && KEEPS_KANA.test(kana)
 				? { stem: base + kana.charAt(0), kanaAfter: false }
 				: { stem: base, kanaAfter: true };
 		return { stem: longVowel(base), kanaAfter: false };

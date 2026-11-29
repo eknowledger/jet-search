@@ -55,6 +55,8 @@ export const wordLimits = (
 const EXACT = 1;
 /** A Vietnamese word typed with tones (mẹ, mother) found without them (me): under the word forms. */
 const TONELESS = 0.6;
+/** Particles after a noun, which no verb's kanji is followed by. */
+const JA_PARTICLES = new Set(["の", "は", "が", "を", "に", "で", "と", "も", "へ", "や", "ね", "よ"]);
 /** Compounds ending with a Thai (Lao, Khmer, Burmese) word, only for a word held alone fewer times than this. */
 const COMPOUND_BELOW = 3;
 /** A Hebrew word without the letters before it: under its word forms, as it may be another word. */
@@ -235,7 +237,7 @@ export const expand = (
 		if (!cur || w > cur.w) best.set(t, { t, w, e });
 	};
 	const exact = exactTerm(seg, word);
-	if (exact >= 0) put(exact, EXACT * (limits.plainWeight ?? 1), 0);
+	if (exact >= 0 && !limits.kanaAfter) put(exact, EXACT * (limits.plainWeight ?? 1), 0);
 	// Typed with the article (المكتبة): also the word without it, which notes index (not for أل, ألم);
 	// typed with ä: also with ae.
 	const also = limits.also !== undefined ? limits.also : arabicBare(word);
@@ -254,10 +256,15 @@ export const expand = (
 	}
 	// One Chinese or Japanese character: the pairs that start or end with it (猫 in 我的猫很可爱).
 	if (cjkChar(word) && limits.kanaAfter) {
-		// A verb's kanji (戻る → 戻): its pairs with kana after it (戻っ, 戻り, 戻る), not 一戻 or 戻入.
+		// A verb's kanji (戻る → 戻): its pairs with kana after it (戻っ, 戻り, 戻る), not the kanji alone, a
+		// word that holds it (一戻, 履行) or a noun with a particle (行の, 行は).
 		const [from, to] = prefixRange(terms, word);
-		for (let t = from; t < to && t < from + PREFIX_LIMIT * 4; t++)
-			if (t !== exact && /^.\p{Script=Hiragana}$/u.test(terms[t] as string)) put(t, EXACT, 0);
+		for (let t = from; t < to && t < from + PREFIX_LIMIT * 4; t++) {
+			const pair = terms[t] as string;
+			if (t !== exact && /^.\p{Script=Hiragana}$/u.test(pair) && !JA_PARTICLES.has(pair.slice(-1)))
+				put(t, EXACT, 0);
+		}
+		if (exact >= 0 && best.size === 0) put(exact, EXACT, 0);
 	} else if (cjkChar(word)) {
 		const [from, to] = prefixRange(terms, word);
 		for (let t = from; t < to && t < from + PREFIX_LIMIT; t++) if (t !== exact) put(t, EXACT, 0);

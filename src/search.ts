@@ -678,7 +678,7 @@ export class Search {
 					titleRanges: h.field === "name" ? h.ranges : [],
 					badge: h.field === "alias" ? h.text : h.field === "path" ? "path" : undefined,
 					hit: { terms: reply?.terms ?? [] },
-					...(h.exact || wholeWords(h.text, h.ranges) ? { asTyped: true } : {}),
+					...((h.exact || wholeWords(h.text, h.ranges)) && !h.near ? { asTyped: true } : {}),
 					...(h.near ? { near: true } : {}),
 				}),
 			);
