@@ -50,16 +50,16 @@ describe("xlsx", () => {
 	it("reads shared and inline strings, and numbers and dates as the cell shows them", async () => {
 		const r = await read(xlsxReader, book([{ name: "Ledger", xml: ledger }]), "xlsx");
 		const u = r.units.find((x) => x.label === "Ledger")!;
-		expect(u.text).toBe(
-			"Cobalt\tAmber Studio\tKiosk\n$1,234.50 1234.5\t1/15/2024 2024-01-15\t25.60% 0.256\tNebula\tMoonbridge",
-		);
+		// each value once as the cell shows it; the plain number and the ISO date are searched, not shown
+		expect(u.text).toBe("Cobalt\tAmber Studio\tKiosk\n$1,234.50\t1/15/2024\t25.60%\tNebula\tMoonbridge");
+		expect(u.extra).toBe("1234.5 2024-01-15 0.256");
 		expect(allText(r)).not.toContain("kioku");
 	});
 
 	it("gives no text for an empty cell that only has a number format", async () => {
 		const xml = sheet('<row r="1"><c r="A1" s="1"/><c r="B1" s="1"><v>2</v></c><c r="C1" s="3"/></row>');
 		const r = await read(xlsxReader, book([{ name: "Ledger", xml }]), "xlsx");
-		expect(r.units.find((x) => x.label === "Ledger")!.text).toBe("$2.00 2");
+		expect(r.units.find((x) => x.label === "Ledger")!.text).toBe("$2.00");
 		expect(allText(r)).not.toContain("NaN");
 	});
 

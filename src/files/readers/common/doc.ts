@@ -28,6 +28,11 @@ export type DocUnit = {
 	hidden?: boolean;
 	/** Cell positions of a sheet unit: character offset, row and column of each cell. */
 	anchors?: { off: Uint32Array; row: Uint32Array; col: Uint16Array };
+	/**
+	 * What cells also are, written plainly (the number behind "$1,234.50", the ISO date behind "1/15/2024"), with the
+	 * offset of each cell: searched with the rows that hold them, not shown in the line.
+	 */
+	plain?: { off: number[]; text: string[] };
 	truncated?: boolean;
 };
 

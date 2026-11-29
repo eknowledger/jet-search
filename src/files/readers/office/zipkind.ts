@@ -245,7 +245,16 @@ const BLOCK_MAX = 3000;
 export const addSheetBlocks = (sink: UnitSink, u: DocUnit, name: string): boolean => {
 	const a = u.anchors;
 	const text = u.text;
-	if (!a || a.off.length === 0 || text.length <= BLOCK_MAX) return addSliced(sink, name, text);
+	// the plain values of the cells before `to` not taken yet (blocks come in order), searched with them
+	let pi = 0;
+	const plainIn = (to: number): string | undefined => {
+		const p = u.plain;
+		if (!p) return undefined;
+		const out: string[] = [];
+		while (pi < p.off.length && p.off[pi]! < to) out.push(p.text[pi++]!);
+		return out.length ? out.join(" ") : undefined;
+	};
+	if (!a || a.off.length === 0 || text.length <= BLOCK_MAX) return addSliced(sink, name, text, plainIn(Infinity));
 	const blocks: { from: number; to: number; r0: number; r1: number }[] = [];
 	let b0 = 0;
 	let rows = 1;
@@ -260,9 +269,10 @@ export const addSheetBlocks = (sink: UnitSink, u: DocUnit, name: string): boolea
 		} else rows++;
 	}
 	blocks.push({ from: a.off[b0]!, to: text.length, r0: a.row[b0]!, r1: a.row[n - 1]! });
-	if (blocks.length === 1) return addSliced(sink, name, text);
+	if (blocks.length === 1) return addSliced(sink, name, text, plainIn(Infinity));
 	if (blocks[0]!.from > 0) blocks[0]!.from = 0;
 	for (const b of blocks)
-		if (!addSliced(sink, `${name}, rows ${b.r0}-${b.r1}`, text.slice(b.from, b.to))) return false;
+		if (!addSliced(sink, `${name}, rows ${b.r0}-${b.r1}`, text.slice(b.from, b.to), plainIn(b.to + 1)))
+			return false;
 	return true;
 };

@@ -118,6 +118,7 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 		let isT = "";
 		let lastRow = -1;
 		let trunc = false;
+		let plain: { off: number[]; text: string[] } = { off: [], text: [] };
 		const flush = (last: boolean): void => {
 			const u: DocUnit = {
 				ref: sh.name ?? "",
@@ -126,11 +127,13 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 				anchors: { off: Uint32Array.from(offs), row: Uint32Array.from(rows), col: Uint16Array.from(cols) },
 				truncated: trunc && last,
 			};
+			if (plain.off.length) u.plain = plain;
 			doc.units.push(u);
 			text = "";
 			offs = [];
 			rows = [];
 			cols = [];
+			plain = { off: [], text: [] };
 			lastRow = -1;
 		};
 		const emit = (val: string): void => {
@@ -198,6 +201,7 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 							break;
 						case "c": {
 							let val = "";
+							let alt = "";
 							if (t === "s") val = sst[+v] ?? "";
 							else if (t === "inlineStr") val = isT;
 							else if (t === "str") val = v;
@@ -207,16 +211,23 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 								if (code) {
 									const f = formatCell(code, parseFloat(v), d1904);
 									if (f != null) {
+										// the cell as it shows; the plain number or ISO date is searched, not shown twice
 										const iso = dateXf?.has(s) ? serialToIso(parseFloat(v), d1904) : null;
-										const alt = iso || val;
-										val = f === alt ? f : f + " " + alt;
+										alt = iso || val;
+										val = f.trim() || alt;
+										if (val === alt) alt = "";
 									} else if (dateXf?.has(s)) {
 										const iso = serialToIso(parseFloat(v), d1904);
 										if (iso) val = iso;
 									}
 								}
 							}
+							const at = offs.length;
 							emit(val);
+							if (alt && offs.length > at) {
+								plain.off.push(offs[offs.length - 1]!);
+								plain.text.push(alt);
+							}
 							break;
 						}
 					}
@@ -301,7 +312,7 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 
 export const xlsxReader: FileReader = {
 	id: "xlsx",
-	version: 2,
+	version: 3,
 	exts: ["xlsx", "xlsm", "xltx", "xltm"],
 	read: (bytes, ctx) => guard(bytes, ctx, () => readOfficeZip(bytes, ctx)),
 };
