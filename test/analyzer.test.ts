@@ -316,6 +316,8 @@ describe("katakana and stretches that stand together", () => {
 		expect(runPhrases("眺める")).toEqual([]);
 		expect(runPhrases("ดำเนินการ")).toEqual(["ดำเนินการ"]);
 		expect(runPhrases('"東京都" 京都')).toEqual([]);
+		expect(runPhrases("에이즈도 ")).toEqual(["에이즈"]);
+		expect(runPhrases("공부하다")).toEqual([]);
 		// Figures as written: dates, amounts, codes.
 		expect(runPhrases("ryokan 126,000")).toEqual(["126,000"]);
 		// Not a minus word: that one must be absent.

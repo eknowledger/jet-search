@@ -343,6 +343,8 @@ export const runPhrases = (text: string): string[] => {
 	const cjk = (t.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}ー]{3,}/gu) ?? [])
 		.map((r) => cjkStem(r).stem)
 		.filter((r) => [...r].length >= 3);
+	// Korean of three syllables or more, without its particle or verb ending (에이즈, not 에이 and 이즈 apart).
+	const ko = (t.match(/\p{sc=Hangul}{3,}/gu) ?? []).map((r) => cjkStem(r).stem).filter((r) => [...r].length >= 3);
 	const seg =
 		t.match(
 			/[\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}][\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\p{M}]{3,}/gu,
@@ -353,7 +355,7 @@ export const runPhrases = (text: string): string[] => {
 			/(^|[^\p{L}\p{N}])(\p{N}+(?:(?:[-:./,]|\p{sc=Hangul}{1,2}|[年月日時分])\p{N}+)+(?:[年月日時分]|(?![\p{L}\p{N}])))/gu,
 		),
 	].map((m) => m[2] as string);
-	return [...cjk, ...seg, ...figures];
+	return [...cjk, ...ko, ...seg, ...figures];
 };
 
 /** Two-character pairs of a Chinese/Japanese run; a single character stands alone. */
