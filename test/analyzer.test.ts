@@ -183,7 +183,7 @@ describe("Hebrew spellings", () => {
 		expect(form("ובנק")?.also).toBe("בנק");
 		expect(form("לשנה")?.also).toBe("שנה");
 		// The prefixes in Hebrew's order only: שלושים is not ש, ל, ו and שים.
-		expect(form("שלושים")?.also).not.toBe("שים");
+		expect(form("שלושים")).toBeUndefined();
 		expect(form("וכשהמחשב")?.also).toBe("מחשב");
 		expect(notes("כלום")).toEqual(["כלומ"]);
 		expect(notes("הבית")).toContain("בית");

@@ -702,7 +702,8 @@ const hebrewQueryBare = (whole: string): string | null => {
 		if (!n || w.length - n < (SHORT_PREFIX.test(w[n - 1] ?? "") ? 3 : 4)) continue;
 		w = w.slice(n);
 	}
-	return w === whole ? null : w;
+	// A ו left in front after ב, כ or ל is the word's own (שלושים is not ש, ל and ושים).
+	return w === whole || w.startsWith("\u05d5") ? null : w;
 };
 
 /** What follows the article of an Arabic word as cut (hamza marks kept), normalized; null without one. */
