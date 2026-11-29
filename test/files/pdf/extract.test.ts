@@ -76,6 +76,15 @@ describe("pdf text", () => {
 		);
 	});
 
+	it("reads a word set with even letter spacing as one word, and a wider gap in it as a space", () => {
+		expect(run("BT /F1 12 Tf 72 700 Td [(C) -150 (o) -150 (b) -150 (a) -150 (l) -150 (t)] TJ ET")).toBe("Cobalt");
+		expect(run("BT /F1 12 Tf 72 700 Td [(H) -150 (a) -150 (z) -450 (e) -150 (l)] TJ ET")).toBe("Haz el");
+		// kerning between words of a justified line is no letter spacing
+		expect(run("BT /F1 12 Tf 72 700 Td [(Atlas) -300 (Moonbridge) -300 (Hazel)] TJ ET")).toBe(
+			"Atlas Moonbridge Hazel",
+		);
+	});
+
 	it("keeps the space of Latin words that carry a trailing space glyph", () => {
 		expect(run("BT /F1 12 Tf 72 700 Td (requires ) Tj 1 0 0 1 114.4 700 Tm (that) Tj ET")).toBe("requires that");
 	});

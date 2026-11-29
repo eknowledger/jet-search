@@ -116,6 +116,30 @@ type ActualText = {
 	uy: number;
 };
 
+/**
+ * Letter spacing written as gaps between single glyphs ("[(C) -150 (o) -150 (b)] TJ"): the gaps are the same all along, so
+ * a space is a gap wider than them by a word space; the word-space threshold for such an array, or null for any other.
+ */
+const tracked = (arr: PdfObj[], font: Font): number | null => {
+	if (arr.length < 7 || font.varLen) return null;
+	const width = font.type0 ? font.codeBytes || 2 : 1;
+	const gaps: number[] = [];
+	let strs = 0;
+	for (let i = 0; i < arr.length; i++) {
+		const el = arr[i];
+		if (typeof el === "number") {
+			if (i > 0 && i < arr.length - 1 && typeof arr[i - 1] !== "number") gaps.push(-el);
+			continue;
+		}
+		if (!(el instanceof Uint8Array) || el.length !== width) return null;
+		strs++;
+	}
+	if (gaps.length < 3 || gaps.length < strs - 1) return null;
+	gaps.sort((a, b) => a - b);
+	const mid = gaps[gaps.length >> 1]!;
+	return mid > 60 ? mid + 130 : null;
+};
+
 export const interpret = (
 	doc: PdfDoc,
 	data: Uint8Array,
@@ -171,10 +195,10 @@ export const interpret = (
 				pt.emptyGlyphs++;
 				if (F.unsupported) pt.unsupportedChars++;
 			}
-			str += s.length > 1 && !F.rtlScreenOrder && RTL_LIG.test(s) ? Array.from(s).reverse().join("") : s;
 			let a = (w / 1000) * fs + gs.tc;
 			if (!F.type0 && code === 32) a += gs.tw;
 			else if (F.type0 && code === 32 && F.codeBytes === 1) a += gs.tw;
+			str += s.length > 1 && !F.rtlScreenOrder && RTL_LIG.test(s) ? Array.from(s).reverse().join("") : s;
 			const ad = F.vertical ? a : a * th;
 			adv += ad;
 			if (s === " ") trail += ad;
@@ -206,6 +230,7 @@ export const interpret = (
 			trail = 0,
 			pend = 0,
 			visEnd: Mat | null = null;
+		const thr = tracked(arr, font) ?? gs.spaceThresh;
 		for (const el of arr) {
 			if (typeof el === "number") {
 				const d = (-el / 1000) * gs.fs * (vert ? 1 : th); // advance along the writing axis, in text space
@@ -216,7 +241,7 @@ export const interpret = (
 			}
 			const r = showString(el as Uint8Array);
 			if (!r) continue;
-			if (curStr && pend > gs.spaceThresh) curStr += " "; // a leading gap only shifts the run start (taken at its first glyph)
+			if (curStr && pend > thr) curStr += " "; // a leading gap only shifts the run start (taken at its first glyph)
 			pend = 0;
 			if (!curStr) {
 				const mm = matMul(tm, gs.ctm);
