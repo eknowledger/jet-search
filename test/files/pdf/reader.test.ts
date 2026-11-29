@@ -10,6 +10,7 @@ import {
 	type ReadContext,
 	type ReadLimits,
 } from "../../../src/files/readers/types";
+import { cmap4, trueType } from "./font-builders";
 import { lines, makePdf, textPdf, type Obj, type Security } from "./make-pdf";
 
 const ctx = (limits: Partial<ReadLimits> = {}, extra: Partial<ReadContext> = {}): ReadContext => ({
@@ -180,6 +181,39 @@ describe("pdf reader: glyphs a font does not map", () => {
 			},
 		});
 		expect(read(bytes).units[0]!.text).toBe("كتاب");
+	});
+});
+
+describe("pdf reader: a ToUnicode that gives two glyphs one letter", () => {
+	it("takes the letter the embedded font gives a glyph when the ToUnicode gives it another glyph's letter", () => {
+		// the font program: a-z on glyphs 0x44.., e acute on glyph 0x70. The ToUnicode gives glyph 0x49 (f) e acute too.
+		const program = trueType(
+			cmap4([
+				[0x61, 0x7a, 0x44 - 0x61],
+				[0xe9, 0xe9, 0x70 - 0xe9],
+			]),
+		);
+		const cmap = [
+			"begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange",
+			"5 beginbfchar <0048> <0065> <0049> <00E9> <0057> <0074> <0070> <00E9> <0003> <0020> endbfchar endcmap",
+		].join("\n");
+		const bytes = makePdf({
+			objects: {
+				1: "<< /Type /Catalog /Pages 2 0 R >>",
+				2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> >> /Contents 4 0 R >>",
+				4: {
+					dict: "",
+					data: "BT /F1 12 Tf 72 700 Td <00480049004900480057000300700057007000030049004800480057> Tj ET",
+				},
+				6: "<< /Type /Font /Subtype /Type0 /BaseFont /Cobalt-Serif /Encoding /Identity-H /DescendantFonts [7 0 R] /ToUnicode 8 0 R >>",
+				7: "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Cobalt-Serif /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 500 /FontDescriptor 9 0 R /CIDToGIDMap /Identity >>",
+				8: { dict: "", data: cmap },
+				9: "<< /Type /FontDescriptor /FontName /Cobalt-Serif /Flags 32 /FontFile2 10 0 R >>",
+				10: { dict: "", data: program },
+			},
+		});
+		expect(read(bytes).units[0]!.text).toBe("effet été feet");
 	});
 });
 

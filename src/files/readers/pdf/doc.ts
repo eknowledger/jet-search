@@ -1306,6 +1306,8 @@ export class PdfDoc {
 		} else if (e === "/Identity-H" || e === "/Identity-V") {
 			F.codeBytes = 2;
 			F.cidIdentity = true;
+			const tu: unknown = F.toUni;
+			if (tu instanceof Map) F.toUni = this.checkedToUni(tu as ToUnicodeMap, df);
 			if (!F.toUni) {
 				F.toUni = cidText();
 				if (!F.toUni) {
@@ -1362,6 +1364,40 @@ export class PdfDoc {
 			return t1.codeToName.map((n) => (n ? kit().aglLookup(n) : ""));
 		}
 		return null;
+	}
+
+	/**
+	 * A ToUnicode that gives several glyphs the same letter, checked against the embedded font: a glyph the font itself
+	 * gives a letter the ToUnicode never names takes that letter (a broken map that turns every "f" into "é"). Read only
+	 * when some letter is given twice; the map is left as it is otherwise.
+	 */
+	private checkedToUni(map: ToUnicodeMap, df: PdfDict): UniLookup {
+		const by = new Map<string, number[]>();
+		for (const [c, v] of map)
+			if (typeof c === "number" && typeof v === "string" && v.length === 1 && LETTER.test(v)) {
+				const l = by.get(v);
+				if (l) l.push(c);
+				else by.set(v, [c]);
+			}
+		const twice = [...by.values()].filter((l) => l.length > 1);
+		const base = map as unknown as UniLookup;
+		if (!twice.length) return base;
+		let own: Map<number, string> | null;
+		try {
+			own = this.cidFontToUnicode(df);
+		} catch {
+			own = null;
+		}
+		if (!own) return base;
+		const fix = new Map<number, string>();
+		for (const l of twice)
+			for (const c of l) {
+				const o = own.get(c);
+				if (o && o.length === 1 && LETTER.test(o) && o !== map.get(c) && !by.has(o)) fix.set(c, o);
+			}
+		if (!fix.size) return base;
+		this.cnt.toUniChecked = (this.cnt.toUniChecked || 0) + fix.size;
+		return { get: (c: number) => fix.get(c) ?? base.get(c), size: base.size };
 	}
 
 	cidFontToUnicode(df: PdfDict): Map<number, string> | null {
