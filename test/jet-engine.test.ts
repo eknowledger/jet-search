@@ -654,6 +654,17 @@ describe("words of scripts written without spaces", () => {
 		expect(kept.map((h) => h.path)).toEqual(["Dev.md"]);
 	});
 
+	it("finds Thai compounds ending with a word only when the word is rare alone", () => {
+		const e = new JetEngine();
+		e.build([
+			note("A.md", "ดู ภาพ นี้"),
+			note("B.md", "ภาพ สวย"),
+			note("C.md", "ภาพ เก่า"),
+			note("Quality.md", "คุณภาพ ดี"),
+		]);
+		expect(paths(e, "ภาพ ").sort()).toEqual(["A.md", "B.md", "C.md"]);
+	});
+
 	it("finds a Thai word at the end of a compound the segmenter keeps whole", () => {
 		const e = new JetEngine();
 		e.build([note("Bangkok.md", "จังหวัดกรุงเทพมหานคร ประเทศไทย"), note("Other.md", "สวัสดีครับ")]);

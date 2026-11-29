@@ -47,6 +47,8 @@ export const wordLimits = (
 
 // Expansion weights.
 const EXACT = 1;
+/** Compounds ending with a Thai (Lao, Khmer, Burmese) word, only for a word held alone fewer times than this. */
+const COMPOUND_BELOW = 3;
 /** A Hebrew word without the letters before it: under its word forms, as it may be another word. */
 const WEAK_ALSO = 0.7;
 const PREFIX = 0.7;
@@ -277,7 +279,8 @@ export const expand = (
 	// Thai, Lao, Khmer, Burmese: the segmenter keeps a compound whole (ประเทศไทย, กรุงเทพมหานคร), so a word
 	// also finds the compounds that end with it after two letters or more (ไทย, มหานคร). Its start is found
 	// as a prefix. The first part need not be a term of this segment: a file's segment may not hold it.
-	if (len >= 3 && segmented(word)) {
+	// Only to rescue a word the index barely holds alone: ภาพ is not คุณภาพ (quality) or สุขภาพ (health).
+	if (len >= 3 && segmented(word) && (exact < 0 || (seg.df[exact] as number) < COMPOUND_BELOW)) {
 		const rev = reversedTerms(seg);
 		const key = reverse(word);
 		let k = 0;
