@@ -315,6 +315,14 @@ describe("doc router: words as written", () => {
 		expect((await r.search('"policy selections"')).hits[0]?.units[0]?.n).toBeGreaterThan(0);
 	});
 
+	it("reads a Hebrew abbreviation's quote mark as part of the word, not a phrase", async () => {
+		const v = new Vault().put("Docs/report.txt", 'הוגש הדו"ח השנתי').put("Docs/other.txt", "דו קיום");
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect((await r.search('דו"ח')).hits.map((h) => h.path)).toEqual(["Docs/report.txt"]);
+	});
+
 	it("keeps a date or a time typed in parts together", async () => {
 		const v = new Vault()
 			.put("Docs/run.txt", "Run logged on 2020-06-20 at 00:22:03.")

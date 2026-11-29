@@ -1,3 +1,4 @@
+import { hebrewAbbreviations } from "../../engine/analyzer";
 import { parseQuery } from "../../engine/query";
 import { cutExcerpt, hasPhrase } from "../../excerpt/excerpt";
 import { DocEngine } from "../engine/engine";
@@ -46,7 +47,7 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
 /**
  * Bump when the index layout or what goes into it changes: an older index is cleared and rebuilt.
  * 2: the words as notes now index them (digits of every script as 0 to 9, a hamza before و on a و seat, the
- * Arabic article only on a plain alef).
+ * Arabic article only on a plain alef, Hebrew abbreviations and prefixes).
  */
 export const DOC_INDEX_VERSION = 2;
 /** Files read per segment, and terms, at most: a batch is committed when either is reached. */
@@ -65,7 +66,9 @@ const PHRASE_TEXT = 8_000_000;
  * characters of three or more (indexed as overlapping pairs, which alone would match "東京市、京都市" for 東京都);
  * and each date, time or figure in parts ("2020-06-20", "00:22:03", "34.90"), indexed as its numbers.
  */
-export const phrasesOf = (text: string): string[] => {
+export const phrasesOf = (typed: string): string[] => {
+	// A " inside a Hebrew abbreviation (דו"ח) is part of the word, not a quote.
+	const text = hebrewAbbreviations(typed);
 	const quoted = [...text.matchAll(/["“”«»]([^"“”«»]+)["“”«»]/gu)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
 	const rest = text.replace(/["“”«»][^"“”«»]*["“”«»]/gu, " ");
 	const runs = rest.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}ー]{3,}/gu) ?? [];

@@ -48,7 +48,13 @@ const folded = (raw: string): { text: string; at: number[] } => {
 	let text = "";
 	const at: number[] = [];
 	let i = 0;
-	for (const ch of s) {
+	const cps = [...s];
+	for (const [k, ch] of cps.entries()) {
+		// A quote mark inside a Hebrew abbreviation (דו"ח): the index drops it.
+		if (QUOTE.test(ch) && HEBREW_BEFORE.test(cps[k - 1] ?? "") && HEBREW_LETTER.test(cps[k + 1] ?? "")) {
+			i += ch.length;
+			continue;
+		}
 		const f = normalize(ch);
 		for (let k = 0; k < f.length; k++) at.push(i);
 		text += f;
@@ -58,12 +64,23 @@ const folded = (raw: string): { text: string; at: number[] } => {
 	return { text, at };
 };
 
-/** The Arabic article and the letters joined before it, as folded: a word with them is marked whole. */
-const ARTICLES = ["\u0627\u0644", "\u0644\u0644"].flatMap((a) =>
-	["", "\u0648", "\u0641"].flatMap((w) =>
-		(a === "\u0644\u0644" ? [""] : ["", "\u0628", "\u0643"]).map((b) => w + b + a),
+const QUOTE = /["'\u05f3\u05f4\u2019]/u;
+const HEBREW_LETTER = /[\u05d0-\u05ea]/u;
+const HEBREW_BEFORE = /[\u0591-\u05c7\u05d0-\u05ea]/u;
+
+/**
+ * Letters joined before a word, as folded: the Arabic article (with و ف ب ك before it) and the Hebrew
+ * prefix letters (ה ו ב ל כ ש, and ו or ש before ה ב ל כ). A word with them is marked whole.
+ */
+const ARTICLES = [
+	...["\u0627\u0644", "\u0644\u0644"].flatMap((a) =>
+		["", "\u0648", "\u0641"].flatMap((w) =>
+			(a === "\u0644\u0644" ? [""] : ["", "\u0628", "\u0643"]).map((b) => w + b + a),
+		),
 	),
-);
+	..."\u05d4\u05d5\u05d1\u05dc\u05db\u05e9",
+	...[..."\u05d5\u05e9"].flatMap((a) => [..."\u05d4\u05d1\u05dc\u05db"].map((b) => a + b)),
+].sort((a, b) => b.length - a.length);
 const LETTER = /[\p{L}\p{M}\p{N}]/u;
 
 /** Where the word holding `low[i]` starts when an Arabic article at a word start comes just before it; else -1. */

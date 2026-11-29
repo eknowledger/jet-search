@@ -134,8 +134,29 @@ export const articleStart = (text: string, i: number): number => {
 		: -1;
 };
 
-/** Whether `i` follows an Arabic article at a word start. */
-export const afterArticle = (text: string, i: number): boolean => articleStart(text, i) >= 0;
+/** Hebrew letters joined before a word (the, and, in, to, as, that), and the pairs of them (וה, שב…). */
+const HE_ONE = "\u05d4\u05d5\u05d1\u05dc\u05db\u05e9";
+const HE_FIRST = "\u05d5\u05e9";
+const HE_SECOND = "\u05d4\u05d1\u05dc\u05db";
+
+/** Where the Hebrew prefix letters before `i` start, when one or two are at a word start; -1 when not. */
+const hebrewPrefixStart = (text: string, i: number): number => {
+	const a = baseBefore(text, i);
+	if (a < 0 || !HE_ONE.includes(text[a] ?? "x")) return -1;
+	const b = baseBefore(text, a);
+	if (!isLetter(kindAt(text, b))) return a;
+	return HE_FIRST.includes(text[b] ?? "x") &&
+		HE_SECOND.includes(text[a] ?? "x") &&
+		!isLetter(kindAt(text, baseBefore(text, b)))
+		? b
+		: -1;
+};
+
+/** Where the letters joined before `i` start (the Arabic article, Hebrew prefixes) at a word start; -1 when none. */
+export const prefixStart = (text: string, i: number): number => {
+	const a = articleStart(text, i);
+	return a >= 0 ? a : hebrewPrefixStart(text, i);
+};
 
 /** Whether a word part ends at `i` (exact words, phrases): before a non-letter, a spaceless script or a part. */
 export const endsWord = (text: string, i: number): boolean => {

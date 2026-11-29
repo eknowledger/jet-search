@@ -61,6 +61,22 @@ const AR_HAMZA_LAM = /^[\u0648\u0641]?[\u0628\u0643\u0644]?(?:[\u0622\u0623\u062
 /** What follows ال in Allah's name (الله, اللهم): never the article on له, "to him". */
 const ALLAH = new Set(["\u0644\u0647", "\u0644\u0647\u0645"]);
 const ARABIC = /[\u0600-\u06ff]/;
+const HEBREW = /[\u05d0-\u05ea]/;
+/**
+ * A Hebrew abbreviation's quote mark (gershayim ״ or ", geresh ׳ or ') between two letters, points allowed:
+ * dropped, so דו"ח is the word דוח.
+ */
+const HEBREW_QUOTE = /([\u05d0-\u05ea][\u0591-\u05c7]*)["'\u05f3\u05f4\u2019](?=[\u05d0-\u05ea])/g;
+/** The Hebrew letters joined before a word: the, and, in, to, as, that (ה ו ב ל כ ש). */
+const HE_PREFIX = /^[\u05d4\u05d5\u05d1\u05dc\u05db\u05e9]/;
+/** Two of them: and or that, then the, in, to or as (והבית, שבבית). */
+const HE_PREFIX2 = /^[\u05d5\u05e9][\u05d4\u05d1\u05dc\u05db]/;
+
+/**
+ * A Hebrew quote mark inside an abbreviation dropped (`דו"ח` → `דוח`), and a `"` there kept from being read
+ * as the start of a phrase: what a query does before it looks for quotes.
+ */
+export const hebrewAbbreviations = (s: string): string => (HEBREW.test(s) ? s.replace(HEBREW_QUOTE, "$1") : s);
 
 let segmenter: Intl.Segmenter | null | undefined;
 const segment = (s: string): string[] => {
@@ -108,7 +124,7 @@ const digitOf = (ch: string): string => {
 /** Lower case; accents and similar marks removed only when the text is not plain ASCII (fast path). */
 export const normalize = (s: string): string => {
 	if (!NON_ASCII.test(s)) return s.toLowerCase();
-	let t = s.replace(JOINERS, "").normalize("NFKD");
+	let t = hebrewAbbreviations(s.replace(JOINERS, "")).normalize("NFKD");
 	if (ARABIC.test(t)) t = t.replace(HAMZA_BEFORE_WAW, "\u0648\u0654");
 	t = t.replace(MARKS, "").normalize("NFC").toLowerCase();
 	if (ARABIC.test(t)) t = foldArabic(t);
@@ -153,7 +169,9 @@ export type TokenizeOptions = {
 export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => {
 	const out: string[] = [];
 	const ascii = !NON_ASCII.test(text);
-	const src = ascii ? text : text.replace(JOINERS, "").normalize("NFKD").replace(SRC_MARKS, "").normalize("NFC");
+	const src = ascii
+		? text
+		: hebrewAbbreviations(text.replace(JOINERS, "")).normalize("NFKD").replace(SRC_MARKS, "").normalize("NFC");
 	// Runs joined by one hyphen, dot, apostrophe or underscore (e-mail, Wi-Fi, Node.js, COVID-19) are also
 	// a word as typed joined: notes index the joined form too; a query joins them when a piece
 	// would be dropped (the "e" of e-mail), so it finds both spellings.
@@ -219,6 +237,12 @@ const word = (run: string, out: string[], opts: TokenizeOptions): void => {
 	const whole = normalize(run);
 	if (keep(whole)) out.push(whole);
 	if (opts.forms && ARABIC.test(whole)) opts.forms.set(whole, formOf(run, whole));
+	else if (opts.forms && HEBREW.test(whole)) {
+		// Typed with the article (המחשב, והמחשב): also the word without it.
+		const m = /^\u05d5?\u05d4/.exec(whole);
+		const bare = m && whole.length - m[0].length >= 3 ? whole.slice(m[0].length) : null;
+		if (bare) opts.forms.set(whole, { bare, prefix: true });
+	}
 	if (!opts.parts) return;
 	const ps = parts(run);
 	if (ps.length > 1)
@@ -229,7 +253,18 @@ const word = (run: string, out: string[], opts: TokenizeOptions): void => {
 	if (ARABIC.test(whole)) {
 		const bare = bareOf(run);
 		if (bare && bare !== whole) out.push(bare);
-	}
+	} else if (HEBREW.test(whole)) for (const b of hebrewBare(whole)) out.push(b);
+};
+
+/**
+ * A Hebrew word without the letters joined before it (המחשב → מחשב, והבית → הבית, בית), when three
+ * letters are left. Not מ (from): it starts too many words of their own (מחשב, מספר).
+ */
+const hebrewBare = (whole: string): string[] => {
+	const out: string[] = [];
+	if (HE_PREFIX.test(whole) && whole.length >= 4) out.push(whole.slice(1));
+	if (HE_PREFIX2.test(whole) && whole.length >= 5) out.push(whole.slice(2));
+	return out;
 };
 
 /** What follows the article of an Arabic word as cut (hamza marks kept), normalized; null without one. */

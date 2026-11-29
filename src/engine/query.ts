@@ -1,4 +1,4 @@
-import { tokenize, type WordForm } from "./analyzer";
+import { hebrewAbbreviations, tokenize, type WordForm } from "./analyzer";
 
 /**
  * A query as the engine takes it (simplified): the words to find (the
@@ -27,7 +27,8 @@ export const parseQuery = (text: string): Query => {
 	const forms = new Map<string, WordForm>();
 	// In order: a quoted phrase's words are words as they are (`"git push --force"`);
 	// outside quotes `-word` excludes, and `#tag` / `key:value` give their value.
-	for (const m of text.matchAll(/"([^"]*)"?|[^\s"]+/gu)) {
+	// A " inside a Hebrew abbreviation (דו"ח) is part of the word, not a quote.
+	for (const m of hebrewAbbreviations(text).matchAll(/"([^"]*)"?|[^\s"]+/gu)) {
 		if (m[1] !== undefined) {
 			const p = m[1].trim();
 			if (p) phrases.push(p);

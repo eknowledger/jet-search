@@ -1,16 +1,5 @@
 import { normalize, tokenize } from "../engine/analyzer";
-import {
-	afterArticle,
-	articleStart,
-	clusterEnd,
-	clusterStart,
-	endsWord,
-	foldAt,
-	inWord,
-	isFree,
-	startsWord,
-	wordEnd,
-} from "./chars";
+import { clusterEnd, clusterStart, endsWord, foldAt, inWord, isFree, prefixStart, startsWord, wordEnd } from "./chars";
 import { cutWindow, simplify } from "./display";
 import { isLatin, LATIN_FOLDS, MAY_FOLD, present, termsSource, variantClass, variantsFor } from "./fold";
 
@@ -38,7 +27,8 @@ const REACH = 4;
 /** A term set ready to search: its case-only pattern, and patterns with the variants a text holds. */
 type Compiled = {
 	terms: string[];
-	arabic: boolean;
+	/** Whether a term may follow letters joined before its word: the Arabic article, Hebrew prefixes. */
+	joined: boolean;
 	base: RegExp | null;
 	/** Whether all terms are Latin letters and digits, whose variants `LATIN_FOLDS` finds. */
 	latin: boolean;
@@ -79,7 +69,7 @@ const prepare = (terms: readonly string[]): string[] => {
 	return kept.reverse();
 };
 
-const ARABIC = /^[\u0600-\u06ff]/;
+const JOINED = /^[\u0600-\u06ff\u05d0-\u05ea]/;
 
 const compiled = (terms: readonly string[]): Compiled => {
 	const key = terms.join("\u0000");
@@ -93,7 +83,7 @@ const compiled = (terms: readonly string[]): Compiled => {
 	builds++;
 	const c: Compiled = {
 		terms: list,
-		arabic: list.some((t) => ARABIC.test(t)),
+		joined: list.some((t) => JOINED.test(t)),
 		base: list.length > 0 ? new RegExp(termsSource(list, null), "gu") : null,
 		latin: isLatin(list),
 		variants: null,
@@ -192,19 +182,19 @@ const compose = (text: string): Composed => {
 const nextChar = (s: string, i: number): number => i + ((s.codePointAt(i) ?? 0) > 0xffff ? 2 : 1);
 
 /** The next hit from `re.lastIndex`: a match that really starts a word (group 1 is a bounded term). */
-const nextHit = (re: RegExp, scan: string, arabic: boolean): RegExpExecArray | null => {
+const nextHit = (re: RegExp, scan: string, joined: boolean): RegExpExecArray | null => {
 	for (let m = re.exec(scan); m; m = re.exec(scan)) {
 		const i = m.index;
-		if (m[1] === undefined || startsWord(scan, i) || (arabic && afterArticle(scan, i))) return m;
+		if (m[1] === undefined || startsWord(scan, i) || (joined && prefixStart(scan, i) >= 0)) return m;
 		re.lastIndex = nextChar(scan, i);
 	}
 	return null;
 };
 
-/** Where a hit's word starts: an Arabic word with the article is marked whole (البيئة, not بيئة). */
-const hitStart = (scan: string, i: number, arabic: boolean): number => {
-	if (!arabic || startsWord(scan, i)) return i;
-	const a = articleStart(scan, i);
+/** Where a hit's word starts: a word with the Arabic article or Hebrew prefixes is marked whole (البيئة, המחשב). */
+const hitStart = (scan: string, i: number, joined: boolean): number => {
+	if (!joined || startsWord(scan, i)) return i;
+	const a = prefixStart(scan, i);
 	return a >= 0 ? a : i;
 };
 
@@ -288,8 +278,8 @@ const excerptIn = (
 	// One term and no words as typed: every hit is the same word, so the first is as good as any. With
 	// words as typed, "world" is still told from its form "worlds".
 	const single = c.terms.length <= 1 && !exact.length;
-	for (let m = nextHit(re, scan, c.arabic); m && found.length <= MORE_CAP; m = nextHit(re, scan, c.arabic)) {
-		const at = hitStart(scan, m.index, c.arabic);
+	for (let m = nextHit(re, scan, c.joined); m && found.length <= MORE_CAP; m = nextHit(re, scan, c.joined)) {
+		const at = hitStart(scan, m.index, c.joined);
 		const end = wordEnd(text, m.index, m.index + m[0].length);
 		// Chinese, Japanese and Korean pairs overlap (デー, ータ): look again from the next character,
 		// so the whole word is marked, not every other pair.
@@ -409,9 +399,9 @@ const hitsIn = (
 	if (!re) return out;
 	re.lastIndex = 0;
 	while (out.length < cap) {
-		const m = nextHit(re, scan, c.arabic);
+		const m = nextHit(re, scan, c.joined);
 		if (!m) break;
-		out.push([hitStart(scan, m.index, c.arabic), wordEnd(text, m.index, m.index + m[0].length)]);
+		out.push([hitStart(scan, m.index, c.joined), wordEnd(text, m.index, m.index + m[0].length)]);
 	}
 	return out;
 };

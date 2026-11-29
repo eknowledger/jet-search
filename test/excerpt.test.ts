@@ -204,6 +204,12 @@ describe("scripts", () => {
 		expect(marked(cut("plain 2020 here", ["2020"]))).toEqual(["2020"]);
 	});
 
+	it("matches Hebrew words with the letters joined before them, marked whole", () => {
+		expect(marked(cut("מבוא למדעי המחשב", ["מחשב"]))).toEqual(["המחשב"]);
+		expect(marked(cut("והבית גדול", ["בית"]))).toEqual(["והבית"]);
+		expect(cutExcerpt("ממחשב", ["מחשב"])).toBeNull();
+	});
+
 	it("matches Thai words from the segmenter inside a run", () => {
 		expect(marked(cut("ภาษาไทยง่าย", ["ไทย"]))).toEqual(["ไทย"]);
 	});

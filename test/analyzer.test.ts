@@ -112,3 +112,28 @@ describe("Arabic spellings", () => {
 		expect(form("كتاب")).toEqual({ bare: null, prefix: true });
 	});
 });
+
+describe("Hebrew spellings", () => {
+	it("drops the quote mark of an abbreviation, ASCII or Hebrew", () => {
+		expect(tokenize('דו"ח')).toEqual(["דוח"]);
+		expect(tokenize("דו״ח תשפ״א")).toEqual(["דוח", "תשפא"]);
+		expect(tokenize("ת'א")).toEqual(["תא"]);
+		// Quotes around a word stay quotes.
+		expect(tokenize('"שלום" עולם')).toEqual(["שלום", "עולם"]);
+	});
+
+	it("indexes a word without the letters joined before it, when three letters are left", () => {
+		expect(notes("המחשב")).toEqual(["המחשב", "מחשב"]);
+		expect(notes("והבית")).toEqual(["והבית", "הבית", "בית"]);
+		// מ starts too many words of its own; two letters left is too short.
+		expect(notes("מחשב")).toEqual(["מחשב"]);
+		expect(notes('הדו"ח')).toEqual(["הדוח", "דוח"]);
+		expect(notes("לחם")).toEqual(["לחם"]);
+	});
+
+	it("says a query word typed with the article stands also for the word without it", () => {
+		const forms = new Map();
+		tokenize("המחשב", { forms });
+		expect(forms.get("המחשב")).toEqual({ bare: "מחשב", prefix: true });
+	});
+});
