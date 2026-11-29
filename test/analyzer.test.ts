@@ -298,8 +298,11 @@ describe("French and Italian elision", () => {
 		expect(tokenize("l'eau d'un ami qu'il", { parts: true })).toEqual(
 			expect.arrayContaining(["eau", "un", "ami", "il"]),
 		);
-		expect(tokenize("l'eau")).toEqual(["eau"]);
-		expect(tokenize("d'un")).toEqual(["un"]);
+		// A short word keeps its elision (qu'il is not Italian il): the joined form, indexed too.
+		expect(tokenize("l'eau")).toEqual(["leau"]);
+		expect(tokenize("qu'il")).toEqual(["quil"]);
+		expect(tokenize("l'eau d'un", { parts: true })).toEqual(expect.arrayContaining(["leau", "eau", "dun", "un"]));
+		expect(tokenize("d'un")).toEqual(["dun"]);
 		expect(tokenize("l’environnement")).toEqual(["environnement"]);
 		expect(tokenize("dell'arte")).toEqual(["arte"]);
 		// Not a word that only has an apostrophe in it.

@@ -216,6 +216,11 @@ describe("scripts", () => {
 		expect(cutExcerpt("ממחשב", ["מחשב"])).toBeNull();
 	});
 
+	it("marks an elided or contracted word indexed joined (qu'il, don't)", () => {
+		expect(marked(cut("Il dit qu’il viendra", ["quil"]))).toEqual(["qu’il"]);
+		expect(marked(cut("I don't know", ["dont"]))).toEqual(["don't"]);
+	});
+
 	it("marks a whole word that a shorter term begins, and finds a phrase with a joined Persian word", () => {
 		expect(findHits("مستشرقین و مستشرق", ["مستشرقين", "مستشرق"], { whole: true })).toEqual([
 			[0, 8],

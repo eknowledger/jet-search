@@ -436,9 +436,11 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 	};
 	let prevRun = "";
 	let prevEnd = -1;
+	let skipTo = -1;
 	for (const m of src.matchAll(RUN)) {
 		const run = m[0];
 		const at = m.index ?? 0;
+		if (at < skipTo) continue;
 		// Written apart, also indexed as written joined: a name (عبد الله, عبدالله), and Persian's verb prefix
 		// and plural endings (می خوام, کتاب ها), which are written joined, apart or with a non-joiner.
 		if (opts.parts && prevEnd === at - 1 && src[prevEnd] === " ") {
@@ -458,6 +460,13 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 		) {
 			flush();
 			end = -1;
+			// Indexed joined too (quil); a query takes the joined form for a short word (qu'il, not il).
+			const after = /^[\p{L}\p{M}\p{N}]+/u.exec(src.slice(at + run.length + 1))?.[0] ?? "";
+			if (opts.parts) out.push(normalize(run + after));
+			else if ([...after].length <= 3) {
+				out.push(normalize(run + after));
+				skipTo = at + run.length + 1 + after.length;
+			}
 			continue;
 		}
 		const sep = end >= 0 && at === end + 1 ? src.charCodeAt(end) : 0;

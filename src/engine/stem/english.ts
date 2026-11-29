@@ -243,7 +243,15 @@ export const englishForm = (a: string, b: string): boolean => {
 		// A doubled last letter before the ending (running, stopped).
 		return ENDINGS.has(t) || (n > 0 && t[0] === w[n - 1] && ENDINGS.has(t.slice(1)));
 	};
-	return tail(a) && tail(b);
+	if (!tail(a) || !tail(b)) return false;
+	// An e left on one side only goes before an ending that starts with a vowel (hope, hoping; store, stored);
+	// otherwise it is another language's word (parte, parts; persone, person; ambiente, ambient).
+	const ta = a.slice(n);
+	const tb = b.slice(n);
+	const vowelEnd = (t: string): boolean => /^(?:ing|ed|er|ers|est|es|y|ies|ied)$/u.test(t);
+	if (ta === "e") return vowelEnd(tb);
+	if (tb === "e") return vowelEnd(ta);
+	return true;
 };
 
 /** The same word in the other of British and American spelling. */

@@ -63,7 +63,25 @@ const remember = <K, V>(map: Map<K, V>, key: K, value: V, size: number): V => {
  * kept (مستشرقين beside مستشرق): with whole words only, the longer one is a hit the shorter is not.
  */
 const prepare = (terms: readonly string[]): string[] =>
-	[...new Set(terms.map(normalize).filter((t) => t.length > 0))].sort((a, b) => b.length - a.length);
+	[
+		...new Set(
+			terms
+				.map(normalize)
+				.filter((t) => t.length > 0)
+				.flatMap(withApostrophe),
+		),
+	].sort((a, b) => b.length - a.length);
+
+/** Elided and contracted words are indexed joined (quil, leau, dont): as the text writes them, too. */
+const ELIDED = /^(l|d|j|m|n|s|t|c|qu|jusqu|lorsqu|puisqu|dell|all|dall|nell|sull|un)([a-z\u00e0-\u00ff].*)$/u;
+const withApostrophe = (t: string): string[] => {
+	const e = ELIDED.exec(t);
+	const out = [t];
+	if (e) out.push(`${e[1]}'${e[2]}`, `${e[1]}\u2019${e[2]}`);
+	const n = /^([a-z]+n)t$/u.exec(t);
+	if (n) out.push(`${n[1]}'t`, `${n[1]}\u2019t`);
+	return out;
+};
 
 const JOINED = /^[\u0600-\u06ff\u05d0-\u05ea]/;
 
