@@ -1156,6 +1156,9 @@ export class DocRouter {
 	): Promise<DocExcerpt[]> {
 		await this.open();
 		const words = terms ?? this.query(text, { limit: 1 }).terms;
+		// The terms are whole words; the last word as typed may still be growing.
+		const q = parseQuery(text);
+		const typing = q.lastIsPrefix ? q.words.at(-1) : undefined;
 		const out: DocExcerpt[] = [];
 		for (const it of items) {
 			const row = this.byPath.get(it.path);
@@ -1163,7 +1166,7 @@ export class DocRouter {
 			const units = await this.unitsNear(row, it.n);
 			const u = units.find((x) => x[0] === it.n) ?? units.find((x) => x[0] > 0) ?? units[0];
 			if (!u) continue;
-			const x = cutExcerpt(u[2], [...words]);
+			const x = cutExcerpt(u[2], [...words], { whole: true, ...(typing ? { typing } : {}) });
 			out.push({
 				path: it.path,
 				n: u[0],

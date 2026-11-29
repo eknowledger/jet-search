@@ -181,11 +181,22 @@ const compose = (text: string): Composed => {
  */
 const nextChar = (s: string, i: number): number => i + ((s.codePointAt(i) ?? 0) > 0xffff ? 2 : 1);
 
+/**
+ * Whole words only: a bounded term's hit must end its word too (or a part of it: NebulaSDK, COVID19), but
+ * for the word still being typed (`typing`), which a longer word may start.
+ */
+type Whole = { typing: string | null } | null;
+
 /** The next hit from `re.lastIndex`: a match that really starts a word (group 1 is a bounded term). */
-const nextHit = (re: RegExp, scan: string, joined: boolean): RegExpExecArray | null => {
+const nextHit = (re: RegExp, scan: string, joined: boolean, whole: Whole = null): RegExpExecArray | null => {
 	for (let m = re.exec(scan); m; m = re.exec(scan)) {
 		const i = m.index;
-		if (m[1] === undefined || startsWord(scan, i) || (joined && prefixStart(scan, i) >= 0)) return m;
+		if (m[1] === undefined || startsWord(scan, i) || (joined && prefixStart(scan, i) >= 0)) {
+			const end = i + m[0].length;
+			if (!whole || m[1] === undefined || endsWord(scan, end)) return m;
+			const { typing } = whole;
+			if (typing && normalize(scan.slice(i, wordEnd(scan, i, end))).startsWith(typing)) return m;
+		}
 		re.lastIndex = nextChar(scan, i);
 	}
 	return null;
@@ -247,6 +258,11 @@ export const cutExcerpt = (
 		exact?: readonly string[];
 		/** The last word while it is still being typed: a longer word that starts with it counts fully. */
 		typing?: string;
+		/**
+		 * Terms are whole words (a search's terms): a longer word that only starts with one is not a hit
+		 * ("לב" is not in "לבנות", "sử dụng" not in "subsistence"), but for the word being typed.
+		 */
+		whole?: boolean;
 	} = {},
 ): Excerpt | null => {
 	const cmp = composed(text);
@@ -278,7 +294,12 @@ const excerptIn = (
 	// One term and no words as typed: every hit is the same word, so the first is as good as any. With
 	// words as typed, "world" is still told from its form "worlds".
 	const single = c.terms.length <= 1 && !exact.length;
-	for (let m = nextHit(re, scan, c.joined); m && found.length <= MORE_CAP; m = nextHit(re, scan, c.joined)) {
+	const whole: Whole = opts.whole ? { typing } : null;
+	for (
+		let m = nextHit(re, scan, c.joined, whole);
+		m && found.length <= MORE_CAP;
+		m = nextHit(re, scan, c.joined, whole)
+	) {
 		const at = hitStart(scan, m.index, c.joined);
 		const end = wordEnd(text, m.index, m.index + m[0].length);
 		// Chinese, Japanese and Korean pairs overlap (デー, ータ): look again from the next character,
@@ -378,7 +399,7 @@ const excerptIn = (
 export const findHits = (
 	text: string,
 	terms: readonly string[],
-	opts: { limit?: number; scanLimit?: number } = {},
+	opts: { limit?: number; scanLimit?: number; whole?: boolean } = {},
 ): Array<[number, number]> => {
 	const cmp = composed(text);
 	if (!cmp) return hitsIn(text, terms, opts);
@@ -389,7 +410,7 @@ export const findHits = (
 const hitsIn = (
 	text: string,
 	terms: readonly string[],
-	opts: { limit?: number; scanLimit?: number },
+	opts: { limit?: number; scanLimit?: number; whole?: boolean },
 ): Array<[number, number]> => {
 	const cap = opts.limit ?? HIT_LIMIT;
 	const scan = scanned(text, opts.scanLimit);
@@ -399,7 +420,7 @@ const hitsIn = (
 	if (!re) return out;
 	re.lastIndex = 0;
 	while (out.length < cap) {
-		const m = nextHit(re, scan, c.joined);
+		const m = nextHit(re, scan, c.joined, opts.whole ? { typing: null } : null);
 		if (!m) break;
 		out.push([hitStart(scan, m.index, c.joined), wordEnd(text, m.index, m.index + m[0].length)]);
 	}

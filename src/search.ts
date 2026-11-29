@@ -832,6 +832,7 @@ export class Search {
 				const ex = cutExcerpt(withoutTitleLine(await this.app.vault.cachedRead(file), r.title), terms, {
 					exact,
 					typing,
+					whole: true,
 				});
 				if (ex) {
 					out.set(r.path, { text: ex.text, marks: ex.marks, more: ex.more, offset: ex.offset });
@@ -840,7 +841,7 @@ export class Search {
 				// Not in the body: a property holds it (the "summary" badge).
 				for (const f of properties(this.app.metadataCache.getFileCache(file) ?? {})) {
 					const value = f.text.slice(f.text.indexOf(": ") + 2);
-					const px = cutExcerpt(value, terms, { exact, typing });
+					const px = cutExcerpt(value, terms, { exact, typing, whole: true });
 					if (!px) continue;
 					out.set(r.path, {
 						text: px.text,

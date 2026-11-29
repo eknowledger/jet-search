@@ -223,6 +223,18 @@ describe("scripts", () => {
 		expect(marked(cut("chaque l'environnement compte", ["environnement"]))).toEqual(["environnement"]);
 	});
 
+	it("with whole words, marks a word only when it ends there too, but for the word being typed", () => {
+		const whole = (text: string, terms: string[], typing?: string) =>
+			marked(cutExcerpt(text, terms, { whole: true, ...(typing ? { typing } : {}) }) as Excerpt);
+		expect(cutExcerpt("בלבד לבקר לבנות", ["לב"], { whole: true })).toBeNull();
+		expect(whole("בלבד יש לב", ["לב"])).toEqual(["לב"]);
+		expect(cutExcerpt("subsistence", ["su"], { whole: true })).toBeNull();
+		// A part of a word is a word (NebulaSDK, COVID19), and the word being typed may grow.
+		expect(whole("the NebulaSDK docs", ["nebula"])).toEqual(["Nebula"]);
+		expect(whole("a lantern here", ["lan"], "lan")).toEqual(["lantern"]);
+		expect(whole("المكتبة كبيرة", ["مكتبه"])).toEqual(["المكتبة"]);
+	});
+
 	it("matches Thai words from the segmenter inside a run", () => {
 		expect(marked(cut("ภาษาไทยง่าย", ["ไทย"]))).toEqual(["ไทย"]);
 	});

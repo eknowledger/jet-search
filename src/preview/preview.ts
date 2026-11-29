@@ -429,7 +429,7 @@ export class Preview {
 		for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
 		for (const node of nodes) {
 			const t = node.data;
-			const hits = findHits(t, terms, { limit: 50 });
+			const hits = findHits(t, terms, { limit: 50, whole: true });
 			if (!hits.length) continue;
 			let rest: Text = node;
 			let done = 0;
