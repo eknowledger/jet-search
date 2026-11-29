@@ -176,8 +176,18 @@ export const interpret = (
 	};
 	const flushAt = (): void => {
 		if (at && at.any && at.text) doc.cnt.actualText = (doc.cnt.actualText || 0) + 1;
+		// ActualText is in reading order, glyphs come in screen order and right-to-left runs are turned around later: so
+		// right-to-left ActualText is put in screen order first
 		if (at && at.any && at.text)
-			emit(at.text, at.x, at.y, (at.x1 - at.x) * at.ux + (at.y1 - at.y) * at.uy, at.fs, at.ux, at.uy);
+			emit(
+				RTL_RE.test(at.text) ? bidiFix(at.text) : at.text,
+				at.x,
+				at.y,
+				(at.x1 - at.x) * at.ux + (at.y1 - at.y) * at.uy,
+				at.fs,
+				at.ux,
+				at.uy,
+			);
 		at = null;
 	};
 	const showString = (bytes: Uint8Array): { str: string; adv: number; trail: number } | undefined => {

@@ -212,6 +212,14 @@ describe("pdf reader: layout", () => {
 		expect(read(bytes).units[0]!.text).toBe("שלום");
 	});
 
+	it("keeps right-to-left ActualText in its reading order", () => {
+		// the span's glyphs say nothing; its ActualText gives the word "kitab" in reading order
+		const bytes = textPdf([
+			"BT /F1 12 Tf 300 700 Td /Span <</ActualText <FEFF0643062A06270628>>> BDC (abcd) Tj EMC ET",
+		]);
+		expect(read(bytes).units[0]!.text).toBe("كتاب");
+	});
+
 	it("keeps a Hebrew word whole when its vowel mark is drawn over a letter that comes after it", () => {
 		// a simple font: codes a.. = shin, qamats, lamed, vav, final mem; letters 500 wide, the mark none
 		const cmap = [
