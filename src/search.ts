@@ -1,6 +1,7 @@
 import { type App, type CachedMetadata, getAllTags, parseFrontMatterAliases, Platform, type TFile } from "obsidian";
 import { type JetData, frecency } from "./data";
 import { runPhrases } from "./engine/analyzer";
+import { parseQuery } from "./engine/query";
 import { cutExcerpt } from "./excerpt/excerpt";
 import { boostSequences, filterPhrases, PHRASE_CHECK_LIMIT, quotedPhrases } from "./rank";
 import { iconOf } from "./host";
@@ -656,6 +657,7 @@ export class Search {
 			tier0 = tier0.filter((h) => !left.has(this.pathOf.get(h.id) ?? ""));
 		}
 		const sureTitle = tier0.some((h) => !h.near);
+		const queryWords = this.current ? parseQuery(this.current.text).words.length : 0;
 		let sure = sureTitle ? Number.POSITIVE_INFINITY : 0;
 		for (const h of reply?.hits ?? []) if (h.edits === 0 && h.matched > sure) sure = h.matched;
 		const most = Math.max(0, ...(reply?.hits ?? []).map((h) => h.matched));
@@ -701,6 +703,7 @@ export class Search {
 					hit: { terms: reply?.terms ?? [], offset: ex?.reason ? undefined : ex?.offset },
 					...(h.matched > 0 && h.exact >= h.matched ? { asTyped: true } : {}),
 					...(h.edits > 0 ? { near: true } : {}),
+					...(h.matched < queryWords ? { partial: true } : {}),
 					...(ex?.reason ? { reasons: [...this.reasons(h.path), ex.reason] } : {}),
 				}),
 			);

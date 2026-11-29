@@ -206,6 +206,17 @@ describe("where files appear", () => {
 		expect(fuse([note("A"), note("B")], [f("x")]).map((e) => e.title)).toEqual(["A", "x", "B"]);
 	});
 
+	it("rows with only some of the words go when a note or file has them all", () => {
+		const part = <T extends object>(e: T): T => ({ ...e, partial: true });
+		const both = { ...(files[0] as FileItem), title: "do thi" };
+		expect(fuse([part(note("To do"))], [both]).map((e) => e.title)).toEqual(["do thi"]);
+		const notes: Entry[] = [{ type: "header", label: "Results", count: 1 }, part(note("To do"))];
+		const out = composeResults({ notes, files: [both], layout: "block", phase: "ready", filesOnly: false });
+		expect(out.filter((e) => e.type === "item").map((e) => (e as Item).title)).toEqual(["do thi"]);
+		// None has them all: the partial rows are all there is.
+		expect(fuse([part(note("To do"))], [part(both)]).map((e) => e.title)).toEqual(["To do", "do thi"]);
+	});
+
 	it("block: notes found only by a near spelling go when a file holds the words as typed", () => {
 		const near = <T extends object>(e: T): T => ({ ...e, near: true });
 		const notes: Entry[] = [{ type: "header", label: "Results", count: 2 }, near(note("cat")), near(note("cost"))];

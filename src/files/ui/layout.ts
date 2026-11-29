@@ -60,6 +60,8 @@ export type FileHitIn = {
 	asTyped?: boolean;
 	/** A word of it is only there as a near spelling. */
 	near?: boolean;
+	/** It holds only some of the query's words. */
+	partial?: boolean;
 };
 
 /** The name a file row shows: the file name without its extension. */
@@ -116,6 +118,7 @@ export const fileItem = (
 		hit: { terms },
 		...(h.asTyped ? { asTyped: true } : {}),
 		...(h.near ? { near: true } : {}),
+		...(h.partial ? { partial: true } : {}),
 		mtime: h.mtime,
 		ctime: h.ctime,
 		file: { kind, pages: h.pages, page: best.n, units, size: h.size },
@@ -173,9 +176,20 @@ export const fuse = (notes: readonly Item[], files: readonly Item[]): Item[] => 
 	const out: Item[] = [];
 	const typed = (e: Item): boolean => e.asTyped === true;
 	const sure = notes.some(typed) || files.some(typed);
+	// A row with only some of the words goes when a note or file has them all ("do thi": not every To-do note).
+	const full = notes.some((e) => !e.partial) || files.some((e) => !e.partial);
+	const keep = (e: Item): boolean => !(full && e.partial === true);
 	const not = (e: Item): boolean => e.asTyped !== true && !(sure && e.near === true);
-	turns(notes.filter(typed), files.filter(typed), out);
-	turns(notes.filter(not), files.filter(not), out);
+	turns(
+		notes.filter((e) => typed(e) && keep(e)),
+		files.filter((e) => typed(e) && keep(e)),
+		out,
+	);
+	turns(
+		notes.filter((e) => not(e) && keep(e)),
+		files.filter((e) => not(e) && keep(e)),
+		out,
+	);
 	return out;
 };
 
@@ -230,7 +244,9 @@ export const composeResults = (c: Compose): Entry[] => {
 	// Rows found only by a near spelling go when a note or file holds the words as typed (as in `fuse`).
 	const typed = (e: Entry): boolean => e.type === "item" && e.asTyped === true;
 	const sure = c.notes.some(typed) || files.some(typed);
-	const near = (e: Entry): boolean => sure && e.type === "item" && e.near === true && !e.dim;
+	const full = c.notes.some((e) => e.type === "item" && !e.dim && !e.partial) || files.some((e) => !e.partial);
+	const near = (e: Entry): boolean =>
+		e.type === "item" && !e.dim && ((sure && e.near === true) || (full && e.partial === true));
 	const notes = c.notes.some(near) ? recount(c.notes.filter((e) => !near(e))) : c.notes;
 	// The files that hold the words as typed first, as in the merged list (الإنسان before الإنسانية only).
 	const kept = [...files.filter((e) => !near(e) && typed(e)), ...files.filter((e) => !near(e) && !typed(e))];

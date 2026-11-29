@@ -4,6 +4,7 @@
  * longer and never for a cold worker; after that, files only ever join below what is drawn (the window
  * keeps them below the selection). Answers for an older search are dropped.
  */
+import { parseQuery } from "../../engine/query";
 import type { Entry } from "../../modal/jet-modal";
 import type { Filter } from "../../filters/filter";
 import type { Where } from "../../scopes/where";
@@ -258,6 +259,7 @@ export class FilesSearch {
 			const limit = filters.length || scope ? 200 : FILE_ROWS * 2;
 			const r = await api.query(text, { limit, ...(meaning === false ? { meaning: false } : {}) });
 			if (!r || seq !== this.seq) return;
+			const queryWords = parseQuery(text).words.length;
 			const kept = r.hits.filter((h) => {
 				const st = this.d.stat(h.path);
 				if (!st || !w.keep(h.path, st)) return false;
@@ -271,9 +273,10 @@ export class FilesSearch {
 					const m = h.meaning ? { meaning: { by: h.meaning.by } } : {};
 					const asTyped = h.matched > 0 && (h.exact ?? 0) >= h.matched ? { asTyped: true } : {};
 					const near = h.edits ? { near: true } : {};
+					const partial = !h.meaning && h.matched < queryWords ? { partial: true } : {};
 					return [
 						fileItem(
-							{ path: h.path, pages: h.pages, units, ...st, ...m, ...asTyped, ...near },
+							{ path: h.path, pages: h.pages, units, ...st, ...m, ...asTyped, ...near, ...partial },
 							lines,
 							r.terms,
 							now,

@@ -68,6 +68,8 @@ export type Entry =
 			asTyped?: boolean;
 			/** Found only by a near spelling of a word: left out of the list when a row holds the words as typed. */
 			near?: boolean;
+			/** Holds only some of the query's words: left out when another row holds them all. */
+			partial?: boolean;
 			/** Why it matched beyond the text: "type = status-report", "via project", "summary". */
 			reasons?: string[];
 			/** For sorting. */
