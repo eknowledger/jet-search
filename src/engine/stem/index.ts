@@ -5,6 +5,7 @@
  */
 
 import { stemArabic } from "./arabic";
+import { stemCzech } from "./czech";
 import { stemDanish } from "./danish";
 import { stemDutch } from "./dutch";
 import { stemEnglish } from "./english";
@@ -13,6 +14,7 @@ import { stemGerman } from "./german";
 import { stemGreek } from "./greek";
 import { stemItalian } from "./italian";
 import { stemNorwegian } from "./norwegian";
+import { stemPolish } from "./polish";
 import { stemPortuguese } from "./portuguese";
 import { stemRussian } from "./russian";
 import { stemSpanish } from "./spanish";
@@ -37,7 +39,9 @@ export type StemLanguage =
 	| "nb"
 	| "da"
 	| "el"
-	| "tr";
+	| "tr"
+	| "pl"
+	| "cs";
 
 /**
  * The stemmer of each language: Snowball (adapted to unaccented input) for the Latin-script languages
@@ -58,6 +62,8 @@ export const STEMMERS: Record<StemLanguage, Stemmer> = {
 	da: stemDanish,
 	el: stemGreek,
 	tr: stemTurkish,
+	pl: stemPolish,
+	cs: stemCzech,
 };
 
 /** Every language with a stemmer, English first (the default). */

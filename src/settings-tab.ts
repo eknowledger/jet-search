@@ -61,6 +61,8 @@ const LANGUAGE_NAMES: Record<string, string> = {
 	da: "Danish",
 	el: "Greek",
 	tr: "Turkish",
+	pl: "Polish",
+	cs: "Czech",
 };
 
 /** Control keys of the word-forms toggles: `stem:<language>`. */

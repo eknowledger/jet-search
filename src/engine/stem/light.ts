@@ -9,9 +9,13 @@ export type Ending = readonly [ending: string, keep: number, after?: string];
 /**
  * The light stemmer of a list of endings: the longest ending that ends the word, leaves `keep` letters
  * (code units) and follows one of its `after` letters goes; else the next longest that does; else none.
- * The endings are grouped by their last letter, so a word tests only those that can end it.
+ * The endings are grouped by their last letter, so a word tests only those that can end it. Words in
+ * `whole` stay as they are (an ending that is the word's own, where the guards cannot tell).
  */
-export const lightStemmer = (endings: readonly Ending[]): ((word: string) => string) => {
+export const lightStemmer = (
+	endings: readonly Ending[],
+	whole: ReadonlySet<string> = new Set(),
+): ((word: string) => string) => {
 	const byLast = new Map<number, Ending[]>();
 	for (const e of [...endings].sort((a, b) => b[0].length - a[0].length)) {
 		const c = e[0].charCodeAt(e[0].length - 1);
@@ -21,7 +25,7 @@ export const lightStemmer = (endings: readonly Ending[]): ((word: string) => str
 	}
 	return (word) => {
 		const list = byLast.get(word.charCodeAt(word.length - 1));
-		if (list === undefined) return word;
+		if (list === undefined || whole.has(word)) return word;
 		for (const [ending, keep, after] of list) {
 			const k = word.length - ending.length;
 			if (k < keep || !word.endsWith(ending)) continue;

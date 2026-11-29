@@ -560,6 +560,35 @@ describe("Turkish (light stemmer)", () => {
 	});
 });
 
+describe("Polish and Czech (light stemmers)", () => {
+	it("join case and number forms", () => {
+		sameStem("pl", ["kolor", "kolory", "koloru", "kolorem", "kolorów", "kolorami", "kolorach", "kolorom"]);
+		sameStem("pl", ["kobieta", "kobiety", "kobietę", "kobietą", "kobietami", "kobietach"]);
+		sameStem("pl", ["system", "systemy", "systemu", "systemem", "systemów"]);
+		sameStem("pl", ["problem", "problemy", "problemu", "problemem"]);
+		sameStem("pl", ["zapach", "zapachy", "zapachu"]);
+		sameStem("pl", ["dobry", "dobrego", "dobrym", "dobrych", "dobrymi"]);
+		sameStem("cs", ["hrad", "hradu", "hrady", "hradech", "hradům"]);
+		sameStem("cs", ["student", "studenta", "studentovi", "studentem", "studenti", "studentů"]);
+		sameStem("cs", ["knihy", "knihu", "knihou", "knihami", "knihách"]);
+		sameStem("cs", ["nového", "nových", "novými"]);
+		sameStem("cs", ["systém", "systému", "systémy", "systémem"]);
+		sameStem("cs", ["problém", "problému", "problémy"]);
+	});
+
+	it("keep short words and look-alikes apart", () => {
+		differentStems("pl", "list", "lista");
+		differentStems("pl", "kolor", "kolorowy");
+		differentStems("pl", "kot", "kota");
+		differentStems("pl", "kos", "kosa");
+		differentStems("cs", "list", "lišta");
+		differentStems("cs", "most", "mostek");
+		differentStems("cs", "Praha", "práh");
+		expect(stem("pl", "dom")).toBe("dom");
+		expect(stem("cs", "žena")).toBe("zena");
+	});
+});
+
 describe("stemmable", () => {
 	it("applies Latin-script stemmers to Latin words and the Arabic one to Arabic words", () => {
 		expect(stemmable("en", "running")).toBe(true);
@@ -602,6 +631,8 @@ const ENDINGS: Record<StemLanguage, readonly string[]> = {
 	da: ["", "e", "en", "ene", "er", "erne", "et", "hed", "hedens", "s", "gd", "lig", "elig", "lost"],
 	el: ["", "οσ", "ου", "οι", "ων", "ουσ", "α", "ασ", "εσ", "ησ", "ιου", "ματα", "ουμε", "ονται"],
 	tr: ["", "lar", "ler", "i", "in", "nin", "da", "ten", "ya", "imiz", "si", "lari", "ligi", "abi"],
+	pl: ["", "a", "y", "u", "em", "ow", "ami", "ach", "om", "ego", "ych", "ymi", "owie", "iemu"],
+	cs: ["", "a", "y", "u", "em", "ovi", "ami", "ech", "um", "eho", "ych", "ymi", "ou", "imu"],
 	ru: ["", "а", "ами", "ов", "ому", "ыми", "ейшими", "ость", "ившись", "ался", "ющий", "ает", "ить", "ии"],
 };
 const LATIN_LETTERS = "aeiouybcdfghjklmnprstvwxz";
