@@ -24,6 +24,10 @@ const SUFFIXES: ReadonlyArray<readonly [string, number]> = [
 	["يه", 4],
 	["ه", 4],
 	["ي", 4],
+	// Urdu: plural and oblique endings (مراسلہ, مراسلے, مراسلوں; کتابیں).
+	["\u0648\u06ba", 4],
+	["\u064a\u06ba", 4],
+	["\u06d2", 4],
 ];
 
 const ALLAH = new Set(["\u0644\u0647", "\u0644\u0647\u0645"]);

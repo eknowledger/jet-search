@@ -413,6 +413,11 @@ describe("Arabic (light stemmer)", () => {
 		expect(stem("ar", "كتبها")).toBe("كتب");
 	});
 
+	it("joins Urdu singular, plural and oblique forms", () => {
+		sameStem("ar", ["مراسلہ", "مراسلے", "مراسلوں"]);
+		sameStem("ar", ["کتاب", "کتابیں"]);
+	});
+
 	it("keeps a leading و of a word known as typed", () => {
 		expect(stemArabic(normalize("وزير"), true)).toBe(normalize("وزير"));
 		expect(stem("ar", "وقال")).toBe("قال");
