@@ -249,8 +249,25 @@ export const interpret = (
 			pend = 0,
 			visEnd: Mat | null = null;
 		const thr = tracked(arr, font) ?? gs.spaceThresh;
+		const flush = (): void => {
+			// explicit space glyphs after Thai, Lao, Khmer or Burmese marks (some producers put one after each cluster)
+			if (curStr.length > 2 && curStr.includes(" ")) curStr = curStr.replace(SEA_MARK_SPACE, "$1");
+			if (!curStr) return;
+			const mmEnd = visEnd || matMul(tm, gs.ctm);
+			emit(curStr, startX, startY, (mmEnd[4]! - startX) * ux + (mmEnd[5]! - startY) * uy, fsDev, ux, uy);
+			if (trail > 0 && curStr.endsWith(" "))
+				pt.runs[pt.runs.length - 1]!.tr = Math.abs(trail * (vert ? Math.hypot(m0[2]!, m0[3]!) : sx));
+		};
 		for (const el of arr) {
 			if (typeof el === "number") {
+				// a jump back of more than an em inside right-to-left text: what follows is drawn to the left of what came
+				// before (a word's halves drawn right half first), so it is a run of its own, put in place by the line
+				if (el > 1000 && !vert && !at && curStr && RTL_RE.test(curStr)) {
+					flush();
+					curStr = "";
+					visEnd = null;
+					pend = 0;
+				}
 				const d = (-el / 1000) * gs.fs * (vert ? 1 : th); // advance along the writing axis, in text space
 				pend += vert ? el : -el; // gaps add up until the next glyphs: a shift forward and back (mark positioning) is no space
 				tm = vert ? matMul([1, 0, 0, 1, 0, d], tm) : matMul([1, 0, 0, 1, d, 0], tm);
@@ -271,10 +288,8 @@ export const interpret = (
 			tm = vert ? matMul([1, 0, 0, 1, 0, r.adv], tm) : matMul([1, 0, 0, 1, r.adv, 0], tm);
 			visEnd = matMul(tm, gs.ctm); // the run ends where its last glyph ends, whatever kerning number follows
 		}
-		// explicit space glyphs after Thai, Lao, Khmer or Burmese marks (some producers put one after each cluster)
-		if (curStr.length > 2 && curStr.includes(" ")) curStr = curStr.replace(SEA_MARK_SPACE, "$1");
-		const mmEnd = visEnd || matMul(tm, gs.ctm);
 		if (at) {
+			const mmEnd = visEnd || matMul(tm, gs.ctm);
 			if (!at.any) {
 				at.any = true;
 				at.x = m0[4]!;
@@ -287,11 +302,7 @@ export const interpret = (
 			at.y1 = mmEnd[5]!;
 			return;
 		}
-		if (curStr) {
-			emit(curStr, startX, startY, (mmEnd[4]! - startX) * ux + (mmEnd[5]! - startY) * uy, fsDev, ux, uy);
-			if (trail > 0 && curStr.endsWith(" "))
-				pt.runs[pt.runs.length - 1]!.tr = Math.abs(trail * (vert ? Math.hypot(m0[2]!, m0[3]!) : sx));
-		}
+		flush();
 	};
 	const num = (i: number): number => {
 		const v = ops[i];

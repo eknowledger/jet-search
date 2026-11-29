@@ -287,6 +287,13 @@ describe("pdf reader: layout", () => {
 		});
 	};
 
+	it("reads a right-to-left word whose two halves one array draws right half first", () => {
+		// codes a.. = jeem, dal, yeh: "jadid" drawn as its right half, then a jump back left, then its left half
+		const font = { "61": "062C", "62": "062F", "63": "06CC", "64": "0645" };
+		const bytes = mappedPdf(font, "BT /F1 12 Tf 300 700 Td [(ba) 2000 (bc)] TJ ET");
+		expect(read(bytes).units[0]!.text).toBe("جدید");
+	});
+
 	it("keeps the letters of an Arabic ligature glyph in the order its ToUnicode gives them", () => {
 		// codes: a = the ya-ra ligature, b = beh, c = kaf, d = meem, e = the lam-alef ligature, f = seen
 		const font = { "61": "064A0631", "62": "0628", "63": "0643", "64": "0645", "65": "06440627", "66": "0633" };
