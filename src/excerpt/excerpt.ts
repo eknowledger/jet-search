@@ -1,5 +1,16 @@
 import { normalize, tokenize } from "../engine/analyzer";
-import { afterArticle, clusterEnd, clusterStart, endsWord, foldAt, inWord, isFree, startsWord, wordEnd } from "./chars";
+import {
+	afterArticle,
+	articleStart,
+	clusterEnd,
+	clusterStart,
+	endsWord,
+	foldAt,
+	inWord,
+	isFree,
+	startsWord,
+	wordEnd,
+} from "./chars";
 import { cutWindow, simplify } from "./display";
 import { isLatin, LATIN_FOLDS, MAY_FOLD, present, termsSource, variantClass, variantsFor } from "./fold";
 
@@ -190,6 +201,13 @@ const nextHit = (re: RegExp, scan: string, arabic: boolean): RegExpExecArray | n
 	return null;
 };
 
+/** Where a hit's word starts: an Arabic word with the article is marked whole (البيئة, not بيئة). */
+const hitStart = (scan: string, i: number, arabic: boolean): number => {
+	if (!arabic || startsWord(scan, i)) return i;
+	const a = articleStart(scan, i);
+	return a >= 0 ? a : i;
+};
+
 const scanned = (text: string, scanLimit: number | undefined): string => {
 	const limit = Math.max(0, scanLimit ?? SCAN_LIMIT);
 	return limit < text.length ? text.slice(0, limit) : text;
@@ -271,13 +289,14 @@ const excerptIn = (
 	// words as typed, "world" is still told from its form "worlds".
 	const single = c.terms.length <= 1 && !exact.length;
 	for (let m = nextHit(re, scan, c.arabic); m && found.length <= MORE_CAP; m = nextHit(re, scan, c.arabic)) {
+		const at = hitStart(scan, m.index, c.arabic);
 		const end = wordEnd(text, m.index, m.index + m[0].length);
 		// Chinese, Japanese and Korean pairs overlap (デー, ータ): look again from the next character,
 		// so the whole word is marked, not every other pair.
 		if (isFree(m[0])) re.lastIndex = nextChar(scan, m.index);
 		// Only the hits the choice can look at are told apart by word (the rest are counted).
 		if (single || found.length >= GROUPED) {
-			found.push({ at: m.index, end, group: "", weight: 0 });
+			found.push({ at, end, group: "", weight: 0 });
 			continue;
 		}
 		const word = normalize(text.slice(m.index, end));
@@ -286,7 +305,7 @@ const excerptIn = (
 		const own = exact.find((w) => word.startsWith(w) || w.startsWith(word));
 		const full = own !== undefined && (word === own || (typing === own && word.startsWith(own)));
 		const term = own ?? c.terms.find((t) => word.startsWith(t)) ?? word;
-		found.push({ at: m.index, end, group: own ? `w:${own}` : `t:${term}`, weight: full ? 1 : 0.5 });
+		found.push({ at, end, group: own ? `w:${own}` : `t:${term}`, weight: full ? 1 : 0.5 });
 	}
 	const first = found[0];
 	if (!first) return null;
@@ -392,7 +411,7 @@ const hitsIn = (
 	while (out.length < cap) {
 		const m = nextHit(re, scan, c.arabic);
 		if (!m) break;
-		out.push([m.index, wordEnd(text, m.index, m.index + m[0].length)]);
+		out.push([hitStart(scan, m.index, c.arabic), wordEnd(text, m.index, m.index + m[0].length)]);
 	}
 	return out;
 };

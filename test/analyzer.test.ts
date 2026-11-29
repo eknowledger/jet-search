@@ -75,11 +75,40 @@ describe("digits", () => {
 });
 
 describe("Arabic spellings", () => {
+	it("takes ال for the article only with a plain alef, never أل, إل or آل", () => {
+		expect(notes("ألم")).toEqual(["الم"]);
+		expect(notes("آلاف")).toEqual(["الاف"]);
+		expect(notes("إلهام")).toEqual(["الهام"]);
+		expect(notes("الإلهام")).toEqual(["الالهام", "الهام"]);
+		expect(notes("وبالكتاب")).toEqual(["وبالكتاب", "كتاب"]);
+		expect(notes("ٱلكتاب")).toEqual(["الكتاب", "كتاب"]);
+	});
+
+	it("keeps Allah's name whole: الله is not the article on له", () => {
+		expect(notes("الله والله اللهم")).toEqual(["الله", "والله", "اللهم"]);
+	});
+
 	it("writes a hamza before و on a و seat, so مسئولية and مسؤولية are one word", () => {
 		expect(tokenize("مسئولية")).toEqual(tokenize("مسؤولية"));
 		expect(tokenize("شئون")).toEqual(tokenize("شؤون"));
 		expect(tokenize("مرءوس")).toEqual(tokenize("مرؤوس"));
 		// Elsewhere ئ stays a ي seat.
 		expect(tokenize("بئر")).toEqual(["بير"]);
+	});
+
+	it("says for a query word whether it had the article, and whether it may stand for longer words", () => {
+		const form = (w: string) => {
+			const forms = new Map();
+			const [t] = tokenize(w, { forms });
+			return forms.get(t);
+		};
+		expect(form("الكتاب")).toEqual({ bare: "كتاب", prefix: true });
+		expect(form("الحب")).toEqual({ bare: "حب", prefix: true });
+		expect(form("ألم")).toEqual({ bare: null, prefix: false });
+		expect(form("آلاف")).toEqual({ bare: null, prefix: false });
+		expect(form("إلهام")).toEqual({ bare: null, prefix: true });
+		// ال and one letter: too short to stand for longer words.
+		expect(form("الم")).toEqual({ bare: null, prefix: false });
+		expect(form("كتاب")).toEqual({ bare: null, prefix: true });
 	});
 });

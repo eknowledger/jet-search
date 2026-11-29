@@ -118,16 +118,24 @@ const ALIF = "\u0627\u0622\u0623\u0625\u0671";
 const PREPOSITION = "\u0648\u0628\u0643\u0641";
 const LAM = "\u0644";
 
-/** Whether `i` follows an Arabic article at a word start (al-, wal-, bil-, kal-, fal-, lil-), marks allowed. */
-export const afterArticle = (text: string, i: number): boolean => {
+/**
+ * Where the Arabic article before `i` starts, when `i` follows one at a word start (al-, wal-, bil-, kal-,
+ * fal-, lil-), marks allowed; -1 when it does not.
+ */
+export const articleStart = (text: string, i: number): number => {
 	const lam = baseBefore(text, i);
-	if (lam < 0 || text[lam] !== LAM) return false;
+	if (lam < 0 || text[lam] !== LAM) return -1;
 	const a = baseBefore(text, lam);
-	if (a < 0 || !(ALIF.includes(text[a] ?? "x") || text[a] === LAM)) return false;
+	if (a < 0 || !(ALIF.includes(text[a] ?? "x") || text[a] === LAM)) return -1;
 	const b = baseBefore(text, a);
-	if (!isLetter(kindAt(text, b))) return true;
-	return text[a] !== LAM && PREPOSITION.includes(text[b] ?? "x") && !isLetter(kindAt(text, baseBefore(text, b)));
+	if (!isLetter(kindAt(text, b))) return a;
+	return text[a] !== LAM && PREPOSITION.includes(text[b] ?? "x") && !isLetter(kindAt(text, baseBefore(text, b)))
+		? b
+		: -1;
 };
+
+/** Whether `i` follows an Arabic article at a word start. */
+export const afterArticle = (text: string, i: number): boolean => articleStart(text, i) >= 0;
 
 /** Whether a word part ends at `i` (exact words, phrases): before a non-letter, a spaceless script or a part. */
 export const endsWord = (text: string, i: number): boolean => {

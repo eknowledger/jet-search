@@ -1,5 +1,5 @@
 import { noTypos } from "./analyzer";
-import { COMPOUND_LANGS, type EngineConfig, exactTerm, expand, reversedTerms, rootGroup } from "./expand";
+import { COMPOUND_LANGS, type EngineConfig, exactTerm, expand, reversedTerms, rootGroup, wordLimits } from "./expand";
 import { type ExplainOptions, explainWords, type WordsExplanation } from "./explain";
 import type { NoteInput } from "./fields";
 import { FIELDS } from "./fields";
@@ -299,7 +299,9 @@ export class JetEngine implements SearchEngine {
 		const candidates: Candidate[] = [];
 		// Each word's own expansions in every part, and in how many notes they occur (for TYPOS_BELOW).
 		const isLast = (i: number): boolean => q.lastIsPrefix && i === n - 1;
-		const own = parts.map((part) => q.words.map((w, i) => expand(part.seg, w, isLast(i), this.config, false)));
+		const own = parts.map((part) =>
+			q.words.map((w, i) => expand(part.seg, w, isLast(i), this.config, false, wordLimits(q, w))),
+		);
 		const typos = q.words.map((_, i) => this.liveNotes(parts, own, i) < TYPOS_BELOW);
 		const rare = q.words.map((w) => {
 			let notes = 0;
@@ -318,7 +320,9 @@ export class JetEngine implements SearchEngine {
 				const word = q.words[i] as string;
 				s.w++;
 				const touchedW: number[] = [];
-				const exps = typos[i] ? expand(seg, word, isLast(i), this.config, true) : (own[p]?.[i] ?? []);
+				const exps = typos[i]
+					? expand(seg, word, isLast(i), this.config, true, wordLimits(q, word))
+					: (own[p]?.[i] ?? []);
 				for (const x of exps) {
 					const term = seg.terms[x.t] as string;
 					const df = (seg.df[x.t] as number) + this.otherDf(seg, term);
@@ -491,7 +495,7 @@ export class JetEngine implements SearchEngine {
 			size: this.size,
 			typosBelow: TYPOS_BELOW,
 			expand: (seg: Segment, word: string, isLast: boolean, typos: boolean) =>
-				expand(seg, word, isLast, this.config, typos),
+				expand(seg, word, isLast, this.config, typos, wordLimits(q, word)),
 			exactTerm,
 			liveNotes: (own: Array<Array<Array<{ t: number }>>>, i: number) => this.liveNotes(parts, own, i),
 			locate: (p: string) => {

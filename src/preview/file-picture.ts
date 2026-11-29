@@ -58,6 +58,23 @@ const folded = (raw: string): { text: string; at: number[] } => {
 	return { text, at };
 };
 
+/** The Arabic article and the letters joined before it, as folded: a word with them is marked whole. */
+const ARTICLES = ["\u0627\u0644", "\u0644\u0644"].flatMap((a) =>
+	["", "\u0648", "\u0641"].flatMap((w) =>
+		(a === "\u0644\u0644" ? [""] : ["", "\u0628", "\u0643"]).map((b) => w + b + a),
+	),
+);
+const LETTER = /[\p{L}\p{M}\p{N}]/u;
+
+/** Where the word holding `low[i]` starts when an Arabic article at a word start comes just before it; else -1. */
+const articleBefore = (low: string, i: number): number => {
+	for (const a of ARTICLES) {
+		const at = i - a.length;
+		if (at >= 0 && low.startsWith(a, at) && (at === 0 || !LETTER.test(low[at - 1] as string))) return at;
+	}
+	return -1;
+};
+
 /**
  * Where the words are on the page: each text run that holds a word (at a word's start, as the index matched
  * it) gives a box, its left and width found by the run's letters measured in proportion. `measure` gives a
@@ -89,10 +106,14 @@ export const markBoxes = (
 			// the piece itself wherever it is. Other scripts: at a word's start ("tax" marks "taxes", not "syntax").
 			const unspaced = UNSPACED.test(w);
 			for (let i = low.indexOf(w); i >= 0; i = low.indexOf(w, i + 1)) {
-				if (!unspaced && i > 0 && /[\p{L}\p{N}]/u.test(low[i - 1]!)) continue;
+				let start = i;
+				if (!unspaced && i > 0 && /[\p{L}\p{N}]/u.test(low[i - 1]!)) {
+					start = articleBefore(low, i);
+					if (start < 0) continue;
+				}
 				let end = i + w.length;
 				while (!unspaced && end < low.length && /[\p{L}\p{M}\p{N}]/u.test(low[end]!)) end++;
-				const a = at[i] as number;
+				const a = at[start] as number;
 				const z = at[end] as number;
 				const before = measure(it.str.slice(0, a)) * ratio;
 				const width = measure(it.str.slice(a, z)) * ratio;

@@ -490,3 +490,30 @@ describe("words held as typed", () => {
 		expect(exact("run park")["Run.md"]).toBe(2);
 	});
 });
+
+describe("Arabic words that start like the article", () => {
+	const arabic = (): JetEngine => {
+		const e = new JetEngine();
+		e.build([
+			note("Pain.md", "شعرت بألم شديد ثم زال الألم"),
+			note("Nations.md", "الأمم المتحدة والمجلس"),
+			note("Him.md", "قال له صديقه"),
+			note("Prayer.md", "بسم الله"),
+			note("Book.md", "قرأت الكتاب"),
+		]);
+		return e;
+	};
+
+	it("finds ألم typed whole without standing for every word with ال and a م", () => {
+		expect(paths(arabic(), "ألم")).toEqual(["Pain.md"]);
+	});
+
+	it("does not take الله for the article on له", () => {
+		expect(paths(arabic(), "الله ")).toEqual(["Prayer.md"]);
+	});
+
+	it("still finds a word typed with the article in notes that have it without", () => {
+		expect(paths(arabic(), "الكتاب ")).toEqual(["Book.md"]);
+		expect(paths(arabic(), "كتاب ")).toEqual(["Book.md"]);
+	});
+});

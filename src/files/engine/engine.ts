@@ -1,4 +1,4 @@
-import { type EngineConfig, type Expansion, exactTerm, expand } from "../../engine/expand";
+import { type EngineConfig, type Expansion, exactTerm, expand, wordLimits } from "../../engine/expand";
 import type { Query } from "../../engine/query";
 import { K1 } from "../../engine/segment";
 import { buildSteps, type DocFileInput, type DocMergePart, DocSegment, mergeSteps, UnitKind } from "./segment";
@@ -363,7 +363,8 @@ export class DocEngine {
 		let ceilFile = 0;
 		for (let i = 0; i < n; i++) {
 			const word = q.words[i] as string;
-			let own = parts.map((p) => expand(p.seg, word, isLast(i), this.config, false, limits));
+			const lim = wordLimits(q, word, limits);
+			let own = parts.map((p) => expand(p.seg, word, isLast(i), this.config, false, lim));
 			let held = 0;
 			own.forEach((exps, p) => {
 				for (const x of exps) held += (parts[p] as Part).seg.df[x.t] as number;
@@ -371,7 +372,7 @@ export class DocEngine {
 			// Near spellings only for a word the index does not hold as typed: "γάτα" does not bring in "γάλα".
 			const asTyped = own.some((exps) => exps.some((x) => x.w >= EXACT_MIN && x.e === 0));
 			if (held < TYPOS_BELOW && !asTyped)
-				own = parts.map((p) => expand(p.seg, word, isLast(i), this.config, true, limits));
+				own = parts.map((p) => expand(p.seg, word, isLast(i), this.config, true, lim));
 			// The word's terms across segments, by spelling: one idf per term for every segment.
 			const byTerm = new Map<string, { w: number; e: number; at: Array<[number, number]> }>();
 			own.forEach((exps: Expansion[], p) => {

@@ -14,11 +14,14 @@ const WAW = "و";
 /** Suffixes, each removed in this order when it ends the word and two letters remain. */
 const SUFFIXES = ["ها", "ان", "ات", "ون", "ين", "يه", "ه", "ي"];
 
+const ALLAH = new Set(["\u0644\u0647", "\u0644\u0647\u0645"]);
+
 /** Light stem of a folded Arabic word. */
 export const stemArabic = (word: string): string => {
 	let w = word;
 	const p = PREFIXES.find((x) => w.length >= x.length + 2 && w.startsWith(x));
-	if (p !== undefined) w = w.slice(p.length);
+	// ال before له is Allah's name (الله, اللهم), not the article on له, "to him".
+	if (p !== undefined && !ALLAH.has(w.slice(p.length))) w = w.slice(p.length);
 	else if (w.length >= 4 && w.startsWith(WAW)) w = w.slice(1);
 	for (const s of SUFFIXES) if (w.length >= s.length + 2 && w.endsWith(s)) w = w.slice(0, -s.length);
 	return w;

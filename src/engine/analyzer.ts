@@ -11,7 +11,8 @@ const MARKS =
 	/[\u0300-\u036f\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]|\p{Variation_Selector}|\u20e3/gu;
 /**
  * The same marks removed from a text before it is cut, but for the hamza and madda over or under a
- * letter: they stay until each word is normalized, which reads them (a hamza seat before و).
+ * letter: they stay until each word is normalized, which reads them (a hamza seat before و), and a word
+ * that starts with أل, إل or آل (ألم, إلى, آلاف) is not taken for one with the article ال.
  */
 const SRC_MARKS =
 	/[\u0300-\u036f\u0591-\u05c7\u0610-\u061a\u064b-\u0652\u0656-\u065f\u0670\u06d6-\u06ed]|\p{Variation_Selector}|\u20e3/gu;
@@ -47,9 +48,18 @@ const CJK_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=
 /** Scripts without spaces that need a word segmenter. */
 const SEGMENTED = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 const SEGMENTED_RUN = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{M}]+/gu;
-/** Arabic prefixes peeled to give a second form (al-, wal-, bil-, kal-, fal-, lil-). */
+/** Arabic prefixes peeled to give a second form (al-, wal-, bil-, kal-, fal-, lil-), on a normalized word. */
 const AR_PREFIX =
 	/^(?:\u0648\u0627\u0644|\u0628\u0627\u0644|\u0643\u0627\u0644|\u0641\u0627\u0644|\u0627\u0644|\u0644\u0644)/;
+/**
+ * The article on a word as cut (its hamza marks kept): ال with a plain alef (or alef wasla), after و or ف
+ * and ب or ك if any (wal-, bil-, wabil-), or لل (li- with the article). Not أل, إل or آل.
+ */
+const AR_ARTICLE = /^[\u0648\u0641]?(?:[\u0628\u0643]?[\u0627\u0671]\u0644|\u0644\u0644)/;
+/** A word that starts with an alef carrying hamza or madda, then lam (after و ف ب ك ل if any): أل, إل, آل. */
+const AR_HAMZA_LAM = /^[\u0648\u0641]?[\u0628\u0643\u0644]?(?:[\u0622\u0623\u0625]|\u0627[\u0653-\u0655])\u0644/;
+/** What follows ال in Allah's name (الله, اللهم): never the article on له, "to him". */
+const ALLAH = new Set(["\u0644\u0647", "\u0644\u0647\u0645"]);
 const ARABIC = /[\u0600-\u06ff]/;
 
 let segmenter: Intl.Segmenter | null | undefined;
@@ -120,9 +130,19 @@ const pairs = (run: string, out: string[]): void => {
 	for (let i = 0; i + 1 < chars.length; i++) out.push((chars[i] as string) + (chars[i + 1] as string));
 };
 
+/** What a query word's spelling says beyond its term (Arabic: whether it had the article). */
+export type WordForm = {
+	/** The word without its article, or null when it has none (أل in ألم is not the article). */
+	bare: string | null;
+	/** Whether the word, still being typed, may stand for longer words: not ألم for every الم… word. */
+	prefix: boolean;
+};
+
 export type TokenizeOptions = {
 	/** Also emit compound parts and Arabic article-less forms (notes: yes; queries: no). */
 	parts?: boolean;
+	/** Filled with the form of each Arabic word (queries). */
+	forms?: Map<string, WordForm>;
 };
 
 /**
@@ -198,6 +218,7 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 const word = (run: string, out: string[], opts: TokenizeOptions): void => {
 	const whole = normalize(run);
 	if (keep(whole)) out.push(whole);
+	if (opts.forms && ARABIC.test(whole)) opts.forms.set(whole, formOf(run, whole));
 	if (!opts.parts) return;
 	const ps = parts(run);
 	if (ps.length > 1)
@@ -206,16 +227,40 @@ const word = (run: string, out: string[], opts: TokenizeOptions): void => {
 			if (keep(t) && t !== whole) out.push(t);
 		}
 	if (ARABIC.test(whole)) {
-		const bare = whole.replace(AR_PREFIX, "");
-		if (bare !== whole && bare.length >= 2) out.push(bare);
+		const bare = bareOf(run);
+		if (bare && bare !== whole) out.push(bare);
 	}
 };
 
-/** An Arabic word without its article or prefix (المكتبة → مكتبة), or null. */
+/** What follows the article of an Arabic word as cut (hamza marks kept), normalized; null without one. */
+const afterArticle = (run: string): string | null => {
+	const m = AR_ARTICLE.exec(run);
+	return m ? normalize(run.slice(m[0].length)) : null;
+};
+
+/** An Arabic word as cut without its article, normalized; null when it has none. */
+const bareOf = (run: string): string | null => {
+	const bare = afterArticle(run);
+	return bare !== null && bare.length >= 2 && !ALLAH.has(bare) ? bare : null;
+};
+
+/** A query word's form, from its spelling as cut. */
+const formOf = (run: string, whole: string): WordForm => {
+	// A prefix needs two letters after the article; أل at the start folds to ال, so ألم would stand for
+	// every word with the article and a م.
+	const rest = afterArticle(run);
+	const prefix = AR_HAMZA_LAM.test(run) ? whole.length >= 5 : (rest ?? whole).length >= 2;
+	return { bare: bareOf(run), prefix };
+};
+
+/**
+ * An Arabic term without its article or prefix (المكتبة → مكتبة), or null. From the normalized term, so
+ * it cannot tell أل from ال: a query's own forms (`WordForm`) are used first.
+ */
 export const arabicBare = (term: string): string | null => {
 	if (!ARABIC.test(term)) return null;
 	const bare = term.replace(AR_PREFIX, "");
-	return bare !== term && bare.length >= 2 ? bare : null;
+	return bare !== term && bare.length >= 2 && !ALLAH.has(bare) ? bare : null;
 };
 
 /** Whether a term is from a script where typos are not tolerated (CJK pairs, segmented scripts). */

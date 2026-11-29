@@ -40,6 +40,15 @@ describe("where the words are on a drawn page", () => {
 		expect(markBoxes([item("المسئولية", 0, 100)], ["المسووليه"], same, 1, chars)).toHaveLength(1);
 	});
 
+	it("marks an Arabic word whole with its article", () => {
+		// "بشأن البيئة": the bare term matches after the article; the box covers all 6 letters of البيئة.
+		expect(markBoxes([item("بشأن البيئة", 0, 100)], ["بيئه"], same, 1, chars)).toEqual([
+			{ x: 50, y: 90, w: 60, h: 11.5 },
+		]);
+		expect(markBoxes([item("والكتاب", 0, 100)], ["كتاب"], same, 1, chars)[0]?.w).toBe(70);
+		expect(markBoxes([item("زكتاب", 0, 100)], ["كتاب"], same, 1, chars)).toEqual([]);
+	});
+
 	it("marks a piece of a word in scripts without spaces, and a word with its vowel signs", () => {
 		expect(markBoxes([item("首都東京都庁", 0, 100)], ["東京"], same, 1, chars)).toEqual([
 			{ x: 20, y: 90, w: 20, h: 11.5 },

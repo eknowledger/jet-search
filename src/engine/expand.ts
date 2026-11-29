@@ -1,4 +1,4 @@
-import { arabicBare, cjkChar, noTypos } from "./analyzer";
+import { arabicBare, cjkChar, noTypos, type WordForm } from "./analyzer";
 import { STEMMERS, type StemLanguage, stemmable } from "./stem";
 import { lowerBound, prefixRange, typoBudget, typoMatches } from "./typos";
 
@@ -11,8 +11,21 @@ import { lowerBound, prefixRange, typoBudget, typoMatches } from "./typos";
 /** What expansion reads of an index: its sorted terms and how many entries hold each. */
 export type TermTable = { readonly terms: string[]; readonly df: Uint32Array };
 
-/** Limits an engine may set for its own index (the notes engine sets none): fewer prefix expansions for a short word. */
-export type ExpandLimits = { prefixLimit?: (len: number) => number };
+/**
+ * Limits an engine may set for its own index (the notes engine sets none): fewer prefix expansions for a
+ * short word. And what the word's spelling says (`wordLimits`): its form without the Arabic article.
+ */
+export type ExpandLimits = { prefixLimit?: (len: number) => number; bare?: string | null };
+
+/** The limits for one query word, with what its spelling says (the query's `forms`). */
+export const wordLimits = (
+	q: { forms?: ReadonlyMap<string, WordForm> },
+	word: string,
+	limits: ExpandLimits = {},
+): ExpandLimits => {
+	const f = q.forms?.get(word);
+	return f ? { ...limits, bare: f.bare } : limits;
+};
 
 // Expansion weights.
 const EXACT = 1;
@@ -175,8 +188,8 @@ export const expand = (
 	};
 	const exact = exactTerm(seg, word);
 	if (exact >= 0) put(exact, EXACT, 0);
-	// Typed with the article (المكتبة): also the word without it, which notes index.
-	const bare = arabicBare(word);
+	// Typed with the article (المكتبة): also the word without it, which notes index. Not for أل (ألم).
+	const bare = limits.bare !== undefined ? limits.bare : arabicBare(word);
 	if (bare) {
 		const b = exactTerm(seg, bare);
 		if (b >= 0) put(b, EXACT * 0.95, 0);

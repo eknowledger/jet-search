@@ -187,9 +187,11 @@ describe("scripts", () => {
 	it("matches Arabic with short vowels, letter variants and the article", () => {
 		expect(marked(cut("مُحَمَّد رسول", ["محمد"]))).toEqual(["مُحَمَّد"]);
 		expect(marked(cut("قال أحمد", ["احمد"]))).toEqual(["أحمد"]);
+		// A word with the article is marked whole.
 		const x = cut("هذا هو الْكِتَابُ الجديد", ["كتاب"]);
-		expect(marked(x)).toEqual(["كِتَابُ"]);
-		expect(marked(cut("قرأت والكتاب", ["كتاب"]))).toEqual(["كتاب"]);
+		expect(marked(x)).toEqual(["الْكِتَابُ"]);
+		expect(marked(cut("قرأت والكتاب", ["كتاب"]))).toEqual(["والكتاب"]);
+		expect(marked(cut("بشأن البيئة والتنمية", ["بيئه"]))).toEqual(["البيئة"]);
 		expect(cutExcerpt("زكتاب", ["كتاب"])).toBeNull();
 		// A hamza before و on a ي seat or on the line: the analyzer writes it on a و seat.
 		expect(marked(cut("تقع المسئولية على", ["المسووليه"]))).toEqual(["المسئولية"]);

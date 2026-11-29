@@ -1,4 +1,4 @@
-import { tokenize } from "./analyzer";
+import { tokenize, type WordForm } from "./analyzer";
 
 /**
  * A query as the engine takes it (simplified): the words to find (the
@@ -15,6 +15,8 @@ export type Query = {
 	groups?: string[][];
 	phrases: string[];
 	lastIsPrefix: boolean;
+	/** What the spelling of the Arabic words says (whether each had the article), when there are any. */
+	forms?: Map<string, WordForm>;
 };
 
 export const parseQuery = (text: string): Query => {
@@ -22,13 +24,14 @@ export const parseQuery = (text: string): Query => {
 	const words: string[] = [];
 	const excluded: string[] = [];
 	const groups: string[][] = [];
+	const forms = new Map<string, WordForm>();
 	// In order: a quoted phrase's words are words as they are (`"git push --force"`);
 	// outside quotes `-word` excludes, and `#tag` / `key:value` give their value.
 	for (const m of text.matchAll(/"([^"]*)"?|[^\s"]+/gu)) {
 		if (m[1] !== undefined) {
 			const p = m[1].trim();
 			if (p) phrases.push(p);
-			words.push(...tokenize(p));
+			words.push(...tokenize(p, { forms }));
 			continue;
 		}
 		let piece = m[0];
@@ -36,16 +39,22 @@ export const parseQuery = (text: string): Query => {
 		if (minus) piece = piece.slice(1);
 		// `-status:draft` excludes the value, not every note with the word "status".
 		piece = piece.replace(/^#/, "").replace(/^[\p{L}\p{N}_-]+:(?=.)/u, "");
-		const terms = tokenize(piece);
+		const terms = tokenize(piece, { forms });
 		if (!minus) words.push(...terms);
 		else if (terms.length === 1) excluded.push(...terms);
 		else if (terms.length > 1) groups.push([...new Set(terms)]);
 	}
+	const unique = [...new Set(words)];
+	const last = unique.at(-1);
 	return {
-		words: [...new Set(words)],
+		words: unique,
 		excluded: [...new Set(excluded)],
 		...(groups.length ? { groups } : {}),
 		phrases,
-		lastIsPrefix: !/\s$/.test(text) && !text.trim().endsWith('"'),
+		lastIsPrefix:
+			!/\s$/.test(text) &&
+			!text.trim().endsWith('"') &&
+			(last === undefined || forms.get(last)?.prefix !== false),
+		...(forms.size ? { forms } : {}),
 	};
 };
