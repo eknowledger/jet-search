@@ -232,6 +232,28 @@ const SNOWBALL: Partial<Record<StemLanguage, readonly (readonly [string, string]
 		["стола", "стол"],
 		["столица", "столиц"],
 	],
+	nb: [
+		["huset", "hus"],
+		["husene", "hus"],
+		["bilen", "bil"],
+		["bilene", "bil"],
+		["bils", "bil"],
+		["gutten", "gutt"],
+		["jentene", "jent"],
+		["hardt", "hard"],
+		["vennlige", "venn"],
+		["kjorte", "kjort"],
+	],
+	da: [
+		["huse", "hus"],
+		["husene", "hus"],
+		["bilerne", "bil"],
+		["pigerne", "pig"],
+		["katten", "kat"],
+		["friheden", "frihed"],
+		["billed", "billed"],
+		["hardt", "hard"],
+	],
 };
 
 describe("Snowball sample vocabularies, unaccented", () => {
@@ -468,6 +490,24 @@ describe("Russian", () => {
 	});
 });
 
+describe("Norwegian (Bokmål) and Danish", () => {
+	it("join definite and plural forms", () => {
+		sameStem("nb", ["bil", "bilen", "biler", "bilene"]);
+		sameStem("nb", ["jente", "jenta", "jenter", "jentene"]);
+		sameStem("nb", ["bok", "bøker", "bøkene"]);
+		sameStem("da", ["hus", "huset", "huse", "husene"]);
+		sameStem("da", ["pige", "pigen", "piger", "pigerne"]);
+		sameStem("da", ["kat", "katten", "katte", "kattene"]);
+	});
+
+	it("keep words that only look like forms of each other apart", () => {
+		differentStems("nb", "bil", "bilde");
+		differentStems("nb", "hus", "huske");
+		differentStems("da", "hus", "huske");
+		differentStems("da", "bil", "billede");
+	});
+});
+
 describe("stemmable", () => {
 	it("applies Latin-script stemmers to Latin words and the Arabic one to Arabic words", () => {
 		expect(stemmable("en", "running")).toBe(true);
@@ -504,6 +544,8 @@ const ENDINGS: Record<StemLanguage, readonly string[]> = {
 	nl: ["", "en", "e", "s", "heden", "heid", "ing", "ingen", "lijk", "baar", "ig", "tje", "se"],
 	sv: ["", "a", "ar", "arna", "en", "et", "ets", "heterna", "lig", "els", "ost", "fullt", "ande"],
 	ar: ["", "ها", "ان", "ات", "ون", "ين", "يه", "ه", "ي"],
+	nb: ["", "a", "e", "en", "ene", "er", "et", "hetene", "s", "ert", "dt", "lig", "elov", "het"],
+	da: ["", "e", "en", "ene", "er", "erne", "et", "hed", "hedens", "s", "gd", "lig", "elig", "lost"],
 	ru: ["", "а", "ами", "ов", "ому", "ыми", "ейшими", "ость", "ившись", "ался", "ющий", "ает", "ить", "ии"],
 };
 const LATIN_LETTERS = "aeiouybcdfghjklmnprstvwxz";

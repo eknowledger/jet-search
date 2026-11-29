@@ -5,11 +5,13 @@
  */
 
 import { stemArabic } from "./arabic";
+import { stemDanish } from "./danish";
 import { stemDutch } from "./dutch";
 import { stemEnglish } from "./english";
 import { stemFrench } from "./french";
 import { stemGerman } from "./german";
 import { stemItalian } from "./italian";
+import { stemNorwegian } from "./norwegian";
 import { stemPortuguese } from "./portuguese";
 import { stemRussian } from "./russian";
 import { stemSpanish } from "./spanish";
@@ -19,7 +21,7 @@ import { stemSwedish } from "./swedish";
 export type Stemmer = (word: string) => string;
 
 /** Languages with a stemmer (ISO 639-1 codes). */
-export type StemLanguage = "en" | "fr" | "de" | "es" | "it" | "pt" | "nl" | "sv" | "ar" | "ru";
+export type StemLanguage = "en" | "fr" | "de" | "es" | "it" | "pt" | "nl" | "sv" | "ar" | "ru" | "nb" | "da";
 
 /**
  * The stemmer of each language: Snowball (adapted to unaccented input) for the Latin-script languages
@@ -36,10 +38,25 @@ export const STEMMERS: Record<StemLanguage, Stemmer> = {
 	sv: stemSwedish,
 	ar: stemArabic,
 	ru: stemRussian,
+	nb: stemNorwegian,
+	da: stemDanish,
 };
 
 /** Every language with a stemmer, English first (the default). */
-export const STEM_LANGUAGES: readonly StemLanguage[] = ["en", "fr", "de", "es", "it", "pt", "nl", "sv", "ar", "ru"];
+export const STEM_LANGUAGES: readonly StemLanguage[] = [
+	"en",
+	"fr",
+	"de",
+	"es",
+	"it",
+	"pt",
+	"nl",
+	"sv",
+	"ar",
+	"ru",
+	"nb",
+	"da",
+];
 
 const LATIN_WORD = /^\p{Script=Latin}+$/u;
 /** The words of the languages not written in Latin letters, by language. */
