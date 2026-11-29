@@ -1,4 +1,4 @@
-import { hebrewAbbreviations, queryStem } from "../../engine/analyzer";
+import { hebrewAbbreviations, runPhrases } from "../../engine/analyzer";
 import { parseQuery } from "../../engine/query";
 import { cutExcerpt, hasPhrase } from "../../excerpt/excerpt";
 import { DocEngine } from "../engine/engine";
@@ -76,10 +76,8 @@ export const phrasesOf = (typed: string): string[] => {
 	const text = hebrewAbbreviations(typed);
 	const quoted = [...text.matchAll(/["“”«»]([^"“”«»]+)["“”«»]/gu)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
 	const rest = text.replace(/["“”«»][^"“”«»]*["“”«»]/gu, " ");
-	// Without a verb ending or particle at the end (眺める is 眺, found as 眺め返して).
-	const runs = (rest.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}ー]{3,}/gu) ?? [])
-		.map(queryStem)
-		.filter((r) => [...r].length >= 3);
+	// Chinese, Japanese and Thai stretches stand together, as written (without a verb ending or particle).
+	const runs = runPhrases(rest);
 	const figures = [...rest.matchAll(/(^|[^\p{L}\p{N}])(\p{N}+(?:[-:./,]\p{N}+)+)(?![\p{L}\p{N}])/gu)].map(
 		(m) => m[2] as string,
 	);

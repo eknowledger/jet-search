@@ -235,13 +235,57 @@ const PARTICLE = /(?:에서|에게|께서|한테|으로|까지|부터|처럼|보
  * another form or not at all: a Japanese verb's ending or a particle after kanji (戻る finds 戻った, as 戻
  * alone), a Korean particle after a word of two syllables or more (에이즈도 finds 에이즈가).
  */
-export const queryStem = (run: string): string => {
-	const ja = OKURIGANA.exec(run);
-	if (ja) return run.slice(0, ja.index + (ja[1] as string).length);
-	const ko = PARTICLE.exec(run);
-	if (ko && /^\p{Script=Hangul}+$/u.test(run) && [...run].length - [...ko[0]].length >= 2)
-		return run.slice(0, run.length - ko[0].length);
-	return run;
+export const queryStem = (run: string): string => cjkStem(run).stem;
+
+/**
+ * `queryStem` with what it found: after one kanji (a verb or an adjective), the first kana stays when there
+ * are more (大きい → 大き, as 大きく and 大きな; 眺める → 眺め); a single kana goes, and the kanji is then
+ * the stem of a word whose next letter is kana (戻る → 戻, as 戻った and 戻り, not 一戻). After a longer
+ * stem (a noun), the particle goes (東京の → 東京).
+ */
+export const cjkStem = (run: string): { stem: string; kanaAfter: boolean } => {
+	const r = run;
+	const ja = OKURIGANA.exec(r);
+	if (ja) {
+		const base = r.slice(0, ja.index + (ja[1] as string).length);
+		const kana = r.slice(base.length);
+		if ([...base].length === 1 && /\p{Script=Han}/u.test(base))
+			return kana.length >= 2
+				? { stem: base + kana.charAt(0), kanaAfter: false }
+				: { stem: base, kanaAfter: true };
+		return { stem: longVowel(base), kanaAfter: false };
+	}
+	const ko = PARTICLE.exec(r);
+	if (ko && /^\p{Script=Hangul}+$/u.test(r) && [...r].length - [...ko[0]].length >= 2)
+		return { stem: r.slice(0, r.length - ko[0].length), kanaAfter: false };
+	return { stem: longVowel(r), kanaAfter: false };
+};
+
+/**
+ * A katakana word without the long-vowel mark at its end (コンピューター is コンピュータ, as Japanese writes
+ * it both ways), from four characters.
+ */
+export const longVowel = (run: string): string =>
+	run.length >= 4 && run.endsWith("ー") && /\p{Script=Katakana}/u.test(run.charAt(run.length - 2))
+		? run.slice(0, -1)
+		: run;
+
+/**
+ * Stretches of a query that must stand together in a text, as written: Chinese and Japanese of three
+ * characters or more (pairs would also match them across words: 中国 in 发展中国家), and Thai, Lao, Khmer
+ * or Burmese of four or more (ดำเนินการ, which the segmenter cuts into ดำ, เนิน, การ). Without a verb ending
+ * or particle; half-width katakana as full width.
+ */
+export const runPhrases = (text: string): string[] => {
+	const t = text.replace(/[\uff61-\uff9f]+/gu, (k) => k.normalize("NFKC")).replace(/["“”«»][^"“”«»]*["“”«»]/gu, " ");
+	const cjk = (t.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}ー]{3,}/gu) ?? [])
+		.map((r) => cjkStem(r).stem)
+		.filter((r) => [...r].length >= 3);
+	const seg =
+		t.match(
+			/[\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}][\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\p{M}]{3,}/gu,
+		) ?? [];
+	return [...cjk, ...seg];
 };
 
 /** Two-character pairs of a Chinese/Japanese run; a single character stands alone. */
@@ -262,6 +306,8 @@ export type WordForm = {
 	prefix: boolean;
 	/** Its ال is part of the word, not the article (إلهام, ألم): its word forms are not those without it. */
 	alWord?: true;
+	/** A kanji that stands for a verb whose ending was dropped (戻る → 戻): only pairs with kana after it. */
+	kanaAfter?: true;
 	/**
 	 * `also` may be another word (Hebrew הפרות, violations, is ה and פרות, cows): it counts less than the word
 	 * as typed, which comes first.
@@ -340,7 +386,12 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 			for (const c of run.matchAll(CJK_RUN)) {
 				const at = c.index ?? 0;
 				if (at > last) word(run.slice(last, at), out, opts);
-				pairs(opts.parts ? c[0] : queryStem(c[0]), out);
+				if (opts.parts) pairs(longVowel(c[0]), out);
+				else {
+					const st = cjkStem(c[0]);
+					pairs(st.stem, out);
+					if (st.kanaAfter) opts.forms?.set(st.stem, { also: null, prefix: false, kanaAfter: true });
+				}
 				last = at + c[0].length;
 			}
 			if (last < run.length) word(run.slice(last), out, opts);

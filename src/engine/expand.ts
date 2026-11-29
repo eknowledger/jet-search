@@ -24,6 +24,8 @@ export type ExpandLimits = {
 	stem?: boolean;
 	/** `also` may be another word: it counts this much (else 0.95, nearly the word as typed). */
 	alsoWeight?: number;
+	/** A kanji standing for a verb (戻る → 戻): only the pairs where kana follows it. */
+	kanaAfter?: boolean;
 };
 
 /** The limits for one query word, with what its spelling says (the query's `forms`). */
@@ -39,6 +41,7 @@ export const wordLimits = (
 		also: f.also,
 		...(f.alWord ? { stem: false } : {}),
 		...(f.weak ? { alsoWeight: WEAK_ALSO } : {}),
+		...(f.kanaAfter ? { kanaAfter: true } : {}),
 	};
 };
 
@@ -225,7 +228,12 @@ export const expand = (
 			put(t, PREFIX * Math.sqrt(len / (terms[t] as string).length), 0);
 	}
 	// One Chinese or Japanese character: the pairs that start or end with it (猫 in 我的猫很可爱).
-	if (cjkChar(word)) {
+	if (cjkChar(word) && limits.kanaAfter) {
+		// A verb's kanji (戻る → 戻): its pairs with kana after it (戻っ, 戻り, 戻る), not 一戻 or 戻入.
+		const [from, to] = prefixRange(terms, word);
+		for (let t = from; t < to && t < from + PREFIX_LIMIT * 4; t++)
+			if (t !== exact && /^.\p{Script=Hiragana}$/u.test(terms[t] as string)) put(t, EXACT, 0);
+	} else if (cjkChar(word)) {
 		const [from, to] = prefixRange(terms, word);
 		for (let t = from; t < to && t < from + PREFIX_LIMIT; t++) if (t !== exact) put(t, EXACT, 0);
 		const rev = reversedTerms(seg);

@@ -1,5 +1,6 @@
 import { type App, type CachedMetadata, getAllTags, parseFrontMatterAliases, Platform, type TFile } from "obsidian";
 import { type JetData, frecency } from "./data";
+import { runPhrases } from "./engine/analyzer";
 import { cutExcerpt } from "./excerpt/excerpt";
 import { boostSequences, filterPhrases, PHRASE_CHECK_LIMIT, quotedPhrases } from "./rank";
 import { iconOf } from "./host";
@@ -278,8 +279,9 @@ export class Search {
 				return;
 			}
 			const t1 = performance.now();
-			// Quoted phrases: more candidates from the worker, kept if their text has the phrase.
-			const phrases = quotedPhrases(text);
+			// Quoted phrases, and Chinese, Japanese and Thai stretches (which pairs would match across words):
+			// more candidates from the worker, kept if their text has the phrase.
+			const phrases = [...quotedPhrases(text), ...runPhrases(text)];
 			let reply = await this.client.query(text, {
 				limit: phrases.length ? PHRASE_CHECK_LIMIT : 50,
 				scope: narrowed ? undefined : wireWhere(scope),

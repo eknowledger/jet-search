@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fieldsFromMarkdown, fieldsFromRaw, type NoteInput } from "../src/engine/fields";
 import { JetEngine } from "../src/engine/jet-engine";
+import { runPhrases } from "../src/engine/analyzer";
 import { parseQuery } from "../src/engine/query";
 import { buildSegment, Segment } from "../src/engine/segment";
 import { ByteWriter, readVarint } from "../src/engine/varint";
@@ -624,6 +625,33 @@ describe("words of scripts written without spaces", () => {
 		]);
 		expect(paths(e, "戻る ")).toEqual(["Aozora.md"]);
 		expect(paths(e, "에이즈도 ")[0]).toBe("Aids.md");
+	});
+
+	it("finds a Japanese verb or adjective by its kanji with kana after it, not words that only hold the kanji", () => {
+		const e = new JetEngine();
+		e.build([
+			note("Cut.md", "野菜を切って炒める"),
+			note("All.md", "一切関係ない"),
+			note("Big.md", "大きな家と大きく育つ木"),
+			note("Minister.md", "大臣が来た"),
+		]);
+		expect(paths(e, "切る ")).toEqual(["Cut.md"]);
+		expect(paths(e, "大きい ")).toEqual(["Big.md"]);
+	});
+
+	it("finds a Chinese word of three characters or more only where they stand together", async () => {
+		const e = new JetEngine();
+		e.build([note("Dev.md", "发展中国家的经济"), note("Apart.md", "发展中心。中国家庭")]);
+		// The engine matches the pairs; the list keeps the notes whose text has the stretch as written.
+		expect(paths(e, "发展中国家 ").sort()).toEqual(["Apart.md", "Dev.md"]);
+		const { filterPhrases } = await import("../src/rank");
+		const text: Record<string, string> = { "Dev.md": "发展中国家的经济", "Apart.md": "发展中心。中国家庭" };
+		const kept = await filterPhrases(
+			e.query(parseQuery("发展中国家 "), { now: 0 }).hits,
+			runPhrases("发展中国家 "),
+			(p) => Promise.resolve(text[p] ?? null),
+		);
+		expect(kept.map((h) => h.path)).toEqual(["Dev.md"]);
 	});
 
 	it("finds a Thai word at the end of a compound the segmenter keeps whole", () => {

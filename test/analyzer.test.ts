@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hanFolds, normalize, noTypos, tokenize } from "../src/engine/analyzer";
+import { hanFolds, normalize, noTypos, runPhrases, tokenize } from "../src/engine/analyzer";
 
 const notes = (s: string): string[] => tokenize(s, { parts: true });
 
@@ -51,10 +51,10 @@ describe("tokenize", () => {
 		// Traditional and Japanese forms fold to simplified ones (東 → 东, 設 → 设).
 		expect(tokenize("東京")).toEqual(["东京"]);
 		expect(tokenize("会")).toEqual(["会"]);
-		expect(tokenize("コンピューター")).toEqual(["コン", "ンピ", "ピュ", "ュー", "ータ", "ター"]);
+		expect(tokenize("コンピューター")).toEqual(["コン", "ンピ", "ピュ", "ュー", "ータ"]);
 		expect(notes("新しいAPIの設計")).toEqual(["新し", "しい", "api", "の设", "设计"]);
-		// A query drops the ending after kanji (新しい → 新).
-		expect(tokenize("新しいAPIの設計")).toEqual(["新", "api", "の设", "设计"]);
+		// A query keeps one kana of an adjective's ending (新しい → 新し, as 新しく).
+		expect(tokenize("新しいAPIの設計")).toEqual(["新し", "api", "の设", "设计"]);
 	});
 
 	it("segments Thai with the word segmenter", () => {
@@ -260,12 +260,35 @@ describe("French and Italian elision", () => {
 	});
 });
 
+describe("katakana and stretches that stand together", () => {
+	it("writes a katakana word without its final long-vowel mark, from four characters", () => {
+		expect(tokenize("コンピューター")).toEqual(tokenize("コンピュータ"));
+		expect(notes("コンピューター")).toEqual(notes("コンピュータ"));
+		expect(tokenize("ﾗｰﾒﾝ")).toEqual(tokenize("ラーメン"));
+		expect(tokenize("ビー")).toEqual(["ビー"]);
+	});
+
+	it("gives the Chinese, Japanese and Thai stretches of a query that must stand together", () => {
+		expect(runPhrases("发展中国家 policy")).toEqual(["发展中国家"]);
+		expect(runPhrases("中国")).toEqual([]);
+		expect(runPhrases("ﾗｰﾒﾝ")).toEqual(["ラーメン"]);
+		expect(runPhrases("眺める")).toEqual([]);
+		expect(runPhrases("ดำเนินการ")).toEqual(["ดำเนินการ"]);
+		expect(runPhrases('"東京都" 京都')).toEqual([]);
+	});
+});
+
 describe("Japanese and Korean endings in a query", () => {
 	it("drops a Japanese verb ending or particle after kanji or katakana, never in notes", () => {
 		expect(tokenize("戻る")).toEqual([normalize("戻")]);
-		expect(tokenize("眺める")).toEqual(["眺"]);
+		expect(tokenize("眺める")).toEqual(["眺め"]);
+		expect(tokenize("大きい")).toEqual(["大き"]);
 		expect(tokenize("東京の")).toEqual(["东京"]);
-		expect(tokenize("コーヒーを")).toEqual(["コー", "ーヒ", "ヒー"]);
+		expect(tokenize("コーヒーを")).toEqual(["コー", "ーヒ"]);
+		// One kana after one kanji: the kanji, for words whose next letter is kana (戻った, 戻り).
+		const forms = new Map();
+		tokenize("切る", { forms });
+		expect(forms.get("切")).toEqual({ also: null, prefix: false, kanaAfter: true });
 		expect(tokenize("ありがとう")).toEqual(["あり", "りが", "がと", "とう"]);
 		expect(notes("戻る")).toEqual([`${normalize("戻")}る`]);
 	});
