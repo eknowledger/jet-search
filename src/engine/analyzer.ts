@@ -319,7 +319,10 @@ export const longVowel = (run: string): string =>
  * or particle; half-width katakana as full width.
  */
 export const runPhrases = (text: string): string[] => {
-	const t = text.replace(/[\uff61-\uff9f]+/gu, (k) => k.normalize("NFKC")).replace(/["“”«»][^"“”«»]*["“”«»]/gu, " ");
+	const t = text
+		.replace(/(^|\s)-\S+/gu, " ")
+		.replace(/[\uff61-\uff9f]+/gu, (k) => k.normalize("NFKC"))
+		.replace(/["“”«»][^"“”«»]*["“”«»]/gu, " ");
 	const cjk = (t.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}ー]{3,}/gu) ?? [])
 		.map((r) => cjkStem(r).stem)
 		.filter((r) => [...r].length >= 3);
