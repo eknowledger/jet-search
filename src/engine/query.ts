@@ -56,9 +56,11 @@ export const parseQuery = (text: string): Query => {
 		excluded: [...new Set(excluded)],
 		...(groups.length ? { groups } : {}),
 		phrases,
+		// The last word is being typed only when it is a word to find, not a minus word (tarte -pommes).
 		lastIsPrefix:
 			!/\s$/.test(text) &&
 			!text.trim().endsWith('"') &&
+			!(text.split(/\s+/u).at(-1) ?? "").startsWith("-") &&
 			(last === undefined || forms.get(last)?.prefix !== false),
 		...(forms.size ? { forms } : {}),
 	};

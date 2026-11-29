@@ -250,7 +250,7 @@ describe("query parsing", () => {
 			words: ["cobalt", "light", "frame"],
 			excluded: ["pebble"],
 			phrases: ["light frame"],
-			lastIsPrefix: true,
+			lastIsPrefix: false,
 		});
 		expect(parseQuery("cobalt ").lastIsPrefix).toBe(false);
 		expect(parseQuery("tag:followup #important").words).toEqual(["followup", "important"]);
@@ -677,6 +677,11 @@ describe("Arabic words that start like the article", () => {
 	it("still finds a word typed with the article in notes that have it without", () => {
 		expect(paths(arabic(), "الكتاب ")).toEqual(["Book.md"]);
 		expect(paths(arabic(), "كتاب ")).toEqual(["Book.md"]);
+	});
+
+	it("takes no word before a minus word for one still being typed", () => {
+		expect(parseQuery("tarte -pommes").lastIsPrefix).toBe(false);
+		expect(parseQuery("tarte").lastIsPrefix).toBe(true);
 	});
 
 	it("searches the other words while only the article of the last one is typed (مجلس ال)", () => {

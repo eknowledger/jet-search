@@ -337,6 +337,7 @@ describe("katakana and stretches that stand together", () => {
 		expect(runPhrases("律师 -安理会")).toEqual([]);
 		expect(runPhrases("6月4日の会議")).toContain("6月4日");
 		expect(runPhrases("11月")).toEqual(["11月"]);
+		expect(runPhrases("grand-mère recette")).toEqual(["grand-mère"]);
 		expect(runPhrases("item 11")).toEqual([]);
 		expect(runPhrases("on 2026-10-05")).toEqual(["2026-10-05"]);
 	});

@@ -367,7 +367,9 @@ export const runPhrases = (text: string): string[] => {
 			/(^|[^\p{L}\p{N}])(\p{N}+(?:(?:[-:./,]|\p{sc=Hangul}{1,2}|[年月日時分])\p{N}+)+(?:[年月日時分]|(?![\p{L}\p{N}]))|\p{N}+[年月日時分])/gu,
 		),
 	].map((m) => m[2] as string);
-	return [...cjk, ...ko, ...seg, ...figures];
+	// A hyphenated word (grand-mère, peace-keeping): its parts side by side, not anywhere.
+	const hyphened = [...t.matchAll(/(?:^|\s)(\p{L}+(?:[-\u2010]\p{L}+)+)(?=\s|$)/gu)].map((m) => m[1] as string);
+	return [...cjk, ...ko, ...seg, ...figures, ...hyphened];
 };
 
 /** Two-character pairs of a Chinese/Japanese run; a single character stands alone. */

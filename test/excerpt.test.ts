@@ -216,6 +216,10 @@ describe("scripts", () => {
 		expect(cutExcerpt("ממחשב", ["מחשב"])).toBeNull();
 	});
 
+	it("marks a German word typed with ae, oe or ue where the text writes ä, ö or ü", () => {
+		expect(marked(cut("Die Mängel wurden behoben", ["maengel"]))).toEqual(["Mängel"]);
+	});
+
 	it("marks an elided or contracted word indexed joined (qu'il, don't)", () => {
 		expect(marked(cut("Il dit qu’il viendra", ["quil"]))).toEqual(["qu’il"]);
 		expect(marked(cut("I don't know", ["dont"]))).toEqual(["don't"]);

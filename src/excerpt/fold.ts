@@ -122,6 +122,17 @@ const scanGroup = (g: number): void => {
 			const cps = Array.from(n);
 			if (cps.length === 2) push(pairsByFirst, cps[0] ?? "", ch);
 		}
+	// ä, ö, ü typed ae, oe, ue: the index holds that spelling too (Maengel for Mängel).
+	if (g === 0)
+		for (const [pair, chars] of [
+			["ae", "äÄ"],
+			["oe", "öÖ"],
+			["ue", "üÜ"],
+		] as const)
+			for (const ch of chars) {
+				push(variants, pair, ch);
+				push(pairsByFirst, pair.charAt(0), ch);
+			}
 	// A hamza before و is written on a و seat by the analyzer (مسئولية is مسؤولية): ئ and ء may stand for و.
 	if (g === 4) for (const ch of ["\u0626", "\u0621"]) push(variants, "\u0648", ch);
 	// Traditional Chinese and Japanese forms stand for the character the analyzer folds them to (經 for 经).
