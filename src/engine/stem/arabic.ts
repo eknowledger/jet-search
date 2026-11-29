@@ -32,6 +32,18 @@ const SUFFIXES: ReadonlyArray<readonly [string, number]> = [
 
 const ALLAH = new Set(["\u0644\u0647", "\u0644\u0647\u0645"]);
 
+/**
+ * For a word typed in Persian or Urdu letters: only their plural endings. Their words end in ه and ی of
+ * their own (ثانیه, جامعه, خانه), which are no Arabic pronoun (ثانیه is not الثاني).
+ */
+const PERSIAN_SUFFIXES: ReadonlyArray<readonly [string, number]> = [
+	["ها", 3],
+	["ات", 3],
+	["\u0648\u06ba", 4],
+	["\u064a\u06ba", 4],
+	["\u06d2", 4],
+];
+
 /** The tens, folded, in both cases (-ون, -ين), to one stem of their own. */
 const TENS = new Map<string, string>();
 for (const t of ["عشر", "ثلاث", "اربع", "خمس", "ست", "سبع", "ثمان", "تسع"])
@@ -41,7 +53,7 @@ for (const t of ["عشر", "ثلاث", "اربع", "خمس", "ست", "سبع", "
  * Light stem of a folded Arabic word. `keepWaw`: a leading و stays (a word the index holds as typed, such as
  * وزير, is likelier a word of its own than و and زير).
  */
-export const stemArabic = (word: string, keepWaw = false): string => {
+export const stemArabic = (word: string, keepWaw = false, persian = false): string => {
 	let w = word;
 	const p = PREFIXES.find((x) => w.length >= x.length + 2 && w.startsWith(x));
 	// ال before له is Allah's name (الله, اللهم), not the article on له, "to him".
@@ -50,6 +62,7 @@ export const stemArabic = (word: string, keepWaw = false): string => {
 	// The tens (عشرون, أربعين): their ون and ين are no plural, and forty is not four. One stem for both cases.
 	const ten = TENS.get(w);
 	if (ten !== undefined) return ten;
-	for (const [s, keep] of SUFFIXES) if (w.length >= s.length + keep && w.endsWith(s)) w = w.slice(0, -s.length);
+	for (const [s, keep] of persian ? PERSIAN_SUFFIXES : SUFFIXES)
+		if (w.length >= s.length + keep && w.endsWith(s)) w = w.slice(0, -s.length);
 	return w;
 };

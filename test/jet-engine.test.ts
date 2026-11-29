@@ -510,6 +510,29 @@ describe("words held as typed", () => {
 	});
 });
 
+describe("Persian and Urdu words", () => {
+	it("take only Persian and Urdu word forms, not Arabic ones (ثانیه is not الثاني)", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["ar"] });
+		e.build([
+			note("Clock.md", "یک ثانیه صبر کن"),
+			note("Arabic.md", "الفصل الثاني"),
+			note("Many.md", "ثانیه‌ها گذشت"),
+		]);
+		// Found without guessing (a near spelling, which the list leaves out here, may still add الثاني).
+		const sure = e.query(parseQuery("ثانیه "), { now: 0 }).hits.filter((h) => h.edits === 0);
+		expect(sure.map((h) => h.path).sort()).toEqual(["Clock.md", "Many.md"]);
+		expect(paths(e, "جامعه ")).toEqual([]);
+	});
+
+	it("read Pashto ګ as گ and ې as ی", () => {
+		const e = new JetEngine();
+		e.build([note("Jirga.md", "د جرګې غونډه"), note("Arg.md", "ارګ")]);
+		expect(paths(e, "ارگ ")).toEqual(["Arg.md"]);
+		expect(paths(e, "جرگی ")).toEqual(["Jirga.md"]);
+	});
+});
+
 describe("Vietnamese tones", () => {
 	it("put the word with the tones as typed first, and still find it typed without them", () => {
 		const e = new JetEngine();

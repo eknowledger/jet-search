@@ -28,6 +28,8 @@ export type ExpandLimits = {
 	kanaAfter?: boolean;
 	/** `also` is the word as typed with its tones (mẹ); the folded word (me) counts this much. */
 	plainWeight?: number;
+	/** Typed in Persian or Urdu letters: their word forms only (ثانیه is not الثاني). */
+	persian?: boolean;
 };
 
 /** The limits for one query word, with what its spelling says (the query's `forms`). */
@@ -45,6 +47,7 @@ export const wordLimits = (
 		...(f.weak ? { alsoWeight: WEAK_ALSO } : {}),
 		...(f.kanaAfter ? { kanaAfter: true } : {}),
 		...(f.toned ? { alsoWeight: 1, plainWeight: TONELESS } : {}),
+		...(f.persian ? { persian: true } : {}),
 	};
 };
 
@@ -289,7 +292,7 @@ export const expand = (
 		if (!stemmable(lang, word)) continue;
 		if (english && lang !== "en" && LATIN_LANGS.has(lang) && len < 5) continue;
 		// An Arabic word the index holds as typed keeps its leading و (وزير is not و and زير).
-		const stem = lang === "ar" ? stemArabic(word, exact >= 0) : STEMMERS[lang](word);
+		const stem = lang === "ar" ? stemArabic(word, exact >= 0, limits.persian === true) : STEMMERS[lang](word);
 		const group = rootGroup(seg, lang, stem);
 		let k = 0;
 		for (const t of group) {

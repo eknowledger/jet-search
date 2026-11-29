@@ -126,8 +126,10 @@ const foldArabic = (s: string): string =>
 	s
 		.replace(/[\u0622\u0623\u0625\u0671]/g, "\u0627")
 		.replace(/[\u0649\u06cc]/g, "\u064a")
-		// Persian keheh is Arabic kaf.
+		// Persian keheh is Arabic kaf; Pashto ګ is گ, and its ې and ۍ are ی.
 		.replace(/\u06a9/g, "\u0643")
+		.replace(/\u06ab/g, "\u06af")
+		.replace(/[\u06d0\u06cd]/g, "\u064a")
 		// Taa marbuta, and the heh forms of Persian and Urdu (ھ, ہ): ه.
 		.replace(/[\u0629\u06be\u06c1]/g, "\u0647")
 		.replace(/\u0640/g, "");
@@ -335,6 +337,8 @@ export type WordForm = {
 	kanaAfter?: true;
 	/** `also` is the word with its Vietnamese tones (mẹ): it is the word as typed; without them, less. */
 	toned?: true;
+	/** Typed with Persian or Urdu letters (ی ک گ پ چ ژ ہ ے…): only their word forms, not Arabic ones. */
+	persian?: true;
 	/**
 	 * `also` may be another word (Hebrew הפרות, violations, is ה and פרות, cows): it counts less than the word
 	 * as typed, which comes first.
@@ -585,8 +589,17 @@ const formOf = (run: string, whole: string): WordForm => {
 	// A bare form that is a particle (الإن → إن, المن → من) is not what was meant: the start of a longer word.
 	const bare = ALLAH_FORMS.has(whole) ? ALLAH_NAME : bareOf(run);
 	const also = bare !== null && AR_PARTICLES.has(bare) ? null : bare;
-	return { also, prefix, ...(AR_HAMZA_LAM.test(run) ? { alWord: true as const } : {}) };
+	return {
+		also,
+		prefix,
+		...(AR_HAMZA_LAM.test(run) ? { alWord: true as const } : {}),
+		...(PERSIAN_LETTER.test(run) ? { persian: true as const } : {}),
+	};
 };
+
+/** Letters Persian, Urdu or Pashto write and Arabic does not. */
+const PERSIAN_LETTER =
+	/[\u067e\u0686\u0698\u06a9\u06af\u06cc\u06c0\u06c1\u06be\u06d2\u06ba\u0679\u0688\u0691\u06ab\u06d0]/u;
 
 /** Arabic particles and pronouns of two letters, folded: never the bare form of a word typed with ال. */
 const AR_PARTICLES = new Set([
