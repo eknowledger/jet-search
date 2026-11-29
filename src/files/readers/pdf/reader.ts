@@ -76,6 +76,7 @@ export const readPdf = (src: Uint8Array | ByteSource, ctx: ReadContext): FileRea
 		maxPageBytes: Math.min(1 << 27, lim.maxInflatedBytes),
 		maxStream: Math.min(1 << 27, lim.maxInflatedBytes),
 		maxTotalDecoded: lim.maxInflatedBytes,
+		dropRunning: true,
 		onPage: (p, i) => {
 			const n = i + 1;
 			if (p.kind === "scan-notext") {

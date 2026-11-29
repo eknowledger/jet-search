@@ -4,7 +4,7 @@ import { PDF_FONTS } from "./fonts";
 import { Stream, type PdfDict, type PdfObj } from "./lexer";
 import { pageQuality } from "./quality";
 import type { ByteSource } from "./source";
-import { DEFGS, interpret, joinLines, layout, PageText, setLayout, type InterpState } from "./text";
+import { DEFGS, interpret, joinLines, layout, PageText, setLayout, type InterpState, type Line } from "./text";
 
 // Reading text needs the font tables; the document gets them from here (doc.ts carries none).
 usePdfFonts(PDF_FONTS);
@@ -37,6 +37,8 @@ export type ExtractOptions = Partial<DocOptions> & {
 	/** Time budget from the start of the call, in ms; 0 = none. */
 	timeBudgetMs?: number;
 	positions?: boolean;
+	/** Leave out running headers and footers (see `RunningLines`) on every page but the first that has them. */
+	dropRunning?: boolean;
 	/** Called after every page; returning false stops the read. */
 	onPage?: (page: PageOut, index: number) => boolean | void;
 };
@@ -58,6 +60,67 @@ export type ExtractStats = {
 };
 
 export type ExtractResult = { pages: PageOut[]; stats: ExtractStats; ms: number; doc: PdfDoc };
+
+/** A line at a page's top or bottom: its text with numbers taken out, and where it sits. */
+type Edge = { sig: string; y: number; fs: number };
+
+/** How far into the page, from its top or bottom, a running header or footer sits: a share of the page's height. */
+const EDGE_BAND = 0.15;
+/** How many lines from each end of a page are looked at. */
+const EDGE_LINES = 3;
+
+const edgeSig = (t: string): string =>
+	t
+		.normalize("NFKC")
+		.toLowerCase()
+		.replace(/\p{N}+/gu, "#")
+		.replace(/\s+/g, " ")
+		.trim();
+
+/**
+ * Running headers and footers: a line near a page's top or bottom edge that the pages before had at the same place, with
+ * only its numbers changed ("Page 3", "Page 4"). The outermost line on an edge needs one of the two pages before (left
+ * and right pages may alternate), a line further in needs both. Pages are read one by one, so the first page that has
+ * such a line keeps it and the ones after leave it out: it is indexed once, and does not outrank the body of every page.
+ */
+class RunningLines {
+	private prev: Edge[][] = [];
+
+	/** The lines of a page without its running ones. */
+	filter(lines: Line[], y0: number, y1: number): Line[] {
+		const h = y1 - y0;
+		const upright = lines.filter((l) => l.ux > 0.99 && Math.abs(l.uy) < 0.01 && /[\p{L}\p{N}]/u.test(l.text));
+		if (h <= 0 || !upright.length) {
+			this.push([]);
+			return lines;
+		}
+		const byY = upright.slice().sort((a, b) => b.y - a.y);
+		const cands = new Set<Line>();
+		for (let i = 0; i < Math.min(EDGE_LINES, byY.length); i++)
+			if (byY[i]!.y >= y1 - EDGE_BAND * h) cands.add(byY[i]!);
+		for (let i = byY.length - 1; i >= Math.max(0, byY.length - EDGE_LINES); i--)
+			if (byY[i]!.y <= y0 + EDGE_BAND * h) cands.add(byY[i]!);
+		const edges: Edge[] = [];
+		const drop = new Set<Line>();
+		for (const l of cands) {
+			const e: Edge = { sig: edgeSig(l.text), y: l.y, fs: l.fs };
+			if (!e.sig) continue;
+			edges.push(e);
+			const tol = Math.max(2, 0.5 * l.fs);
+			const seen = (p: Edge[]): boolean => p.some((q) => q.sig === e.sig && Math.abs(q.y - e.y) <= tol);
+			// the outermost line on either page edge needs one of the two pages before; a line further in, both
+			const outer = l === byY[0] || l === byY[byY.length - 1];
+			if (outer ? this.prev.some(seen) : this.prev.length === 2 && this.prev.every(seen)) drop.add(l);
+		}
+		this.push(edges);
+		return drop.size ? lines.filter((l) => !drop.has(l)) : lines;
+	}
+
+	private push(edges: Edge[]): void {
+		this.prev.push(edges);
+		if (this.prev.length > 2) this.prev.shift();
+	}
+}
 
 export const extractPages = (bytes: Uint8Array | ByteSource, opts: ExtractOptions = {}): ExtractResult => {
 	const t0 = performance.now();
@@ -85,6 +148,7 @@ export const extractPages = (bytes: Uint8Array | ByteSource, opts: ExtractOption
 	setLayout(o.gap, doc.cnt);
 	const list = doc.pageList();
 	const pages: PageOut[] = [];
+	const running = o.dropRunning ? new RunningLines() : null;
 	const stats: ExtractStats = {
 		rebuilt: doc.rebuilt,
 		warn: doc.warn,
@@ -140,7 +204,11 @@ export const extractPages = (bytes: Uint8Array | ByteSource, opts: ExtractOption
 					((doc.get(mb[2]) as number) - (doc.get(mb[0]) as number)) *
 						((doc.get(mb[3]) as number) - (doc.get(mb[1]) as number)),
 				) || 612 * 792;
-			const lines = layout(pt, doc.opts.deadline);
+			const y0 = doc.get(mb[1]) as number,
+				y1 = doc.get(mb[3]) as number;
+			let lines = layout(pt, doc.opts.deadline);
+			if (running && typeof y0 === "number" && typeof y1 === "number")
+				lines = running.filter(lines, Math.min(y0, y1), Math.max(y0, y1));
 			const j = joinLines(lines, o);
 			let kind: PageKind = "text";
 			const cov = pt.imageCover / area;

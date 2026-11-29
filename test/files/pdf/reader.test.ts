@@ -346,3 +346,33 @@ describe("pdf reader: limits", () => {
 		else expect(r!.flags).toContain("truncated");
 	});
 });
+
+describe("pdf reader: running headers and footers", () => {
+	/** A page with a header at the top, a footer with its page number at the bottom and its own body between. */
+	const page = (n: number, body: string): string =>
+		[
+			"BT /F1 9 Tf 72 760 Td (Moonbridge Atlas Annual Review) Tj ET",
+			`BT /F1 12 Tf 72 700 Td (${body}) Tj 0 -16 Td (Cobalt to the ${["north", "east", "south"][n - 1]}) Tj ET`,
+			`BT /F1 9 Tf 72 40 Td (Hazel, et al. Page ${n}) Tj ET`,
+		].join("\n");
+
+	it("keeps a line repeated at the top or bottom of every page on the first page only", () => {
+		const bytes = textPdf([page(1, "harbour lights"), page(2, "copper kettles"), page(3, "silver birches")]);
+		expect(read(bytes).units.map((u) => u.text)).toEqual([
+			"Moonbridge Atlas Annual Review\nharbour lights\nCobalt to the north\nHazel, et al. Page 1",
+			"copper kettles\nCobalt to the east",
+			"silver birches\nCobalt to the south",
+		]);
+	});
+
+	it("keeps a line repeated in the body, and an edge line that moves", () => {
+		const moved = (n: number, y: number): string =>
+			`BT /F1 12 Tf 72 ${y} Td (Field notes ${n}) Tj ET BT /F1 12 Tf 72 400 Td (Cobalt and Hazel) Tj ET`;
+		const bytes = textPdf([moved(1, 760), moved(2, 600), moved(3, 500)]);
+		expect(read(bytes).units.map((u) => u.text)).toEqual([
+			"Field notes 1\nCobalt and Hazel",
+			"Field notes 2\nCobalt and Hazel",
+			"Field notes 3\nCobalt and Hazel",
+		]);
+	});
+});
