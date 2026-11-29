@@ -117,6 +117,14 @@ describe("Arabic spellings", () => {
 	});
 });
 
+describe("ids and checksums", () => {
+	it("index a hex id whole, not as pieces of words", () => {
+		expect(tokenize("g2pdf_c9ab23adf7", { parts: true })).not.toContain("ab");
+		expect(tokenize("c9ab23adf7", { parts: true })).toEqual(["c9ab23adf7"]);
+		expect(tokenize("Covid19Report", { parts: true })).toContain("report");
+	});
+});
+
 describe("Vietnamese tones", () => {
 	it("index a toned word folded and as written, and a toned query stands for the word as written", () => {
 		// Only a word with a letter of its own to Vietnamese: và (à, as in French) is folded alone.

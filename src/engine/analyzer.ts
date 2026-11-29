@@ -281,6 +281,9 @@ const keep = (t: string): boolean => t.length > 1 || /\p{N}/u.test(t);
 
 /** Whether a term looks like a checksum, a key or an encoded blob: long, letters and digits mixed. */
 export const hashLike = (term: string): boolean => {
+	// A short hex id (c9ab23adf7, in file names): hex digits only, both letters and digits.
+	if (term.length >= 8 && term.length < 16)
+		return /^[0-9a-f]+$/u.test(term) && /\d.*\d/u.test(term) && /[a-f].*[a-f]/u.test(term);
 	if (term.length < 16) return false;
 	if (term.length >= 40) return true;
 	let digits = 0;
