@@ -372,7 +372,9 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 		else {
 			if (!glued) flush();
 			group.push(run);
-			if (!opts.parts && glued && group.some((g) => !keep(normalize(g)))) {
+			// A query word typed with a zero-width non-joiner (می‌خوام) is the word whole: found written so and
+			// written joined (میخوام); typed with a space, its parts find it written so and with the joiner.
+			if (!opts.parts && glued && (sep === 0x200c || group.some((g) => !keep(normalize(g))))) {
 				// A query word like e-mail: the joined form stands for the pieces already given.
 				const pieces = new Set(group.slice(0, -1).map(normalize));
 				while (out.length && pieces.has(out.at(-1) as string)) out.pop();

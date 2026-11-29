@@ -157,7 +157,9 @@ describe("Persian words joined by a zero-width non-joiner", () => {
 	it("indexes the word whole and in parts, so it is found typed with a space or without", () => {
 		expect(notes("می‌پذیرد")).toEqual(["مي", "پذيرد", "ميپذيرد"]);
 		expect(notes("کتاب‌ها")).toEqual(["كتاب", "ها", "كتابها"]);
-		expect(tokenize("می‌پذیرد")).toEqual(["مي", "پذيرد"]);
+		// Typed with the joiner: the word whole (written so, or joined); typed with a space: its parts.
+		expect(tokenize("می‌پذیرد")).toEqual(["ميپذيرد"]);
+		expect(tokenize("مهم‌ترین")).toEqual(["مهمترين"]);
 		expect(tokenize("می پذیرد")).toEqual(["مي", "پذيرد"]);
 	});
 

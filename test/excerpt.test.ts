@@ -215,6 +215,10 @@ describe("scripts", () => {
 		expect(cutExcerpt("ממחשב", ["מחשב"])).toBeNull();
 	});
 
+	it("marks a word with a zero-width non-joiner inside as the word whole", () => {
+		expect(marked(cut("این کار انجام می‌پذیرد", ["ميپذيرد"]))).toEqual(["می‌پذیرد"]);
+	});
+
 	it("marks words spelled with a letter the analyzer writes another way", () => {
 		expect(marked(cut("ערך השלום", ["ערכ", "שלומ"]))).toEqual(["ערך", "השלום"]);
 		expect(marked(cut("در سرفھ و تب", ["سرفه"]))).toEqual(["سرفھ"]);
