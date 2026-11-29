@@ -1,14 +1,14 @@
 import type { FileReader } from "../types";
-import { result, textOf } from "./common";
+import { dropDigests, result, textOf } from "./common";
 import { windowUnits } from "./windows";
 
 /**
  * Source code and configuration files: windows of the text by lines, as plain text (the analyzer
- * already splits `camelCase` and `snake_case` names into their parts).
+ * already splits `camelCase` and `snake_case` names into their parts), without the checksums lock files hold.
  */
 export const codeReader: FileReader = {
 	id: "code",
-	version: 1,
+	version: 2,
 	exts: [
 		"js",
 		"mjs",
@@ -97,7 +97,7 @@ export const codeReader: FileReader = {
 	],
 	read(bytes, ctx) {
 		const flags: ReturnType<typeof result>["flags"] = [];
-		const text = textOf(bytes, ctx, flags);
+		const text = dropDigests(textOf(bytes, ctx, flags));
 		const units = windowUnits(text, ctx, flags);
 		return result("code", { meta: { count: units.length }, units, flags });
 	},

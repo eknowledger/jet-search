@@ -154,6 +154,25 @@ describe("text readers", () => {
 		expect((await read(codeReader, "const x = 1;", "ts")).kind).toBe("code");
 	});
 
+	it("leaves the checksums of lock files and manifests out of code and JSON", async () => {
+		const sri = "sha512-vQ3kT8Zp2mWxR7yLc5Hn9BfJ0aGdE4sUoK6iPqVt1Xw+Yz/AbCdEfGhIjKlMnOp==";
+		const yaml = `packages:\n  /cobalt-kiosk@1.2.0:\n    resolution: {integrity: ${sri}}\n    engines: {node: '>=18'}\n`;
+		const code = await read(codeReader, yaml, "yaml");
+		expect(code.units[0]!.text).toBe(
+			"packages:\n  /cobalt-kiosk@1.2.0:\n    resolution: {integrity: }\n    engines: {node: '>=18'}\n",
+		);
+		const toml = `[[package]]\nname = "hazel"\nchecksum = "${"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}"\n`;
+		expect((await read(codeReader, toml, "toml")).units[0]!.text).toBe(
+			'[[package]]\nname = "hazel"\nchecksum = ""\n',
+		);
+		const json = JSON.stringify({
+			name: "atlas-moonbridge",
+			integrity: sri,
+			shasum: "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+		});
+		expect((await read(jsonReader, json, "json")).units[0]!.text).toBe("name\natlas-moonbridge\nintegrity\nshasum");
+	});
+
 	it("refuses a binary file and decodes byte-order marks and Windows-1252", async () => {
 		await expect(read(plainTextReader, new Uint8Array([0x50, 0, 0x4b, 3, 4]), "txt")).rejects.toThrow(ReadError);
 		expect(decodeText(new Uint8Array([0xef, 0xbb, 0xbf, 0x41])).text).toBe("A");

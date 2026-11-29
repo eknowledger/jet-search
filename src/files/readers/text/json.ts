@@ -1,10 +1,10 @@
 import { type FileReader, ReadError, type ReadFlag } from "../types";
-import { result, textOf } from "./common";
+import { isDigest, result, textOf } from "./common";
 import { windowUnits } from "./windows";
 
 /**
  * The words of a JSON value: its keys and string values, in order, without recursion (a deeply
- * nested file must not overflow the stack). Numbers, booleans and nulls carry no words.
+ * nested file must not overflow the stack). Numbers, booleans, nulls and checksums carry no words.
  */
 export const jsonWords = (value: unknown, maxChars: number): { text: string; truncated: boolean } => {
 	const out: string[] = [];
@@ -13,6 +13,7 @@ export const jsonWords = (value: unknown, maxChars: number): { text: string; tru
 	while (stack.length) {
 		const v = stack.pop();
 		if (typeof v === "string") {
+			if (isDigest(v)) continue; // a lock file's checksum is no words
 			out.push(v);
 			size += v.length + 1;
 		} else if (Array.isArray(v)) for (let i = v.length - 1; i >= 0; i--) stack.push(v[i]);
@@ -53,7 +54,7 @@ export const parseJson = (text: string): unknown => {
 /** JSON and JSON Lines: the keys and string values, as windows of text. */
 export const jsonReader: FileReader = {
 	id: "json",
-	version: 1,
+	version: 2,
 	exts: ["json", "jsonl", "ndjson", "geojson", "json5", "webmanifest"],
 	read(bytes, ctx) {
 		const flags: ReadFlag[] = [];
