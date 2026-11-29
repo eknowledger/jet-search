@@ -320,6 +320,12 @@ const score = (t: Text, w: Word, rec: number[] | null): number => {
 const guessed = (t: Text, w: Word, rec: number[]): boolean => {
 	const at = rec.length;
 	const s = score(t, w, rec);
+	// Scattered letters that are also a near spelling of a whole word (kyto for Kyoto): the word is marked
+	// whole, not in pieces.
+	if (s < SUBSTRING && w.marks && rec.length - at > 2) {
+		const whole: number[] = [];
+		if (typo(t, w.marks, w.text.length, whole) >= 0) rec.splice(at, rec.length - at, ...whole);
+	}
 	// A short word typed whole, at the start of a longer one (cat in Catan, un in Unclog): a guess.
 	if (s >= PREFIX && s < EXACT) return w.complete === true && !w.cjk && w.text.length <= 4;
 	if (s >= PREFIX) return false;
