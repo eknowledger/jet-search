@@ -294,6 +294,14 @@ describe("pdf reader: layout", () => {
 		expect(read(bytes).units[0]!.text).toBe("جدید");
 	});
 
+	it("keeps the punctuation of a right-to-left line placed to its left on the line", () => {
+		// codes a.. = beh, alef, teh, kaf; "!" mapped as itself. Two words drawn one after the other towards the left, then "!"
+		const font = { "61": "0628", "62": "0627", "63": "062A", "64": "0643", "21": "0021" };
+		const content =
+			"BT /F1 12 Tf 1 0 0 1 300 700 Tm (abcd) Tj 1 0 0 1 260 700 Tm (aba) Tj 1 0 0 1 230 700 Tm (!) Tj ET";
+		expect(read(mappedPdf(font, content)).units[0]!.text).toBe("كتاب باب !");
+	});
+
 	it("keeps the letters of an Arabic ligature glyph in the order its ToUnicode gives them", () => {
 		// codes: a = the ya-ra ligature, b = beh, c = kaf, d = meem, e = the lam-alef ligature, f = seen
 		const font = { "61": "064A0631", "62": "0628", "63": "0643", "64": "0645", "65": "06440627", "66": "0633" };

@@ -952,8 +952,8 @@ export const layout = (pt: PageText, deadline: number): Line[] => {
 					gapAt = gapBase / (Math.max(prev.fs, 1) * (rtl || prev.rtl ? GAP_RTL : GAP));
 					// right-to-left words placed one after the other towards the left stay on the line (sorted when the line closes)
 					if (gap < -prev.fs * 1.5 && prev.w > 0) {
-						if (rtl && cur && cur.hasRtl && dx * r.ux + dy * r.uy < 0) {
-							/* right-to-left words placed towards the left: same line */
+						if ((rtl || !LTRCH.test(r.s)) && cur && cur.hasRtl && dx * r.ux + dy * r.uy < 0) {
+							/* right-to-left words (or the punctuation between them) placed towards the left: same line */
 						} else if (
 							cur &&
 							cur.ux === r.ux &&
