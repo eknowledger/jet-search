@@ -446,12 +446,13 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 	// would be dropped (the "e" of e-mail), so it finds both spellings.
 	let group: string[] = [];
 	let groupAt = 0;
+	let groupEnd = 0;
 	let keptBefore = "";
 	let end = -1;
 	const flush = (): void => {
 		if (group.length > 1 && opts.parts) {
 			out.push(normalize(group.join("")));
-			const kept = keptForm(src.slice(groupAt, end));
+			const kept = keptForm(src.slice(groupAt, groupEnd));
 			if (kept) out.push(kept);
 		}
 		group = [];
@@ -516,6 +517,7 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 				groupAt = at;
 			}
 			group.push(run);
+			groupEnd = end;
 			// A contraction or a figure typed whole (it's, don't, 1.7, 126,000): the word as written.
 			const kept = !opts.parts && glued ? keptForm(src.slice(groupAt, end)) : null;
 			if (kept) {

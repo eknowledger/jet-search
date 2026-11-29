@@ -328,6 +328,10 @@ describe("French and Italian elision", () => {
 		expect(tokenize("it's", { parts: true })).toEqual(expect.arrayContaining(["it", "its", "it's"]));
 		expect(tokenize("1.7% and 126,000 at 19:30")).toEqual(["1.7", "and", "126,000", "at", "19:30"]);
 		expect(tokenize("126,000", { parts: true })).toEqual(expect.arrayContaining(["126", "000", "126,000"]));
+		// In a sentence, each such word as written (the group ends before the next word).
+		expect(tokenize("dinner at 19:30 we'll see, ¥126,000 and 1.7%", { parts: true })).toEqual(
+			expect.arrayContaining(["19:30", "we'll", "126,000", "1.7"]),
+		);
 		expect(tokenize("cancel·lació")).toEqual(tokenize("cancellació"));
 		expect(tokenize("قراره 43/19")).toEqual(["قراره", "43/19"]);
 	});
