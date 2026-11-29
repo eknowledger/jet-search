@@ -2,7 +2,7 @@ import { type App, type CachedMetadata, getAllTags, parseFrontMatterAliases, Pla
 import { type JetData, frecency } from "./data";
 import { runPhrases } from "./engine/analyzer";
 import { parseQuery } from "./engine/query";
-import { cutExcerpt } from "./excerpt/excerpt";
+import { cutExcerpt, hasPhrase } from "./excerpt/excerpt";
 import { boostSequences, filterPhrases, PHRASE_CHECK_LIMIT, quotedPhrases } from "./rank";
 import { iconOf } from "./host";
 import { Cancelled, type Feeder } from "./index/feeder";
@@ -209,7 +209,7 @@ export class Search {
 		};
 		// Still being built in slices (a large vault on a phone): the worker's list comes alone, and the
 		// names join it when they are ready.
-		const tier0 =
+		let tier0 =
 			names?.match(nq.text, {
 				limit: 40,
 				allow: allowed || nq.excluded.size ? named : undefined,
@@ -301,6 +301,12 @@ export class Search {
 					return;
 				}
 				reply = { ...reply, hits };
+				// A title row holds the phrase too, or its note does (19:30 is no note named "…-30").
+				const holding = new Set(hits.map((h) => h.path));
+				tier0 = tier0.filter((h) => {
+					const path = this.pathOf.get(h.id) ?? "";
+					return holding.has(path) || phrases.every((p) => hasPhrase(titleOf(path), p));
+				});
 			} else {
 				// Several words typed without quotes: notes that have them in that order go first.
 				const hits = await boostSequences(reply.hits, text, (p) => this.read(p));
@@ -667,7 +673,8 @@ export class Search {
 		// (another form of the word, a near spelling, a folder called that); a name equal to it stays first.
 		const later: NameHit[] = [];
 		for (const h of tier0) {
-			if (reply?.rare && !h.exact) {
+			// A title that is a guess (scattered letters, a near spelling) goes after the text rows.
+			if ((reply?.rare && !h.exact) || (h.near && (reply?.hits.length ?? 0) > 0)) {
 				later.push(h);
 				continue;
 			}
@@ -719,6 +726,7 @@ export class Search {
 					titleRanges: h.field === "name" ? h.ranges : [],
 					badge: h.field === "alias" ? h.text : h.field === "path" ? "path" : undefined,
 					hit: { terms: reply?.terms ?? [] },
+					...(h.near ? { near: true } : {}),
 				}),
 			);
 		}
