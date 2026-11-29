@@ -222,6 +222,7 @@ describe("scripts", () => {
 			[11, 17],
 		]);
 		expect(hasPhrase("این متن تاکرسافت بازی‌های زیادی دارد", "تاکرسافت بازی‌های")).toBe(true);
+		expect(hasPhrase("اسناد می‌تواند کمک کند", "اسناد می تواند")).toBe(true);
 	});
 
 	it("marks a Hindi word spelt with a half nasal, and a Hebrew abbreviation with its quote", () => {

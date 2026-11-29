@@ -486,9 +486,11 @@ const spells = (text: string, i: number, word: string): number => {
 const phraseAt = (text: string, i: number, words: readonly PhraseWord[]): boolean => {
 	let pos = i;
 	for (const [k, w] of words.entries()) {
-		if (k > 0) while (pos < text.length && !inWord(text, pos)) pos++;
+		if (k > 0) while (pos < text.length && (!inWord(text, pos) || text[pos] === "\u200c")) pos++;
 		const end = spells(text, pos, w.word);
-		if (end < 0 || (!w.free && !endsWord(text, end))) return false;
+		// A zero-width non-joiner ends a Persian word's part (می‌تواند typed "می تواند").
+		const joiner = text[end] === "\u200c" || text[end - 1] === "\u200c";
+		if (end < 0 || (!w.free && !endsWord(text, end) && !joiner)) return false;
 		pos = end;
 	}
 	return true;
