@@ -100,7 +100,58 @@ export type Font = {
 	 * against the standard: such glyphs read right once their line is turned around, like single letters.
 	 */
 	rtlScreenOrder?: boolean;
+	/**
+	 * The script of nearly all the letters the font's ToUnicode maps (see `scriptOf`), when one has them: a glyph the map
+	 * leaves out is then no letter of another script, whatever its code or the base encoding says.
+	 */
+	script?: number;
 };
+
+/** A letter's script, as a coarse number: 1 Latin, 2 Greek, 3 Cyrillic, 4 Hebrew, 5 Arabic, 6 Indic, 7 Thai and Lao, 8 CJK and Hangul; 0 other. */
+export const scriptOf = (cp: number): number =>
+	cp < 0x250
+		? 1
+		: cp >= 0x370 && cp < 0x400
+			? 2
+			: cp >= 0x400 && cp < 0x530
+				? 3
+				: (cp >= 0x590 && cp < 0x600) || (cp >= 0xfb1d && cp < 0xfb50)
+					? 4
+					: (cp >= 0x600 && cp < 0x780) ||
+						  (cp >= 0x8a0 && cp < 0x900) ||
+						  (cp >= 0xfb50 && cp < 0xfe00) ||
+						  (cp >= 0xfe70 && cp < 0xff00)
+						? 5
+						: cp >= 0x900 && cp < 0xe00
+							? 6
+							: cp >= 0xe00 && cp < 0xf00
+								? 7
+								: (cp >= 0x2e80 && cp < 0xa000) ||
+									  (cp >= 0xac00 && cp < 0xd7b0) ||
+									  (cp >= 0xf900 && cp < 0xfb00)
+									? 8
+									: 0;
+
+const LETTER = /[\p{L}\p{M}]/u;
+
+/** The script of at least 9 in 10 of a map's letters (and at least 2 of them, 10 for Latin), or undefined. */
+const mapScript = (map: Map<number | string, string | [number, number]>): number | undefined => {
+	const n = new Map<number, number>();
+	let all = 0;
+	for (const v of map.values()) {
+		if (typeof v !== "string" || !v || !LETTER.test(v)) continue;
+		const sc = scriptOf(v.codePointAt(0)!);
+		n.set(sc, (n.get(sc) || 0) + 1);
+		all++;
+	}
+	// a few letters are enough for a script of its own; Latin entries (ligatures) in a map of other glyphs, not
+	for (const [sc, k] of n) if (sc && k >= (sc === 1 ? 10 : 2) && k >= 0.9 * all) return sc;
+	return undefined;
+};
+
+/** A guessed glyph text that is a letter of a script the font's map does not have: no text. */
+const foreign = (F: Font, s: string): boolean =>
+	F.script !== undefined && LETTER.test(s) && scriptOf(s.codePointAt(0)!) !== F.script;
 
 /** A lam-alef ligature's text as a font in screen order writes it: an alef form, then lam. */
 const ALEF_LAM = /^[\u0622\u0623\u0625\u0627]\u0644$/u;
@@ -1056,6 +1107,8 @@ export class PdfDoc {
 				F.toUni = cm.map as unknown as UniLookup;
 				F.spaces = cm.spaces;
 				if (screenOrder(cm.map)) F.rtlScreenOrder = true;
+				const sc = mapScript(cm.map);
+				if (sc !== undefined) F.script = sc;
 			}
 		}
 		// 8-bit Indic fonts whose letters sit on Latin codes: the text comes out as Latin soup
@@ -1428,6 +1481,7 @@ export const fontDecode = (F: Font, bytes: Uint8Array, out: (string | number)[])
 							: code < 0x20 || (code >= 0x7f && code <= 0x9f)
 								? " "
 								: String.fromCodePoint(code);
+					if (s && foreign(F, s)) s = "";
 					if (s) F.guessed = (F.guessed || 0) + 1;
 				} else s = "";
 			}
@@ -1449,7 +1503,10 @@ export const fontDecode = (F: Font, bytes: Uint8Array, out: (string | number)[])
 		let s: string | undefined;
 		if (F.toUni) {
 			s = F.toUni.get(c);
-			if (s === undefined) s = F.enc![c];
+			if (s === undefined) {
+				s = F.enc![c];
+				if (s && foreign(F, s)) s = "";
+			}
 		} else s = F.enc![c];
 		let w = F.widths && c >= F.first && c - F.first < F.widths.length ? F.widths[c - F.first]! : F.missing;
 		if (F.std && !F.widths && s) {
@@ -1460,6 +1517,7 @@ export const fontDecode = (F: Font, bytes: Uint8Array, out: (string | number)[])
 		}
 		if ((s === undefined || s === "") && F.guess) {
 			s = c === 0 ? "" : c < 32 || (c >= 127 && c <= 159) ? " " : String.fromCharCode(c);
+			if (s && foreign(F, s)) s = "";
 			if (s) F.guessed = (F.guessed || 0) + 1;
 		}
 		out.push(s === undefined ? "" : s, F.wscale ? w * F.wscale : w, c);

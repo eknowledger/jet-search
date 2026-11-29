@@ -153,6 +153,36 @@ describe("pdf reader: CID fonts", () => {
 	});
 });
 
+describe("pdf reader: glyphs a font does not map", () => {
+	it("gives no letter of another script for a glyph an Arabic font's map leaves out", () => {
+		// a two-byte font whose ToUnicode maps its Arabic letters; codes 0960 and 0B4C are not in it
+		const cmap = [
+			"begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange",
+			"4 beginbfchar <0001> <0628> <0002> <0627> <0003> <062A> <0004> <0643> endbfchar endcmap",
+		].join("\n");
+		const r = read(cidPdf("BT /F1 12 Tf 300 700 Td <0001096000020B4C00030004> Tj ET", { toUnicode: cmap }));
+		expect(r.units[0]!.text).toBe("كتاب");
+	});
+
+	it("gives no Latin letter for a code an Arabic simple font's map leaves out", () => {
+		const cmap = [
+			"begincmap 1 begincodespacerange <00> <FF> endcodespacerange",
+			"4 beginbfchar <61> <0628> <62> <0627> <63> <062A> <64> <0643> endbfchar endcmap",
+		].join("\n");
+		const bytes = makePdf({
+			objects: {
+				1: "<< /Type /Catalog /Pages 2 0 R >>",
+				2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> >> /Contents 4 0 R >>",
+				4: { dict: "", data: "BT /F1 12 Tf 300 700 Td (aHbcRd) Tj ET" },
+				6: "<< /Type /Font /Subtype /TrueType /BaseFont /Hazel-Naskh /Encoding /WinAnsiEncoding /ToUnicode 7 0 R >>",
+				7: { dict: "", data: cmap },
+			},
+		});
+		expect(read(bytes).units[0]!.text).toBe("كتاب");
+	});
+});
+
 describe("pdf reader: encryption with an empty password", () => {
 	const kinds: Security["kind"][] = ["rc4-40", "rc4-128", "aes-128", "aes-256"];
 	for (const kind of kinds)
