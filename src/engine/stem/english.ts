@@ -208,3 +208,42 @@ export const stemEnglish = (word: string): string => {
 
 	return w.includes("Y") ? w.replace(/Y/g, "y") : w;
 };
+
+/** Endings of an English word's inflections (and a few close derivations), after what two forms share. */
+const ENDINGS = new Set([
+	"",
+	"s",
+	"es",
+	"e",
+	"ed",
+	"d",
+	"ing",
+	"er",
+	"ers",
+	"est",
+	"y",
+	"ies",
+	"ied",
+	"ying",
+	"ly",
+	"ion",
+	"ions",
+	"ful",
+	"ness",
+]);
+
+/**
+ * Whether two English words sharing a Porter2 stem are forms of one word: what follows their common
+ * beginning is an inflection's ending in both (meeting, meetings; battery, batteries; stop, stopped),
+ * not another word's (experience, experiment; author, authority; nations, nationalism).
+ */
+export const englishForm = (a: string, b: string): boolean => {
+	let n = 0;
+	while (n < a.length && n < b.length && a[n] === b[n]) n++;
+	const tail = (w: string): boolean => {
+		const t = w.slice(n);
+		// A doubled last letter before the ending (running, stopped).
+		return ENDINGS.has(t) || (n > 0 && t[0] === w[n - 1] && ENDINGS.has(t.slice(1)));
+	};
+	return tail(a) && tail(b);
+};

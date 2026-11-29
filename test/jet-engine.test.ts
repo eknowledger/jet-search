@@ -492,6 +492,20 @@ describe("words held as typed", () => {
 	});
 });
 
+describe("English word forms", () => {
+	it("are the word's inflections, not words Porter2 gives the same stem", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["en"] });
+		e.build([
+			note("Lab.md", "the experiment failed"),
+			note("Life.md", "experience matters"),
+			note("Meet.md", "two meetings today"),
+		]);
+		expect(paths(e, "experience ")).toEqual(["Life.md"]);
+		expect(paths(e, "meeting ")).toEqual(["Meet.md"]);
+	});
+});
+
 describe("Hebrew words with letters joined before them", () => {
 	it("finds the word typed with and, from the, or several, and puts the word as typed first", () => {
 		const e = new JetEngine();

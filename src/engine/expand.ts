@@ -1,6 +1,7 @@
 import { arabicBare, cjkChar, noTypos, segmented, type WordForm } from "./analyzer";
 import { STEMMERS, type StemLanguage, stemmable } from "./stem";
 import { stemArabic } from "./stem/arabic";
+import { englishForm } from "./stem/english";
 import { lowerBound, prefixRange, typoBudget, typoMatches } from "./typos";
 
 /**
@@ -256,6 +257,8 @@ export const expand = (
 		let k = 0;
 		for (const t of group) {
 			if (t === exact) continue;
+			// English: forms of the word, not other words Porter2 gives the same stem (experience, experiment).
+			if (lang === "en" && !englishForm(word, terms[t] as string)) continue;
 			put(t, STEM, 0);
 			if (++k >= STEM_LIMIT) break;
 		}

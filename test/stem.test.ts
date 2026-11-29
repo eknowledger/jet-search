@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { normalize } from "../src/engine/analyzer";
 import { STEM_LANGUAGES, STEMMERS, stemmable, type StemLanguage } from "../src/engine/stem";
 import { stemArabic } from "../src/engine/stem/arabic";
+import { englishForm } from "../src/engine/stem/english";
 import { budget } from "./budget";
 
 /** A seeded random generator (mulberry32), so failures repeat. */
@@ -240,6 +241,29 @@ describe("English (Porter2)", () => {
 		differentStems("en", "past", "paste");
 		differentStems("en", "news", "new");
 		differentStems("en", "herring", "her");
+	});
+});
+
+describe("English word forms in a search", () => {
+	it("are the word's inflections, not other words sharing a Porter2 stem", () => {
+		for (const [a, b] of [
+			["meeting", "meetings"],
+			["run", "running"],
+			["battery", "batteries"],
+			["connect", "connection"],
+			["generate", "generating"],
+			["hope", "hopeful"],
+			["study", "studying"],
+			["stop", "stopped"],
+		])
+			expect(englishForm(a, b), `${a} ${b}`).toBe(true);
+		for (const [a, b] of [
+			["experience", "experiment"],
+			["author", "authority"],
+			["importance", "import"],
+			["nations", "nationalism"],
+		])
+			expect(englishForm(a, b), `${a} ${b}`).toBe(false);
 	});
 });
 
