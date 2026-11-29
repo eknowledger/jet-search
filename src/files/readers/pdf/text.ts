@@ -580,11 +580,36 @@ const bidiFix = (line: string): string => {
 	return out.join("");
 };
 
+/** Indic scripts, Devanagari to Sinhala. */
+const INDIC = /[\u0900-\u0dff]/u;
+/** A glyph mapped to U+FFFD right after an Indic letter or sign: a glyph whose text the letter before already holds. */
+const INDIC_LOST = /([\u0900-\u0dff])\ufffd/gu;
+/** The same Indic sign twice: a vowel sign, virama or anusvara the font's map gives with its glyph and again on its own. */
+const INDIC_TWICE = /([\u0900-\u0dff])\1+/gu;
+/**
+ * A space before a combining sign: the sign belongs to the letter before it. Not before a vowel sign written ahead of its
+ * consonant (Devanagari ि, Malayalam െ): a text layer in screen order starts words with it.
+ */
+const SPACE_MARK =
+	/([\p{L}\p{M}]) +(?=(?![\u093f\u09bf\u09c7\u09c8\u0a3f\u0abf\u0b47\u0b48\u0bc6-\u0bc8\u0d46-\u0d48\u0dd9-\u0ddb\u1031])\p{M})/gu;
+
+/**
+ * Indic text as some text layers give it: fonts whose map was made from the first cluster each glyph met give a vowel sign
+ * with its consonant and again with its own glyph ("ताा"), a pre-base sign as U+FFFD, and letter-spaced lines put a space
+ * before a sign. A sign doubled is never written, nor one after a space.
+ */
+const cleanIndic = (s: string): string =>
+	s
+		.replace(INDIC_LOST, "$1")
+		.replace(INDIC_TWICE, (m, c: string) => (/\p{M}/u.test(c) ? c : m))
+		.replace(SPACE_MARK, "$1");
+
 const cleanStr = (s: string, done: boolean | undefined): string => {
 	if (!NEEDS_NORM.test(s)) return s;
 	// eslint-disable-next-line no-control-regex -- C0 controls become spaces
 	s = s.replace(/\u00ad/g, "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, " "); // soft hyphens and C0 controls carry no text
 	if (!done && RTL_RE.test(s)) s = bidiFix(s);
+	if (INDIC.test(s)) s = cleanIndic(s);
 	return s.normalize("NFKC");
 };
 

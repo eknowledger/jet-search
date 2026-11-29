@@ -85,6 +85,23 @@ describe("pdf text", () => {
 		);
 	});
 
+	it("puts right an Indic text layer whose glyphs carry a vowel sign twice, a lost glyph or a space before a sign", () => {
+		// codes: a = KA, b = TA with the AA sign, c = AA sign, d = a glyph mapped to U+FFFD, e = space, f = U sign, g = I sign
+		const cmap =
+			"begincmap 1 begincodespacerange <00> <FF> endcodespacerange 7 beginbfchar <61> <0915> <62> <0924093E> <63> <093E> <64> <FFFD> <65> <0020> <66> <0941> <67> <093F> endbfchar endcmap";
+		const objects: Record<number, Obj> = {
+			...base,
+			3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F2 7 0 R >> >> /Contents 4 0 R >>",
+			4: { dict: "", data: "BT /F2 12 Tf 72 700 Td (agdbc) Tj 0 -20 Td (aef) Tj ET" },
+			7: "<< /Type /Font /Subtype /Type1 /BaseFont /Cobalt-Deva /FirstChar 97 /LastChar 103 /Widths [500 500 0 500 250 0 0] /ToUnicode 8 0 R >>",
+			8: { dict: "", data: cmap },
+		};
+		expect(extractPages(pdf(objects)).pages[0]!.text).toBe("किता\nकु");
+		// a vowel sign written ahead of its consonant may start a word of a page in screen order: its space stays
+		objects[4] = { dict: "", data: "BT /F2 12 Tf 72 700 Td (aeg) Tj ET" };
+		expect(extractPages(pdf(objects)).pages[0]!.text).toBe("क ि");
+	});
+
 	it("keeps the space of Latin words that carry a trailing space glyph", () => {
 		expect(run("BT /F1 12 Tf 72 700 Td (requires ) Tj 1 0 0 1 114.4 700 Tm (that) Tj ET")).toBe("requires that");
 	});
