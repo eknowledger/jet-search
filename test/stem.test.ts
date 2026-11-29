@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { normalize } from "../src/engine/analyzer";
 import { STEM_LANGUAGES, STEMMERS, stemmable, type StemLanguage } from "../src/engine/stem";
 import { stemArabic } from "../src/engine/stem/arabic";
+import * as englishSpellings from "../src/engine/stem/english";
 import { englishForm } from "../src/engine/stem/english";
 import { budget } from "./budget";
 
@@ -306,6 +307,29 @@ describe("English word forms in a search", () => {
 			["nations", "nationalism"],
 		])
 			expect(englishForm(a, b), `${a} ${b}`).toBe(false);
+	});
+});
+
+describe("British and American spellings", () => {
+	it("give the other spelling of a word", () => {
+		const { otherSpellings } = englishSpellings;
+		expect(otherSpellings("colour")).toContain("color");
+		expect(otherSpellings("color")).toContain("colour");
+		expect(otherSpellings("favourite")).toContain("favorite");
+		expect(otherSpellings("neighbourhood")).toContain("neighborhood");
+		expect(otherSpellings("centre")).toContain("center");
+		expect(otherSpellings("center")).toContain("centre");
+		expect(otherSpellings("organise")).toContain("organize");
+		expect(otherSpellings("organized")).toContain("organised");
+		expect(otherSpellings("analyse")).toContain("analyze");
+		expect(otherSpellings("travelled")).toContain("traveled");
+		expect(otherSpellings("grey")).toContain("gray");
+		expect(otherSpellings("chili")).toContain("chilli");
+		expect(otherSpellings("four")).toEqual([]);
+		expect(otherSpellings("your")).toEqual([]);
+		expect(otherSpellings("flour")).toEqual([]);
+		expect(otherSpellings("letter")).toEqual([]);
+		expect(otherSpellings("metre")).toContain("meter");
 	});
 });
 

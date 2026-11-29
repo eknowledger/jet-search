@@ -1,7 +1,7 @@
 import { arabicBare, cjkChar, hashLike, noTypos, segmented, type WordForm } from "./analyzer";
 import { STEMMERS, type StemLanguage, stemmable } from "./stem";
 import { stemArabic } from "./stem/arabic";
-import { englishForm } from "./stem/english";
+import { englishForm, otherSpellings } from "./stem/english";
 import { lowerBound, prefixRange, typoBudget, typoMatches } from "./typos";
 
 /**
@@ -245,6 +245,12 @@ export const expand = (
 		const b = exactTerm(seg, also);
 		if (b >= 0) put(b, EXACT * (limits.alsoWeight ?? 0.95), 0);
 	}
+	// English in its other spelling, British or American (colour, color; centre, center): the same word.
+	if (config.stemming.includes("en"))
+		for (const v of otherSpellings(word)) {
+			const b = exactTerm(seg, v);
+			if (b >= 0) put(b, EXACT * 0.95, 0);
+		}
 	const len = word.length;
 	// A number typed is a number: no prefixes for a short one ("20" is not 200, 2025), no near spellings at all.
 	const number = /^\p{N}+$/u.test(word);

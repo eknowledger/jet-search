@@ -247,3 +247,37 @@ export const englishForm = (a: string, b: string): boolean => {
 	};
 	return tail(a) && tail(b);
 };
+
+/** The same word in the other of British and American spelling. */
+const SPELLINGS: ReadonlyArray<readonly [RegExp, string]> = [
+	// colour, color; favourite, favorite; neighbourhood, neighborhood (not four, hour, your, flour).
+	[/^([a-z]{3,})our(s|ed|ing|ite|ites|hood|hoods|able|ful|less)?$/u, "$1or$2"],
+	[/^([a-z]{3,})or(s|ed|ing|ite|ites|hood|hoods|able|ful|less)?$/u, "$1our$2"],
+	// centre, center; theatre, theater; metre, meter (these words only: letter is no lettre).
+	[/^(cent|theat|met|lit|fib|calib|sab|somb|spect|lust|kilomet|centimet|millimet)re(s?)$/u, "$1er$2"],
+	[/^(cent|theat|met|lit|fib|calib|sab|somb|spect|lust|kilomet|centimet|millimet)er(s?)$/u, "$1re$2"],
+	// organise, organize; analyse, analyze (and their forms).
+	[/^([a-z]{3,})is(e|ed|es|ing|ation|ations|er|ers)$/u, "$1iz$2"],
+	[/^([a-z]{3,})iz(e|ed|es|ing|ation|ations|er|ers)$/u, "$1is$2"],
+	[/^([a-z]{3,})ys(e|ed|es|ing)$/u, "$1yz$2"],
+	[/^([a-z]{3,})yz(e|ed|es|ing)$/u, "$1ys$2"],
+	// travelled, traveled; cancelling, canceling.
+	[/^([a-z]*[aeiou])ll(ed|ing|er|ers)$/u, "$1l$2"],
+	[/^([a-z]*[a-z][aeiou])l(ed|ing|er|ers)$/u, "$1ll$2"],
+	// grey, gray; chilli, chili.
+	[/^grey/u, "gray"],
+	[/^gray/u, "grey"],
+	[/^chilli/u, "chili"],
+	[/^chili(?!l)/u, "chilli"],
+];
+
+/** A word's other British or American spellings (color for colour, center for centre), from six letters. */
+export const otherSpellings = (word: string): string[] => {
+	if (word.length < 4 || !/^[a-z]+$/u.test(word)) return [];
+	const out: string[] = [];
+	for (const [re, to] of SPELLINGS) {
+		const v = word.replace(re, to);
+		if (v !== word && v.length >= 4) out.push(v);
+	}
+	return out;
+};

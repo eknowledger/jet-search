@@ -587,6 +587,17 @@ describe("English word forms", () => {
 	});
 });
 
+describe("British and American spellings", () => {
+	it("find each other, as the word typed", () => {
+		const e = new JetEngine();
+		e.build([note("Paint.md", "my favourite colour is grey"), note("City.md", "the town center")]);
+		expect(paths(e, "favorite color ")).toEqual(["Paint.md"]);
+		expect(paths(e, "gray ")).toEqual(["Paint.md"]);
+		expect(paths(e, "centre ")).toEqual(["City.md"]);
+		expect(e.query(parseQuery("color "), { now: 0 }).hits[0]?.exact).toBe(1);
+	});
+});
+
 describe("Hebrew words with letters joined before them", () => {
 	it("finds the word typed with and, from the, or several, and puts the word as typed first", () => {
 		const e = new JetEngine();
