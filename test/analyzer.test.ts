@@ -306,15 +306,21 @@ describe("French and Italian elision", () => {
 		expect(tokenize("l'eau d'un ami qu'il", { parts: true })).toEqual(
 			expect.arrayContaining(["eau", "un", "ami", "il"]),
 		);
-		// A short word keeps its elision (qu'il is not Italian il): the joined form, indexed too.
-		expect(tokenize("l'eau")).toEqual(["leau"]);
-		expect(tokenize("qu'il")).toEqual(["quil"]);
-		expect(tokenize("l'eau d'un", { parts: true })).toEqual(expect.arrayContaining(["leau", "eau", "dun", "un"]));
-		expect(tokenize("d'un")).toEqual(["dun"]);
+		// A short word keeps its elision, with the apostrophe (qu'il is not Italian il, n'est not nest).
+		expect(tokenize("l'eau")).toEqual(["l'eau"]);
+		expect(tokenize("qu’il")).toEqual(["qu'il"]);
+		expect(tokenize("n'est")).toEqual(["n'est"]);
+		expect(tokenize("l'eau d'un", { parts: true })).toEqual(expect.arrayContaining(["l'eau", "eau", "d'un", "un"]));
 		expect(tokenize("l’environnement")).toEqual(["environnement"]);
 		expect(tokenize("dell'arte")).toEqual(["arte"]);
-		// Not a word that only has an apostrophe in it.
-		expect(tokenize("O'Brien")).toEqual(["obrien"]);
+		// Other words with an apostrophe, and figures, as written: it's is not its, 1.7 not 17.
+		expect(tokenize("O'Brien")).toEqual(["o'brien"]);
+		expect(tokenize("it's")).toEqual(["it's"]);
+		expect(tokenize("don’t")).toEqual(["don't"]);
+		expect(tokenize("it's", { parts: true })).toEqual(expect.arrayContaining(["it", "its", "it's"]));
+		expect(tokenize("1.7% and 126,000 at 19:30")).toEqual(["1.7", "and", "126,000", "at", "19:30"]);
+		expect(tokenize("126,000", { parts: true })).toEqual(expect.arrayContaining(["126", "000", "126,000"]));
+		expect(tokenize("cancel·lació")).toEqual(tokenize("cancellació"));
 	});
 });
 

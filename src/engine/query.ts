@@ -39,7 +39,7 @@ export const parseQuery = (text: string): Query => {
 		const minus = piece.startsWith("-") && piece.length > 1;
 		if (minus) piece = piece.slice(1);
 		// `-status:draft` excludes the value, not every note with the word "status".
-		piece = piece.replace(/^#/, "").replace(/^[\p{L}\p{N}_-]+:(?=.)/u, "");
+		piece = piece.replace(/^#/, "").replace(/^(?!\p{N}+:\p{N})[\p{L}\p{N}_-]+:(?=.)/u, "");
 		const terms = tokenize(piece, { forms });
 		if (!minus) words.push(...terms);
 		else if (terms.length === 1) excluded.push(...terms);

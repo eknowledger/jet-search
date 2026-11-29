@@ -78,6 +78,8 @@ const withApostrophe = (t: string): string[] => {
 	const e = ELIDED.exec(t);
 	const out = [t];
 	if (e) out.push(`${e[1]}'${e[2]}`, `${e[1]}\u2019${e[2]}`);
+	// Kept with a straight apostrophe: the text may write it curly (it’s).
+	if (t.includes("'")) out.push(t.replace(/'/gu, "\u2019"));
 	const n = /^([a-z]+n)t$/u.exec(t);
 	if (n) out.push(`${n[1]}'t`, `${n[1]}\u2019t`);
 	return out;

@@ -223,6 +223,8 @@ describe("scripts", () => {
 	it("marks an elided or contracted word indexed joined (qu'il, don't)", () => {
 		expect(marked(cut("Il dit qu’il viendra", ["quil"]))).toEqual(["qu’il"]);
 		expect(marked(cut("I don't know", ["dont"]))).toEqual(["don't"]);
+		expect(marked(cut("Well, it’s late", ["it's"]))).toEqual(["it’s"]);
+		expect(marked(cut("about 1.7% more", ["1.7"]))).toEqual(["1.7"]);
 	});
 
 	it("marks a whole word that a shorter term begins, and finds a phrase with a joined Persian word", () => {

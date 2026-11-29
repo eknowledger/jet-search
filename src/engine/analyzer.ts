@@ -441,9 +441,15 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 	// a word as typed joined: notes index the joined form too; a query joins them when a piece
 	// would be dropped (the "e" of e-mail), so it finds both spellings.
 	let group: string[] = [];
+	let groupAt = 0;
+	let keptBefore = "";
 	let end = -1;
 	const flush = (): void => {
-		if (group.length > 1 && opts.parts) out.push(normalize(group.join("")));
+		if (group.length > 1 && opts.parts) {
+			out.push(normalize(group.join("")));
+			const kept = keptForm(src.slice(groupAt, end));
+			if (kept) out.push(kept);
+		}
 		group = [];
 	};
 	let prevRun = "";
@@ -474,26 +480,50 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 			end = -1;
 			// Indexed joined too (quil); a query takes the joined form for a short word (qu'il, not il).
 			const after = /^[\p{L}\p{M}\p{N}]+/u.exec(src.slice(at + run.length + 1))?.[0] ?? "";
-			if (opts.parts) out.push(normalize(run + after));
+			// Kept with its apostrophe (qu'il, n'est): not the English nest.
+			if (opts.parts) out.push(normalize(`${run}'${after}`));
 			else if ([...after].length <= 3) {
-				out.push(normalize(run + after));
+				out.push(normalize(`${run}'${after}`));
 				skipTo = at + run.length + 1 + after.length;
 			}
 			continue;
 		}
 		const sep = end >= 0 && at === end + 1 ? src.charCodeAt(end) : 0;
-		// - . ' ’ _, and the zero-width non-joiner inside a Persian word (می‌پذیرد, کتاب‌ها)
-		const glued = sep === 45 || sep === 46 || sep === 39 || sep === 8217 || sep === 95 || sep === 0x200c;
+		// - . ' ’ _, the zero-width non-joiner inside a Persian word (می‌پذیرد, کتاب‌ها), the Catalan middle dot
+		// (cancel·lació), and , or : between digits (126,000, 19:30).
+		const digits = (sep === 44 || sep === 58) && /\p{N}$/u.test(group.at(-1) ?? "") && /^\p{N}/u.test(run);
+		const glued =
+			sep === 45 ||
+			sep === 46 ||
+			sep === 39 ||
+			sep === 8217 ||
+			sep === 95 ||
+			sep === 0x200c ||
+			sep === 0xb7 ||
+			digits;
 		end = at + run.length;
 		const cjk = !ascii && CJK.test(run);
 		const seg = !ascii && !cjk && SEGMENTED.test(run);
 		if (cjk || seg) flush();
 		else {
-			if (!glued) flush();
+			if (!glued) {
+				flush();
+				groupAt = at;
+			}
 			group.push(run);
+			// A contraction or a figure typed whole (it's, don't, 1.7, 126,000): the word as written.
+			const kept = !opts.parts && glued ? keptForm(src.slice(groupAt, end)) : null;
+			if (kept) {
+				const pieces = new Set(group.slice(0, -1).map(normalize));
+				// The pieces, and the shorter form kept a piece ago (00:22 before 00:22:03).
+				while (out.length && (pieces.has(out.at(-1) as string) || out.at(-1) === keptBefore)) out.pop();
+				out.push(kept);
+				keptBefore = kept;
+				continue;
+			}
 			// A query word typed with a zero-width non-joiner (می‌خوام) is the word whole: found written so and
 			// written joined (میخوام); typed with a space, its parts find it written so and with the joiner.
-			if (!opts.parts && glued && (sep === 0x200c || group.some((g) => !keep(normalize(g))))) {
+			if (!opts.parts && glued && (sep === 0x200c || sep === 0xb7 || group.some((g) => !keep(normalize(g))))) {
 				// A query word like e-mail: the joined form stands for the pieces already given.
 				const pieces = new Set(group.slice(0, -1).map(normalize));
 				while (out.length && pieces.has(out.at(-1) as string)) out.pop();
@@ -537,6 +567,16 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 	}
 	flush();
 	return out;
+};
+
+/**
+ * A word joined by apostrophes (it's, don't, Türkiye'de) or a figure with its separators (1.7, 126,000, 19:30)
+ * as written, normalized: a term of its own beside the joined form, so it's is not its and 1.7 is not 17.
+ */
+const keptForm = (raw: string): string | null => {
+	if (/^[\p{L}\p{M}]+(?:['\u2019][\p{L}\p{M}]+)+$/u.test(raw)) return normalize(raw.replace(/\u2019/gu, "'"));
+	if (/^\p{N}+(?:[.,:]\p{N}+)+$/u.test(raw)) return normalize(raw);
+	return null;
 };
 
 /** Words elided before an apostrophe in French, Italian and Catalan. */

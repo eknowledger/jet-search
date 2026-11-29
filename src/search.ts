@@ -30,12 +30,12 @@ export const namesQuery = (text: string): { text: string; excluded: Set<string> 
 		if (piece.startsWith("-") && piece.length > 1) {
 			for (const w of piece
 				.slice(1)
-				.replace(/^[\p{L}\p{N}_-]+:(?=.)/u, "")
+				.replace(/^(?!\p{N}+:\p{N})[\p{L}\p{N}_-]+:(?=.)/u, "")
 				.split(/[^\p{L}\p{N}]+/u))
 				if (w) excluded.add(foldWord(w));
 			continue;
 		}
-		kept.push(piece.replace(/^#/, "").replace(/^[\p{L}\p{N}_-]+:(?=.)/u, ""));
+		kept.push(piece.replace(/^#/, "").replace(/^(?!\p{N}+:\p{N})[\p{L}\p{N}_-]+:(?=.)/u, ""));
 	}
 	return { text: kept.join(" ") + (/\s$/u.test(text) ? " " : ""), excluded };
 };
