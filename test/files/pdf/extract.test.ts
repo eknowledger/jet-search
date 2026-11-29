@@ -102,6 +102,23 @@ describe("pdf text", () => {
 		expect(extractPages(pdf(objects)).pages[0]!.text).toBe("क ि");
 	});
 
+	it("keeps Thai sara am whole, also when the font draws its circle as a space of no width", () => {
+		// codes: a = KO KAI, b = a space glyph of no width (the circle of sara am), c = SARA AA, d = HO HIP, e = SARA AM
+		const cmap =
+			"begincmap 1 begincodespacerange <00> <FF> endcodespacerange 5 beginbfchar <61> <0E01> <62> <0020> <63> <0E32> <64> <0E2B> <65> <0E33> endbfchar endcmap";
+		const objects: Record<number, Obj> = {
+			...base,
+			3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F2 7 0 R >> >> /Contents 4 0 R >>",
+			4: {
+				dict: "",
+				data: "BT /F2 12 Tf 72 700 Td [(a) -16 (b) 16 (cd)] TJ 0 -20 Td (aed) Tj 0 -20 Td (a) Tj (b) Tj (cd) Tj 0 -20 Td (a) Tj 40 0 Td (b) Tj ET",
+			},
+			7: "<< /Type /Font /Subtype /Type1 /BaseFont /Hazel-Thai /FirstChar 97 /LastChar 101 /Widths [500 0 500 500 500] /ToUnicode 8 0 R >>",
+			8: { dict: "", data: cmap },
+		};
+		expect(extractPages(pdf(objects)).pages[0]!.text).toBe("กำห\nกำห\nกำห\nก");
+	});
+
 	it("keeps the space of Latin words that carry a trailing space glyph", () => {
 		expect(run("BT /F1 12 Tf 72 700 Td (requires ) Tj 1 0 0 1 114.4 700 Tm (that) Tj ET")).toBe("requires that");
 	});

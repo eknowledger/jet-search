@@ -13,6 +13,13 @@ const NOSPACE_RE =
 const SEA_MARK_SPACE =
 	/([\u0e31\u0e34-\u0e3a\u0e47-\u0e4e\u0eb1\u0eb4-\u0ebc\u0ec8-\u0ecd\u102d-\u1030\u1032-\u1037\u1039\u103a\u103d\u103e\u17b7-\u17bd\u17c6-\u17d3]) +(?=[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff])/gu;
 const ZW_ONLY = /^[\u200c\u200d]+$/;
+/** A space glyph that does not move the pen: a stand-in until its line is cleaned (see `THAI_AM_CIRCLE`). */
+const NO_WIDTH = "\u200b";
+/**
+ * Thai fonts draw sara am as its circle and sara aa; some map the circle to a space of no width. Between a consonant (and
+ * its marks) and sara aa, such a space is the circle; anywhere else it stays a space.
+ */
+const THAI_AM_CIRCLE = /([\u0e01-\u0e2e][\u0e31\u0e34-\u0e3a\u0e47-\u0e4c]*)\u200b(?=\u0e32)/gu;
 /**
  * A glyph that stands for several right-to-left letters (a ligature: lam-alef, ya-ra). Its text is in reading order, but
  * a line's glyphs come in screen order and are turned around letter by letter, so it is put in screen order first.
@@ -198,7 +205,8 @@ export const interpret = (
 			let a = (w / 1000) * fs + gs.tc;
 			if (!F.type0 && code === 32) a += gs.tw;
 			else if (F.type0 && code === 32 && F.codeBytes === 1) a += gs.tw;
-			str += s.length > 1 && !F.rtlScreenOrder && RTL_LIG.test(s) ? Array.from(s).reverse().join("") : s;
+			if (s === " " && Math.abs(a) < 0.01 * fs) str += NO_WIDTH;
+			else str += s.length > 1 && !F.rtlScreenOrder && RTL_LIG.test(s) ? Array.from(s).reverse().join("") : s;
 			const ad = F.vertical ? a : a * th;
 			adv += ad;
 			if (s === " ") trail += ad;
@@ -609,8 +617,13 @@ const cleanStr = (s: string, done: boolean | undefined): string => {
 	// eslint-disable-next-line no-control-regex -- C0 controls become spaces
 	s = s.replace(/\u00ad/g, "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, " "); // soft hyphens and C0 controls carry no text
 	if (!done && RTL_RE.test(s)) s = bidiFix(s);
+	if (s.includes(NO_WIDTH)) s = s.replace(THAI_AM_CIRCLE, "$1\u0e4d").replaceAll(NO_WIDTH, " ");
 	if (INDIC.test(s)) s = cleanIndic(s);
-	return s.normalize("NFKC");
+	// NFKC takes Thai and Lao sara am apart into a circle and sara aa: put together again
+	return s
+		.normalize("NFKC")
+		.replace(/\u0e4d\u0e32/g, "\u0e33")
+		.replace(/\u0ecd\u0eb2/g, "\u0eb3");
 };
 
 // ---------- layout: runs to lines to text ----------
