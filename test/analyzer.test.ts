@@ -51,7 +51,7 @@ describe("tokenize", () => {
 		// Traditional and Japanese forms fold to simplified ones (東 → 东, 設 → 设).
 		expect(tokenize("東京")).toEqual(["东京"]);
 		expect(tokenize("会")).toEqual(["会"]);
-		expect(tokenize("コンピューター")).toEqual(["コン", "ンピ", "ピュ", "ュー", "ータ"]);
+		expect(tokenize("コンピューター")).toEqual(["こん", "んぴ", "ぴゅ", "ゅー", "ーた"]);
 		expect(notes("新しいAPIの設計")).toEqual(["新し", "しい", "api", "の设", "设计"]);
 		// A query keeps one kana of an adjective's ending (新しい → 新し, as 新しく).
 		expect(tokenize("新しいAPIの設計")).toEqual(["新し", "api", "の设", "设计"]);
@@ -303,7 +303,10 @@ describe("katakana and stretches that stand together", () => {
 		expect(tokenize("コンピューター")).toEqual(tokenize("コンピュータ"));
 		expect(notes("コンピューター")).toEqual(notes("コンピュータ"));
 		expect(tokenize("ﾗｰﾒﾝ")).toEqual(tokenize("ラーメン"));
-		expect(tokenize("ビー")).toEqual(["ビー"]);
+		expect(tokenize("ビー")).toEqual(["びー"]);
+		// Katakana and hiragana spellings are one word (ワカメ, わかめ).
+		expect(tokenize("ワカメ")).toEqual(tokenize("わかめ"));
+		expect(tokenize("ラーメン")).toEqual(tokenize("らーめん"));
 	});
 
 	it("gives the Chinese, Japanese and Thai stretches of a query that must stand together", () => {
@@ -322,7 +325,7 @@ describe("Japanese and Korean endings in a query", () => {
 		expect(tokenize("眺める")).toEqual(["眺め"]);
 		expect(tokenize("大きい")).toEqual(["大き"]);
 		expect(tokenize("東京の")).toEqual(["东京"]);
-		expect(tokenize("コーヒーを")).toEqual(["コー", "ーヒ"]);
+		expect(tokenize("コーヒーを")).toEqual(["こー", "ーひ"]);
 		// One kana after one kanji: the kanji, for words whose next letter is kana (戻った, 戻り).
 		const forms = new Map();
 		tokenize("切る", { forms });

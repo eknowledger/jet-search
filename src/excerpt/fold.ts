@@ -70,6 +70,7 @@ const GROUPS: ReadonlyArray<readonly Range[]> = [
 	],
 	[
 		[0x2f00, 0x2fd5],
+		[0x30a1, 0x30f6],
 		[0xf900, 0xfaff],
 		[0xff61, 0xffdc],
 	],

@@ -92,6 +92,11 @@ const HEBREW = /[\u05d0-\u05ea]/;
 /** Hebrew letters with the Yiddish ones. */
 const HEBREW_ANY = /[\u05d0-\u05f2]/;
 const DEVANAGARI = /[\u0900-\u097f]/;
+const KATAKANA = /[\u30a1-\u30f6]/;
+const KATAKANA_ALL = /[\u30a1-\u30f6]/g;
+/** Katakana written as hiragana. */
+const foldKana = (s: string): string =>
+	KATAKANA.test(s) ? s.replace(KATAKANA_ALL, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60)) : s;
 /**
  * A Hebrew abbreviation's quote mark (gershayim ״ or ", geresh ׳ or ') between two letters, points allowed:
  * dropped, so דו"ח is the word דוח.
@@ -230,6 +235,8 @@ export const normalize = (s: string): string => {
 	if (ARABIC.test(t)) t = foldArabic(t);
 	if (HEBREW_ANY.test(t)) t = t.replace(HEBREW_FINAL, (c) => HEBREW_FINALS[c] ?? c);
 	if (DEVANAGARI.test(t)) t = foldDevanagari(t);
+	// Katakana as hiragana: Japanese writes many words either way (ワカメ, わかめ; ラーメン, らーめん).
+	t = foldKana(t);
 	// Lao ຼ (lo below a letter) is ລ written small: ຫຼວງ is ຫລວງ.
 	if (t.includes("\u0ebc")) t = t.replace(/\u0ebc/g, "\u0ea5");
 	return t
@@ -258,7 +265,7 @@ export const hashLike = (term: string): boolean => {
 /** Okurigana whose first kana stays in every form: an い adjective (大きい, 新しい), an ichidan verb (食べる). */
 const KEEPS_KANA = /^(?:.+い|[いきしちにひみりぎじびぴえけせてねへめれげぜでべぺ]る)$/u;
 /** Kana after kanji or katakana at a word's end: a verb's ending or a particle (戻る, 眺める, 東京の, コーヒーを). */
-const OKURIGANA = /([\p{Script=Han}\p{Script=Katakana}ー])\p{Script=Hiragana}{1,5}$/u;
+const OKURIGANA = /([\p{Script=Han}\p{Script=Katakana}]ー?)\p{Script=Hiragana}{1,5}$/u;
 /** Korean particles that end a word and hardly end a noun of their own. */
 const PARTICLE = /(?:에서|에게|께서|한테|으로|까지|부터|처럼|보다|은|는|을|를|도|만|에)$/u;
 
@@ -438,10 +445,10 @@ export const tokenize = (text: string, opts: TokenizeOptions = {}): string[] => 
 			for (const c of run.matchAll(CJK_RUN)) {
 				const at = c.index ?? 0;
 				if (at > last) word(run.slice(last, at), out, opts);
-				if (opts.parts) pairs(longVowel(c[0]), out);
+				if (opts.parts) pairs(foldKana(longVowel(c[0])), out);
 				else {
 					const st = cjkStem(c[0]);
-					pairs(st.stem, out);
+					pairs(foldKana(st.stem), out);
 					if (st.kanaAfter) opts.forms?.set(st.stem, { also: null, prefix: false, kanaAfter: true });
 				}
 				last = at + c[0].length;
