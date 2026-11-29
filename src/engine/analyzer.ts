@@ -104,6 +104,8 @@ const HEBREW = /[\u05d0-\u05ea]/;
 /** Hebrew letters with the Yiddish ones. */
 const HEBREW_ANY = /[\u05d0-\u05f2]/;
 const DEVANAGARI = /[\u0900-\u097f]/;
+const INDIC_VIRAMA = /[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d]/u;
+const INDIC_DOUBLE = /([\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d])(\p{L})\2/gu;
 const KATAKANA = /[\u30a1-\u30f6]/;
 const KATAKANA_ALL = /[\u30a1-\u30f6]/g;
 /** Katakana written as hiragana. */
@@ -188,7 +190,9 @@ const foldDevanagari = (s: string): string =>
 	s
 		.replace(/\u0901/g, "\u0902")
 		.replace(/[\u0919\u091e\u0923\u0928\u092e]\u094d(?=[\u0915-\u0939])/g, "\u0902")
-		.replace(/\u0905\u0949/g, "\u0911");
+		.replace(/\u0905\u0949/g, "\u0911")
+		// A virama ending a word (भगवान्, अर्थात्) is how Sanskrit-style spelling writes the same word.
+		.replace(/(\p{L})\u094d$/u, "$1");
 
 /** Chinese characters of the Basic Multilingual Plane (after NFKD, compatibility ideographs are among them). */
 const HAN_CHAR = /[\u3400-\u9fff]/;
@@ -248,6 +252,8 @@ export const normalize = (s: string): string => {
 	if (ARABIC.test(t)) t = foldArabic(t);
 	if (HEBREW_ANY.test(t)) t = t.replace(HEBREW_FINAL, (c) => HEBREW_FINALS[c] ?? c);
 	if (DEVANAGARI.test(t)) t = foldDevanagari(t);
+	// Indic: a consonant written twice right after a virama (वर्गग for वर्ग, as some PDFs give it) once.
+	if (INDIC_VIRAMA.test(t)) t = t.replace(INDIC_DOUBLE, "$1$2");
 	// Katakana as hiragana: Japanese writes many words either way (ワカメ, わかめ; ラーメン, らーめん).
 	t = foldKana(t);
 	// Lao ຼ (lo below a letter) is ລ written small: ຫຼວງ is ຫລວງ.

@@ -277,6 +277,9 @@ describe("letters of their own, and spellings that are the same letter", () => {
 		expect(normalize("चाँद")).toBe(normalize("चांद"));
 		// ऑ typed as अ and the vowel sign.
 		expect(normalize("\u0905\u0949फिस")).toBe(normalize("ऑफिस"));
+		expect(normalize("भगवान्")).toBe(normalize("भगवान"));
+		expect(normalize("वर्गग")).toBe(normalize("वर्ग"));
+		expect(normalize("సంఖ్యయ")).toBe(normalize("సంఖ్య"));
 	});
 
 	it("keeps Thai and Lao sara am (ำ, ຳ) one vowel, so the segmenter reads the word", () => {
