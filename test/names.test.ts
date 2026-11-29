@@ -202,6 +202,13 @@ describe("near matches", () => {
 		expect(index.match("form").find((h) => h.text === "Ideas for the server")?.near ?? true).toBe(true);
 		expect(near("lanern")).toEqual({ Lantern: true });
 		expect(near("lant")).toEqual({ Lantern: false });
+		// A short word typed whole, at the start of a longer one: a guess; while typing it is not.
+		const cats = new NameIndex(items("Catan", "Cat food"));
+		expect(Object.fromEntries(cats.match("cat ").map((h) => [h.text, h.near]))).toEqual({
+			"Cat food": false,
+			Catan: true,
+		});
+		expect(cats.match("cat").every((h) => !h.near)).toBe(true);
 		// Inside another word: a guess.
 		const pods = new NameIndex(items("Podcasts", "Cast list"));
 		expect(Object.fromEntries(pods.match("cast").map((h) => [h.text, h.near]))).toEqual({

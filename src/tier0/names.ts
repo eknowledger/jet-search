@@ -102,6 +102,8 @@ type Word = {
 	cjk: boolean;
 	/** Vocabulary words within the typo budget (see `NameIndex.markTypos`), or null. */
 	marks: Uint8Array | null;
+	/** Typed whole (a space after it): a longer name word that only starts with it is a guess for a short one. */
+	complete?: boolean;
 };
 
 const clamp = (s: number): number => (s < 0 ? 0 : s > 99 ? 99 : s);
@@ -318,6 +320,8 @@ const score = (t: Text, w: Word, rec: number[] | null): number => {
 const guessed = (t: Text, w: Word, rec: number[]): boolean => {
 	const at = rec.length;
 	const s = score(t, w, rec);
+	// A short word typed whole, at the start of a longer one (cat in Catan, un in Unclog): a guess.
+	if (s >= PREFIX && s < EXACT) return w.complete === true && !w.cjk && w.text.length <= 4;
 	if (s >= PREFIX) return false;
 	// Inside another word (cast in Podcasts): a guess, but in Chinese or Japanese, where words are not spaced.
 	if (s >= SUBSTRING) return !w.cjk;
@@ -513,9 +517,11 @@ export class NameIndex {
 		const limit = Math.min(Math.floor(opts.limit ?? DEFAULT_LIMIT), this.entries.length);
 		if (!(limit > 0)) return [];
 		const words: Word[] = [];
-		for (const raw of query.split(/\s+/)) {
+		const raws = query.split(/\s+/);
+		for (const [i, raw] of raws.entries()) {
 			const text = raw ? foldWord(raw) : "";
-			if (text) words.push(makeWord(text));
+			// A word followed by a space is typed whole.
+			if (text) words.push({ ...makeWord(text), complete: i < raws.length - 1 });
 		}
 		if (!words.length) return [];
 		const joined = words.map((w) => w.text).join("");
