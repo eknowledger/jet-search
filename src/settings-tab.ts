@@ -60,6 +60,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
 	nb: "Norwegian (Bokmål)",
 	da: "Danish",
 	el: "Greek",
+	tr: "Turkish",
 };
 
 /** Control keys of the word-forms toggles: `stem:<language>`. */

@@ -535,6 +535,31 @@ describe("Greek (light stemmer)", () => {
 	});
 });
 
+describe("Turkish (light stemmer)", () => {
+	it("joins case, plural and possessive forms, with p, t, k softened before a vowel", () => {
+		sameStem("tr", ["kitap", "kitaplar", "kitabı", "kitapta", "kitaptan", "kitabın", "kitaba", "kitapları"]);
+		sameStem("tr", ["kitaplarından", "kitabında", "kitaplara"]);
+		sameStem("tr", ["taşımacılık", "taşımacılığı", "taşımacılığın", "taşımacılıkta"]);
+		sameStem("tr", ["araba", "arabalar", "arabayı", "arabada", "arabanın", "arabası"]);
+		sameStem("tr", ["okul", "okullar", "okulda", "okuldan", "okulun"]);
+		sameStem("tr", ["çocuk", "çocuğu", "çocuklar", "çocukta"]);
+		sameStem("tr", ["ev", "ev"]);
+	});
+
+	it("keeps a word whose end only looks like an ending", () => {
+		differentStems("tr", "kapı", "kap");
+		differentStems("tr", "araba", "Arap");
+		differentStems("tr", "çanta", "can");
+		differentStems("tr", "fayda", "fay");
+		differentStems("tr", "kalem", "kale");
+		differentStems("tr", "dünya", "dün");
+		differentStems("tr", "sevgi", "sevk");
+		differentStems("tr", "kazanım", "kazan");
+		differentStems("tr", "kitabe", "kitap");
+		expect(stem("tr", "kapı")).toBe("kapi");
+	});
+});
+
 describe("stemmable", () => {
 	it("applies Latin-script stemmers to Latin words and the Arabic one to Arabic words", () => {
 		expect(stemmable("en", "running")).toBe(true);
@@ -576,6 +601,7 @@ const ENDINGS: Record<StemLanguage, readonly string[]> = {
 	nb: ["", "a", "e", "en", "ene", "er", "et", "hetene", "s", "ert", "dt", "lig", "elov", "het"],
 	da: ["", "e", "en", "ene", "er", "erne", "et", "hed", "hedens", "s", "gd", "lig", "elig", "lost"],
 	el: ["", "οσ", "ου", "οι", "ων", "ουσ", "α", "ασ", "εσ", "ησ", "ιου", "ματα", "ουμε", "ονται"],
+	tr: ["", "lar", "ler", "i", "in", "nin", "da", "ten", "ya", "imiz", "si", "lari", "ligi", "abi"],
 	ru: ["", "а", "ами", "ов", "ому", "ыми", "ейшими", "ость", "ившись", "ался", "ющий", "ает", "ить", "ии"],
 };
 const LATIN_LETTERS = "aeiouybcdfghjklmnprstvwxz";

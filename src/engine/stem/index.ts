@@ -17,12 +17,27 @@ import { stemPortuguese } from "./portuguese";
 import { stemRussian } from "./russian";
 import { stemSpanish } from "./spanish";
 import { stemSwedish } from "./swedish";
+import { stemTurkish } from "./turkish";
 
 /** A pure function from a normalized word to its stem; words sharing a stem form a root group. */
 export type Stemmer = (word: string) => string;
 
 /** Languages with a stemmer (ISO 639-1 codes). */
-export type StemLanguage = "en" | "fr" | "de" | "es" | "it" | "pt" | "nl" | "sv" | "ar" | "ru" | "nb" | "da" | "el";
+export type StemLanguage =
+	| "en"
+	| "fr"
+	| "de"
+	| "es"
+	| "it"
+	| "pt"
+	| "nl"
+	| "sv"
+	| "ar"
+	| "ru"
+	| "nb"
+	| "da"
+	| "el"
+	| "tr";
 
 /**
  * The stemmer of each language: Snowball (adapted to unaccented input) for the Latin-script languages
@@ -42,6 +57,7 @@ export const STEMMERS: Record<StemLanguage, Stemmer> = {
 	nb: stemNorwegian,
 	da: stemDanish,
 	el: stemGreek,
+	tr: stemTurkish,
 };
 
 /** Every language with a stemmer, English first (the default). */
