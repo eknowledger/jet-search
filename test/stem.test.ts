@@ -293,7 +293,6 @@ describe("English word forms in a search", () => {
 			["meeting", "meetings"],
 			["run", "running"],
 			["battery", "batteries"],
-			["connect", "connection"],
 			["generate", "generating"],
 			["hope", "hopeful"],
 			["study", "studying"],
@@ -305,6 +304,7 @@ describe("English word forms in a search", () => {
 			["author", "authority"],
 			["importance", "import"],
 			["nations", "nationalism"],
+			["petites", "petition"],
 		])
 			expect(englishForm(a, b), `${a} ${b}`).toBe(false);
 	});
@@ -477,6 +477,13 @@ describe("Arabic (light stemmer)", () => {
 		for (const w of ["هفته", "خانه", "مهمان", "جوان", "بازی"]) expect(stem("ar", w)).toBe(normalize(w));
 		// The plural markers ات and ها still go with three letters left.
 		expect(stem("ar", "كتبها")).toBe("كتب");
+	});
+
+	it("takes the pronoun off a word (حقوقهم, بلادنا, كتابكم), and leaves a word of its own (درهم, فهم)", () => {
+		sameStem("ar", ["حقوق", "حقوقهم", "حقوقنا", "حقوقكم"]);
+		sameStem("ar", ["بلاد", "بلادهم"]);
+		differentStems("ar", "درهم", "در");
+		expect(stem("ar", "فهم")).toBe("فهم");
 	});
 
 	it("keeps the tens apart from the units, and joins their two cases", () => {

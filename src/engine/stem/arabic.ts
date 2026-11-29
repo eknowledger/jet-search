@@ -16,6 +16,12 @@ const PREFIXES = ["وال", "بال", "كال", "فال", "ال", "لل"];
 const WAW = "و";
 /** Suffixes, each removed in this order when it ends the word, with the letters that must remain. */
 const SUFFIXES: ReadonlyArray<readonly [string, number]> = [
+	// Pronouns joined at the end: their, our, your (حقوقهم, بلادنا, كتابكم), three letters left.
+	["هما", 3],
+	["هم", 3],
+	["هن", 3],
+	["كم", 3],
+	["نا", 3],
 	["ها", 3],
 	["ان", 4],
 	["ات", 3],

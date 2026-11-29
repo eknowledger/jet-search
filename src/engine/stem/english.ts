@@ -226,8 +226,6 @@ const ENDINGS = new Set([
 	"ied",
 	"ying",
 	"ly",
-	"ion",
-	"ions",
 	"ful",
 	"ness",
 ]);
