@@ -355,3 +355,11 @@ describe("doc router: words as written", () => {
 		expect((await r.search("citation.zzz")).hits.map((h) => h.path)).toContain("Docs/citation.txt");
 	});
 });
+
+describe("figures a query must hold as written", () => {
+	it("include dates, times and a Korean case number", async () => {
+		const { phrasesOf } = await import("../../src/files/worker/router");
+		expect(phrasesOf("hearing 2020-06-20 at 00:22:03")).toEqual(["2020-06-20", "00:22:03"]);
+		expect(phrasesOf("판결 2014다22789")).toEqual(["2014다22789"]);
+	});
+});

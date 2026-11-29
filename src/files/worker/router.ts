@@ -78,9 +78,10 @@ export const phrasesOf = (typed: string): string[] => {
 	const rest = text.replace(/["“”«»][^"“”«»]*["“”«»]/gu, " ");
 	// Chinese, Japanese and Thai stretches stand together, as written (without a verb ending or particle).
 	const runs = runPhrases(rest);
-	const figures = [...rest.matchAll(/(^|[^\p{L}\p{N}])(\p{N}+(?:[-:./,]\p{N}+)+)(?![\p{L}\p{N}])/gu)].map(
-		(m) => m[2] as string,
-	);
+	// Dates, times, codes; a Korean case number (2014다22789) too.
+	const figures = [
+		...rest.matchAll(/(^|[^\p{L}\p{N}])(\p{N}+(?:(?:[-:./,]|\p{sc=Hangul}{1,2})\p{N}+)+)(?![\p{L}\p{N}])/gu),
+	].map((m) => m[2] as string);
 	return [...quoted, ...runs, ...figures];
 };
 
