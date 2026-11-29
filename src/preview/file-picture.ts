@@ -118,6 +118,8 @@ export const markBoxes = (
 		const h = Math.hypot(c, d) || Math.abs(d) || it.height * scale;
 		const total = measure(it.str) || 1;
 		const ratio = (it.width * scale) / total;
+		// Spans of the run's text, joined where they overlap (the pairs of 安全理事会 are one mark).
+		const spans: Array<[number, number]> = [];
 		for (const w of words) {
 			// Scripts written without spaces (Chinese, Japanese, Thai…) and Korean, which the index cuts in pieces:
 			// the piece itself wherever it is. Other scripts: at a word's start ("tax" marks "taxes", not "syntax").
@@ -130,12 +132,20 @@ export const markBoxes = (
 				}
 				let end = i + w.length;
 				while (!unspaced && end < low.length && /[\p{L}\p{M}\p{N}]/u.test(low[end]!)) end++;
-				const a = at[start] as number;
-				const z = at[end] as number;
-				const before = measure(it.str.slice(0, a)) * ratio;
-				const width = measure(it.str.slice(a, z)) * ratio;
-				out.push({ x: rtl ? e + total * ratio - before - width : e + before, y: f - h, w: width, h: h * 1.15 });
+				spans.push([at[start] as number, at[end] as number]);
 			}
+		}
+		spans.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+		const joined: Array<[number, number]> = [];
+		for (const sp of spans) {
+			const lastSpan = joined.at(-1);
+			if (lastSpan && sp[0] < lastSpan[1]) lastSpan[1] = Math.max(lastSpan[1], sp[1]);
+			else joined.push([sp[0], sp[1]]);
+		}
+		for (const [a, z] of joined) {
+			const before = measure(it.str.slice(0, a)) * ratio;
+			const width = measure(it.str.slice(a, z)) * ratio;
+			out.push({ x: rtl ? e + total * ratio - before - width : e + before, y: f - h, w: width, h: h * 1.15 });
 		}
 	}
 	return out;

@@ -36,6 +36,11 @@ describe("where the words are on a drawn page", () => {
 		expect(markBoxes([item("\ufefb\ufee3\ufe8e\ufee5", 0, 100)], ["لامان"], same, 1, chars)).toHaveLength(1);
 	});
 
+	it("marks a Chinese word once, not once per pair", () => {
+		const terms = ["安全", "全理", "理事", "事会"];
+		expect(markBoxes([item("联合国安全理事会决议", 0, 100)], terms, same, 1, chars)).toHaveLength(1);
+	});
+
 	it("marks a word with a hamza spelled on another seat", () => {
 		expect(markBoxes([item("المسئولية", 0, 100)], ["المسووليه"], same, 1, chars)).toHaveLength(1);
 	});
