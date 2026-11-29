@@ -508,6 +508,33 @@ describe("Norwegian (Bokmål) and Danish", () => {
 	});
 });
 
+describe("Greek (light stemmer)", () => {
+	it("joins case and number forms", () => {
+		sameStem("el", ["Αθήνα", "Αθήνας"]);
+		sameStem("el", ["χρήση", "χρήσης", "χρήσεις"]);
+		sameStem("el", ["λόγος", "λόγου", "λόγο", "λόγοι", "λόγους"]);
+		sameStem("el", ["δρόμος", "δρόμου", "δρόμοι", "δρόμων"]);
+		sameStem("el", ["παιδί", "παιδιού", "παιδιά", "παιδιών"]);
+		sameStem("el", ["βιβλίο", "βιβλίου", "βιβλία", "βιβλίων"]);
+		sameStem("el", ["πρόγραμμα", "προγράμματα", "προγράμματος", "προγραμμάτων"]);
+		sameStem("el", ["άντρας", "άντρα", "άντρες"]);
+		sameStem("el", ["ήλιος", "ήλιου"]);
+	});
+
+	it("joins the persons of a verb", () => {
+		sameStem("el", ["γράφω", "γράφεις", "γράφει", "γράφουμε", "γράφετε", "γράφουν"]);
+	});
+
+	it("keeps at least three letters, four outside the -ος nouns, so short words stay apart", () => {
+		differentStems("el", "πόλη", "πόλος");
+		differentStems("el", "λόγος", "λογή");
+		differentStems("el", "γάμος", "γάμα");
+		differentStems("el", "κράτος", "κρέας");
+		expect(stem("el", "πόλη")).toBe("πολη");
+		expect(stem("el", "και")).toBe("και");
+	});
+});
+
 describe("stemmable", () => {
 	it("applies Latin-script stemmers to Latin words and the Arabic one to Arabic words", () => {
 		expect(stemmable("en", "running")).toBe(true);
@@ -519,6 +546,8 @@ describe("stemmable", () => {
 		expect(stemmable("fr", "привет")).toBe(false);
 		expect(stemmable("ru", "привет")).toBe(true);
 		expect(stemmable("ru", "running")).toBe(false);
+		expect(stemmable("el", "αθηνα")).toBe(true);
+		expect(stemmable("el", "привет")).toBe(false);
 	});
 
 	it("never applies to words with digits, CJK pairs or words under 3 characters", () => {
@@ -546,6 +575,7 @@ const ENDINGS: Record<StemLanguage, readonly string[]> = {
 	ar: ["", "ها", "ان", "ات", "ون", "ين", "يه", "ه", "ي"],
 	nb: ["", "a", "e", "en", "ene", "er", "et", "hetene", "s", "ert", "dt", "lig", "elov", "het"],
 	da: ["", "e", "en", "ene", "er", "erne", "et", "hed", "hedens", "s", "gd", "lig", "elig", "lost"],
+	el: ["", "οσ", "ου", "οι", "ων", "ουσ", "α", "ασ", "εσ", "ησ", "ιου", "ματα", "ουμε", "ονται"],
 	ru: ["", "а", "ами", "ов", "ому", "ыми", "ейшими", "ость", "ившись", "ался", "ющий", "ает", "ить", "ии"],
 };
 const LATIN_LETTERS = "aeiouybcdfghjklmnprstvwxz";
@@ -553,6 +583,7 @@ const LATIN_LETTERS = "aeiouybcdfghjklmnprstvwxz";
 const LETTERS: Partial<Record<StemLanguage, string>> = {
 	ar: "ابتثجحخدذرزسشصضطظعغفقكلمنهوي",
 	ru: "абвгдежзийклмнопрстуфхцчшщъыьэюя",
+	el: "αβγδεζηθικλμνξοπρστυφχψω",
 };
 const ARABIC_PREFIXES = ["", "", "ال", "وال", "بال", "و", "لل"];
 
