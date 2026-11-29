@@ -356,6 +356,16 @@ describe("Jet engine word forms and compounds", () => {
 		expect(paths(e, "datenbank ")).toEqual(["db.md"]);
 	});
 
+	it("with English on, joins no short English word to another by another language's rules", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["en", "de", "es", "tr"] });
+		e.build([note("A.md", "their list"), note("B.md", "listen within"), note("C.md", "ciudades grandes")]);
+		expect(paths(e, "the ")).toEqual([]);
+		expect(paths(e, "list ")).toEqual(["A.md"]);
+		expect(paths(e, "with ")).toEqual([]);
+		expect(paths(e, "ciudad ")).toEqual(["C.md"]);
+	});
+
 	it("takes no short word for a compound's part (cast is not in forecast)", () => {
 		const e = new JetEngine();
 		e.configure({ stemming: ["en", "de"] });

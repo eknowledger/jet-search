@@ -70,6 +70,21 @@ const STEM_LIMIT = 32;
 const COMPOUND = 0.6;
 const COMPOUND_LIMIT = 32;
 export const COMPOUND_LANGS: ReadonlySet<StemLanguage> = new Set(["de", "nl", "sv"]);
+/** Languages written in Latin letters, whose word forms can join English words to others. */
+const LATIN_LANGS: ReadonlySet<StemLanguage> = new Set([
+	"fr",
+	"de",
+	"es",
+	"it",
+	"pt",
+	"nl",
+	"sv",
+	"nb",
+	"da",
+	"tr",
+	"pl",
+	"cs",
+]);
 /** Linking letters between the parts of a compound (Arbeit-s-zeit, Kirche-n-turm). */
 const LINKS = ["", "s", "es", "n", "en", "e"];
 
@@ -267,8 +282,12 @@ export const expand = (
 		if (!corrected) for (const m of longer) put(m.index, FUZZY_PREFIX, m.edits);
 	}
 	// Word forms: the root group of the word in each stemming language.
+	// With English on, another Latin-letter language's forms only for a word of five letters or more: its
+	// rules would join short English words to other words (the and their, list and listen, with and within).
+	const english = config.stemming.includes("en");
 	for (const lang of limits.stem === false ? [] : config.stemming) {
 		if (!stemmable(lang, word)) continue;
+		if (english && lang !== "en" && LATIN_LANGS.has(lang) && len < 5) continue;
 		// An Arabic word the index holds as typed keeps its leading و (وزير is not و and زير).
 		const stem = lang === "ar" ? stemArabic(word, exact >= 0) : STEMMERS[lang](word);
 		const group = rootGroup(seg, lang, stem);
