@@ -51,8 +51,10 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
  * words joined by a zero-width non-joiner also in parts, ä ö ü also as ae oe ue, traditional Chinese as
  * simplified).
  * 3: a file's author, subject and keywords in a unit of their own, apart from its name and title.
+ * 4: the words as notes now index them (Cyrillic й, Persian heh, Hebrew final letters, Devanagari nasals, Lao
+ * ຼ, Chinese forms, elision).
  */
-export const DOC_INDEX_VERSION = 3;
+export const DOC_INDEX_VERSION = 4;
 /** Files read per segment, and terms, at most: a batch is committed when either is reached. */
 const BATCH_FILES = 64;
 const BATCH_TERMS = 250_000;

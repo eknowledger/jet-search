@@ -19,10 +19,11 @@ import type { Store } from "./store";
  * 2: hyphen joins, more folded letters, invisible joiners. 3: digits of every script as 0 to 9, a
  * hamza before و on a و seat, the article only on a plain alef (not أل), Hebrew abbreviations and prefixes,
  * Persian words joined by a zero-width non-joiner also in parts, ä ö ü also as ae oe ue, traditional Chinese
- * as simplified.
+ * as simplified. 4: Cyrillic й ў ї kept, Persian and Urdu heh, Hebrew final letters, Devanagari nasals and Lao ຼ
+ * written one way, Chinese folded to the forms simplified text uses, the word after an elision (l'eau) alone.
  * An older index is built again.
  */
-export const INDEX_VERSION = 3;
+export const INDEX_VERSION = 4;
 
 /** Quiet time before the worker merges or saves after changes. */
 const IDLE_MS = 2000;
