@@ -52,7 +52,8 @@ const SCRIPT_NAMES: Readonly<Record<string, string>> = {
 	v6: "Latin, Chinese, Japanese",
 	arabic: "Arabic",
 	devanagari: "Devanagari",
-	cyrillic: "Cyrillic",
+	// PP-OCR's East Slavic recogniser: Russian, Ukrainian and Belarusian, not the other Cyrillic languages.
+	cyrillic: "Russian and Ukrainian (East Slavic Cyrillic)",
 	greek: "Greek",
 	tamil: "Tamil",
 	thai: "Thai",

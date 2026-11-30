@@ -32,6 +32,11 @@ describe("the offer of scan and image search", () => {
 		expect(o.packs.sort()).toEqual(["checker", "photo-arabic", "photo-det5", "scan-ara"]);
 		expect(o.download).toBe(bytes("checker", "photo-arabic", "photo-det5", "scan-ara"));
 	});
+
+	it("names the languages the Cyrillic recogniser reads, not the whole script", () => {
+		const o = ocrOffer({ pages: 0, images: 4 }, ["ru"]);
+		expect(o.photos.scripts).toBe("Russian and Ukrainian (East Slavic Cyrillic)");
+	});
 });
 
 describe("the confirm of scan and image search", () => {
