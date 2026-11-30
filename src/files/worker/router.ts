@@ -166,6 +166,13 @@ const readerPart = (sig: string): string => sig.split(":").slice(2).join(":");
 /** Readers whose text depends on the older formats' setting: they read the legacy documents embedded in them. */
 const EMBEDS_LEGACY = new Set(["docx", "xlsx", "pptx"]);
 
+/**
+ * What a file's vectors by meaning are made from: its read, and the pages OCR has read on it since (their
+ * text is the file's too, so the file is embedded again when they come).
+ */
+const meaningSignature = (r: FileRow): string =>
+	r.ocrDone?.length ? `${r.signature}|ocr ${r.ocrSig ?? ""} ${r.ocrDone.join(",")}` : r.signature;
+
 /** A reader as a signature has it: id and version, and "+legacy" when it read embedded legacy documents. */
 const readerSig = (r: { id: string; version: number }, legacy: boolean): string =>
 	`${r.id}@${r.version}${legacy && EMBEDS_LEGACY.has(r.id) ? "+legacy" : ""}`;
@@ -253,10 +260,13 @@ export class DocRouter {
 				clearVectors: () => this.d.store.clearVectors?.() ?? Promise.resolve(),
 			},
 			text: async (id) => unpackText(await this.d.store.readText(id)),
-			indexed: () => [...this.rows.values()].filter((r) => r.state === "indexed"),
+			indexed: () =>
+				[...this.rows.values()]
+					.filter((r) => r.state === "indexed")
+					.map((r) => ({ id: r.id, signature: meaningSignature(r), ...(r.pages ? { pages: r.pages } : {}) })),
 			signature: (id) => {
 				const r = this.rows.get(id);
-				return r?.state === "indexed" ? r.signature : undefined;
+				return r?.state === "indexed" ? meaningSignature(r) : undefined;
 			},
 			busy: () => !!this.working || this.stopped,
 			yieldNow: () => this.d.yieldNow(),

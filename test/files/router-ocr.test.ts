@@ -4,6 +4,7 @@ import type { FileReader, FileUnit } from "../../src/files/readers/types";
 import { DocRouter } from "../../src/files/worker/router";
 import { type DocStore, memoryDocStore } from "../../src/files/worker/store";
 import type { DocItem } from "../../src/files/worker/protocol";
+import { tinyPacked } from "./meaning/model";
 
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 
@@ -134,6 +135,26 @@ describe("doc router: text from OCR", () => {
 		expect(r.skipped().map((x) => x.path)).toEqual(["Inbox/IMG_1.png"]);
 		expect(r.stats().ocr).toEqual({ pages: 2, images: 1, done: 2 });
 		expect(paths(r, "moonbridge")).toEqual(["Scans/lease.pdf"]);
+	});
+
+	it("finds a file by the meaning of the text OCR read on it, as soon as that text is in", async () => {
+		const v = vault();
+		const store = memoryDocStore();
+		const r = router(v, store);
+		await r.diff(v.items(), true);
+		await r.idle();
+		await r.meaning.set({ buf: tinyPacked(), id: "tiny-8", long: false });
+		await r.meaning.idle();
+		const asked = (): string[] => r.query("where is my cat?").hits.map((h) => h.path);
+		expect(asked()).not.toContain("Inbox/IMG_1.png");
+		await r.ocrCommit(
+			commit(v, "Inbox/IMG_1.png", [{ n: 1, label: "image", text: "The kitten would purr all evening." }], [1]),
+		);
+		await r.idle();
+		await r.meaning.idle();
+		const hit = r.query("where is my cat?").hits.find((h) => h.path === "Inbox/IMG_1.png");
+		expect(hit?.meaning?.by).toBe("meaning");
+		expect(hit?.meaning?.closeness).not.toBeNull();
 	});
 
 	it("reads pages again when OCR changed (a new version, other languages), and drops what the old reading found", async () => {
