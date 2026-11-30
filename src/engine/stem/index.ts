@@ -24,30 +24,12 @@ import { stemSpanish } from "./spanish";
 import { stemSwedish } from "./swedish";
 import { stemTurkish } from "./turkish";
 
+import { STEM_LANGUAGES, type StemLanguage } from "./languages";
+
+export { STEM_LANGUAGES, type StemLanguage } from "./languages";
+
 /** A pure function from a normalized word to its stem; words sharing a stem form a root group. */
 export type Stemmer = (word: string) => string;
-
-/** Languages with a stemmer (ISO 639-1 codes). */
-export type StemLanguage =
-	| "en"
-	| "fr"
-	| "de"
-	| "es"
-	| "it"
-	| "pt"
-	| "nl"
-	| "sv"
-	| "ar"
-	| "ru"
-	| "nb"
-	| "da"
-	| "el"
-	| "tr"
-	| "pl"
-	| "cs"
-	| "he"
-	| "hi"
-	| "mr";
 
 /**
  * The stemmer of each language: Snowball (adapted to unaccented input) for the Latin-script languages
@@ -74,29 +56,6 @@ export const STEMMERS: Record<StemLanguage, Stemmer> = {
 	hi: stemHindi,
 	mr: stemMarathi,
 };
-
-/** Every language with a stemmer, English first (the default). */
-export const STEM_LANGUAGES: readonly StemLanguage[] = [
-	"en",
-	"fr",
-	"de",
-	"es",
-	"it",
-	"pt",
-	"nl",
-	"sv",
-	"ar",
-	"ru",
-	"nb",
-	"da",
-	"el",
-	"tr",
-	"pl",
-	"cs",
-	"he",
-	"hi",
-	"mr",
-];
 
 /** The letters each language's words are in, for the languages that share theirs with another. */
 const LATIN: readonly StemLanguage[] = ["en", "fr", "de", "es", "it", "pt", "nl", "sv", "nb", "da", "tr", "pl", "cs"];

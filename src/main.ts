@@ -42,7 +42,7 @@ import type { FilesLayout } from "./files/ui/layout";
 import { FILE_KINDS, KIND_LABEL, kindOf } from "./files/ui/kinds";
 import { wantedExt } from "./files/ui/families";
 import type { DocConfig } from "./files/worker/protocol";
-import { STEM_LANGUAGES } from "./engine/stem";
+import { STEM_LANGUAGES } from "./engine/stem/languages";
 import { Ocr } from "./files/ocr";
 import { ocrSignature } from "./files/ocr/cache";
 import { OcrRun } from "./files/ocr/run";

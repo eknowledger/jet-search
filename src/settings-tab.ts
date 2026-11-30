@@ -7,7 +7,7 @@
  */
 import { type App, Menu, Notice, PluginSettingTab, setIcon } from "obsidian";
 import { BUILD_ID } from "./build-id";
-import { STEM_LANGUAGES } from "./engine/stem";
+import { STEM_LANGUAGES } from "./engine/stem/languages";
 import { clearIndex, rebuild, statusNow } from "./index-status";
 import { hotkeyLabel, openHotkeys, openJetSettings, tapOwnedElsewhere } from "./internals";
 import {
