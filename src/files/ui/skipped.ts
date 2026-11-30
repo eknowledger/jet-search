@@ -113,6 +113,9 @@ const groupDesc = (r: SkipReason, maxMB: number): string => {
 	switch (r) {
 		case "scan":
 			return "The text exists only as a picture.";
+		case "password":
+			// Jet never asks for a password: it would have to keep it, or the text would sit unprotected in the index.
+			return "Remove the password in the file's own app, then Retry.";
 		case "limit":
 			return maxMB > 0
 				? `Over ${limitText(maxMB)} or 6,000 pages.`

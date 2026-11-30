@@ -1,7 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "obsidian";
 import type { SkippedFile, SkipReason } from "../../src/files/ui/api";
-import { inView, layoutOf, linesOf, SkippedModal, type SkippedIo, type View } from "../../src/files/ui/skipped";
+import {
+	inView,
+	layoutOf,
+	linesOf,
+	REASONS,
+	SkippedModal,
+	type SkippedIo,
+	type View,
+} from "../../src/files/ui/skipped";
 
 const sk = (path: string, reason: SkipReason, size = 1000): SkippedFile => ({
 	path,
@@ -126,6 +134,20 @@ describe("the Skipped files window", () => {
 		document.querySelector<HTMLElement>(".fx-sk-toast u")?.click();
 		await new Promise((r) => setTimeout(r, 0));
 		expect(calls).toEqual(["never Archive/Atlas.pdf", "unnever Archive/Atlas.pdf"]);
+		m.close();
+	});
+
+	it("every group says why its files are skipped, a password too", async () => {
+		const files = REASONS.map((r) => sk(`Inbox/${r.id}.pdf`, r.id));
+		const m = new SkippedModal(new App() as never, io(files));
+		m.open();
+		await new Promise((r) => setTimeout(r, 0));
+		const said = [...document.querySelectorAll(".fx-sk-grp")].map((g) => g.querySelector(".d")?.textContent ?? "");
+		expect(said).toHaveLength(REASONS.length);
+		expect(said.filter((d) => !d)).toEqual([]);
+		expect(said[REASONS.findIndex((r) => r.id === "password")]).toBe(
+			"Remove the password in the file's own app, then Retry.",
+		);
 		m.close();
 	});
 
