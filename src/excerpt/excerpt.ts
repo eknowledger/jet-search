@@ -296,6 +296,20 @@ export const cutExcerpt = (
 };
 
 /**
+ * The word being typed finds every word that starts with it, so its completions (`ta`: table, tablet,
+ * take… dozens of them) add nothing to the pattern but its size: they are left out of it. A pattern of
+ * 65 completions, each also with its accented letters, was rebuilt for most notes.
+ */
+const coveredByTyping = (terms: readonly string[], typing: string | undefined): readonly string[] => {
+	const t = typing ? normalize(typing) : "";
+	if (!t || !terms.some((x) => normalize(x) === t)) return terms;
+	return terms.filter((x) => {
+		const n = normalize(x);
+		return n === t || !n.startsWith(t);
+	});
+};
+
+/**
  * `cutExcerpt` on text already composed. Composing does not always remove what asked for it (a lone
  * Hangul letter stays itself), so composed text is never composed again.
  */
@@ -306,7 +320,7 @@ const excerptIn = (
 ): Excerpt | null => {
 	const width = Math.max(20, opts.width ?? WIDTH);
 	const scan = scanned(text, opts.scanLimit);
-	const c = compiled(terms);
+	const c = compiled(coveredByTyping(terms, opts.typing));
 	const re = patternFor(c, scan);
 	if (!re) return null;
 	re.lastIndex = frontmatterEnd(scan);

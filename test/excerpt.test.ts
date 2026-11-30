@@ -382,6 +382,24 @@ describe("hit list", () => {
 });
 
 describe("pattern cache", () => {
+	it("leaves the typed word's completions out of the pattern: they find nothing it does not", () => {
+		const text = "Tâmara took the tablet to the table, then a taxi";
+		const completions = ["tablet", "table", "taxi", "tamara", "take", "taken", "tag", "tap", "tape", "tail"];
+		const all = cutExcerpt(text, ["ta", ...completions], { typing: "ta", whole: true });
+		expect(all?.marks).toEqual(cutExcerpt(text, ["ta"], { typing: "ta", whole: true })?.marks);
+		expect(marked(all as Excerpt)).toEqual(["Tâmara", "tablet", "table", "taxi"]);
+		// The same pattern as for the typed word alone, so no new one for each note's accented letters.
+		const before = excerptCacheStats().builds;
+		for (let i = 0; i < 20; i++)
+			cutExcerpt(`Tâmara ${"éàçõ"[i % 4]} table ${i}`, ["ta", ...completions], { typing: "ta" });
+		cutExcerpt(text, ["ta"], { typing: "ta" });
+		expect(excerptCacheStats().builds - before).toBeLessThanOrEqual(1);
+		// Not the word being typed: each term is its own (a whole word only).
+		expect(marked(cutExcerpt("the table and the tab", ["ta", "table"], { whole: true }) as Excerpt)).toEqual([
+			"table",
+		]);
+	});
+
 	it("compiles a term set once for all rows, and keeps at most 16 sets", () => {
 		const notes = Array.from({ length: 20 }, (_, i) => `note ${i} about the beacon and the harbor`);
 		const terms = ["beacon", "harbor", `n${Math.random()}`];
