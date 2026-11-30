@@ -62,7 +62,7 @@ const BATCH_FILES = 64;
 const BATCH_TERMS = 250_000;
 /** Crashes (or watchdog stops) while reading one file before it is left out. */
 const MAX_ATTEMPTS = 2;
-/** After a query, no new file is started for this long (pause while typing). */
+/** After a query, one file is read at a time for this long (slower while typing, never stopped). */
 export const HOLD_MS = 150;
 /** Files whose text is checked for a search's phrases, at most; and the text read whole for it, at most. */
 const PHRASE_FILES = 60;
@@ -210,7 +210,6 @@ export class DocRouter {
 	private cleared: FileRow[] = [];
 	/** No new file starts before this (a query came). */
 	private holdUntil = 0;
-	private wake: (() => void) | null = null;
 	/** This session's reads: measured and table times (the estimate's calibration), files done. */
 	private readonly timing = { measured: 0, predicted: 0, files: 0, done: 0 };
 	/** Decoded text chunks, most recent last: `fileId:chunk`. */
@@ -591,7 +590,6 @@ export class DocRouter {
 	/** Stop working (the worker goes to sleep, or a test kills it); a later kick does not restart it. */
 	stop(): void {
 		this.stopped = true;
-		this.wake?.();
 	}
 
 	/** Resolves when no job is left. */
@@ -628,12 +626,7 @@ export class DocRouter {
 				if (this.batch.length || this.names.size) await this.locked(() => this.flush());
 				break;
 			}
-			const held = this.holdUntil - this.d.now();
-			if (held > 0 && !this.inflight.size) {
-				await this.sleep(held);
-				continue;
-			}
-			if (held <= 0) this.fill();
+			this.fill(this.holdUntil > this.d.now() ? 1 : this.pool.size);
 			if (!this.inflight.size) {
 				if (this.batch.length || this.names.size) await this.locked(() => this.flush());
 				if (this.engine.wantsMerge) await this.locked(() => this.mergeNow());
@@ -649,23 +642,9 @@ export class DocRouter {
 		}
 	}
 
-	/** Wait (a query holds new reads back); a later query can only make it longer, never wake it early. */
-	private sleep(ms: number): Promise<void> {
-		return new Promise((res) => {
-			this.wake = res;
-			(self as unknown as Timers).setTimeout(
-				() => {
-					this.wake = null;
-					res();
-				},
-				Math.max(1, ms),
-			);
-		});
-	}
-
-	/** Hand files to the pool, up to its size; a crash suspect only alone. */
-	private fill(): void {
-		while (!this.stopped && !this.soloRunning && this.inflight.size < this.pool.size) {
+	/** Hand files to the pool, up to `most` at once; a crash suspect only alone. */
+	private fill(most: number): void {
+		while (!this.stopped && !this.soloRunning && this.inflight.size < most) {
 			const row = this.next();
 			if (!row) return;
 			if (row.solo && this.inflight.size) {
@@ -1248,7 +1227,7 @@ export class DocRouter {
 		});
 	}
 
-	/** A query came: no new file starts for a moment (pause while typing). Cheap: two numbers. */
+	/** A query came: one file at a time for a moment (slower while typing). Cheap: two numbers. */
 	hold(ms = HOLD_MS): void {
 		this.holdUntil = Math.max(this.holdUntil, this.d.now() + ms);
 		this.pool.hold(ms);

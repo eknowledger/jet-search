@@ -417,22 +417,27 @@ describe("extraction pool", () => {
 		await b;
 	});
 
-	it("starts no new file while held (a query came), and goes on when quiet", async () => {
+	it("reads one file at a time while held (a query came), and all it can when quiet", async () => {
 		const c = clock();
-		const f = fleet((j, say) => done(j, say));
-		const p = new ExtractionPool({ spawn: f.spawn, timers: c.t, now: c.now });
+		const held: Array<() => void> = [];
+		const f = fleet((j, say) => held.push(() => done(j, say)));
+		const p = new ExtractionPool({ spawn: f.spawn, timers: c.t, now: c.now, size: 3 });
 		p.hold(150);
-		let got = false;
-		const o = p.extract(spec()).then((x) => ((got = true), x));
+		const jobs = [p.extract(spec()), p.extract(spec()), p.extract(spec())];
 		await flush();
-		expect(got).toBe(false);
+		expect(p.stats()).toMatchObject({ running: 1, waiting: 2 });
 		c.advance(100);
 		p.hold(150);
-		c.advance(100);
+		held.shift()?.();
+		await jobs[0];
 		await flush();
-		expect(got).toBe(false);
-		c.advance(60);
-		expect((await o).ok).toBe(true);
+		// Still held: the next one only.
+		expect(p.stats()).toMatchObject({ running: 1, waiting: 1 });
+		c.advance(160);
+		await flush();
+		expect(p.stats()).toMatchObject({ running: 2, waiting: 0 });
+		while (held.length) held.shift()?.();
+		for (const j of jobs) expect((await j).ok).toBe(true);
 	});
 
 	it("gives up when workers cannot start at all, so nothing waits for ever", async () => {

@@ -347,14 +347,14 @@ describe("router with the extraction pool", () => {
 		expect(row(r, "Docs/large.txt")?.state).toBe("indexed");
 	});
 
-	it("starts no new file while a query holds the pool, and goes on after", async () => {
+	it("goes on reading, one file at a time, while queries hold the pool", async () => {
 		const v = many(6);
 		const r = await router(v);
 		await r.diff(v.items(), true);
-		r.hold(80);
+		r.hold(60_000);
 		const t = performance.now();
 		await r.idle();
-		expect(performance.now() - t).toBeGreaterThanOrEqual(70);
+		expect(performance.now() - t).toBeLessThan(5_000);
 		expect(r.stats().indexed).toBe(6);
 	});
 

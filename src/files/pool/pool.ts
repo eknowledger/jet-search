@@ -8,8 +8,9 @@ import type { ExtractJob, ExtractOutcome, PoolMessage, PoolRequest, ReaderInfo }
  * read, so what one hostile file left behind never meets the next. The pool knows no format: jobs name
  * a reader and the workers have them all.
  *
- * Pause while typing: `hold(ms)` starts no new file until the window is quiet for `ms` (a query is the
- * signal); files already being read go on, off this thread.
+ * Slower while typing: after `hold(ms)` (a query is the signal), one file is read at a time until the
+ * window is quiet for `ms`, then as many as the pool has workers. Reads are off this thread, so a build
+ * never waits for typing to stop.
  */
 
 /** What the pool needs of a worker (a real `Worker`, or an in-process stand-in). */
@@ -28,7 +29,7 @@ export type Extractor = {
 	readers(): Promise<ReaderInfo[]>;
 	/** Read one file. A `solo` job runs alone: nothing else is read while it runs (a crash suspect). */
 	extract(job: Omit<ExtractJob, "id">, opts?: { solo?: boolean }): Promise<ExtractOutcome>;
-	/** Start no new file for `ms`. */
+	/** Read one file at a time for `ms` (a query came). */
 	hold(ms: number): void;
 	stats(): PoolStats;
 	stop(): void;
@@ -204,7 +205,8 @@ export class ExtractionPool implements Extractor {
 	private pump(): void {
 		if (this.stopped) return;
 		const now = this.o.now();
-		if (now < this.holdUntil) {
+		const held = now < this.holdUntil;
+		if (held) {
 			if (this.holdTimer === null)
 				this.holdTimer = this.o.timers.set(
 					() => {
@@ -213,11 +215,11 @@ export class ExtractionPool implements Extractor {
 					},
 					Math.max(1, this.holdUntil - now),
 				);
-			return;
 		}
 		while (this.waiting.length) {
 			const next = this.waiting[0] as Waiting;
 			const busy = this.slots.filter((s) => s.job);
+			if (held && busy.length) return;
 			if (busy.length && (next.solo || busy.some((s) => s.job?.solo))) return;
 			let slot = this.slots.find((s) => !s.job);
 			if (!slot) {
