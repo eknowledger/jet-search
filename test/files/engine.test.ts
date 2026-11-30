@@ -411,6 +411,24 @@ describe("files engine updates", () => {
 		expect(answers(l)).toEqual(answers(ref));
 	});
 
+	it("keeps a file read again live after a save and load, wherever the merge put its new copy", () => {
+		const e = new DocEngine();
+		// A small segment, then the big one, then file 101 read again (its first copy, in the big one, dies).
+		e.add([input(201, ["moonbridge kiosk"])]);
+		e.add(files);
+		e.add([input(101, ["kiosk walnut replaced"])]);
+		// The small ones merge into the first one's place, before the big segment that holds 101's dead copy.
+		e.merge();
+		expect(e.shape.segments).toBe(2);
+		expect(ids(e, "kiosk walnut")).toEqual([101]);
+		const l = new DocEngine();
+		l.load(e.save());
+		expect(l.size).toBe(e.size);
+		expect(l.has(101)).toBe(true);
+		expect(ids(l, "kiosk walnut")).toEqual([101]);
+		expect(answers(l)).toEqual(answers(e));
+	});
+
 	it("keeps a file deleted while a merge runs deleted", () => {
 		const e = new DocEngine();
 		e.add(files.slice(0, 10));

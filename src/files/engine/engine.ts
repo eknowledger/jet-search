@@ -319,15 +319,21 @@ export class DocEngine {
 	load(state: DocEngineState): void {
 		this.parts = [];
 		this.ids.clear();
+		// The saved dead lists say which copy of a file is live, whatever the order: a merge puts its new
+		// segment in its first part's place, which can be before an older segment holding the file's dead copy.
 		state.segments.forEach((buf, i) => {
-			const part = this.addPart(new DocSegment(buf));
+			const part = this.newPart(new DocSegment(buf));
+			this.parts.push(part);
 			const dead = new Set(state.dead[i] ?? []);
-			if (!dead.size) return;
 			for (let f = 0; f < part.seg.fileCount; f++) {
 				const id = part.seg.fileId[f] as number;
-				if (!dead.has(id)) continue;
-				if (this.ids.get(id)?.part === part) this.ids.delete(id);
-				markDead(part, f);
+				if (dead.has(id)) markDead(part, f);
+				else {
+					// Two live copies cannot be saved; were they, the later one answers, as `add` would have it.
+					const old = this.ids.get(id);
+					if (old) markDead(old.part, old.f);
+					this.ids.set(id, { part, f });
+				}
 			}
 		});
 	}
