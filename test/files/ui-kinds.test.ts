@@ -27,6 +27,16 @@ describe("file kinds", () => {
 		expect(kindOf("Makefile")).toBe("text");
 	});
 
+	it("the macro-enabled, template, show and flat variants of an Office file are its kind, not text", () => {
+		for (const e of ["docm", "dotx", "dotm", "dot", "ott", "fodt"]) expect(kindOf(`a.${e}`)).toBe("word");
+		for (const e of ["xlsm", "xltx", "xltm", "xlt", "ots", "fods"]) expect(kindOf(`a.${e}`)).toBe("sheet");
+		for (const e of ["pptm", "ppsx", "ppsm", "potx", "potm", "pps", "pot", "otp", "fodp"])
+			expect(kindOf(`a.${e}`)).toBe("slides");
+		for (const e of ["azw", "prc"]) expect(kindOf(`a.${e}`)).toBe("ebook");
+		expect(kindOf("a.excalidrawlib")).toBe("canvas");
+		expect(kindOf("a.mbx")).toBe("mail");
+	});
+
 	it("kind:files keeps every file but notes; one kind keeps its own", () => {
 		expect(kindKeeps("files", "a.pdf")).toBe(true);
 		expect(kindKeeps("files", "a.md")).toBe(false);
