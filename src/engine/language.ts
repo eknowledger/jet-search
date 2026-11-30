@@ -23,8 +23,8 @@ const CLOSE = 6;
 const MIN_WORDS = 3;
 /** A second language whose own common words are this share of the script's words is kept too (a quote). */
 const SHARE = 0.15;
-/** Different words read per note, at most: past that, a note's language is known. */
-const MAX_WORDS = 4000;
+/** Different words read per note, at most (the first ones): far past what tells a note's languages. */
+const MAX_WORDS = 1000;
 
 type Model = {
 	script: LanguageScript;
@@ -33,7 +33,14 @@ type Model = {
 	bits: number[];
 	/** All bits of this script's languages with word forms. */
 	all: number;
-	grams: Map<string, Float32Array>;
+	/** A letter's place in the script's alphabet, by its code from `low` on (-1: not in it); the space's place. */
+	letters: Int8Array;
+	low: number;
+	space: number;
+	size: number;
+	/** A triple (its three places as one number) to its row of `scores`: a score per language. */
+	grams: Map<number, number>;
+	scores: Float32Array;
 	/** Per word: its score in each language, and in which languages' commonest words it is (a bit each). */
 	words: Map<string, { score: Float32Array; in: number }>;
 };
@@ -61,16 +68,32 @@ const build = (): Model[] => {
 		const bits = profiles.map((p) =>
 			(STEM_LANGUAGES as readonly string[]).includes(p.id) ? languageBit(p.id as StemLanguage) : 0,
 		);
-		const grams = new Map<string, Float32Array>();
+		const alphabet = LANGUAGE_ALPHABETS[script];
+		const size = alphabet.length;
+		const space = alphabet.indexOf(" ");
+		let low = 0xffff;
+		let high = 0;
+		for (const ch of alphabet)
+			if (ch !== " ") {
+				low = Math.min(low, ch.charCodeAt(0));
+				high = Math.max(high, ch.charCodeAt(0));
+			}
+		const letters = new Int8Array(high - low + 1).fill(-1);
+		for (let i = 0; i < size; i++) if (i !== space) letters[alphabet.charCodeAt(i) - low] = i;
+		const grams = new Map<number, number>();
+		const rows: number[][] = [];
 		const words = new Map<string, { score: Float32Array; in: number }>();
 		profiles.forEach((p, j) => {
-			const g = [...decode(script, p.grams)];
-			const gramCount = g.length / 3;
+			const gramCount = p.grams.length / 3;
 			for (let r = 0; r < gramCount; r++) {
-				const key = g.slice(r * 3, r * 3 + 3).join("");
+				const at = (k: number): number => LANGUAGE_DIGITS.indexOf(p.grams[r * 3 + k] as string);
+				const key = (at(0) * size + at(1)) * size + at(2);
 				let row = grams.get(key);
-				if (!row) grams.set(key, (row = new Float32Array(n).fill(Math.log(1 / (gramCount * 4)))));
-				row[j] = Math.log(1 / (r + GRAM_SHIFT));
+				if (row === undefined) {
+					grams.set(key, (row = rows.length));
+					rows.push(Array.from({ length: n }, () => Math.log(1 / (gramCount * 4))));
+				}
+				(rows[row] as number[])[j] = Math.log(1 / (r + GRAM_SHIFT));
 			}
 			const list = decode(script, p.words).split(" ");
 			list.forEach((w, r) => {
@@ -83,49 +106,89 @@ const build = (): Model[] => {
 				e.in |= 1 << j;
 			});
 		});
-		out.push({ script, word: SCRIPT_WORD[script], bits, all: bits.reduce((a, b) => a | b, 0), grams, words });
+		out.push({
+			script,
+			word: SCRIPT_WORD[script],
+			bits,
+			all: bits.reduce((a, b) => a | b, 0),
+			letters,
+			low,
+			space,
+			size,
+			grams,
+			scores: Float32Array.from(rows.flat()),
+			words,
+		});
 	}
 	return out;
 };
 
 /** Which languages of one script the words are in: a bit per language of the model; 0 when it cannot be told. */
-const scriptLanguages = (m: Model, words: ReadonlyArray<readonly [string, number]>): number => {
+const scriptLanguages = (m: Model, words: readonly string[], counts: readonly number[]): number => {
 	const n = m.bits.length;
 	const score = new Float64Array(n);
+	// Per word, in which languages' commonest words it is (for the checks after the scores).
+	const into = new Int32Array(words.length);
 	let total = 0;
-	for (const [w, c] of words) {
+	for (let i = 0; i < words.length; i++) {
+		const w = words[i] as string;
+		const c = counts[i] as number;
 		total += c;
 		const e = m.words.get(w);
-		if (e) for (let j = 0; j < n; j++) score[j] = (score[j] as number) + c * (e.score[j] as number);
-		const cps = [...(" " + w + " ")];
-		for (let k = 0; k + 3 <= cps.length; k++) {
-			const row = m.grams.get((cps[k] as string) + cps[k + 1] + cps[k + 2]);
-			if (row) for (let j = 0; j < n; j++) score[j] = (score[j] as number) + c * (row[j] as number);
+		if (e) {
+			into[i] = e.in;
+			for (let j = 0; j < n; j++) score[j] = (score[j] as number) + c * (e.score[j] as number);
+		}
+		// The word with a space before and after it, three letters at a time (one code unit a letter: the three
+		// scripts are in the Basic Multilingual Plane). A letter out of the alphabet is in no profile's triple.
+		let a = -1;
+		let b = m.space;
+		for (let k = 0; k <= w.length; k++) {
+			const code = k < w.length ? w.charCodeAt(k) - m.low : -1;
+			const d =
+				k === w.length ? m.space : code >= 0 && code < m.letters.length ? (m.letters[code] as number) : -1;
+			if (a >= 0 && b >= 0 && d >= 0) {
+				const row = m.grams.get((a * m.size + b) * m.size + d);
+				if (row !== undefined)
+					for (let j = 0, at = row * n; j < n; j++)
+						score[j] = (score[j] as number) + c * (m.scores[at + j] as number);
+			}
+			a = b;
+			b = d;
 		}
 	}
 	let best = 0;
 	for (let j = 1; j < n; j++) if ((score[j] as number) > (score[best] as number)) best = j;
 	const bestBit = 1 << best;
 	let known = 0;
-	for (const [w] of words) if ((m.words.get(w)?.in ?? 0) & bestBit) known++;
+	for (let i = 0; i < words.length; i++) if ((into[i] as number) & bestBit) known++;
 	if (known < MIN_WORDS) return 0;
 	let kept = 0;
 	for (let j = 0; j < n; j++) if ((score[best] as number) - (score[j] as number) < CLOSE) kept |= 1 << j;
 	// A quote in another language: its own common words, which the best language's list does not have.
-	for (let j = 0; j < n; j++) {
-		if (kept & (1 << j)) continue;
-		let own = 0;
-		let distinct = 0;
-		for (const [w, c] of words) {
-			const into = m.words.get(w)?.in ?? 0;
-			if (into & (1 << j) && !(into & bestBit)) {
-				own += c;
-				distinct++;
+	const own = new Float64Array(n);
+	const distinct = new Int32Array(n);
+	for (let i = 0; i < words.length; i++) {
+		const bits = (into[i] as number) & ~kept;
+		if (!bits || (into[i] as number) & bestBit) continue;
+		for (let j = 0; j < n; j++)
+			if (bits & (1 << j)) {
+				own[j] = (own[j] as number) + (counts[i] as number);
+				distinct[j] = (distinct[j] as number) + 1;
 			}
-		}
-		if (distinct >= MIN_WORDS && own >= SHARE * total) kept |= 1 << j;
 	}
+	for (let j = 0; j < n; j++)
+		if ((distinct[j] as number) >= MIN_WORDS && (own[j] as number) >= SHARE * total) kept |= 1 << j;
 	return kept;
+};
+
+/** Whether `w` is all ASCII letters (most Latin words: no regular expression needed). */
+const asciiWord = (w: string): boolean => {
+	for (let i = 0; i < w.length; i++) {
+		const c = w.charCodeAt(i) | 0x20;
+		if (c < 97 || c > 122) return false;
+	}
+	return true;
 };
 
 /**
@@ -134,23 +197,24 @@ const scriptLanguages = (m: Model, words: ReadonlyArray<readonly [string, number
  */
 export const detectLanguages = (counts: Iterable<readonly [string, number]>): number => {
 	models ??= build();
-	const byScript: Array<Array<readonly [string, number]>> = models.map(() => []);
+	const words: string[][] = models.map(() => []);
+	const times: number[][] = models.map(() => []);
 	let read = 0;
-	for (const entry of counts) {
-		if (read >= MAX_WORDS) break;
-		const w = entry[0];
-		for (const [i, m] of models.entries())
-			if (m.word.test(w)) {
-				(byScript[i] as Array<readonly [string, number]>).push(entry);
-				read++;
-				break;
-			}
+	let seen = 0;
+	for (const [w, c] of counts) {
+		if (read >= MAX_WORDS || ++seen > MAX_WORDS * 4) break;
+		// Latin first, and ASCII without a regular expression.
+		const i = asciiWord(w) ? 0 : models.findIndex((m) => m.word.test(w));
+		if (i < 0) continue;
+		(words[i] as string[]).push(w);
+		(times[i] as number[]).push(c);
+		read++;
 	}
 	let mask = ALL_LANGUAGES;
 	for (const [i, m] of models.entries()) {
-		const words = byScript[i] as Array<readonly [string, number]>;
-		if (!words.length) continue;
-		const kept = scriptLanguages(m, words);
+		const ws = words[i] as string[];
+		if (!ws.length) continue;
+		const kept = scriptLanguages(m, ws, times[i] as number[]);
 		if (!kept) continue;
 		let bits = 0;
 		for (let j = 0; j < m.bits.length; j++) if (kept & (1 << j)) bits |= m.bits[j] as number;
