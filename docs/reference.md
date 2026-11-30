@@ -2,7 +2,7 @@
 
 Every part of Jet's window, every setting, the ways it can be set up, and how it is used: each numbered on the picture and explained in the table under it. Recorded in the [demo vault](../demo-vault), dark theme. Keys: *Ctrl / ⌘* is Ctrl on Windows and Linux, ⌘ on a Mac; the pictures show a Mac's keys. For each feature in motion, see the [usage guide](guide.md).
 
-**Contents**: [Jet's window](#jets-window) · [Settings](#settings) · [Report and explain](#report-and-explain) · [Configurations](#configurations) · [Usage patterns](#usage-patterns)
+**Contents**: [Jet's window](#jets-window) · [Files](#files-in-the-results) · [Settings](#settings) · [Report and explain](#report-and-explain) · [Configurations](#configurations) · [Usage patterns](#usage-patterns)
 
 ## Jet's window
 
@@ -14,7 +14,7 @@ A question, `how much was the quartz countertop?`: the list on the left, the sel
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Search box** | Names, words, filters (`#tag`, `key:value`, `path:`) and scopes (`in:`, `@`) as you type. |
+| 1 | **Search box** | Names, words, filters (`#tag`, `key:value`, `path:`, `kind:`) and scopes (`in:`, `@`) as you type. |
 | 2 | **Clear** | Empties the box, then the scope and filters. |
 | 3 | **Filters** | The filters bar: title only, tags, properties, dates. Ctrl / ⌘ + F. |
 | 4 | **Why this list** | What Jet made of the search: here, a question, so notes come by the line that answers it. |
@@ -90,6 +90,109 @@ Ctrl / ⌘ + K on the selected note (*Shoes*). Further down the list: *Show back
 | 5 | **Move** | Into a scope's folder or any folder. |
 | 6 | **Bookmark** | Adds it to Obsidian's bookmarks. |
 
+### Files in the results
+
+With *Search files* on, `Calacatta`: notes first, then the files block; Ctrl / ⌘ + Shift + ↓ jumped to the scanned invoice.
+
+![Files in the results](media/ref-files.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **The Files line** | How many files were found, and where they are: *below the notes* or *in the list*. |
+| 2 | **Jump to files** | Ctrl / ⌘ + Shift + ↓ selects the first file; again, the next one. Ctrl / ⌘ + Shift + ↑ goes back. |
+| 3 | **Block · List** | Files in their own block under the notes, or in one list ranked with them. Ctrl / ⌘ + L switches. |
+| 4 | **Files** | The files block, with its count. |
+| 5 | **Kind** | What the file is: PDF, DOCX, XLSX, PPTX, EPUB, EML, Image… |
+| 6 | **Where in it** | The page, slide, sheet, chapter or rows the line comes from; *+2 more pages* when others hold your words too. |
+| 7 | **Page and hit** | The page shown and the hit on it; ↑ ↓ beside it, or Ctrl / ⌘ + G, walk the hits. |
+| 8 | **The file** | Its kind, size and date (and pages, author or title when the file has them). |
+| 9 | **The page itself** | A PDF page as Obsidian draws it, or the picture, with the words marked on it. |
+| 10 | **Open at page** | Enter opens the file at that page in Obsidian's own viewer. |
+
+### File kinds and filters
+
+What *Search files* reads, by kind. `kind:` and `ext:` keep only those files, as chips, like any filter: `kind:pdf quartz`, `kind:files kyoto`, `ext:csv`. `kind:note` keeps only notes.
+
+| `kind:` | Files | Where a hit is |
+|---|---|---|
+| `pdf` | pdf | page |
+| `word` | docx, docm, dotx, odt, ott, fodt, rtf; doc, dot and pages with *Older Office formats* | page or part |
+| `sheet` | xlsx, xlsm, xltx, ods, ots, fods; xls and numbers with *Older Office formats* | sheet and rows |
+| `slides` | pptx, pptm, ppsx, potx, odp, otp, fodp; ppt and key with *Older Office formats* | slide |
+| `ebook` | epub, fb2, html, htm, xhtml; mobi and azw3 with *Older Office formats* | chapter |
+| `image` | png, jpg, jpeg, webp, gif, bmp, tif, tiff, with *Search text in scans and images* on | the picture, or a TIFF's page |
+| `text` | Plain text, data and code: txt, csv, json, yaml, log, tex, bib, srt, vtt, py, js, ts and over a hundred more | lines or rows |
+| `canvas` | canvas, excalidraw, ipynb | the board or notebook |
+| `mail` | eml, mbox; msg with *Older Office formats* | message |
+| `files` | every file above | |
+
+Limits, for each file: the size set in *Skip files larger than* (200 MB by default; at most 2 GB), 6,000 pages, 5 MB of text and 20 seconds of reading (90 seconds after *Retry*). A file over a limit is listed in *Skipped files*, by name, and its name stays searchable.
+
+### Start reading your files?
+
+Turning *Search files* on asks first: what Jet found, by kind, how long reading takes at each speed, and the space the index needs.
+
+![Start reading your files?](media/files-start.webp)
+
+| Part | What it does |
+|---|---|
+| **By kind** | How many files of each kind, and their size. |
+| **Time** | How long the first reading takes *Gently*, *Balanced* or *Fast*. Names are searchable at once; text comes as each file is read. |
+| **Disk** | The space the files index takes, outside the vault. |
+| **Not included** | Scans and images: their text is read only with *Search text in scans and images*. *Set up…* opens it. |
+| **Left out** | Folders and files left out, and Obsidian's excluded files. *Review* shows them. |
+| **Start reading** | Starts. *Not now* leaves Files off. |
+
+### Skipped files
+
+Settings → Files → *Skipped files* → *Review…*: every file Jet could not read, grouped by why.
+
+![Skipped files](media/files-skipped.webp)
+
+| Part | What it does |
+|---|---|
+| **Skipped · Never indexed** | The files Jet could not read, and the ones you chose never to index. |
+| **Filter, group, sort** | Narrow by name or folder; group by reason, or not; sort by name, size or folder. |
+| **Reasons** | *Scans and images* (text only as a picture), *Password protected*, *Over a limit*, *Damaged*, *Not supported*, *Too long* and *Waiting for sync*, each a chip with its count. |
+| **A group's buttons** | *Set up…* for scans, *Raise limit…* for files over a limit, *Retry all* and *Never index these*. |
+| **A file** | Its folder and size; *Retry*, *Never index* (with Undo), show it in the file list, open it. A file over a limit offers *Index anyway*. |
+
+A file online only (iCloud Drive or OneDrive, not downloaded) is never downloaded by Jet: it waits, listed under *Waiting for sync*, and Jet looks again after a minute, ten minutes and an hour.
+
+### Search text in scans and images?
+
+Turning *Search text in scans and images* on shows what was found and what is downloaded, before anything is.
+
+![Search text in scans and images?](media/ocr-offer.webp)
+
+| Part | What it does |
+|---|---|
+| **Found** | Scanned PDF pages and pictures in the vault. |
+| **Scanned pages** | The Tesseract engine and the English language file, and each other language you choose. |
+| **Images and photos** | The PP-OCR models for photos and screenshots, and the scripts they read. |
+| **Text check** | A small model that skips pictures with no text, so photos of a garden are not read. |
+| **Download** | The total, downloaded once from [jet-search-packs](https://github.com/eknowledger/jet-search-packs), each file checked against a SHA-256 in Jet's code. |
+| **Time** | How long reading takes, with WebGPU and without. It runs only while the computer is idle, and can be paused. |
+| **Languages…** | The languages to read. |
+| **Download and start** | Downloads, checks and starts. Closing the window stops the download, and nothing is turned on. |
+
+### Languages for scans and images
+
+The languages found in the vault's files come first; English is always on. Each language is a small download.
+
+![Languages for scans and images](media/ocr-languages.webp)
+
+| Part | What it does |
+|---|---|
+| **Found in the vault** | Languages written in other scripts that the files index holds, with how many words. |
+| **A language** | Tick to read it; its size is on the right, *included* when nothing more is needed. |
+| **The sum** | The languages chosen and what they add to the download. |
+| **Use these** | Saves them. While scan and image search is on, what they need is offered for download. |
+
+![Downloading](media/ocr-download.webp)
+
+While it downloads, the window shows how far it is. Nothing is turned on until every file is in and checked.
+
 ---
 
 ## Settings
@@ -102,9 +205,9 @@ Settings → Jet Search. The top of every page: its status, a search over all se
 
 | # | Setting | What it does | Default |
 |---|---|---|---|
-| 1 | **Status** | Notes indexed, scopes, and the space Jet takes on this device. |  |
+| 1 | **Status** | Notes indexed, files indexed (with Files on), and the space Jet takes on this device. |  |
 | 2 | **Search the settings** | Finds any setting by its name or what it does. |  |
-| 3 | **Pages** | Open & keys, Results, Scopes, Search by meaning, Index, Advanced. |  |
+| 3 | **Pages** | Open & keys, Results, Scopes, Meaning, Files, Index, Advanced. |  |
 | 4 | **Open Jet** | The usual way: give *Jet Search: Search notes* a hotkey in Obsidian's Hotkeys (*Set a hotkey* goes there). |  |
 | 5 | **Hotkey** | The hotkey Obsidian has for it. | None |
 | 6 | **Double tap** | Two quick taps of one key, alone, open Jet: Shift, Ctrl, Alt / Option, ⌘, or off. | Shift |
@@ -148,7 +251,7 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 1 | **Excerpts** | The line around the best hit, under each result found in the text. | On |
 | 2 | **Preview** | The selected note beside the list. Ctrl / ⌘ + . shows or hides it. | On |
 | 3 | **Keep the last scope and filters** | Jet reopens with them; a kept chip shows a pin dot. | Off |
-| 4 | **Filters** | Typed (`status:draft`, `#tag`, `edited:7d`) or from the bar, with keys and values suggested. |  |
+| 4 | **Filters** | Typed (`status:draft`, `#tag`, `edited:7d`, `kind:pdf`) or from the bar, with keys and values suggested. |  |
 | 5 | **Fix a misspelt key** | `stauts:draft` offers *status:*; Tab fixes it. | On |
 
 ### Settings → Scopes
@@ -194,9 +297,42 @@ The options show once the model is on.
 | 2 | **A question shows** | What a question (how, what, why… or ending in ?) searches by itself: both, by meaning, or by words. | Both |
 | 3 | **Both, shown as** | Two groups; found both ways first; or one list with a badge on each row (see *Configurations*). | Two groups |
 | 4 | **Long searches go by meaning too** | Searches of six words or more also go by meaning. | Off |
-| 5 | **Find answers** | A question lists notes by the line that answers it and outlines that line in the preview. | On |
+| 5 | **Find answers (experiment)** | A question lists notes by the line that answers it and outlines that line in the preview. | On |
 | 6 | **Notes** | How many notes have their meaning; *Rebuild* gives it again. |  |
 | 7 | **Model** | The model in use and its size; *Remove the model* deletes it and turns meaning off. |  |
+
+### Settings → Files
+
+What Jet reads besides notes. The options show once *Search files* is on.
+
+![Settings → Files](media/ref-settings-files.webp)
+
+| # | Setting | What it does | Default |
+|---|---|---|---|
+| 1 | **Search files** | Reads the words inside the vault's other files, in the background, on this device. Turning it on shows what it will read, how long it takes and the space it needs. | Off |
+| 2 | **PDF** | PDFs with text, page by page. | On |
+| 3 | **Word, Excel, PowerPoint and OpenDocument** | docx, xlsx, pptx, odt, ods and odp. *Older Office formats* (doc, xls, ppt) shows here when the vault has some. | On |
+| 4 | **Ebooks and web pages** | epub, html, rtf and fb2. | On |
+| 5 | **Text and code** | Plain text, data and code files, by extension; edit the list in the box. | On |
+| 6 | **Canvas and notebooks** | Canvas and Excalidraw boards, Jupyter notebooks. | On |
+| 7 | **Mail and subtitles** | eml and mbox, srt and vtt. | On |
+| 8 | **Skip files larger than** | Bigger files are listed in *Skipped files* instead: 50 MB, 200 MB, 1 GB, 5 GB or no limit. | 200 MB |
+| 9 | **Where files appear** | *Their own block* under the notes, or *One list* ranked with them. Ctrl / ⌘ + L switches it in Jet's window. | Their own block |
+| 10 | **Work in the background** | *Gently* uses one core, *Balanced* two, *Fast* three (on a computer with enough cores). | Gently |
+
+### Settings → Files, further down
+
+![Settings → Files, further down](media/ref-settings-files-more.webp)
+
+| # | Setting | What it does | Default |
+|---|---|---|---|
+| 1 | **Find files by meaning** | With *Search by meaning* on: a file's pages get a meaning too, so a question finds a page in other words. | Off |
+| 2 | **Search text in scans and images** | Reads scanned PDF pages, screenshots and photos, on this device. Turning it on shows what is downloaded first; *Languages…* picks the languages to read. | Off |
+| 3 | **Files index** | Its state; *Rebuild…* reads every file again, or only the scans and images. |  |
+| 4 | **Text in scans and images** | How many scanned pages and images have been read. |  |
+| 5 | **On this device** | Its size, outside the vault; *Clear* deletes it. |  |
+| 6 | **Updated** | When it last took a change. |  |
+| 7 | **Skipped files** | Files Jet could not read, and the ones you chose never to index; *Review…* lists them by reason. |  |
 
 ### Settings → Index
 
@@ -217,7 +353,7 @@ The options show once the model is on.
 |---|---|---|---|
 | 1 | **Word forms** | *running* finds *run*, *meetings* finds *meeting*. |  |
 | 2 | **Languages** | The languages whose word forms meet; *Change…* picks one or more. | English |
-| 3 | **Folders to leave out** | Never searched (Obsidian's excluded files are left out too); rebuild the index after a change. | None |
+| 3 | **Folders and files to leave out** | Folders are never searched; a file left out keeps its name in the results but its text is not read. Obsidian's excluded files are left out too. | None |
 | 4 | **Report issue** | *Open* shows the report window: read it, copy it, or open a GitHub issue with it filled in. |  |
 | 5 | **Trace** | Records what Jet does for a few minutes, in memory: how long (5 to 60 minutes), and *Record* or *Stop recording*. It goes into the report. | 15 minutes |
 | 6 | **Also record the next start** | For a problem that happens while Obsidian starts. It records once, then turns itself off. | Off |
