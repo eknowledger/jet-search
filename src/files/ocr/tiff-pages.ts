@@ -23,6 +23,11 @@ export type TiffPage = {
 /** Pages read from one file, at most; IFDs past this are not listed. */
 export const TIFF_MAX_PAGES = 1000;
 
+/** The tags read; the values of any other tag are never read. */
+const USED = new Set([256, 257, 258, 259, 262, 266, 273, 277, 278, 279, 284, 292, 317, 320, 322, 324]);
+/** Values read from one file in all, at most: a file of many pages that each claim huge tables reads no more. */
+const MAX_VALUES = 1 << 21;
+
 const TYPE_SIZE: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 4, 6: 1, 7: 1, 8: 2, 9: 4 };
 
 /** Whether the bytes start as a classic TIFF (II*\0 or MM\0*). */
@@ -45,6 +50,7 @@ export const tiffPages = (b: Uint8Array): TiffPage[] | null => {
 			: -1;
 	const pages: TiffPage[] = [];
 	const seen = new Set<number>();
+	let budget = MAX_VALUES;
 	let at = u32(4);
 	while (at > 0 && at < b.length && !seen.has(at) && pages.length < TIFF_MAX_PAGES) {
 		seen.add(at);
@@ -57,7 +63,8 @@ export const tiffPages = (b: Uint8Array): TiffPage[] | null => {
 			const type = u16(e + 2);
 			const count = u32(e + 4);
 			const size = TYPE_SIZE[type];
-			if (!size || count < 1 || count > 1 << 20) continue;
+			if (!USED.has(tag) || !size || count < 1 || count > budget) continue;
+			budget -= count;
 			const where = size * count <= 4 ? e + 8 : u32(e + 8);
 			if (where < 0 || where + size * count > b.length) continue;
 			const vals: number[] = [];
@@ -72,7 +79,10 @@ export const tiffPages = (b: Uint8Array): TiffPage[] | null => {
 		const counts = tags.get(279) ?? [];
 		const width = one(256, 0);
 		const height = one(257, 0);
-		if (width > 0 && height > 0)
+		const rowsPerStrip = Math.min(one(278, height), height);
+		// As many strips as the rows need, no more (a table of a million strips over one page is not read).
+		const stripsNeeded = rowsPerStrip > 0 ? Math.ceil(height / rowsPerStrip) : 0;
+		if (width > 0 && height > 0 && rowsPerStrip > 0 && offsets.length <= stripsNeeded)
 			pages.push({
 				width,
 				height,
@@ -83,7 +93,7 @@ export const tiffPages = (b: Uint8Array): TiffPage[] | null => {
 				fillOrder: one(266, 1),
 				t4: one(292, 0),
 				predictor: one(317, 1),
-				rowsPerStrip: Math.min(one(278, height), height),
+				rowsPerStrip,
 				strips: offsets.map((o, i) => [o, counts[i] ?? 0]),
 				colorMap: tags.get(320) ?? null,
 				tiled: tags.has(322) || tags.has(324),

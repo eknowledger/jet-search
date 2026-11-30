@@ -54,11 +54,15 @@ export const tiffGray = (b: Uint8Array, index: number, limits: { maxPixels: numb
 	const bps = page.bits[0] ?? 1;
 	const spp = page.samples;
 	if (!(bps === 1 && spp === 1) && bps !== 8) throw new Error(`TIFF pages of ${bps} bits are not read`);
+	if (spp !== 1 && spp !== 3 && spp !== 4) throw new Error(`TIFF pages of ${spp} samples a pixel are not read`);
 	const rowBytes = Math.ceil((W * bps * spp) / 8);
+	// The bytes the page decodes to, capped as the pixels are (four bytes a pixel, as RGBA).
+	if (rowBytes * H > limits.maxPixels * 4) throw new Error("the TIFF page is too large");
 	const out = new Uint8Array(rowBytes * H);
 	let row = 0;
 	for (const [off, len] of page.strips) {
 		if (row >= H) break;
+		if (limits.deadline && performance.now() > limits.deadline) throw new Error("the TIFF page took too long");
 		if (off + len > b.length || len <= 0) throw new Error("a TIFF strip lies outside the file");
 		const rows = Math.min(page.rowsPerStrip, H - row);
 		const want = rows * rowBytes;

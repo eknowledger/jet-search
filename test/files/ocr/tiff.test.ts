@@ -166,4 +166,31 @@ describe("TIFF pages for OCR", () => {
 			expect(performance.now() - t0).toBeLessThan(1000);
 		}
 	});
+
+	it("keeps a hostile page's claims in bounds: rows a strip, samples and time", () => {
+		const base = (extra: Array<[number, number, number[]]>): Uint8Array =>
+			tiff([
+				{
+					tags: [[256, 3, [W]], [257, 3, [H]], [258, 3, [8]], [259, 3, [1]], [262, 3, [1]], ...extra],
+					strip: new Uint8Array(W * H),
+				},
+			]);
+		// No rows a strip: no page.
+		expect(tiffPages(base([[278, 3, [0]]]))).toBeNull();
+		// Two samples a pixel: refused.
+		expect(() =>
+			tiffGray(
+				base([
+					[278, 3, [H]],
+					[277, 3, [2]],
+				]),
+				0,
+				limits,
+			),
+		).toThrow(/samples/);
+		// A deadline already past stops before the first strip.
+		expect(() => tiffGray(base([[278, 3, [H]]]), 0, { maxPixels: 1e6, deadline: performance.now() - 1 })).toThrow(
+			/too long/,
+		);
+	});
 });

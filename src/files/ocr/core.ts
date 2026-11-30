@@ -128,7 +128,8 @@ export const MAX_PIXELS = 25_000_000;
 /** A picture as the worker decodes it (a PDF page asked for by number is first turned into its image). */
 export type PictureImage = Exclude<OcrImage, { type: "pdf" }>;
 
-export type Decode = (img: PictureImage, maxPixels: number) => Promise<Decoded>;
+/** Decodes a picture (a decoder that can stop early stops at `deadline`, a `performance.now()` time). */
+export type Decode = (img: PictureImage, maxPixels: number, deadline: number) => Promise<Decoded>;
 
 /** A PDF page asked for by its file and number, as the page image to read (within the deadline). */
 export type PdfPageImage = (img: Extract<OcrImage, { type: "pdf" }>, deadline: number) => Promise<PictureImage>;
@@ -206,7 +207,7 @@ export class OcrCore {
 		}
 		let img: Decoded;
 		try {
-			img = await this.decode(image, MAX_PIXELS);
+			img = await this.decode(image, MAX_PIXELS, deadline);
 		} catch (e) {
 			return { ok: false, reason: "bad-image", message: e instanceof Error ? e.message : String(e), ms: ms() };
 		}

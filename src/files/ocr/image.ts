@@ -141,7 +141,7 @@ const turned = async (bmp: ImageBitmap, matrix: readonly number[], rotate: numbe
 /** The decoder, with the JPEG 2000 module when the scan pack has it (loaded on the first JPEG 2000 page). */
 export const makeDecoder =
 	(jpx: () => Promise<OpenJpegModule | null>): Decode =>
-	async (img, maxPixels) => {
+	async (img, maxPixels, deadline) => {
 		if (img.type === "page") {
 			const bytes = new Uint8Array(img.bytes);
 			const { size, w, h } = pagePlan(img, maxPixels);
@@ -161,7 +161,7 @@ export const makeDecoder =
 			return decoded(await turned(bmp, img.matrix, img.rotate));
 		}
 		if (img.type === "tiff") {
-			const t = tiffGray(new Uint8Array(img.bytes), img.page, { maxPixels: DECODE_MAX_PIXELS, deadline: 0 });
+			const t = tiffGray(new Uint8Array(img.bytes), img.page, { maxPixels: DECODE_MAX_PIXELS, deadline });
 			const { w, h } = fit(t.width, t.height, maxPixels);
 			const data = grayImage(t.gray, t.width, t.height);
 			return decoded(
