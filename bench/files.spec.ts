@@ -58,9 +58,11 @@ const synthetic = (tokens: number): Corpus => {
 	const vocab: string[] = [];
 	const seen = new Set<string>();
 	const V = Math.round(Math.min(1_200_000, 40 * Math.sqrt(tokens) * 5));
+	// Words of 1 to 6 syllables: room for 17.9 M different words. With 4 there were only 69,904, so any size
+	// past about 120,000 tokens asked for more words than could exist and never finished.
 	while (vocab.length < V) {
 		let w = "";
-		const n = 1 + Math.floor(r() * 4);
+		const n = 1 + Math.floor(r() * 6);
 		for (let i = 0; i < n; i++) w += syl[Math.floor(r() * syl.length)];
 		if (w.length > 1 && !seen.has(w)) {
 			seen.add(w);
