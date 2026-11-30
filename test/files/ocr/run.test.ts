@@ -103,6 +103,18 @@ describe("OCR at work over the files index", () => {
 		expect(t.run.state().state).toBe("done");
 	});
 
+	it("reads a TIFF's pages as scanned pages, each from the file's bytes and its page number", async () => {
+		const fax: OcrTodo = { path: "Inbox/Fax 12.tif", size: 3, mtime: 7, pages: [1, 2], image: true };
+		const t = setup({ todo: [[fax], []] });
+		expect(await t.run.start()).toBe(true);
+		await until(() => t.commits.length === 1);
+		expect(t.jobs.map((j) => [j.source, j.image.type, "page" in j.image ? j.image.page : null])).toEqual([
+			["pdf-page", "tiff", 0],
+			["pdf-page", "tiff", 1],
+		]);
+		expect(t.commits[0]!.units.map((u) => u.label)).toEqual(["page 1", "page 2"]);
+	});
+
 	it("a page whose engine failed is not tried again this session; one without text is done with no text", async () => {
 		const t = setup({
 			todo: [[scan], [{ ...scan, pages: [2] }]],

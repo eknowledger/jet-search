@@ -169,6 +169,15 @@ export class OcrRun {
 
 	private item(t: OcrTodo, n: number): OcrItem {
 		const { path, size } = t;
+		// A TIFF is a scan or a fax: its pages are read as scanned pages are.
+		if (t.image && /\.tiff?$/i.test(path))
+			return {
+				path,
+				unit: n,
+				label: `page ${n}`,
+				source: "pdf-page",
+				image: async (): Promise<OcrImage> => ({ type: "tiff", bytes: await this.d.read(path), page: n - 1 }),
+			};
 		return t.image
 			? {
 					path,

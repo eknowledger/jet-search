@@ -2,6 +2,7 @@ import type { Decode, Decoded } from "./core";
 import { imageSize, pageSize } from "./headers";
 import { JPX_MAX_FULL_PIXELS, jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
 import type { OcrImage } from "./protocol";
+import { tiffGray } from "./tiff";
 
 /**
  * Decoding pictures in the OCR worker, with the browser's own decoders (JPEG, PNG, GIF, BMP, WebP) and scaler.
@@ -158,6 +159,16 @@ export const makeDecoder =
 				bmp = await createImageBitmap(grayImage(j.gray, j.width, j.height));
 			}
 			return decoded(await turned(bmp, img.matrix, img.rotate));
+		}
+		if (img.type === "tiff") {
+			const t = tiffGray(new Uint8Array(img.bytes), img.page, { maxPixels: DECODE_MAX_PIXELS, deadline: 0 });
+			const { w, h } = fit(t.width, t.height, maxPixels);
+			const data = grayImage(t.gray, t.width, t.height);
+			return decoded(
+				w === t.width
+					? await createImageBitmap(data)
+					: await createImageBitmap(data, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" }),
+			);
 		}
 		if (img.type === "pixels") {
 			if (img.width * img.height > DECODE_MAX_PIXELS) throw new Error("the picture is too large");

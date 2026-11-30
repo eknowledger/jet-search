@@ -136,6 +136,7 @@ export type PdfPageImage = (img: Extract<OcrImage, { type: "pdf" }>, deadline: n
 /** The picture's content hash: its bytes, and for raw pixels and page images what is needed to read them alike. */
 const pixelsKey = async (img: PictureImage): Promise<string> => {
 	if (img.type === "encoded") return sha256(img.bytes);
+	if (img.type === "tiff") return `${await sha256(img.bytes)}:${img.page}`;
 	const head =
 		img.type === "pixels"
 			? `${img.width}x${img.height}x${img.channels}:`

@@ -28,7 +28,9 @@ export type OcrImage =
 	 * A scanned page of a PDF the OCR worker reads itself (ranged reads of the file's resource URL), so the
 	 * page's image is never decoded on the main thread: the first layer the PDF reader hands out, text first.
 	 */
-	| { type: "pdf"; url: string; size: number; page: number };
+	| { type: "pdf"; url: string; size: number; page: number }
+	/** A page of a TIFF file (0-based), which the OCR worker decodes itself (`tiff.ts`). */
+	| { type: "tiff"; bytes: ArrayBuffer; page: number };
 
 export type OcrJob = {
 	id: number;
