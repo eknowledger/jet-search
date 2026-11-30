@@ -208,6 +208,39 @@ describe("the OCR worker's core", () => {
 		expect(r).toMatchObject({ ok: true, text: "Hazel invoice" });
 	});
 
+	it("learns a file's way up: turns stop for a file they never help, and an upside-down file is read turned first", async () => {
+		const pdfPage = async (img: { page: number }) => bytes(`page ${img.page}`);
+		const pageOf = (n: number): OcrJob => ({
+			...job("pdf-page", ["en"]),
+			image: { type: "pdf", url: "app://Scans/a.pdf", size: 10, page: n },
+		});
+		// Poor pages that no turn helps (a faint scan): after two, its pages are read once.
+		const faint = fakeLanes({ tess: 0.3 });
+		const a = new OcrCore(faint.lanes, async () => decoded(), null, undefined, pdfPage as never);
+		for (const n of [1, 2, 3, 4]) await a.run(pageOf(n));
+		expect(faint.calls.length).toBe(2 + 2 + 1 + 1);
+		// Upside down: a turned page reads well. After two pages, the next is read turned only.
+		const page = (): Decoded => {
+			const data = new Uint8ClampedArray(400);
+			data[396] = 255;
+			return { ...decoded(), rgba: () => ({ data, width: 10, height: 10 }) };
+		};
+		const calls: string[] = [];
+		const lanes: Lanes = {
+			tesseract: async (img) => {
+				const up = img.rgba().data[0] === 255;
+				calls.push(up ? "turned" : "as stored");
+				return { text: up ? "Walnut lease" : "junk", conf: up ? 0.9 : 0.2, engine: "tesseract:eng" };
+			},
+			gate: async () => true,
+			ppocr: async () => ({ text: "", conf: 0, engine: "ppocr:v6" }),
+			has: () => true,
+		};
+		const b = new OcrCore(lanes, async () => page(), null, undefined, pdfPage as never);
+		for (const n of [1, 2, 3]) await b.run(pageOf(n));
+		expect(calls).toEqual(["as stored", "turned", "as stored", "turned", "turned"]);
+	});
+
 	it("reports a timeout, a picture too large, a bad picture and a script with no model", async () => {
 		const slow = fakeLanes({ slow: true });
 		expect(await new OcrCore(slow.lanes, async () => decoded(), null).run(job("pdf-page", ["en"]))).toMatchObject({

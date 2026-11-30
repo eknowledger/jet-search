@@ -36,7 +36,12 @@ const TURN_GAIN = 0.1;
  * The picture turned: half a turn (a page scanned upside down, its file saying nothing of it), or a quarter
  * turn either way (a page photographed sideways). Each pixel is moved; `quarter` swaps width and height.
  */
-export const turnedPicture = (img: Decoded, turn: "half" | "left" | "right"): Decoded => {
+export type Turn = "half" | "left" | "right";
+
+/** Files whose turn is remembered, at most (the oldest is forgotten first). */
+const TURN_FILES = 500;
+
+export const turnedPicture = (img: Decoded, turn: Turn): Decoded => {
 	const swap = turn !== "half";
 	const W = img.width;
 	const H = img.height;
@@ -212,7 +217,14 @@ export class OcrCore {
 			return { ok: false, reason: "bad-image", message: e instanceof Error ? e.message : String(e), ms: ms() };
 		}
 		try {
-			const out = await this.read(img, r, deadline);
+			// Turns are learnt per file: a PDF's pages, a TIFF's pages share their way up.
+			const file =
+				job.image.type === "pdf"
+					? job.image.url
+					: job.image.type === "tiff"
+						? `tiff:${await sha256(job.image.bytes)}`
+						: "";
+			const out = await this.read(img, r, deadline, file);
 			if (this.cache)
 				await this.cache
 					.put(key, {
@@ -242,26 +254,55 @@ export class OcrCore {
 		return r.lane === "tesseract" ? this.lanes.tesseract(img, r, deadline) : this.lanes.ppocr(img, r, deadline);
 	}
 
-	private async read(img: Decoded, r: Route, deadline: number): Promise<LaneResult & { noText: boolean }> {
-		const best = await this.readAs(img, r, deadline);
+	/** Per file: the turn that read its pages better, and how many poor pages no turn helped. */
+	private readonly turns = new Map<string, { turn: Turn | null; wins: number; misses: number }>();
+
+	private async read(img: Decoded, r: Route, deadline: number, file = ""): Promise<LaneResult & { noText: boolean }> {
 		// Scanned pages only (Tesseract): a photo knows its way up (EXIF), and PP-OCR turns sideways lines itself.
-		if (r.lane !== "tesseract" || best.noText || best.conf >= TURN_BELOW || this.now() > deadline) return best;
+		if (r.lane !== "tesseract") return this.readAs(img, r, deadline);
+		const known = file ? this.turns.get(file) : undefined;
+		const learn = (turn: Turn | null): void => {
+			if (!file) return;
+			const k = this.turns.get(file) ?? { turn: null, wins: 0, misses: 0 };
+			if (turn) {
+				k.wins = k.turn === turn ? k.wins + 1 : 1;
+				k.turn = turn;
+			} else k.misses++;
+			if (this.turns.size > TURN_FILES) this.turns.delete(this.turns.keys().next().value as string);
+			this.turns.set(file, k);
+		};
+		// A file whose pages read better turned, twice: its next page is read turned first.
+		if (known?.turn && known.wins >= 2) {
+			const first = await this.lane(turnedPicture(img, known.turn), r, deadline);
+			if (first.conf >= TURN_BELOW) return { ...first, noText: false };
+			const plain = await this.readAs(img, r, deadline);
+			return plain.conf >= first.conf ? plain : { ...first, noText: false };
+		}
+		const best = await this.readAs(img, r, deadline);
+		if (best.noText || best.conf >= TURN_BELOW || this.now() > deadline) return best;
+		// A file where turning helped none of two poor pages: its pages are read the way they are.
+		if (known && !known.turn && known.misses >= 2) return best;
 		// Read poorly: perhaps the page is upside down, or (a wide picture of a page) sideways. Read again
 		// turned, with the first lane; the clearly more confident reading wins.
-		const turns: Array<"half" | "left" | "right"> =
-			img.width > img.height * 1.1 ? ["half", "left", "right"] : ["half"];
+		const turns: Turn[] = img.width > img.height * 1.1 ? ["half", "left", "right"] : ["half"];
+		if (known?.turn) turns.sort((a, b) => (a === known.turn ? -1 : b === known.turn ? 1 : 0));
 		let out = best;
+		let won: Turn | null = null;
 		for (const t of turns) {
 			if (this.now() > deadline) break;
 			try {
 				const r2 = await this.lane(turnedPicture(img, t), r, deadline);
-				if (r2.conf >= out.conf + TURN_GAIN) out = { ...r2, noText: false };
+				if (r2.conf >= out.conf + TURN_GAIN) {
+					out = { ...r2, noText: false };
+					won = t;
+				}
 			} catch (e) {
 				if (e instanceof OcrTimeout) break;
 				throw e;
 			}
 			if (out.conf >= TURN_BELOW) break;
 		}
+		learn(won);
 		return out;
 	}
 
