@@ -1717,7 +1717,8 @@ input.jet-set-search {
 }
 .jet-set-tabs {
 	position: sticky;
-	top: 0;
+	/* Past the 48 px Obsidian pads the settings with, so nothing shows above the bar once it sticks. */
+	top: calc(-1 * var(--size-4-12));
 	z-index: 1;
 	display: flex;
 	flex-wrap: wrap;
@@ -2968,3 +2969,7 @@ body.is-mobile .jet-ex-up {
 	padding: 12px 12px 4px;
 }
 
+/* On a phone the settings' top padding sits under the modal's header: the tab bar sticks below it. */
+body.is-mobile .jet-set-tabs {
+	top: 0;
+}
