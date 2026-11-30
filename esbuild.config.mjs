@@ -14,39 +14,10 @@ const profile = process.argv[2] === "profile";
 // that sets JET_BUILD_ID (the A/B labs, which swap builds in and check which one is running).
 const buildId = process.env.JET_BUILD_ID ?? (prod ? "jetbuild-release" : `jetbuild-${Date.now().toString(36)}`);
 
-// `import code from "worker:./x"`: x bundled on its own (no externals: a worker has no
-// Obsidian) and inlined as text, so the plugin stays one main.js.
-const inlineWorker = {
-	name: "inline-worker",
-	setup(build) {
-		build.onResolve({ filter: /^worker:/ }, (args) => ({
-			path: path.resolve(args.resolveDir, `${args.path.slice("worker:".length)}.ts`),
-			namespace: "inline-worker",
-		}));
-		build.onLoad({ filter: /.*/, namespace: "inline-worker" }, async (args) => {
-			const out = await esbuild.build({
-				entryPoints: [args.path],
-				bundle: true,
-				write: false,
-				metafile: true,
-				format: "iife",
-				target: "es2020",
-				minify: prod,
-				logLevel: "silent",
-			});
-			return {
-				contents: `export default ${JSON.stringify(out.outputFiles[0].text)};`,
-				loader: "js",
-				watchFiles: Object.keys(out.metafile.inputs).map((f) => path.resolve(f)),
-			};
-		});
-	},
-};
-
 // `import source from "lazy-worker:./x"`: x bundled the same way, but carried in main.js inside a comment of
 // a function, and read back with Function.prototype.toString only when called. A comment is skipped by the
 // parser almost for free, where a string literal of the same size is scanned and copied at every plugin
-// start (Files' workers are about 600 KB and most vaults never start them). "*/" in the source is written
+// start (the workers are about 700 KB, and Files' never start in most vaults). "*/" in the source is written
 // "*\u0001/" (esbuild prints only ASCII, so the source has no raw control character).
 const LAZY_MARK = "@jet-worker-source@";
 // The unpacker every lazy worker starts with, bundled once per build.
@@ -108,7 +79,7 @@ const lazyWorker = {
 };
 
 const context = await esbuild.context({
-	plugins: [inlineWorker, lazyWorker],
+	plugins: [lazyWorker],
 	// Kept where they are: the lazy workers' sources are such comments.
 	legalComments: "inline",
 	banner: { js: "/* Jet Search: a bundled file. Source: src/ */" },
@@ -128,10 +99,10 @@ const context = await esbuild.context({
 if (prod || profile) {
 	await context.rebuild();
 	// Each lazy worker's source must still be in its comment (a minifier that moved or dropped it would
-	// leave Files unable to start).
+	// leave Jet unable to start).
 	const { readFileSync } = await import("node:fs");
 	const built = readFileSync("main.js", "utf8");
-	if (built.split(`/*!${LAZY_MARK}`).length - 1 < 3) {
+	if (built.split(`/*!${LAZY_MARK}`).length - 1 < 4) {
 		console.error("main.js: the lazy worker sources are missing");
 		process.exit(1);
 	}

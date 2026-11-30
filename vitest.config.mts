@@ -5,7 +5,6 @@ export default defineConfig({
 	resolve: {
 		alias: [
 			{ find: "obsidian", replacement: fileURLToPath(new URL("./test/obsidian-mock.ts", import.meta.url)) },
-			{ find: /^worker:.*$/, replacement: fileURLToPath(new URL("./test/worker-stub.ts", import.meta.url)) },
 			{
 				find: /^lazy-worker:.*$/,
 				replacement: fileURLToPath(new URL("./test/lazy-worker-stub.ts", import.meta.url)),

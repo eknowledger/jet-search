@@ -1,4 +1,4 @@
-import code from "worker:./jet-worker";
+import source from "lazy-worker:./jet-worker";
 import { diag } from "../diag/diag";
 import type { AnswerCandidate } from "../answers/answers";
 import type {
@@ -126,7 +126,7 @@ export class JetClient {
 
 	private start(): Worker {
 		if (this.worker) return this.worker;
-		this.url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+		this.url = URL.createObjectURL(new Blob([source()], { type: "text/javascript" }));
 		const worker = new Worker(this.url, { name: "jet-search" });
 		diag.workerStarted();
 		worker.onmessage = (e: MessageEvent<Answer>) => {
