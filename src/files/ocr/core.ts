@@ -32,33 +32,50 @@ export const TURN_BELOW = 0.5;
 /** A turned reading is kept only when it is this much more confident (two readings of noise differ a little). */
 const TURN_GAIN = 0.1;
 
-/** The picture turned half a turn (a page scanned upside down, its file saying nothing of it). */
-export const halfTurned = (img: Decoded): Decoded => {
-	const flip = (src: ArrayLike<number>, at: number, out: Uint8Array | Uint8ClampedArray): void => {
-		const px = src.length / at;
-		for (let i = 0; i < px; i++)
-			for (let k = 0; k < at; k++) out[(px - 1 - i) * at + k] = src[i * at + k] as number;
+/**
+ * The picture turned: half a turn (a page scanned upside down, its file saying nothing of it), or a quarter
+ * turn either way (a page photographed sideways). Each pixel is moved; `quarter` swaps width and height.
+ */
+export const turnedPicture = (img: Decoded, turn: "half" | "left" | "right"): Decoded => {
+	const swap = turn !== "half";
+	const W = img.width;
+	const H = img.height;
+	// Where the pixel at (x, y) of a W x H picture goes, as an index into the turned one.
+	const to = (x: number, y: number, w: number, h: number): number =>
+		turn === "half" ? (h - 1 - y) * w + (w - 1 - x) : turn === "right" ? x * h + (h - 1 - y) : (w - 1 - x) * h + y;
+	const move = <T extends Uint8Array | Uint8ClampedArray>(
+		src: ArrayLike<number>,
+		w: number,
+		h: number,
+		at: number,
+		out: T,
+	): T => {
+		for (let y = 0; y < h; y++)
+			for (let x = 0; x < w; x++) {
+				const s = (y * w + x) * at;
+				const t = to(x, y, w, h) * at;
+				for (let k = 0; k < at; k++) out[t + k] = src[s + k] as number;
+			}
+		return out;
 	};
 	return {
-		width: img.width,
-		height: img.height,
+		width: swap ? H : W,
+		height: swap ? W : H,
 		rgb: () => {
 			const src = img.rgb();
-			const out = new Uint8Array(src.length);
-			flip(src, 3, out);
-			return out;
+			return move(src, W, H, 3, new Uint8Array(src.length));
 		},
 		rgba: () => {
 			const src = img.rgba();
-			const out = new Uint8ClampedArray(src.data.length);
-			flip(src.data, 4, out);
-			return { data: out, width: src.width, height: src.height };
+			const data = move(src.data, src.width, src.height, 4, new Uint8ClampedArray(src.data.length));
+			return { data, width: swap ? src.height : src.width, height: swap ? src.width : src.height };
 		},
 		scaled: async (w, h) => {
-			const src = await img.scaled(w, h);
-			const out = new Uint8Array(src.length);
-			flip(src, 3, out);
-			return out;
+			// The upright picture at w x h is the stored one at h x w when a quarter turn is undone.
+			const sw = swap ? h : w;
+			const sh = swap ? w : h;
+			const src = await img.scaled(sw, sh);
+			return move(src, sw, sh, 3, new Uint8Array(src.length));
 		},
 		// The picture it turns is closed by its owner.
 		close: () => undefined,
@@ -226,14 +243,23 @@ export class OcrCore {
 	private async read(img: Decoded, r: Route, deadline: number): Promise<LaneResult & { noText: boolean }> {
 		const best = await this.readAs(img, r, deadline);
 		if (best.noText || best.conf >= TURN_BELOW || this.now() > deadline) return best;
-		// Read poorly: perhaps the page is upside down. Once more, half a turn round, with the first lane.
-		try {
-			const turned = await this.lane(halfTurned(img), r, deadline);
-			return turned.conf >= best.conf + TURN_GAIN ? { ...turned, noText: false } : best;
-		} catch (e) {
-			if (e instanceof OcrTimeout) return best;
-			throw e;
+		// Read poorly: perhaps the page is upside down, or (a wide picture of a page) sideways. Read again
+		// turned, with the first lane; the clearly more confident reading wins.
+		const turns: Array<"half" | "left" | "right"> =
+			img.width > img.height * 1.1 ? ["half", "left", "right"] : ["half"];
+		let out = best;
+		for (const t of turns) {
+			if (this.now() > deadline) break;
+			try {
+				const r2 = await this.lane(turnedPicture(img, t), r, deadline);
+				if (r2.conf >= out.conf + TURN_GAIN) out = { ...r2, noText: false };
+			} catch (e) {
+				if (e instanceof OcrTimeout) break;
+				throw e;
+			}
+			if (out.conf >= TURN_BELOW) break;
 		}
+		return out;
 	}
 
 	private async readAs(img: Decoded, r: Route, deadline: number): Promise<LaneResult & { noText: boolean }> {
