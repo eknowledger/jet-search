@@ -12,6 +12,7 @@ import type { FilesApi } from "./api";
 import { kindKeeps } from "./kinds";
 import type { FileFacts } from "./explain-file";
 import { composeResults, type FileItem, fileItem, type FileUnit, type FilesLayout } from "./layout";
+import { isQuestion } from "../../meaning/question";
 
 /** The longest the notes' first paint waits for the files to join it. */
 export const JOIN_MS = 6;
@@ -259,7 +260,8 @@ export class FilesSearch {
 			const limit = filters.length || scope ? 200 : FILE_ROWS * 2;
 			const r = await api.query(text, { limit, ...(meaning === false ? { meaning: false } : {}) });
 			if (!r || seq !== this.seq) return;
-			const queryWords = parseQuery(text).words.length;
+			// A question goes by any of its words: no row is a partial one.
+			const queryWords = isQuestion(text) ? 0 : parseQuery(text).words.length;
 			const kept = r.hits.filter((h) => {
 				const st = this.d.stat(h.path);
 				if (!st || !w.keep(h.path, st)) return false;

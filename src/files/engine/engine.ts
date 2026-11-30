@@ -93,6 +93,11 @@ export type DocQueryOptions = {
 	 * scores the whole population this way, as plain BM25 does.
 	 */
 	each?: (fileId: number, score: number, matched: number) => void;
+	/**
+	 * Any word, for questions: a file or page with some of the words scaled by the share it has (not its
+	 * square), ranked by score alone, never after every file that has all of them.
+	 */
+	anyWord?: boolean;
 };
 /** Word forms are off for files by default: a long file holds every form of a common word. */
 export type DocEngineConfig = EngineConfig;
@@ -197,6 +202,7 @@ const markDead = (part: Part, f: number): void => {
 type Candidate = { p: number; f: number; matched: number; edits: number; exact: number; score: number };
 const better = (a: Candidate, b: Candidate): boolean =>
 	a.matched !== b.matched ? a.matched > b.matched : a.score > b.score;
+const scoreOnly = (a: Candidate, b: Candidate): boolean => a.score > b.score;
 
 /** The state to save: each segment's buffer and the ids of its dead files. */
 export type DocEngineState = { segments: ArrayBuffer[]; dead: number[][] };
@@ -606,8 +612,11 @@ export class DocEngine {
 		};
 		// Page level: units with every word, else units with some, scaled by the share; each file keeps its best.
 		// A file with no unit holding every word keeps its best partial ones, so its row shows where its words are.
+		const any = !!opts.anyWord;
+		// The share of the words a file or page has: squared, unless any word will do.
+		const cut = (m: number): number => (m === n ? 1 : any ? m / n : (m / n) ** 2);
 		let allUnits = false;
-		for (const p of parts) {
+		for (const p of any ? [] : parts) {
 			const s = p.scratch as Scratch;
 			for (const u of s.qUnits)
 				if (s.uMatched[u] === n && ok(p, p.seg.unitFile[u] as number)) {
@@ -623,7 +632,7 @@ export class DocEngine {
 				const m = s.uMatched[u] as number;
 				const f = p.seg.unitFile[u] as number;
 				if (m !== n && s.fullQ[f] === Q) continue;
-				const sc = m === n ? (s.uTotal[u] as number) : (s.uTotal[u] as number) * (m / n) ** 2;
+				const sc = (s.uTotal[u] as number) * cut(m);
 				const base = f * PAGES;
 				if (s.topQ[f] !== Q) {
 					s.topQ[f] = Q;
@@ -646,7 +655,7 @@ export class DocEngine {
 		}
 		// File level: files with every word, else with some; fused with their best page.
 		let allFiles = false;
-		for (const p of parts) {
+		for (const p of any ? [] : parts) {
 			const s = p.scratch as Scratch;
 			for (const f of s.qFiles)
 				if (s.fMatched[f] === n && ok(p, f)) {
@@ -657,7 +666,7 @@ export class DocEngine {
 		}
 		const cf = ceilFile || 1;
 		const cp = ceilPage || 1;
-		const top = new TopK(limit);
+		const top = new TopK(limit, any ? scoreOnly : better);
 		parts.forEach((p, pi) => {
 			const s = p.scratch as Scratch;
 			for (const f of s.qFiles) {
@@ -671,7 +680,7 @@ export class DocEngine {
 					if (allFiles && m !== n) continue;
 				}
 				const spread = allUnits && m === n && s.fullQ[f] !== Q ? SPREAD : 1;
-				const score = (allFiles ? fused : fused * (m / n) ** 2) * spread;
+				const score = (allFiles ? fused : fused * cut(m)) * spread;
 				const exact = s.fExactQ[f] === Q ? (s.fExact[f] as number) : 0;
 				top.push({ p: pi, f, matched: m, edits: s.fEdits[f] as number, exact, score });
 			}
@@ -712,7 +721,10 @@ export class DocEngine {
 /** Keeps the best `k` candidates: a binary heap with the worst on top. */
 class TopK {
 	private readonly heap: Candidate[] = [];
-	constructor(private readonly k: number) {}
+	constructor(
+		private readonly k: number,
+		private readonly better: (a: Candidate, b: Candidate) => boolean,
+	) {}
 
 	push(c: Candidate): void {
 		const h = this.heap;
@@ -721,19 +733,19 @@ class TopK {
 			let i = h.length - 1;
 			while (i > 0) {
 				const p = (i - 1) >> 1;
-				if (!better(h[p] as Candidate, h[i] as Candidate)) break;
+				if (!this.better(h[p] as Candidate, h[i] as Candidate)) break;
 				[h[p], h[i]] = [h[i] as Candidate, h[p] as Candidate];
 				i = p;
 			}
-		} else if (h[0] && better(c, h[0])) {
+		} else if (h[0] && this.better(c, h[0])) {
 			h[0] = c;
 			let i = 0;
 			for (;;) {
 				const l = 2 * i + 1;
 				const r = l + 1;
 				let w = i;
-				if (l < h.length && better(h[w] as Candidate, h[l] as Candidate)) w = l;
-				if (r < h.length && better(h[w] as Candidate, h[r] as Candidate)) w = r;
+				if (l < h.length && this.better(h[w] as Candidate, h[l] as Candidate)) w = l;
+				if (r < h.length && this.better(h[w] as Candidate, h[r] as Candidate)) w = r;
 				if (w === i) return;
 				[h[w], h[i]] = [h[i] as Candidate, h[w] as Candidate];
 				i = w;
@@ -742,6 +754,6 @@ class TopK {
 	}
 
 	sorted(): Candidate[] {
-		return [...this.heap].sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0));
+		return [...this.heap].sort((a, b) => (this.better(a, b) ? -1 : this.better(b, a) ? 1 : 0));
 	}
 }

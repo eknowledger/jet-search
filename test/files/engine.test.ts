@@ -611,3 +611,18 @@ describe("word forms", () => {
 		expect(search(e, "recalls ").map((h) => [h.fileId, h.edits])).toEqual([[1, 0]]);
 	});
 });
+
+describe("files: a question by any word", () => {
+	it("lists files with some of the words, scaled by the share they hold, by score alone", () => {
+		const e = new DocEngine();
+		e.add([
+			input(1, ["walnut ledger kiosk, and a long page of other words about the season and the weather"]),
+			input(2, ["walnut ledger walnut ledger walnut ledger"]),
+			input(3, ["kiosk opens at nine"]),
+		]);
+		expect(ids(e, "walnut ledger kiosk")).toEqual([1]);
+		expect([...ids(e, "walnut ledger kiosk", { anyWord: true })].sort()).toEqual([1, 2, 3]);
+		const any = search(e, "walnut ledger kiosk", { anyWord: true });
+		for (let i = 1; i < any.length; i++) expect(any[i - 1]!.score).toBeGreaterThanOrEqual(any[i]!.score);
+	});
+});

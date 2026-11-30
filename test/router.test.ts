@@ -47,6 +47,26 @@ const ask = async (r: Router, text: string): Promise<string[]> =>
 const settle = () => new Promise((res) => setTimeout(res, 0));
 
 describe("worker router", () => {
+	it("answers a question by any of its words, its question words left out", async () => {
+		const r = new Router(() => memoryStore(), timers);
+		await r.handle({ op: "open", vaultId: "v1", stemming: ["en"] });
+		const filler = "The team met on Monday and talked about plans for the season and the weather. ".repeat(12);
+		await r.handle({
+			op: "batch",
+			notes: [
+				raw("Walnut ledger.md", "Walnut ledger: the walnut harvest ledger, walnut ledger totals."),
+				raw("Long minutes.md", `${filler} walnut ledger kiosk ${filler}`),
+				raw("Kiosk.md", "The kiosk opens at nine."),
+			],
+			last: true,
+		});
+		// As keywords: the one note with every word.
+		expect(await ask(r, "walnut ledger kiosk")).toEqual(["Long minutes.md"]);
+		// As a question: notes with some of its words too, by how well they hold them.
+		const asked = await ask(r, "where is the walnut ledger kiosk?");
+		expect([...asked].sort()).toEqual(["Kiosk.md", "Long minutes.md", "Walnut ledger.md"]);
+	});
+
 	it("builds in batches, saves on the last one, and loads it next time", async () => {
 		const store = memoryStore();
 		const r = new Router(() => store, timers);

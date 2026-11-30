@@ -25,6 +25,7 @@ import type {
 } from "./protocol";
 import type { Commit, DocStore, FileRow, Manifest } from "./store";
 import { wordsFor } from "../meaning/question";
+import { isQuestion } from "../../meaning/question";
 import { type FoundLang, langsOfWords } from "../ocr/detect";
 import { MeaningRoute } from "../meaning/route";
 import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackText } from "./textstore";
@@ -1103,7 +1104,12 @@ export class DocRouter {
 			: null;
 		if (m && !("info" in m)) return m;
 		const kinds = opts.kinds?.length ? new Set(opts.kinds.map(kindCode)) : undefined;
-		const r = this.engine.query(q, { limit: opts.limit ?? 50, ...(kinds ? { kinds } : {}) });
+		// A question goes by any of its words: the file that answers it rarely holds them all.
+		const r = this.engine.query(q, {
+			limit: opts.limit ?? 50,
+			...(kinds ? { kinds } : {}),
+			...(isQuestion(text) ? { anyWord: true } : {}),
+		});
 		const hits: DocHitOut[] = [];
 		for (const h of r.hits) {
 			const row = this.rows.get(h.fileId);

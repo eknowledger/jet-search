@@ -40,6 +40,12 @@ export type QueryOptions = {
 	 * (the answers re-rank's pool: a question's words are rarely all in the note that answers it).
 	 */
 	any?: boolean;
+	/**
+	 * Any word, ranked by score alone: a note with some of the words is scaled by the share it has (not its
+	 * square) and never put after every note that has them all. For questions, whose words are rarely
+	 * all in the note that answers them.
+	 */
+	anyWord?: boolean;
 };
 
 /** What the rest of Jet sees of an engine, so the engine can be swapped. */
@@ -139,6 +145,8 @@ const byKey = (a: Candidate, b: Candidate): boolean =>
 /** Ranking key: more words matched, then score; typos weigh in through their weights. */
 const byScore = (a: Candidate, b: Candidate): boolean =>
 	a.matched !== b.matched ? a.matched > b.matched : a.score > b.score;
+/** Any word: score alone. */
+const byScoreOnly = (a: Candidate, b: Candidate): boolean => a.score > b.score;
 
 /** A frozen segment with its tombstones (notes replaced or deleted since it was built). */
 type SegPart = { seg: Segment; dead: Uint8Array; deadCount: number; renamed: Map<number, string>; scratch: Scratch };
@@ -482,14 +490,16 @@ export class JetEngine implements SearchEngine {
 			}
 		}
 		// AND first; if no note has every word, notes with some, scaled by the share matched.
-		const all = opts.any ? [] : candidates.filter((c) => c.matched === n);
+		const all = opts.any || opts.anyWord ? [] : candidates.filter((c) => c.matched === n);
 		const pool = all.length ? all : candidates;
 		const typed = q.words.join(" ");
-		const top = new TopK(limit, opts.editsFirst ? byKey : byScore);
+		const top = new TopK(limit, opts.anyWord ? byScoreOnly : opts.editsFirst ? byKey : byScore);
 		for (const c of pool) {
 			const { seg } = c.part;
 			let score = c.score;
-			if (!all.length) score *= (c.matched / n) ** 2;
+			// Any word: scaled by the share of the words the note has; else only when no note has them all.
+			if (opts.anyWord) score *= c.matched / n;
+			else if (!all.length) score *= (c.matched / n) ** 2;
 			const name = seg.names[c.d] as string;
 			if (name === typed) score *= 2;
 			else if (name.startsWith(q.lastIsPrefix ? typed : `${typed} `)) score *= 1.5;

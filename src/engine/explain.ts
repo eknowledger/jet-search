@@ -35,7 +35,7 @@ export type Factors = {
 	recency: number;
 	inLinks: number;
 	links: number;
-	/** The share of words matched, squared, when no note had them all. */
+	/** The share of words matched: squared when no note had them all, as it is for a question. */
 	partial: number;
 };
 
@@ -65,13 +65,21 @@ export type WordsExplanation = {
 		withAll: number;
 		/** No note holds every word: the list is of notes with some. */
 		relaxed: boolean;
+		/** A question: notes with any of its words, more of them counting more. */
+		question: boolean;
 		/** What the window shows: the rest is cut. */
 		limit: number;
 	};
 	note: NoteFact | null;
 };
 
-export type ExplainOptions = { limit: number; now: number; allow?: (path: string) => boolean };
+export type ExplainOptions = {
+	limit: number;
+	now: number;
+	allow?: (path: string) => boolean;
+	/** A question: ranked by any of its words (see `QueryOptions.anyWord`). */
+	anyWord?: boolean;
+};
 
 type Expansion = { t: number; w: number; e: number; m: number; w0: number };
 type Part = { seg: Segment; dead: Uint8Array | null };
@@ -185,9 +193,19 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 	});
 
 	// The real list, uncut: what a search would show, and where the note stands in it.
-	const hits: Hit[] = n ? kit.query(q, { limit: Math.max(1, kit.size), now: o.now, allow: o.allow }).hits : [];
+	const any = !!o.anyWord;
+	const hits: Hit[] = n
+		? kit.query(q, { limit: Math.max(1, kit.size), now: o.now, allow: o.allow, ...(any ? { anyWord: true } : {}) })
+				.hits
+		: [];
 	const withAll = hits.filter((h) => h.matched === n).length;
-	const list = { total: hits.length, withAll, relaxed: n > 0 && withAll === 0 && hits.length > 0, limit: o.limit };
+	const list = {
+		total: hits.length,
+		withAll,
+		relaxed: !any && n > 0 && withAll === 0 && hits.length > 0,
+		question: any,
+		limit: o.limit,
+	};
 	const base = { kind: "words" as const, words, excluded: [...q.excluded], list };
 	if (path === null) return { ...base, note: null };
 
@@ -223,7 +241,7 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 			recency: 1 + 0.2 * Math.exp(-days / 45),
 			inLinks,
 			links: 1 + 0.08 * Math.log2(1 + inLinks),
-			partial: list.relaxed ? (hit.matched / n) ** 2 : 1,
+			partial: any ? hit.matched / n : list.relaxed ? (hit.matched / n) ** 2 : 1,
 		};
 	}
 	return {

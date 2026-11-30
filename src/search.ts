@@ -666,7 +666,10 @@ export class Search {
 		if (/\p{L}['\u2019]\p{L}/u.test(this.current?.text ?? ""))
 			tier0 = tier0.map((h) => (/['\u2019]/u.test(h.text) ? h : { ...h, near: true }));
 		const sureTitle = tier0.some((h) => !h.near);
-		const queryWords = this.current ? parseQuery(this.current.text).words.length : 0;
+		// A question is ranked by any of its words (the worker leaves its question words out): no row is a
+		// partial one, and the score alone orders them.
+		const question = isQuestion(this.current?.text ?? "");
+		const queryWords = this.current && !question ? parseQuery(this.current.text).words.length : 0;
 		let sure = sureTitle ? Number.POSITIVE_INFINITY : 0;
 		for (const h of reply?.hits ?? []) if (h.edits === 0 && h.matched > sure) sure = h.matched;
 		const most = Math.max(0, ...(reply?.hits ?? []).map((h) => h.matched));
@@ -700,7 +703,7 @@ export class Search {
 		const hits = (reply?.hits ?? [])
 			.filter((h) => h.edits === 0 || !guess(h.matched))
 			.map((h) => ({ ...h, score: h.score * frecency(data, h.path, now) }))
-			.sort((a, b) => b.matched - a.matched || b.score - a.score);
+			.sort((a, b) => (question ? 0 : b.matched - a.matched) || b.score - a.score);
 		const text: Item[] = [];
 		for (const h of hits) {
 			if (shown.has(h.path)) continue;

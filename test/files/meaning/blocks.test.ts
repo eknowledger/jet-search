@@ -129,5 +129,7 @@ describe("when files go by meaning, and the words of a question", () => {
 		expect(wordsFor("the walnut ledger")).toBe("the walnut ledger");
 		// Nothing but stop words: as typed.
 		expect(wordsFor("what is it?")).toBe("what is it?");
+		expect(wordsFor("أين عقد إيجار الشقة؟")).toBe("عقد إيجار الشقة");
+		expect(wordsFor("هل دفعت فاتورة الكهرباء في مارس")).toBe("دفعت فاتورة الكهرباء مارس");
 	});
 });

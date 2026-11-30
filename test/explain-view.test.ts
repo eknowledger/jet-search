@@ -83,6 +83,15 @@ describe("explaining the search", () => {
 		expect(v.head).toBe("No note holds every word, so notes with some of them are listed.");
 	});
 
+	it("says a question goes by any of its words, its question words left out", () => {
+		const v = searchView(
+			ctx({ text: "where is the walnut soup?" }),
+			engine().explain(parseQuery("walnut soup"), null, { limit: 50, now: NOW, anyWord: true }),
+		);
+		expect(v.head).toBe("A question: notes with any of its words are listed, more of them counting more.");
+		expect(v.detail).toMatch(/what, how and the are left out/);
+	});
+
 	it("says when no note holds the words at all", () => {
 		const v = searchView(ctx({ text: "qwertyz" }), words("qwertyz", null));
 		expect(v.head).toBe("No note holds these words.");

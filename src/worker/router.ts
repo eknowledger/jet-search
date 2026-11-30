@@ -5,6 +5,7 @@ import { parseQuery } from "../engine/query";
 import { STEM_LANGUAGES, type StemLanguage } from "../engine/stem";
 import { docText } from "../meaning/doc";
 import { explainMeaning } from "../meaning/explain";
+import { isQuestion, wordsFor } from "../meaning/question";
 import { embed, type MeaningModel, unpackModel } from "../meaning/model";
 import { Vectors } from "../meaning/vectors";
 import type { RawNote } from "../engine/fields";
@@ -268,10 +269,14 @@ export class Router {
 		const t0 = performance.now();
 		// A scope that is not (or no longer) known answers nothing, never everything.
 		const allow = this.allowOf(req);
-		const r = this.engine.query(parseQuery(req.text), {
+		// A question goes by any of its words, without its question words: the note that answers it rarely
+		// holds them all.
+		const question = isQuestion(req.text);
+		const r = this.engine.query(parseQuery(question ? wordsFor(req.text) : req.text), {
 			limit: req.limit,
 			now: req.now,
 			allow: allow ? (p) => allow.has(p) : undefined,
+			...(question ? { anyWord: true } : {}),
 		});
 		return {
 			seq: req.seq,
@@ -327,8 +332,15 @@ export class Router {
 	explain(req: Extract<Request, { op: "explain" }>): ExplainReply {
 		const allow = this.allowOf(req);
 		const keep = allow ? (p: string) => allow.has(p) : undefined;
-		if (req.mode === "words")
-			return this.engine.explain(parseQuery(req.text), req.path, { limit: req.limit, now: req.now, allow: keep });
+		if (req.mode === "words") {
+			const question = isQuestion(req.text);
+			return this.engine.explain(parseQuery(question ? wordsFor(req.text) : req.text), req.path, {
+				limit: req.limit,
+				now: req.now,
+				allow: keep,
+				...(question ? { anyWord: true } : {}),
+			});
+		}
 		const m = this.meaning;
 		const indexedMtime = req.path === null ? undefined : this.engine.mtimeOf(req.path);
 		if (!m)

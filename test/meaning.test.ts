@@ -116,6 +116,15 @@ describe("questions", () => {
 		expect(isQuestion("deployment checklist steps")).toBe(false);
 	});
 
+	it("in Arabic too: a question word first or a ؟ at the end", () => {
+		expect(isQuestion("كيف أجدد جواز السفر")).toBe(true);
+		expect(isQuestion("أين عقد إيجار الشقة")).toBe(true);
+		expect(isQuestion("عقد إيجار الشقة الجديدة؟")).toBe(true);
+		expect(isQuestion("عقد إيجار الشقة")).toBe(false);
+		// "من" is "from" as often as "who": not a question word on its own.
+		expect(isQuestion("من دفتر الحسابات القديم")).toBe(false);
+	});
+
 	it("the words an excerpt looks for", () => {
 		expect(contentWords("how do we ship a release to production?")).toEqual(["ship", "release", "production"]);
 	});
