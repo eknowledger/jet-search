@@ -1217,14 +1217,17 @@ export class DocRouter {
 		};
 		const ocr = { pages: 0, images: 0, done: 0 };
 		const image = kindCode("image");
+		let syncing = 0;
 		for (const r of this.rows.values()) {
 			s[r.state]++;
+			if (r.reason === "changing" && r.state === "queued") syncing++;
 			if (!r.ocr?.length || (r.state !== "indexed" && r.state !== "reading")) continue;
 			if (r.kind === image) ocr.images += r.ocr.length;
 			else ocr.pages += r.ocr.length;
 			ocr.done += r.ocrDone?.length ?? 0;
 		}
 		if (ocr.pages || ocr.images) s.ocr = ocr;
+		if (syncing) s.syncing = syncing;
 		if (this.rebuilding && !s.queued && !s.reading) this.rebuilding = false;
 		s.rebuilding = this.rebuilding;
 		return s;
@@ -1263,6 +1266,18 @@ export class DocRouter {
 	skipped(): SkippedFile[] {
 		const out: SkippedFile[] = [];
 		for (const r of this.rows.values()) {
+			// Waiting for sync: listed (Jet checks again), though it is queued rather than left out.
+			if (r.reason === "changing" && r.state === "queued") {
+				out.push({
+					path: r.path,
+					size: r.size,
+					mtime: r.mtime,
+					kind: kindName(r.kind),
+					state: r.state,
+					reason: "changing",
+				});
+				continue;
+			}
 			if (
 				!r.reason ||
 				r.reason === "changing" ||

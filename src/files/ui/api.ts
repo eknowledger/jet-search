@@ -364,6 +364,7 @@ export class FilesUiApi implements FilesApi {
 		if (this.heard === f) return;
 		this.heard = f;
 		f.client.onProgress = (s) => {
+			f.watchSync(s.syncing ?? 0);
 			if (this.d.files() === f) this.apply(s);
 		};
 	}

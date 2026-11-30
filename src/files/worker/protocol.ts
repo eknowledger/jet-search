@@ -53,6 +53,8 @@ export type DocStats = {
 	meaning?: DocMeaningStats;
 	/** Pages (of PDFs) and pictures only OCR can read, and how many of them OCR has done. */
 	ocr?: { pages: number; images: number; done: number };
+	/** Files that changed while they were read (a sync in progress, an online-only file): waiting for sync. */
+	syncing?: number;
 };
 
 /**
@@ -74,8 +76,9 @@ export type SkippedFile = {
 	size: number;
 	mtime: number;
 	kind: string;
-	state: "failed" | "skipped" | "indexed";
-	reason: SkipReason;
+	/** "queued" with reason "changing": waiting for sync (it changed while it was read; Jet looks again). */
+	state: "failed" | "skipped" | "indexed" | "queued";
+	reason: SkipReason | "changing";
 };
 
 /** Settings the doc worker follows. */

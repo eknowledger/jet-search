@@ -26,6 +26,9 @@ export type FilesMeaningSource = { id: string; long: boolean; read: () => Promis
  * null). The worker starts at the first files search (or when Files is turned on); the first search of
  * a session runs the catch-up, so files changed while Obsidian was closed are found.
  */
+/** When files waiting for sync are looked at again: after 1 minute, 10 minutes and an hour, then each hour. */
+const SYNC_CHECKS_MS = [60_000, 600_000, 3_600_000];
+
 export class JetFiles {
 	readonly client = new DocClient();
 	readonly feeder: DocFeeder;
@@ -195,6 +198,43 @@ export class JetFiles {
 	async retry(paths: string[], anyway = false): Promise<void> {
 		await this.ready();
 		await this.client.retry(paths, anyway);
+		// A file waiting for sync is read once its stat is fresh: it is looked at again now.
+		this.lookAgain(paths);
+	}
+
+	/** Paths to look at again: their stat now, then a read when it holds still (the feeder's settle wait). */
+	private lookAgain(paths: readonly string[]): void {
+		for (const p of paths) {
+			const f = this.app.vault.getFileByPath(p);
+			if (f) this.feeder.touch(f.path, f.extension, "upsert");
+		}
+	}
+
+	/** Files waiting for sync are looked at again after 1 minute, 10 minutes and an hour, then each hour. */
+	private syncTimer: number | null = null;
+	private syncRound = 0;
+
+	/** The worker said how many files wait for sync (its stats): the next look is timed from it. */
+	watchSync(waiting: number): void {
+		if (!waiting) {
+			if (this.syncTimer !== null) window.clearTimeout(this.syncTimer);
+			this.syncTimer = null;
+			this.syncRound = 0;
+			return;
+		}
+		if (this.syncTimer !== null) return;
+		const ms = SYNC_CHECKS_MS[Math.min(this.syncRound, SYNC_CHECKS_MS.length - 1)] as number;
+		this.syncTimer = window.setTimeout(() => {
+			this.syncTimer = null;
+			this.syncRound++;
+			void this.skipped()
+				.then((list) => {
+					const waiting = list.filter((f) => f.reason === "changing").map((f) => f.path);
+					this.lookAgain(waiting);
+					this.watchSync(waiting.length);
+				})
+				.catch(() => undefined);
+		}, ms);
 	}
 
 	/** Settings the worker follows ("Skip files larger than", the older formats, Never index). */
@@ -265,10 +305,13 @@ export class JetFiles {
 
 	async stats(): Promise<DocStats> {
 		await this.ready();
-		return this.client.call({ op: "docs:stats" });
+		const s = await this.client.call({ op: "docs:stats" });
+		this.watchSync(s.syncing ?? 0);
+		return s;
 	}
 
 	stop(): void {
+		this.watchSync(0);
 		this.feeder.stop();
 		this.client.stop();
 		this.opened = null;

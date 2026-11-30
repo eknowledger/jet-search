@@ -223,6 +223,12 @@ describe("doc router", () => {
 			reason: "changing",
 		});
 		expect(paths(r, "orchard")).toEqual([]);
+		// Listed as waiting for sync, and counted, so the window looks at it again.
+		expect(r.skipped().find((f) => f.path === "Docs/walnut.txt")).toMatchObject({
+			state: "queued",
+			reason: "changing",
+		});
+		expect(r.stats().syncing).toBe(1);
 	});
 
 	it("keeps everything in its store: a new router loads it and has the same answers and excerpts", async () => {
