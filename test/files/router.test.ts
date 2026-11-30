@@ -170,6 +170,20 @@ describe("doc router: what the window asks", () => {
 		expect(r.stats().updatedAt).toBeGreaterThan(0);
 		expect(news).toBeGreaterThan(1);
 	});
+
+	it("an index opened again still says when it was last updated", async () => {
+		const v = sample();
+		const store = memoryDocStore();
+		const first = router(v, store);
+		await first.diff(v.items(), true);
+		await first.idle();
+		const at = first.stats().updatedAt;
+		expect(at).toBeGreaterThan(0);
+		first.stop();
+		const again = router(v, store);
+		await again.open();
+		expect(again.stats().updatedAt).toBe(at);
+	});
 });
 
 describe("doc router", () => {

@@ -65,6 +65,8 @@ export type Manifest = {
 	dead: number[][];
 	nextFile: number;
 	nextSegment: number;
+	/** When this index last changed (ms since 1970), for the settings' "Updated". */
+	updatedAt?: number;
 };
 
 /** One commit: everything in it is written together or not at all. */

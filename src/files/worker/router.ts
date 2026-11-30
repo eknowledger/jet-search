@@ -325,6 +325,7 @@ export class DocRouter {
 		for (const r of o.files) nextFile = Math.max(nextFile, r.id + 1);
 		for (const k of [...o.segments.keys(), ...o.orphans]) nextSegment = Math.max(nextSegment, k + 1);
 		this.manifest = { ...(o.manifest ?? this.manifest), nextFile, nextSegment };
+		this.updatedAt = o.manifest?.updatedAt ?? null;
 		const segments: ArrayBuffer[] = [];
 		const dead: number[][] = [];
 		const ids: number[] = [];
@@ -591,11 +592,12 @@ export class DocRouter {
 		const stored = new Set(this.storedSegments);
 		for (const [id] of c.putSegments ?? []) stored.add(id);
 		for (const id of c.deleteSegments ?? []) stored.delete(id);
-		const manifest = this.manifestFor(stored);
+		const updatedAt = Date.now();
+		const manifest = { ...this.manifestFor(stored), updatedAt };
 		await this.d.store.commit({ ...c, manifest });
 		this.storedSegments = stored;
 		this.manifest = manifest;
-		this.updatedAt = Date.now();
+		this.updatedAt = updatedAt;
 		this.commits++;
 		this.d.onProgress?.();
 	}
