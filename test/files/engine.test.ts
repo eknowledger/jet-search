@@ -221,6 +221,22 @@ describe("files languages", () => {
 		const merged = new DocSegment(mergeDocSegments([{ seg, dead: Uint8Array.of(1, 0, 0) }]));
 		expect([...merged.fileLangs]).toEqual([seg.fileLangs[1], seg.fileLangs[2]]);
 	});
+
+	it("counts a language's word forms only in files in that language, or too short to tell", () => {
+		const e = new DocEngine();
+		e.configure({ stemming: ["en", "de"] });
+		e.add([
+			input(1, [
+				"Make a list of the things we need for the trip, and put the list on the fridge so everyone sees it.",
+			]),
+			input(2, ["Wir schreiben die Listen für die Reise am Sonntag, und jeder bringt seine eigene Liste mit."]),
+			input(3, ["Kiosk list"]),
+		]);
+		// German rules make "listen" and "list" one word: not in an English file.
+		expect(ids(e, "listen ").sort()).toEqual([2, 3]);
+		expect(ids(e, "list").sort()).toEqual([1, 2, 3]);
+		expect(ids(e, "the -listen")).toEqual([1]);
+	});
 });
 
 describe("files ranking", () => {

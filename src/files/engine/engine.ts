@@ -1,4 +1,12 @@
-import { type EngineConfig, type Expansion, exactTerm, expand, markTerms, wordLimits } from "../../engine/expand";
+import {
+	type EngineConfig,
+	type Expansion,
+	exactTerm,
+	expand,
+	markTerms,
+	weightIn,
+	wordLimits,
+} from "../../engine/expand";
 import type { Query } from "../../engine/query";
 import { K1 } from "../../engine/segment";
 import {
@@ -391,25 +399,33 @@ export class DocEngine {
 			if (held < TYPOS_BELOW && !asTyped)
 				own = parts.map((p) => expand(p.seg, word, isLast(i), this.config, true, lim));
 			// The word's terms across segments, by spelling: one idf per term for every segment.
-			const byTerm = new Map<string, { w: number; e: number; at: Array<[number, number]> }>();
+			// A language's word form (gate `m`) counts `w` in files of that language, `w0` elsewhere (see `Expansion`).
+			const byTerm = new Map<
+				string,
+				{ w: number; e: number; m: number; w0: number; at: Array<[number, number]> }
+			>();
 			own.forEach((exps: Expansion[], p) => {
 				const terms = (parts[p] as Part).seg.terms;
 				for (const x of exps) {
 					const term = terms[x.t] as string;
 					const cur = byTerm.get(term);
-					if (!cur) byTerm.set(term, { w: x.w, e: x.e, at: [[p, x.t]] });
+					if (!cur) byTerm.set(term, { w: x.w, e: x.e, m: x.m, w0: x.w0, at: [[p, x.t]] });
 					else {
 						cur.at.push([p, x.t]);
+						if (x.w0 > cur.w0) cur.w0 = x.w0;
 						if (x.w > cur.w) {
 							cur.w = x.w;
 							cur.e = x.e;
-						}
+							cur.m = x.m;
+						} else if (x.w === cur.w && cur.m) cur.m = x.m ? cur.m | x.m : 0;
+						if (cur.m && cur.w0 >= cur.w) cur.m = 0;
 					}
 				}
 			});
 			// A typo candidate held by one unit in the whole index is noise (OCR makes such words), not a word,
 			// unless it is all there is: a rare word typed one letter off ("Railcrad") still finds its file.
-			let lone: [string, { w: number; e: number; at: Array<[number, number]> }] | null = null;
+			let lone: [string, { w: number; e: number; m: number; w0: number; at: Array<[number, number]> }] | null =
+				null;
 			for (const [term, x] of byTerm) {
 				if (x.e === 0) continue;
 				let df = 0;
@@ -429,6 +445,8 @@ export class DocEngine {
 				const idfU = Math.log(1 + (NU - dfU + 0.5) / (dfU + 0.5));
 				const E = ++this.e;
 				const wIdf = x.w * idfU;
+				const gate = x.m;
+				const outIdf = x.w0 * idfU;
 				let filesWith = 0;
 				for (const [p, t] of x.at) {
 					const { seg, dead } = parts[p] as Part;
@@ -452,7 +470,9 @@ export class DocEngine {
 						u += (v >>> 1) + 1;
 						const f = seg.unitFile[u] as number;
 						if (dead[f]) continue;
-						const c = (wIdf * (s.uK[u] as number) * tf) / (tf + (s.uNorm[u] as number));
+						const inside = !gate || ((seg.fileLangs[f] as number) & gate) !== 0;
+						if (!inside && !outIdf) continue;
+						const c = ((inside ? wIdf : outIdf) * (s.uK[u] as number) * tf) / (tf + (s.uNorm[u] as number));
 						if (single) {
 							// The word's only term: straight into the query's totals.
 							if (s.uQ[u] !== Q) {
@@ -486,6 +506,7 @@ export class DocEngine {
 				const asTyped = x.w >= EXACT_MIN && x.e === 0;
 				for (const p of parts) {
 					const s = p.scratch as Scratch;
+					const langs = p.seg.fileLangs;
 					for (const f of s.touchedX) {
 						if (asTyped && s.fExactW[f] !== W) {
 							s.fExactW[f] = W;
@@ -496,7 +517,8 @@ export class DocEngine {
 							s.fExact[f] = (s.fExact[f] as number) + 1;
 						}
 						const tf = s.fTf[f] as number;
-						const c = (x.w * idfF * (K1 + 1) * tf) / (tf + (s.fNorm[f] as number));
+						const w = gate && !((langs[f] as number) & gate) ? x.w0 : x.w;
+						const c = (w * idfF * (K1 + 1) * tf) / (tf + (s.fNorm[f] as number));
 						if (single) {
 							if (s.fQ[f] !== Q) {
 								s.fQ[f] = Q;
@@ -559,7 +581,11 @@ export class DocEngine {
 			// An excluded word goes with its forms (-backup leaves out "backups" too).
 			for (const word of q.excluded)
 				for (const x of expand(seg, word, false, this.config, false, wordLimits(q, word)))
-					if (x.w >= EXCLUDE_MIN) seg.forPostings(x.t, (u) => (s.fX[seg.unitFile[u] as number] = Q));
+					if (x.w >= EXCLUDE_MIN)
+						seg.forPostings(x.t, (u) => {
+							const f = seg.unitFile[u] as number;
+							if (weightIn(x, seg.fileLangs[f] as number) >= EXCLUDE_MIN) s.fX[f] = Q;
+						});
 			for (const g of q.groups ?? []) {
 				let has = null as Set<number> | null;
 				for (const word of g) {
