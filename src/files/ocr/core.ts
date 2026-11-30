@@ -24,6 +24,11 @@ export type Decoded = {
 
 export type LaneResult = { text: string; conf: number; engine: string };
 
+/**
+ * A reading under this mean confidence is tried upside down too. Measured with Tesseract on 82 real scans
+ * turned upside down: they all read under 0.47; upright, 34 of the 82 (noisy scans mostly) read under 0.5.
+ */
+export const TURN_BELOW = 0.5;
 /** A turned reading is kept only when it is this much more confident (two readings of noise differ a little). */
 const TURN_GAIN = 0.1;
 
@@ -220,7 +225,7 @@ export class OcrCore {
 
 	private async read(img: Decoded, r: Route, deadline: number): Promise<LaneResult & { noText: boolean }> {
 		const best = await this.readAs(img, r, deadline);
-		if (best.noText || best.conf >= FALLBACK_BELOW || this.now() > deadline) return best;
+		if (best.noText || best.conf >= TURN_BELOW || this.now() > deadline) return best;
 		// Read poorly: perhaps the page is upside down. Once more, half a turn round, with the first lane.
 		try {
 			const turned = await this.lane(halfTurned(img), r, deadline);
