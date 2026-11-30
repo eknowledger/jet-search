@@ -135,6 +135,35 @@ describe("the OCR worker's core", () => {
 		expect(good.calls).toEqual(["tess:eng"]);
 	});
 
+	it("reads a page that reads poorly once more turned upside down, and keeps the turned reading when it is better", async () => {
+		// A page scanned upside down: its marked corner comes last; read upright, it comes first.
+		const page = (): Decoded => {
+			const data = new Uint8ClampedArray(400);
+			data[396] = 255;
+			return { ...decoded(), rgba: () => ({ data, width: 10, height: 10 }) };
+		};
+		const calls: string[] = [];
+		const lanes: Lanes = {
+			tesseract: async (img) => {
+				const upright = img.rgba().data[0] === 255;
+				calls.push(upright ? "upright" : "as stored");
+				return upright
+					? { text: "Walnut lease signed", conf: 0.91, engine: "tesseract:eng" }
+					: { text: "ɹǝʇʇɐɹƃ", conf: 0.21, engine: "tesseract:eng" };
+			},
+			gate: async () => true,
+			ppocr: async () => ({ text: "", conf: 0, engine: "ppocr:v6" }),
+			has: () => true,
+		};
+		const r = await new OcrCore(lanes, async () => page(), null).run(job("pdf-page", ["en"]));
+		expect(calls).toEqual(["as stored", "upright"]);
+		expect(r).toMatchObject({ ok: true, text: "Walnut lease signed" });
+		// A page that reads well is read once.
+		const good = fakeLanes({ tess: 0.9 });
+		await new OcrCore(good.lanes, async () => decoded(), null).run(job("pdf-page", ["en"]));
+		expect(good.calls).toEqual(["tess:eng"]);
+	});
+
 	it("reports a timeout, a picture too large, a bad picture and a script with no model", async () => {
 		const slow = fakeLanes({ slow: true });
 		expect(await new OcrCore(slow.lanes, async () => decoded(), null).run(job("pdf-page", ["en"]))).toMatchObject({

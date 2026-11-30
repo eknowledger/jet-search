@@ -25,9 +25,9 @@ export type OcrCache = {
 /**
  * Bump when the OCR output for the same picture and route changes: older entries are not used, and pages
  * the files index has from an older OCR are read again. 2: right-to-left lines in reading order. 3: Tesseract
- * on pictures of pages only for the scripts PP-OCR read on them.
+ * on pictures of pages only for the scripts PP-OCR read on them. 4: a picture read poorly is read upside down too.
  */
-export const OCR_VERSION = 3;
+export const OCR_VERSION = 4;
 
 /**
  * Bump when what is kept of the same OCR output changes (the cache stays good, the pages are committed again).

@@ -8,7 +8,7 @@ import { FALLBACK_BELOW, type PpRoute, type Route, routeKey, type TessRoute } fr
 /**
  * What the OCR worker does with one picture, apart from the engines themselves (which `lanes` provide):
  * look it up by content, decode it within the caps, run the checker and the lane, try the fallback lane
- * when the first reads poorly, keep the result. Pure enough to test with stand-in engines.
+ * when the first reads poorly and then the picture upside down, keep the result. Pure enough to test with stand-in engines.
  */
 
 /** A decoded picture. RGB and RGBA are made on demand (a page for Tesseract needs only RGBA). */
@@ -23,6 +23,42 @@ export type Decoded = {
 };
 
 export type LaneResult = { text: string; conf: number; engine: string };
+
+/** A turned reading is kept only when it is this much more confident (two readings of noise differ a little). */
+const TURN_GAIN = 0.1;
+
+/** The picture turned half a turn (a page scanned upside down, its file saying nothing of it). */
+export const halfTurned = (img: Decoded): Decoded => {
+	const flip = (src: ArrayLike<number>, at: number, out: Uint8Array | Uint8ClampedArray): void => {
+		const px = src.length / at;
+		for (let i = 0; i < px; i++)
+			for (let k = 0; k < at; k++) out[(px - 1 - i) * at + k] = src[i * at + k] as number;
+	};
+	return {
+		width: img.width,
+		height: img.height,
+		rgb: () => {
+			const src = img.rgb();
+			const out = new Uint8Array(src.length);
+			flip(src, 3, out);
+			return out;
+		},
+		rgba: () => {
+			const src = img.rgba();
+			const out = new Uint8ClampedArray(src.data.length);
+			flip(src.data, 4, out);
+			return { data: out, width: src.width, height: src.height };
+		},
+		scaled: async (w, h) => {
+			const src = await img.scaled(w, h);
+			const out = new Uint8Array(src.length);
+			flip(src, 3, out);
+			return out;
+		},
+		// The picture it turns is closed by its owner.
+		close: () => undefined,
+	};
+};
 
 const lineCount = (text: string): number => text.split("\n").filter((l) => l.trim()).length;
 
@@ -183,6 +219,19 @@ export class OcrCore {
 	}
 
 	private async read(img: Decoded, r: Route, deadline: number): Promise<LaneResult & { noText: boolean }> {
+		const best = await this.readAs(img, r, deadline);
+		if (best.noText || best.conf >= FALLBACK_BELOW || this.now() > deadline) return best;
+		// Read poorly: perhaps the page is upside down. Once more, half a turn round, with the first lane.
+		try {
+			const turned = await this.lane(halfTurned(img), r, deadline);
+			return turned.conf >= best.conf + TURN_GAIN ? { ...turned, noText: false } : best;
+		} catch (e) {
+			if (e instanceof OcrTimeout) return best;
+			throw e;
+		}
+	}
+
+	private async readAs(img: Decoded, r: Route, deadline: number): Promise<LaneResult & { noText: boolean }> {
 		if (r.lane === "ppocr" && r.gate && this.lanes.has("checker") && !(await this.lanes.gate(img, deadline)))
 			return { text: "", conf: 0, engine: "checker", noText: true };
 		if (this.now() > deadline) throw new OcrTimeout();
