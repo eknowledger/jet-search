@@ -4,6 +4,7 @@ import { JetEngine } from "../src/engine/jet-engine";
 import { runPhrases } from "../src/engine/analyzer";
 import { parseQuery } from "../src/engine/query";
 import { ALL_LANGUAGES, languageBit } from "../src/engine/language";
+import type { StemLanguage } from "../src/engine/stem";
 import { buildSegment, mergeSegments, Segment } from "../src/engine/segment";
 import { ByteWriter, readVarint } from "../src/engine/varint";
 
@@ -613,6 +614,18 @@ describe("word forms by a note's language", () => {
 
 	it("leave out a note for an excluded word's forms only in its language", () => {
 		expect(paths(built(), "the -listen")).toEqual(["Trip.md"]);
+	});
+
+	it("count in every note with one language on, as without languages told", () => {
+		const FR = "Nous faisons du cooking le dimanche pour la semaine et nous mettons les plats dans le frigo.";
+		const found = (stemming: StemLanguage[]): string[] => {
+			const e = new JetEngine();
+			e.configure({ stemming });
+			e.build([note("Cuisine.md", FR), note("Kitchen.md", "We cooked a stew for the week and kept it cold.")]);
+			return paths(e, "cooked ").sort();
+		};
+		expect(found(["en", "fr"])).toEqual(["Kitchen.md"]);
+		expect(found(["en"])).toEqual(["Cuisine.md", "Kitchen.md"]);
 	});
 });
 

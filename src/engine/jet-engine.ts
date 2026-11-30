@@ -345,11 +345,10 @@ export class JetEngine implements SearchEngine {
 					const df = (seg.df[x.t] as number) + this.otherDf(seg, term);
 					const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
 					// The exact spelling (or the bare Arabic form) counts in full; anything else less for a rare word.
-					const weightOf = (w: number): number => (rare[i] && w < 0.9 && x.e === 0 ? w * RARE_OTHERS : w);
-					const weight = weightOf(x.w);
+					const weight = rare[i] && x.w < 0.9 && x.e === 0 ? x.w * RARE_OTHERS : x.w;
 					// A language's word form: elsewhere only as what else found it (a prefix), or not at all.
 					const gate = x.m;
-					const outside = weightOf(x.w0);
+					const outside = gate === 0 ? 0 : rare[i] && x.w0 < 0.9 && x.e === 0 ? x.w0 * RARE_OTHERS : x.w0;
 					const langs = seg.langs;
 					const asTyped = x.w >= EXACT_MIN && x.e === 0;
 					s.e++;

@@ -281,6 +281,8 @@ export const expand = (
 		// Found as well without a language's rules: it counts as much in every note.
 		if (cur.m && cur.w0 >= cur.w) cur.m = 0;
 	};
+	// With one language on, its rules count in every note, as with no language told (and cost nothing more).
+	const gated = config.stemming.length > 1;
 	const exact = exactTerm(seg, word);
 	if (exact >= 0 && !limits.kanaAfter && !limits.noExact) put(exact, EXACT * (limits.plainWeight ?? 1), 0);
 	// Typed with the article (المكتبة): also the word without it, which notes index (not for أل, ألم);
@@ -363,7 +365,7 @@ export const expand = (
 			if (t === exact) continue;
 			// English: forms of the word, not other words Porter2 gives the same stem (experience, experiment).
 			if (lang === "en" && !englishForm(word, terms[t] as string)) continue;
-			put(t, STEM, 0, languageBit(lang));
+			put(t, STEM, 0, gated ? languageBit(lang) : 0);
 			if (++k >= STEM_LIMIT) break;
 		}
 	}
@@ -390,13 +392,14 @@ export const expand = (
 	// four: Fenster in Fensterbank, Arbeit in Arbeitszeit; not cast in forecast or tag in Montag.
 	const compounding = config.stemming.filter((l) => COMPOUND_LANGS.has(l)).reduce((m, l) => m | languageBit(l), 0);
 	if (len >= 5 && !noTypos(word) && compounding) {
+		const gate = gated ? compounding : 0;
 		const isWord = (s: string): boolean => s.length >= 4 && exactTerm(seg, s) >= 0;
 		const rest = (r: string): boolean => LINKS.some((l) => r.startsWith(l) && isWord(r.slice(l.length)));
 		let k = 0;
 		const [from, to] = prefixRange(terms, word);
 		for (let t = from; t < to && t < from + 2000 && k < COMPOUND_LIMIT; t++)
 			if (t !== exact && rest((terms[t] as string).slice(len))) {
-				put(t, COMPOUND, 0, compounding);
+				put(t, COMPOUND, 0, gate);
 				k++;
 			}
 		const rev = reversedTerms(seg);
@@ -408,7 +411,7 @@ export const expand = (
 			const t = rev.ids[lo] as number;
 			const head = (terms[t] as string).slice(0, -len);
 			if (t !== exact && LINKS.some((l) => head.endsWith(l) && isWord(head.slice(0, head.length - l.length)))) {
-				put(t, COMPOUND, 0, compounding);
+				put(t, COMPOUND, 0, gate);
 				k++;
 			}
 		}
