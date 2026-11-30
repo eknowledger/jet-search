@@ -20,6 +20,20 @@ const buildId = process.env.JET_BUILD_ID ?? (prod ? "jetbuild-release" : `jetbui
 // start (the workers are about 700 KB, and Files' never start in most vaults). "*/" in the source is written
 // "*\u0001/" (esbuild prints only ASCII, so the source has no raw control character).
 const LAZY_MARK = "@jet-worker-source@";
+// The packer (src/files/worker/pack85.ts, which the workers decode with), bundled for this script.
+const { pack85 } = await import(
+	`data:text/javascript;base64,${Buffer.from(
+		(
+			await esbuild.build({
+				entryPoints: [path.resolve("src/files/worker/pack85.ts")],
+				bundle: true,
+				write: false,
+				format: "esm",
+				logLevel: "silent",
+			})
+		).outputFiles[0].text,
+	).toString("base64")}`
+);
 // The unpacker every lazy worker starts with, bundled once per build.
 let unpackerCode = null;
 const unpacker = async () =>
@@ -57,9 +71,9 @@ const lazyWorker = {
 			const plain = out.outputFiles[0].text;
 			if (plain.includes(LAZY_MARK))
 				throw new Error(`${args.path}: the worker source cannot be carried in a comment`);
-			// Deflated and in base64, with the unpacker in front (src/files/worker/unpack.ts): the worker inflates
+			// Deflated and written 5 characters for 4 bytes (src/files/worker/pack85.ts), with the unpacker in front (src/files/worker/unpack.ts): the worker inflates
 			// its own code when it starts. main.js stays a third of the size, which Obsidian reads at every start.
-			const packed = deflateRawSync(Buffer.from(plain, "utf8"), { level: 9 }).toString("base64");
+			const packed = pack85(deflateRawSync(Buffer.from(plain, "utf8"), { level: 9 }));
 			const code = `self.__jetPacked=${JSON.stringify(packed)};${await unpacker()}`;
 			if (code.includes("\u0001") || code.includes(LAZY_MARK))
 				throw new Error(`${args.path}: the worker source cannot be carried in a comment`);
