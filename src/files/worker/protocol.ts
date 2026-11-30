@@ -131,7 +131,7 @@ export type DocRequest =
 	 * on, with whether long searches go by meaning too; null turns it off and drops the vectors.
 	 */
 	| { op: "docs:meaning"; model: { buf: ArrayBuffer; id: string; long: boolean } | null }
-	| { op: "docs:excerpts"; text: string; items: Array<{ path: string; n: number }>; terms?: string[] }
+	| { op: "docs:excerpts"; text: string; items: Array<{ path: string; n: number }>; terms?: string[]; width?: number }
 	| { op: "docs:skipped" }
 	| { op: "docs:estimate" }
 	| { op: "docs:retry"; paths: string[]; anyway?: boolean }

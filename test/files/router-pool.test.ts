@@ -383,4 +383,20 @@ describe("router with the extraction pool", () => {
 		expect(whole).toBe(0);
 		expect(row(r, "Docs/book.txt")?.chunks?.length).toBeGreaterThan(1);
 	});
+
+	it("gives a page's worth of text around the words when asked for more than a line, for the preview", async () => {
+		const v = new Vault().put(
+			"Docs/long.txt",
+			`${"filler words here ".repeat(80)} hazelnut ${"more words after ".repeat(80)}`,
+		);
+		const r = await router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		const n = r.query("hazelnut").hits[0]?.units[0]?.n ?? 0;
+		const [line] = await r.excerpts("hazelnut", [{ path: "Docs/long.txt", n }]);
+		const [page] = await r.excerpts("hazelnut", [{ path: "Docs/long.txt", n }], undefined, 1600);
+		expect(line!.text.length).toBeLessThan(300);
+		expect(page!.text.length).toBeGreaterThan(1000);
+		expect(page!.text.slice(page!.marks[0]![0], page!.marks[0]![1])).toBe("hazelnut");
+	});
 });

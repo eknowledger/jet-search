@@ -170,9 +170,14 @@ export class JetFiles {
 	}
 
 	/** One line per hit unit, with "page n of m" (`n`, `of`). Pass the reply's `terms` when you have them. */
-	async excerpts(text: string, items: Array<{ path: string; n: number }>, terms?: string[]): Promise<DocExcerpt[]> {
+	async excerpts(
+		text: string,
+		items: Array<{ path: string; n: number }>,
+		terms?: string[],
+		width?: number,
+	): Promise<DocExcerpt[]> {
 		await this.ready();
-		return this.client.excerpts(text, items, terms);
+		return this.client.excerpts(text, items, terms, width);
 	}
 
 	/** Open a hit: a PDF at its page, any other file at its start. */

@@ -55,6 +55,8 @@ const SLEEP_AFTER_MS = 10 * 60_000;
 
 /** Omnisearch's command ids, which Jet answers while Omnisearch is off. */
 const STAND_INS = { open: "omnisearch:show-modal", inNote: "omnisearch:show-modal-infile" } as const;
+/** About how many characters of a file's page the preview shows around the words (a row's line is about 160). */
+const PREVIEW_PAGE_CHARS = 1600;
 
 /**
  * Jet Search: the plugin entry point. Obsidian start pays only for what onload registers:
@@ -888,7 +890,8 @@ export default class JetSearchPlugin extends Plugin {
 			layout,
 			setLayout: (l) => (this.filesLayoutNow = l),
 			text: async (query, path, n) => {
-				const [x] = await this.filesApi.excerpts(query, [{ path, n }]);
+				// A page's worth around the words, for the preview.
+				const [x] = await this.filesApi.excerpts(query, [{ path, n }], PREVIEW_PAGE_CHARS);
 				return x && x.n === n ? { label: x.label, text: x.text, marks: x.marks } : null;
 			},
 			kinds: () => {

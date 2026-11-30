@@ -263,7 +263,8 @@ export type FilesApi = {
 	/** `meaning: false`: by words only (the window's choice for this search). */
 	query(text: string, opts: { limit: number; kinds?: string[]; meaning?: boolean }): Promise<DocQueryReply | null>;
 	/** One line around the words in each page asked for, with the page's own label. */
-	excerpts(text: string, items: ReadonlyArray<{ path: string; n: number }>): Promise<DocExcerpt[]>;
+	/** `width`: about how many characters (a line by default). */
+	excerpts(text: string, items: ReadonlyArray<{ path: string; n: number }>, width?: number): Promise<DocExcerpt[]>;
 	estimate(): Promise<Estimate>;
 	skipped(): Promise<SkippedFile[]>;
 	/** A file's row in the job table, or null. */
@@ -415,10 +416,14 @@ export class FilesUiApi implements FilesApi {
 		return r;
 	}
 
-	async excerpts(text: string, items: ReadonlyArray<{ path: string; n: number }>): Promise<DocExcerpt[]> {
+	async excerpts(
+		text: string,
+		items: ReadonlyArray<{ path: string; n: number }>,
+		width?: number,
+	): Promise<DocExcerpt[]> {
 		const f = this.d.files();
 		if (!f || !items.length) return [];
-		return f.excerpts(text, [...items]);
+		return f.excerpts(text, [...items], undefined, width);
 	}
 
 	async estimate(): Promise<Estimate> {

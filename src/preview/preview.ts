@@ -293,15 +293,17 @@ export class Preview {
 					box.appendText(text.slice(pos));
 				};
 				fill(u.label, u.text ?? "", u.marks ?? []);
-				// A row below the first few comes without its text: the index gives it now.
-				if (!u.text && f.more) {
+				// The row's line first; then a page's worth of its text from the index (a row below the first
+				// few comes without a line at all).
+				if (f.more) {
 					const at = u.n;
 					void f
 						.more(at)
 						.then((x) => {
 							if (this.token !== token || this.bodyEl !== fresh) return;
-							if (x?.text) fill(x.label || u.label, x.text, x.marks);
-							else box.appendText("This page has no text in the index.");
+							if (x?.text && x.text.length > (u.text?.length ?? 0))
+								fill(x.label || u.label, x.text, x.marks);
+							else if (!u.text) box.appendText("This page has no text in the index.");
 						})
 						.catch(() => undefined);
 				} else if (!u.text) box.appendText("This page has no text in the index.");

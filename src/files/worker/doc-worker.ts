@@ -135,7 +135,7 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 		case "docs:meaning":
 			return r.meaning.set(req.model);
 		case "docs:excerpts":
-			return r.excerpts(req.text, req.items, req.terms);
+			return r.excerpts(req.text, req.items, req.terms, req.width);
 		case "docs:file":
 			return r.fileState(req.path);
 		case "docs:read-at":

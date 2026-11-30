@@ -1141,12 +1141,14 @@ export class DocRouter {
 	/**
 	 * One line of text around the query's words in a unit of each file, from the text store, with the
 	 * unit's label and number and the file's page count ("page 37 of 214"). `terms` are the query reply's
-	 * (they save running the query again). Only the chunk that holds the unit is read and inflated.
+	 * (they save running the query again). Only the chunk that holds the unit is read and inflated. `width`:
+	 * about how many characters (a line by default; the preview asks for a page's worth).
 	 */
 	async excerpts(
 		text: string,
 		items: ReadonlyArray<{ path: string; n: number }>,
 		terms?: readonly string[],
+		width?: number,
 	): Promise<DocExcerpt[]> {
 		await this.open();
 		const words = terms ?? this.query(text, { limit: 1 }).terms;
@@ -1160,13 +1162,17 @@ export class DocRouter {
 			const units = await this.unitsNear(row, it.n);
 			const u = units.find((x) => x[0] === it.n) ?? units.find((x) => x[0] > 0) ?? units[0];
 			if (!u) continue;
-			const x = cutExcerpt(u[2], [...words], { whole: true, ...(typing ? { typing } : {}) });
+			const x = cutExcerpt(u[2], [...words], {
+				whole: true,
+				...(typing ? { typing } : {}),
+				...(width ? { width } : {}),
+			});
 			out.push({
 				path: it.path,
 				n: u[0],
 				label: u[1],
 				of: row.pages ?? 1,
-				text: x?.text ?? u[2].slice(0, 160),
+				text: x?.text ?? u[2].slice(0, width ?? 160),
 				marks: x?.marks ?? [],
 			});
 		}

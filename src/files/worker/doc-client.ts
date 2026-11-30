@@ -97,8 +97,19 @@ export class DocClient {
 		return r.stale || r.seq !== this.seq ? null : r;
 	}
 
-	excerpts(text: string, items: Array<{ path: string; n: number }>, terms?: string[]): Promise<DocExcerpt[]> {
-		return this.call({ op: "docs:excerpts", text, items, ...(terms ? { terms } : {}) });
+	excerpts(
+		text: string,
+		items: Array<{ path: string; n: number }>,
+		terms?: string[],
+		width?: number,
+	): Promise<DocExcerpt[]> {
+		return this.call({
+			op: "docs:excerpts",
+			text,
+			items,
+			...(terms ? { terms } : {}),
+			...(width ? { width } : {}),
+		});
 	}
 
 	stats(): Promise<DocStats> {
