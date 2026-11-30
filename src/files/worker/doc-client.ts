@@ -58,6 +58,8 @@ export class DocClient {
 	onStart: (() => void) | null = null;
 	/** Reads a file the worker could not fetch (the vault adapter's readBinary); below 50 MB only. */
 	onRead: ((path: string) => Promise<ArrayBuffer>) | null = null;
+	/** Whether a file is stored online only (asked before each read when the index was opened with `onlineOnly`). */
+	onOnline: ((path: string) => Promise<boolean>) | null = null;
 	/** The index's state moved on (the worker's own news: progress, pause, a commit). */
 	onProgress: ((stats: DocStats) => void) | null = null;
 
@@ -159,8 +161,19 @@ export class DocClient {
 		this.pending.clear();
 	}
 
-	/** The worker's own ask: a file read on this thread, handed over (transferred). */
+	/** The worker's own ask: a file read on this thread, handed over (transferred), or whether it is online only. */
 	private ask(worker: Worker, a: DocAsk): void {
+		if (a.op === "online") {
+			const online = this.onOnline;
+			// Always answered (a throw is "on this machine"): the worker waits for it before the read.
+			void Promise.resolve(a.path)
+				.then((p) => (online ? online(p) : false))
+				.catch(() => false)
+				.then((v) => {
+					if (this.worker === worker) worker.postMessage({ answer: a.ask, online: v });
+				});
+			return;
+		}
 		const read = this.onRead;
 		const reply = (bytes?: ArrayBuffer, error?: string): void => {
 			if (this.worker !== worker) return;

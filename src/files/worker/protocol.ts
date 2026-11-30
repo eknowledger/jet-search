@@ -93,6 +93,8 @@ export type DocConfig = {
 	never?: string[];
 	/** The languages whose word forms a word also finds ("recalls" finds "recall"), as for notes. */
 	stemming?: StemLanguage[];
+	/** The window can tell a file stored online only: ask before each read (macOS). */
+	onlineOnly?: boolean;
 };
 
 /** OCR's text for some pages of a file (or a picture's unit 1), and the pages it has done (text found or not). */
@@ -203,6 +205,9 @@ export type DocAnswer = { id: number; result?: unknown; error?: string } | DocAs
 /** Sent when the index's state moves on (at most a few times a second, and once when the work stops). */
 export type DocEvent = { event: "progress"; stats: DocStats };
 
-/** The doc worker asks the main thread to read a file it could not fetch (below 50 MB). */
-export type DocAsk = { ask: number; op: "read"; path: string };
-export type DocAskAnswer = { answer: number; bytes?: ArrayBuffer; error?: string };
+/**
+ * The doc worker asks the main thread to read a file it could not fetch (below 50 MB), or, before a read,
+ * whether a file is stored online only (a read would download it).
+ */
+export type DocAsk = { ask: number; op: "read" | "online"; path: string };
+export type DocAskAnswer = { answer: number; bytes?: ArrayBuffer; online?: boolean; error?: string };

@@ -8,7 +8,7 @@
 import { ExtractionPool, type PoolWorkerLike, poolSize } from "../pool/pool";
 import { READER_CATALOG } from "../readers/catalog";
 import { drainOrder } from "./drain";
-import type { DocAnswer, DocAskAnswer, DocConfig, DocEnvelope, DocRequest } from "./protocol";
+import type { DocAnswer, DocAsk, DocAskAnswer, DocConfig, DocEnvelope, DocRequest } from "./protocol";
 import { catalogOf, DocRouter } from "./router";
 import { idbDocStore, memoryDocStore } from "./store";
 
@@ -54,20 +54,25 @@ const progress = (): void => {
 };
 
 /** Asks of this worker to the main thread, by number. */
-const asks = new Map<number, { resolve: (b: ArrayBuffer) => void; reject: (e: Error) => void }>();
+const asks = new Map<number, { resolve: (a: DocAskAnswer) => void; reject: (e: Error) => void }>();
 let nextAsk = 1;
-const readOnMain = (path: string): Promise<ArrayBuffer> =>
+const askMain = (op: DocAsk["op"], path: string): Promise<DocAskAnswer> =>
 	new Promise((resolve, reject) => {
 		const ask = nextAsk++;
 		asks.set(ask, { resolve, reject });
-		scope.postMessage({ ask, op: "read", path });
+		scope.postMessage({ ask, op, path });
 	});
+const readOnMain = async (path: string): Promise<ArrayBuffer> => {
+	const a = await askMain("read", path);
+	if (!a.bytes) throw new Error(a.error ?? "not read");
+	return a.bytes;
+};
+const onlineOnMain = async (path: string): Promise<boolean> => (await askMain("online", path)).online === true;
 const answered = (a: DocAskAnswer): void => {
 	const w = asks.get(a.answer);
 	if (!w) return;
 	asks.delete(a.answer);
-	if (a.bytes) w.resolve(a.bytes);
-	else w.reject(new Error(a.error ?? "not read"));
+	w.resolve(a);
 };
 
 /** Extraction workers from their source, as Blob workers nested in this one. */
@@ -91,6 +96,7 @@ const open = (vaultId: string, poolCode: string | undefined, config: DocConfig =
 			registry: catalogOf(READER_CATALOG),
 			pool,
 			readBinary: readOnMain,
+			...(config.onlineOnly ? { onlineOnly: onlineOnMain } : {}),
 			writer,
 			...(config.maxFileBytes !== undefined ? { maxFileBytes: config.maxFileBytes } : {}),
 			...(config.legacy ? { legacy: true } : {}),

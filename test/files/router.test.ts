@@ -101,6 +101,29 @@ describe("doc router: what the window asks", () => {
 		expect(order.join("").slice(0, 2 * puts.length - 1)).toBe("pt".repeat(puts.length - 1) + "p");
 	});
 
+	it("never reads a file stored online only: it waits for sync, its name searchable, and is read once downloaded", async () => {
+		const v = sample();
+		const fetched: string[] = [];
+		let online = true;
+		const r = router(v, memoryDocStore(), {
+			fetch: (u) => (fetched.push(u), v.fetch(u)),
+			onlineOnly: (p) => Promise.resolve(online && p === "Docs/walnut.txt"),
+		});
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(fetched).not.toContain("vault://Docs/walnut.txt");
+		expect(paths(r, "orchard")).toEqual([]);
+		expect(paths(r, "walnut")).toEqual(["Docs/walnut.txt"]);
+		expect(r.skipped()).toContainEqual(expect.objectContaining({ path: "Docs/walnut.txt", reason: "changing" }));
+		expect(r.stats().syncing).toBe(1);
+		// Downloaded: the next look (a minute later, or Check now) reads it.
+		online = false;
+		await r.changed([v.item("Docs/walnut.txt")]);
+		await r.idle();
+		expect(paths(r, "orchard")).toEqual(["Docs/walnut.txt"]);
+		expect(r.stats().syncing).toBeUndefined();
+	});
+
 	it("a file under the rule when the index opens is never read, its name searchable", async () => {
 		const v = sample();
 		const r = router(v, memoryDocStore(), { never: ["Docs/walnut.txt"] });

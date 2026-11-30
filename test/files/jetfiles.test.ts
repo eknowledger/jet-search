@@ -19,6 +19,33 @@ describe("the files handle the window uses", () => {
 		expect(opened).toEqual([["vault-1", { maxFileBytes: 50 * 1024 * 1024 }]]);
 	});
 
+	it("on a Mac, asks before each read whether a file is stored online only, from its blocks on disk", async () => {
+		const app = new App() as unknown as { vault: { adapter: Record<string, unknown> } };
+		const stats: Record<string, { size: number; blocks: number }> = {
+			"/v/Cloud/plan.pdf": { size: 6832, blocks: 0 },
+			"/v/Docs/lease.pdf": { size: 6832, blocks: 16 },
+		};
+		// Like Obsidian's adapter: its methods need it (`this`).
+		app.vault.adapter = {
+			basePath: "/v",
+			getFullPath(this: { basePath: string }, p: string) {
+				return `${this.basePath}/${p}`;
+			},
+			fsPromises: { stat: (f: string) => Promise.resolve(stats[f]) },
+		};
+		const files = new JetFiles(app as never, "vault-1", () => []);
+		const opened: Array<DocConfig | undefined> = [];
+		const client = files.client as unknown as Record<string, unknown>;
+		Object.defineProperty(client, "running", { get: () => true });
+		client.open = (_: string, c?: DocConfig) => (opened.push(c), Promise.resolve({}));
+		client.skipped = () => Promise.resolve([]);
+		await files.skipped();
+		expect(opened[0]).toMatchObject({ onlineOnly: true });
+		const online = files.client.onOnline as (p: string) => Promise<boolean>;
+		expect(await online("Cloud/plan.pdf")).toBe(true);
+		expect(await online("Docs/lease.pdf")).toBe(false);
+	});
+
 	it("sends a search before it starts the catch-up, so listing the vault never holds the first answer", async () => {
 		const files = new JetFiles(new App() as never, "vault-1", () => []);
 		const client = files.client as unknown as Record<string, unknown>;

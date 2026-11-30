@@ -110,6 +110,8 @@ export type DocRouterDeps = {
 	fetch?: (url: string) => Promise<Uint8Array>;
 	/** The main thread's read of a file the pool could not fetch (below 50 MB). */
 	readBinary?: (path: string) => Promise<ArrayBuffer>;
+	/** Whether a file is stored online only (the window looks, before any read): such a file waits for sync. */
+	onlineOnly?: (path: string) => Promise<boolean>;
 	/** Give the event loop a turn so messages (queries) are answered between steps. */
 	yieldNow?: () => Promise<void>;
 	now?: () => number;
@@ -226,9 +228,12 @@ export class DocRouter {
 	/** Decoded text chunks, most recent last: `fileId:chunk`. */
 	private readonly chunkCache = new Map<string, StoredUnit[]>();
 	private readonly d: Required<
-		Omit<DocRouterDeps, "store" | "registry" | "fetch" | "pool" | "readBinary" | "never" | "onProgress">
+		Omit<
+			DocRouterDeps,
+			"store" | "registry" | "fetch" | "pool" | "readBinary" | "onlineOnly" | "never" | "onProgress"
+		>
 	> &
-		Pick<DocRouterDeps, "store" | "registry" | "fetch" | "pool" | "readBinary" | "onProgress">;
+		Pick<DocRouterDeps, "store" | "registry" | "fetch" | "pool" | "readBinary" | "onlineOnly" | "onProgress">;
 	/** Never index rules, by path. */
 	private neverPaths: Set<string>;
 	/** Rebuild everything is under way: the old entries answer until each file's new one lands. */
@@ -689,6 +694,16 @@ export class DocRouter {
 	private async dispatch(row: FileRow): Promise<void> {
 		const ext = extOf(row.path);
 		const reader = this.d.registry.forFile(ext);
+		// A read would download it: it waits for sync, as a file that changed while it was read.
+		if (this.d.onlineOnly && (await this.d.onlineOnly(row.path).catch(() => false))) {
+			await this.locked(async () => {
+				if (this.stopped || row.state !== "queued" || this.rows.get(row.id) !== row) return;
+				row.reason = "changing";
+				this.urls.delete(row.path);
+				await this.d.store.putFiles([row]);
+			});
+			return;
+		}
 		const start = await this.locked(async () => {
 			if (this.stopped || row.state !== "queued" || this.rows.get(row.id) !== row) return null;
 			const url = this.urls.get(row.path);

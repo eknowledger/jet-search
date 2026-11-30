@@ -1,6 +1,7 @@
-import { type App, type PaneType, type TAbstractFile, TFile } from "obsidian";
+import { type App, type PaneType, Platform, type TAbstractFile, TFile } from "obsidian";
 import { excluder } from "../index/gather";
 import { DocFeeder, wanted } from "./discovery/feeder";
+import { type BlockStat, onlineOnly } from "./discovery/online";
 import { LEGACY_EXTENSIONS } from "./readers/exts";
 import { openFileAt } from "./open";
 import { type Estimate, estimateWork } from "./pool/estimate";
@@ -50,6 +51,8 @@ export class JetFiles {
 		getResourcePath?: (p: string) => string;
 		readBinary?: (p: string) => Promise<ArrayBuffer>;
 	};
+	/** A file's blocks on disk (desktop, macOS): how a file stored online only is told; null elsewhere. */
+	private readonly blockStat: BlockStat | null;
 
 	constructor(
 		private readonly app: App,
@@ -62,6 +65,22 @@ export class JetFiles {
 			getResourcePath?: (p: string) => string;
 			readBinary?: (p: string) => Promise<ArrayBuffer>;
 		});
+		// iCloud Drive keeps a file stored online only as a "dataless" file: a read would download it.
+		const fsAdapter = (app.vault.adapter ?? {}) as {
+			getFullPath?: (p: string) => string;
+			fsPromises?: { stat(p: string): Promise<{ size: number; blocks?: number }> };
+		};
+		const fsStat = fsAdapter.fsPromises;
+		this.blockStat =
+			Platform.isMacOS && Platform.isDesktopApp && fsStat && fsAdapter.getFullPath
+				? (full) => fsStat.stat(full)
+				: null;
+		if (this.blockStat) {
+			const stat = this.blockStat;
+			// Called on the adapter: its method needs it.
+			this.client.onOnline = (p) =>
+				onlineOnly(stat, (fsAdapter.getFullPath as (p: string) => string).call(fsAdapter, p));
+		}
 		this.feeder = new DocFeeder(
 			{
 				files: () => app.vault.getFiles(),
@@ -117,7 +136,8 @@ export class JetFiles {
 			this.opened = null;
 			this.caughtUp = null;
 		}
-		return (this.opened ??= this.client.open(this.vaultId, this.config()).then(async (s) => {
+		const config = this.blockStat ? { ...this.config(), onlineOnly: true } : this.config();
+		return (this.opened ??= this.client.open(this.vaultId, config).then(async (s) => {
 			await this.syncMeaning().catch(() => undefined);
 			this.onOpened?.();
 			return s;
