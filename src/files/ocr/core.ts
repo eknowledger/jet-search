@@ -244,7 +244,8 @@ export class OcrCore {
 
 	private async read(img: Decoded, r: Route, deadline: number): Promise<LaneResult & { noText: boolean }> {
 		const best = await this.readAs(img, r, deadline);
-		if (best.noText || best.conf >= TURN_BELOW || this.now() > deadline) return best;
+		// Scanned pages only (Tesseract): a photo knows its way up (EXIF), and PP-OCR turns sideways lines itself.
+		if (r.lane !== "tesseract" || best.noText || best.conf >= TURN_BELOW || this.now() > deadline) return best;
 		// Read poorly: perhaps the page is upside down, or (a wide picture of a page) sideways. Read again
 		// turned, with the first lane; the clearly more confident reading wins.
 		const turns: Array<"half" | "left" | "right"> =

@@ -158,6 +158,10 @@ describe("the OCR worker's core", () => {
 		const r = await new OcrCore(lanes, async () => page(), null).run(job("pdf-page", ["en"]));
 		expect(calls).toEqual(["as stored", "upright"]);
 		expect(r).toMatchObject({ ok: true, text: "Walnut lease signed" });
+		// A photo that reads poorly is not turned: it knows its way up, and PP-OCR turns sideways lines itself.
+		const photo = fakeLanes({ pp: 0.2 });
+		await new OcrCore(photo.lanes, async () => decoded(), null).run(job("image", ["en"]));
+		expect(photo.calls).toEqual(["gate", "pp:v6"]);
 		// A page that reads well is read once.
 		const good = fakeLanes({ tess: 0.9 });
 		await new OcrCore(good.lanes, async () => decoded(), null).run(job("pdf-page", ["en"]));
