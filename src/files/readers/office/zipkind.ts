@@ -170,6 +170,10 @@ const PICTURE_MAX_COUNT = 200;
  * The text drawn in the EMF and WMF pictures of an Office file (charts and diagrams pasted as pictures), each
  * distinct line once, under the outer read's inflate budget and deadline. Damaged pictures are skipped.
  */
+/** Alt text an app fills in with the picture's own file name ("image2.png"): no word anyone reads on the page. */
+export const pictureFileName = (s: string): boolean =>
+	/^[^\\/\n]{1,200}\.(?:png|jpe?g|gif|bmp|tiff?|emf|wmf|emz|wmz|svg|heic|webp)$/i.test(s.trim());
+
 export const pictureText = async (zip: Zip, ctx: ReadContext): Promise<string> => {
 	const seen = new Set<string>();
 	let count = 0;

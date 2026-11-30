@@ -10,7 +10,7 @@ import { coreProps, extraProps, officeDocument, scanEntry } from "../common/part
 import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
-import { addSliced, embeddedTexts, finish, pictureText, readOfficeZip, startSink } from "./zipkind";
+import { addSliced, embeddedTexts, finish, pictureText, readOfficeZip, startSink, pictureFileName } from "./zipkind";
 
 const EXTRA_PARTS: [RegExp, string][] = [
 	[/^word\/(header|footer)\d*\.xml$/, "headers and footers"],
@@ -59,8 +59,8 @@ export const docxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 					case "wp:docPr": {
 						const d = attr(a, "descr");
 						const t = attr(a, "title");
-						if (d) altTexts.push(d);
-						if (t) altTexts.push(t);
+						if (d && !pictureFileName(d)) altTexts.push(d);
+						if (t && !pictureFileName(t)) altTexts.push(t);
 						break;
 					}
 					case "w:tab":

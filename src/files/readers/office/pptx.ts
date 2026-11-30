@@ -10,7 +10,7 @@ import { coreProps, extraProps, officeDocument, readRels, scanEntry } from "../c
 import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
-import { addSliced, embeddedTexts, finish, pictureText, readOfficeZip, startSink } from "./zipkind";
+import { addSliced, embeddedTexts, finish, pictureText, readOfficeZip, startSink, pictureFileName } from "./zipkind";
 
 /** Text of a SmartArt data part, a chart (titles and category labels in string caches) or a comments part. */
 const auxText = async (zip: Zip, path: string): Promise<string> => {
@@ -79,8 +79,8 @@ const slideText = async (zip: Zip, path: string): Promise<SlideText> => {
 				case "p:cNvPr": {
 					const d = attr(a, "descr");
 					const t = attr(a, "title");
-					if (d) alts.push(d);
-					if (t) alts.push(t);
+					if (d && !pictureFileName(d)) alts.push(d);
+					if (t && !pictureFileName(t)) alts.push(t);
 					break;
 				}
 				case "p:sld":

@@ -52,6 +52,23 @@ describe("pptx", () => {
 		expect(r.meta.count).toBe(2);
 	});
 
+	it("leaves out alt text that is only a picture's file name", async () => {
+		const zip = makeZip({
+			"[Content_Types].xml": "<Types/>",
+			"ppt/presentation.xml": `<p:presentation ${NS}><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>`,
+			"ppt/_rels/presentation.xml.rels": `<Relationships>${rel("rId1", "slide", "slides/slide1.xml")}</Relationships>`,
+			"ppt/slides/slide1.xml": sld(
+				sp("body", "Cobalt launch", "image2.png") +
+					sp("", "Walnut plan", "Screenshot 2026-03-01 at 10.14.22.JPEG") +
+					sp("", "Hazel", "Kiosk at night"),
+			),
+		});
+		const text = allText(await read(pptxReader, zip, "pptx"));
+		expect(text).not.toContain("image2");
+		expect(text).not.toContain("Screenshot");
+		expect(text).toContain("Kiosk at night");
+	});
+
 	it("reads hidden slides", async () => {
 		const r = await read(pptxReader, deck(), "pptx");
 		expect(allText(r)).toContain("Hazel backup");
