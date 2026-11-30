@@ -114,12 +114,12 @@ This is the path that matters most. Two answers are produced for every key, and 
 1. **The key.** The input's `input` event calls `JetModal.refresh()` directly. There is no debounce: the worker's "latest wins" rule does that job. `refresh` turns finished filter pieces into chips, parses a typed scope name, and calls the host.
 2. **Names, in the same call.** `Search.list` strips the operators and calls `NameIndex.match` (at most 40 hits). It is a scan over pre-folded names, aliases and paths. Typical cost: 0.26 ms at 10,000 notes.
 3. **First paint, synchronous.** `composeHits` builds the Titles block from the name hits and the modal paints it inside the same event handler. In the in-Obsidian comparison, the first change of the list lands a median 4.0 ms after the last key at 10,000 notes.
-4. **The worker.** The same call sends the query with a new sequence number. If another query is already queued behind it, the worker answers the older one as stale without running it. The engine alone takes a typical 0.16 ms at 10,000 notes.
+4. **The worker.** The same call sends the query with a new sequence number. If another query is already queued behind it, the worker answers the older one as stale without running it. The engine alone takes a typical 0.18 ms at 10,000 notes.
 5. **Second paint.** The reply comes back. If it is not the latest sequence number, the client returns `null` and nothing is painted. Otherwise `composeHits` runs again and the text hits appear below the titles. Rows already on screen do not move.
 6. **Excerpts.** Search reads the first 24 rows' text with Obsidian's `cachedRead`, cuts one line each around the match, and paints the same rows with a second line.
 7. **The preview.** After the selection rests for 80 ms, the preview pane renders the note around the hit, off the page, in one layout.
 
-The whole thing settles in a median 15 ms at 10,000 notes, with no main-thread task over 50 ms while typing. The figures are from [benchmarks](benchmarks.md) (one Apple machine, a synthetic vault).
+The whole thing settles in a median 16 ms at 10,000 notes, with no main-thread task over 50 ms while typing. The figures are from [benchmarks](benchmarks.md) (one Apple machine, a synthetic vault).
 
 Deeper: [a keystroke, step by step](architecture-reference.md#72-a-keystroke), [a text query in the worker](architecture-reference.md#73-a-text-query-in-the-worker), [merging the two answers](architecture-reference.md#66-merging-the-two-answers).
 
@@ -381,14 +381,14 @@ Tests that assert a time bound run serially, because a bound measured while 60 o
 
 | Measure | 1,000 notes | 10,000 notes |
 |---|---:|---:|
-| Names, first change on screen (median) | 3.4 ms | 4.0 ms |
-| Settled, names + text + excerpts (median) | 13 ms | 15 ms |
-| Engine per keystroke (typical) | 0.056 ms | 0.16 ms |
+| Names, first change on screen (median) | 3.4 ms | 4.2 ms |
+| Settled, names + text + excerpts (median) | 14 ms | 16 ms |
+| Engine per keystroke (typical) | 0.051 ms | 0.18 ms |
 | Longest main-thread task while typing | none over 50 ms | none over 50 ms |
-| Index build | 0.8 s | 6.4 s |
-| First search after launch | 20 ms | 34 ms |
+| Index build | 0.8 s | 6.6 s |
+| First search after launch | 24 ms | 31 ms |
 
-Windows and Linux were not measured. See [benchmarks](benchmarks.md) for the method and the comparison with other plugins.
+The engines also ran on a Windows 11 PC, about 1.7 times slower per keystroke; Linux was not measured. See [benchmarks](benchmarks.md) for the method and the comparison with other plugins.
 
 Deeper: [build pipeline](architecture-reference.md#11-build-pipeline), [testing strategy](architecture-reference.md#12-testing-strategy), [performance budget](architecture-reference.md#13-performance-budget), [contributing](architecture-reference.md#16-contributing).
 
