@@ -80,7 +80,7 @@ describe("language profiles", () => {
 	it("hold 200 letter triples and 100 words for each language", () => {
 		for (const p of LANGUAGE_PROFILES) {
 			expect([p.id, p.grams.length]).toEqual([p.id, 600]);
-			expect([p.id, p.words.split("!").length]).toEqual([p.id, 100]);
+			expect([p.id, p.words.split("0").length]).toEqual([p.id, 100]);
 		}
 	});
 });

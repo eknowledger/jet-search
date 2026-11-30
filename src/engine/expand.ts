@@ -1,6 +1,5 @@
 import { arabicBare, cjkChar, hashLike, noTypos, segmented, type WordForm } from "./analyzer";
-import { languageBit } from "./language";
-import { STEMMERS, type StemLanguage, stemmable } from "./stem";
+import { languageBit, STEMMERS, type StemLanguage, stemmable } from "./stem";
 import { stemArabic } from "./stem/arabic";
 import { englishForm, otherSpellings } from "./stem/english";
 import { lowerBound, prefixRange, typoBudget, typoMatches } from "./typos";

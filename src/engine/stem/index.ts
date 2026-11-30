@@ -98,6 +98,15 @@ export const STEM_LANGUAGES: readonly StemLanguage[] = [
 	"mr",
 ];
 
+/** Every language with word forms possible: a note nothing could be told of (see `detectLanguages`). */
+export const ALL_LANGUAGES = 2 ** STEM_LANGUAGES.length - 1;
+
+/** A language's bit in a note's languages. */
+export const languageBit = (lang: StemLanguage): number => 1 << STEM_LANGUAGES.indexOf(lang);
+
+/** The languages with word forms in `mask`. */
+export const languagesOf = (mask: number): StemLanguage[] => STEM_LANGUAGES.filter((l) => mask & languageBit(l));
+
 const LATIN_WORD = /^\p{Script=Latin}+$/u;
 /** The words of the languages not written in Latin letters, by language. */
 const SCRIPT_WORD: Partial<Record<StemLanguage, RegExp>> = {

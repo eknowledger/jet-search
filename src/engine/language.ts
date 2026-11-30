@@ -7,17 +7,10 @@
  * language of that script stays possible, as it is without detection. Profiles: `language-data.ts`.
  */
 
-import { LANGUAGE_ALPHABETS, LANGUAGE_PROFILES, type LanguageScript } from "./language-data";
-import { STEM_LANGUAGES, type StemLanguage } from "./stem";
+import { LANGUAGE_ALPHABETS, LANGUAGE_DIGITS, LANGUAGE_PROFILES, type LanguageScript } from "./language-data";
+import { ALL_LANGUAGES, languageBit, STEM_LANGUAGES, type StemLanguage } from "./stem";
 
-/** Every language with word forms possible: a note nothing could be told of. */
-export const ALL_LANGUAGES = 2 ** STEM_LANGUAGES.length - 1;
-
-/** A language's bit in a note's languages. */
-export const languageBit = (lang: StemLanguage): number => 1 << STEM_LANGUAGES.indexOf(lang);
-
-/** The languages with word forms in `mask`. */
-export const languagesOf = (mask: number): StemLanguage[] => STEM_LANGUAGES.filter((l) => mask & languageBit(l));
+export { ALL_LANGUAGES, languageBit, languagesOf } from "./stem";
 
 /** How much a triple and a word count, by their rank in a language's profile; absent, as at four times the last. */
 const GRAM_SHIFT = 20;
@@ -32,7 +25,6 @@ const MIN_WORDS = 3;
 const SHARE = 0.15;
 /** Different words read per note, at most: past that, a note's language is known. */
 const MAX_WORDS = 4000;
-const FIRST = 0x21;
 
 type Model = {
 	script: LanguageScript;
@@ -57,7 +49,7 @@ let models: Model[] | null = null;
 const decode = (script: LanguageScript, s: string): string => {
 	const letters = [...LANGUAGE_ALPHABETS[script]];
 	let out = "";
-	for (let i = 0; i < s.length; i++) out += letters[s.charCodeAt(i) - FIRST];
+	for (let i = 0; i < s.length; i++) out += letters[LANGUAGE_DIGITS.indexOf(s[i] as string)];
 	return out;
 };
 
