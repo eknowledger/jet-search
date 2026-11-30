@@ -1,3 +1,5 @@
+import { detectLanguages } from "../../engine/language";
+
 /**
  * The files index: segments of units. A unit is one page, slide, sheet block or chapter slice of a
  * file, or the file's meta unit (its name, folders and properties). Postings point at units; a file's
@@ -9,7 +11,8 @@
  *   terms      sorted (UTF-16 code units), one UTF-8 string + code-unit offsets; df = units per term
  *   postings   per term, per unit: varint(gap * 2 + (tf > 1)), then varint(tf - 2) only when tf > 1
  *   units      length (terms), file (index in this segment), number (page; 0 for meta), kind
- *   files      first unit, id, kind, mtime, size, page count, length (terms in all its units)
+ *   files      first unit, id, kind, mtime, size, page count, length (terms in all its units), languages (a
+ *              bit per language with word forms its pages can be in)
  *   stats      sums and counts of unit and file lengths, so segments combine their averages exactly
  *
  * No positions and no stemming at build. Merging copies postings byte for byte (only the first value of
@@ -38,7 +41,7 @@ export type DocFileInput = {
 };
 
 const MAGIC = 0x31434f44; // "DOC1"
-const VERSION = 1;
+const VERSION = 2;
 const HEADER_WORDS = 32;
 /** Index of each section in the header's offset list. */
 const S = {
@@ -59,6 +62,7 @@ const S = {
 	fileCount: 14,
 	fileLen: 15,
 	stats: 16,
+	fileLangs: 17,
 } as const;
 /** Stats: body (and OCR) unit length sum and count, meta unit length sum and count, file length sum and count. */
 const STATS = 6;
@@ -146,6 +150,7 @@ type Tables = {
 	fileCount: Uint32Array;
 	fileLen: Uint32Array;
 	stats: Float64Array;
+	fileLangs: Uint32Array;
 };
 
 /** Code-unit offsets (n + 1) and the UTF-8 bytes of the strings joined. */
@@ -210,6 +215,7 @@ const write = (t: Tables, packed?: { offsets: Uint32Array; bytes: Uint8Array }):
 	sections[S.fileCount] = t.fileCount;
 	sections[S.fileLen] = t.fileLen;
 	sections[S.stats] = t.stats;
+	sections[S.fileLangs] = t.fileLangs;
 	let size = HEADER_WORDS * 4;
 	const offsets: number[] = [];
 	for (const s of sections) {
@@ -234,6 +240,23 @@ const write = (t: Tables, packed?: { offsets: Uint32Array; bytes: Uint8Array }):
 	return buf;
 };
 
+/** Words of a file's pages read to tell its languages, at most: a long book's first pages tell them. */
+const LANGUAGE_WORDS = 20_000;
+
+/** The languages a file's pages are in (its name and properties do not count: a name is often English). */
+const languagesOfPages = (units: readonly DocUnitInput[]): number => {
+	const counts = new Map<string, number>();
+	let read = 0;
+	for (const unit of units) {
+		if (isMetaKind(unit.kind)) continue;
+		for (const t of unit.terms) {
+			counts.set(t, (counts.get(t) ?? 0) + 1);
+			if (++read >= LANGUAGE_WORDS) return detectLanguages(counts);
+		}
+	}
+	return detectLanguages(counts);
+};
+
 /** A unit or file table of the files, in order (the part of a build that does not depend on terms). */
 const fileTables = (files: readonly DocFileInput[]) => {
 	let U = 0;
@@ -252,6 +275,7 @@ const fileTables = (files: readonly DocFileInput[]) => {
 		fileCount: new Uint32Array(F),
 		fileLen: new Uint32Array(F),
 		stats: new Float64Array(STATS),
+		fileLangs: new Uint32Array(F),
 	};
 	let u = 0;
 	files.forEach((f, i) => {
@@ -279,6 +303,7 @@ const fileTables = (files: readonly DocFileInput[]) => {
 			u++;
 		}
 		t.fileLen[i] = len;
+		t.fileLangs[i] = languagesOfPages(f.units);
 		t.stats[4] = (t.stats[4] as number) + len;
 		t.stats[5] = (t.stats[5] as number) + 1;
 	});
@@ -478,6 +503,8 @@ export class DocSegment {
 	readonly fileLen: Uint32Array;
 	/** Body unit length sum and count, meta unit length sum and count, file length sum and count. */
 	readonly stats: Float64Array;
+	/** Per file: the languages with word forms its pages can be in, a bit each (see `languageBit`). */
+	readonly fileLangs: Uint32Array;
 	private readonly termOffsets: Uint32Array;
 	private readonly termBytes: Uint8Array;
 	private termList: string[] | null = null;
@@ -509,6 +536,7 @@ export class DocSegment {
 		this.pages = new Uint32Array(buffer, o(S.fileCount), F);
 		this.fileLen = new Uint32Array(buffer, o(S.fileLen), F);
 		this.stats = new Float64Array(buffer, o(S.stats), STATS);
+		this.fileLangs = new Uint32Array(buffer, o(S.fileLangs), F);
 	}
 
 	/** The sorted terms (decoded once). */
@@ -657,6 +685,7 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 	const fileSize = new Float64Array(F);
 	const fileCount = new Uint32Array(F);
 	const fileLen = new Uint32Array(F);
+	const fileLangs = new Uint32Array(F);
 	const stats = new Float64Array(STATS);
 	let nf = 0;
 	let nu = 0;
@@ -670,6 +699,7 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 			fileSize[nf] = seg.fileSize[f] as number;
 			fileCount[nf] = seg.pages[f] as number;
 			fileLen[nf] = seg.fileLen[f] as number;
+			fileLangs[nf] = seg.fileLangs[f] as number;
 			for (let u = seg.fileFirst[f] as number; u < (seg.fileFirst[f + 1] as number); u++) {
 				const len = seg.unitLen[u] as number;
 				unitLen[nu] = len;
@@ -772,6 +802,7 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 			fileCount,
 			fileLen,
 			stats,
+			fileLangs,
 		},
 		packed,
 	);

@@ -3,6 +3,7 @@ import { tokenize } from "../../src/engine/analyzer";
 import { fieldsFromMarkdown, type NoteInput } from "../../src/engine/fields";
 import { JetEngine } from "../../src/engine/jet-engine";
 import { parseQuery } from "../../src/engine/query";
+import { ALL_LANGUAGES, languageBit } from "../../src/engine/language";
 import { DocEngine } from "../../src/files/engine/engine";
 import { dehyphenate, docInput, MAX_FILE_TERMS } from "../../src/files/engine/input";
 import {
@@ -200,6 +201,25 @@ describe("files merge", () => {
 		}
 		expect(steps).toBeGreaterThan(5);
 		expect(bytes(r.value)).toEqual(bytes(buildDocSegment(files)));
+	});
+});
+
+describe("files languages", () => {
+	const FR = "Nous avons déplacé la réunion à jeudi parce que la moitié de l'équipe était en voyage.";
+	const EN = "We moved the meeting to Thursday because half of the team was away on a trip.";
+
+	it("keeps each file's languages from its pages, not its name, through a merge", () => {
+		const files = [input(1, [FR, FR], "Thursday meeting notes"), input(2, [EN]), input(3, ["Walnut kiosk"])];
+		const seg = new DocSegment(buildDocSegment(files));
+		const fr = languageBit("fr");
+		const en = languageBit("en");
+		expect([seg.fileLangs[0]! & (fr | en), seg.fileLangs[1]! & (fr | en), seg.fileLangs[2]]).toEqual([
+			fr,
+			en,
+			ALL_LANGUAGES,
+		]);
+		const merged = new DocSegment(mergeDocSegments([{ seg, dead: Uint8Array.of(1, 0, 0) }]));
+		expect([...merged.fileLangs]).toEqual([seg.fileLangs[1], seg.fileLangs[2]]);
 	});
 });
 
