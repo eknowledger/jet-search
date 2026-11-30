@@ -6,6 +6,7 @@
  * from the source the main thread sends at open; this worker holds no reader code.
  */
 import { ExtractionPool, type PoolWorkerLike, poolSize } from "../pool/pool";
+import { READER_CATALOG } from "../readers/catalog";
 import { drainOrder } from "./drain";
 import type { DocAnswer, DocAskAnswer, DocConfig, DocEnvelope, DocRequest } from "./protocol";
 import { catalogOf, DocRouter } from "./router";
@@ -86,7 +87,8 @@ const open = (vaultId: string, poolCode: string | undefined, config: DocConfig =
 		});
 		const r = new DocRouter({
 			store: typeof indexedDB === "undefined" ? memoryDocStore() : idbDocStore(vaultId),
-			registry: catalogOf(await pool.readers()),
+			// Known without an extraction worker: none starts before a file is to be read.
+			registry: catalogOf(READER_CATALOG),
 			pool,
 			readBinary: readOnMain,
 			writer,
