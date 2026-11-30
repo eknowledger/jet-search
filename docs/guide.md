@@ -1,7 +1,8 @@
 # Jet Search: usage guide
 
 Jet is a fast search for Obsidian: names as you type, the full text of every note in any language,
-filters, scopes, and search by meaning that can answer a question with the line that holds the answer.
+filters, scopes, search by meaning that can answer a question with the line that holds the answer, and the words
+inside your PDFs, Office files and scans.
 Everything below was recorded in the [demo vault](../demo-vault) (an invented person's notes:
 projects, areas, recipes in eight languages, a journal). The keys pressed show under each window.
 
@@ -12,7 +13,7 @@ Jet's window can be changed (see [Your keys](#your-keys)).
 
 **Contents**: [Open and close](#open-and-close) · [Find by name](#find-by-name) · [Find by content](#find-by-content) ·
 [Every language](#every-language) · [Filters and properties](#filters-and-properties) · [Scopes](#scopes) ·
-[Search by meaning](#search-by-meaning) · [Answers](#answers) · [Results](#results) · [Preview](#preview) ·
+[Search by meaning](#search-by-meaning) · [Answers](#answers) · [Files](#files) · [Results](#results) · [Preview](#preview) ·
 [Keys and actions](#keys-and-actions) · [In-note search](#in-note-search) · [When nothing matches](#when-nothing-matches) ·
 [Explain a search](#explain-a-search) · [Index and settings](#index-and-settings) · [Report an issue](#report-an-issue) · [Themes](#themes) · [Mobile](#mobile)
 
@@ -249,6 +250,87 @@ that line with its figures coloured and a meter of how close it is, and outlines
 ### When
 ![A when question](media/answers-when.webp)
 
+## Files
+
+An option: Jet reads the words inside the vault's other files (PDFs, Word, Excel and PowerPoint files, OpenDocument,
+ebooks, web pages, mail, canvases, text and code) and, if you want, the text in scans and photos. All of it is read
+on your device, in the background, and kept outside the vault. The demo vault holds a file of each kind, tied to its notes.
+
+### Turn it on
+Settings → Jet → Files → *Search files*. Jet first says what it found, how long reading takes at each speed and the
+space it needs. Names are searchable at once; the text comes as each file is read.
+
+![Start reading your files?](media/files-start.webp)
+
+### Files in the results
+Notes come first, files in their own block under them; the Files line says how many. **Ctrl / ⌘ + Shift + ↓** jumps
+to the first file, and **Ctrl / ⌘ + L** puts files in one list with the notes. Each row says what the file is and
+where in it the line is: its page, slide, sheet, chapter or rows.
+
+![The Files line and the files block](media/files-intro.webp)
+
+![Files in one list with the notes](media/files-onelist.webp)
+
+### The page with your words
+The preview shows the file itself: a PDF's page as Obsidian draws it, a picture as the picture, with your words marked.
+Enter opens the file at that page.
+
+![A page of a PDF](media/files-pdf-page.webp)
+
+### Sheets, slides, books and mail
+A spreadsheet's rows, a deck's slides, an ebook's chapters, a message's body.
+
+![A row of a spreadsheet](media/files-sheet.webp)
+
+![A slide](media/files-slides.webp)
+
+![A chapter of an ebook](media/files-ebook.webp)
+
+![The body of an email](media/files-mail.webp)
+
+### Only files, or one kind
+`kind:` keeps one kind as a chip: `kind:pdf`, `kind:word`, `kind:sheet`, `kind:slides`, `kind:ebook`, `kind:image`,
+`kind:mail`, or `kind:files` for every file. `ext:csv` keeps one extension.
+
+![kind: as a chip](media/files-kind.webp)
+
+### Text in scans and photos
+Settings → Files → *Search text in scans and images*. Jet says what it found and what it would download before it
+downloads anything: the engines and models, about 38 MB for English, more for other languages. Everything is read on
+your device, while the computer is idle, and can be paused.
+
+![Search text in scans and images?](media/ocr-offer.webp)
+
+*Languages…* lists the languages the vault's files are written in first. Each one is a small download.
+
+![Languages for scans and images](media/ocr-languages.webp)
+
+The packs come from [jet-search-packs](https://github.com/eknowledger/jet-search-packs), each file checked
+against a SHA-256 in Jet's code. Nothing is turned on until all of them are in.
+
+![Downloading the packs](media/ocr-download.webp)
+
+A scanned invoice, found by a word on it:
+
+![A word in a scanned PDF](media/files-scan.webp)
+
+A photo of a whiteboard:
+
+![A word in a photo](media/files-photo.webp)
+
+Japanese and Arabic, in a scanned letter, a hand-drawn map and a recipe card:
+
+![Japanese in a scan and a map](media/files-japanese.webp)
+
+![Arabic on a recipe card](media/files-arabic.webp)
+
+### Skipped files
+A file Jet cannot read is listed with the reason: a password, damage, a limit, a scan while scan search is off,
+or a file stored online only that is not downloaded yet (Jet never downloads it; it looks again later). Each reason
+says what to do; *Retry* reads a file again and *Never index* leaves it out.
+
+![Skipped files](media/files-skipped.webp)
+
 ## Results
 
 ### Titles first
@@ -384,8 +466,8 @@ A note is searchable as you write it.
 
 ![Always fresh](media/freshness.webp)
 
-### Folders to leave out
-Settings → Advanced → *Folders to leave out*.
+### Folders and files to leave out
+Settings → Advanced → *Folders and files to leave out*.
 
 ![Folders to leave out](media/leave-out.webp)
 
