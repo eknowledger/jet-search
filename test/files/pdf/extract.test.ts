@@ -28,6 +28,21 @@ describe("pdf text", () => {
 		expect(run("BT /F1 12 Tf 72 700 Td /Span <</ActualText (fi)>> BDC (A) Tj EMC ( b) Tj ET")).toBe("fi b");
 	});
 
+	it("measures a marked span to its furthest glyph, not its last: a mark drawn back over a letter is no gap after it", () => {
+		// Browsers print each cluster of an Indic or Nastaliq word as its own span, its marks placed back over the letter.
+		expect(
+			run(
+				"BT /F1 12 Tf 72 700 Td /Span <</ActualText (ab)>> BDC (W) Tj 1 0 Td (') Tj EMC /Span <</ActualText (cd)>> BDC 10.5 0 Td (W) Tj EMC ET",
+			),
+		).toBe("abcd");
+		// A real gap after the span is still a space.
+		expect(
+			run(
+				"BT /F1 12 Tf 72 700 Td /Span <</ActualText (ab)>> BDC (W) Tj 1 0 Td (') Tj EMC /Span <</ActualText (cd)>> BDC 16 0 Td (W) Tj EMC ET",
+			),
+		).toBe("ab cd");
+	});
+
 	it("takes a gap at the start of a TJ as a shift of the run, not a space inside the word", () => {
 		expect(run("BT /F1 12 Tf 72 700 Td [(ab) -3000 (cd)] TJ ET")).toBe("ab cd");
 		expect(run("BT /F1 12 Tf 72 700 Td (ab) Tj 1 0 0 1 130 700 Tm [-3000 (cd)] TJ ET")).toBe("ab cd");

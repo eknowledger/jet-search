@@ -121,8 +121,9 @@ type ActualText = {
 	any: boolean;
 	x: number;
 	y: number;
-	x1: number;
-	y1: number;
+	/** How far before and after its first glyph's start the span's glyphs reach, along the line. */
+	lo?: number;
+	hi?: number;
 	fs: number;
 	ux: number;
 	uy: number;
@@ -183,16 +184,18 @@ export const interpret = (
 		if (at && at.any && at.text) doc.cnt.actualText = (doc.cnt.actualText || 0) + 1;
 		// ActualText is in reading order, glyphs come in screen order and right-to-left runs are turned around later: so
 		// right-to-left ActualText is put in screen order first
-		if (at && at.any && at.text)
+		if (at && at.any && at.text) {
+			const lo = at.lo ?? 0;
 			emit(
 				RTL_RE.test(at.text) ? bidiFix(at.text) : at.text,
-				at.x,
-				at.y,
-				(at.x1 - at.x) * at.ux + (at.y1 - at.y) * at.uy,
+				at.x + lo * at.ux,
+				at.y + lo * at.uy,
+				(at.hi ?? 0) - lo,
 				at.fs,
 				at.ux,
 				at.uy,
 			);
+		}
 		at = null;
 	};
 	const showString = (bytes: Uint8Array): { str: string; adv: number; trail: number } | undefined => {
@@ -304,8 +307,14 @@ export const interpret = (
 				at.ux = ux;
 				at.uy = uy;
 			}
-			at.x1 = mmEnd[4]!;
-			at.y1 = mmEnd[5]!;
+			// The span reaches from its nearest glyph start to its furthest glyph end along the line: a mark placed back
+			// over its letter (browsers print a cluster's marks after the letter, moved back) does not pull its end in,
+			// and a cluster drawn right to left (Nastaliq) still covers its leftmost glyph.
+			const along = (x: number, y: number): number => (x - at!.x) * at!.ux + (y - at!.y) * at!.uy;
+			const a0 = along(startX, startY);
+			const a1 = along(mmEnd[4]!, mmEnd[5]!);
+			at.lo = Math.min(at.lo ?? 0, a0, a1);
+			at.hi = Math.max(at.hi ?? 0, a0, a1);
 			return;
 		}
 		flush();
@@ -490,7 +499,7 @@ export const interpret = (
 				if (!at && d && d.ActualText !== undefined) {
 					const t = doc.get(d.ActualText);
 					if (t instanceof Uint8Array) {
-						at = { text: decodeTextString(t), any: false, x: 0, y: 0, x1: 0, y1: 0, fs: 0, ux: 1, uy: 0 };
+						at = { text: decodeTextString(t), any: false, x: 0, y: 0, fs: 0, ux: 1, uy: 0 };
 						own = true;
 					}
 				}
