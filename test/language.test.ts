@@ -67,6 +67,17 @@ describe("language of a note", () => {
 		expect(got).not.toContain("fr");
 	});
 
+	it("leaves a note of code open, its few common words of no language", () => {
+		const code = [
+			"```js",
+			'const target = view.current().file.day.toFormat("yyyy-MM-dd");',
+			'const pages = view.pages(\'"Inbox" or "Projects"\').where(p => p.file.cday && p.file.cday.toFormat("yyyy-MM-dd") === target);',
+			"for (const p of pages.sort(p => p.file.mtime, 'desc').limit(3)) view.paragraph(p.file.link);",
+			"```",
+		].join("\n");
+		expect(latin(code)).toHaveLength(LATIN.size);
+	});
+
 	it("leaves every language open when a script has too few common words to tell", () => {
 		const counts = new Map(tokenize(T.short as string).map((w) => [w, 1] as const));
 		expect(detectLanguages(counts)).toBe(ALL_LANGUAGES);

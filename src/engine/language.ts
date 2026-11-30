@@ -21,10 +21,12 @@ const WORD_WEIGHT = 3;
 const CLOSE = 6;
 /** Fewer different common words of the best language than this: the script is left open. */
 const MIN_WORDS = 3;
+/** The best language's common words under this share of the script's words (code, a list of names): left open. */
+const MIN_SHARE = 0.1;
 /** A second language whose own common words are this share of the script's words is kept too (a quote). */
 const SHARE = 0.15;
 /** Different words read per note, at most (the first ones): far past what tells a note's languages. */
-const MAX_WORDS = 1000;
+const MAX_WORDS = 300;
 
 type Model = {
 	script: LanguageScript;
@@ -161,8 +163,13 @@ const scriptLanguages = (m: Model, words: readonly string[], counts: readonly nu
 	for (let j = 1; j < n; j++) if ((score[j] as number) > (score[best] as number)) best = j;
 	const bestBit = 1 << best;
 	let known = 0;
-	for (let i = 0; i < words.length; i++) if ((into[i] as number) & bestBit) known++;
-	if (known < MIN_WORDS) return 0;
+	let knownTimes = 0;
+	for (let i = 0; i < words.length; i++)
+		if ((into[i] as number) & bestBit) {
+			known++;
+			knownTimes += counts[i] as number;
+		}
+	if (known < MIN_WORDS || knownTimes < MIN_SHARE * total) return 0;
 	let kept = 0;
 	for (let j = 0; j < n; j++) if ((score[best] as number) - (score[j] as number) < CLOSE) kept |= 1 << j;
 	// A quote in another language: its own common words, which the best language's list does not have.
