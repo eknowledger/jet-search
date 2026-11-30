@@ -583,6 +583,39 @@ describe("checksums", () => {
 	});
 });
 
+describe("word forms by a note's language", () => {
+	const EN = "Make a list of the things we need for the trip, and put the list on the fridge so everyone sees it.";
+	const DE = "Wir schreiben die Listen für die Reise am Sonntag, und jeder bringt seine eigene Liste mit.";
+	const built = (): JetEngine => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["en", "de"] });
+		e.build([note("Trip.md", EN), note("Reise.md", DE), note("Kiosk.md", "Kiosk list")]);
+		return e;
+	};
+
+	it("count a language's forms only in notes in that language, or in notes too short to tell", () => {
+		const e = built();
+		// German rules make "listen" and "list" one word: not in an English note.
+		expect(paths(e, "listen ").sort()).toEqual(["Kiosk.md", "Reise.md"]);
+		expect(paths(e, "liste ")).toEqual(expect.arrayContaining(["Reise.md"]));
+		expect(paths(e, "lists ")).toEqual(expect.arrayContaining(["Trip.md", "Kiosk.md"]));
+	});
+
+	it("still find a word being typed in every note, as its start", () => {
+		expect(paths(built(), "list").sort()).toEqual(["Kiosk.md", "Reise.md", "Trip.md"]);
+	});
+
+	it("are explained as the search counts them", () => {
+		const x = built().explain(parseQuery("listen "), "Trip.md", { limit: 50, now: 0 });
+		expect(x.words[0]?.inNote).toBeNull();
+		expect(x.words[0]?.notes.form).toBe(2);
+	});
+
+	it("leave out a note for an excluded word's forms only in its language", () => {
+		expect(paths(built(), "the -listen")).toEqual(["Trip.md"]);
+	});
+});
+
 describe("excluded words", () => {
 	it("leave out the notes with the word's forms too, and say which notes went", () => {
 		const e = new JetEngine();

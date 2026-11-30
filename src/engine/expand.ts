@@ -1,4 +1,5 @@
 import { arabicBare, cjkChar, hashLike, noTypos, segmented, type WordForm } from "./analyzer";
+import { languageBit } from "./language";
 import { STEMMERS, type StemLanguage, stemmable } from "./stem";
 import { stemArabic } from "./stem/arabic";
 import { englishForm, otherSpellings } from "./stem/english";
@@ -101,8 +102,16 @@ const LINKS = ["", "s", "es", "n", "en", "e"];
 /** What the engine expands words with: stemming languages (English by default). */
 export type EngineConfig = { stemming: readonly StemLanguage[] };
 
-/** A term a word expands to: its index, how much it counts, and its typo edits. */
-export type Expansion = { t: number; w: number; e: number };
+/**
+ * A term a word expands to: its index, how much it counts, and its typo edits. Found only by a language's
+ * rules (its word forms, compound parts), `m` holds those languages' bits: the term counts `w` in a note
+ * that can be in one of them, elsewhere `w0` (what it counts found otherwise, as a prefix; 0 for nothing).
+ * `m` 0: it counts `w` in every note.
+ */
+export type Expansion = { t: number; w: number; e: number; m: number; w0: number };
+
+/** What expansion `x` counts in a note of languages `langs` (0: it does not match there). */
+export const weightIn = (x: Expansion, langs: number): number => (x.m === 0 || (langs & x.m) !== 0 ? x.w : x.w0);
 
 /** Per segment, built on first need: root groups found so far, and its terms sorted by their reverse. */
 type Extras = { groups: Map<string, number[]>; reversed: { keys: string[]; ids: Int32Array } | null };
@@ -256,11 +265,22 @@ export const expand = (
 	const terms = seg.terms;
 	const wordy = !/\p{N}/u.test(word);
 	const best = new Map<number, Expansion>();
-	const put = (t: number, w: number, e: number): void => {
+	const put = (t: number, w: number, e: number, m = 0): void => {
 		// A checksum or an encoded blob is no word's prefix or near spelling (but a typed hash's: 9f86d0).
 		if (wordy && w < EXACT * 0.95 && hashLike(terms[t] as string)) return;
 		const cur = best.get(t);
-		if (!cur || w > cur.w) best.set(t, { t, w, e });
+		if (!cur) {
+			best.set(t, { t, w, e, m, w0: m ? 0 : w });
+			return;
+		}
+		if (!m && w > cur.w0) cur.w0 = w;
+		if (w > cur.w) {
+			cur.w = w;
+			cur.e = e;
+			cur.m = m;
+		} else if (w === cur.w && cur.m) cur.m = m ? cur.m | m : 0;
+		// Found as well without a language's rules: it counts as much in every note.
+		if (cur.m && cur.w0 >= cur.w) cur.m = 0;
 	};
 	const exact = exactTerm(seg, word);
 	if (exact >= 0 && !limits.kanaAfter && !limits.noExact) put(exact, EXACT * (limits.plainWeight ?? 1), 0);
@@ -344,7 +364,7 @@ export const expand = (
 			if (t === exact) continue;
 			// English: forms of the word, not other words Porter2 gives the same stem (experience, experiment).
 			if (lang === "en" && !englishForm(word, terms[t] as string)) continue;
-			put(t, STEM, 0);
+			put(t, STEM, 0, languageBit(lang));
 			if (++k >= STEM_LIMIT) break;
 		}
 	}
@@ -369,14 +389,15 @@ export const expand = (
 	// Compound parts, for compounding languages: compounds that start or end with the
 	// word, where the rest is itself a word of the index (no dictionary needed). Five letters and a rest of
 	// four: Fenster in Fensterbank, Arbeit in Arbeitszeit; not cast in forecast or tag in Montag.
-	if (len >= 5 && !noTypos(word) && config.stemming.some((l) => COMPOUND_LANGS.has(l))) {
+	const compounding = config.stemming.filter((l) => COMPOUND_LANGS.has(l)).reduce((m, l) => m | languageBit(l), 0);
+	if (len >= 5 && !noTypos(word) && compounding) {
 		const isWord = (s: string): boolean => s.length >= 4 && exactTerm(seg, s) >= 0;
 		const rest = (r: string): boolean => LINKS.some((l) => r.startsWith(l) && isWord(r.slice(l.length)));
 		let k = 0;
 		const [from, to] = prefixRange(terms, word);
 		for (let t = from; t < to && t < from + 2000 && k < COMPOUND_LIMIT; t++)
 			if (t !== exact && rest((terms[t] as string).slice(len))) {
-				put(t, COMPOUND, 0);
+				put(t, COMPOUND, 0, compounding);
 				k++;
 			}
 		const rev = reversedTerms(seg);
@@ -388,7 +409,7 @@ export const expand = (
 			const t = rev.ids[lo] as number;
 			const head = (terms[t] as string).slice(0, -len);
 			if (t !== exact && LINKS.some((l) => head.endsWith(l) && isWord(head.slice(0, head.length - l.length)))) {
-				put(t, COMPOUND, 0);
+				put(t, COMPOUND, 0, compounding);
 				k++;
 			}
 		}

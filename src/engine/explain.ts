@@ -1,3 +1,4 @@
+import { weightIn } from "./expand";
 import type { Hit, QueryOptions, QueryResult } from "./jet-engine";
 import type { Query } from "./query";
 import type { Segment } from "./segment";
@@ -72,7 +73,7 @@ export type WordsExplanation = {
 
 export type ExplainOptions = { limit: number; now: number; allow?: (path: string) => boolean };
 
-type Expansion = { t: number; w: number; e: number };
+type Expansion = { t: number; w: number; e: number; m: number; w0: number };
 type Part = { seg: Segment; dead: Uint8Array | null };
 
 /** What the engine lends: its parts and the lookups the query uses, so the two read the index the same way. */
@@ -149,13 +150,15 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 			if (exact >= 0) rareNotes += seg.df[exact] as number;
 			for (const x of kit.expand(seg, word, isLast(i), typos)) {
 				const kind = kindOf(seg, x, exact, word, isLast(i));
+				// A language's word form counts only in notes of that language, as in the search.
+				const counts = (d: number): boolean => weightIn(x, seg.langs[d] as number) > 0;
 				const add = (d: number): void => {
-					if (!dead?.[d]) seen[kind].add(p * 0x1000000 + d);
+					if (!dead?.[d] && counts(d)) seen[kind].add(p * 0x1000000 + d);
 				};
 				for (let k = seg.metaOff[x.t] as number, end = seg.metaOff[x.t + 1] as number; k < end; k++)
 					add(seg.metaDocs[k] as number);
 				seg.forBody(x.t, add);
-				if (at && at.p === p) {
+				if (at && at.p === p && counts(at.d)) {
 					const h = holds(seg, x.t, at.d);
 					if (h.name || h.fields || h.body) {
 						found.add(kind);

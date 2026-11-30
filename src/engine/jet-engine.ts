@@ -7,6 +7,7 @@ import {
 	markTerms,
 	reversedTerms,
 	rootGroup,
+	weightIn,
 	wordLimits,
 } from "./expand";
 import { type ExplainOptions, explainWords, type WordsExplanation } from "./explain";
@@ -344,13 +345,18 @@ export class JetEngine implements SearchEngine {
 					const df = (seg.df[x.t] as number) + this.otherDf(seg, term);
 					const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
 					// The exact spelling (or the bare Arabic form) counts in full; anything else less for a rare word.
-					const weight = rare[i] && x.w < 0.9 && x.e === 0 ? x.w * RARE_OTHERS : x.w;
+					const weightOf = (w: number): number => (rare[i] && w < 0.9 && x.e === 0 ? w * RARE_OTHERS : w);
+					const weight = weightOf(x.w);
+					// A language's word form: elsewhere only as what else found it (a prefix), or not at all.
+					const gate = x.m;
+					const outside = weightOf(x.w0);
+					const langs = seg.langs;
 					const asTyped = x.w >= EXACT_MIN && x.e === 0;
 					s.e++;
 					const touchedE: number[] = [];
 					for (let k = seg.metaOff[x.t] as number, end = seg.metaOff[x.t + 1] as number; k < end; k++) {
 						const d = seg.metaDocs[k] as number;
-						if (dead?.[d]) continue;
+						if (dead?.[d] || (gate && !((langs[d] as number) & gate) && !outside)) continue;
 						s.eStamp[d] = s.e;
 						s.exp[d] = seg.metaScore[k] as number;
 						touchedE.push(d);
@@ -379,7 +385,7 @@ export class JetEngine implements SearchEngine {
 						let tf = b & 0x7f;
 						for (let sh = 7; b & 0x80; sh += 7) tf |= ((b = body[pos++] as number) & 0x7f) << sh;
 						d += gap + 1;
-						if (dead?.[d]) continue;
+						if (dead?.[d] || (gate && !((langs[d] as number) & gate) && !outside)) continue;
 						const len = seg.bodyLen[d] as number;
 						const sb = (tf * (K1 + 1)) / (tf + K1 * (1 - B_BODY + (B_BODY * len) / avgBody));
 						if (s.eStamp[d] === s.e) s.exp[d] = (s.exp[d] as number) + sb;
@@ -394,7 +400,7 @@ export class JetEngine implements SearchEngine {
 					// Max over a word's expansions: forty "exp…" words do not add up.
 					for (const doc of touchedE) {
 						const c =
-							weight *
+							(gate && !((langs[doc] as number) & gate) ? outside : weight) *
 							idf *
 							(rare[i] && x.w >= 0.9
 								? Math.max(s.exp[doc] as number, RARE_FLOOR)
@@ -452,9 +458,12 @@ export class JetEngine implements SearchEngine {
 				for (const x of expand(seg, word, false, this.config, false, wordLimits(q, word))) {
 					if (x.w < EXCLUDE_MIN) continue;
 					const t = x.t;
+					const out = (doc: number): void => {
+						if (weightIn(x, seg.langs[doc] as number) >= EXCLUDE_MIN) s.xStamp[doc] = s.q;
+					};
 					for (let k = seg.metaOff[t] as number, end = seg.metaOff[t + 1] as number; k < end; k++)
-						s.xStamp[seg.metaDocs[k] as number] = s.q;
-					seg.forBody(t, (doc) => (s.xStamp[doc] = s.q));
+						out(seg.metaDocs[k] as number);
+					seg.forBody(t, out);
 				}
 			if (q.excluded.length || q.groups?.length)
 				for (let d = 0; d < s.xStamp.length && left.length < LEFT_MAX; d++)
