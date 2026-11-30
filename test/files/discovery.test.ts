@@ -136,6 +136,17 @@ describe("files discovery", () => {
 		expect(t.listed()).toBe(1);
 	});
 
+	it("gives the window a turn before it lists the vault, so a search waiting for the same open goes first", async () => {
+		const t = setup();
+		t.put("Docs/a.txt", 1, 1);
+		const order: string[] = [];
+		t.host.yieldNow = () => (order.push("turn"), Promise.resolve());
+		const files = t.host.files;
+		t.host.files = () => (order.push("list"), files());
+		await t.feeder.catchUp();
+		expect(order.slice(0, 2)).toEqual(["turn", "list"]);
+	});
+
 	it("follows the settings' extensions: the older formats only when they are on", async () => {
 		const t = setup();
 		t.put("Docs/a.doc", 1, 1);

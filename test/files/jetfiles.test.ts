@@ -19,6 +19,22 @@ describe("the files handle the window uses", () => {
 		expect(opened).toEqual([["vault-1", { maxFileBytes: 50 * 1024 * 1024 }]]);
 	});
 
+	it("sends a search before it starts the catch-up, so listing the vault never holds the first answer", async () => {
+		const files = new JetFiles(new App() as never, "vault-1", () => []);
+		const client = files.client as unknown as Record<string, unknown>;
+		Object.defineProperty(client, "running", { get: () => true });
+		const sent: string[] = [];
+		client.open = () => Promise.resolve({});
+		client.query = (text: string) => (sent.push(`query ${text}`), Promise.resolve(null));
+		(files.feeder as unknown as { catchUp: () => Promise<void> }).catchUp = () => (
+			sent.push("catch-up"),
+			Promise.resolve()
+		);
+		await files.search("walnut");
+		await Promise.resolve();
+		expect(sent).toEqual(["query walnut", "catch-up"]);
+	});
+
 	it("looks again at files waiting for sync after a minute, ten minutes and an hour, and when asked", async () => {
 		vi.useFakeTimers();
 		try {

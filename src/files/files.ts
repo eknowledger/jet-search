@@ -166,10 +166,12 @@ export class JetFiles {
 	async search(text: string, limit = 20, opts: { meaning?: boolean } = {}): Promise<DocQueryReply | null> {
 		this.onActivity?.();
 		await this.ready();
-		void this.catchUp().catch(() => undefined);
 		// A change of "long searches by meaning" reaches the worker here (nothing is sent when nothing changed).
 		await this.syncMeaning().catch(() => undefined);
-		return this.client.query(text, { limit, ...opts });
+		const reply = this.client.query(text, { limit, ...opts });
+		// After the query is sent: the catch-up's first slice of the vault and its first list would hold it.
+		void this.catchUp().catch(() => undefined);
+		return reply;
 	}
 
 	/** One line per hit unit, with "page n of m" (`n`, `of`). Pass the reply's `terms` when you have them. */

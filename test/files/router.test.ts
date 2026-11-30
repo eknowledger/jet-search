@@ -76,6 +76,31 @@ describe("doc router: what the window asks", () => {
 		expect(r.fileState("Docs/none.txt")).toBeNull();
 	});
 
+	it("records a catch-up of thousands of files in steps, with a turn for queries between them", async () => {
+		const v = new Vault();
+		for (let i = 0; i < 2000; i++) v.put(`Docs/f${i}.txt`, `walnut ${i}`);
+		const store = memoryDocStore();
+		const events: string[] = [];
+		const putFiles = store.putFiles.bind(store);
+		store.putFiles = (rows) => (events.push(`put ${rows.length}`), putFiles(rows));
+		let t = 0;
+		const r = router(v, store, {
+			now: () => (t += 5),
+			budgetMs: 2,
+			yieldNow: () => (events.push("turn"), Promise.resolve()),
+		});
+		await r.open();
+		r.pause(true);
+		events.length = 0;
+		await r.diff(v.items(), false);
+		const puts = events.filter((e) => e.startsWith("put")).map((e) => Number(e.slice(4)));
+		expect(puts.reduce((a, b) => a + b, 0)).toBe(2000);
+		expect(Math.max(...puts)).toBeLessThanOrEqual(250);
+		// A turn after each step but the last.
+		const order = events.filter((e) => e === "turn" || e.startsWith("put")).map((e) => (e === "turn" ? "t" : "p"));
+		expect(order.join("").slice(0, 2 * puts.length - 1)).toBe("pt".repeat(puts.length - 1) + "p");
+	});
+
 	it("a file under the rule when the index opens is never read, its name searchable", async () => {
 		const v = sample();
 		const r = router(v, memoryDocStore(), { never: ["Docs/walnut.txt"] });

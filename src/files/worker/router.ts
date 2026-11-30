@@ -58,6 +58,9 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
  * 6: each file's languages, for word forms.
  */
 export const DOC_INDEX_VERSION = 6;
+/** Rows recorded per step of a catch-up or a change: 2,000 at once held a query for about 20 ms. */
+const UPSERT_STEP = 250;
+
 /** Files read per segment, and terms, at most: a batch is committed when either is reached. */
 const BATCH_FILES = 64;
 const BATCH_TERMS = 250_000;
@@ -459,6 +462,16 @@ export class DocRouter {
 		this.queue = null;
 	}
 
+	/** `upsert` and the rows written, in steps with a turn between them for the queries waiting. */
+	private async record(items: readonly DocItem[]): Promise<void> {
+		for (let i = 0; i < items.length; i += UPSERT_STEP) {
+			if (i) await this.pace();
+			const put: FileRow[] = [];
+			this.upsert(items.slice(i, i + UPSERT_STEP), put);
+			if (put.length) await this.d.store.putFiles(put);
+		}
+	}
+
 	/** A slice of the catch-up: the vault's files (enabled kinds) in batches; `done` ends it, and files not seen are gone. */
 	diff(items: readonly DocItem[], done: boolean): Promise<void> {
 		return this.open()
@@ -466,9 +479,7 @@ export class DocRouter {
 				this.locked(async () => {
 					if (!this.d.writer) return;
 					this.seen ??= new Set();
-					const put: FileRow[] = [];
-					this.upsert(items, put);
-					await this.d.store.putFiles(put);
+					await this.record(items);
 					if (!done) return;
 					const seen = this.seen;
 					this.seen = null;
@@ -486,9 +497,7 @@ export class DocRouter {
 			.then(() =>
 				this.locked(async () => {
 					if (!this.d.writer) return;
-					const put: FileRow[] = [];
-					this.upsert(items, put);
-					await this.d.store.putFiles(put);
+					await this.record(items);
 				}),
 			)
 			.then(() => {

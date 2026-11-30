@@ -6,6 +6,7 @@
  * from the source the main thread sends at open; this worker holds no reader code.
  */
 import { ExtractionPool, type PoolWorkerLike, poolSize } from "../pool/pool";
+import { drainOrder } from "./drain";
 import type { DocAnswer, DocAskAnswer, DocConfig, DocEnvelope, DocRequest } from "./protocol";
 import { catalogOf, DocRouter } from "./router";
 import { idbDocStore, memoryDocStore } from "./store";
@@ -175,17 +176,16 @@ const answer = (id: number, p: Promise<unknown>): void => {
 	);
 };
 
-/** Messages that arrived together: a query a newer one replaces is answered as stale, unrun. */
+/** Messages that arrived together (see `drainOrder`): the newest query first, the rest in the next turn. */
 const drain = (): void => {
 	scheduled = false;
-	const batch = queue.splice(0);
-	batch.forEach(({ id, req }, i) => {
-		if (req.op === "docs:query" && batch.slice(i + 1).some((x) => x.req.op === "docs:query")) {
+	const { stale, now, later } = drainOrder(queue.splice(0));
+	for (const { id, req } of stale)
+		if (req.op === "docs:query")
 			scope.postMessage({ id, result: { seq: req.seq, hits: [], terms: [], ms: 0, stale: true } });
-			return;
-		}
-		answer(id, handle(req));
-	});
+	for (const { id, req } of now) answer(id, handle(req));
+	// A timer set now fires before any drain a later message sets, so the order of writes is kept.
+	if (later.length) scope.setTimeout(() => later.forEach(({ id, req }) => answer(id, handle(req))), 0);
 };
 
 scope.onmessage = (e) => {

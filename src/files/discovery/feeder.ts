@@ -146,6 +146,8 @@ export class DocFeeder {
 
 	/** List the vault's files of enabled kinds in slices and send them; files the worker has and the vault does not are dropped. */
 	async catchUp(): Promise<void> {
+		// A turn first: a search that waited for the same open is sent before the first slice of the list.
+		await this.host.yieldNow();
 		const all = this.host.files();
 		let batch: DocItem[] = [];
 		let start = this.host.now();
