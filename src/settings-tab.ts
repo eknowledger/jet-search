@@ -81,7 +81,7 @@ const TABS: ReadonlyArray<{ id: SettingsPage; name: string; lead: string }> = [
 	{ id: "open", name: "Open & keys", lead: "Opening Jet, and the keys inside it." },
 	{ id: "results", name: "Results", lead: "What a search shows." },
 	{ id: "scopes", name: "Scopes", lead: "Search inside a project, an area or any group of notes." },
-	{ id: "meaning", name: "Search by meaning", lead: "Questions answered by notes that mean the same, in any words." },
+	{ id: "meaning", name: "Meaning", lead: "Questions answered by notes that mean the same, in any words." },
 	{ id: "files", name: "Files", lead: "PDFs, Office files and more, searched like notes." },
 	{ id: "index", name: "Index", lead: "The search index on this device." },
 	{ id: "advanced", name: "Advanced", lead: "Word forms, folders to leave out, and the version." },

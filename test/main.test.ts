@@ -156,7 +156,7 @@ describe("settings tab", () => {
 			"Open & keys",
 			"Results",
 			"Scopes",
-			"Search by meaning",
+			"Meaning",
 			"Files",
 			"Index",
 			"Advanced",

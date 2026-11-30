@@ -212,7 +212,7 @@ An option: a small model (about 8 MB on disk, downloaded once) gives each note a
 device. Questions then find notes that say the same thing in other words.
 
 ### Turn it on
-Settings → Jet → Search by meaning: turn it on, confirm the download, and notes get their meaning in the
+Settings → Jet → Meaning → *Search by meaning*: turn it on, confirm the download, and notes get their meaning in the
 background.
 
 ![Turn search by meaning on](media/meaning-on.webp)
@@ -225,7 +225,7 @@ dying` finds the note about watering and cold nights.
 
 ### Words, meaning, or both
 **Ctrl / ⌘ + J** switches between words, meaning and both; the switch is on the list's header too. Both can
-show as two groups, found-both-ways first, or one list (Settings → Search by meaning → *Both, shown as*).
+show as two groups, found-both-ways first, or one list (Settings → Meaning → *Both, shown as*).
 
 ![Words, meaning or both](media/meaning-switch.webp)
 

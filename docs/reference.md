@@ -182,11 +182,11 @@ One scope, *Half Marathon*: a project with a folder, and notes elsewhere that na
 | 8 | **Notes in this scope** | 17 here. Your edits are kept when scopes are generated again. |  |
 | 9 | **Delete this scope** | Removes the scope, not its notes. |  |
 
-### Settings → Search by meaning
+### Settings → Meaning
 
 The options show once the model is on.
 
-![Settings → Search by meaning](media/ref-settings-meaning.webp)
+![Settings → Meaning](media/ref-settings-meaning.webp)
 
 | # | Setting | What it does | Default |
 |---|---|---|---|
@@ -278,7 +278,7 @@ The default: the notes found by words, then what only meaning found. A long grou
 
 ### Both, found both ways first
 
-Settings → Search by meaning → *Both, shown as*: *Found both ways first*.
+Settings → Meaning → *Both, shown as*: *Found both ways first*.
 
 ![Both, found both ways first](media/ref-both-first.webp)
 
