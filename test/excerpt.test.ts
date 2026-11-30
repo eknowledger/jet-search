@@ -220,6 +220,14 @@ describe("scripts", () => {
 		expect(marked(cut("Die Mängel wurden behoben", ["maengel"]))).toEqual(["Mängel"]);
 	});
 
+	it("reads only a real elision or contraction with an apostrophe, not every word that starts like one", () => {
+		expect(marked(cut("Il dit qu’il viendra, l’eau est là", ["quil", "leau"]))).toEqual(["qu’il", "l’eau"]);
+		expect(marked(cut("We can't, you won't", ["cant", "wont"]))).toEqual(["can't", "won't"]);
+		// Not an elision: a long word after one letter, or a word that merely ends in nt.
+		expect(cutExcerpt("t'abacaria is not a word", ["tabacaria"])).toBeNull();
+		expect(cutExcerpt("I wan't it", ["want"])).toBeNull();
+	});
+
 	it("marks an elided or contracted word indexed joined (qu'il, don't)", () => {
 		expect(marked(cut("Il dit qu’il viendra", ["quil"]))).toEqual(["qu’il"]);
 		expect(marked(cut("I don't know", ["dont"]))).toEqual(["don't"]);

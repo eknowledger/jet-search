@@ -72,16 +72,24 @@ const prepare = (terms: readonly string[]): string[] =>
 		),
 	].sort((a, b) => b.length - a.length);
 
-/** Elided and contracted words are indexed joined (quil, leau, dont): as the text writes them, too. */
-const ELIDED = /^(l|d|j|m|n|s|t|c|qu|jusqu|lorsqu|puisqu|dell|all|dall|nell|sull|un)([a-z\u00e0-\u00ff].*)$/u;
+/**
+ * Elided and contracted words are indexed joined (quil, leau, dont): as the text writes them, too. Only a
+ * real one: an elision before a short word that starts with a vowel or h (the analyzer joins no longer
+ * word), an English contraction by its own list. Every other word keeps its one form: giving all of them
+ * apostrophe variants tripled the pattern of a short prefix's dozens of terms (`t`: tabacaria, t'abacaria…)
+ * and held a keystroke for up to 110 ms over the first rows' excerpts.
+ */
+const ELIDED =
+	/^(l|d|j|m|n|s|t|c|qu|jusqu|lorsqu|puisqu|quoiqu|presqu|dell|all|dall|nell|sull|coll|quell|quest|un)([aeiouyh\u00e0-\u00e6\u00e8-\u00ef\u00f2-\u00f6\u00f9-\u00fc\u0153][a-z\u00e0-\u00ff]{0,2})$/u;
+const CONTRACTED = /^(do|does|did|is|are|was|were|has|have|had|ca|wo|could|should|would|must|need|might|ai|sha)nt$/u;
 const withApostrophe = (t: string): string[] => {
 	const e = ELIDED.exec(t);
 	const out = [t];
 	if (e) out.push(`${e[1]}'${e[2]}`, `${e[1]}\u2019${e[2]}`);
 	// Kept with a straight apostrophe: the text may write it curly (it’s).
 	if (t.includes("'")) out.push(t.replace(/'/gu, "\u2019"));
-	const n = /^([a-z]+n)t$/u.exec(t);
-	if (n) out.push(`${n[1]}'t`, `${n[1]}\u2019t`);
+	const n = CONTRACTED.exec(t);
+	if (n) out.push(`${n[1]}n't`, `${n[1]}n\u2019t`);
 	return out;
 };
 
