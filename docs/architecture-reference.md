@@ -30,14 +30,15 @@ How Jet Search is put together, why the boundaries sit where they do, and what y
 
 ## 1. Scope
 
-Jet Search does four things:
+Jet Search does five things:
 
 1. **Finds a note by its name, alias or path in the same frame as the key press.** This is the names tier. It runs on the main thread over a small, pre-folded index.
 2. **Finds a note by any word in it, a few milliseconds later.** This is the full-text index. It lives in a Web Worker, forgives typos, matches other forms of a word, and ranks by where a word sits (a name beats a heading beats the body).
 3. **Narrows a search** to a scope (a named set of notes defined by rules) or by filters (a tag, a property, a date).
 4. **Optionally understands a question.** A small on-device model finds notes that say the same thing in other words, and an answer step shows the line that answers.
+5. **Optionally searches the vault's other files** (section 6.16): PDFs, Office and OpenDocument files, ebooks, web pages, mail, canvases, text and code, page by page, in a worker of their own; and, as a second option, the text in scanned pages and pictures, read by OCR on the device.
 
-Everything else is out of scope on purpose. Jet does not edit notes, sync anything, read PDFs or images, call a server (apart from one opt-in model download). It runs on mobile, but mobile is not officially supported yet. Section 15 lists what that costs.
+Everything else is out of scope on purpose. Jet does not edit notes or files, sync anything, or call a server (apart from two opt-in downloads: the meaning model and the OCR packs). It runs on mobile, but mobile is not officially supported yet. Section 15 lists what that costs.
 
 ## 2. Terminology
 
@@ -1712,6 +1713,65 @@ Measured in paired A/B runs of the old and the new build: with the trace off, th
 
 The cost tests are checks on the code, not timings: a timing check is noise on a busy machine. They fail when the search, the ranking or the names tier name the explanation; when the engine or the worker import the report's memory (apart from `error-facts`); when the search, the ranking, the names tier or the window call `diag.` or name the trace; or when an event is made without a `trace.on` in the line or the two before it.
 
+### 6.16 Files
+
+Opt-in (`settings.files`, off by default). Everything under `src/files/`. It is a second search, with its own worker, index, database and window parts; the notes path never waits for it, and with Files off none of it runs: not the worker, not a listener, not the readers' code.
+
+#### The parts
+
+| Part | Where | Thread | What it does |
+|---|---|---|---|
+| `JetFiles` | `files/files.ts` | main | The plugin's handle: starts the doc worker on the first files search (or when the window opens, `warm`), runs the catch-up once per worker, passes settings, sends queries. |
+| Files feeder | `files/discovery/feeder.ts` | main | Reads nothing. A vault event records a path; it is sent when its stat has been still for `SETTLE_MS` = 1.5 s. The catch-up lists the vault in 8 ms slices, 2,000 paths a batch. |
+| Online-only guard | `files/discovery/online.ts` | doc worker asks main | On macOS, a file whose size is above 0 and whose blocks on disk are 0 is stored online only: it is not read (a read would download it) and is listed as `sync`, checked again after a minute, ten minutes and an hour. |
+| Doc client | `files/worker/doc-client.ts` | main | Starts the doc worker from source kept deflated in `main.js` (pack85, about 5 bytes for 4) and sends the extraction workers' source with it. |
+| Doc worker | `files/worker/doc-worker.ts` | doc worker | Answers queries at once (`drain.ts`: the newest first, an older one behind it is answered as stale), everything else through the router. The writer is the window holding the Web Lock `jet-docs/<vault>`; any other window opens read-only. |
+| Router | `files/worker/router.ts` | doc worker | The job table (one row per file: `queued`, `reading`, `indexed`, `failed`, `skipped`), the batches, commits, merges, rebuilds, excerpts, the skipped list, OCR's to-do list and its commits. Works in short steps (`pace`) so a query waits at most one. |
+| Extraction pool | `files/pool/` | nested workers | One to three workers (*Gently*, *Balanced*, *Fast*), one file each. Budgets per read (`FILE_LIMITS`: the size limit, 6,000 units, 5 MB of text, 512 MB inflated, 20 s; 90 s on Retry). A watchdog terminates a worker past its time or one that stopped beating; a worker is replaced after a big file, a number of files, or any failure. While typing (`hold`), one file at a time. |
+| Readers | `files/readers/` | extraction worker | Plain functions from a byte source to units. Registry by extension; a shared zip, XML, compound-file and budget layer. PDF has its own parser, decoders and page text extraction; JBIG2 and CCITT decoders are ported from pdf.js. Older formats (doc, xls, ppt, msg, mobi, iWork) are read only with their setting on. |
+| Files engine | `files/engine/` | doc worker | Segments of units (a page, slide, sheet block or chapter slice, and unit 0 for the name, folders and properties). Postings point at units; a file's units are contiguous, so its score is summed from its pages in one pass. Same analyzer, word forms and typo walk as the notes engine. Merges copy bytes. |
+| Store | `files/worker/store.ts` | doc worker | IndexedDB `jet-docs/<vault>`: `files`, `segments`, `manifest`, `text` (each file's unit text, deflated, in chunks), `vectors`. A commit writes its segment, the manifest, the rows and the text in one transaction. |
+| Vector stage | `files/meaning/` | doc worker | Only with *Find files by meaning* on: block vectors of each file's stored text, after the words, in short steps; fused with the words for a question. |
+| OCR | `files/ocr/` | OCR worker, main | Packs, install, routing, the queue, the run, the cache, the engines. See below. |
+| Window parts | `files/ui/` | main | The Files line, the files block or one list, kinds and `kind:` / `ext:`, the preview of a page, the settings, the confirms, Skipped files, Explain for a file. |
+
+#### A file, from the vault to a search
+
+1. The feeder sends `{ path, size, mtime, url }`. The router compares it with the job table: a new file is searchable by name at once (a names-only entry), and is queued.
+2. The router hands queued rows to the pool (files under 1 MB first, then the newest), and marks each `reading` with an in-flight marker in the stored row. A crash mid-read leaves the marker: at the next open the file is read again alone, and after `MAX_ATTEMPTS` = 2 it is left out as `crashed`.
+3. The reader returns units, flags (`needs-ocr`, `truncated`, `garbled`) and the pages OCR should read. The router tokenizes a page at a time, and a batch becomes a segment; a commit stores it with the rows and the text.
+4. A file that could not be read gets a reason (`pool/reasons.ts`) and is listed in Skipped files. Its name stays searchable.
+5. A query searches the segments, sums each file's pages, and returns the best pages with their labels; the window asks for the excerpts of the shown rows. A quoted phrase or a Chinese or Japanese run is checked against the stored text, page first.
+
+#### OCR
+
+| Step | What | Where |
+|---|---|---|
+| Offer | What was found (pages, pictures) and what would be downloaded, per lane, with the time with and without WebGPU | `ocr/offer.ts`, `ui/confirms.ts` |
+| Packs | Engines and models in packs; each pack's `manifest.json` lists its files' SHA-256 and size, and each manifest's SHA-256 is pinned in `ocr/pins.ts`. Downloaded from the `v1` tag of `eknowledger/jet-search-packs`, checked, then written to `<plugin folder>/ocr-packs`, manifest last | `ocr/packs.ts`, `ocr/install.ts` |
+| Route | Scanned PDF pages go to Tesseract (PP-OCR when the vault's main script is Chinese, Japanese or Korean). Pictures go to a checker first and, when it sees text, to PP-OCR; pages in Arabic, Greek, Tamil and other scripts are read by Tesseract too, and both texts are kept | `ocr/route.ts`, `ocr/langs.ts` |
+| Queue | One picture at a time, only while the user is idle; pause and resume; counts and time left | `ocr/queue.ts`, `ocr/run.ts` |
+| Read | Decode within caps (JPEG 2000 through the pack's OpenJPEG, CCITT and JBIG2 masks, TIFF pages), run the lane, try the fallback when it reads poorly, then the picture turned (upside down; a quarter turn for pages photographed sideways), keep the better reading | `ocr/core.ts`, `ocr/lanes.ts`, `ocr/pageimage.ts`, `ocr/tiff.ts` |
+| Engines | Tesseract (tesseract-wasm) and PP-OCR models on ONNX Runtime, WebGPU first, the CPU when it fails | `ocr/ppocr.ts`, `ocr/ocr-worker.ts` |
+| Cache | Results by the SHA-256 of the picture's bytes and the engines that read it, in IndexedDB `jet-search-ocr-<vault>` | `ocr/cache.ts` |
+| Back to the index | `ocrCommit`: the file is indexed again from its stored units with the read pages added, and the pages are marked done (`ocrDone`, with the OCR signature: a new engine or new languages read them again) | `worker/router.ts` |
+
+#### Numbers
+
+| Name | Value | Where |
+|---|---|---|
+| `SETTLE_MS` | 1,500 ms | `discovery/feeder.ts` |
+| Catch-up slice and batch | 8 ms, 2,000 paths | `discovery/feeder.ts` |
+| `DEFAULT_MAX_FILE_BYTES` | 200 MB; the hard cap is 2,000 MB (one ArrayBuffer) | `pool/budget.ts` |
+| `FILE_LIMITS` | 6,000 units, 5 MB of text, 512 MB inflated, 20 s | `pool/budget.ts` |
+| `RETRY_TIME_MS` | 90 s | `pool/budget.ts` |
+| `MAX_ATTEMPTS` | 2 | `worker/router.ts` |
+| `TIFF_MAX_PAGES` | 1,000 | `ocr/tiff-pages.ts` |
+
+#### How it is tested
+
+95 test files under `test/files/`: the readers against invented files (`pdf/`, `office/`, `text-readers`, `enc/`), the engine (`engine.test.ts`, with save and load), the router with its pool, OCR commits and the job table (`router*.test.ts`), the pool's budgets and watchdog (`pool.test.ts`, `chaos.test.ts`), discovery and the online-only guard (`discovery`, `online`), OCR's routing, packs, queue and lanes (`ocr/`), and the window parts (`ui-*.test.ts`). `npm run bench:files` measures the engine at 10 million words (see benchmarks).
+
 ## 7. Control flow
 
 The important events, followed through the parts of section 6. The failure paths are in 7.6.
@@ -2545,6 +2605,14 @@ Real bugs, with the cause and the test that now holds the fix. It is here for tw
 | The tokenizer disagreed with Hugging Face on some characters | JavaScript lower-casing and whitespace rules differ from the Rust normalizer | Per-character lower case, `Cc/Cf/Co/Cn/Cs` dropped, U+2028/2029 as space | `qa-meaning.test.ts` ("the tokenizer normalizes as Hugging Face's BertNormalizer (Rust) does") |
 | Timed tests failed at random when run with the rest | Shared CPU | A second serial pass for six files; p25 instead of the median | `npm run test:timed` |
 
+### 14.4 Files
+
+| What went wrong | Cause | Fix | Test that holds it |
+|---|---|---|---|
+| After a restart, every scanned PDF that OCR had read was read again, and the settings said *Reading* until the first search | A merge puts its new segment in its first part's place, which can be before an older segment holding the file's dead copy; loading let the later segment's copy win, then dropped it as dead | `DocEngine.load` follows the saved dead lists, whatever the segments' order | `test/files/engine.test.ts`, "keeps a file read again live after a save and load, wherever the merge put its new copy" |
+| `kind:sheet` missed `.xlsm`, `kind:slides` missed `.ppsx`, and the like | The kind table listed the main extensions only, so the others fell under text | Every Office, OpenDocument, ebook, canvas and mail extension the readers take has its kind | `test/files/ui-kinds.test.ts`, "the macro-enabled, template, show and flat variants…" |
+| The *Password protected* group in Skipped files had no line under its name | No description for that reason | It says to remove the password in the file's own app, then Retry | `test/files/ui-skipped.test.ts`, "every group says why its files are skipped, a password too" |
+
 ## 15. Limitations
 
 What Jet does not do, and what is not yet verified. Where a number is known, it is given.
@@ -2594,7 +2662,8 @@ What Jet does not do, and what is not yet verified. Where a number is known, it 
 
 - **Mobile is not officially supported yet.** `manifest.json` has `isDesktopOnly: false`. The code is written to run on mobile (the 8 ms slices, the pause while hidden) and was checked on an emulated phone with a slowed processor and in WebKit, not on a real phone. The README says so.
 - **A floor for old engines.** `src/compat.ts` checks for `Array.prototype.at` and `structuredClone` when the plugin loads (iOS 15.4 or Android WebView 98). A device without one gets a notice and Jet stays off. The source uses no regular expression lookbehind, which before iOS 16.4 is a syntax error that stops the whole file from loading; `test/compat.test.ts` fails if one is added.
-- **macOS only measured.** Windows and Linux run the same code and are untested. Key labels follow `Platform.isMacOS`; the benchmarks are one Apple machine.
+- **macOS and Windows measured.** The in-Obsidian comparison ran on one Apple machine; the engines also ran on a Windows 11 PC, where `npm run check` passes too. Linux runs the same code and is untested. Key labels follow `Platform.isMacOS`.
+- **Files.** Reading a large vault's files takes minutes and OCR much longer; both run in the background, while idle for OCR. A file's text is capped at 5 MB and 6,000 pages. A file in two vaults is read twice (one database per vault). The online-only guard is for macOS (iCloud Drive); OneDrive placeholders on Windows were not tested. Handwriting reads poorly.
 - **The question rule and the answers are English.** `isQuestion` uses English question words (a question in another language needs a `?`), `answerKind` and `answerShapes` read English words, and the answers' stemmer is English only (`englishStem`). Search by meaning itself works on the model's word pieces; how well potion-base-8M embeds non-English text was not checked for this document.
 - **Meaning is a bag of words.** The model averages word pieces, so it has no word order, no negation ("recipes without dairy" is near "recipes with dairy" in principle), and no reading beyond 512 pieces. Each note is represented by its title, aliases, summary, headings and the first 2,000 characters of its body, so a fact deep in a long note is not found by meaning (words still find it).
 - **Answers pick a line; they do not read.** They cannot combine two lines or compute. They need a model and a question (the answers setting is "experiment" in the tab). The kinds of answer asked are a fixed list of regular expressions.

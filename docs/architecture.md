@@ -17,7 +17,7 @@ How Jet Search is put together, in one sitting. It covers the parts, how a keyst
 7. [Getting notes in](#7-getting-notes-in)
 8. [Putting the answers together](#8-putting-the-answers-together)
 9. [The window](#9-the-window)
-10. [The optional layers: meaning and scopes](#10-the-optional-layers-meaning-and-scopes)
+10. [The optional layers: meaning, scopes and files](#10-the-optional-layers-meaning-scopes-and-files)
 11. [Support: the report, Explain and the trace](#11-support-the-report-explain-and-the-trace)
 12. [Build, tests and speed](#12-build-tests-and-speed)
 13. [Rules that must not break](#13-rules-that-must-not-break)
@@ -28,14 +28,15 @@ How Jet Search is put together, in one sitting. It covers the parts, how a keyst
 
 ## 1. What Jet does
 
-Jet Search does four things:
+Jet Search does five things:
 
 1. **Finds a note by its name, alias or path in the same frame as the key press.** This is the names tier ("Tier 0"). It runs on the main thread over a small, pre-folded index.
 2. **Finds a note by any word in it, a few milliseconds later.** This is the full-text index. It lives in a Web Worker, forgives typos, matches other forms of a word, and ranks by where a word sits (a name beats a heading beats the body).
 3. **Narrows a search** to a scope (a named set of notes defined by rules) or by filters (a tag, a property, a date).
 4. **Optionally understands a question.** A small on-device model finds notes that say the same thing in other words, and an answer step shows the line that answers.
+5. **Optionally searches the vault's other files.** PDFs, Office files, ebooks, web pages, mail and text files are read in a second worker and searched page by page; scanned pages and pictures can be read by OCR, on the device.
 
-It does not edit notes, sync anything, read PDFs or images, call a server (apart from one opt-in model download). When something looks wrong it can explain a search and make a report that you send yourself (section 11). It runs on mobile, but mobile is not officially supported yet.
+It does not edit notes or files, sync anything, or call a server (apart from two opt-in downloads: the meaning model and the OCR packs). When something looks wrong it can explain a search and make a report that you send yourself (section 11). It runs on mobile, but mobile is not officially supported yet.
 
 Four words you will see everywhere:
 
@@ -58,7 +59,7 @@ These hold everywhere in the code. A change that breaks one needs a very good re
 | 2 | **The main thread only draws.** | A search over thousands of notes on the page would stutter typing. The index lives in the worker; the page sends a query and paints the answer. |
 | 3 | **Results are never stale.** | A slow answer for text you have already changed would replace the right list. Every query carries a sequence number, and an answer that is not the latest is ignored. |
 | 4 | **The index stays outside the vault.** | It is kept in IndexedDB, so it is never synced, never shows in a file list, and never ends up in a backup of your notes. |
-| 5 | **No network.** | Notes stay on the device. The one exception is the optional meaning model, downloaded only after you confirm, from a pinned revision, and checked against a pinned SHA-256. Reporting a problem opens a page in your browser when you click a link; Jet makes no request and posts nothing. |
+| 5 | **No network.** | Notes and files stay on the device. The two exceptions are the optional meaning model and the optional OCR packs, downloaded only after you confirm, each file checked against a SHA-256 pinned in the code. Reporting a problem opens a page in your browser when you click a link; Jet makes no request and posts nothing. |
 | 6 | **Pure where possible.** | Analysis, ranking, filters, scopes and the double-tap detector take plain values and return plain values. They run in tests with no Obsidian. |
 
 Rule 6 shapes the folders. Anything that can be pure lives under `engine/`, `scopes/generate.ts`, `filters/`, `keys/` or `excerpt/` and imports nothing from Obsidian. Anything that touches Obsidian is in a small file next to it (`gather.ts`, `host.ts`, `snapshot-obsidian.ts`). That is why most of the test suite runs without Obsidian.
@@ -96,6 +97,7 @@ The source tree follows the picture:
 | `src/filters/`, `src/scopes/` | Typed pieces and chips; named sets of notes and the generator that proposes them. |
 | `src/meaning/`, `src/answers/` | The on-device model, note vectors, and the best line for a question. |
 | `src/diag/`, `src/explain/` | The report window, the counters, the flight recorder and the trace; the explanation of a search and its view models. |
+| `src/files/` | Files: discovery, the readers, the extraction pool, the doc worker and its index, OCR, and the Files parts of the window. |
 | `src/main.ts`, `src/data.ts`, `src/settings*` | The plugin, saved data, the settings tab. |
 
 Deeper: [system overview](architecture-reference.md#3-system-overview), [repository layout](architecture-reference.md#4-repository-layout), [the contracts between the parts](architecture-reference.md#5-the-contracts-between-the-parts).
@@ -269,7 +271,7 @@ Around it:
 
 Deeper: [the modal and the host](architecture-reference.md#67-the-modal-and-the-host), [excerpts, preview, in-note search](architecture-reference.md#68-excerpts-preview-and-in-note-search), [keys and the double tap](architecture-reference.md#69-keys-and-the-double-tap), [settings and saved data](architecture-reference.md#614-settings-and-saved-data).
 
-## 10. The optional layers: meaning and scopes
+## 10. The optional layers: meaning, scopes and files
 
 ### 10.1 Search by meaning
 
@@ -307,6 +309,27 @@ A scope is a named set of notes defined by rules (a folder, a tag, a property va
 Filters work the same way at the boundary: they are worked out on the main thread and sent to the worker as a list of allowed paths, because the index format has no field per property.
 
 Deeper: [scopes](architecture-reference.md#612-scopes), [query syntax and filters](architecture-reference.md#613-query-syntax-and-filters).
+
+### 10.3 Files
+
+Opt-in, off by default. It reads the words inside the vault's other files and searches them as pages, beside the notes. It was built so that it cannot slow the notes down: it has its own worker, its own index and its own database, and the notes path does not know it exists.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/arch-files-dark.png">
+  <img alt="Files. On the main thread the files feeder sends paths and stats to the router in the doc worker, the window sends queries, and the OCR run passes pictures to the OCR worker and its text back to the router. In the doc worker the router hands jobs to the extraction pool and commits pages to the files engine, which saves to IndexedDB; the optional vector stage runs after the words. The OCR engines load their packs from the plugin folder and keep results by content in IndexedDB." src="assets/arch-files-light.png">
+</picture>
+
+* **Finding files** (`files/discovery/feeder.ts`) runs on the main thread and reads nothing: an event records a path, and the path is sent once its size and date have been still for 1.5 s. The catch-up lists the vault in 8 ms slices and batches of 2,000. A file stored online only (iCloud Drive, OneDrive) is never read, so it is never downloaded: it waits, listed under *Waiting for sync*.
+* **The doc worker** (`files/worker/`) holds the files index and answers queries at once, with the same `seq` rule as the notes worker; everything else runs in the router's short steps. One window per vault writes the index (a Web Lock); a second window reads it. Its code travels deflated inside `main.js` and is unpacked only when Files starts, so a session without Files pays nothing.
+* **Reading** happens in the extraction pool: one to three nested workers that can be killed. Each read has a budget (the size limit, 6,000 pages, 5 MB of text, 20 s), and a watchdog stops a worker that runs over or stops beating. A worker is replaced after a big file or a failed read, and a file that killed its reader twice is left out as *crashed*. While you type, one file is read at a time.
+* **The readers** (`files/readers/`) are plain functions from bytes to units: one unit per page, slide, sheet block or chapter, plus a meta unit (name, folders, properties). PDF, Office, OpenDocument, EPUB, HTML, RTF, mail, subtitles, notebooks, canvases, text and code are read by Jet's own code; the JBIG2 and CCITT decoders are ported from pdf.js.
+* **The files engine** (`files/engine/`) indexes units, not files: postings point at pages, so a file's score is summed from its pages in the same pass and the best page is known at once. It shares the notes engine's analyzer, word forms and typo walk. Segments are merged by copying bytes. The rows, segments, manifest and page text are committed in one IndexedDB transaction, in a database of its own (`jet-docs/<vault>`).
+* **OCR** (`files/ocr/`) is a second opt-in with its own download: Tesseract for scanned pages, and PP-OCR on ONNX Runtime (WebGPU, else the CPU) for photos and screenshots, behind a small checker that skips pictures with no text. The packs are pinned by SHA-256 and kept in the plugin folder. OCR runs only while the computer is idle, one picture at a time, and its results are kept by the picture's SHA-256, so a copy or a rebuild is not read again. The text comes back to the router as the file's own pages.
+* **By meaning**, files get block vectors in a stage that runs after the words, only when *Find files by meaning* is on.
+
+The window asks the notes and the files in parallel and never waits for files: they appear in their own block under the notes, or ranked into one list.
+
+Deeper: [files](architecture-reference.md#616-files).
 
 ## 11. Support: the report, Explain and the trace
 
@@ -389,7 +412,9 @@ A rule is only a rule if something fails when it breaks. The ones that matter mo
 | Only the newest query's reply is painted | `seq` in the worker, client, `Search` and modal |
 | The selection follows the note, not the row | `selectedKey`; a modal test |
 | Nothing at Obsidian start: no read, no worker, no listener | `main.test.ts` |
-| No network except the model download, and only after you confirm | `MeaningConfirm` before `install`; only `install.ts` calls `requestUrl` |
+| No network except the model and OCR downloads, and only after you confirm | `MeaningConfirm` and `OcrConfirm` before their installs; only the two `install.ts` files call `requestUrl` |
+| A file stored online only is never read | `discovery/online.ts`, asked before each read on macOS |
+| Files are never read on the main thread | the extraction pool; readers take bytes, not the vault |
 | The index and vectors stay outside the vault | `idbStore`; the model lives in the plugin folder |
 | Settings never lose data on load: a bad value falls back | `normalizeData`, field by field |
 | Private Obsidian APIs are optional and guarded | `internals.ts`, every member optional-chained |
@@ -405,8 +430,8 @@ Deeper: [all invariants](architecture-reference.md#8-invariants-and-where-they-a
 The honest short list. The reference has [the full one](architecture-reference.md#15-limitations).
 
 * **Typos.** A typo in the first letter is never corrected in the full-text index. Words of three letters or fewer take no typos. A word that reads as a stem plus a suffix (`planly`, meant `plainly`) can list the stem's notes. Two of the three misses in the benchmark are words as close to other terms as to the right one.
-* **Evidence is thin in places.** The accuracy sets are generated from a 239-note invented vault. Only macOS was measured. IndexedDB is exercised only in the browser. The model download path (checksum rejection, HTTP failure) has no unit test.
-* **Text only.** Notes are Markdown; there is no text from PDFs or images, and other frontmatter properties are not indexed as words (they are reachable through filters).
+* **Evidence is thin in places.** The accuracy sets are generated from a 239-note invented vault. The in-Obsidian comparison ran on macOS only; the engines also on Windows. IndexedDB is exercised only in the browser. The model download path (checksum rejection, HTTP failure) has no unit test.
+* **Files are young.** Reading a large vault's files takes minutes, and OCR much longer. A file's text is capped at 5 MB, and handwriting reads poorly. A file shared between two vaults is read twice. Frontmatter properties other than the indexed ones are not words (they are reachable through filters).
 * **Meaning is English-biased.** The question rule and the answers read English words; the model itself works on word pieces and how well it embeds other languages was not checked.
 * **Mobile is not officially supported yet.** `isDesktopOnly` is off. The code is written for mobile (8 ms slices, pause while hidden, a phone layout under `body.is-mobile` and `body.is-phone`, a start-up check in `src/compat.ts` for iOS 15.4 or Android WebView 98) and was checked on an emulated phone and in WebKit, not on a real phone.
 * **The modal is one large class** with state in separate booleans. A change to scopes, filters or meaning touches several handlers.

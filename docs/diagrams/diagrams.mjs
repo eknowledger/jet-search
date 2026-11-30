@@ -231,4 +231,37 @@ const build = diagram("build", { width: 1180, height: 480, seed: 8 }, [
 	note("legend", { x: 40, y: 450, text: "Obsidian installs exactly three files, so the worker travels inside main.js." }),
 ]);
 
-export const diagrams = [system, keystroke, engine, indexing, meaning, scopes, support, build];
+// Files: found on the main thread, read and indexed in the doc worker, scans and pictures read by OCR.
+const files = diagram("files", { width: 1440, height: 740, seed: 17 }, [
+	group("g-main", { label: "Main thread", around: ["feeder", "window", "ocrrun"], pad: 28 }),
+	group("g-doc", { label: "Doc worker", around: ["router", "pool", "fengine", "vstage"], pad: 28 }),
+	group("g-ocr", { label: "OCR worker", around: ["ocr"], pad: 28 }),
+
+	box("feeder", { x: 40, y: 110, w: 210, h: 84, title: "Files feeder", sub: ["paths and stat only"], rounded: true }),
+	box("window", { x: 40, y: 320, w: 210, h: 84, title: "Window", sub: ["Files line, block, list"] }),
+	box("ocrrun", { x: 40, y: 560, w: 210, h: 84, title: "OCR run", sub: ["idle only, pause"] }),
+
+	box("router", { x: 420, y: 110, w: 220, h: 84, title: "Router", sub: ["job table, short steps"], accent: true }),
+	box("pool", { x: 420, y: 320, w: 220, h: 84, title: "Extraction pool", sub: ["1 to 3 killable workers"] }),
+	box("fengine", { x: 740, y: 110, w: 210, h: 84, title: "Files engine", sub: ["pages as units"] }),
+	box("vstage", { x: 740, y: 320, w: 210, h: 84, title: "Vector stage", sub: ["optional, after words"] }),
+
+	box("ocr", { x: 420, y: 560, w: 220, h: 84, title: "OCR engines", sub: ["Tesseract, PP-OCR"], accent: true }),
+
+	cylinder("idb", { x: 1110, y: 88, w: 230, h: 130, title: "IndexedDB", sub: ["files, segments, text"] }),
+	cylinder("cache", { x: 1110, y: 538, w: 230, h: 130, title: "IndexedDB", sub: ["OCR results by content"] }),
+	cylinder("packs", { x: 760, y: 538, w: 190, h: 130, title: "Plugin folder", sub: ["ocr-packs, checked"] }),
+
+	arrow("feeder", "router", { label: "paths, stat" }),
+	arrow("window", "router", { elbow: true, fromSide: "r", toSide: "l", fromAt: 0.5, toAt: 0.6, bendX: 300 }),
+	arrow("router", "pool", { label: "jobs" }),
+	arrow("router", "fengine", { label: "commit" }),
+	arrow("fengine", "vstage", { dashed: true }),
+	arrow("fengine", "idb", { dashed: true, label: "save" }),
+	arrow("ocrrun", "ocr", { label: "pictures" }),
+	arrow("ocrrun", "router", { elbow: true, fromSide: "r", toSide: "l", fromAt: 0.25, toAt: 0.85, bendX: 355 }),
+	arrow("packs", "ocr", { dashed: true, label: "load" }),
+	arrow("ocr", "cache", { elbow: true, fromSide: "b", toSide: "b", dashed: true, label: "keep" }),
+]);
+
+export const diagrams = [system, keystroke, engine, indexing, meaning, scopes, support, build, files];
