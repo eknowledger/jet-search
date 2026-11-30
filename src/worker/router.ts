@@ -23,10 +23,10 @@ import type { Store } from "./store";
  * written one way, Chinese folded to the forms simplified text uses, the word after an elision (l'eau) alone,
  * Vietnamese words also with their tones, katakana as hiragana, Thai sara am whole, checksums as one term,
  * Pashto letters, Persian prefixes and endings written apart also joined, عبد names, Allah's name with a
- * preposition, other common Arabic spellings.
+ * preposition, other common Arabic spellings. 5: each note's languages, for word forms.
  * An older index is built again.
  */
-export const INDEX_VERSION = 4;
+export const INDEX_VERSION = 5;
 
 /** Quiet time before the worker merges or saves after changes. */
 const IDLE_MS = 2000;

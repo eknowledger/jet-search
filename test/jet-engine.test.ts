@@ -3,7 +3,8 @@ import { fieldsFromMarkdown, fieldsFromRaw, type NoteInput } from "../src/engine
 import { JetEngine } from "../src/engine/jet-engine";
 import { runPhrases } from "../src/engine/analyzer";
 import { parseQuery } from "../src/engine/query";
-import { buildSegment, Segment } from "../src/engine/segment";
+import { ALL_LANGUAGES, languageBit } from "../src/engine/language";
+import { buildSegment, mergeSegments, Segment } from "../src/engine/segment";
 import { ByteWriter, readVarint } from "../src/engine/varint";
 
 const note = (path: string, text: string, mtime = 0): NoteInput => ({ path, mtime, ...fieldsFromMarkdown(path, text) });
@@ -46,6 +47,22 @@ describe("segment (index v4)", () => {
 		expect(docs).toEqual([0, 1]);
 		// The name as whole words, for the exact-name boost (its compound parts are in the terms).
 		expect(seg.names[3]).toBe("nebulasdk");
+	});
+
+	it("keeps each note's languages, through a merge", () => {
+		const notes = [
+			note("fr.md", "Nous avons déplacé la réunion à jeudi parce que la moitié de l'équipe était en voyage."),
+			note("en.md", "We moved the meeting to Thursday because half of the team was away on a trip."),
+			note("x.md", "Walnut kiosk"),
+		];
+		const seg = new Segment(buildSegment(notes, () => 0));
+		const fr = languageBit("fr");
+		const en = languageBit("en");
+		expect([seg.langs[0]! & (fr | en), seg.langs[1]! & (fr | en), seg.langs[2]]).toEqual([fr, en, ALL_LANGUAGES]);
+		const merged = new Segment(
+			mergeSegments([{ seg, dead: Uint8Array.of(1, 0, 0), path: (d) => seg.paths[d] as string }]),
+		);
+		expect([...merged.langs]).toEqual([seg.langs[1], seg.langs[2]]);
 	});
 
 	it("refuses a buffer that is not an index", () => {
