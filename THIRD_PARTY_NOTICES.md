@@ -137,6 +137,14 @@ authorization of the copyright holder.
 Creative Commons Attribution 2.0 France licence (CC BY 2.0 FR, https://creativecommons.org/licenses/by/2.0/fr/).
 No sentence is included, only which triples and words occur most often.
 
+## Downloaded on request: the OCR packs
+
+Not part of the plugin file. When *Search text in scans and images* is turned on, Jet downloads the OCR
+engines, models and language files from https://github.com/eknowledger/jet-search-packs, after you confirm.
+They are Tesseract (through tesseract-wasm, Apache License 2.0 and BSD 2-Clause), the tessdata_fast language
+files (Apache License 2.0), PaddleOCR's PP-OCR models (Apache License 2.0), ONNX Runtime Web (MIT) and
+OpenJPEG (BSD 2-Clause). That repository lists each file's source, version and licence, with the licence texts.
+
 ## Apache License 2.0
 
 ```
