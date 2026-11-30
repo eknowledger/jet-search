@@ -616,7 +616,7 @@ describe("word forms by a note's language", () => {
 		expect(paths(built(), "the -listen")).toEqual(["Trip.md"]);
 	});
 
-	it("count in every note with one language on, as without languages told", () => {
+	it("count in every note with one language of their letters on, as without languages told", () => {
 		const FR = "Nous faisons du cooking le dimanche pour la semaine et nous mettons les plats dans le frigo.";
 		const found = (stemming: StemLanguage[]): string[] => {
 			const e = new JetEngine();
@@ -626,6 +626,8 @@ describe("word forms by a note's language", () => {
 		};
 		expect(found(["en", "fr"])).toEqual(["Kitchen.md"]);
 		expect(found(["en"])).toEqual(["Cuisine.md", "Kitchen.md"]);
+		// Arabic's forms are all in its own letters: on beside English, they tell English notes from no other.
+		expect(found(["en", "ar"])).toEqual(["Cuisine.md", "Kitchen.md"]);
 	});
 });
 

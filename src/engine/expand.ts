@@ -1,5 +1,5 @@
 import { arabicBare, cjkChar, hashLike, noTypos, segmented, type WordForm } from "./analyzer";
-import { languageBit, STEMMERS, type StemLanguage, stemmable } from "./stem";
+import { languageBit, STEMMERS, sharingLetters, type StemLanguage, stemmable } from "./stem";
 import { stemArabic } from "./stem/arabic";
 import { englishForm, otherSpellings } from "./stem/english";
 import { lowerBound, prefixRange, typoBudget, typoMatches } from "./typos";
@@ -111,6 +111,14 @@ export type Expansion = { t: number; w: number; e: number; m: number; w0: number
 
 /** What expansion `x` counts in a note of languages `langs` (0: it does not match there). */
 export const weightIn = (x: Expansion, langs: number): number => (x.m === 0 || (langs & x.m) !== 0 ? x.w : x.w0);
+
+/** `sharingLetters` per settings (a query expands many words with the same ones). */
+const gates = new WeakMap<readonly StemLanguage[], number>();
+const gatedLanguages = (langs: readonly StemLanguage[]): number => {
+	let m = gates.get(langs);
+	if (m === undefined) gates.set(langs, (m = sharingLetters(langs)));
+	return m;
+};
 
 /** Per segment, built on first need: root groups found so far, and its terms sorted by their reverse. */
 type Extras = { groups: Map<string, number[]>; reversed: { keys: string[]; ids: Int32Array } | null };
@@ -281,8 +289,9 @@ export const expand = (
 		// Found as well without a language's rules: it counts as much in every note.
 		if (cur.m && cur.w0 >= cur.w) cur.m = 0;
 	};
-	// With one language on, its rules count in every note, as with no language told (and cost nothing more).
-	const gated = config.stemming.length > 1;
+	// A language's rules count in every note, as with no language told (and cost nothing more), unless another
+	// language of the same letters is on.
+	const gated = gatedLanguages(config.stemming);
 	const exact = exactTerm(seg, word);
 	if (exact >= 0 && !limits.kanaAfter && !limits.noExact) put(exact, EXACT * (limits.plainWeight ?? 1), 0);
 	// Typed with the article (المكتبة): also the word without it, which notes index (not for أل, ألم);
@@ -365,7 +374,7 @@ export const expand = (
 			if (t === exact) continue;
 			// English: forms of the word, not other words Porter2 gives the same stem (experience, experiment).
 			if (lang === "en" && !englishForm(word, terms[t] as string)) continue;
-			put(t, STEM, 0, gated ? languageBit(lang) : 0);
+			put(t, STEM, 0, gated & languageBit(lang));
 			if (++k >= STEM_LIMIT) break;
 		}
 	}
@@ -392,7 +401,7 @@ export const expand = (
 	// four: Fenster in Fensterbank, Arbeit in Arbeitszeit; not cast in forecast or tag in Montag.
 	const compounding = config.stemming.filter((l) => COMPOUND_LANGS.has(l)).reduce((m, l) => m | languageBit(l), 0);
 	if (len >= 5 && !noTypos(word) && compounding) {
-		const gate = gated ? compounding : 0;
+		const gate = gated & compounding ? compounding : 0;
 		const isWord = (s: string): boolean => s.length >= 4 && exactTerm(seg, s) >= 0;
 		const rest = (r: string): boolean => LINKS.some((l) => r.startsWith(l) && isWord(r.slice(l.length)));
 		let k = 0;

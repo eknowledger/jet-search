@@ -98,6 +98,23 @@ export const STEM_LANGUAGES: readonly StemLanguage[] = [
 	"mr",
 ];
 
+/** The letters each language's words are in, for the languages that share theirs with another. */
+const LATIN: readonly StemLanguage[] = ["en", "fr", "de", "es", "it", "pt", "nl", "sv", "nb", "da", "tr", "pl", "cs"];
+const DEVANAGARI: readonly StemLanguage[] = ["hi", "mr"];
+
+/**
+ * Of `langs`, the bits of those on beside another language of the same letters: only there can a note's
+ * language tell which language's word forms count (English and French, not English and Arabic).
+ */
+export const sharingLetters = (langs: readonly StemLanguage[]): number => {
+	let m = 0;
+	for (const group of [LATIN, DEVANAGARI]) {
+		const on = langs.filter((l) => group.includes(l));
+		if (on.length > 1) for (const l of on) m |= languageBit(l);
+	}
+	return m;
+};
+
 /** Every language with word forms possible: a note nothing could be told of (see `detectLanguages`). */
 export const ALL_LANGUAGES = 2 ** STEM_LANGUAGES.length - 1;
 
