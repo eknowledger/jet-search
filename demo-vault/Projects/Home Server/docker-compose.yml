@@ -1,0 +1,81 @@
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin
+    user: "1000:1000"
+    volumes:
+      - ./jellyfin/config:/config
+      - ./jellyfin/cache:/cache
+      - /srv/media:/media:ro
+    ports:
+      - "192.168.1.20:8096:8096"
+    restart: unless-stopped
+
+  pihole:
+    image: pihole/pihole:latest
+    container_name: pihole
+    environment:
+      TZ: Europe/Lisbon
+      FTLCONF_webserver_api_password: ${PIHOLE_PASSWORD}
+      FTLCONF_dns_upstreams: "9.9.9.9;149.112.112.112"
+    volumes:
+      - ./pihole/etc-pihole:/etc/pihole
+    ports:
+      - "192.168.1.20:53:53/tcp"
+      - "192.168.1.20:53:53/udp"
+      - "192.168.1.20:8080:80/tcp"
+    restart: unless-stopped
+
+  nextcloud-db:
+    image: mariadb:11
+    container_name: nextcloud-db
+    environment:
+      MARIADB_DATABASE: nextcloud
+      MARIADB_USER: nextcloud
+      MARIADB_PASSWORD_FILE: /run/secrets/db_password
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/db_root_password
+    volumes:
+      - ./nextcloud/db:/var/lib/mysql
+    secrets: [db_password, db_root_password]
+    restart: unless-stopped
+
+  nextcloud:
+    image: nextcloud:30-apache
+    container_name: nextcloud
+    depends_on: [nextcloud-db]
+    environment:
+      MYSQL_HOST: nextcloud-db
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD_FILE: /run/secrets/db_password
+    volumes:
+      - /srv/nextcloud:/var/www/html
+      - /srv/photos:/photos
+    ports:
+      - "192.168.1.20:8081:80"
+    secrets: [db_password]
+    restart: unless-stopped
+
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: homeassistant
+    network_mode: host
+    volumes:
+      - ./homeassistant:/config
+      - /etc/localtime:/etc/localtime:ro
+    restart: unless-stopped
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    container_name: uptime-kuma
+    volumes:
+      - ./uptime-kuma:/app/data
+    ports:
+      - "192.168.1.20:3001:3001"
+    restart: unless-stopped
+
+secrets:
+  db_password:
+    file: ./secrets/db_password.txt
+  db_root_password:
+    file: ./secrets/db_root_password.txt
