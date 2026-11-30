@@ -125,6 +125,8 @@ describe("doc router: text from OCR", () => {
 		expect(r.ocrTodo().find((t) => t.path === "Scans/lease.pdf")?.pages).toEqual([3]);
 		// Page 3 is still waiting: partly searchable.
 		expect(r.fileState("Scans/lease.pdf")).toMatchObject({ state: "indexed", reason: "ocr-needed" });
+		// When its text was read: Explain's "Last read".
+		expect(r.fileState("Scans/lease.pdf")?.readAt).toBeGreaterThan(Date.now() - 60_000);
 		const ex = await r.excerpts("moonbridge", [{ path: "Scans/lease.pdf", n: 2 }]);
 		expect(ex[0]).toMatchObject({ n: 2, label: "page 2" });
 		expect(ex[0]!.text).toContain("Moonbridge");

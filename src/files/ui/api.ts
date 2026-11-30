@@ -268,7 +268,7 @@ export type FilesApi = {
 	estimate(): Promise<Estimate>;
 	skipped(): Promise<SkippedFile[]>;
 	/** A file's row in the job table, or null. */
-	fileState(path: string): Promise<{ state: FileRow["state"]; code?: string; size: number } | null>;
+	fileState(path: string): Promise<{ state: FileRow["state"]; code?: string; size: number; readAt?: number } | null>;
 	retry(paths: readonly string[]): Promise<void>;
 	/** Read these files with no size limit (a lift that stays with each file). */
 	indexAnyway(paths: readonly string[]): Promise<void>;
@@ -455,11 +455,20 @@ export class FilesUiApi implements FilesApi {
 		}));
 	}
 
-	async fileState(path: string): Promise<{ state: FileRow["state"]; code?: string; size: number } | null> {
+	async fileState(
+		path: string,
+	): Promise<{ state: FileRow["state"]; code?: string; size: number; readAt?: number } | null> {
 		const f = this.d.files();
 		if (!f) return null;
 		const r = await f.fileState(path).catch(() => null);
-		return r ? { state: r.state, size: r.size, ...(r.reason ? { code: r.reason } : {}) } : null;
+		return r
+			? {
+					state: r.state,
+					size: r.size,
+					...(r.reason ? { code: r.reason } : {}),
+					...(r.readAt ? { readAt: r.readAt } : {}),
+				}
+			: null;
 	}
 
 	async retry(paths: readonly string[]): Promise<void> {

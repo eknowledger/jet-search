@@ -23,6 +23,7 @@ describe("Explain, for a file", () => {
 		expect(v.head).toBe("Ranked 3rd: all three words are on page 3");
 		expect(v.detail).toBe("Pages 7 and 9 hold some of them.");
 		expect(v.tables.map((t) => t.title)).toEqual(["How it was read", "Why this rank"]);
+		expect(v.tables[0]?.rows.map((r) => r[0]?.text)).toEqual(["Text", "Rank"]);
 		expect(v.tables[1]?.rows.map((r) => r.map((c) => c.text))).toEqual([
 			["Best page (3)", "0.91"],
 			["Other pages with the words", "2"],
@@ -33,6 +34,21 @@ describe("Explain, for a file", () => {
 			["By", "Words"],
 			["Word forms", "Notes only"],
 		]);
+		// With the time it was read: a "Last read" row, as the mockup has it.
+		const read = listedView({
+			path: "a.pdf",
+			rank: 1,
+			of: 1,
+			words: 1,
+			matched: 1,
+			pages: 2,
+			score: 1,
+			top: { score: 1, unit: 1 },
+			units: [{ n: 1, score: 1 }],
+			readAt: Date.UTC(2026, 2, 3, 10, 12),
+		});
+		expect(read.tables[0]?.rows.map((r) => r[0]?.text)).toEqual(["Text", "Last read", "Rank"]);
+		expect(read.tables[0]?.rows[1]?.[1]?.text).toMatch(/Mar/);
 		// The report has counts, never the file's name.
 		expect(fileLines(v).join("\n")).not.toContain("Tax Return");
 	});

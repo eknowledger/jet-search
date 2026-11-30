@@ -107,7 +107,14 @@ export type OcrCommit = {
 export type OcrTodo = { path: string; size: number; mtime: number; pages: number[]; image: boolean };
 
 /** One file's row, for Explain ("A file I expected"). */
-export type DocFileState = { state: FileState; reason?: SkipReason; size: number; pages?: number };
+export type DocFileState = {
+	state: FileState;
+	reason?: SkipReason;
+	size: number;
+	pages?: number;
+	/** When its text was last read (ms since 1970). */
+	readAt?: number;
+};
 
 export type DocRequest =
 	/** `poolCode` is the extraction worker's source: the doc worker starts its pool from it. */

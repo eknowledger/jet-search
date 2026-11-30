@@ -157,8 +157,10 @@ export class JetHost implements ModalHost {
 				const base = await words({ ...r, path: null, name: "" });
 				const facts = fs.factsOf(r.path);
 				let note: View;
-				if (facts && r.shown) note = listedView(facts);
-				else {
+				if (facts && r.shown) {
+					const readAt = (await api.fileState(r.path))?.readAt;
+					note = listedView(readAt ? { ...facts, readAt } : facts);
+				} else {
 					const never = api.neverRules().find((n) => n.path === r.path) ?? null;
 					const m = missingView(r.path, await api.fileState(r.path), never, this.data().settings.filesMaxMB);
 					note = { ...m.view, actions: m.actions };

@@ -975,6 +975,7 @@ export class DocRouter {
 			}
 			row.state = "indexed";
 			row.signature = b.signature;
+			row.readTime = Date.now();
 			row.attempts = 0;
 			if (b.reason) row.reason = b.reason;
 			else delete row.reason;
@@ -1320,6 +1321,7 @@ export class DocRouter {
 			size: r.size,
 			...(r.reason ? { reason: r.reason as SkipReason } : {}),
 			...(r.pages !== undefined ? { pages: r.pages } : {}),
+			...(r.readTime !== undefined ? { readAt: r.readTime } : {}),
 		};
 	}
 

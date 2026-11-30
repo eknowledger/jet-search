@@ -52,6 +52,8 @@ export type FileRow = {
 	ocrDone?: number[];
 	/** What read the done pages (OCR's version and models): another reading lists them again. */
 	ocrSig?: string;
+	/** When its text was last committed (ms since 1970): Explain's "Last read". */
+	readTime?: number;
 	/** A file with such pages: the reader's properties, kept so it can be indexed again with its OCR text. */
 	meta?: { title?: string; author?: string; subject?: string; keywords?: string };
 };

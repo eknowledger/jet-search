@@ -28,7 +28,13 @@ export type FileFacts = {
 	/** When the search went by meaning: how this file was found, and the answer's part of meaning. */
 	meaning?: DocMeaningMark;
 	info?: DocMeaningInfo;
+	/** When its text was last read (ms since 1970). */
+	readAt?: number;
 };
+
+/** "Mar 3, 10:12": a read time as the Explain table says it. */
+const when = (ms: number): string =>
+	new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** A file view's own action buttons (beside Report issue). */
 export type FileAction = { id: "never" | "anyway" | "again" | "retry"; label: string; cta?: boolean };
@@ -159,6 +165,7 @@ export const listedView = (f: FileFacts): View => {
 						{ text: "Text" },
 						{ text: f.pages > 1 ? `${f.pages.toLocaleString()} ${noun}s` : "read", pill: "ok" },
 					],
+					...(f.readAt ? [[{ text: "Last read" }, { text: when(f.readAt) }]] : []),
 					[{ text: "Rank" }, { text: `${f.rank.toLocaleString()} of ${f.of.toLocaleString()} files listed` }],
 				],
 			},
