@@ -34,7 +34,7 @@ describe("Explain, for a file", () => {
 			["By", "Words"],
 			["Word forms", "Notes only"],
 		]);
-		// With the time it was read: a "Last read" row, as the mockup has it.
+		// With the time it was read: a "Last read" row.
 		const read = listedView({
 			path: "a.pdf",
 			rank: 1,

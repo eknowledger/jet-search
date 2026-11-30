@@ -256,7 +256,7 @@ const clock = () => {
 type Script = (job: ExtractJob, say: (m: PoolMessage) => void) => void;
 
 /** Workers whose behaviour per job a test writes; they record what happened to them. */
-const fleet = (script: Script) => {
+const workers = (script: Script) => {
 	const made: Array<PoolWorkerLike & { jobs: ExtractJob[]; dead: boolean; crash(): void }> = [];
 	const spawn = (): PoolWorkerLike => {
 		const w = {
@@ -309,7 +309,7 @@ describe("extraction pool", () => {
 
 	it("learns the readers from the first worker's hello", async () => {
 		const c = clock();
-		const f = fleet(() => {});
+		const f = workers(() => {});
 		const p = new ExtractionPool({ spawn: f.spawn, timers: c.t, now: c.now });
 		expect(await p.readers()).toEqual([{ id: "text", version: 1, exts: ["txt"] }]);
 		expect(f.made).toHaveLength(1);
@@ -318,7 +318,7 @@ describe("extraction pool", () => {
 	it("reads up to its size at once and queues the rest", async () => {
 		const c = clock();
 		const held: Array<() => void> = [];
-		const f = fleet((j, say) => held.push(() => done(j, say)));
+		const f = workers((j, say) => held.push(() => done(j, say)));
 		const p = new ExtractionPool({ spawn: f.spawn, size: 2, timers: c.t, now: c.now });
 		const all = [p.extract(spec()), p.extract(spec()), p.extract(spec())];
 		expect(p.stats()).toMatchObject({ workers: 2, running: 2, waiting: 1 });
@@ -332,7 +332,7 @@ describe("extraction pool", () => {
 
 	it("stops a worker that runs past the time budget, reports a timeout and starts a new one", async () => {
 		const c = clock();
-		const f = fleet((j, say) => {
+		const f = workers((j, say) => {
 			if (j.size !== 666) done(j, say);
 		});
 		const p = new ExtractionPool({ spawn: f.spawn, timers: c.t, now: c.now, graceMs: 2000 });
@@ -349,7 +349,7 @@ describe("extraction pool", () => {
 
 	it("stops a worker that stopped beating after it began, long before the time budget", async () => {
 		const c = clock();
-		const f = fleet((j, say) => say({ type: "beat", id: j.id, units: 3, bytes: 10 }));
+		const f = workers((j, say) => say({ type: "beat", id: j.id, units: 3, bytes: 10 }));
 		const p = new ExtractionPool({ spawn: f.spawn, timers: c.t, now: c.now, stallMs: 1000 });
 		const o = p.extract({ ...spec(), limits: { ...DEFAULT_LIMITS, timeMs: 60_000 } });
 		c.advance(1300);
@@ -358,7 +358,7 @@ describe("extraction pool", () => {
 
 	it("handles a worker's error event, so it never reaches the doc worker itself", async () => {
 		const c = clock();
-		const f = fleet(() => {});
+		const f = workers(() => {});
 		const p = new ExtractionPool({ spawn: f.spawn, timers: c.t, now: c.now });
 		await p.readers();
 		const o = p.extract(spec());
@@ -370,7 +370,7 @@ describe("extraction pool", () => {
 
 	it("reports a worker that dies as a crash of the file it was reading", async () => {
 		const c = clock();
-		const f = fleet(() => {});
+		const f = workers(() => {});
 		const p = new ExtractionPool({ spawn: f.spawn, timers: c.t, now: c.now });
 		await p.readers();
 		const o = p.extract(spec());
@@ -381,7 +381,7 @@ describe("extraction pool", () => {
 
 	it("replaces a worker after its quota, after a big file and after a failed read", async () => {
 		const c = clock();
-		const f = fleet((j, say) =>
+		const f = workers((j, say) =>
 			done(j, say, j.size === 13 ? { ok: false, reason: "corrupt", message: "x", ms: 1 } : undefined),
 		);
 		const p = new ExtractionPool({ spawn: f.spawn, timers: c.t, now: c.now, recycleAfter: 2, recycleBytes: 100 });
@@ -401,7 +401,7 @@ describe("extraction pool", () => {
 	it("runs a crash suspect alone", async () => {
 		const c = clock();
 		const held: Array<() => void> = [];
-		const f = fleet((j, say) => held.push(() => done(j, say)));
+		const f = workers((j, say) => held.push(() => done(j, say)));
 		const p = new ExtractionPool({ spawn: f.spawn, size: 3, timers: c.t, now: c.now });
 		const a = p.extract(spec());
 		const s = p.extract(spec(), { solo: true });
@@ -420,7 +420,7 @@ describe("extraction pool", () => {
 	it("reads one file at a time while held (a query came), and all it can when quiet", async () => {
 		const c = clock();
 		const held: Array<() => void> = [];
-		const f = fleet((j, say) => held.push(() => done(j, say)));
+		const f = workers((j, say) => held.push(() => done(j, say)));
 		const p = new ExtractionPool({ spawn: f.spawn, timers: c.t, now: c.now, size: 3 });
 		p.hold(150);
 		const jobs = [p.extract(spec()), p.extract(spec()), p.extract(spec())];
