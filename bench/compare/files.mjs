@@ -1,6 +1,8 @@
 // The files test, in a running Obsidian (see launch.mjs): a vault of notes and other files (PDFs, Office files,
 // scans, images), and a tool that reads them.
-//   node files.mjs <adapter> <vault> [--per-kind N] [--seed S] [--count N] [--during N] [--gap MS] [--quiet MS]
+//   node files.mjs <adapter> <vault> files [--per-kind N] [--seed S] [--count N] [--during N] [--gap MS] [--quiet MS]
+//   --again: Omnisearch is already running in a window started again on the same vault (after a crash): its build
+//   is timed from the window's start.
 // 1. The build: from the moment the tool starts reading files (Jet: Files turned on, after the notes index;
 //    Omnisearch: the plugin enabled) until every file is searchable. The longest main-thread task over the whole
 //    build is recorded, and `--during` note searches are typed while it runs (3 s apart), timed as in speed mode.
@@ -31,8 +33,35 @@ const A = ADAPTERS[name];
 if (!A?.files) throw new Error("usage: files.mjs <jet-files|jet-files-text|omnisearch-files> <vault> files");
 const isJet = name.startsWith("jet");
 
+const AGAIN = rest.includes("--again");
 const cdp = await connect();
-const ev = (s) => cdp.evaluate(s);
+// Every call into the page has a time limit: a window whose page crashed never answers. Then what was measured
+// so far is written, with the time of the crash, and the run ends.
+let crashed = null;
+const onCrash = [];
+const ev = async (s, ms = 120_000) => {
+	let timer;
+	const late = new Promise((_, no) => (timer = setTimeout(() => no(new Error("no answer")), ms)));
+	try {
+		return await Promise.race([cdp.evaluate(s), late]);
+	} catch (e) {
+		// Crashed when no renderer process is left; a page that is only slow to answer is asked again.
+		const renderers = pids().filter((pid) => {
+			try {
+				return execFileSync("ps", ["-o", "command=", "-p", pid]).toString().includes("--type=renderer");
+			} catch {
+				return false;
+			}
+		});
+		if (!renderers.length) {
+			crashed = { at: new Date().toISOString(), error: e.message };
+			for (const f of onCrash) f();
+		}
+		throw e;
+	} finally {
+		clearTimeout(timer);
+	}
+};
 const log = (...a) => console.error(new Date().toTimeString().slice(0, 8), ...a);
 
 // Every main-thread task over 50 ms from now on (and those the browser kept from before), for the whole run.
@@ -140,7 +169,9 @@ const START = isJet
 	   const t0 = performance.now();
 	   p.data.settings.files = true; p.data.settings.filesOcr = ${name === "jet-files"}; await p.save(); p.setFiles(true);
 	   return t0;`
-	: `for (let i = 0; i < 600 && !app.plugins.plugins["text-extractor"]?.api; i++) await new Promise((r) => setTimeout(r, 50));
+	: AGAIN
+		? `return 0;`
+		: `for (let i = 0; i < 600 && !app.plugins.plugins["text-extractor"]?.api; i++) await new Promise((r) => setTimeout(r, 50));
 	   await new Promise((r) => setTimeout(r, 2000));
 	   const t0 = performance.now(); await app.plugins.enablePluginAndSave("omnisearch"); return t0;`;
 // Where the build is: files read, and pictures read by OCR; `done` once everything is searchable.
@@ -165,15 +196,32 @@ result.version = await ev(
 result.vaultFiles = await ev(
 	`const c = {}; for (const f of app.vault.getFiles()) c[f.extension] = (c[f.extension] ?? 0) + 1; return c;`,
 );
-const t0 = await ev(START);
+const t0 = await ev(START, 400_000);
 log("build started at", t0);
 const series = [];
+const during = [];
 const status = async () => {
-	const s = await ev(STATUS);
+	let s = null;
+	while (!s) s = await ev(STATUS).catch(() => (log("the page did not answer: asking again"), null));
 	s.at = s.now - t0;
 	series.push(s);
 	return s;
 };
+const out = (tag) => {
+	mkdirSync(join(WORK, "out"), { recursive: true });
+	const file = join(WORK, "out", `${name}-${vault}-files-${tag}${Date.now().toString(36)}.json`);
+	writeFileSync(file, JSON.stringify(result, null, 1));
+	return file;
+};
+// The page crashed: the build as far as it went, and the time from the start to the last answer.
+onCrash.push(() => {
+	result.crashed = { ...crashed, lastAnswerMs: series.at(-1)?.at ?? null, last: series.at(-1) ?? null };
+	result.series = series;
+	result.during = during;
+	console.log(out("crashed-"));
+	console.log(JSON.stringify({ crashed: result.crashed }));
+	process.exit(3);
+});
 let firstAt = null;
 let textAt = null;
 let doneAt = null;
@@ -187,7 +235,6 @@ const note = (s) => {
 	else if (doneAt === null && s.at - doneSince >= 10_000) doneAt = doneSince;
 };
 // Note searches typed while the files are read: they must answer, and the window must not freeze.
-const during = [];
 const demo = join(REPO, "demo-vault");
 const duringQueries = speedQueries(demo, DURING, 77);
 await open();
@@ -338,9 +385,6 @@ result.stored = await ev(
 );
 log("memory", JSON.stringify(result.memory), JSON.stringify(result.stored));
 
-mkdirSync(join(WORK, "out"), { recursive: true });
-const file = join(WORK, "out", `${name}-${vault}-files-${Date.now().toString(36)}.json`);
-writeFileSync(file, JSON.stringify(result, null, 1));
-console.log(file);
+console.log(out(AGAIN ? "again-" : ""));
 console.log(JSON.stringify({ build: { ...result.build, last: undefined }, speed: result.speedSummary, found: byKind }));
 cdp.close();

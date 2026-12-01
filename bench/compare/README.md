@@ -50,6 +50,7 @@ FILES_SET=/path/to/set node bench/compare/run.mjs --tools jet-files,omnisearch-f
 ```
 
 - `jet-files` turns on Files and "Search text in scans and images" after the notes are indexed, as its confirm does. Set `JET_OCR_PACKS` to a folder of OCR packs to skip the download. `jet-files-text` leaves scans and images off.
-- `omnisearch-files` installs Omnisearch and Text Extractor, with Omnisearch's PDF, image and Office indexing on. Text Extractor downloads its OCR language data when it first needs it.
+- `omnisearch-files` installs Omnisearch and Text Extractor, with Omnisearch's PDF, image and Office indexing on, and turns Omnisearch on once Text Extractor has loaded (turned on at the same moment, Omnisearch leaves the files out). Text Extractor downloads its OCR language data when it first needs it.
+- If the window crashes during the build, what was measured so far is written to a `-crashed-` result. To measure Obsidian started again on the same vault, start it with `node launch.mjs start files <vault id>` and run `node files.mjs omnisearch-files files files --again`.
 
 A run times the build (until every file is searchable, with the longest main-thread task over the whole build), types note searches while the files are read, times typed searches with the files indexed, and then types one search per file: 1, 2 or 3 words that are really in one of its pages. A search is found when the right file is among the first files listed (the rank among files, notes left aside). Last, the memory after a garbage collection and what the tool stored.

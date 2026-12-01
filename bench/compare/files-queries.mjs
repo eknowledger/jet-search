@@ -5,7 +5,7 @@
 // one entry per page (a sheet, or the whole file, when there are no pages). `score: false` files are in the vault
 // only as load: they are never searched for.
 // For each kind, up to `perKind` files are picked with a fixed seed, and one search is made from one unit of each:
-// 1, 2 or 3 words in turn, each a whole word of 4 to 24 letters in the Latin, Cyrillic or Greek alphabet, held by
+// 1, 2 or 3 words in turn, each a whole word of 4 to 24 letters in one of the Latin, Cyrillic or Greek alphabets, held by
 // at most 3 files of the set and by no note. The right answer is any file whose text holds all the words.
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -36,9 +36,12 @@ const notes = (d) =>
 	);
 // Words as a person would type them: letters only, lower case, in one normal form.
 const WORD = /[\p{L}\p{M}]+/gu;
-const ALPHABET = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]+$/u;
+// One alphabet per word, and in Latin mostly plain letters: a word that mixes alphabets, or is mostly accented
+// letters, is a font's codes read wrongly by the reader that made the truth, and nobody would type it.
+const ALPHABETS = [/^\p{Script=Latin}+$/u, /^\p{Script=Cyrillic}+$/u, /^\p{Script=Greek}+$/u];
+const plain = (w) => !/^\p{Script=Latin}+$/u.test(w) || (w.match(/[a-z]/g) ?? []).length * 2 > w.length;
 export const wordsOf = (text) => (text.normalize("NFC").toLowerCase().match(WORD) ?? []).map((w) => w.normalize("NFC"));
-const typable = (w, min) => w.length >= min && w.length <= 24 && ALPHABET.test(w);
+const typable = (w, min) => w.length >= min && w.length <= 24 && ALPHABETS.some((a) => a.test(w)) && plain(w);
 
 export const readTruth = (file) =>
 	readFileSync(file, "utf8")
