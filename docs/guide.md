@@ -235,6 +235,12 @@ An opt-in: searches of six words or more go by meaning too.
 
 ![Long searches by meaning](media/meaning-long.webp)
 
+### Questions find files too
+With Files on, a question finds the files that answer it, each at the page or line that does. *Find files by meaning*
+(Settings → Files) also finds pages that say it in other words.
+
+![A question that finds a message and a sheet](media/meaning-files.webp)
+
 ## Answers
 
 ### A question with a fact for an answer
@@ -253,40 +259,31 @@ that line with its figures coloured and a meter of how close it is, and outlines
 ## Files
 
 An option: Jet reads the words inside the vault's other files (PDFs, Word, Excel and PowerPoint files, OpenDocument,
-ebooks, web pages, mail, canvases, text and code) and, if you want, the text in scans and photos. All of it is read
-on your device, in the background, and kept outside the vault. The demo vault holds a file of each kind, tied to its notes.
+ebooks, web pages, mail, subtitles, notebooks, canvases, text and code) and, if you want, the text in scans and photos,
+in any of Jet's languages. All of it is read on your device, in the background, and kept outside the vault. The demo
+vault holds a file of each kind, tied to its notes.
 
 ### Turn it on
-Settings → Jet → Files → *Search files*. Jet first says what it found, how long reading takes at each speed and the
-space it needs. Names are searchable at once; the text comes as each file is read.
+Settings → Jet → Files → *Search files*. Before anything is read, Jet says what it found by kind, how long the first
+reading takes at each speed and the space it needs. *Gently* uses one core, *Balanced* two, *Fast* three. Names are
+searchable at once; the text comes as each file is read, and the *Files index* card shows how far it is. Recorded in a
+vault of about 2,300 documents:
 
-![Start reading your files?](media/files-start.webp)
+![Turn Files on: what Jet found, the time at each speed, then reading](media/files-on.webp)
 
 ### Files in the results
 Notes come first, files in their own block under them; the Files line says how many. **Ctrl / ⌘ + Shift + ↓** jumps
-to the first file, and **Ctrl / ⌘ + L** puts files in one list with the notes. Each row says what the file is and
-where in it the line is: its page, slide, sheet, chapter or rows.
+to the first file, and ↑ ↓ move from file to file. Each row says what the file is and where in it the line is: its
+page, slide, sheet, chapter or rows. The preview shows the file itself: a PDF's page as Obsidian draws it, a picture
+as the picture, with your words marked; **Ctrl / ⌘ + G** walks the hits. **Ctrl / ⌘ + L** puts files in one list with
+the notes, and back. **Enter** opens the file at that page.
 
-![The Files line and the files block](media/files-intro.webp)
-
-![Files in one list with the notes](media/files-onelist.webp)
-
-### The page with your words
-The preview shows the file itself: a PDF's page as Obsidian draws it, a picture as the picture, with your words marked.
-Enter opens the file at that page.
-
-![A page of a PDF](media/files-pdf-page.webp)
+![Files in the results: the block, the page with your words, one list, open at the page](media/files-results.webp)
 
 ### Sheets, slides, books and mail
-A spreadsheet's rows, a deck's slides, an ebook's chapters, a message's body.
+A spreadsheet's rows, a deck's slides, an ebook's chapters, a message's body: each found where the words are.
 
-![A row of a spreadsheet](media/files-sheet.webp)
-
-![A slide](media/files-slides.webp)
-
-![A chapter of an ebook](media/files-ebook.webp)
-
-![The body of an email](media/files-mail.webp)
+![A sheet, a slide, a chapter and a message](media/files-kinds.webp)
 
 ### Only files, or one kind
 `kind:` keeps one kind as a chip: `kind:pdf`, `kind:word`, `kind:sheet`, `kind:slides`, `kind:ebook`, `kind:image`,
@@ -296,40 +293,28 @@ A spreadsheet's rows, a deck's slides, an ebook's chapters, a message's body.
 
 ### Text in scans and photos
 Settings → Files → *Search text in scans and images*. Jet says what it found and what it would download before it
-downloads anything: the engines and models, about 38 MB for English, more for other languages. Everything is read on
-your device, while the computer is idle, and can be paused.
+downloads anything: about 38 MB for English, more for other languages. *Languages…* lists the languages the vault's
+files are written in first; each is a small download. The packs come from
+[jet-search-packs](https://github.com/eknowledger/jet-search-packs), each file checked against a SHA-256 in Jet's code,
+and nothing is turned on until all of them are in. Then the scans and photos are read on your device, while the
+computer is idle, and can be paused. Here: Japanese and Arabic added, the download, then a scanned invoice and a
+hand-drawn map in Japanese found by words on them.
 
-![Search text in scans and images?](media/ocr-offer.webp)
+![Set up scan search: the offer, the languages, the download, then a scan and a map found](media/ocr-setup.webp)
 
-*Languages…* lists the languages the vault's files are written in first. Each one is a small download.
-
-![Languages for scans and images](media/ocr-languages.webp)
-
-The packs come from [jet-search-packs](https://github.com/eknowledger/jet-search-packs), each file checked
-against a SHA-256 in Jet's code. Nothing is turned on until all of them are in.
-
-![Downloading the packs](media/ocr-download.webp)
-
-A scanned invoice, found by a word on it:
-
-![A word in a scanned PDF](media/files-scan.webp)
-
-A photo of a whiteboard:
+A photo of a whiteboard, and an Arabic recipe card:
 
 ![A word in a photo](media/files-photo.webp)
-
-Japanese and Arabic, in a scanned letter, a hand-drawn map and a recipe card:
-
-![Japanese in a scan and a map](media/files-japanese.webp)
 
 ![Arabic on a recipe card](media/files-arabic.webp)
 
 ### Skipped files
 A file Jet cannot read is listed with the reason: a password, damage, a limit, a scan while scan search is off,
 or a file stored online only that is not downloaded yet (Jet never downloads it; it looks again later). Each reason
-says what to do; *Retry* reads a file again and *Never index* leaves it out.
+says what to do. The chips keep one reason; *Retry* reads a file again; *Never index* leaves it out, with *Undo*, and
+*Never indexed* lists it until *Search again*; *Set up…* offers scan search.
 
-![Skipped files](media/files-skipped.webp)
+![Skipped files: a reason, Never index and Undo, Never indexed, Set up…](media/files-skipped-flow.webp)
 
 ## Results
 
@@ -448,6 +433,11 @@ The red notice says *Why?*, with its key. The explanation then says that no note
 
 ![Why? when nothing matches](media/explain-nothing.webp)
 
+### A file
+Explain works on a file too: its rank, the page that holds your words, when it was last read, and how the search was set.
+
+![Explain, for a file](media/explain-file.webp)
+
 ### Put it in a report
 **Report issue**, at the bottom of the explanation, adds it to the report and opens the [Report issue](#report-an-issue) window, with the explanation's lines marked. Note names, words and filter values show only when *Search text and note names* is ticked; otherwise they show as tags such as `word#1`.
 
@@ -456,8 +446,11 @@ The red notice says *Why?*, with its key. The explanation then says that no note
 ## Index and settings
 
 ### The index
-Jet builds its index in the background when it is turned on (seconds for a few hundred notes), keeps it on
-your device, and is useful before it is done (names first). Settings → Index shows it and rebuilds it.
+Jet keeps two indexes on your device, outside the vault. The notes index is built in the background when Jet is turned
+on (seconds for a few hundred notes) and is useful before it is done (names first); Settings → Index shows it and
+rebuilds it. With Files on, the files index is its own: built while you work, a file at a time, and shown on Settings →
+Files (*Files index*), with how many files are searchable, the text in scans, the space it takes, *Rebuild…* and
+*Clear*. The header of every settings page counts both.
 
 ![The index](media/index.webp)
 
