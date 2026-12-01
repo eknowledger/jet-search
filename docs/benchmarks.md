@@ -2,11 +2,12 @@
 
 This page explains how Jet was measured, what the numbers do and do not show, and how to run the measurements yourself. Every number in the README comes from here.
 
-There are two kinds of measurement:
+There are four kinds of measurement:
 
 1. **In Obsidian, against other tools.** Each tool runs alone in a real Obsidian, is driven with real key presses, and is timed until the result list stops changing on screen. This is what a person feels.
-2. **The engine on its own.** Jet's search engine in Node, on public data, with SQLite FTS5 as a reference. This is where the "0.18 ms per keystroke" figures come from. It was measured on a Mac and on a Windows PC.
-3. **The files engine on its own.** The engine that searches PDFs, Office files and scans, in Node, on 10 million words of invented text.
+2. **Files in Obsidian, against Omnisearch with Text Extractor.** The same harness on a vault of 1,174 real PDFs, Office files, scans and images: whether the right file is found, how long the files take to become searchable, and how the window responds while they are read.
+3. **The engine on its own.** Jet's search engine in Node, on public data, with SQLite FTS5 as a reference. This is where the "0.18 ms per keystroke" figures come from. It was measured on a Mac and on a Windows PC.
+4. **The files engine on its own.** The engine that searches PDFs, Office files and scans, in Node, on 10 million words of invented text.
 
 ## What was tested
 
@@ -16,6 +17,7 @@ There are two kinds of measurement:
 | Obsidian Search | built in (1.15.1) | Everyone has it |
 | Obsidian Quick Switcher | built in (1.15.1) | The name matching Jet replaces |
 | Omnisearch | 1.32.0 | The most-installed full-text search plugin (2.1 M downloads) |
+| Text Extractor | 0.7.0 | Omnisearch's companion plugin, which reads PDFs, images and Office files for it |
 | Quick Switcher++ | 6.3.0 | The most-installed switcher plugin (527 K) |
 | Another Quick Switcher | 14.9.0 | A popular switcher with fuzzy name matching (263 K) |
 | Smart Connections | 4.7.2 | The most-installed search by meaning (1.3 M) |
@@ -215,6 +217,116 @@ Memory was measured in two ways, and neither gives a clean comparison, so the RE
 
 Jet's index lives in a worker, whose heap could not be read from outside, so Jet's row shows the page only. Omnisearch's index is in the page: 168 MB over the baseline at 10,000 notes.
 
+## Files: search inside PDFs, Office files, scans and images
+
+Files is new in 0.9.0 and off by default. In Obsidian, the other way to search inside such files is Omnisearch with its companion plugin Text Extractor, which reads PDFs, images and Office files for it. Obsidian Search looks inside notes and canvases only, and finds other files by their name: typed with words from inside the PDFs, Word and Excel files below, it listed nothing for any of 90 searches (the same window found the notes for words from notes).
+
+Both tools were measured on 1 December 2026 with the same harness, Mac and Obsidian as above, each in a fresh Obsidian with only its own plugins: Jet on the code of version 0.9.0, and Omnisearch 1.32.0 with Text Extractor 0.7.0 (the latest releases). One other Obsidian window was open, and idle, during these runs.
+
+### What each tool reads
+
+| | Jet, Files on | Omnisearch with Text Extractor | Obsidian Search |
+|---|---|---|---|
+| Turned on | Files is off by default. Turning it on shows the files it found and an estimate of the time | PDFs, images and Office files are each off by default in Omnisearch, and need the second plugin | Always on |
+| PDF | Jet's own reader | `pdf-extract` 0.10 (a Rust library built to WebAssembly) | Name only |
+| Word, Excel | `docx` and `xlsx`, with their macro and template forms | `docx` (mammoth 1.11), `xlsx` (SheetJS 0.20.1) | Name only |
+| PowerPoint, OpenDocument, EPUB, HTML, RTF, mail, subtitles, notebooks | Yes | No | Name only |
+| Older Office files (`doc`, `xls`, `ppt`, `msg`, `mobi`, iWork) | Built in, off by default | No | Name only |
+| Scanned PDFs | Read from the page pictures (Tesseract built to WebAssembly), with "Search text in scans and images" on | No: a PDF is never read from its pictures | No |
+| Images | Read on the computer (PP-OCR, on the graphics card when it can), after a quick check for any text | Read on the computer (tesseract.js 3.0.3), or by macOS when you turn that on | No |
+| Languages for scans and images | 35, English by default, among them Chinese, Japanese, Korean, Arabic, Hebrew and Indic scripts | Tesseract's list, English by default | No |
+| A hit | A page (or a sheet, a slide): "page 3 of 12", and the file's other pages with the words under its row | A file; a PDF's row knows the page | A file |
+| Opens at the page | PDFs | PDFs | No |
+| Where the text is kept | Jet's own database, outside the vault | One JSON file per file inside the vault (`.obsidian/plugins/text-extractor/cache`, so it syncs), and Omnisearch's index in its database | Not kept |
+| Where the work runs | The index and the readers in workers; the window only draws | Reading in workers; the index on the window's own thread | The window's own thread |
+| Limits | Files over 200 MB are skipped (a setting); each file has a time, page and output budget, and a reader that stalls is stopped | 120 s per file; no size limit | None |
+| Files stored online only (iCloud, macOS) | Not read until they are on the computer, so not downloaded | Read, so downloaded | Not read |
+| Network | Only to download the packs for scans and images, after you confirm | The language data for images, downloaded when first needed | None |
+
+### The test
+
+- **The vault:** the demo vault (239 notes and 22 files) and 1,174 real files from Jet's public test corpus, 1.1 GB: 600 PDFs with text (in more than 40 languages), 119 Word files, 124 Excel files, 51 scanned PDFs of up to 30 pages, and 280 images (60 screenshots, 90 photos of whiteboards, receipts and signs, 90 scanned pages, 40 photos with no text). These are kinds both tools read. They were picked at random with a fixed seed, at most 40 from any one folder of the corpus. Their licences are not all known, so they are not published.
+- **Settings:** Jet at its defaults, with Files on and "Search text in scans and images" on, its packs already downloaded. Files was turned on once the notes were indexed, as its confirm does. Omnisearch at its defaults with PDF, image and Office indexing on, and Text Extractor at its defaults. Omnisearch was turned on once Text Extractor had loaded: turned on at the same moment, it lists the vault before Text Extractor is there and leaves every PDF, image and Office file out.
+- **The build:** from the moment the tool starts reading files until every file is searchable. While it runs, 20 note searches are typed, 3 s apart, and every main-thread task over 50 ms is recorded.
+- **Found:** once every file is searchable, 80 searches each for the PDFs with text, the Word files and the Excel files, typed with real key presses. Each is 1, 2 or 3 words, in turn, from one page of one file: whole words of 4 to 24 letters in the Latin, Cyrillic or Greek alphabet, held by at most 3 files of the set and by no note. The page's text comes from neither tool: `pdftotext` (poppler 26.08) for the PDFs, the file's own XML for Word and Excel. A search is found when a file that holds all its words is among the first 10 files listed. Notes in the list are not counted, so both tools are judged on their files (Jet lists files in their own block under the notes, Omnisearch in one list with them).
+- **Not scored: the scans and the images.** No transcription of these files was at hand, and the text of a third OCR engine would favour the tool that reads like it. They count in the build time, the freezes and the memory.
+- **Runs:** Jet twice and Omnisearch three times, alternated, and Jet once more with scans and images off.
+
+### Found
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/files-found-dark.png">
+  <img alt="Bar chart of searches that found the right file among the first 10 files listed, 80 per kind. Text PDFs: Jet 79, Omnisearch 73. Word: 80 and 80. Excel: 80 and 80." src="assets/files-found-light.png">
+</picture>
+
+| Right file listed | Text PDFs, top 10 | Text PDFs, first | Word, top 10 | Word, first | Excel, top 10 | Excel, first |
+|---|---:|---:|---:|---:|---:|---:|
+| **Jet** | 79 of 80 | 78 | 80 of 80 | 80 | 80 of 80 | 80 |
+| Omnisearch with Text Extractor | 73 of 80 | 70 | 80 of 80 | 80 | 80 of 80 | 79 |
+
+Every run gave the same answers. Jet's one miss is a word that `pdftotext` itself splits wrongly in that PDF, and Omnisearch misses it too. Of Omnisearch's other six misses (two searches in Cyrillic, one in Greek and three in the Latin alphabet), five listed no file at all and one listed four other files. In two searches of each run, Jet listed a note above the right file, in the notes above its Files block. Word and Excel are a tie: both read them fully here.
+
+### The build
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/files-build-dark.png">
+  <img alt="Bar chart of the time until every file is searchable. Jet: the text of PDFs and Office files in 1.6 minutes, scans and images too in 13.8 minutes. Omnisearch: never, its window crashed after about 5 minutes; started again, 1.3 minutes." src="assets/files-build-light.png">
+</picture>
+
+- **Jet** made the files searchable as it read them, one at a time at its default speed: the first after 0.8 s, the text of every PDF and Office file after 98 and 92 s, and the 1,579 scanned pages and images after 13.8 and 13.7 minutes. With scans and images off, the text took 112 s (one run). Notes were searchable throughout.
+- **Omnisearch's window crashed in all three of its first builds,** 299 to 306 s after it started. It reads every file before it indexes any, notes included: Text Extractor had read them all after 3.7 minutes, and the window crashed while Omnisearch added that text to its index (at least 400, 1,090 and 1,410 of 1,427 documents in). Until then, each of the 40 note searches typed in the two runs that recorded them returned nothing.
+- **Started again on the same vault,** as a person would after a crash, Omnisearch found the text Text Extractor had kept and finished in 75 and 77 s from the window's start. The figures for found, speed and memory are from these two runs.
+
+### The window while files are read, and after
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/files-speed-dark.png">
+  <img alt="Bar chart. Longest main-thread freeze while the files are read: Jet 92 ms, Omnisearch 9.9 s. Time until the results settle with the files indexed, median: Jet 14 ms, Omnisearch 220 ms; 95th percentile: Jet 22 ms, Omnisearch 376 ms." src="assets/files-speed-light.png">
+</picture>
+
+| | Jet | Omnisearch with Text Extractor |
+|---|---:|---:|
+| Longest main-thread task during the build | 91 and 92 ms (one task over 50 ms) | 10.1 and 9.7 s, started again (8 tasks over 1 s, 71 and 69 s blocked in all) |
+| Note searches typed during the build, settled, median | 18 and 19 ms | nothing listed in the first builds; 954 and 691 ms started again |
+| Note searches typed during the build, slowest | 702 and 223 ms | 18.4 and 2.1 s, started again |
+| Note searches with the files indexed (30), settled, median | 18 and 19 ms | 222 ms |
+| Note searches with the files indexed, 95th percentile | 29 ms | 381 and 368 ms |
+| File searches (240), settled, median and 95th percentile | 14 and 20 ms | 220 and 376 ms |
+| Longest main-thread task while typing, files indexed | none over 50 ms | 1.2 s |
+
+The settled times are measured as in the notes comparison above (one key every 110 ms, until the result list stops changing). Omnisearch's 220 ms with files is about what it takes with notes alone (203 to 212 ms); four in five of its typed searches with the files indexed had a main-thread task over 50 ms (441 of 540).
+
+### Memory and storage
+
+After the searches and a garbage collection:
+
+| | Jet, scans and images on | Jet, scans and images off | Omnisearch with Text Extractor, started again |
+|---|---:|---:|---:|
+| JavaScript heap of the window | 26 MB | 25 MB | 1,281 MB |
+| The window's process, with its workers (macOS footprint) | 3.9 and 4.0 GB | 750 MB | 1.5 GB |
+| Every Obsidian process (resident memory) | 5.8 and 7.2 GB | 2.1 GB | 2.3 GB |
+| Stored | a 71 MB index, outside the vault | a 70 MB index, outside the vault | 263 MB of text in 1,186 JSON files inside the vault, and Omnisearch's index |
+
+**This is bad for Jet.** With scans and images on, Jet's window kept 3.1 GB more after its 1,579 pictures were read: the models that read scans and images stay loaded once they have run. Omnisearch had no pictures to read in these runs (Text Extractor had kept their text), so its row has no such cost; its index is on the window's heap instead, 1.3 GB of it.
+
+### Jet's readers against the libraries
+
+Before Files was released, Jet's own readers were scored outside Obsidian against the libraries other tools build on, on the whole corpus (27 November 2026, on the reader code of that day; the PDF reader changed after it, in 24 commits, and was not scored again on the whole corpus).
+
+| PDFs (2,880 files) | Jet | pdf.js 6.5.438 | PDFium 159 (pypdfium2 5.15.2) |
+|---|---:|---:|---:|
+| Words of a transcription found (334 files with one) | 98.3% | 98.0% | 97.7% |
+| Searchable words, Latin alphabet (825 files) | 99.4% | 99.1% | 98.3% |
+| Searchable words, Arabic script (371) | 89.7% | 80.9% | 86.7% |
+| Searchable words, Devanagari (108) | 96.4% | 81.2% | 86.9% |
+| Searchable words, Hebrew (61) | 94.8% | 83.2% | 90.2% |
+| Searchable words, Chinese, Japanese and Korean (412) | 99.8% | 99.7% | 98.7% |
+| 7,628 pages of 200 files, total time | 7.2 s | 17.4 s | 15.5 s (native) |
+
+"Searchable words" are 20 words per file drawn from the words at least two of the engines read (Jet's reader is one of them), and the share each engine holds. Across 348 rows of categories (scripts, languages, producers, sizes), Jet's reader won 168 and tied 180 against pdf.js, won 152 and tied 196 against PDFium, and lost none by the rule used (a difference whose 95% interval excludes zero and is over 0.5 points). Seventeen rows were a point or more behind inside wide intervals; the largest gap is the PDFs whose script could not be told (33 files, 8.5 points behind pdf.js).
+
+For Office files the measure is the share of the words that the engines reading a file agree on (Jet among them): for Word, Jet 100.0% against Apache Tika 3.4.0's 99.9% on the same 120 files, and level with officeparser 8.4.1 (99.9% each on 283 files); for Excel, Jet 98.9% against SheetJS 0.18.5's 97.2% on the same 204 files. Text Extractor uses mammoth and SheetJS 0.20.1; the Word and Excel rows of the found test above are the direct comparison.
+
 ## The engine on its own
 
 Jet's engine in Node, on notes recombined from the demo vault with a fixed seed. Per keystroke means every prefix of 150 typed queries (1,122 keystrokes). Measured on 30 November 2026, on the code of version 0.9.0, on two machines:
@@ -265,13 +377,14 @@ The engine that searches files, in Node, on invented text of 10 million words: 9
 | Right file first, words from one page (300 searches) | 100% | 100% |
 | Right file in the top 3, words spread over a file (288 searches) | 99.7% | 99.7% |
 
-Inside Obsidian, reading the files takes far longer than indexing them: a PDF is parsed, an Office file unzipped. On the Mac, a lab vault of 2,081 files was read in 15.8 s while typing went on, and in 35.3 s on the Windows PC. Text in scans and images is slower still: 535 scanned pages and pictures took 8.5 minutes on Windows with WebGPU, and about 11.5 minutes on the Mac. Both run while the computer is idle, one file at a time while you type.
+Inside Obsidian, reading the files takes far longer than indexing them: a PDF is parsed, an Office file unzipped. On the Mac, a lab vault of 2,081 files was read in 15.8 s while typing went on, and in 35.3 s on the Windows PC. Text in scans and images is slower still: 535 scanned pages and pictures took 8.5 minutes on Windows with WebGPU, and about 11.5 minutes on the Mac. Both run while the computer is idle, one file at a time while you type. In the comparison with Omnisearch above, at the default speed (one file at a time), the text of 1,174 files took 92 to 98 s, and their 1,579 scanned pages and images about 14 minutes.
 
 ## What these numbers do not show
 
-- **Two machines.** The in-Obsidian comparison ran on the Mac only; the engines ran on the Mac and on Windows. Linux was not measured.
+- **Two machines.** The in-Obsidian comparisons ran on the Mac only; the engines ran on the Mac and on Windows. Linux was not measured.
 - **A synthetic vault.** Recombined demo text is shorter and more repetitive than a real vault, with no very long notes. The files engine runs on invented words.
-- **Defaults.** Other settings may change a tool's speed or results. Omnisearch can read PDFs and images through Text Extractor; Jet can with Files on. The comparison ran with both off, on notes only.
+- **Defaults.** Other settings may change a tool's speed or results. The notes comparison ran with Files off and with Omnisearch reading notes only; the files comparison turned on what each tool needs to read files, and nothing else.
+- **One files set.** 1,174 files on one Mac. Omnisearch's crash may depend on how much text the files hold (263 MB here); a smaller vault may not crash it. The found test scores only PDFs with text, Word and Excel, with words picked by rules that favour neither tool; the scans and images had no transcription at hand and are not scored, so this page has no measure of how well either tool reads text in pictures.
 - **Thirty searches per run.** The medians repeat well, but the slowest and 95th percentile figures depend on a handful of searches.
 - **Smart Connections' time** is not compared, because it was read through its API.
 - **The quality sets are small.** The 175 searches are generated from a 239-note vault, and the 16 hand-written ones were chosen by Jet's author.
@@ -299,4 +412,7 @@ npm run bench:mem -- load /tmp/index.bin
 
 # the files engine on its own
 node scripts/bench.mjs files
+
+# files in Obsidian: a files set (see bench/compare/README.md), Jet and Omnisearch with Text Extractor
+FILES_SET=/path/to/set node bench/compare/run.mjs --tools jet-files,omnisearch-files --vaults files --modes files --per-kind 80
 ```
