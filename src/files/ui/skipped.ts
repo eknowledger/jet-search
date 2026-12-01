@@ -99,7 +99,7 @@ export type SkippedIo = {
 	unnever(paths: readonly string[]): Promise<void>;
 	reveal(path: string): void;
 	open(path: string): void;
-	/** Scan and image search's settings; the size limit; the leave-out list. */
+	/** Scan and image search, from its offer; the size limit; the leave-out list. */
 	setUpScans(): void;
 	raiseLimit(): void;
 	openSettings(): void;
@@ -334,8 +334,17 @@ export class SkippedModal extends Modal {
 			const btn = (text: string, run: () => void): void => {
 				a.createEl("button", { text }).addEventListener("click", run);
 			};
-			if (l.reason === "scan") btn("Set up…", () => this.io.setUpScans());
-			if (l.reason === "limit") btn("Raise limit…", () => this.io.raiseLimit());
+			// They go to a setting: the window closes first, so what they open is not hidden behind it.
+			if (l.reason === "scan")
+				btn("Set up…", () => {
+					this.close();
+					this.io.setUpScans();
+				});
+			if (l.reason === "limit")
+				btn("Raise limit…", () => {
+					this.close();
+					this.io.raiseLimit();
+				});
 			if (l.reason !== "sync" && l.count > 1) {
 				btn(`Retry all ${l.count.toLocaleString()}`, () => void this.act(() => this.io.retry(paths())));
 				btn("Never index these", () => this.leaveOut(paths()));

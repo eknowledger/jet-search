@@ -33,8 +33,8 @@ const io = (files: SkippedFile[], calls: string[] = []): SkippedIo => ({
 	unnever: async (p) => void calls.push(`unnever ${p.join(",")}`),
 	reveal: () => {},
 	open: () => {},
-	setUpScans: () => {},
-	raiseLimit: () => {},
+	setUpScans: () => void calls.push("set up scans"),
+	raiseLimit: () => void calls.push("raise limit"),
 	openSettings: () => {},
 	maxMB: () => 200,
 	filesIn: () => 0,
@@ -135,6 +135,24 @@ describe("the Skipped files window", () => {
 		await new Promise((r) => setTimeout(r, 0));
 		expect(calls).toEqual(["never Archive/Atlas.pdf", "unnever Archive/Atlas.pdf"]);
 		m.close();
+	});
+
+	it("Set up… and Raise limit… close the window, so the setting they go to is in view", async () => {
+		for (const [reason, label, call] of [
+			["scan", "Set up…", "set up scans"],
+			["limit", "Raise limit…", "raise limit"],
+		] as const) {
+			const calls: string[] = [];
+			const m = new SkippedModal(new App() as never, io([sk(`Inbox/${reason}.pdf`, reason)], calls));
+			m.open();
+			await new Promise((r) => setTimeout(r, 0));
+			const b = [...document.querySelectorAll<HTMLElement>(".fx-sk-grp button")].find(
+				(x) => x.textContent === label,
+			);
+			b?.click();
+			expect(calls).toEqual([call]);
+			expect(document.querySelector(".fx-sk-grp")).toBeNull();
+		}
 	});
 
 	it("every group says why its files are skipped, a password too", async () => {

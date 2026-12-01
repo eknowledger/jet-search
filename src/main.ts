@@ -843,7 +843,11 @@ export default class JetSearchPlugin extends Plugin {
 				if (f) fe()?.revealInFolder?.(f);
 			},
 			open: (p) => this.host.open(p, "default"),
-			setUpScans: () => this.settingTab.openAt("files"),
+			// As the setting's own switch does: Settings → Files, then what scan search would download.
+			setUpScans: () => {
+				this.settingTab.openAt("files");
+				this.settingTab.setControlValue("filesOcr", true);
+			},
 			raiseLimit: () => this.settingTab.openAt("files"),
 			openSettings: () => this.settingTab.openAt("advanced"),
 			maxMB: () => this.data.settings.filesMaxMB,
