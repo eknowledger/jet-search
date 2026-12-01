@@ -33,10 +33,10 @@ How Jet Search is put together, why the boundaries sit where they do, and what y
 Jet Search does five things:
 
 1. **Finds a note by its name, alias or path in the same frame as the key press.** This is the names tier. It runs on the main thread over a small, pre-folded index.
-2. **Finds a note by any word in it, a few milliseconds later.** This is the full-text index. It lives in a Web Worker, forgives typos, matches other forms of a word, and ranks by where a word sits (a name beats a heading beats the body).
-3. **Narrows a search** to a scope (a named set of notes defined by rules) or by filters (a tag, a property, a date).
-4. **Optionally understands a question.** A small on-device model finds notes that say the same thing in other words, and an answer step shows the line that answers.
-5. **Optionally searches the vault's other files** (section 6.16): PDFs, Office and OpenDocument files, ebooks, web pages, mail, canvases, text and code, page by page, in a worker of their own; and, as a second option, the text in scanned pages and pictures, read by OCR on the device.
+2. **Finds a note by any word in it, a few milliseconds later.** This is the notes index. It lives in a Web Worker, forgives typos, matches other forms of a word, and ranks by where a word sits (a name beats a heading beats the body).
+3. **Finds a file by any word in it, page by page, beside the notes.** This is the files index, behind the Files setting (off by default; section 6.16). PDFs, Office and OpenDocument files, ebooks, web pages, RTF, mail, subtitles, notebooks, canvases, text and code are read in a worker of their own, and a hit names its best page. As a second option, the text in scanned pages and pictures is read by OCR on the device.
+4. **Narrows a search** to a scope (a named set of notes defined by rules) or by filters (a tag, a property, a date, a kind of file).
+5. **Optionally understands a question.** A small on-device model finds notes, and files, that say the same thing in other words, and an answer step shows the line that answers.
 
 Everything else is out of scope on purpose. Jet does not edit notes or files, sync anything, or call a server (apart from two opt-in downloads: the meaning model and the OCR packs). It runs on mobile, but mobile is not officially supported yet. Section 15 lists what that costs.
 
@@ -46,10 +46,20 @@ Skip this if the words are familiar.
 
 | Term | What it means here |
 |---|---|
-| **Vault, note** | Obsidian's words. A vault is a folder; a note is a Markdown file in it. Jet indexes Markdown notes only. |
+| **Vault, note, file** | Obsidian's words. A vault is a folder; a note is a Markdown file in it. "A file" in this document is any other file in the vault: a PDF, an Office file, a picture. The notes index holds notes only; the files index holds files, while Files is on. |
 | **Metadata cache** | Obsidian's own parsed view of every note: headings, tags, links, frontmatter. Jet reads it instead of parsing Markdown itself. |
 | **Main thread** | The one thread that runs Obsidian's interface. If it is busy for more than a few milliseconds, typing stutters. |
-| **Web Worker** | A second thread with no access to the page or to Obsidian. It talks to the main thread only by messages. Jet's index lives in one. |
+| **Web Worker** | A second thread with no access to the page or to Obsidian. It talks to the main thread only by messages. Jet's notes index lives in one, the **notes worker** (or just "the worker"). |
+| **Doc worker** | The worker that holds the files index (`src/files/worker/`). It exists only while Files is on. Its logic is the `DocRouter`, as the notes worker's is the `Router`. |
+| **Extraction pool, extraction worker** | One to three workers nested in the doc worker that read files, one file each, and can be stopped at any time (`src/files/pool/`). |
+| **Reader** | A pure function from a file's bytes to its units, one per format (`src/files/readers/`). It runs only in an extraction worker. |
+| **Unit, page** | What the files index counts words in: one page, slide, sheet block, chapter part or window of text of a file, numbered from 1. Unit 0 is the file's own: its name, folders and title, and apart from them its properties. "Page" is used for any unit. |
+| **Job table** | The doc router's row per file: its stat, its state (`queued`, `reading`, `indexed`, `failed`, `skipped`), the reason it is not fully searchable, and what read it. Kept in IndexedDB, so it survives a crash. |
+| **In-flight marker** | A flag written on a file's row before it is handed to the pool and cleared when the pool answers. A marker found at open means the read never ended. |
+| **Skip reason** | One stable code for why a file is not fully searchable (`over-size`, `timeout`, `crashed`, `password`, `ocr-needed`...), shown in Skipped files (6.16). |
+| **Online-only file** | A file a sync service keeps in the cloud with a placeholder on disk (iCloud Drive on macOS). Any read downloads it, so Jet never reads one. |
+| **OCR, OCR pack** | Reading the text in a picture. A pack is a folder of engine and model files with a manifest of their SHA-256, downloaded on request and checked against a pin in Jet's code. |
+| **Block vector** | For files by meaning: the vector of up to 256 word pieces of a page, 128 numbers kept as int8. A page has one or more. |
 | **Names tier ("Tier 0")** | The part that matches note names, aliases and paths on the main thread, inside the keystroke. |
 | **Field** | A part of a note that is scored on its own: name, aliases, headings (three levels), tags, folder, links, and the body. |
 | **Term** | One normalized word as stored in the index: lower case, accents removed, with the other rules in 6.1. |
@@ -62,16 +72,16 @@ Skip this if the words are familiar.
 | **Expansion** | One way a typed word may match a term: the word itself, a prefix, another form, a compound, or a spelling within a typo. Each has a weight. |
 | **Word form (stem)** | `meetings` and `meeting` have one stem. Jet finds other forms of a word at query time, in the languages you choose. |
 | **Typo budget** | How many letters a word may be off: none under 4 letters, one for 4 to 8, two above. |
-| **Hit** | One result from the engine: a note path, a score, how many query words it matched. |
-| **Titles block, In text block** | The two parts of a result list. Titles are name matches (from the names tier); In text are the worker's hits. |
+| **Hit** | One result from an engine: a path, a score, how many query words it matched. A file hit also lists its best units and the file's page count. |
+| **Titles block, In text block, Files block** | The parts of a result list. Titles are name matches (from the names tier); In text are the notes worker's hits; Files are the doc worker's hits, under the notes unless the window shows one list. |
 | **Excerpt** | The line of a note around the match, with the words marked. |
 | **Scope** | A named set of notes defined by rules (a folder, a tag, a property). Typing its name searches inside it. |
 | **Filter, chip** | A typed piece such as `#tag` or `edited:7d`. When it is finished it becomes a chip in the box. |
 | **Frecency** | How often and how recently you opened a note. A small boost for text hits. |
 | **Search by meaning** | Opt-in. A static model turns a note and a question into vectors, and the nearest notes are the answer. |
 | **Sequence number (`seq`)** | A counter on every query. An answer for an older number is dropped, so a slow reply never replaces a newer list. |
-| **Catch-up** | At start, comparing every note's modified time with the saved index and sending only the difference. |
-| **Coalesce** | Collapsing several events for one note into one update. |
+| **Catch-up** | At start, comparing every note's modified time with the saved index and sending only the difference. For files, listing the vault's files once per doc worker so it can compare them with its table. |
+| **Coalesce** | Collapsing several events for one note into one update. Files settle instead: a path is sent once its size and date have been still for 1.5 s. |
 | **Report, support info** | The "Report issue" window: what Jet knows about itself as plain lines, to read, copy or take to a bug report. It holds counts, timings and codes, and no note name or search text unless you tick a box (6.15). |
 | **Flight recorder** | The last 100 searches kept as numbers (how long, where the time went, how many hits), for the report. |
 | **Trace** | A recording of what Jet did over a few minutes: events with a time and a few numbers, never a word of a search or a note name. Off until you start it (6.15). |
@@ -79,22 +89,25 @@ Skip this if the words are familiar.
 
 ## 3. System overview
 
-Three places, and the boundary between them is the thing to hold onto: **Obsidian owns the files and the page; the main thread decides and draws; the worker holds the index.** Nothing crosses from the worker to the page except a reply to a request and, rarely, an event that says what the worker caught and carried on from (6.15), and nothing in the worker can see Obsidian.
+Obsidian owns the vault and the page; the main thread decides and draws; the workers hold the indexes. That boundary is the thing to hold onto. Nothing crosses from a worker to the page except a reply to a request and a little news (the notes worker's event for an error it caught and carried on from, 6.15; the doc worker's progress and its two asks, 5.5), and nothing in a worker can see Obsidian.
+
+There are up to four workers. The **notes worker** holds the notes index and starts on the first search. The **doc worker** holds the files index; it exists only while Files is on and starts its own **extraction workers**, nested inside it, to read files. The **OCR worker** reads pictures, only while OCR is on and has work. Each has its own messages, its own sequence numbers and its own database, and none of them waits for another.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/arch-system-dark.png">
-  <img alt="The plugin's parts. Obsidian gives the workspace and the vault. The main thread holds the modal and host, search, the names tier, scopes and filters, the feeder, and meaning. The worker holds the router, the engine and the vectors. IndexedDB holds the index and vectors; the plugin folder holds the settings and the model." src="assets/arch-system-light.png">
+  <img alt="The plugin's parts. Obsidian gives the workspace and the vault. The main thread holds the modal and host, search, the names tier, scopes and filters, the feeder, meaning, the files search, the files feeder and the OCR run. The notes worker holds the router, the engine and the vectors. The doc worker holds the doc router, the files engine and the extraction pool. The OCR worker holds the OCR engines. IndexedDB holds the notes index, the files index and the OCR results; the plugin folder holds the settings, the model and the OCR packs." src="assets/arch-system-light.png">
 </picture>
-
-The picture shows the parts and what crosses between them.
 
 Reading the picture:
 
-* The **modal** asks **Search** for a list. Search asks the **names tier** (synchronously) and the **worker** (asynchronously) and merges the two answers in one function (6.6). The names always paint first.
-* The **feeder** is the only part that reads notes. It turns Obsidian's events and the metadata cache into batches of plain data and sends them to the worker. The worker tokenizes; the main thread never does.
-* The **router** is the worker's logic without the Worker itself, so tests drive it directly (6.3). It owns the engine, the saved index and the note vectors.
+* The **modal** asks for a list. **Search** asks the **names tier** (synchronously) and the **notes worker** (asynchronously) and merges the two answers in one function (6.6). The names always paint first.
+* The **feeder** is the only part that reads notes. It turns Obsidian's events and the metadata cache into batches of plain data and sends them to the notes worker. The worker tokenizes; the main thread never does.
+* The **router** is the notes worker's logic without the Worker itself, so tests drive it directly (6.3). It owns the engine, the saved index and the note vectors.
 * **Meaning** and **scopes** live on the main thread but act through the worker: the model goes in once, vectors are scanned in the worker, and a scope reaches the worker as a list of allowed paths.
-* **Storage** is outside the vault. The index and vectors are in IndexedDB, one database per vault. Settings and the optional model file are in the plugin's own folder.
+* With Files on, the window's search goes through the **files search** (`FilesSearch`, `src/files/ui/session.ts`) first. It sends the query to the **doc worker**, then runs the notes search, and draws both with `composeResults` (6.6).
+* The **files feeder** (`DocFeeder`) hears the same vault events as the feeder and reads nothing: it sends paths with their size and date once they hold still. The **doc router** keeps a job table of every file, hands files to the **extraction pool**, and commits what the readers return to the **files engine** (6.16).
+* The **OCR run** (`OcrRun`, main thread) asks the doc router which pages and pictures need OCR, passes them to the **OCR worker** while the computer is idle, and gives the text back to the doc router as pages of the file.
+* **Storage** is outside the vault. IndexedDB holds the notes index and vectors (`jet-search/<vault>`), the files index with its page text and block vectors (`jet-docs/<vault>`) and the OCR results (`jet-search-ocr-<vault>`). Settings, the optional model file and the optional OCR packs are in the plugin's own folder.
 
 ### 3.1 The six rules
 
@@ -102,12 +115,12 @@ These hold everywhere in the code. A change that breaks one needs a very good re
 
 | # | Rule | Why |
 |---|---|---|
-| 1 | **Nothing runs at Obsidian start.** | Every user pays for plugin load time on every launch. The first index build begins a few seconds after the workspace is ready, in small batches, newest notes first. |
-| 2 | **The main thread only draws.** | A search over thousands of notes on the page would stutter typing. The index lives in the worker; the page sends a query and paints the answer. |
-| 3 | **Results are never stale.** | A slow answer for text you have already changed would replace the right list. Every query carries a sequence number, and an answer that is not the latest is ignored. |
-| 4 | **The index stays outside the vault.** | It is kept in IndexedDB, so it is never synced, never shows in a file list, and never ends up in a backup of your notes. |
-| 5 | **No network.** | Notes stay on the device. The one exception is the optional meaning model, downloaded only after you confirm, from a pinned revision, and checked against a pinned SHA-256. |
-| 6 | **Pure where possible.** | Analysis, ranking, filters, scopes and the double-tap detector take plain values and return plain values. They run in tests with no Obsidian. |
+| 1 | **Nothing runs at Obsidian start.** | Every user pays for plugin load time on every launch. The first notes build begins a few seconds after the workspace is ready, in small batches, newest notes first. With Files on, only the files object is made when the layout is ready; its worker starts when the search window or the Files settings open, or when Files is turned on. |
+| 2 | **The main thread only draws.** | A search over thousands of notes on the page would stutter typing. The indexes live in workers; the page sends a query and paints the answer. A file is never read on the main thread: an extraction worker fetches its bytes. |
+| 3 | **Results are never stale.** | A slow answer for text you have already changed would replace the right list. Every query carries a sequence number, in each worker, and an answer that is not the latest is ignored. |
+| 4 | **The indexes stay outside the vault.** | They are kept in IndexedDB, one database per vault for the notes, one for the files and one for OCR results, so they are never synced, never show in a file list, and never end up in a backup of your notes. |
+| 5 | **No network.** | Notes and files stay on the device. The two exceptions are the optional meaning model (from a pinned revision) and the optional OCR packs (from a separate packs repository), downloaded only after you confirm, each file checked against a SHA-256 pinned in Jet's code. Reporting a problem opens a page in the browser when you click a link; Jet makes no request. |
+| 6 | **Pure where possible.** | Analysis, ranking, filters, scopes, the double-tap detector, the readers, the files engine and the Files layout take plain values and return plain values. They run in tests with no Obsidian. |
 
 ### 3.2 Where the time goes in one keystroke
 
@@ -116,8 +129,9 @@ These hold everywhere in the code. A change that breaks one needs a very good re
 | Names matched, first paint | main thread | about 0.3 ms matching; first change on screen about 4 ms after the key |
 | Query to the worker and back | worker | about 0.18 ms in the engine; the round trip adds a few ms |
 | Text hits and excerpts painted | main thread | the list has settled by a median 16 ms |
+| Files, when on | doc worker | the files engine alone: 0.66 to 3.7 ms at the 95th percentile on 10 million words; the first paint waits at most 6 ms for a warm doc worker, never for a cold one |
 
-These come from `docs/benchmarks.md`, measured on one machine. Section 13 has the full table.
+These come from `docs/benchmarks.md`, measured on one machine, with Files off for the in-Obsidian figures. Section 13 has the full table.
 
 ## 4. Repository layout
 
@@ -126,7 +140,7 @@ jet-search/
 ├── manifest.json, versions.json    what Obsidian reads; the version and the minimum Obsidian
 ├── main.js                         the build output (not tracked); styles.css is hand written
 ├── src/
-│   ├── main.ts                     the plugin: onload, commands, events, the worker's sleep timer, the trace's light
+│   ├── main.ts                     the plugin: onload, commands, events, the worker's sleep timer, the trace's light, Files on and off
 │   ├── host.ts                     what the modal asks the plugin for (lists, hints, open, create)
 │   ├── search.ts                   Search: asks both tiers, composeHits merges them
 │   ├── rank.ts                     quoted-phrase confirmation, and the boost for words in order
@@ -148,7 +162,7 @@ jet-search/
 │   │   ├── query.ts, varint.ts     query parsing, number coding
 │   │   ├── stem/                   one stemmer per language (nine)
 │   │   └── search-index.ts, text.ts  an older, simpler engine kept only as a baseline
-│   ├── worker/                     the thread boundary
+│   ├── worker/                     the notes worker's boundary
 │   │   ├── jet-worker.ts           the Worker's own side: queue, latest wins
 │   │   ├── router.ts               the logic: engine, store, idle save, scopes, vectors
 │   │   ├── protocol.ts             every message and reply
@@ -167,8 +181,8 @@ jet-search/
 │   │   ├── explain-pane.ts         the explanation, drawn in the preview's place
 │   │   ├── hint-strip.ts           the footer's key hints on one line that slides
 │   │   └── theme-mark.ts           the highlight colours measured from the theme
-│   ├── types/worker.d.ts           the type of the inlined worker import
-│   ├── excerpt/, preview/          the line under a hit, and the preview pane
+│   ├── types/worker.d.ts           the type of a `lazy-worker:` import (a worker's source, read when called)
+│   ├── excerpt/, preview/          the line under a hit, and the preview pane (file-picture.ts: a PDF page or an image)
 │   ├── keys/keymap.ts              every key binding, in one place
 │   ├── filters/                    typed pieces, chips, completion
 │   ├── scopes/                     rules, the generator, the keeper, the watcher
@@ -190,21 +204,43 @@ jet-search/
 │   │   ├── explainer.ts            asks the worker once, adds what only the main thread knows
 │   │   ├── view.ts                 facts to sentences and small tables (pure)
 │   │   └── last.ts                 the explanation kept for the report
+│   ├── files/                      Files: the vault's other files, only while Files is on (6.16)
+│   │   ├── files.ts                JetFiles, the plugin's handle: opens the doc worker, catch-up, search, settings
+│   │   ├── open.ts                 open a file at a hit's page
+│   │   ├── discovery/              feeder.ts (paths and stat, the 1.5 s wait, the catch-up), online.ts (online-only files)
+│   │   ├── worker/                 the doc worker: doc-worker.ts (queue, Web Lock), drain.ts, router.ts, protocol.ts,
+│   │   │                           doc-client.ts, store.ts (IndexedDB jet-docs), textstore.ts (page text, deflated),
+│   │   │                           pack85.ts and unpack.ts (how a worker's code travels in main.js)
+│   │   ├── pool/                   the extraction pool: pool.ts (watchdog), extract-worker.ts, extract.ts (one job),
+│   │   │                           bytes.ts and source.ts (fetching bytes), budget.ts, reasons.ts, estimate.ts
+│   │   ├── readers/                registry.ts, catalog.ts, exts.ts, kinds.ts, types.ts (the reader contract), and
+│   │   │   ├── pdf/                the PDF parser, fonts, text, scanned page images, JBIG2 and CCITT
+│   │   │   ├── office/             docx, xlsx, pptx, odf, epub, fb2, html, rtf, mail, subtitles, ipynb, bib, text
+│   │   │   ├── office/legacy/      doc, xls, ppt, msg, mobi, iWork (with their setting on)
+│   │   │   ├── text/               plain text, code, CSV, JSON, canvas, Excalidraw
+│   │   │   ├── image/              pictures, as units for OCR
+│   │   │   └── common/, enc/       zip, XML, compound files, inflate, budgets; text encodings
+│   │   ├── engine/                 the files engine (pure): segment.ts, engine.ts, input.ts
+│   │   ├── ocr/                    packs, install, pins, route, langs, queue, run, client, ocr-worker, core, lanes,
+│   │   │                           ppocr, cache, image decoding (TIFF, JPEG 2000), offer and estimate
+│   │   ├── meaning/                files by meaning: blocks, plane (the vectors), stage, fuse, route, question
+│   │   └── ui/                     session.ts (FilesSearch), layout.ts (composeResults, pure), kinds.ts, api.ts,
+│   │                               families.ts, confirms.ts, skipped.ts, explain-file.ts, open.ts, undo.ts
 │   └── settings/                   settings sub-pages and their parts
-├── test/                           unit, router-driven, mock-Obsidian UI and regression tests
+├── test/                           unit, router-driven, mock-Obsidian UI and regression tests; test/files/ for Files
 ├── bench/                          engine benchmarks, fixture vaults, and compare/ (the in-Obsidian harness)
 ├── scripts/bench.mjs               bundles and runs the engine benchmarks
 ├── demo-vault/                     a small invented vault to try Jet on
 ├── docs/                           this file, the guide, the reference, the benchmarks, diagrams/
-├── esbuild.config.mjs              the build, including the inline worker
+├── esbuild.config.mjs              the build, including the four lazy workers
 └── .github/workflows/              ci.yml and release.yml
 ```
 
-The rule that decides where code goes: **anything that can be pure is under `engine/`, `scopes/generate.ts`, `filters/`, `keys/`, `excerpt/` or similar and imports nothing from Obsidian; anything that touches Obsidian is in a small file next to it** (`snapshot-obsidian.ts`, `gather.ts`, `host.ts`). That is what lets the tests run without Obsidian.
+The rule that decides where code goes: **anything that can be pure is under `engine/`, `scopes/generate.ts`, `filters/`, `keys/`, `excerpt/`, `files/readers/`, `files/engine/`, `files/ui/layout.ts` or similar and imports nothing from Obsidian; anything that touches Obsidian is in a small file next to it** (`snapshot-obsidian.ts`, `gather.ts`, `host.ts`, `files/files.ts`). That is what lets the tests run without Obsidian. `src/files/` follows it inside: discovery takes a host of plain functions, readers take bytes, and the window's parts take what the worker answered.
 
 ## 5. The contracts between the parts
 
-Four shapes carry the whole design. Each one is a boundary: on one side the code knows Obsidian, on the other it does not.
+A handful of shapes carry the whole design. Each one is a boundary: on one side the code knows Obsidian, or holds the index, and on the other it does not. Notes and files cross by different shapes on purpose: a note crosses with its text, a file crosses as a path.
 
 ### 5.1 A note, on its way in
 
@@ -224,20 +260,51 @@ export type RawNote = {
 
 `RawNote` is what the main thread builds from Obsidian's cache (`gather`). It is plain data: a string and a few arrays, cheap to copy to the worker. The worker turns it into a `NoteInput` (`fieldsFromRaw`: the terms of each field) and hands that to the engine. Splitting the two is why tokenizing never runs on the main thread, and why a phone-sized machine can gather 15,000 notes without a frozen window.
 
-### 5.2 A query, and its answer
+### 5.2 A file, on its way in
+
+```ts
+// src/files/worker/protocol.ts: what the files feeder sends
+type DocItem = { path: string; size: number; mtime: number; url?: string };   // url: the vault adapter's resource URL
+
+// src/files/readers/types.ts: what a reader returns, in an extraction worker
+type FileUnit = { n: number; label: string; text: string; extra?: string };   // n 0 is the file's own unit
+type FileReadResult = {
+  kind: string;                                   // the reader's id
+  meta: { title?, author?, subject?, keywords?, created?, modified?, language?, count? };
+  units: FileUnit[];
+  flags: Array<"truncated" | "needs-ocr" | "garbled" | "encoding-detected" | "encrypted-open">;
+  ocrPages?: number[];                            // units only OCR can read
+};
+```
+
+A file never crosses the main thread with its bytes or its text. The files feeder sends a `DocItem`: the path, the stat and the address an extraction worker fetches the bytes from. The doc router writes it into its job table and, when the file's turn comes, hands a job (the URL, the size, the reader's id and the budgets of 6.16) to the pool. The reader's `FileReadResult` goes back to the doc router, which turns it into a `DocFileInput` (`docInputSteps` in `files/engine/input.ts`: unit 0 from the name, folders and title, a properties unit, then one list of terms per page, tokenized with the notes' analyzer) and keeps the page text in its own store. `extra` is text that belongs to a page but is not its body, such as speaker notes or comments. The doc worker asks the main thread for two things only: whether a file is stored online only, and, below 50 MB, the bytes of a file the extraction worker could not fetch.
+
+### 5.3 A query, and its answer
 
 ```ts
 // src/engine/query.ts and jet-engine.ts
 type Query  = { words: string[]; excluded: string[]; groups?: string[][]; phrases: string[]; lastIsPrefix: boolean };
 type Hit    = { path: string; score: number; matched: number; edits: number };
 type QueryResult = { hits: Hit[]; terms: string[]; rare?: boolean };
+
+// src/files/worker/protocol.ts: a file hit
+type DocHitOut = {
+  path: string; kind: string; score: number;
+  matched: number; exact?: number; edits?: number;  // words found, words found as typed, typo edits
+  pages: number;                                     // pages (or slides, windows) in the file
+  units: Array<{ n: number; score: number; props?: true }>;   // its best units, best first, at most 3
+  meaning?: { by: "words" | "meaning" | "both"; ... };
+};
+type DocQueryReply = { seq: number; hits: DocHitOut[]; terms: string[]; ms: number; stale?: boolean; meaning?: ... };
 ```
 
 `lastIsPrefix` is true until the text ends in a space or a closing quote: while you are typing, the last word is a prefix. `matched` is how many of the query's words the note has. `edits` is the total typo distance. `terms` are the index terms that matched, for marking excerpts. `rare` says every word of the query is spelled exactly in only one or two notes; the caller uses it to decide what goes first (6.6).
 
-The engine never checks a quoted phrase. It scores the words, and the caller keeps the notes whose text holds the phrase.
+Both engines read the same `Query` from `parseQuery`. A file hit adds where in the file: its best units (unit 0 when only the name, or with `props` only the properties, matched) and the file's page count, so a row can say "page 3 of 12" with no second request. `exact` says how many words the file holds as typed rather than as a form, a prefix or a near spelling; the window uses it when files and notes share one list (6.6).
 
-### 5.3 A name hit
+The engines never check a quoted phrase. They score the words, and the caller keeps the notes whose text holds the phrase; for files, the doc router does it from the page text it keeps.
+
+### 5.4 A name hit
 
 ```ts
 // src/tier0/names.ts
@@ -252,38 +319,45 @@ type NameHit = {
 
 Ranges are always into the text as the user wrote it, not into the folded form, because folding removes accents and separators. `exact` is what lets the merge keep a name that equals the typed text first (6.6).
 
-### 5.4 The worker's messages
+### 5.5 The workers' messages
 
-Every message is a request from the main thread, answered by a reply with the same id. The worker speaks first in one case only: an event that names an error it caught and carried on from (a code, the error's class and where it was thrown, never its text), which the main thread keeps for the report (6.15). There are 24 requests; 6.3 lists them with their fields and the moment each is sent.
+Every message to a worker is a request from the main thread, answered by a reply with the same id.
 
-### 5.5 The window's host
+**The notes worker** speaks first in one case only: an event that names an error it caught and carried on from (a code, the error's class and where it was thrown, never its text), which the main thread keeps for the report (6.15). There are 24 requests; 6.3 lists them with their fields and the moment each is sent.
 
-`JetModal` knows nothing about the vault, the metadata cache or the worker. It talks to its surroundings through one type, `ModalHost`, and turns a feature off when the matching member is absent. `JetHost` is the real implementation; `InNoteHost` (search in this note) is a second one; tests use a small fake. That one boundary is why a 2,500-line view can be tested with no Obsidian (6.7).
+**The doc worker** has its own 22 requests, all named `docs:` (the table in 6.16), and none is shared with the notes worker. It speaks first in two ways. A `progress` event carries its `DocStats` at most every 400 ms while the index changes, so the window and the settings follow a build without asking. An `ask` (`online` or `read`, with a path) asks the main thread whether a file is stored online only, or for a file's bytes, and the main thread always answers, even when its look fails. The extraction workers talk only to the doc worker: a `hello` with the readers they carry, then one `job` at a time, answered by beats and an outcome.
 
-### 5.6 What is stored where
+### 5.6 The window's host
+
+`JetModal` knows nothing about the vault, the metadata cache or the workers. It talks to its surroundings through one type, `ModalHost`, and turns a feature off when the matching member is absent. `JetHost` is the real implementation; `InNoteHost` (search in this note) is a second one; tests use a small fake. That one boundary is why a view of about 2,800 lines can be tested with no Obsidian (6.7). Files reaches the window through the same host: `filesSearch`, `filesApi` and a `files` member (the layout switch, a page's text for the preview, the Kind menu's counts), each absent while Files is off.
+
+### 5.7 What is stored where
 
 | What | Where | Written by | Lost if |
 |---|---|---|---|
-| The index (`base`, `sidecar`, `meta`) | IndexedDB `jet-search/<vault id>` | the worker, after 2 quiet seconds and at the end of a build | the user clears site data, or no save reaches a vault for 90 days and another vault's save removes it |
-| Note vectors | the same database, key `vectors` | the worker, with the index | the model changes |
-| Settings, scopes, frecency, recent searches | `data.json` in the plugin folder | `main.ts`, debounced 1 s (the model switch saves at once) | never (it syncs with the vault) |
+| The notes index (`base`, `sidecar`, `meta`) | IndexedDB `jet-search/<vault id>` | the notes worker, after 2 quiet seconds and at the end of a build | the user clears site data, or no save reaches a vault for 90 days and another vault's save removes it |
+| Note vectors | the same database, key `vectors` | the notes worker, with the index | the model changes |
+| The files index: the job table (`files`), `segments`, `manifest`, the page text (`text`, deflated, in chunks of about 64,000 characters) and block vectors (`vectors`) | IndexedDB `jet-docs/<vault id>` | the writing doc worker, one transaction per commit | the user clears site data, Files' Clear, or a new `DOC_INDEX_VERSION` (the files are read again) |
+| OCR results by picture | IndexedDB `jet-search-ocr-<vault id>`, store `ocr` | the OCR worker | the user clears site data; a new OCR version reads pictures again |
+| Settings, scopes, frecency, recent searches, the Files settings and Never index list | `data.json` in the plugin folder | `main.ts`, debounced 1 s (the model switch saves at once) | never (it syncs with the vault) |
 | The packed meaning model | `meaning-potion-base-8M.bin` in the plugin folder | the install flow | the user removes it |
+| The OCR packs | `ocr-packs/<pack>/` in the plugin folder, each with its `manifest.json` written last | the OCR install, after the confirm | the user removes them |
 | Counters, the last 20 problems, the last 100 searches, the trace, the kept explanation | memory only | `diag`, `recorder`, `trace`, `keepExplained` | Obsidian quits or Jet is turned off (only the two trace settings are saved) |
 
-`data.json` syncs between devices; the index and model do not, so each device builds its own.
+`data.json` syncs between devices; the indexes, the model and the packs do not, so each device builds its own.
 
 ## 6. Components
 
-The parts, in the order a keystroke meets them, then the optional features. Each one says what it owns, what it deliberately does not, and why the boundary is there.
+The parts, in the order a keystroke meets them, then the features around them, then Files, which has a path of its own beside the notes' at each step. Each part says what it owns, what it deliberately does not, and why the boundary is there. Where a notes part has a Files counterpart, it says so and points to 6.16.
 
 | Part | Files | One line |
 |---|---|---|
-| 6.1 The engine | `src/engine/` | Notes to terms, queries to a ranked list. Pure. |
+| 6.1 The engine | `src/engine/` | Notes to terms, queries to a ranked list. Pure. The files engine uses its analyzer and expansion. |
 | 6.2 The index file | `src/engine/segment.ts` | One `ArrayBuffer` per segment, read in place. |
-| 6.3 The worker | `src/worker/` | The thread boundary, the messages, the sleep. |
+| 6.3 The worker | `src/worker/` | The notes worker: the thread boundary, the messages, the sleep. |
 | 6.4 Getting notes in | `src/index/`, `src/worker/store.ts` | Batches, events, catch-up, IndexedDB. |
 | 6.5 The names tier | `src/tier0/` | Names, aliases and paths inside the keystroke. |
-| 6.6 Merging the two answers | `src/search.ts` | One function puts both answers in one list. |
+| 6.6 Merging the answers | `src/search.ts`, `src/files/ui/session.ts`, `src/files/ui/layout.ts` | One function puts the notes' two answers in one list; another places the files around them. |
 | 6.7 The modal and the host | `src/modal/`, `src/host.ts` | The view, and the one type it talks through. |
 | 6.8 Excerpts, preview, in-note | `src/excerpt/`, `src/preview/`, `src/innote.ts` | The words on your own text. |
 | 6.9 Keys and the double tap | `src/keys/`, `src/shift.ts` | One source for every binding. |
@@ -292,11 +366,14 @@ The parts, in the order a keystroke meets them, then the optional features. Each
 | 6.12 Scopes | `src/scopes/` | Named sets of notes, generated from the vault. |
 | 6.13 Query syntax and filters | `src/filters/`, `src/engine/query.ts` | Typed pieces, chips. |
 | 6.14 Settings and saved data | `src/data.ts`, `src/settings*` | What is saved and how it is read back. |
-| 6.15 Support: the report, Explain and the trace | `src/diag/`, `src/explain/`, `src/engine/explain.ts`, `src/meaning/explain.ts`, `src/modal/explain-pane.ts` | What Jet can say about itself, and why a note is found or not. |
+| 6.15 Support: the report, Explain and the trace | `src/diag/`, `src/explain/`, `src/engine/explain.ts`, `src/meaning/explain.ts`, `src/modal/explain-pane.ts`, `src/files/ui/explain-file.ts` | What Jet can say about itself, and why a note or a file is found or not. |
+| 6.16 Files | `src/files/` | The vault's other files: discovery, readers, the extraction pool, the doc worker, the files engine, OCR, meaning, the window's parts. |
 
 ### 6.1 The engine: how a note becomes terms, and how a query is scored
 
 The engine is `JetEngine` in `src/engine/jet-engine.ts`. It is pure: it takes plain values and returns plain values, with no Obsidian and no DOM, and it reads the clock only as the `now` option (default `Date.now()`). The worker owns one instance; tests build their own.
+
+Most of this section holds for files too. The files engine (`DocEngine`, 6.16) tokenizes with the same `tokenize` and expands a typed word with the same `expand` and typo walk (both now in `src/engine/expand.ts` and `typos.ts`), so a word reaches the same terms in a PDF as in a note. What differs is the unit it counts in (a page, not a note), its fields (a file's own unit 0 instead of a note's name, headings and tags) and its score (6.16).
 
 Two older files stay in the folder: `src/engine/search-index.ts` and `src/engine/text.ts`. They are a simpler first engine (a JSON header and float postings) that the plugin does not import. `test/engine.test.ts` and one benchmark adapter keep it as a baseline to compare against. Do not tune them, and do not read their weights as Jet's (`text.ts` has its own `WEIGHTS`).
 
@@ -600,6 +677,8 @@ The sidecar is small unless many notes are pending. It carries the engine's chan
 
 ### 6.3 The worker and its protocol
 
+This is the notes worker. The doc worker (6.16) is built the same way, a Worker's own side (`doc-worker.ts`) around a router that tests drive directly (`DocRouter`), with a protocol of its own (`files/worker/protocol.ts`) and its own client (`DocClient`); the two share no message and no state.
+
 #### Two files, one reason
 
 | File | Owns | Does not touch |
@@ -610,7 +689,7 @@ The sidecar is small unless many notes are pending. It carries the engine's chan
 
 `Router` takes a store factory and a pair of timer functions, so `test/router.test.ts` runs the whole worker logic with `memoryStore()` and hand-fired timers, with no Worker, no IndexedDB and no waiting. Without the split, nothing but the worker's queue could be tested without a browser. The queue stays in `jet-worker.ts` because it is the one piece that needs to see all pending messages.
 
-The worker code is bundled on its own by the `worker:` plugin in `esbuild.config.mjs` (an IIFE with no externals, since a worker has no Obsidian) and inlined into `main.js` as a string. `JetClient.start` makes a Blob URL from it and starts the Worker, so the plugin stays one file. In tests `test/worker-stub.ts` stands in for that import.
+The worker code is bundled on its own by the `lazy-worker` plugin in `esbuild.config.mjs` (an IIFE with no externals, since a worker has no Obsidian), deflated and carried in `main.js` inside a comment (11.2). `JetClient.start` reads it back, makes a Blob URL from it and starts the Worker, so the plugin stays one file. In tests `test/lazy-worker-stub.ts` stands in for that import.
 
 #### Request and response
 
@@ -690,8 +769,18 @@ The seven rows from `meaning:load` to `answers:rank` belong to search by meaning
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/arch-indexing-dark.png">
-  <img alt="Getting notes in. Obsidian events reach the feeder, which reads notes through gather and sends them through the client to the router in the worker. The router makes fields, the engine updates and saves to IndexedDB, and at start the engine reports modified times back to the feeder for the catch-up." src="assets/arch-indexing-light.png">
+  <img alt="Getting notes and files in. Obsidian events reach the feeder, which reads notes through gather and sends them through the client to the router in the notes worker; the router makes fields, the engine updates and saves to IndexedDB, and at start the engine reports modified times back to the feeder for the catch-up. The same events reach the files feeder, which sends paths and their stat to the doc router; the doc router hands files to the extraction pool, which returns their units, and commits batches to the files engine, saved to the jet-docs database in one transaction." src="assets/arch-indexing-light.png">
 </picture>
+
+Notes and files come in by two lanes that hear the same vault events and share nothing else. This section is the notes lane: a note is small and cached by Obsidian, so it is read on the main thread, in 8 ms slices, and tokenized in the worker. The files lane (6.16, Discovery) reads nothing on the main thread: the files feeder sends a path and its stat once they hold still for 1.5 s, and an extraction worker fetches the bytes. The table below says which part does what for each:
+
+| | Notes | Files |
+|---|---|---|
+| Hears | vault `create`, `modify`, `rename`, `delete`, the metadata cache's `changed`, `editor-change` | vault `create`, `modify`, `rename`, `delete` |
+| Waits | 100 ms after the first change (`COALESCE_MS`) | 1.5 s of stillness per path (`SETTLE_MS`) |
+| Reads on the main thread | the note's text (`cachedRead`) and Obsidian's cache | nothing: the path, size, mtime and resource URL |
+| Catch-up | modified times from the saved index, after a load | the vault's file list in batches of 2,000, once per doc worker |
+| First build | 3 s after the layout is ready, the first time Jet is enabled | when Files is turned on, after its confirm |
 
 #### gather.ts: what it reads, what it does not parse
 
@@ -883,9 +972,9 @@ For a `path` hit, `text` is the path and the ranges span the folder part and the
 
 Measured cost, from `docs/benchmarks.md`: the names index alone takes a typical 0.03 ms per keystroke at 1,000 notes, 0.26 ms at 10,000 and 1.8 ms at 50,000. `test/names.test.ts` holds budgets of 1 ms (p95) for about 2,000 items and 8 ms (p95) for about 20,000.
 
-### 6.6 Merging the two answers
+### 6.6 Merging the answers
 
-Two things answer each keystroke: Tier 0 (synchronous, names) and the worker (asynchronous, full text). `Search.list()` in `src/search.ts` starts both, paints Tier 0 at once, and paints again when the worker replies. `composeHits()` is the one function that merges them. It is pure apart from reading `app.vault` and `data` (frecency), and it is called with whatever has arrived so far: `reply` is `null` for the first paint.
+Two things answer each keystroke for the notes: Tier 0 (synchronous, names) and the worker (asynchronous, full text). `Search.list()` in `src/search.ts` starts both, paints Tier 0 at once, and paints again when the worker replies. `composeHits()` is the one function that merges them. It is pure apart from reading `app.vault` and `data` (frecency), and it is called with whatever has arrived so far: `reply` is `null` for the first paint.
 
 ```mermaid
 flowchart TD
@@ -973,9 +1062,29 @@ Three mechanisms keep a list from jumping under the user's hand:
 
 Excerpts arrive as a second paint of the same rows (`excerpts` map): the row gains its second line. The row count does not change, so nothing moves.
 
+#### Files beside the notes
+
+With Files on, `JetHost.list` does not call `Search.list` itself: it hands the search to `FilesSearch.run` (`src/files/ui/session.ts`) with a callback that runs the notes search. `run` works out from the filters and the scope whether this search wants files at all (`wantsOf`: `kind:note`, `ext:md`, a tag, a property, a link or a note-date filter are about notes; a scope holds files by its folder rules only). If it does, it sends the files query first, so a warm doc worker is already working, then starts the notes search with its own painter.
+
+Every paint then goes through `composeResults` (`src/files/ui/layout.ts`, pure), which takes the notes' entries as `composeHits` made them and places the files:
+
+| Layout | What the list is |
+|---|---|
+| `block` (the default) | the Files line, the notes unchanged, then a `Files` header with its count and the file rows. A note found only by a near spelling, or with only some of the words, is dropped when a file holds the words as typed or all of them |
+| `list` (⌘L, for this window) | the Files line, one `Results` header, then notes and files taking turns by rank (`fuse`): rows that hold the words as typed first, a note first on a tie, then rows found only by a form, a prefix or a near spelling. Notes and files share no score, so ranks are all there is to compare |
+| files only (`kind:files`, `kind:pdf`, `ext:docx`) | one `Results` block of files, no Files line; "Searching files…" and "No files match" are said in the list |
+
+Three timings keep the notes first and the list calm:
+
+1. **The join.** The notes' first paint waits for the files only when the doc worker is already running, and then at most `JOIN_MS` (6 ms). A cold worker never holds the notes. A test drives all three cases ("a warm worker answering within 6 ms", "an answer later than 6 ms", "a cold worker never holds the notes").
+2. **Files arrive below.** After a search's first paint, `JetModal.paint` passes every list through `keepBelowSelection`: a file row may sit above the selected row only if it was above it already; any other moves to just below it. A randomised test checks that the rows above the selection never gain a file.
+3. **A build in progress.** While the doc worker reads, its progress news re-runs the open search at most every 1.5 s (`REFRESH_MS`). The notes are drawn again from their last paint instead of searched again, the file lines shown stay until new ones come, and a refresh that finds what is shown draws nothing.
+
+A file row (`fileItem`) has its kind's icon, its name without the extension (the words marked), a badge (the extension, `Image`, or `by meaning`), the folder and age, where it matched ("page 3 of 12", or "name only") and how many more pages hold the words, and one line from its best page once the doc worker's excerpt comes. The doc worker returns up to 40 hits (200 when filters or a scope will narrow them on the main thread, which drops what they leave out); 20 rows are listed and the first 12 get a line.
+
 #### How stale replies are dropped
 
-Four guards, each at a different layer. None of them is the only one, so each guards a different timing:
+Four guards, each at a different layer, for the notes; the files path has its own at the same layers. None of them is the only one, so each guards a different timing:
 
 | Layer | Guard | What it drops |
 |---|---|---|
@@ -983,6 +1092,9 @@ Four guards, each at a different layer. None of them is the only one, so each gu
 | Client (`JetClient.query`) | Returns `null` when `r.stale` or `r.seq !== this.seq` | A reply for any query but the latest. `Search.list` returns on `null` |
 | Search (`this.current?.text !== text`) | Checked after phrase reads, in `byMeaning`, `answers` and `recovery` | Slow side paths that finished after the user typed on |
 | Modal (`listSeq`) | `refresh()` increments `listSeq` and passes `host.list` a paint that checks `seq === this.listSeq` | Any paint, from any path, belonging to an older call. Also `if (!this.shown) return` in `paint` for results arriving after close |
+| Doc worker (`drainOrder`) | Of the queries that arrived together, all but the newest are answered `stale` unrun | File work for text already replaced |
+| Doc client (`DocClient.query`) | Returns `null` when `r.stale` or `r.seq !== this.seq` | A files reply for any query but the latest |
+| Files search (`FilesSearch.seq`) | Every paint, show and line checks the run's `seq`; `idle()` (the window closed) raises it | A files answer or line for an older search, or after close |
 
 Two side effects of the design are kept out of the main sequence. `JetClient.count` (the "search everywhere" count shown on the recovery screen) sends `seq: 0`, which the worker never treats as stale and which never makes another query stale, because a shared counter once let a recovery count cancel the next keystroke's results. Questions for the meaning search count apart from queries (`nearSeq`) for the same reason: when both are asked for one search, a shared counter made the question cancel the words.
 
@@ -998,11 +1110,11 @@ Three objects sit between Obsidian and the pixels:
 
 `JetModal` extends Obsidian's `Modal`, but draws its own list and does not use `SuggestModal`. The reason in the source: rows are reused across keystrokes, results are never stale, and the selection stays put, none of which a `SuggestModal` list gives. The modal talks to its surroundings only through the `ModalHost` type (declared in the same file). `JetHost` is the real implementation; `InNoteHost` (`src/innote.ts`) is a second one, for searching inside the open note. Tests drive the modal with a small fake host (`test/modal.test.ts`), which is why the boundary is a type and not a class.
 
-The modal never touches the vault, the metadata cache or the worker. The host does not touch the DOM. `ModalHost` carries optional members (`scopes`, `filters`, `meaning`, `actions`, `act`, `create`, `insertLink`, `copyLink`, `renderSettings`, `restore`, `keys`, `sortable`, `explain`), and the modal turns a feature off when its member is absent. `InNoteHost` leaves out `create`, `insertLink` and `copyLink`, and the matching keys do nothing and leave the window open. It also has no `explain`: the in-note window has no explanation pane, no key hint for it and no "Why?" link (6.15).
+The modal never touches the vault, the metadata cache or the worker. The host does not touch the DOM. `ModalHost` carries optional members (`scopes`, `filters`, `meaning`, `actions`, `act`, `create`, `insertLink`, `copyLink`, `renderSettings`, `restore`, `keys`, `sortable`, `explain`, `files`, `filesHint`), and the modal turns a feature off when its member is absent. `files` is set only while Files is on: the layout and its switch, a page's text for the preview, and the Kind menu's counts. `InNoteHost` leaves out `create`, `insertLink` and `copyLink`, and the matching keys do nothing and leave the window open. It also has no `explain`: the in-note window has no explanation pane, no key hint for it and no "Why?" link (6.15).
 
 #### A map of jet-modal.ts, by area
 
-The file is about 2,500 lines. It is one class, plus the entry types and the row renderer. The areas, in file order:
+The file is about 2,800 lines. It is one class, plus the entry types and the row renderer. The areas, in file order:
 
 | Area | What it holds | Main members |
 |---|---|---|
@@ -1017,6 +1129,7 @@ The file is about 2,500 lines. It is one class, plus the entry types and the row
 | Filters | Chips and the bar | `drawFilters`, `addFilter`, `toggleBar`, `drawBar` (Title only, In, Type, Tags, Edited, Filter, Clear) |
 | Scopes | The chip, the kept chips, Auto, the banner, the hover card, widening | `applyChip`, `removeKept`, `removeChip`, `cycle`, `widen`, `drawScope`, `drawKept`, `drawBanner`, `showCard` |
 | Meaning | Words, meaning, both | `meaningState`, `toggleMeaning`, `setMeaningMode` |
+| Files | The Files line and its switch, file rows and their pages, the jump key, the Kind menu, the hint while Files is off | entry types `files` and `files-hint`, `FileInfo` on an item, `morePages` (⇥), `toggleFilesLayout`, `keepBelowSelection` in `paint`, `preview.showFile` |
 | Footer | The hint bar | `footer`, `hintState`, `lab` |
 | Explain | The explanation pane in the preview's place (6.15) | `explainMode`, `sectionOf`, `explainSelect`, `explainNow`, `toggleExplain`, `closeExplain`, `footerExplain`; the pane itself is `ExplainPane` in `explain-pane.ts` |
 | Selection | Move, choose | `select`, `move`, `choose`, `selectable`, `keyOf` |
@@ -1042,6 +1155,7 @@ Other host duties:
 | Remember on close | `closed(text, opened, scope, filters, also)`: bumps scope usage, stores the last scope and filters when Persist filters is on, remembers the search (with its scopes and filters in the form that applies them again), calls `Search.idle()`, saves |
 | Explain a search | the `explain` getter (`run`, `find`, `keep`, `support`): `run` adds the scope names and the path sets the scope and the filters keep, then calls `Explainer.run`; `find` is `findNotes`, which lists up to `SUGGESTIONS` (6) notes whose name has every word typed. The ⌘K list gains "Explain this result" only when an explainer exists |
 | The trace in the settings popover | `traceRow`: how long to record, and a Record or Stop button that follows the trace |
+| Files | with Files on, `list` hands a search to `FilesSearch.run` (6.6) and, for an empty box, wakes the doc worker after the recents paint; `explain.run` sends a file to its own view (6.15); `filesHint` shows, once a session with Files off, how many PDFs and Office files are not searched |
 
 #### Rows and the result list
 
@@ -1101,6 +1215,8 @@ The result is `{ text, marks, line, more, offset }`: `more` feeds the `+N more` 
 
 `Preview` (`src/preview/preview.ts`) shows the selected note: breadcrumb, title, a few properties (`PROPS`: type, status, project, area, created, date, tags), and the section around the hit, rendered by Obsidian, with every hit marked and ticked on a rail.
 
+A file row is shown by `Preview.showFile` instead. Nothing of the file is read for its text: its pages that hold the words are chips, and one page's text comes from the files index (`docs:excerpts` with a width of about 1,600 characters), with the words marked. For a PDF, its page is drawn above the text by Obsidian's own PDF.js (`loadPdfJs`, `src/preview/file-picture.ts`) once the selection has rested 150 ms more, for files up to 64 MB; an image is shown as the picture.
+
 How it is driven:
 
 1. `JetModal.select` calls `schedulePreview()`. The selection must rest for `PREVIEW_REST_MS` (80) before anything renders, so holding an arrow key renders nothing until it stops.
@@ -1135,7 +1251,7 @@ Why a child component per render. `MarkdownRenderer.render` takes a `Component` 
 
 #### One source for every key
 
-`src/keys/keymap.ts` is pure (it only imports a type from Obsidian). `KEY_ACTIONS` is a list of `{ id, what, key }`: 18 actions, each with a default combination. `keyMap(custom)` overlays the user's saved combinations on the defaults, and returns a complete `KeyMap`. Three consumers read it and nothing else decides a key:
+`src/keys/keymap.ts` is pure (it only imports a type from Obsidian). `KEY_ACTIONS` is a list of `{ id, what, key }`: 20 actions (two of them Files'), each with a default combination. `keyMap(custom)` overlays the user's saved combinations on the defaults, and returns a complete `KeyMap`. Three consumers read it and nothing else decides a key:
 
 | Consumer | How it uses the map |
 |---|---|
@@ -1188,7 +1304,7 @@ A second double tap while the window is open does something else. With a scope o
   <img alt="Search by meaning. The confirm step leads to the install, which writes the model file. On the first question the feeder loads the model into the router, which holds the vectors and the answer ranking and saves vectors to IndexedDB. Search sends nearest and answers requests to the router." src="assets/arch-meaning-light.png">
 </picture>
 
-Search by meaning is opt-in. It finds notes that say the same thing in other words ("how do I stop my basil dying" finds a note about watering and cold nights). It runs on the device, with no neural network and no WASM: the model is a table of vectors, and a text's vector is an average of table rows. `src/meaning/` holds the model, the install flow, the note vectors, the settings-side controller and the question rule.
+Search by meaning is opt-in. It finds notes that say the same thing in other words ("how do I stop my basil dying" finds a note about watering and cold nights). It runs on the device, with no neural network and no WASM: the model is a table of vectors, and a text's vector is an average of table rows. `src/meaning/` holds the model, the install flow, the note vectors, the settings-side controller and the question rule. With Files on, a second switch, *Find files by meaning*, gives the same model to the doc worker for block vectors of each page (6.16).
 
 #### The model
 
@@ -1426,10 +1542,14 @@ A typed string is read in three passes, each by a different file.
 | `edited:7d`, `created:2w` | time window | units d, w, m (30 days), y (365). `edited:0d` stays text |
 | `date>YYYY-MM-DD`, `date<...` | date filter | the `date` property, else creation day |
 | `links:[[X]]`, `has:link` | link filters | resolved to the note `X` opens |
-| `title:only` | "Title only" | searches names alone: no worker, no headings, no meaning |
+| `title:only` | "Title only" | searches names alone: no worker, no headings, no meaning; a file is kept by its name |
+| `kind:pdf`, `kind:files`, `kind:note` | kind filter | with Files on: one kind of file (`pdf`, `word`, `sheet`, `slides`, `ebook`, `image`, `text`, `canvas`, `mail`), every file, or notes only. A value that is not a kind stays a property or text |
+| `ext:docx`, `ext:md` | extension filter | files with that extension; `ext:md` is notes |
 | `line:`, `section:`, `block:`, `task:`, `/regex/` | Obsidian Search's own operators | Jet offers a row that hands the search to core Search |
 
-**`key:value` is a filter only for a key the vault uses.** `FilterSets.known` looks up the keys found in every note's front matter (`propertyKeys`, lower-cased, computed once and invalidated on any vault change). `10:30` and `https://...` are therefore text. The built-in keys (`tag`, `tags`, `path`, `edited`, `created`, `links`, `has`, `title`) are always filters. Without this rule, a time or a URL would turn into a chip that matches nothing.
+**`key:value` is a filter only for a key the vault uses.** `FilterSets.known` looks up the keys found in every note's front matter (`propertyKeys`, lower-cased, computed once and invalidated on any vault change). `10:30` and `https://...` are therefore text. The built-in keys (`tag`, `tags`, `path`, `edited`, `created`, `links`, `has`, `title`) are always filters, and so are `kind:` and `ext:` with a value they know. Without this rule, a time or a URL would turn into a chip that matches nothing.
+
+**Filters and files.** The notes' filters reach the notes worker as `allow` paths (below). File hits are filtered on the main thread instead, by `wantsOf` in `files/ui/session.ts`: `kind:` and `ext:` keep their files, `path:` and a scope's folder rules keep files under those folders, `edited:` and `created:` read the file's stat, and a tag, property, link or `date` filter leaves files out, since a file has none of those. When a filter or a scope is on, the doc worker is asked for 200 hits instead of 40, so 20 survive. The filters bar has a Kind menu with Files on: every file, each kind, then notes, with counts.
 
 **`query.ts` against `filters/`.** `parseQuery` is the engine's, simple, and runs in the worker. It still reads `#tag` and `key:value` as their value word, which is what the search sees if a piece was not turned into a chip. `filters/` is the UI model: chips, completion, labels, round-trip back to text (`filterText`), and the test `passes` for each kind. The two are kept apart so the index format does not need a field per property.
 
@@ -1465,6 +1585,18 @@ A typed string is read in three passes, each by a different file.
 | `settings.fixKeys` | boolean | true | Offer the key a misspelt one is close to |
 | `settings.traceMinutes` | one of `TRACE_MINUTES` (5, 10, 15, 30, 60) | 15 | How long a trace runs: for the Record button, the command and the next start |
 | `settings.traceNextStart` | boolean | false | Record a trace from the next Obsidian start. `onload` clears it and saves at once, so it records once |
+| `settings.files` | boolean | false | Files on |
+| `settings.filesLayout` | `block`, `list` | `block` | Files in their own block under the notes, or in one list with them (⌘L changes it for one window only) |
+| `settings.filesMaxMB` | one of 50, 200, 1024, 5120, 0 (no limit) | 200 | Skip files larger than |
+| `settings.filesFamilies` | family id to boolean | `{}` | The file types read, by family (`pdf`, `office`, `ebook`, `text`, `canvas`, `mail`, `legacy`); a family left out keeps its default (the older formats are off) |
+| `settings.filesTextExts` | string[] or null | null | The text and code extensions, when you changed them |
+| `settings.filesSpeed` | `gently`, `balanced`, `fast` | `gently` | Extraction workers: 1, 2 or 3 |
+| `settings.filesMeaning` | boolean | false | Find files by meaning (with search by meaning on) |
+| `settings.filesOcr` | boolean | false | Search text in scans and images; on only after its confirm |
+| `settings.filesOcrLangs` | string[] | `["en"]` | The languages scans and images are read in; English always |
+| `settings.filesOcrPackBase` | URL or null | null | Not in the settings: where the OCR packs are downloaded from instead, for testing; the pins still apply |
+| `settings.filesNever` | `{path, at}[]` | `[]` | Never index: their text is not read, their names stay searchable; follows a rename |
+| `settings.filesHintOff` | boolean | false | The hint that files are not searched, dismissed for good |
 | `opened` | path to `[score, at]` | `{}` | Frecency: score decays with a 30-day half-life; at most `MAX_OPENED` (2000) paths kept |
 | `searches` | string[] | `[]` | Recent searches, newest first, `MAX_SEARCHES` (10) |
 | `indexedAt` | number or null | null | When this vault's index was first built. Null makes the first build start on its own |
@@ -1488,14 +1620,15 @@ Saves: `main.ts` has `save`, a debounce of one second that restarts on each call
 
 #### The settings tab (`settings-tab.ts`, `settings/`)
 
-`JetSettingTab` draws its own interface on every Obsidian version: a header with live numbers, a search box over Jet's own settings, six tabs, one card per feature. All values go through `getControlValue(key)` and `setControlValue(key, value)`, one place per setting, so the tests and the search box use the same path.
+`JetSettingTab` draws its own interface on every Obsidian version: a header with live numbers, a search box over Jet's own settings, seven tabs, one card per feature. All values go through `getControlValue(key)` and `setControlValue(key, value)`, one place per setting, so the tests and the search box use the same path.
 
 | Tab | Contents |
 |---|---|
 | Open & keys | Double-tap key and interval, new tab, the keys in the window (click a key, press another; refused keys say why), link to Obsidian's Hotkeys |
 | Results | Excerpts, preview, persist filters, the key fix |
 | Scopes | "every scope" mode, "when new ones appear", Generate, the list with Edit |
-| Search by meaning | Toggle, question shows, both layout, long searches, answers, Notes (Rebuild), Model (Remove) |
+| Meaning | Toggle, question shows, both layout, long searches, answers, Notes (Rebuild), Model (Remove) |
+| Files | Search files (the switch, which opens *Start reading your files?*), a row per file type, the size limit, where files appear, the speed; Find files by meaning; Search text in scans and images (its confirm, languages, progress, Pause); Skipped files; the Files index (state, size, Rebuild, Pause, Clear) |
 | Index | State, notes, size, Rebuild, Clear |
 | Advanced | Word-form languages, folders to leave out, Report issue (button Open), Trace (length, Record or Stop recording, "Also record the next start"), "Why is a note not found?" (button "Explain a search"), version and build id |
 
@@ -1565,6 +1698,7 @@ Rule 5 (no network) still holds. "Open on GitHub" makes a link and clicks it, an
 | `src/engine/explain.ts` | `explainWords`, `Kit` and the fact types. Pure, no Obsidian |
 | `src/meaning/explain.ts` | `explainMeaning` |
 | `src/modal/explain-pane.ts` | `ExplainPane`: the tabs and the drawing |
+| `src/files/ui/explain-file.ts` | `listedView`, `missingView`, `fileLines`: Explain for a file. Pure |
 
 `JetEngine.explain` (in `jet-engine.ts`) builds a `Kit` of the engine's own lookups and calls `explainWords`, so the explanation reads the index the way a query does. The two are kept apart: `query` does not know `explain` exists.
 
@@ -1604,7 +1738,7 @@ Jet posts nothing. The person reads the page and presses Submit. GitHub reads an
 
 `diag` (`src/diag/diag.ts`) holds counters (`workerStarts`, `workerCrashes`, `sleeps`, `workerSince`), how the saved index opened last (`opened`: `loaded`, `none`, `format-changed` or `error`, with the format found, where it is kept and how long the open took), and `problems`. It is written only when something rare happens, never per keystroke.
 
-A problem is a code, a level (`error` or `warn`), the error's class name, a place and a count. The same problem again in a row only raises the count, and only the last 20 are kept (`MAX_PROBLEMS`). Three functions record one: `fail` (prints as before and records an error), `warned` (prints a warning and records it) and `noted` (records a warning and prints nothing: an error passed over on purpose). Each call site names its own code (`search.words`, `index.open`, `note.open`, `explain.run`, and so on), and a check reads the source to make sure a call sits in a catch or a rejection handler.
+A problem is a code, a level (`error` or `warn`), the error's class name, a place and a count. The same problem again in a row only raises the count, and only the last 20 are kept (`MAX_PROBLEMS`). Three functions record one: `fail` (prints as before and records an error), `warned` (prints a warning and records it) and `noted` (records a warning and prints nothing: an error passed over on purpose). Each call site names its own code (`search.words`, `index.open`, `note.open`, `explain.run`, `files.catch-up`, and so on), and a check reads the source to make sure a call sits in a catch or a rejection handler.
 
 The worker cannot reach `diag`, so it tells the main thread. `tell` in `jet-worker.ts` posts `{ event: { code, level, error, where } }`, with the place prefixed `worker:`, and `JetClient` hands it to `diag.workerEvent`. The codes the worker raises are `index.read`, `index.save`, `index.damaged`, `index.clear`, `vectors.read` and `registry.update`. The main thread adds `worker.error` when the Worker itself fails (the message is cut to its class, `TypeError` and the like, and a line and column in the worker).
 
@@ -1681,6 +1815,16 @@ For words, `explainWords` (`src/engine/explain.ts`) does two things. For each ty
 
 For meaning, `explainMeaning` (`src/meaning/explain.ts`) scores every note in the allowed set against the question's vector and reports the model, how many notes have a vector, whether the model knew any word of the question, the best and the last listed score and, for the note, whether its vector is there (`yes`), has no word the model knows (`none`) or is not made yet or older than the note (`waiting`), with its rank and closeness. With no model in the worker, `Router.explain` answers `{ kind: "meaning", on: false }` and the pane says meaning is not ready.
 
+#### Explain, for a file
+
+With Files on, `JetHost.explain.run` sends a row whose path is not a note to the files side. The search part is explained as for notes (`words` with no note), and the note part is a file's own view:
+
+* **A listed file** (`listedView`) is told from what `FilesSearch` kept for it when it drew the list (`factsOf`): its rank among the rows, how many of the words it has, its best page and other pages with their labels, its score and its best page's score against the list's best (1 is the best), when it was last read (`docs:file`'s `readAt`), and, when the search went by meaning, how it was found and its closest page and block. The tab is named *This file*, and the setup table says the search looked in notes and files.
+* **A file you expected** (`missingView`) asks the doc worker for the file's row (`docs:file`) and says, in this order, why it is not listed: it is under Never index (with *Search again*); the index does not know it yet; it is still being read; it is skipped or failed, with the reason in words (with *Never index* and *Retry*, or *Index anyway* for a file over the size limit); or it is searchable but does not hold the words, or ranks below the last row listed. The *A file I expected* tab suggests files by name as well as notes.
+* It never shows page text: counts, labels and the reason only. Its buttons act through `act` (`never`, `again`, `anyway`, `retry`), and its lines go into the report with the rest of the explanation, tagged unless the names box is ticked.
+
+**The report and Files.** The report says little about Files, on purpose. Its Vault line counts every file beside the notes. A problem the Files code catches on the main thread is recorded with `noted` under its own code (`files.catch-up`, `files.configure`, `files.meaning`, `files.ocr`), so it shows under Problems as a code and a class. The doc worker has no `tell`: what it catches stays in its replies (a file's reason, a failed commit rejecting its request). The trace has no Files events, and the recorder does not count files searches. The doc worker's own counts (files by state, segments, size, the pool's kills and crashes, OCR's pages done) are in the Files settings tab.
+
 #### Explain: keeping it for the report
 
 The pane's "Report issue" button calls `io.keep(result)`, which is `keepExplained` in `src/explain/last.ts`: a module-level variable holding the `Explained`, and nothing else. Then `io.support()` opens the report window with `added` true. `collect` reads `keptExplained()?.lines(opts.explainNames)`: the lines come out with tags (`word#1`, `note#1`, `scope#1`, a filter by its kind) unless the person ticked "Search text and note names". The explanation stays kept, and goes into any later report, until a newer one replaces it or Jet is turned off (`keepExplained(null)` in `onunload`). Asking for the report window again closes the one open, and `onunload` closes it too.
@@ -1715,66 +1859,222 @@ The cost tests are checks on the code, not timings: a timing check is noise on a
 
 ### 6.16 Files
 
-Opt-in (`settings.files`, off by default). Everything under `src/files/`. It is a second search, with its own worker, index, database and window parts; the notes path never waits for it, and with Files off none of it runs: not the worker, not a listener, not the readers' code.
+Files searches the vault's other files beside the notes. It is behind one setting (`settings.files`, off by default) and lives under `src/files/`. It is a second search with its own worker, index, database and window parts, built to the same rules as the notes path: nothing at start, nothing read on the main thread, never a stale answer, nothing in the vault. The notes path never waits for it. With Files off none of it exists: `plugin.files` is `null`, so there is no worker, no database and no work on vault events (the event handlers' one branch sees `null`), and the doc, extraction and OCR workers' code is never unpacked from `main.js` (11.2).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/arch-files-dark.png">
+  <img alt="Files in detail. On the main thread the files feeder sends paths and their stat to the router in the doc worker, the window sends queries, and the OCR run passes pictures to the OCR worker and its text back to the router. In the doc worker the router hands jobs to the extraction pool, whose nested workers run the readers under budgets and a watchdog, and commits pages to the files engine, which saves to the jet-docs database; the optional vector stage runs after the words and saves its vectors there too. The OCR engines load their packs from the plugin folder and keep results by content in a database of their own." src="assets/arch-files-light.png">
+</picture>
 
 #### The parts
 
 | Part | Where | Thread | What it does |
 |---|---|---|---|
-| `JetFiles` | `files/files.ts` | main | The plugin's handle: starts the doc worker on the first files search (or when the window opens, `warm`), runs the catch-up once per worker, passes settings, sends queries. |
-| Files feeder | `files/discovery/feeder.ts` | main | Reads nothing. A vault event records a path; it is sent when its stat has been still for `SETTLE_MS` = 1.5 s. The catch-up lists the vault in 8 ms slices, 2,000 paths a batch. |
-| Online-only guard | `files/discovery/online.ts` | doc worker asks main | On macOS, a file whose size is above 0 and whose blocks on disk are 0 is stored online only: it is not read (a read would download it) and is listed as `sync`, checked again after a minute, ten minutes and an hour. |
-| Doc client | `files/worker/doc-client.ts` | main | Starts the doc worker from source kept deflated in `main.js` (pack85, about 5 bytes for 4) and sends the extraction workers' source with it. |
-| Doc worker | `files/worker/doc-worker.ts` | doc worker | Answers queries at once (`drain.ts`: the newest first, an older one behind it is answered as stale), everything else through the router. The writer is the window holding the Web Lock `jet-docs/<vault>`; any other window opens read-only. |
-| Router | `files/worker/router.ts` | doc worker | The job table (one row per file: `queued`, `reading`, `indexed`, `failed`, `skipped`), the batches, commits, merges, rebuilds, excerpts, the skipped list, OCR's to-do list and its commits. Works in short steps (`pace`) so a query waits at most one. |
-| Extraction pool | `files/pool/` | nested workers | One to three workers (*Gently*, *Balanced*, *Fast*), one file each. Budgets per read (`FILE_LIMITS`: the size limit, 6,000 units, 5 MB of text, 512 MB inflated, 20 s; 90 s on Retry). A watchdog terminates a worker past its time or one that stopped beating; a worker is replaced after a big file, a number of files, or any failure. While typing (`hold`), one file at a time. |
-| Readers | `files/readers/` | extraction worker | Plain functions from a byte source to units. Registry by extension; a shared zip, XML, compound-file and budget layer. PDF has its own parser, decoders and page text extraction; JBIG2 and CCITT decoders are ported from pdf.js. Older formats (doc, xls, ppt, msg, mobi, iWork) are read only with their setting on. |
-| Files engine | `files/engine/` | doc worker | Segments of units (a page, slide, sheet block or chapter slice, and unit 0 for the name, folders and properties). Postings point at units; a file's units are contiguous, so its score is summed from its pages in one pass. Same analyzer, word forms and typo walk as the notes engine. Merges copy bytes. |
-| Store | `files/worker/store.ts` | doc worker | IndexedDB `jet-docs/<vault>`: `files`, `segments`, `manifest`, `text` (each file's unit text, deflated, in chunks), `vectors`. A commit writes its segment, the manifest, the rows and the text in one transaction. |
-| Vector stage | `files/meaning/` | doc worker | Only with *Find files by meaning* on: block vectors of each file's stored text, after the words, in short steps; fused with the words for a question. |
-| OCR | `files/ocr/` | OCR worker, main | Packs, install, routing, the queue, the run, the cache, the engines. See below. |
-| Window parts | `files/ui/` | main | The Files line, the files block or one list, kinds and `kind:` / `ext:`, the preview of a page, the settings, the confirms, Skipped files, Explain for a file. |
+| `JetFiles` | `files/files.ts` | main | The plugin's handle, made when the layout is ready with Files on, or when Files is turned on. Opens the doc worker on the first call (`ready`), runs the catch-up once per worker, passes the settings (`DocConfig`), sends queries, and looks again at files waiting for sync. |
+| Files feeder | `files/discovery/feeder.ts` | main | `DocFeeder`. Reads nothing: records paths from vault events, sends them once still, and lists the vault for the catch-up. |
+| Online-only check | `files/discovery/online.ts` | main, asked by the doc worker | On macOS desktop, a file whose size is above 0 and whose blocks on disk are 0 is an iCloud Drive placeholder. |
+| Doc client | `files/worker/doc-client.ts` | main | `DocClient`: starts the doc worker from its packed source, sends the extraction worker's source with `docs:open`, keeps `seq` for queries, answers the worker's asks, hears its progress. |
+| Doc worker | `files/worker/doc-worker.ts`, `drain.ts` | doc worker | The Worker's own side: takes the Web Lock, builds the pool and the router, and orders what arrives (`drainOrder`). |
+| Doc router | `files/worker/router.ts` | doc worker | `DocRouter`: the job table, the batches and commits, merges, recovery, Rebuild, Pause, Never index, excerpts, the phrase check, the skipped list, OCR's to-do list and its commits. |
+| Extraction pool | `files/pool/pool.ts`, `extract-worker.ts`, `extract.ts` | doc worker, nested workers | One to three workers, one file each, a watchdog outside them. |
+| Readers | `files/readers/` | extraction worker | Pure functions from bytes to units. |
+| Files engine | `files/engine/` | doc worker | `DocEngine`: segments of units, the two-level score, merges that copy bytes. Pure. |
+| Store | `files/worker/store.ts`, `textstore.ts` | doc worker | IndexedDB `jet-docs/<vault>`, one transaction per commit. |
+| Files by meaning | `files/meaning/` | doc worker | Block vectors after the words, fused with them for a question. |
+| OCR | `files/ocr/` | main, OCR worker | Packs and their install, routing, the queue, the run, the engines, the cache. |
+| Window parts | `files/ui/`, `src/preview/file-picture.ts` | main | `FilesSearch` and `composeResults`, kinds and `kind:` / `ext:`, file rows and the preview of a page, the confirms, Skipped files, Explain for a file. |
 
-#### A file, from the vault to a search
+#### Discovery
 
-1. The feeder sends `{ path, size, mtime, url }`. The router compares it with the job table: a new file is searchable by name at once (a names-only entry), and is queued.
-2. The router hands queued rows to the pool (files under 1 MB first, then the newest), and marks each `reading` with an in-flight marker in the stored row. A crash mid-read leaves the marker: at the next open the file is read again alone, and after `MAX_ATTEMPTS` = 2 it is left out as `crashed`.
-3. The reader returns units, flags (`needs-ocr`, `truncated`, `garbled`) and the pages OCR should read. The router tokenizes a page at a time, and a batch becomes a segment; a commit stores it with the rows and the text.
-4. A file that could not be read gets a reason (`pool/reasons.ts`) and is listed in Skipped files. Its name stays searchable.
-5. A query searches the segments, sums each file's pages, and returns the best pages with their labels; the window asks for the excerpts of the shown rows. A quoted phrase or a Chinese or Japanese run is checked against the stored text, page first.
+`DocFeeder` is the only part that learns about files, and it learns only what Obsidian's own file list says. `main.ts` calls `files.touch` on vault `create`, `modify` and `delete` and `files.rename` on `rename`, next to the notes feeder; the metadata cache's events are not used (they are about notes).
+
+| Event | What happens |
+|---|---|
+| A file of a kind that is on is created or changes | `touch` records the path with its size and mtime and a due time `SETTLE_MS` (1.5 s) ahead, and arms one timer for the earliest due path. When it fires, a path whose stat moved since is given another 1.5 s; one that held still is sent (`docs:changed`). A file being written or synced is therefore sent once, when it is done. |
+| A file is deleted, or moved into an excluded folder | sent as `docs:deleted` once due. |
+| A rename | the path waits as a rename and is sent as `docs:renamed` (the row keeps its id; the text is kept until the file is read again under its new name). Renamed to a kind that is off: a delete. A new file renamed before it settled is sent once, under its new name. |
+| The catch-up | once per doc worker (the first files search of a session starts it, after the query is sent, so listing the vault never holds the first answer). It yields first, then walks `vault.getFiles()` in slices of 8 ms, keeps files of kinds that are on and not excluded, and sends `docs:diff` batches of 2,000. The last batch is marked `done`; the router drops rows for paths it did not see. |
+| A file type turned on or off | the doc worker is told (`docs:config`) and the vault is listed again (`relist`), so files of a kind turned on come in and the others leave. A change of speed makes the files object and its worker again, on the same index. |
+
+Which extensions are read is the settings' choice (`wantedExt` in `ui/families.ts`: a family per row, the text and code list editable). Pictures are read only with OCR on, because only OCR finds words in them. Excluded folders are Jet's and Obsidian's (`excluder`, as for notes); Never index is the doc router's, so a file under it keeps its name searchable.
+
+**Online-only files.** When the doc worker opens with `onlineOnly`, the router asks the main thread before each read (`ask: online`). A file that is online only is given the reason `changing` and its URL is forgotten, so it is not read until its next stat comes. It is listed under *Waiting for sync*. `JetFiles.watchSync` looks at such files again after 1 minute, 10 minutes and an hour, then each hour (`SYNC_CHECKS_MS`), by touching them so the 1.5 s wait runs again. A file that changes while it is read (its bytes are longer or shorter than listed) waits the same way.
+
+#### The readers
+
+Every reader keeps one contract (`readers/types.ts`): bytes (or a ranged byte source) and limits in, a `FileReadResult` out (5.2), no Obsidian, no DOM, no network, no Node. A reader checks its limits as it goes and either stops with the `truncated` flag or throws a typed `ReadError` (`limit`, `timeout`, `corrupt`, `encrypted`, `unsupported`). `ReaderRegistry` maps extensions to readers; `READER_CATALOG` (`catalog.ts`) lists the same ids, versions and extensions so the doc worker knows them without loading any reader (a test holds the two equal); `exts.ts` is the main thread's list for discovery (another test holds it equal).
+
+| Reader | Extensions | Units |
+|---|---|---|
+| `pdf` | pdf | one per page; Jet's own parser (`pdf/doc.ts`, `lexer.ts`, `crypt.ts` for files encrypted without a user password), fonts and CMaps for the text, page images for OCR (`scan-images.ts`), JBIG2 and CCITT decoders ported from pdf.js. Pages with no text layer, or text that is glyph soup, are flagged and listed for OCR |
+| `docx`, `xlsx`, `pptx` | Word, Excel, PowerPoint and their macro, template and show variants | the document in parts, a sheet in blocks of rows, a slide each; speaker notes and comments as `extra` |
+| `odf` | OpenDocument text, sheets, slides, drawings and their flat forms | as the Office readers |
+| `epub`, `fb2`, `html` | ebooks and web pages | a chapter each, a long one in parts |
+| `rtf`, `tex`, `bib`, `ipynb`, `subtitles` | RTF, LaTeX, BibTeX, Jupyter notebooks, `srt` and `vtt` | windows of text, cells, entries |
+| `eml`, `mbox` | mail | a message each, a long one in parts |
+| `text`, `code`, `csv`, `json`, `canvas`, `excalidraw` | plain text, source code, data and canvases | windows of text ("lines 40–80") |
+| `doc`, `xls`, `ppt`, `msg`, `mobi`, `iwork` | the older formats (`office/legacy/`) | only with the older formats setting on; with it on, Word, Excel and PowerPoint files also read the legacy documents embedded in them, and are read again when it changes |
+| `image` | png, jpg, webp, gif, bmp, tif | unit 1, empty, listed for OCR |
+
+The shared code is in `readers/common/` (zip with an inflate budget, XML, compound files, the per-read budget) and `readers/enc/` (text encodings, detected when a file does not say). Each reader has a `version`; a row read by an older version is queued again at open (`requeueStale`), and its old entry answers until then.
+
+#### The extraction pool and its budgets
+
+`ExtractionPool` lives in the doc worker and runs one to three extraction workers, each a nested Worker made from the source the main thread sent with `docs:open`. The size is the Speed setting (*Gently* 1, *Balanced* 2, *Fast* 3; `poolSize`, a quarter of the cores, is used only when none is given). A worker says hello with the readers it carries, then reads one job at a time: it fetches the bytes from the resource URL (streamed into one buffer of the listed size, or read in ranges where a stream is missing, each reply checked by its length), runs the reader under the job's limits, cuts a result that overshoots them (`clampResult`), and beats every 250 ms with the units and bytes so far.
+
+| Budget (`FILE_LIMITS`, `pool/budget.ts`) | Value |
+|---|---|
+| Input size | the user's "Skip files larger than" (200 MB by default; 50 MB, 1 GB, 5 GB or no limit), never more than 2,000 MB, what one `ArrayBuffer` holds |
+| Units | 6,000 |
+| Text out | 5 MB of characters |
+| Bytes unzipped or inflated, in all | 512 MB |
+| Wall time | 20 s, or 90 s on a Retry |
+
+| Watchdog and recycling (`pool.ts`) | Rule |
+|---|---|
+| Past its time | a job running past its time budget plus 2 s of grace has its worker terminated and replaced; the file is `timeout` |
+| Stopped beating | a job that began beating and then sent none for 15 s is stopped the same way |
+| A worker that dies | the file it was reading is a crash |
+| Recycling | a worker is replaced after 200 files, after a file over 30 MB and after any failed read, so what one hostile file left behind never meets the next |
+| Cannot start | three failures in a row before a hello: workers cannot start here, and the pool gives up instead of waiting for ever |
+| A crash suspect | runs alone, nothing beside it |
+| Held | after a query (`hold`, 150 ms), one file at a time; then as many as the pool has workers |
+
+A reader may also take a ranged byte source over the file instead of its bytes (`readSource`, offered for files of 8 MB and more, in blocks of 256 KB); no reader does yet, so every file is held whole while it is read.
+
+The pool knows no format and the readers know no pool: a job names a reader, and the reader only sees its bytes and limits. That is why a reader's bug can at worst lose one file.
+
+#### The doc worker and its router
+
+The doc worker's own side (`doc-worker.ts`) does three things before the router sees a message:
+
+1. **The writer lock.** At open it asks for the Web Lock `jet-docs/<vault>` with `ifAvailable`. The window that gets it holds it for the worker's life and writes; any other window's doc worker opens the same database read-only (`writer: false`): it answers queries and writes nothing. Without `navigator.locks` it writes.
+2. **Queries first.** Messages that arrived together are drained in one turn (`drainOrder`): every query a newer one replaces is answered `stale` unrun, the newest query is handled now, and everything else follows in a later turn in the order it came. A query also calls `router.hold()` the moment it arrives.
+3. **Progress.** After a change of state it posts its `DocStats` at most every 400 ms, and the last state always goes out.
+
+`DocRouter` does the work in short steps. Every long stretch (recording 250 rows of a catch-up, tokenizing a file a page at a time, building or merging a segment in chunks, deflating page text a chunk at a time) yields once 2 ms have passed (`pace`), so a query waits for one step at most. Writes are serialised through one chain (`locked`), so two commits never interleave.
+
+| Step | What the router does |
+|---|---|
+| A file comes in (`diff`, `changed`) | a new path gets a row (`queued`) and a names-only entry, committed before any file is read, so it is searchable by name at once. A changed stat queues the row again; an unchanged one stays |
+| Its turn | `next` takes queued rows in bands: files under 1 MB first, then the newest, then the smallest |
+| Before the read | the online-only ask; then a rule check (no reader, Never index, over the size limit leave it out with its reason and its name); then the row is written `reading` with the in-flight marker, its attempts counted |
+| The read | the pool's outcome. A fetch that failed is tried once more with the main thread's `readBinary`, below 50 MB |
+| A good read | tokenized a page at a time (`docInputSteps`), at most 3,000,000 terms per file; added to the batch with its page text; a reason kept when it is only partly searchable (`over-text`, `no-text`, `ocr-needed`) |
+| A failed read | `changing`: queued again for the next stat. Killed by the watchdog or a dead worker, under 2 attempts: queued again, alone. Otherwise left out with its reason (`crashed` for a second death), its name searchable |
+| The batch is full | 64 files or 250,000 terms: built into a segment in steps, then committed with the manifest, the rows and the text in one transaction |
+| Nothing in flight | the last batch and the waiting names are committed, then a merge if one is due |
+
+**Recovery at open.** `load` reads the manifest, the segments and the rows. A manifest of another `DOC_INDEX_VERSION` clears the database and the files are read again. A row still `reading` with its in-flight marker was being read when the worker, the pool or the window died: with fewer than `MAX_ATTEMPTS` (2) it is queued to be read alone (`solo`), so nothing else is blamed; otherwise it is left out as `crashed`. A row `reading` without the marker was read but not committed and is simply queued. A row marked indexed whose entry is missing is read again, an entry with no row is dropped, and segments the manifest does not name are deleted. Every file not yet indexed gets its names-only entry back.
+
+**Rebuild, Pause, Never index, Clear.** Rebuild everything queues every row again; its old entry answers until the new one lands, so results never go blank. Rebuild changed only starts the work a catch-up already queued. Pause lets what is being read finish and starts nothing new. Never index leaves a file out with its name searchable; taking the rule back reads it again; the rule follows a rename. Clear empties the database, and the next listing of the vault builds the index again.
+
+The doc router's 22 requests:
+
+| `op` | Fields | Reply | Sent when |
+|---|---|---|---|
+| `docs:open` | `vaultId`, `poolCode`, `config` | `DocStats` | the first call of a new doc worker (`JetFiles.ready`) |
+| `docs:config` | `config` (`maxFileBytes`, `legacy`, `never`, `stemming`) | `{ ok }` | a Files setting or Never index changes |
+| `docs:diff` | `items`, `done` | `{ ok }` | the catch-up, 2,000 files a batch |
+| `docs:changed` | `items` | `{ ok }` | the files feeder, for files that held still |
+| `docs:deleted` | `paths` | `{ ok }` | the files feeder |
+| `docs:renamed` | `from`, `to` | `{ ok }` | the files feeder |
+| `docs:query` | `seq`, `text`, `limit`, `kinds?`, `meaning?` | `DocQueryReply` | each search with Files on (`FilesSearch.run`) |
+| `docs:excerpts` | `text`, `items` (path and unit), `terms?`, `width?` | `DocExcerpt[]` | the lines for the first file rows, and a page's text for the preview |
+| `docs:meaning` | `model` or null | `DocMeaningStats` | Find files by meaning turned on or off, or the model changed |
+| `docs:skipped` | none | `SkippedFile[]` | Skipped files, and the look at files waiting for sync |
+| `docs:retry` | `paths`, `anyway?` | `{ ok }` | Retry and Index anyway |
+| `docs:file` | `path` | `DocFileState` or null | Explain, for a file |
+| `docs:read-at` | none | `[path, mtime][]` | the Rebuild confirm, to count what changed |
+| `docs:estimate` | none | `Estimate` | `JetFiles.remaining`: the work left, by kind, calibrated on this computer (nothing in the window asks for it yet) |
+| `docs:rebuild` | `mode` (`all` or `changed`) | `{ ok }` | Rebuild |
+| `docs:pause` | `on` | `{ ok }` | Pause and Resume |
+| `docs:ocr-todo` | `sig?` | `OcrTodo[]` | the OCR run, for what is left to read |
+| `docs:ocr` | `commit` | `{ ok }` | the OCR run, with the text of some pages of a file |
+| `docs:stats` | none | `DocStats` | the Files settings, the window's Files line |
+| `docs:langs` | none | `FoundLang[]` | the OCR Languages window |
+| `docs:idle` | none | `{ ok }` | tests: resolves when no job is left |
+| `docs:clear` | none | `{ ok }` | Clear in the Files settings |
+
+#### The files engine
+
+`DocEngine` (`files/engine/engine.ts`) holds a list of segments, each with a tombstone per file. There is no delta: a batch is a segment, and a file read again is replaced (its old copy marked dead). It uses the notes engine's `expand` (exact, prefixes of the last word, word forms in the chosen languages, compounds, typos) on each segment, so a word reaches the same terms in a PDF as in a note.
+
+| Rule | Detail |
+|---|---|
+| Units, not files | postings point at units; a file's units are contiguous in a segment, so a file's score is summed from its pages in the same pass and its best pages are known at once (`PAGES`, 3, are listed) |
+| Two levels | a file's score is its BM25 over the counts summed from its pages, plus its best page's BM25 (`MU` 1), each divided by the most it could reach for the query. `B_UNIT` and `B_FILE` 0.75, `B_META` 0.5, `K1` the notes' 1.2 |
+| The file's own words | unit 0 (name without extension, folders, title, the reader's unit 0) counts `META_WEIGHT` 5 times a page; the properties unit (author, subject, keywords, publisher) counts `PROPS_WEIGHT` 0.5 |
+| Every word on one page | a file with every word on one page comes before one with them only spread over its pages, which counts `SPREAD` 0.3; with no file holding every word, any word, scaled by the share it has |
+| Typos | only for a word held by fewer than 3 units (`TYPOS_BELOW`), towards terms held by at least 2 units (`TYPO_MIN_DF`) unless a term held once is all there is; no near spellings for a word held as typed, or for numbers |
+| Short prefixes | a one- or two-letter last word expands to at most 8 terms (`SHORT_PREFIX_LIMIT`), the commonest |
+| Word forms | off by default in the engine; the doc worker is given the notes' languages (`stemming` in `DocConfig`), and a form counts in full only in a file whose pages are in that language (a bit per language per file, told from the first 20,000 words of its pages, not its name) |
+| Kinds | the engine can keep only files of some reader kinds (`kinds` on `docs:query`), but the window does not ask for it: `kind:` and every other filter are applied to the hits on the main thread |
+
+The segment layout (`files/engine/segment.ts`, magic `DOC1`, layout `VERSION` 2) has the sections of the notes layout, at 8-byte aligned offsets in a 32-word header: the terms (one UTF-8 string, code-unit offsets, sorted by UTF-16 code unit), `df` in units, postings per term per unit (`varint(gap * 2 + (tf > 1))`, then `varint(tf - 2)` only when tf is over 1), the units (length, file, number, kind: meta, body, ocr, props), the files (first unit, id, kind, mtime, size, page count, length, languages) and stats (sums and counts of unit and file lengths, so segments combine their averages exactly). No positions, no stemming. Segments hold file ids, never paths.
+
+**Merges copy bytes.** `mergeSteps` writes the live files of several segments into one by copying each term's postings byte for byte and rewriting only the first gap of each list. A merge is identical, byte for byte, to a build of the same files, which a test checks. `wantsMerge` is true with more than 1 + `MAX_SMALL` (3) segments, or when a segment has a quarter of its files dead; a merge folds every segment but the biggest, or all of them when the biggest is a quarter dead. A file deleted or replaced while a merge runs stays dead in the new segment.
+
+Measured on 10 million words of invented text (`npm run bench:files`, `docs/benchmarks.md`): built in 10 batches in 1.9 s and merged in 0.6 s on the Mac, 25.6 MiB, two words from one page 0.89 ms and the start of a word 3.7 ms at the 95th percentile, the right file first for every one of 300 searches by words from one page.
+
+#### The files index on disk
+
+`idbDocStore(vaultId)` keeps one IndexedDB database per vault, `jet-docs/<vaultId>`, apart from the notes index, so a notes rebuild never touches it.
+
+| Store | Holds |
+|---|---|
+| `files` | the job table: one `FileRow` per file (id, path, size, mtime, state, reason, attempts, the signature of what read it, kind, pages, the first unit of each text chunk, OCR's pages and the ones done, when it was read) |
+| `segments` | the segments' buffers, by id |
+| `manifest` | the live segments in order, the dead files of each, the next ids, `DOC_INDEX_VERSION` (6) and when it changed |
+| `text` | each file's unit text, deflated, in chunks of about 64,000 characters keyed `fileId:chunk`, so an excerpt inflates one chunk (16 are kept decoded) |
+| `vectors` | block vectors by meaning, one record per group of files embedded together (only while it is on) |
+
+A commit (`commit`) writes the new segments, the manifest, the rows and the text in one transaction, so a crash leaves the old state or the new one, never a mix. Segments the manifest does not name are deleted at open. A signature is `size:mtime:reader@version` (with `+legacy` for a reader that read embedded legacy documents): a file whose stat or reader changed is read again. The chaos test kills the doc router at 100 random points of a build with changes, deletes and renames, with a pool of one and of three, and checks every time that each file has one row and one entry.
 
 #### OCR
 
 | Step | What | Where |
 |---|---|---|
-| Offer | What was found (pages, pictures) and what would be downloaded, per lane, with the time with and without WebGPU | `ocr/offer.ts`, `ui/confirms.ts` |
-| Packs | Engines and models in packs; each pack's `manifest.json` lists its files' SHA-256 and size, and each manifest's SHA-256 is pinned in `ocr/pins.ts`. Downloaded from the `v1` tag of `eknowledger/jet-search-packs`, checked, then written to `<plugin folder>/ocr-packs`, manifest last | `ocr/packs.ts`, `ocr/install.ts` |
-| Route | Scanned PDF pages go to Tesseract (PP-OCR when the vault's main script is Chinese, Japanese or Korean). Pictures go to a checker first and, when it sees text, to PP-OCR; pages in Arabic, Greek, Tamil and other scripts are read by Tesseract too, and both texts are kept | `ocr/route.ts`, `ocr/langs.ts` |
-| Queue | One picture at a time, only while the user is idle; pause and resume; counts and time left | `ocr/queue.ts`, `ocr/run.ts` |
-| Read | Decode within caps (JPEG 2000 through the pack's OpenJPEG, CCITT and JBIG2 masks, TIFF pages), run the lane, try the fallback when it reads poorly, then the picture turned (upside down; a quarter turn for pages photographed sideways), keep the better reading | `ocr/core.ts`, `ocr/lanes.ts`, `ocr/pageimage.ts`, `ocr/tiff.ts` |
-| Engines | Tesseract (tesseract-wasm) and PP-OCR models on ONNX Runtime, WebGPU first, the CPU when it fails | `ocr/ppocr.ts`, `ocr/ocr-worker.ts` |
-| Cache | Results by the SHA-256 of the picture's bytes and the engines that read it, in IndexedDB `jet-search-ocr-<vault>` | `ocr/cache.ts` |
-| Back to the index | `ocrCommit`: the file is indexed again from its stored units with the read pages added, and the pages are marked done (`ocrDone`, with the OCR signature: a new engine or new languages read them again) | `worker/router.ts` |
+| Offer | Turning on *Search text in scans and images* opens a confirm: what was found (scanned pages, pictures), what would be downloaded per engine, and the time as a range with and without WebGPU. Nothing is fetched before its button | `ocr/offer.ts`, `ocr/estimate.ts`, `ui/confirms.ts` |
+| Packs | Engines and models in packs; each pack's `manifest.json` lists its files' SHA-256 and size, and each manifest's SHA-256 is pinned in `ocr/pins.ts`. Downloaded with `requestUrl` (GET only) from the `v1` tag of a separate packs repository (`PACK_BASE`), each manifest and file checked, then written to `<plugin folder>/ocr-packs`, the manifest last, so a pack whose manifest is on disk is complete. A file whose hash differs is never stored and never run | `ocr/packs.ts`, `ocr/install.ts` |
+| To do | When the doc worker opens, `OcrRun` asks `docs:ocr-todo` for the pages and pictures still to read, by file, with the signature of what reads now (`ocrSignature`: OCR's version and the models the languages pick) | `ocr/run.ts`, `worker/router.ts` |
+| Route | Scanned PDF pages go to Tesseract, or to PP-OCR when the vault's main script is Chinese, Japanese or Korean. Pictures go to a checker first ("is there text?") and, when it sees text, to PP-OCR. A picture that is a page (12 lines or more) in a script Tesseract reads better (Arabic, Greek, Tamil, Hindi and others) is read by Tesseract too, and both texts are kept. A reading under 0.6 confidence tries the other engine when there is one | `ocr/route.ts`, `ocr/langs.ts`, `ocr/lanes.ts` |
+| Queue | One picture at a time, only after 2 s without a key anywhere in Obsidian or a files search (`ActivityIdle`), with pause and resume, counts and the time left | `ocr/queue.ts` |
+| Read | In the OCR worker, its own Worker started by the main thread with the packs it is given (each checked again against the pin compiled into it). A PDF page is fetched by URL and page number and decoded there (JPEG, JPEG 2000 through the pack's OpenJPEG, CCITT and JBIG2 masks; TIFF pages), within caps of 64 MB and 25 million pixels; a picture's bytes are read by the vault adapter and handed over. A reading that comes out poor is tried with the picture turned (upside down; a quarter turn for a wide one) and the better kept. A page read with confidence under 0.65 counts as no text | `ocr/client.ts`, `ocr-worker.ts`, `core.ts`, `pageimage.ts`, `tiff.ts` |
+| Engines | Tesseract (tesseract-wasm) and PP-OCR models on ONNX Runtime, WebGPU first, the processor when it fails. A picture past its time (60 s, plus a grace) kills the worker; the next picture starts a fresh one | `ocr/ppocr.ts`, `ocr/lanes.ts` |
+| Cache | Results by the SHA-256 of the picture's bytes and the engines that read it, in IndexedDB `jet-search-ocr-<vault>`, so a copy, a renamed file or a rebuilt index is not read again | `ocr/cache.ts` |
+| Back to the index | `docs:ocr`: the file is indexed again from its stored units with the read pages added (its old entry answers until then) and the pages are marked done with the signature. A file changed since its pages were listed is left alone; its new read lists them again. Pages read by another OCR version or for other languages are read again | `worker/router.ts` |
 
-#### Numbers
+#### Files by meaning
 
-| Name | Value | Where |
+*Find files by meaning* shows only with search by meaning on and its model installed. `JetFiles.syncMeaning` sends the packed model to the doc worker (`docs:meaning`), and null to turn it off and drop the vectors. With it off nothing of it exists in the doc worker (`MeaningRoute`).
+
+* **Block vectors** (`meaning/blocks.ts`). After a file's words are searchable, the stage (`meaning/stage.ts`) reads its stored page text back and cuts each page's word pieces into blocks of at most 256 (`BLOCK_PIECES`), read in slices of 4,000 characters. A block's vector is the mean of its pieces' rows, as for a note, but only the first 128 numbers (`FILE_DIMS`), normalized and kept as int8: 128 bytes a block, at most 255 blocks a page. It runs in short steps, only while no word work waits. A file read again, or given OCR text, is embedded again.
+* **The flat scan** (`meaning/plane.ts`) finds every live file's closest block, and the mean and spread of the whole population.
+* **Fusion** (`meaning/fuse.ts`). For a question (the notes' rule, `meaning/question.ts`) or a long search when those go by meaning, each route's score is turned into how far it stands above its population (z = (score - mean) / spread), over every file, and the two are added. Ranks are not fused, so a weak meaning list cannot outvote a strong words list. A hit found by meaning alone carries the `by meaning` badge.
+
+#### Files in the window
+
+| Part | Where | What it does |
 |---|---|---|
-| `SETTLE_MS` | 1,500 ms | `discovery/feeder.ts` |
-| Catch-up slice and batch | 8 ms, 2,000 paths | `discovery/feeder.ts` |
-| `DEFAULT_MAX_FILE_BYTES` | 200 MB; the hard cap is 2,000 MB (one ArrayBuffer) | `pool/budget.ts` |
-| `FILE_LIMITS` | 6,000 units, 5 MB of text, 512 MB inflated, 20 s | `pool/budget.ts` |
-| `RETRY_TIME_MS` | 90 s | `pool/budget.ts` |
-| `MAX_ATTEMPTS` | 2 | `worker/router.ts` |
-| `TIFF_MAX_PAGES` | 1,000 | `ocr/tiff-pages.ts` |
+| `FilesSearch` | `ui/session.ts` | One search with Files on: decides from the filters and scope whether files are wanted (`wantsOf`), asks the doc worker first, runs the notes search, waits at most `JOIN_MS` (6 ms) for a warm worker before the first paint, keeps 20 file rows (`FILE_ROWS`) after the main thread's filters, asks lines for the first 12, and follows a build with `refresh` at most every 1.5 s, drawing nothing when nothing changed |
+| `composeResults` | `ui/layout.ts` (pure) | The Files line, the notes as they painted, then the Files block; or one list (`fuse`); or files alone. `keepBelowSelection` keeps a late file under the selected row |
+| Kinds | `ui/kinds.ts` | A file's kind from its extension (`pdf`, `word`, `sheet`, `slides`, `ebook`, `image`, `text`, `canvas`, `mail`), its badge, icon and "page 3 of 12", with no reader on the main thread |
+| Rows and keys | `modal/jet-modal.ts` | ↵ opens at the page (`files/open.ts`, `ui/open.ts`), ⇥ shows three more pages, ⌘⇧↓ jumps to the files, ⌘L switches the layout for the window, the Kind menu in the filters bar |
+| Preview | `src/preview/preview.ts`, `file-picture.ts` | A file's pages that hold the words as chips and a page's text from the index; a PDF's page drawn by Obsidian's PDF.js (`loadPdfJs`) after 150 ms of rest, for files up to 64 MB, and an image as the picture |
+| Confirms | `ui/confirms.ts` | *Start reading your files?* (the work by kind, the time as a range, the disk, the speed) and *Rebuild the Files index?*, and OCR's confirm and Languages window |
+| Skipped files | `ui/skipped.ts` | Groups by reason in a fixed order (scans and images, password, over a limit, damaged, not supported, too long, waiting for sync), three rows each, Retry, Index anyway and Never index with Undo. The list is virtual, so 10,000 rows cost about what 37 do |
+| Settings | `settings-tab.ts` (tab Files), `ui/api.ts` | The file types, the size limit, where files appear, the speed, Find files by meaning, scans and images, Skipped files, and the index card with Rebuild, Pause and Clear. `FilesUiApi` is the one typed place the window, the settings and the dialogs ask |
+| Explain | `ui/explain-file.ts` | A listed file, or a file you expected (6.15) |
+| The hint | `src/host.ts` | With Files off, once a session, how many PDFs and Office files are not searched, with Set up Files… or never again |
 
 #### How it is tested
 
-95 test files under `test/files/`: the readers against invented files (`pdf/`, `office/`, `text-readers`, `enc/`), the engine (`engine.test.ts`, with save and load), the router with its pool, OCR commits and the job table (`router*.test.ts`), the pool's budgets and watchdog (`pool.test.ts`, `chaos.test.ts`), discovery and the online-only guard (`discovery`, `online`), OCR's routing, packs, queue and lanes (`ocr/`), and the window parts (`ui-*.test.ts`). `npm run bench:files` measures the engine at 10 million words (see benchmarks).
+80 test files under `test/files/`, 721 tests: the readers against invented files built in the tests (`pdf/`, `office/`, `text-readers`, `enc/`, `office/hostile` for bombs and damaged files), the engine (`engine.test.ts`: the layout, merges byte for byte, languages, ranking, save and load, and a check that single pages rank as the notes engine ranks the same text), the router with its store in `fake-indexeddb`, its pool, OCR commits and the job table (`router*.test.ts`), the pool's budgets and watchdog with stand-in workers (`pool.test.ts`), the 100 random kills (`chaos.test.ts`), discovery and the online-only check (`discovery`, `online`, `jetfiles`, `doc-client`), the drain order (`drain`), OCR's routing, packs, queue, run and lanes (`ocr/`), files by meaning (`meaning/`), and the window parts against the Obsidian mock (`ui-*.test.ts`). `npm run bench:files` measures the engine at 10 million words.
 
 ## 7. Control flow
 
-The important events, followed through the parts of section 6. The failure paths are in 7.6.
+The important events, followed through the parts of section 6. 7.1 to 7.8 follow a note's paths, with the Files steps where they join (a start, a keystroke, a failure); 7.9 to 7.13 follow a file's own: Files turned on, a file changing, a files query, OCR, and a skipped file. The failure paths are in 7.6.
 
 ### 7.1 Plugin start and the first index
 
@@ -1831,6 +2131,8 @@ The sequence shows start-up from `onload` to "ready" in both cases. What the use
 | Build finished | `indexedAt` saved; the status line clears; headings/tags matching from the cache stops (the index covers them) |
 | Later starts | Index card says "Saved; loads on the first search". The first search loads the saved index (views over one buffer, a few ms), then catches up by modified time: only changed notes are read |
 | 10 minutes without a search | `wake`'s timer saves the index, stops the worker, resets the feeder. The next search starts it again |
+| Files on, layout ready | `plugin.files` is made (`newFiles`): the files feeder starts listening through the vault handlers, and nothing else runs. `test/main.test.ts` ("with Files on, waits for the first files search before starting its worker") asserts no `jet-search-files` worker yet |
+| Files on, the window opens | the recents paint, then `filesApi.wake()` starts the doc worker and opens its index, so the first files answer does not wait for loading. The first files search starts the catch-up (7.9) |
 
 Rules behind the sequence:
 
@@ -1844,7 +2146,7 @@ Rules behind the sequence:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/arch-keystroke-dark.png">
-  <img alt="One keystroke. The key reaches refresh, then Search.list. The names index answers in the same frame and composeHits paints the first list. The query goes to the router and engine in the worker, hits come back to composeHits, and excerpts are cut for the first rows." src="assets/arch-keystroke-light.png">
+  <img alt="One keystroke. The key reaches refresh, then the files search, which sends the query to the doc worker first and then calls Search.list. The names index answers in the same frame and composeHits paints the first list. The query goes to the router and engine in the notes worker and the hits come back to composeHits. The doc router's file hits come back to the paint. Lines for the rows come last." src="assets/arch-keystroke-light.png">
 </picture>
 
 ```mermaid
@@ -1877,10 +2179,10 @@ sequenceDiagram
   S->>P: paint (rows gain their excerpt line)
 ```
 
-The sequence shows one keystroke with no stale cases: a synchronous paint from Tier 0, then the worker's reply, then the excerpts.
+The sequence shows one keystroke with no stale cases and Files off: a synchronous paint from Tier 0, then the worker's reply, then the excerpts. With Files on the same sequence runs inside `FilesSearch.run`, which sends the files query just before step 3 and holds the first paint at most 6 ms for a warm doc worker; 7.11 follows the files side.
 
 1. **The key.** The input's `input` event calls `JetModal.refresh()` directly. There is no debounce: the worker's latest-wins rule does that job. `refresh` finishes any filter pieces into chips, parses the typed scope name, works out the meaning mode, increments `listSeq`, and calls `host.list`.
-2. **The host.** `JetHost.list` wakes the worker (resetting the ten-minute sleep timer) and calls `Search.list`.
+2. **The host.** `JetHost.list` wakes the worker (resetting the ten-minute sleep timer) and calls `Search.list`, or, with Files on, `FilesSearch.run`, which sends `docs:query` first and then calls `Search.list` with its own painter (6.6).
 3. **Names, in the same call.** `Search.list` works out the allowed set (scope and filters), strips the operators for names (`namesQuery`), and calls `NameIndex.match` with `limit: 40`. If the index is still building, `MetaIndex.match` runs too. Typical cost of the names index alone is 0.26 ms at 10,000 notes (1.8 ms at 50,000), measured in Node.
 4. **First paint, synchronous.** `compose(tier0, null, ...)` builds the Titles block. `paint` runs inside the same event handler: the pooled rows are refilled and the previously selected note stays selected. In the in-Obsidian comparison (real key events, a result list watched until it settles), the first change of the list lands a median 4.0 ms after the last key at 10,000 notes (3.4 ms at 1,000), including the wait for the next painted frame. If Tier 0 has nothing yet, the status reads "Searching...".
 5. **The worker.** The same call awaits `feeder.ensure()` (instant once the index is open; the first search after launch also opens it from IndexedDB, 31 ms at 10,000 notes) and sends the query with a new `seq`. If another query is already queued behind it, the worker answers it as stale without running it. The engine alone takes a typical 0.18 ms per keystroke at 10,000 notes (1.6 ms at the 95th percentile).
@@ -2054,6 +2356,15 @@ What can go wrong, what the user sees, and what the code does. Most of these are
 | Jet is turned off while `onload` waits for data | No leftover timers or listeners | `unloaded` and `built` flags; every timer is registered for cleanup | `main.ts` |
 | A quoted phrase search reads many notes | The list appears when the reads are done | After the awaits, `list()` checks the box still holds the same text | `Search.list` |
 | A very large note or heading | It is indexed up to a limit | The body is cut at `MAX_BODY_CHARS`, a heading at `MAX_HEADING_CHARS` | `fields.ts` |
+| The doc worker throws or stops | The notes search carries on; the Files line says none found for that search | `DocClient` rejects pending calls and stops; `JetFiles` forgets its open and catch-up, so the next call starts a new worker, opens the index and catches up | `doc-client.ts`, `files.ts`, `FilesSearch.run` |
+| A file hangs, loops or eats memory in its reader | The file is listed as too long or crashed in Skipped files; other files go on | The watchdog terminates the extraction worker past its time or after its beat stops; the file is tried once more alone, then left out | `pool.ts`, `DocRouter.finish` |
+| The window dies while files are read | At the next start, the files in flight are read again one at a time; the one that did it is left out as crashed | The in-flight marker on each row | `DocRouter.load` |
+| A file changes while it is read, or is stored online only | It waits under *Waiting for sync* and is read once it holds still | `changing`, the 1.5 s wait, the online-only ask, looks after 1 minute, 10 minutes and an hour | `DocFeeder`, `DocRouter.dispatch`, `JetFiles.watchSync` |
+| A file is encrypted, damaged or of a variant no reader handles | It is listed under its reason; its name is searchable | A typed `ReadError` becomes a reason; anything else is a reader bug | `extract.ts`, `pool/reasons.ts` |
+| A files index of another layout | The files are read again; the old index is cleared | `DOC_INDEX_VERSION` checked at open | `DocRouter.load` |
+| A second window on the same vault | It answers from the index; it reads and writes nothing | The Web Lock `jet-docs/<vault>` | `doc-worker.ts` |
+| An OCR pack's manifest or file does not match its pin | The install stops; nothing of that pack is stored or run | `checkManifest`, `checkFile` before writing | `ocr/packs.ts`, `ocr/install.ts` |
+| An OCR engine hangs on a picture | That picture fails; the next starts a fresh OCR worker | The client kills the worker past the picture's time | `ocr/client.ts` |
 | The worker catches an error and carries on (a save, a read of the saved index, a vector read) | Nothing at the time; the report lists it under Problems | `tell` posts an event with a code, the error's class and its place; `JetClient` hands it to `diag.workerEvent` | `jet-worker.ts`, `Router.caught`, `jet-client.ts` |
 | An error is caught on the main thread | The same as before; the report lists it | `fail`, `warned` or `noted` print or not, and keep a code, the class and the place, never the message | `src/diag/diag.ts` |
 | The explanation cannot be made | "Jet could not explain this search. Try again, or use Report issue to report it." | The answer is dropped, the problem is recorded as `explain.run` | `ExplainPane.ask` |
@@ -2126,6 +2437,129 @@ The diagram follows one question from the pane to the drawn answer. Nothing befo
 9. **Add to the report.** "Report issue" in the pane keeps the result (`keepExplained`) and opens the report window with `added`. The explanation shows as the Explain section, marked.
 10. **Close.** ⌘⇧E again, Esc (a typed note name first), "‹ Results", or closing the window. `ExplainPane.close` raises the token and clears the timer, so an answer still on its way is dropped.
 
+### 7.9 Files turned on, and the first read
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as you
+    participant T as settings tab
+    participant P as plugin main.ts
+    participant F as JetFiles and DocFeeder
+    participant D as doc worker (DocRouter)
+    participant X as extraction pool
+    participant I as IndexedDB jet-docs
+
+    U->>T: turn on Search files
+    T->>T: estimate from Obsidian's file list (no read, no worker)
+    T->>U: Start reading your files? (work by kind, time, disk, speed)
+    U->>T: Start reading
+    T->>P: settings.files = true, save, setFiles(true)
+    P->>F: newFiles, catchUp
+    F->>D: start the worker, docs:open (with the extraction worker's source)
+    D->>D: take the Web Lock jet-docs/vault, write
+    D->>I: load manifest, segments, rows (none yet)
+    loop the vault in 8 ms slices
+        F->>D: docs:diff, 2,000 files
+        D->>I: rows queued, names-only entries
+    end
+    F->>D: docs:diff done
+    loop small files first, then newest
+        D->>I: row reading, in-flight marker
+        D->>X: job (URL, reader, budgets)
+        X-->>D: units, flags
+        D->>D: tokenize a page at a time
+        D->>I: every 64 files, segment, manifest, rows, text in one transaction
+        D-->>P: progress (at most every 400 ms)
+    end
+```
+
+1. **The confirm.** Turning on *Search files* never starts anything by itself. `confirmBuild("first")` asks `FilesUiApi.estimate()` for the work from Obsidian's file list (files by family and kind, their bytes, a time range for each speed and the disk the index will take), and `BuildConfirm` shows it. Nothing is read before *Start reading*.
+2. **The files object.** `setFiles(true)` makes `JetFiles` (`newFiles`), with the file types, the size limit, the speed and Never index from the settings, and calls `catchUp()`.
+3. **The worker.** The first call starts the doc worker from its packed source (11.2) and sends `docs:open` with the extraction worker's source. The doc worker takes the Web Lock, builds the extraction pool (no extraction worker starts before a file is to be read) and the router, and loads its database: empty the first time.
+4. **The listing.** `DocFeeder.catchUp` yields a turn, then walks the vault's files in 8 ms slices and sends batches of 2,000. The router records them 250 at a time with a turn between, so a search typed now is answered between steps. Each new file gets a row and a names-only entry, committed before any file is read: names are searchable within the first commit.
+5. **The reads.** The router's job loop hands queued files to the pool, small files (under 1 MB) first, then the newest. Each row is written `reading` with the in-flight marker before its job goes out. The pool reads up to its size at once, one at a time while a query has held it.
+6. **Commits.** Every 64 files or 250,000 terms, the batch is built into a segment in steps and committed with the manifest, the rows and the page text in one transaction. Each commit tells the window (`progress`), whose Files line says "still reading" and how many were found so far, and the open search is run again at most every 1.5 s.
+7. **The end.** When nothing is queued, the last batch and names are committed and a merge runs if one is due. With Find files by meaning on, the vector stage starts; with OCR on, the OCR run asks for its to-do list (7.12).
+
+A later start of Obsidian with Files on reads nothing until the window opens or a files search runs: the doc worker loads the saved index, and the first files search starts a catch-up that queues only files whose size, date or reader changed.
+
+### 7.10 A file changes
+
+1. **The event.** `vault.on("modify")` (or `create`) calls `files.touch(f, "upsert")`, beside the notes feeder's own `touch`. `DocFeeder.touch` keeps nothing but the path, its size and mtime, and a due time 1.5 s ahead.
+2. **The wait.** When the timer fires, a path whose stat moved since is given another 1.5 s. A file still being written, synced or saved in parts waits until it holds still.
+3. **The send.** `docs:changed` with the path, its stat and its resource URL. The router compares the stat with the row: the same stat changes nothing; a new one queues the row again (its attempts reset, its old reason cleared). The file's old entry stays searchable meanwhile.
+4. **The read.** As in 7.9, steps 5 and 6. When the new entry is committed, the old copy in its segment becomes a tombstone; once a quarter of a segment is dead, or there are too many small segments, a merge copies the live postings into a new one.
+5. **A delete** is sent after the same wait as `docs:deleted`: the row, its entry and its text go in one commit. **A rename** is `docs:renamed`: the row keeps its id and its entry (segments hold ids, not paths), and the file is read again for its new name; a Never index rule follows the path. A rename onto another file's path drops that file first.
+
+A file changed while the doc worker was not running is found by the next catch-up, by its stat. A file whose stat changes while it is being read is not indexed from those bytes: it is queued again.
+
+### 7.11 A files query
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant M as JetModal
+    participant S as FilesSearch
+    participant C as DocClient
+    participant D as doc worker
+    participant N as Search (notes)
+    participant L as composeResults
+
+    M->>S: run(text, filters, scope, paint, notes)
+    S->>S: wantsOf(filters, scope folders)
+    S->>C: query(text, limit 40 or 200), seq n
+    C->>D: docs:query
+    D->>D: hold the pool 150 ms
+    S->>N: notes search, with the files' painter
+    N-->>S: Titles block (same frame)
+    alt the doc worker is warm
+        S->>S: wait at most 6 ms
+    end
+    S->>L: notes, files so far
+    L-->>M: paint the Files line and the notes
+    D-->>C: hits (or stale)
+    C-->>S: reply, or null if not the latest seq
+    S->>S: filters on the main thread, 20 rows
+    S->>L: notes, files
+    L-->>M: paint the files below, never above the selection
+    S->>C: excerpts for the first 12 rows
+    C->>D: docs:excerpts (one chunk each)
+    D-->>S: a line per row
+    S->>L: same rows, with lines
+    L-->>M: paint
+```
+
+1. **Wanted or not.** `wantsOf` reads the filters and the scope. A search for notes only (`kind:note`, a tag, a property) runs the notes search alone, and nothing is asked of the doc worker.
+2. **Asked first.** The query is sent before the notes search starts, with a new `seq`, and with `meaning: false` when the window shows this search by words only. `limit` is 40, or 200 when a filter or a scope will drop hits on the main thread.
+3. **In the doc worker.** The message calls `router.hold()` as it arrives: no new file starts for 150 ms, and the pool reads one file at a time meanwhile. `drainOrder` answers older queries that arrived with it as stale and handles the newest at once. `DocRouter.search` runs `query` (the files engine), then, when the text asks for words as written (a quoted phrase, a run of Chinese or Japanese characters, a date or time in parts), keeps only the files with a page that holds them, reading the best pages' text first and then up to 8 MB of stored text over the first 60 files. A file name typed with its extension (`report.pdf`) searches the name's words in files with that extension. With Find files by meaning on and a question, the answer is words and meaning fused (6.16).
+4. **The notes, meanwhile.** The notes search runs as in 7.2, with `FilesSearch`'s painter. Its first paint waits for the files only when the doc worker is running, and then at most 6 ms.
+5. **The reply.** `DocClient.query` returns `null` for a stale reply or an older `seq`. `FilesSearch` checks its own `seq`, drops hits the filters, the scope's folders or the file's stat leave out, and makes 20 rows with their best pages.
+6. **The paint.** `composeResults` places them (6.6). `keepBelowSelection` keeps any file that would land above the selected row just below it.
+7. **The lines.** `docs:excerpts` for the best page of the first 12 rows, with the reply's `terms` so the query is not run again. The router reads the one text chunk that holds each page (16 decoded chunks are kept), cuts a line with the notes' `cutExcerpt`, and returns it with its label and "of" count. The same rows are painted again with their lines.
+
+The preview of a file row asks for a page's worth of text the same way (`width`), and a PDF's page itself is drawn by Obsidian's PDF.js from the file, after the selection rests 150 ms.
+
+### 7.12 OCR while the computer is idle
+
+1. **Turned on.** *Search text in scans and images* opens its confirm: the scanned pages and pictures found, the packs each engine needs and their size from the pins, and the time as a range. After the confirm, `Ocr.install` downloads each pack's manifest, checks it against its pin, downloads each file, checks it against the manifest, and writes the pack to `ocr-packs`, the manifest last.
+2. **The start.** `startOcr` runs when the doc worker has opened its index (`onOpened`), never at Obsidian start. It makes an `OcrRun` with the language plan and its signature, and listens for keys anywhere in Obsidian and for files searches, each of which pokes it.
+3. **The list.** `docs:ocr-todo` returns, per indexed file, the pages only OCR can read that are not done by this signature (a picture is its unit 1).
+4. **The wait.** The queue takes one picture at a time, and only after 2 seconds without a poke.
+5. **The read.** A scanned PDF page goes to the OCR worker as the file's resource URL and the page number; the worker fetches and decodes it. A picture's bytes are read by the vault adapter and handed over. The cache is asked first, by the SHA-256 of the picture's bytes and the route. The engine runs; a poor reading tries the picture turned, or the other engine. A picture past its time kills the OCR worker; the next one starts a fresh worker.
+6. **The commit.** The text of a file's pages goes back with `docs:ocr`. The router reads the file's stored units, replaces the read pages, tokenizes the file again a page at a time and puts it in the next batch, as a read would be; its old entry answers until the new one is committed. The pages are marked done with the signature. Pages read with no text, or with confidence under 0.65, are done with no text.
+7. **Pause and progress.** Pause holds the queue after the picture in hand. The Files settings show pages and images read and the time left, redrawn at most once a second.
+
+Turning OCR off, or Files off, stops the run, the queue and the OCR worker. A new OCR version or other languages change the signature, so pages read before are listed again and read again (the cache serves those it still knows).
+
+### 7.13 A skipped file and Retry
+
+1. **Left out.** A file that cannot be read gets one reason (`pool/reasons.ts`): from a rule before the read (`no-reader`, `never`, `over-size`), from a reader's typed error (`over-limit`, `timeout`, `corrupt`, `password`, `unsupported`), from the pool (`crashed` after a second death, `reader-bug` for an untyped throw, `unreadable` for a failed fetch), or from what the read found (`no-text`, `ocr-needed`, `over-text` for a file indexed in part). A rule or a limit leaves the row `skipped`, a fault of the file `failed`; a file indexed in part stays `indexed` with its reason. Its name stays searchable.
+2. **Listed.** *Skipped files* (`SkippedModal`) asks `docs:skipped` and groups the files by reason in a fixed order (scans and images, password, over a limit, damaged, not supported, too long, waiting for sync), three each and then "Show N more". Only the rows in view are in the page.
+3. **Retry.** `docs:retry` queues the files again with the longer time budget (90 s instead of 20 s). *Index anyway* (for files over the size limit) also lifts the size limit for those files. A file waiting for sync is looked at again at once.
+4. **Never index.** Acts at once, with Undo in a notice for ten seconds. The rule goes to `settings.filesNever` and to the doc worker (`docs:config`); the file's text leaves the index and its name stays.
+5. **Again by itself.** A skipped or failed file is read again when its size, date or reader version changes, or when the limit that stopped it is raised.
+
 ## 8. Invariants, and where they are enforced
 
 A rule is only a rule if something fails when it is broken. Each row names the code or the test that holds it. Where the only enforcement is a comment, the row says so.
@@ -2189,9 +2623,9 @@ A rule is only a rule if something fails when it is broken. Each row names the c
 | A trace keeps numbers and codes only, never a word of a search or a name | A recording left on for ten minutes must hold nothing private | `Trace.add` takes numbers and a label that is a code; `recorder` packs a query's length, not its text; `test/trace-proof.test.ts` ("keeps only codes and numbers, over names, searches and errors that are all invented secrets"), `test/trace-feed.test.ts` ("hears of a caught error by its code only, never its message", "keeps only how long a search was (255 at most), never its text") |
 | The GitHub link stays within `URL_BUDGET`, and Jet posts nothing: it opens a link and the person presses Submit | A link that is too long fails on GitHub's side, and the report must not leave the device by Jet's own call | `issueLink` fills `what`, then `support`, each only while the link fits; `openLink` clicks an `<a>`; no `fetch`, `requestUrl` or `window.open` in `src/diag/` (by reading, no test forbids it); `test/issue-link.test.ts` ("never goes over the budget, whatever the text", "keeps the report out of the link when it would make the link too long, and says so"), `test/diag-collect.test.ts` ("opens a bug report on GitHub ... and waits for the person to submit") |
 | The first build is delayed and happens once | A burst of work at the first frame slows the start | `FIRST_BUILD_DELAY_MS`, the `indexedAt === null` check; `qa-lifecycle.test.ts` ("the first build's timer goes with the plugin") |
-| No network except the model download, and only after you confirm | Notes stay on the device; trust | `MeaningConfirm` before `install`; only `install.ts` calls `requestUrl`; the model URL is built from `MODEL.revision`. "Open on GitHub" is not a request from Jet: it clicks a link and Obsidian hands the address to the browser (6.15) |
+| No network except the model and OCR downloads, and only after you confirm | Notes and files stay on the device; trust | `MeaningConfirm` and `OcrConfirm` before their installs; only the two `install.ts` files (`meaning/`, `files/ocr/`) call `requestUrl`; the model URL is built from `MODEL.revision`, each pack's from `PACK_BASE` and checked against its pin (8.4). "Open on GitHub" is not a request from Jet: it clicks a link and Obsidian hands the address to the browser (6.15) |
 | A downloaded model is the pinned one | A changed or substituted file would feed wrong vectors or unknown bytes into a parser | SHA-256 in `install.checks` before `packModel`; pinned revision in `fileUrl` (no test covers the rejection path) |
-| The index and vectors stay outside the vault | Never synced, never in a backup of notes | `idbStore` in `worker/store.ts`; the model is in the plugin folder, not the vault |
+| The indexes and vectors stay outside the vault | Never synced, never in a backup of notes | `idbStore` in `worker/store.ts`, `idbDocStore` in `files/worker/store.ts`, the OCR cache; the model and the OCR packs are in the plugin folder, not the vault |
 | Settings migrations never lose data: a bad or old value falls back, it does not throw or erase | A hand-edited or synced `data.json` must not break start | `normalizeData` field by field; `test/data.test.ts`, `qa-data.test.ts`, `keys.test.ts` |
 | Install, removal and the meaning switch are saved at once | A debounced save lost the record when Obsidian quit right after | `Meaning`'s `save` callback; `meaning.test.ts`, `qa-meaning.test.ts` |
 | A model file that cannot be used turns meaning off and never stops word search | One optional feature must not take the core down | `loadMeaning` catch and `onMeaningBroken`; `qa-data.test.ts`, `qa-meaning.test.ts` |
@@ -2206,6 +2640,34 @@ A rule is only a rule if something fails when it is broken. Each row names the c
 | Private Obsidian APIs are optional and guarded | Obsidian may rename or remove them | `internals.ts` (every member `?.`); fallbacks to the dialog |
 | Timed tests run serially | Parallel files make a time bound fail at random | `test` / `test:timed` scripts |
 
+### 8.4 Files
+
+| Rule | Why | Enforced by |
+|---|---|---|
+| With Files off nothing of it runs: no doc worker, no database, nothing done on vault events; with it on, nothing until the window or the Files settings open, or Files is turned on | Files is opt-in, and most sessions never use it | `plugin.files` is `null` while off; the vault handlers' one `this.files?.` branch; `test/main.test.ts` ("with Files off makes nothing for files...", "with Files on, waits for the first files search before starting its worker") |
+| Turning Files on reads nothing before its confirm | Reading a vault's files is minutes of work and disk | `BuildConfirm` before `setFiles(true)`; `test/files/ui-settings.test.ts` ("off by default: one card, the switch off; turning it on asks first and reads nothing before Start") |
+| A file is never read on the main thread; the main thread sends paths and stat | A PDF parse or an unzip on the page would freeze typing | `DocFeeder` reads no file; readers run only in extraction workers; `test/files/discovery.test.ts`, `test/files/catalog.test.ts` ("the readers the files worker knows before an extraction worker starts") |
+| A path is sent only once its stat has held still for 1.5 s | A file being written or synced must not be read half done | `SETTLE_MS` in `DocFeeder.fire`; `test/files/discovery.test.ts` ("sends a path 1.5 s after its last event, once", "waits again while the file's stat still moves") |
+| The catch-up never holds the first files answer | Listing a large vault would delay the first search | `JetFiles.search` sends the query before `catchUp`; the feeder yields before it lists; `test/files/jetfiles.test.ts` ("sends a search before it starts the catch-up..."), `test/files/discovery.test.ts` ("gives the window a turn before it lists the vault...") |
+| A file stored online only is never read | Any read downloads all of it | `onlineOnly` asked before each read; `test/files/router.test.ts` ("never reads a file stored online only..."), `test/files/online.test.ts`, `test/files/doc-client.test.ts` ("always answers whether a file is online only...") |
+| Every read has a budget, and a watchdog outside the reader enforces the time | A hostile or broken file must cost one file, not the machine | `FILE_LIMITS`, `ExtractionPool` (grace, stall, terminate); `test/files/pool.test.ts` ("stops a worker that runs past the time budget...", "stops a worker that stopped beating..."), `test/files/office/hostile.test.ts` |
+| A worker is replaced after its quota, a big file or any failure | What one file left behind must never meet the next | `recycleAfter`, `recycleBytes`; `test/files/pool.test.ts` ("replaces a worker after its quota, after a big file and after a failed read") |
+| A file that dies in its reader twice is left out, and only that one | A crash loop must not stop the build, nor blame the files beside it | the in-flight marker, `solo`, `MAX_ATTEMPTS`; `test/files/router-pool.test.ts` ("after the window dies with three files in flight, reads each again alone; only the culprit is left out"), `test/files/router.test.ts` ("after a crash, reads again alone what was in flight...") |
+| A crash at any point loses nothing and indexes nothing twice | The index must survive Obsidian being killed mid-build | one transaction per commit, the manifest, recovery in `DocRouter.load`; `test/files/chaos.test.ts` ("loses or duplicates nothing when killed at 100 random points") |
+| A new file is searchable by its name before its text is read, and a skipped file keeps its name | A file must never vanish from search because it is slow or unreadable | names-only entries, committed first; `test/files/router.test.ts` ("makes new files searchable by name before their text is read", "leaves out a binary file and a big one with a reason, keeping their names") |
+| Queries are answered ahead of the work, and an older query behind a newer one is answered stale | Typing must not wait for a catch-up slice or a commit | `drainOrder`, `pace`; `test/files/drain.test.ts`, `test/files/router.test.ts` ("records a catch-up of thousands of files in steps, with a turn for queries between them") |
+| The notes' first paint waits at most 6 ms for files, and never for a cold doc worker | Files must never slow the notes | `JOIN_MS`, `api.warm()`; `test/files/ui-session.test.ts` ("the notes' first paint and the files") |
+| After a search's first paint, no file row lands above the selected row | The row under your hand must not move | `keepBelowSelection` in `JetModal.paint`; `test/files/ui-layout.test.ts` ("over random paints, every selected row keeps the same rows above it, files never added"), `test/files/ui-modal.test.ts` |
+| A files merge is byte for byte a build of the same files | A merge must never change an answer | `mergeSteps` copies postings; `test/files/engine.test.ts` ("is identical to a build of the same files, byte for byte", "leaves out dead files as a build without them would...") |
+| A file read again stays live after a save and load, wherever a merge put it | A restart must not bring back an older copy | `DocEngine.load` follows the saved dead lists; `test/files/engine.test.ts` ("keeps a file read again live after a save and load...") |
+| Single pages rank as the notes engine ranks the same text | One analyzer and one expansion for both | `test/files/engine.test.ts` ("ranks single pages as Jet ranks the same text as notes (top 10 overlap of 95% or more)") |
+| One window per vault writes the files index | Two writers would corrupt the job table | the Web Lock `jet-docs/<vault>` in `doc-worker.ts` (by reading; no test runs two windows) |
+| An index of another layout is cleared and read again | No migration, as for notes | `DOC_INDEX_VERSION` in `DocRouter.load` |
+| The extraction workers' readers and the main thread's extension list agree | Discovery must send what a reader takes, without loading readers | `READER_CATALOG`, `FILE_EXTENSIONS`; `test/files/catalog.test.ts`, `test/files/discovery.test.ts` ("knows the same extensions as the reader registry, without loading a reader") |
+| An OCR pack runs only if its manifest matches the pin and each file its manifest | A changed or substituted engine must never run | `checkManifest`, `checkFile`, the pins compiled into the OCR worker; `test/files/ocr/packs.test.ts` ("accepts the pinned manifest and refuses one byte changed", "refuses a file whose hash differs and keeps nothing of its pack", "never opens a stored file whose bytes changed") |
+| OCR waits for the user to be idle and reads one picture at a time | OCR is slow; it must never compete with typing | `ActivityIdle`, the queue; `test/files/ocr/queue.test.ts` ("waits while the user is busy and runs when idle", "is idle only after a quiet time") |
+| Opening a file found by Files never runs a program | A vault can hold scripts; ↵ on a result must not execute one | `openWay` in `files/ui/open.ts`; `test/files/ui-open.test.ts`, `test/files/open.test.ts` |
+
 ## 9. Lifecycle and teardown
 
 What is made when, and what releases it. The plugin never keeps a timer, a listener or a worker that its own unload cannot reach.
@@ -2216,7 +2678,7 @@ What is made when, and what releases it. The plugin never keeps a timer, a liste
 
 1. `loadData()`; if the plugin was already unloaded while it waited, return and make nothing.
 2. `normalizeData`; `register` the listener that follows the trace (`trace.onChange`); if `traceNextStart` is set, clear it, save at once and start the trace (the one opt-in exception to "nothing at start"); `setMac(Platform.isMacOS)` for key hints.
-3. Make `Feeder`, `ScopeKeeper`, `Search`, `ScopeWatcher`, `JetHost` (with an `Explainer`, which only holds its dependencies), `Meaning` and wire their callbacks (`onReady`, `client.onCrash`, `feeder.onChanged`, `host.meaning`, `host.support`). The `JetClient` exists but has no worker yet.
+3. Make `Feeder`, `ScopeKeeper`, `Search`, `ScopeWatcher`, `JetHost` (with an `Explainer`, which only holds its dependencies), `Meaning` and wire their callbacks (`onReady`, `client.onCrash`, `feeder.onChanged`, `host.meaning`, `host.support`). The `JetClient` exists but has no worker yet. `wireFiles` makes `FilesUiApi` and `FilesSearch` and gives them to the host; both answer nothing while `plugin.files` is `null`.
 4. `addCommand` six times (Search notes, Search in this note, Report issue, Explain why a note is found, Start recording a trace, Stop recording a trace), `addSettingTab`, the throttled settings-progress callback (its timer is cleared by a `register`).
 5. `built = true`, then `onLayoutReady(listen)`.
 
@@ -2228,6 +2690,7 @@ What is made when, and what releases it. The plugin never keeps a timer, a liste
 | Double-tap key listeners (`keydown`, `keyup`, `mousedown` in capture, window `blur`), one set per window | a `watched` map; one `register` removes all | Obsidian cleanup; a closed popout is let go at the next `layout-change` |
 | 9 events: `layout-change`, `css-change`, `file-open`, vault `create`, `modify`, `rename`, `delete`, metadata `changed`, `editor-change` | `registerEvent` | Obsidian cleanup |
 | First-build timer (only when `indexedAt` is null) | `register(clearTimeout)` | Obsidian cleanup |
+| `plugin.files` (only with Files on): the files object and its feeder, no worker | made at the end of `listen` | `onunload`, or Files turned off |
 
 **`onunload`**, in order (`unloaded = true` first; a half-built plugin returns after step 4):
 
@@ -2237,11 +2700,13 @@ What is made when, and what releases it. The plugin never keeps a timer, a liste
 4. Tell Jade Jet is off (`jet-search:off`).
 5. `save.run()`: a pending debounced save is written now.
 6. Remove the stand-in commands, but only those that still hold Jet's own command object (another plugin turned on since keeps its own).
-7. Close the modal.
+7. Close the modal and the report window.
 8. `feeder.stop()`: clears the flush and typing timers.
-9. `watcher.stop()`: clears the scope watcher's timer.
-10. Clear `sleepTimer`.
-11. `client.stop()`: terminate the worker, revoke the blob URL, reject every pending call with "the worker stopped".
+9. `stopOcr()`: the OCR run, its queue and the OCR worker stop, and the key listener goes.
+10. `files.stop()`: the files feeder's timer and waiting paths go, the sync timer is cleared, the doc worker is terminated (its extraction workers with it) and its pending calls are rejected; `plugin.files` becomes `null`. `filesApi.stop()` stops its poll.
+11. `watcher.stop()`: clears the scope watcher's timer.
+12. Clear `sleepTimer`.
+13. `client.stop()`: terminate the worker, revoke the blob URL, reject every pending call with "the worker stopped".
 
 Obsidian then runs the `register` and `registerEvent` cleanups and removes the commands and the settings tab. The test mock runs cleanups first, then `onunload`; Jet's `onunload` reads nothing those cleanups release.
 
@@ -2261,6 +2726,11 @@ Obsidian then runs the `register` and `registerEvent` cleanups and removes the c
 | Flight recorder arrays (100 rows) and `diag` | the first search (the arrays); `diag` is a module-level object | nothing releases them; they hold numbers and codes only, and start empty at each launch |
 | The kept explanation | the pane's "Report issue" button (`keepExplained`) | replaced by the next one; `keepExplained(null)` in `onunload` |
 | The report window | `JetSearchPlugin.supportInfo` | `onClose`: its trace listener and the trace box's 30 s interval are removed |
+| `JetFiles` and its feeder | layout ready with Files on, or Files turned on | Files turned off, a change of the speed (made again, on the same index), `onunload` |
+| Doc worker, its Blob URL, the Web Lock | its first call: the window or the Files settings opening, or Files turned on | `files.stop()`; a worker error (the next call starts another); never by a sleep |
+| Extraction workers | the first file to read | the watchdog, recycling, or with the doc worker |
+| OCR run and OCR worker | the doc worker opening its index with OCR on; the OCR worker at the first picture | `stopOcr()`: OCR or Files turned off, `onunload`; a picture past its time kills the OCR worker |
+| IndexedDB `jet-docs/<vault>` | the doc worker's open | with the doc worker; the data stays until Clear or a new layout version |
 
 ### 9.2 The worker and the index
 
@@ -2304,6 +2774,24 @@ On unload, `main.ts` writes pending settings, stops the feeder's timers and term
 **Work in flight at close.** Nothing is cancelled. The worker finishes its query; `Search` finishes its awaits; the paint it calls is the modal's guarded closure, which returns at `!this.shown` (and at `listSeq` for older lists). Side paths (`byMeaning`, `answers`, `recovery`) check `this.current?.text !== text` and stop, because `idle()` cleared `current`. The worker is not stopped: it sleeps on its own timer (`SLEEP_AFTER_MS`, ten minutes without a search).
 
 **Plugin unload.** `onunload` calls `this.modal?.close()` (so the sequence above runs), then stops the feeder, the watcher and the client. The document listeners for the double tap are registered with `this.register` and removed with the plugin; a pop-out that closes loses its listeners at the next `layout-change`. The first-build timer, the stand-in timer and the settings progress timer are cleared too.
+
+### 9.4 The doc worker and the OCR worker
+
+| Thing | Created when | Torn down when |
+|---|---|---|
+| `JetFiles`, `DocFeeder` | layout ready with `settings.files` on, or `setFiles(true)` | `setFiles(false)`, `onunload`; made again on a change of speed |
+| Doc worker, its Blob URL | the first `DocClient.call`: the window opening (`filesApi.wake`), the Files settings asking for the state, or the catch-up after Files is turned on | `DocClient.stop()` from `JetFiles.stop()`; on a worker error it stops itself, and `JetFiles` forgets its open and catch-up so the next call starts a fresh worker and catches up again |
+| The writer lock `jet-docs/<vault>` | `docs:open`, held for the worker's life | the worker's end; the next window to open takes it |
+| `DocRouter`, `DocEngine`, `ExtractionPool` | `docs:open` | with the worker |
+| Extraction workers | the first file to read (a hello, then one job at a time) | the watchdog (`terminate`), recycling after 200 files, a file over 30 MB or a failure, or with the doc worker |
+| The catch-up | the first files search of each doc worker, or Files turned on, or a change of file types | runs to its last batch; stops when the feeder stops |
+| The feeder's settle timer and the sync timer | `touch`; a stat that says files wait for sync | `DocFeeder.stop()`, `watchSync(0)` |
+| Progress timer in the worker | a change of state (at most every 400 ms) | fires once; with the worker |
+| `OcrRun`, the OCR queue, the key listener | `startOcr`, when the doc worker has opened with OCR on | `stopOcr()`: OCR off, Files off, a change of speed, `onunload` |
+| OCR worker | the first picture to read, with its packs | `stopOcr()`; killed by its client when a picture overruns, and started again for the next |
+| IndexedDB `jet-docs/<vault>` and `jet-search-ocr-<vault>` | the doc worker's open; the OCR worker's first cache read | never closed explicitly; the data stays when Files is turned off, and is removed by Clear (the files index) |
+
+The doc worker does not sleep. The notes worker's ten-minute sleep (`SLEEP_AFTER_MS`) stops only the notes worker; the doc worker stays until Files is turned off, the speed changes, or Jet is turned off. (Two comments, in `files.ts` and `DocRouter.stop`, speak of a sleep; no code puts the doc worker to sleep.) A stop loses nothing that was committed, and a read in flight is read again at the next open because of its marker. Turning Files off keeps the files index on disk, so turning it on again catches up instead of reading everything.
 
 ## 10. How to change it
 
@@ -2413,11 +2901,29 @@ Recipes for the changes people make most. Each says which files to touch, which 
 - Test first: `test/diag-report.test.ts` (give `buildReport` a snapshot and read the line; the test "never prints undefined or NaN" is the model), then `test/diag-collect.test.ts` (the plugin gives that snapshot, wakes nothing and reads no note).
 - The trap: a snapshot holds numbers, flags and codes. A name goes in only behind a tick, and the check is a secret: see "names no note, folder or scope, and no text from an error" in `test/diag-collect.test.ts`. A new counter is written where something rare already happens: `test/diag-cost.test.ts` forbids `diag.` calls in the search, the ranking, the names tier and the window, and requires `fail`, `warned` and `noted` to sit in a catch. The report is copied and sent through a link of at most `URL_BUDGET` characters (a report of about 3,000 characters fits); every line makes the "too long, copied instead" case more likely, so keep a line short. The text of the form (`.github/ISSUE_TEMPLATE/bug_report.yml`) says what the report holds: keep it true. A sentence for the explanation lives in `src/explain/view.ts` and is tested in `test/explain-view.test.ts`, which also checks that no wording uses a dash as punctuation.
 
+### 10.18 Add a file reader or a format
+
+- Files: the reader in `src/files/readers/<group>/` (a `FileReader`: `id`, `version`, `exts`, `read`), listed in `DEFAULT_READERS` (or `LEGACY_READERS`) in `readers/registry.ts` through its group's `index.ts`; the same id, version and extensions in `READER_CATALOG` (`readers/catalog.ts`); the extensions in `FILE_EXTENSIONS` (`readers/exts.ts`); a new number in `KIND_CODES` (`readers/kinds.ts`); the kind the window shows in `BY_EXT` (`ui/kinds.ts`); the family the settings list it under (`ui/families.ts`); a read-time figure for the estimate if it differs from the others (`pool/estimate.ts`).
+- Test first: a reader test under `test/files/` that builds an invented file of the format in the test and checks the units and labels; a damaged and a hostile one (cut short, a zip bomb, a loop) in the manner of `test/files/office/hostile.test.ts`. `test/files/catalog.test.ts` and the discovery test fail until the catalog and the extension list agree with the reader.
+- Trap: a reader is pure and runs in an extraction worker: no Obsidian, no DOM, no network, no Node, no library loaded at run time. It must check its limits as it goes (`ctx.limits`, `ctx.deadline`) and throw a typed `ReadError`; anything else becomes a reader bug and the file is left out. `KIND_CODES` are stored in every saved index: never renumber one. Give an existing reader a new `version` when its output changes, and change it in the catalog too: every file it read is read again at the next open. The extraction worker's code is the largest of the four workers (11.2); a format that needs a large table adds to every `main.js`.
+
+### 10.19 Add a file kind
+
+- Files: `FILE_KINDS`, `BY_EXT`, `KIND_LABEL` and `KIND_ICON` in `src/files/ui/kinds.ts` (`parseKind` reads the typed value); the Kind menu follows `FILE_KINDS`.
+- Test first: `test/files/ui-kinds.test.ts`: the kind by extension, `kind:` as typed, and what `kind:files` and the new kind keep.
+- Trap: the kind is worked out from the extension on the main thread, with no reader, and must cover every extension a reader takes (a kind table that listed only the main extensions once put `.xlsm` under text; 14.4). The window applies `kind:` to the hits on the main thread with this table (`kindKeeps`); the engine's own `kinds` option, by reader kind code, is not used by the window.
+
+### 10.20 Change the files index layout
+
+- Files: `DOC_INDEX_VERSION` in `src/files/worker/router.ts` for what goes into the index (the analyzer, the units, how a file's words are cut), with a line in its comment saying what changed; `VERSION` and `MAGIC` in `src/files/engine/segment.ts` for the byte layout; `DB_VERSION` in `src/files/worker/store.ts` for the object stores.
+- Test first: `test/files/engine.test.ts` ("files segment", "files merge": a build in steps and a merge are the same bytes as a build at once) and the router's save and load test ("keeps everything in its store: a new router loads it and has the same answers and excerpts").
+- Trap: an index of another `DOC_INDEX_VERSION` is cleared at open and every file is read again, which takes minutes on a large vault: bump it only when the change needs it, and say so in `CHANGELOG.md`. A change to the notes' analyzer changes the files' terms too, so it needs both `INDEX_VERSION` and `DOC_INDEX_VERSION`. Merges copy postings byte for byte: a change to the posting coding must change `mergeSteps` with it.
+
 ## 11. Build pipeline
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/arch-build-dark.png">
-  <img alt="From source to release. The plugin entry and the worker file go through esbuild, with the worker bundled on its own and inlined into main.js as text. main.js, styles.css and manifest.json go into a release, tagged with the version and attested." src="assets/arch-build-light.png">
+  <img alt="From source to release. The plugin entry and the four workers go through esbuild, with each worker bundled on its own by the lazy-worker plugin, deflated and carried in main.js inside a comment. main.js, styles.css and manifest.json go into a release, tagged with the version and attested." src="assets/arch-build-light.png">
 </picture>
 
 ### 11.1 npm scripts
@@ -2435,17 +2941,28 @@ Recipes for the changes people make most. Each says which files to touch, which 
 | `test:watch` | `vitest` |
 | `check` | `format:check`, `lint`, `typecheck`, `test`, in that order |
 | `bench:engine`, `bench:mem` | `scripts/bench.mjs run` or `mem`: bundles `bench/run.spec.ts` or `bench/mem.spec.ts` to `bench/.out` (untracked) and runs it with `--expose-gc` |
+| `bench:files`, `bench:order` | The same script with `files` (the files engine on 10 million words of invented text, `docs/benchmarks.md`) or `order` (the words-in-order boost) |
+| `diagrams` | `docs/diagrams/render.mjs`: the architecture pictures (needs Google Chrome; `docs/diagrams/README.md`) |
 | `bench:diag`, `bench:explain` | The same script with `diag` or `explain`: what the report's counters, the recorder and a trace cost per call (`bench/diag.spec.ts`), and what explaining costs next to the search it explains on a vault you name (`bench/explain.spec.ts`, `npm run bench:explain -- <vault dir>`) |
 
-### 11.2 esbuild and the inline worker
+### 11.2 esbuild and the lazy workers
 
 `esbuild.config.mjs` bundles `src/main.ts` to one CommonJS file, `main.js`, targeting ES2020. Obsidian, Electron, CodeMirror and Node builtins are external (Obsidian provides them). `production` minifies and writes no source map; `dev` writes inline source maps and watches; a `profile` argument builds like production without minifying, so a CPU profile names functions.
 
-The search worker is not a separate file. `src/worker/jet-client.ts` has `import code from "worker:./jet-worker"`. The `inline-worker` plugin in the config resolves that specifier to `src/worker/jet-worker.ts`, bundles it on its own (nested `esbuild.build`, `write: false`, format IIFE, ES2020, **no externals**, because a worker has no Obsidian), and returns the result as `export default "<the worker's source text>"`. It also passes the worker's input files to `watchFiles`, so `dev` rebuilds when a worker file changes. At run time `JetClient.start` wraps the string in a `Blob`, makes an object URL, and starts `new Worker(url, {name: "jet-search"})`. `stop` terminates the worker and revokes the URL.
+There are four workers, and none is a separate file:
 
-Why inline: Obsidian installs exactly `main.js`, `manifest.json` and `styles.css`. A fourth file would need a release asset, a path lookup in the plugin folder and a read at start. Inlined, the worker needs no extra I/O and cannot go missing or get out of step with `main.js`. A production build run for this document gave a `main.js` of about 326 KB, of which the minified worker is about 66 KB. Types are in `src/types/worker.d.ts` (`declare module "worker:*"`); tests alias `worker:*` to `test/worker-stub.ts`, an empty string.
+| Worker | Imported by | Started |
+|---|---|---|
+| `src/worker/jet-worker.ts` (the notes worker) | `src/worker/jet-client.ts` | the first search, or the first build |
+| `src/files/worker/doc-worker.ts` (the doc worker) | `src/files/worker/doc-client.ts` | Files' first call |
+| `src/files/pool/extract-worker.ts` (every reader) | `doc-client.ts`, sent to the doc worker with `docs:open` | nested in the doc worker, at the first file to read |
+| `src/files/ocr/ocr-worker.ts` | `src/files/ocr/client.ts` | the first picture for OCR |
 
-Other details: `BUILD_ID` (`jetbuild-<time in base 36>`) is injected with `define` and shown in the Advanced tab, so a running build can be told from an older one. The prefix is `jetbuild-` because the bundle also contains the plugin id `jet-search`. Output files: `main.js` (ignored by git), `manifest.json`, `styles.css` (hand-written, tracked).
+Each is imported as `import source from "lazy-worker:./x"`. The `lazy-worker` plugin resolves that specifier, bundles the file on its own (nested `esbuild.build`, format IIFE, ES2020, **no externals**, because a worker has no Obsidian), deflates it (`deflateRawSync`, level 9) and writes it five characters for four bytes (`pack85`, `src/files/worker/pack85.ts`: 85 printable characters that need no escape and cannot end a comment), with the small unpacker (`src/files/worker/unpack.ts`) in front. The result is kept **inside a comment of a function** in `main.js`, between two marks, and the import's default export is a function that reads it back with `Function.prototype.toString` and slices it out. A comment is skipped by the parser almost for free, where a string literal of the same size is scanned and copied at every plugin start; Files' three workers never start in most sessions. At run time each client makes a Blob URL from the text and starts the Worker; the worker's first lines inflate the real code on its own thread and run it. `stop` terminates the worker and revokes the URL. A production build checks that all four sources are still in their comments (a minifier that moved or dropped one would leave Jet unable to start a worker) and fails if not.
+
+Why inline at all: Obsidian installs exactly `main.js`, `manifest.json` and `styles.css`. A fourth file would need a release asset, a path lookup in the plugin folder and a read at start. Inlined, the workers need no extra I/O and cannot go missing or get out of step with `main.js`. A production build of the code as it is now gave a `main.js` of about 1.0 MB, of which the four packed workers are about 570 KB: the extraction worker, with every reader, about 320 KB; the doc worker about 100 KB; the notes worker about 80 KB; the OCR worker about 70 KB. The OCR engines and models are not in `main.js`: they are the OCR packs, downloaded on request. Types are in `src/types/worker.d.ts` (`declare module "lazy-worker:*"`); tests alias `lazy-worker:*` to `test/lazy-worker-stub.ts`.
+
+Other details: `BUILD_ID` is injected with `define` and shown in the Advanced tab. A production build's id is fixed (`jetbuild-release`), so a release is the same bytes every time it is built from its source; a watch or profile build gets `jetbuild-<time in base 36>`, and the environment variable `JET_BUILD_ID` sets one by hand. The prefix is `jetbuild-` because the bundle also contains the plugin id `jet-search`. Output files: `main.js` (ignored by git), `manifest.json`, `styles.css` (hand-written, tracked).
 
 ### 11.3 Type check with the native TypeScript 7
 
@@ -2478,7 +2995,7 @@ The release job does not run `npm run check`: it builds, which type-checks, but 
 
 ## 12. Testing strategy
 
-Counts from one run of `npm test` while writing this document: 104 test files and 1,064 tests. The default pass ran 98 files and 882 tests in about 4 s. The serial timed pass ran 6 files and 182 tests in about 6 s. All passed.
+Counts from one run of `npm test` while writing this document: 190 test files and 1,960 tests. The default pass ran 184 files and 1,726 tests in about 15 s. The serial timed pass ran 6 files and 234 tests in about 7 s. All passed. Of these, 80 files and 721 tests are under `test/files/`.
 
 | Kind | Files (examples) | How it runs |
 |---|---|---|
@@ -2490,6 +3007,10 @@ Counts from one run of `npm test` while writing this document: 104 test files an
 | Timed | `names`, `qa2-generate`, `excerpt`, `qa-search`, `stem`, `fixture-vaults` | Assert a time bound. Serial |
 | Support and Explain | `diag*`, `trace*`, `host-trace`, `issue-link`, `explain*`, `modal-explain` | Pure parts (the report, the views, `explainWords`) take plain values; the worker side runs through `Router` and `memoryStore()`; the window, the status bar line and the commands run against the Obsidian mock. `trace-proof` plants invented secrets in names, scopes, plugins, errors and searches and checks that none reaches a trace or a report |
 | Source checks | `diag-cost`, `explain-cost`, the second group of `trace-feed` | Read files under `src/` as text and fail on a name, an import, a timer or a call in the wrong place. They guard cost without a stopwatch, and they check wording, not behaviour |
+| Files: readers | `files/pdf/*`, `files/office/*`, `files/text-readers`, `files/enc/*` | Pure. Each test builds its invented file in the test (a PDF, a zip of XML, a compound file) and checks the units, labels and flags; `office/hostile` and `pdf/hardening` feed bombs, loops and damaged files and check the limits hold |
+| Files: engine, router, pool | `files/engine`, `files/router*`, `files/pool`, `files/chaos`, `files/drain`, `files/discovery`, `files/jetfiles` | The engine and `DocRouter` run in Node; the router's store runs on `fake-indexeddb`. The pool runs with stand-in workers that hang, stop beating, die or never start, and with the in-process worker over real readers. `chaos` kills the router at 100 random points of a build, with a pool of one and of three, and checks every file has one row and one entry |
+| Files: OCR and meaning | `files/ocr/*`, `files/meaning/*` | Routing, packs and pins, the queue's idle rule, the run, image decoding and the block vectors, with invented pictures and stand-in engines. No OCR engine runs in the tests |
+| Files: the window | `files/ui-*` | `composeResults`, kinds and the session are pure or run on hand-fired timers; the modal, the settings, Skipped files and Explain run against the Obsidian mock |
 | Model reference | `meaning`, `meaning-tokenizer` | Compare vectors and tokens with Hugging Face's own on `test/fixtures/potion-base-8M.json`. **They return early and pass when the model files are not on the machine** (`JET_MODEL`, `JET_TOKENIZER`, or the default models folder) |
 
 **Why the timed tests run serially.** A time bound measured while 60 other files share the CPU fails at random. The six files with bounds run in a second pass with `--no-file-parallelism`. The excerpt tests also use the fastest quarter (p25), not the median, for the same reason, and the fixture build bound has room for a loaded machine (3 s against 0.3 s alone).
@@ -2505,11 +3026,11 @@ Counts from one run of `npm test` while writing this document: 104 test files an
 3. Fix the code. Run the file, then `npm run check`.
 4. If the fix could change speed, run the timed pass and a bench (`npm run bench:engine -- demo-vault`).
 
-**Gaps worth knowing.** `meaning/install.ts` (`checks`, `install`, `download`) has no unit test: the checksum rejection and the HTTP error path are covered only by reading. The listener budget in `listen()` (9 workspace and vault events) is a comment, not an assertion. No test forbids a network call in `src/diag/`; that Jet posts nothing from the report holds by reading. The cost of the trace and of explaining is measured by hand (6.15), not asserted.
+**Gaps worth knowing.** No test runs a real OCR engine, a real nested extraction Worker, the Web Lock between two windows, or the lazy workers' unpacking in a browser; those are held by reading and by use in Obsidian. `meaning/install.ts` (`checks`, `install`, `download`) has no unit test: the checksum rejection and the HTTP error path are covered only by reading. The listener budget in `listen()` (9 workspace and vault events) is a comment, not an assertion. No test forbids a network call in `src/diag/`; that Jet posts nothing from the report holds by reading. The cost of the trace and of explaining is measured by hand (6.15), not asserted.
 
 ## 13. Performance budget
 
-Numbers marked "bench" come from `docs/benchmarks.md` (Apple M3 Pro, Obsidian 1.15.1, a synthetic vault; the engines also on a Windows 11 PC; Linux was not measured). "test" rows are bounds a test asserts, so a regression fails `npm run check`.
+Numbers marked "bench" come from `docs/benchmarks.md` (Apple M3 Pro, Obsidian 1.15.1, a synthetic vault; the engines also on a Windows 11 PC; Linux was not measured). The in-Obsidian figures were taken with Files off; Files has its own rows at the end. "test" rows are bounds a test asserts, so a regression fails `npm run check`.
 
 | Measure | Budget or bound | Measured | Source |
 |---|---|---|---|
@@ -2538,6 +3059,14 @@ Numbers marked "bench" come from `docs/benchmarks.md` (Apple M3 Pro, Obsidian 1.
 | Trace, on | none asserted | no measurable cost in paired A/B runs; about 30 ns per event; heap about +0.08 MB | same |
 | Explaining | none asserted; only when asked | one real query, uncut, plus lookups per word, per press of the key | `npm run bench:explain -- <vault dir>` |
 | Worker idle | stops after 10 minutes without a search | | `SLEEP_AFTER_MS`; test: `qa-lifecycle.test.ts` |
+| Files: the notes' first paint | waits at most 6 ms for a warm doc worker, never for a cold one | | `JOIN_MS`; test: `files/ui-session.test.ts` |
+| Files: a query in the doc worker | a step of work between queries of about 2 ms | 95th percentile, 10 million words: 0.66 ms (one common word), 0.89 ms (two words from one page), 3.7 ms (the start of a word), 1.2 ms (a typo) on the Mac; 0.70 to 7.1 ms on Windows | bench: `npm run bench:files`; `budgetMs` in `DocRouter` |
+| Files: build and merge | none asserted | 10 million words (986 files, 23,812 pages): 1.9 s in 10 batches and 0.6 s to merge on the Mac, 2.6 s and 1.3 s on Windows; 25.6 MiB | bench |
+| Files: ranking | none asserted | the right file first for 300 searches by words from one page (100%); in the top 3 for 288 searches by words spread over a file (99.7%) | bench |
+| Files: reading in Obsidian | none asserted | a test vault of 2,081 files read in 15.8 s on the Mac and 35.3 s on Windows, while typing went on | bench |
+| Files: OCR | one picture at a time, after 2 s idle | 535 scanned pages and pictures in about 11.5 minutes on the Mac, 8.5 minutes on Windows with WebGPU | bench; `ocr/estimate.ts` holds the speeds the confirm uses |
+| Files: reading one file | 20 s, 6,000 units, 5 MB of text, 512 MB unzipped | | `FILE_LIMITS`; test: `files/pool.test.ts` |
+| Files: catch-up on the main thread | 8 ms slices, 2,000 paths a batch | | `DocFeeder`; test: `files/discovery.test.ts` |
 
 ## 14. Defect register
 
@@ -2621,7 +3150,7 @@ What Jet does not do, and what is not yet verified. Where a number is known, it 
 
 | Limit | Detail |
 |---|---|
-| No text from PDFs, images or other attachments | Only markdown notes are gathered (`getMarkdownFiles`). `docs/benchmarks.md` says Omnisearch can read these and Jet cannot. |
+| The notes index holds notes only | Only Markdown notes are gathered (`getMarkdownFiles`). PDFs, Office files, pictures and the rest are searched only with Files on, in their own index (6.16, 15.4). |
 | Other frontmatter properties are not words | Only aliases and tags are indexed from the frontmatter; the body starts after it. |
 | A typo in the first letter is never corrected in the full-text index | The typo walk requires the same first letter. `bitchen` does not find `kitchen` there. |
 | Words of three letters or fewer take no typos | `typoBudget` gives 0 under 4 letters. |
@@ -2653,7 +3182,7 @@ What Jet does not do, and what is not yet verified. Where a number is known, it 
 - **Excerpts are for 24 rows.** Rows below that have none. The scan stops at 256 KB, and the preview renders 8000 characters, marks 50 hits per text node and 300 in all.
 - **Search in this note** has no phrase check, no fuzzy matching and shows 100 lines.
 - **Accessibility is partial.** The roles and `aria-activedescendant` are in place, but there is no live region to announce results, `aria-expanded` is always `true`, and the code has no reduced-motion handling for the sliding scopes row. Not tested with a screen reader.
-- **The modal is one 2,500-line class** with its state in separate booleans. A change to scopes, filters or meaning touches several handlers. There is no state machine and no test of the combinations beyond the named scenarios.
+- **The modal is one 2,800-line class** with its state in separate booleans. A change to scopes, filters, meaning or Files touches several handlers. There is no state machine and no test of the combinations beyond the named scenarios.
 - **Fixed size.** The window is 800 by 572 px (CSS), with a narrow mode below 760 px that hides the preview. On phones and tablets a separate block at the end of `styles.css` (every selector under `body.is-mobile` or `body.is-phone`, enforced by `test/mobile-css.test.ts`) hides the footer of key hints on a phone and gives the small controls a 44 px touch area. The layout has been checked on an emulated phone.
 - **Marks follow the theme only after a `css-change`.** A snippet that changes the highlight without that event is measured at the next theme change.
 - **Some source comments name an older default.** The comment on `ModalHost.copyLink` and one in `main.ts` say Command-L; the default is Command-C (`KEY_ACTIONS`).
@@ -2663,7 +3192,6 @@ What Jet does not do, and what is not yet verified. Where a number is known, it 
 - **Mobile is not officially supported yet.** `manifest.json` has `isDesktopOnly: false`. The code is written to run on mobile (the 8 ms slices, the pause while hidden) and was checked on an emulated phone with a slowed processor and in WebKit, not on a real phone. The README says so.
 - **A floor for old engines.** `src/compat.ts` checks for `Array.prototype.at` and `structuredClone` when the plugin loads (iOS 15.4 or Android WebView 98). A device without one gets a notice and Jet stays off. The source uses no regular expression lookbehind, which before iOS 16.4 is a syntax error that stops the whole file from loading; `test/compat.test.ts` fails if one is added.
 - **macOS and Windows measured.** The in-Obsidian comparison ran on one Apple machine; the engines also ran on a Windows 11 PC, where `npm run check` passes too. Linux runs the same code and is untested. Key labels follow `Platform.isMacOS`.
-- **Files.** Reading a large vault's files takes minutes and OCR much longer; both run in the background, while idle for OCR. A file's text is capped at 5 MB and 6,000 pages. A file in two vaults is read twice (one database per vault). The online-only guard is for macOS (iCloud Drive); OneDrive placeholders on Windows were not tested. Handwriting reads poorly.
 - **The question rule and the answers are English.** `isQuestion` uses English question words (a question in another language needs a `?`), `answerKind` and `answerShapes` read English words, and the answers' stemmer is English only (`englishStem`). Search by meaning itself works on the model's word pieces; how well potion-base-8M embeds non-English text was not checked for this document.
 - **Meaning is a bag of words.** The model averages word pieces, so it has no word order, no negation ("recipes without dairy" is near "recipes with dairy" in principle), and no reading beyond 512 pieces. Each note is represented by its title, aliases, summary, headings and the first 2,000 characters of its body, so a fact deep in a long note is not found by meaning (words still find it).
 - **Answers pick a line; they do not read.** They cannot combine two lines or compute. They need a model and a question (the answers setting is "experiment" in the tab). The kinds of answer asked are a fixed list of regular expressions.
@@ -2682,6 +3210,24 @@ What Jet does not do, and what is not yet verified. Where a number is known, it 
 - **Explain runs the real query again.** It costs one query, uncut (every matching note is scored and listed, not the top 50), plus lookups for each word, each time the pane asks. It is asked once per settled change while the pane is open, not per keystroke, and its cost on a large vault is measured by `npm run bench:explain` and not asserted by a test.
 - **Explain says little for a Title only search.** The window searches names only, and the text index is not what it ran, so Explain does not ask the worker. It says that only names were searched and that the text is not looked at; an exclude rule, the scope and the filters are still told for a note. It does not say why a name matched.
 - **Explain does not cover every list.** The in-note window has none. The Answers list has no explanation of its own: a note the text search does not list but the window shows under another heading is told it is "listed under" that heading, "not by the text". The wording of the explanation is English only.
+
+### 15.4 Files
+
+| Limit | Detail |
+|---|---|
+| Reading takes time | Reading a large vault's files takes minutes (2,081 files in 15.8 s on the Mac, 35.3 s on Windows), and OCR much longer (535 pages and pictures in about 11.5 minutes on the Mac). Both run in the background, OCR only while idle. Until a file is read, only its name is searchable. |
+| Caps | A file's text is capped at 5 MB and 6,000 units, at 3,000,000 terms, and its size at the user's limit (200 MB by default, 2,000 MB at most, what one buffer holds). Past them the file is indexed in part (`over-text`) or left out. |
+| Every file is held whole while it is read | The ranged byte source exists (`readSource`, 6.16) but no reader takes one yet, so a 1 GB PDF needs 1 GB in an extraction worker. |
+| A file in two vaults is read twice | One database per vault, and the OCR cache too. |
+| Online-only files on macOS only | The check reads blocks on disk through Obsidian's desktop adapter on macOS. OneDrive placeholders on Windows were not tested. |
+| A second window reads an older index | A window without the Web Lock opens the index read-only and answers from what it loaded at open; it does not see the writer's later commits until its doc worker starts again. |
+| No positions | The files engine keeps counts, not word positions. A quoted phrase, a run of Chinese or Japanese characters and a date in parts are checked against the stored text of the best pages, then up to 8 MB of text over the first 60 files; a phrase deeper than that is missed. |
+| Files and notes share no score | In one list they take turns by rank, so a weak note can sit beside a strong file. The Files block keeps them apart by default. |
+| Frontmatter-like facts are not filters | A file has no tags or properties for Jet: tag, property, link and note-date filters leave files out, and a scope holds files by its folder rules only. |
+| OCR | Handwriting reads poorly. Latin-script languages are not told apart by the language suggestion (`ocr/detect.ts`), only scripts. A page read with confidence under 0.65 counts as no text, which drops some real but poor scans. PP-OCR on the processor has one thread, because Obsidian is not cross-origin isolated (`ocr/estimate.ts`). |
+| Evidence | The files engine was measured on invented text, and in Obsidian on one test vault per machine. No test runs a real OCR engine, a real nested Worker or two windows on one vault. Files were not tried on a phone. |
+| The report says little | The doc worker's counts and the pool's kills are in the Files settings, not in the report; the trace has no Files events, and the recorder does not count files searches. |
+| Explain's setup line | Explain for a file says "Word forms: Notes only" (`fileSetup` in `ui/explain-file.ts`), but the doc worker is given the word-form languages and uses them, gated by each file's languages. The wording is older than the code. |
 
 ## 16. Contributing
 
@@ -2816,6 +3362,8 @@ Defaults in `KEY_ACTIONS` (`Mod` is Command on macOS, Ctrl elsewhere). The setti
 | `prevHit` | Previous hit in the preview | Cmd+Shift+G | Ctrl+Shift+G |
 | `accept` | Take the suggestion (scope, value, fix), or the next scope | Tab | Tab |
 | `back` | The other choice for a suggested scope, or the previous scope | Shift+Tab | Shift+Tab |
+| `jumpFiles` | Jump to the files (the next file in one list) | Cmd+Shift+Down | Ctrl+Shift+Down |
+| `filesLayout` | Files in their own block or in one list | Cmd+L | Ctrl+L |
 
 Keys kept by Jet (`FIXED`, not remappable): Escape (clear, then close), Up and Down, Left (the chip's card), Backspace (remove a chip), Page Up, Page Down, Ctrl+N, Ctrl+P, Alt+Up and Alt+Down (scroll the preview).
 
@@ -2883,7 +3431,9 @@ Nested shapes: `Scope {id, name, aliases, kind, rules, combine, mode, source, or
 |---|---|
 | IndexedDB `jet-search/<vaultId>`, store `index` | keys `base`, `sidecar`, `meta` (index) and `vectors` (note vectors) |
 | IndexedDB `jet-search`, store `vaults` | when each vault's index was last used; indexes unused for 90 days are deleted |
-| Plugin folder | `meaning-potion-base-8M.bin` (the packed model) |
+| IndexedDB `jet-docs/<vaultId>` | stores `files` (the job table), `segments`, `manifest`, `text` (page text, deflated, by `fileId:chunk`) and `vectors` (block vectors); the files index, with Files on |
+| IndexedDB `jet-search-ocr-<vaultId>`, store `ocr` | OCR results by the SHA-256 of a picture's bytes and the route that read it |
+| Plugin folder | `meaning-potion-base-8M.bin` (the packed model); `ocr-packs/<pack>/` with each pack's files and its `manifest.json` |
 
 #### Timing constants
 
@@ -2891,7 +3441,7 @@ Nested shapes: `Scope {id, name, aliases, kind, rules, combine, mode, source, or
 
 #### Private Obsidian members touched (`src/internals.ts`)
 
-`app.commands.commands`, `app.commands.addCommand`, `app.commands.removeCommand`; `app.plugins.plugins`, `app.plugins.enabledPlugins`; `app.appId`; `app.setting.openPage`, `closePage`, `open`, `openTabById`, `modalEl`, `activeTab`; `app.hotkeyManager.printHotkeyForCommand`. Public but newer than the minimum version: `SettingPage` (Obsidian 1.13), read from the module object at call time. The manifest's minimum is 1.8.0.
+`app.commands.commands`, `app.commands.addCommand`, `app.commands.removeCommand`; `app.plugins.plugins`, `app.plugins.enabledPlugins`; `app.appId`; `app.setting.openPage`, `closePage`, `open`, `openTabById`, `modalEl`, `activeTab`; `app.hotkeyManager.printHotkeyForCommand`. Outside `internals.ts`, `files/files.ts` reads the desktop vault adapter's `fsPromises.stat` and `getFullPath` (macOS desktop only, each optional) for the online-only check. Public but newer than the minimum version: `SettingPage` (Obsidian 1.13), read from the module object at call time. The manifest's minimum is 1.8.0.
 
 ### 17.4 Support, trace and Explain numbers
 
@@ -2924,4 +3474,61 @@ Nested shapes: `Scope {id, name, aliases, kind, rules, combine, mode, source, or
 | How the numbers were measured | [benchmarks.md](benchmarks.md) |
 | The messages between the main thread and the worker | 6.3 |
 | The report, the trace and Explain | 6.15, 7.7 and 7.8 |
+| Files: the parts, the doc worker's messages, the flows | 6.16, 7.9 to 7.13 |
+| Third-party code in Files (the pdf.js decoders) and in the OCR packs | [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) |
 | Changes, version by version | [CHANGELOG.md](../CHANGELOG.md) |
+
+### 17.6 Files numbers
+
+Every tunable number of Files, with its file (paths under `src/files/`).
+
+| Name | Value | File | Meaning |
+|---|---|---|---|
+| `SETTLE_MS` | 1,500 ms | `discovery/feeder.ts` | a path is sent once its stat has held still this long |
+| catch-up slice, `BATCH` | 8 ms, 2,000 paths | `discovery/feeder.ts` | main-thread slice of the vault listing; paths per `docs:diff` |
+| `SYNC_CHECKS_MS` | 1 min, 10 min, 1 h, then hourly | `files.ts` | when files waiting for sync are looked at again |
+| `DEFAULT_MAX_FILE_BYTES` | 200 MB | `pool/budget.ts` | "Skip files larger than", by default; the choices are 50 MB, 200 MB, 1 GB, 5 GB, no limit (`FILES_MAX_MB` in `src/data.ts`) |
+| `HARD_MAX_FILE_BYTES` | 2,000 MB | `pool/budget.ts` | the most one `ArrayBuffer` holds |
+| `FILE_LIMITS` | 6,000 units, 5 MB of text, 512 MB inflated, 20 s | `pool/budget.ts` | each read's budget |
+| `RETRY_TIME_MS` | 90 s | `pool/budget.ts` | a Retry's time budget |
+| `FALLBACK_MAX_BYTES` | 50 MB | `pool/budget.ts` | the main thread reads a file the pool could not fetch only below this |
+| pool size | 1, 2 or 3 (*Gently*, *Balanced*, *Fast*); else a quarter of the cores, 1 to 3 | `src/main.ts` `filesConfig`, `pool/pool.ts` `poolSize` | extraction workers |
+| `graceMs`, `stallMs`, `tickMs` | 2 s, 15 s, 250 ms | `pool/pool.ts` | past the time budget; no beat; the watchdog's tick |
+| `recycleAfter`, `recycleBytes` | 200 files, 30 MB | `pool/pool.ts` | a worker is replaced after this many files, or after a file this big |
+| `MAX_START_FAILURES` | 3 | `pool/pool.ts` | workers that fail before a hello before the pool gives up |
+| `BEAT_MS` | 250 ms | `pool/extract-worker.ts` | how often a read beats |
+| `SOURCE_MIN_BYTES`, `BLOCK_BYTES` | 8 MB, 256 KB (32 blocks cached) | `pool/extract.ts`, `pool/source.ts` | from this size a reader with `readSource` gets a ranged byte source (none has one yet) |
+| `HOLD_MS` | 150 ms | `worker/router.ts` | after a query, one file at a time for this long |
+| `budgetMs` | 2 ms | `worker/router.ts` | the longest stretch of router work between turns |
+| `UPSERT_STEP` | 250 | `worker/router.ts` | rows recorded per step of a catch-up |
+| `BATCH_FILES`, `BATCH_TERMS` | 64 files, 250,000 terms | `worker/router.ts` | a batch becomes a segment at either |
+| `MAX_ATTEMPTS` | 2 | `worker/router.ts` | deaths while reading one file before it is left out as crashed |
+| `PHRASE_FILES`, `PHRASE_TEXT` | 60, 8,000,000 characters | `worker/router.ts` | files and stored text checked for words as written |
+| `CHUNK_CACHE` | 16 | `worker/router.ts` | decoded text chunks kept for excerpts |
+| `DOC_INDEX_VERSION` | 6 | `worker/router.ts` | the files index's compatibility; another one is cleared and read again |
+| `PROGRESS_MS` | 400 ms | `worker/doc-worker.ts` | the most often the doc worker posts its progress |
+| `CHUNK_CHARS` | 64 K characters | `worker/textstore.ts` | page text per stored chunk |
+| `MAGIC`, `VERSION` | `DOC1`, 2 | `engine/segment.ts` | files segment header |
+| `LANGUAGE_WORDS` | 20,000 | `engine/segment.ts` | words of a file's pages read to tell its languages |
+| `MAX_FILE_TERMS` | 3,000,000 | `engine/input.ts` | terms indexed per file |
+| `B_UNIT`, `B_FILE`, `B_META` | 0.75, 0.75, 0.5 | `engine/engine.ts` | length normalization of a page, a file, the file's own unit |
+| `META_WEIGHT`, `PROPS_WEIGHT` | 5, 0.5 | `engine/engine.ts` | a word in the name, folders or title; in the author, subject or keywords |
+| `MU` | 1 | `engine/engine.ts` | the best page's share of the score |
+| `TYPOS_BELOW`, `TYPO_MIN_DF` | 3, 2 units | `engine/engine.ts` | typos only for a word held by fewer units; towards terms held by at least this many |
+| `SHORT_PREFIX_LIMIT` | 8 | `engine/engine.ts` | prefix terms of a one- or two-letter last word |
+| `PAGES` | 3 | `engine/engine.ts` | matching pages listed per file |
+| `SPREAD` | 0.3 | `engine/engine.ts` | a file whose words are on no one page |
+| `MAX_SMALL` | 3 | `engine/engine.ts` | small segments beside the biggest before a merge |
+| `JOIN_MS` | 6 ms | `ui/session.ts` | the most the notes' first paint waits for a warm doc worker |
+| `FILE_ROWS`, `LINE_ROWS` | 20, 12 | `ui/session.ts` | file rows listed (40 asked, 200 with a filter or scope); rows that get a line |
+| `REFRESH_MS`, `NOTES_SETTLED_MS` | 1,500 ms, 1,000 ms | `ui/session.ts` | the open search follows a build at most this often; the notes drawn are reused once this still |
+| `FILE_DIMS`, `BLOCK_PIECES`, `MAX_BLOCKS` | 128, 256, 255 | `meaning/blocks.ts` | numbers per block vector; word pieces per block; blocks per page |
+| `QUERY_PIECES`, `SLICE_CHARS` | 64, 4,000 | `meaning/blocks.ts` | pieces of a question read; text tokenized at once |
+| idle quiet | 2,000 ms | `ocr/run.ts`, `ocr/queue.ts` | OCR waits this long after a key or a files search |
+| `PICTURE_TIME_MS` | 60 s | `ocr/queue.ts` | one picture's time before its worker is killed |
+| `OCR_KEEP_CONF`, `FALLBACK_BELOW` | 0.65, 0.6 | `ocr/cache.ts`, `ocr/route.ts` | under this confidence a page is no text; under this the other engine is tried |
+| `PAGE_LINES` | 12 | `ocr/route.ts` | a picture with this many lines is a page |
+| `MAX_IMAGE_BYTES`, `MAX_PIXELS` | 64 MB, 25,000,000 | `ocr/core.ts` | the largest picture OCR reads |
+| `TIFF_MAX_PAGES` | 1,000 | `ocr/tiff-pages.ts` | pages read from one TIFF |
+| `OCR_VERSION` | 4 | `ocr/cache.ts` | a new one reads pictures again |
+| `PICTURE_MAX_BYTES`, `PICTURE_REST_MS` | 64 MB, 150 ms | `src/preview/file-picture.ts`, `src/preview/preview.ts` | the largest PDF or image the preview draws; the rest before it draws one |
