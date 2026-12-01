@@ -99,7 +99,7 @@ With *Search files* on, `Calacatta`: notes first, then the files block; Ctrl / �
 | # | Part | What it does |
 |---|---|---|
 | 1 | **The Files line** | How many files were found, and where they are: *below the notes* or *in the list*. |
-| 2 | **Jump to files** | Ctrl / ⌘ + Shift + ↓ selects the first file; again, the next one. Ctrl / ⌘ + Shift + ↑ goes back. |
+| 2 | **Jump to files** | Ctrl / ⌘ + Shift + ↓ selects the first file; ↑ ↓ then move from file to file. With files in one list, it selects the next file. |
 | 3 | **Block · List** | Files in their own block under the notes, or in one list ranked with them. Ctrl / ⌘ + L switches. |
 | 4 | **Files** | The files block, with its count. |
 | 5 | **Kind** | What the file is: PDF, DOCX, XLSX, PPTX, EPUB, EML, Image… |
@@ -130,18 +130,19 @@ Limits, for each file: the size set in *Skip files larger than* (200 MB by defau
 
 ### Start reading your files?
 
-Turning *Search files* on asks first: what Jet found, by kind, how long reading takes at each speed, and the space the index needs.
+Turning *Search files* on asks first: what Jet found, by kind, how long reading takes at each speed, and the space the index needs. Here, a vault of about 2,300 documents, so the speeds differ by minutes.
 
 ![Start reading your files?](media/files-start.webp)
 
-| Part | What it does |
-|---|---|
-| **By kind** | How many files of each kind, and their size. |
-| **Time** | How long the first reading takes *Gently*, *Balanced* or *Fast*. Names are searchable at once; text comes as each file is read. |
-| **Disk** | The space the files index takes, outside the vault. |
-| **Not included** | Scans and images: their text is read only with *Search text in scans and images*. *Set up…* opens it. |
-| **Left out** | Folders and files left out, and Obsidian's excluded files. *Review* shows them. |
-| **Start reading** | Starts. *Not now* leaves Files off. |
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Files to read** | Every file Jet can read, apart from those left out. |
+| 2 | **By kind** | How many files of each kind, and their size. |
+| 3 | **Time** | How long the first reading takes at each speed: *Gently* uses one core, *Balanced* two, *Fast* three. Names are searchable at once; the text comes as each file is read. |
+| 4 | **Disk** | The space the files index will take, outside the vault. |
+| 5 | **Not included** | Scans and images: their text is read only with *Search text in scans and images*. *Set up…* opens it. |
+| 6 | **Left out** | Folders and files left out, and Obsidian's excluded files. *Review* shows them. |
+| 7 | **Start reading** | Starts, at the speed chosen. *Not now* leaves Files off. |
 
 ### Skipped files
 
@@ -149,32 +150,36 @@ Settings → Files → *Skipped files* → *Review…*: every file Jet could not
 
 ![Skipped files](media/files-skipped.webp)
 
-| Part | What it does |
-|---|---|
-| **Skipped · Never indexed** | The files Jet could not read, and the ones you chose never to index. |
-| **Filter, group, sort** | Narrow by name or folder; group by reason, or not; sort by name, size or folder. |
-| **Reasons** | *Scans and images* (text only as a picture), *Password protected*, *Over a limit*, *Damaged*, *Not supported*, *Too long* and *Waiting for sync*, each a chip with its count. |
-| **A group's buttons** | *Set up…* for scans, *Raise limit…* for files over a limit, *Retry all* and *Never index these*. |
-| **A file** | Its folder and size; *Retry*, *Never index* (with Undo), show it in the file list, open it. A file over a limit offers *Index anyway*. |
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Skipped · Never indexed** | The files Jet could not read, and the ones you chose never to index. |
+| 2 | **Filter** | Narrow the list by name or folder. |
+| 3 | **Group and sort** | Group by reason, or not; sort by name, size or folder. |
+| 4 | **Reasons** | Each reason as a chip with its count: *Scans and images*, *Password protected*, *Over a limit*, *Damaged*, *Not supported*, *Too long*, *Waiting for sync*. |
+| 5 | **What to do** | Why the files are skipped, and how to make them searchable. |
+| 6 | **A group's buttons** | *Set up…* for scans, *Raise limit…* for files over a limit, *Retry all* and *Never index these*. |
+| 7 | **A file** | Its name, folder and size. |
+| 8 | **Retry · Never index** | Read it again (with more time), or leave it out for good; *Undo* in the notice takes that back. A file over a limit offers *Index anyway*. |
+| 9 | **Show · Open** | Show the file in the file list, or open it. |
 
 A file online only (iCloud Drive or OneDrive, not downloaded) is never downloaded by Jet: it waits, listed under *Waiting for sync*, and Jet looks again after a minute, ten minutes and an hour.
 
 ### Search text in scans and images?
 
-Turning *Search text in scans and images* on shows what was found and what is downloaded, before anything is.
+Turning *Search text in scans and images* on shows what was found and what is downloaded, before anything is. The same vault: 14,395 scanned pages and 1,353 pictures, one to three hours of reading while the computer is idle.
 
 ![Search text in scans and images?](media/ocr-offer.webp)
 
-| Part | What it does |
-|---|---|
-| **Found** | Scanned PDF pages and pictures in the vault. |
-| **Scanned pages** | The Tesseract engine and the English language file, and each other language you choose. |
-| **Images and photos** | The PP-OCR models for photos and screenshots, and the scripts they read. |
-| **Text check** | A small model that skips pictures with no text, so photos of a garden are not read. |
-| **Download** | The total, downloaded once from [jet-search-packs](https://github.com/eknowledger/jet-search-packs), each file checked against a SHA-256 in Jet's code. |
-| **Time** | How long reading takes, with WebGPU and without. It runs only while the computer is idle, and can be paused. |
-| **Languages…** | The languages to read. |
-| **Download and start** | Downloads, checks and starts. Closing the window stops the download, and nothing is turned on. |
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Found** | Scanned PDF pages and pictures in the vault. |
+| 2 | **Scanned pages** | The Tesseract engine and the English language file, and each other language you choose. |
+| 3 | **Images and photos** | The PP-OCR models for photos and screenshots, and the scripts they read. |
+| 4 | **Text check** | A small model that skips pictures with no text, so photos of a garden are not read. |
+| 5 | **Download** | The total, downloaded once from [jet-search-packs](https://github.com/eknowledger/jet-search-packs), each file checked against a SHA-256 in Jet's code. |
+| 6 | **Time** | How long reading takes, with WebGPU and without. It runs only while the computer is idle, and can be paused. |
+| 7 | **Languages…** | The languages to read; the vault's own come first. |
+| 8 | **Download and start** | Downloads, checks and starts. Closing the window stops the download, and nothing is turned on. |
 
 ### Languages for scans and images
 
@@ -182,12 +187,12 @@ The languages found in the vault's files come first; English is always on. Each 
 
 ![Languages for scans and images](media/ocr-languages.webp)
 
-| Part | What it does |
-|---|---|
-| **Found in the vault** | Languages written in other scripts that the files index holds, with how many words. |
-| **A language** | Tick to read it; its size is on the right, *included* when nothing more is needed. |
-| **The sum** | The languages chosen and what they add to the download. |
-| **Use these** | Saves them. While scan and image search is on, what they need is offered for download. |
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Found in the vault** | Languages in other scripts that the files index holds, with how many words. |
+| 2 | **A language** | Tick to read it; its size is on the right, *included* when nothing more is needed. |
+| 3 | **The sum** | The languages chosen and what they add to the download. |
+| 4 | **Use these** | Saves them. While scan and image search is on, what they need is offered for download. |
 
 ![Downloading](media/ocr-download.webp)
 
