@@ -15,6 +15,7 @@ import {
 	type Session,
 } from "./ppocr";
 import { GATE_LIMIT, type PpRoute, type TessRoute } from "./route";
+import { capGpuPool } from "./gpu-pool";
 
 /**
  * The engines, in the OCR worker, loaded only from the opened packs' bytes (checked against their pins
@@ -187,7 +188,9 @@ export class WorkerLanes implements Lanes {
 	private runtime(): Ort {
 		if (this.ort) return this.ort;
 		const scope = self as unknown as Scope;
-		const url = blobUrl(this.file("photo", "ort.js"), "text/javascript");
+		// The runtime as checked, with its GPU buffer pool kept to small buffers (see gpu-pool.ts).
+		const code = capGpuPool(new TextDecoder().decode(this.file("photo", "ort.js")));
+		const url = blobUrl(new TextEncoder().encode(code), "text/javascript");
 		this.urls.push(url);
 		scope.importScripts(url);
 		const ort = scope.ort;
