@@ -74,7 +74,11 @@ const pixelsOf = (bmp: ImageBitmap): ImageData => {
 	ctx.fillStyle = "#fff";
 	ctx.fillRect(0, 0, bmp.width, bmp.height);
 	ctx.drawImage(bmp, 0, 0);
-	return ctx.getImageData(0, 0, bmp.width, bmp.height);
+	const data = ctx.getImageData(0, 0, bmp.width, bmp.height);
+	// The canvas's own pixels go now, not when the garbage collector finds it (a photo's are tens of MB).
+	c.width = 0;
+	c.height = 0;
+	return data;
 };
 
 const rgbOf = (d: ImageData): Uint8Array => {
@@ -96,7 +100,8 @@ const decoded = (bmp: ImageBitmap): Decoded => {
 		width: bmp.width,
 		height: bmp.height,
 		rgba: () => (rgba ??= pixelsOf(bmp)),
-		rgb: () => (rgb ??= rgbOf((rgba ??= pixelsOf(bmp)))),
+		// PP-OCR reads only the RGB: the RGBA it is made from is kept only when Tesseract asked for it.
+		rgb: () => (rgb ??= rgbOf(rgba ?? pixelsOf(bmp))),
 		scaled: async (w, h) => {
 			const s = await createImageBitmap(bmp, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
 			try {
