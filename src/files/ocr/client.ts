@@ -11,7 +11,8 @@ const timers = self as unknown as { setTimeout(fn: () => void, ms: number): numb
  * The OCR worker's other end. Starts the worker on first use with the packs it is given (read from disk by
  * `load`, checked by the worker), runs one picture at a time, and kills the worker when a picture overruns
  * its time by `graceMs` (an engine step cannot be interrupted): that picture fails as "killed", the next
- * one starts a fresh worker.
+ * one starts a fresh worker. With nothing to read for `releaseMs`, the worker stops: the models it ran hold
+ * gigabytes (most of them on the GPU), and opening them again takes well under a second.
  */
 export type OcrClientOptions = {
 	/** The installed packs' bytes, read again whenever a worker starts. */
@@ -26,12 +27,16 @@ export type OcrClientOptions = {
 	/** False: never use WebGPU. */
 	webgpu?: boolean;
 	graceMs?: number;
+	/** How long the worker is kept with nothing to read (default 30 s). */
+	releaseMs?: number;
 	/** The worker's source (tests and labs pass their own). */
 	source?: string;
 };
 
 /** Opening the packs (checking about 40 MB) and starting the engines' code. */
 const INIT_MS = 120_000;
+/** The worker is stopped after this long with nothing to read. */
+const RELEASE_MS = 30_000;
 
 type Waiter = { resolve: (m: OcrMessage) => void; reject: (e: Error) => void };
 
@@ -42,6 +47,9 @@ export class OcrClient implements OcrRunner {
 	private waiting: Waiter | null = null;
 	private id = 0;
 	private chain: Promise<unknown> = Promise.resolve();
+	/** Requests in hand (an open, a picture, a check); the worker is never stopped under one. */
+	private busy = 0;
+	private release: number | null = null;
 	/** What the last worker could do. */
 	caps: OcrCaps | null = null;
 
@@ -82,7 +90,7 @@ export class OcrClient implements OcrRunner {
 
 	/** Reads one picture (one at a time: calls wait their turn). */
 	run(job: Omit<OcrJob, "id">): Promise<OcrOutcome> {
-		const next = this.chain.then(() => this.runNow(job));
+		const next = this.chain.then(() => this.held(() => this.runNow(job)));
 		this.chain = next.catch(() => undefined);
 		return next;
 	}
@@ -123,11 +131,32 @@ export class OcrClient implements OcrRunner {
 	/** Whether WebGPU opens in a worker here (a worker of its own, without packs). */
 	async probe(): Promise<{ webgpu: boolean; gpu?: string }> {
 		if (this.caps) return { webgpu: this.caps.webgpu, gpu: this.caps.gpu };
-		const m = await this.send({ op: "probe" }, [], 10_000);
+		const m = await this.held(() => this.send({ op: "probe" }, [], 10_000));
 		return m.op === "probe" ? { webgpu: m.webgpu, gpu: m.gpu } : { webgpu: false };
 	}
 
+	/** Runs `fn` with the worker held; after the last one, the worker stops once `releaseMs` passed idle. */
+	private async held<T>(fn: () => Promise<T>): Promise<T> {
+		this.busy++;
+		this.cancelRelease();
+		try {
+			return await fn();
+		} finally {
+			if (--this.busy === 0 && this.worker)
+				this.release = timers.setTimeout(() => {
+					this.release = null;
+					if (this.busy === 0) this.stop();
+				}, this.o.releaseMs ?? RELEASE_MS);
+		}
+	}
+
+	private cancelRelease(): void {
+		if (this.release !== null) timers.clearTimeout(this.release);
+		this.release = null;
+	}
+
 	stop(): void {
+		this.cancelRelease();
 		this.worker?.terminate();
 		this.worker = null;
 		if (this.url) URL.revokeObjectURL(this.url);

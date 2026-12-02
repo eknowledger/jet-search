@@ -120,6 +120,21 @@ describe("the OCR queue", () => {
 		expect(r.jobs.length).toBe(2);
 	});
 
+	it("learns from the runner whether the GPU reads, once it has read a picture", async () => {
+		const r = { ...runner(), caps: null as { webgpu: boolean } | null };
+		const run = r.run;
+		r.run = async (job) => {
+			r.caps = { webgpu: true };
+			return run(job);
+		};
+		const q = new OcrQueue({ runner: r, plan: langPlan(), idle: always, onResult: () => undefined });
+		expect(q.webgpu).toBe(null);
+		q.add([item("a.pdf", 1)]);
+		q.start();
+		await q.idle();
+		expect(q.webgpu).toBe(true);
+	});
+
 	it("counts a picture that cannot be read as failed and goes on", async () => {
 		const r = runner();
 		const outcomes: OcrOutcome[] = [];

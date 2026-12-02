@@ -23,8 +23,11 @@ export type OcrItem = {
 	image: () => Promise<OcrImage>;
 };
 
-/** What runs a picture: the OCR client (a worker), or a stand-in in tests. */
-export type OcrRunner = { run(job: Omit<OcrJob, "id">): Promise<OcrOutcome> };
+/** What runs a picture: the OCR client (a worker), or a stand-in in tests. `caps`: what its worker can do, once open. */
+export type OcrRunner = {
+	run(job: Omit<OcrJob, "id">): Promise<OcrOutcome>;
+	readonly caps?: { webgpu: boolean } | null;
+};
 
 /** When the user is idle. OCR waits while they type or search. */
 export type Idle = { isIdle(): boolean; whenIdle(): Promise<void> };
@@ -201,6 +204,9 @@ export class OcrQueue {
 			this.state = "running";
 			this.emit();
 			const outcome = await this.one(item);
+			// The worker starts with the first picture: whether it reads on the GPU is known from then on.
+			const caps = this.o.runner.caps;
+			if (caps) this.webgpu = caps.webgpu;
 			this.done++;
 			if (outcome.ok && outcome.cached) this.cached++;
 			else if (outcome.ok && outcome.noText) this.noText++;

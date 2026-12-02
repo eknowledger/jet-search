@@ -140,18 +140,14 @@ export class Ocr {
 		onResult: (item: OcrItem, outcome: OcrOutcome) => void;
 		onProgress?: (p: OcrProgress) => void;
 	}): OcrQueue {
-		const q = new OcrQueue({
+		// The worker starts with the first picture (not before: it holds the models once they ran).
+		return new OcrQueue({
 			runner: this.worker(),
 			plan: this.plan(o.langs),
 			idle: o.idle,
 			onResult: o.onResult,
 			onProgress: o.onProgress,
 		});
-		void this.worker()
-			.open()
-			.then((caps) => (q.webgpu = caps.webgpu))
-			.catch(() => undefined);
-		return q;
 	}
 
 	stop(): void {
