@@ -2729,7 +2729,7 @@ Obsidian then runs the `register` and `registerEvent` cleanups and removes the c
 | `JetFiles` and its feeder | layout ready with Files on, or Files turned on | Files turned off, a change of the speed (made again, on the same index), `onunload` |
 | Doc worker, its Blob URL, the Web Lock | its first call: the window or the Files settings opening, or Files turned on | `files.stop()`; a worker error (the next call starts another); never by a sleep |
 | Extraction workers | the first file to read | the watchdog, recycling, or with the doc worker |
-| OCR run and OCR worker | the doc worker opening its index with OCR on; the OCR worker at the first picture | `stopOcr()`: OCR or Files turned off, `onunload`; a picture past its time kills the OCR worker |
+| OCR run and OCR worker | the doc worker opening its index with OCR on; the OCR worker at the first picture | `stopOcr()`: OCR or Files turned off, `onunload`; a picture past its time kills the OCR worker; the OCR worker stops after 30 s with nothing to read |
 | IndexedDB `jet-docs/<vault>` | the doc worker's open | with the doc worker; the data stays until Clear or a new layout version |
 
 ### 9.2 The worker and the index
@@ -2788,7 +2788,7 @@ On unload, `main.ts` writes pending settings, stops the feeder's timers and term
 | The feeder's settle timer and the sync timer | `touch`; a stat that says files wait for sync | `DocFeeder.stop()`, `watchSync(0)` |
 | Progress timer in the worker | a change of state (at most every 400 ms) | fires once; with the worker |
 | `OcrRun`, the OCR queue, the key listener | `startOcr`, when the doc worker has opened with OCR on | `stopOcr()`: OCR off, Files off, a change of speed, `onunload` |
-| OCR worker | the first picture to read, with its packs | `stopOcr()`; killed by its client when a picture overruns, and started again for the next |
+| OCR worker | the first picture to read, with its packs | `stopOcr()`; killed by its client when a picture overruns, and started again for the next; stopped by its client after 30 s with nothing to read (the models it ran hold gigabytes, most on the GPU; opening it again takes about 0.3 s) |
 | IndexedDB `jet-docs/<vault>` and `jet-search-ocr-<vault>` | the doc worker's open; the OCR worker's first cache read | never closed explicitly; the data stays when Files is turned off, and is removed by Clear (the files index) |
 
 The doc worker does not sleep. The notes worker's ten-minute sleep (`SLEEP_AFTER_MS`) stops only the notes worker; the doc worker stays until Files is turned off, the speed changes, or Jet is turned off. (Two comments, in `files.ts` and `DocRouter.stop`, speak of a sleep; no code puts the doc worker to sleep.) A stop loses nothing that was committed, and a read in flight is read again at the next open because of its marker. Turning Files off keeps the files index on disk, so turning it on again catches up instead of reading everything.
@@ -3526,6 +3526,7 @@ Every tunable number of Files, with its file (paths under `src/files/`).
 | `QUERY_PIECES`, `SLICE_CHARS` | 64, 4,000 | `meaning/blocks.ts` | pieces of a question read; text tokenized at once |
 | idle quiet | 2,000 ms | `ocr/run.ts`, `ocr/queue.ts` | OCR waits this long after a key or a files search |
 | `PICTURE_TIME_MS` | 60 s | `ocr/queue.ts` | one picture's time before its worker is killed |
+| `RELEASE_MS` | 30 s | `ocr/client.ts` | the OCR worker stops after this long with nothing to read, and its models with it |
 | `OCR_KEEP_CONF`, `FALLBACK_BELOW` | 0.65, 0.6 | `ocr/cache.ts`, `ocr/route.ts` | under this confidence a page is no text; under this the other engine is tried |
 | `PAGE_LINES` | 12 | `ocr/route.ts` | a picture with this many lines is a page |
 | `MAX_IMAGE_BYTES`, `MAX_PIXELS` | 64 MB, 25,000,000 | `ocr/core.ts` | the largest picture OCR reads |
