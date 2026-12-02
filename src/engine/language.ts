@@ -27,6 +27,8 @@ const MIN_SHARE = 0.1;
 const SHARE = 0.15;
 /** Different words read per note, at most (the first ones): far past what tells a note's languages. */
 const MAX_WORDS = 300;
+/** Words whose triples' scores are kept, per script (about 2 MB for the Latin languages); then it starts again. */
+const SEEN_WORDS = 10_000;
 
 type Model = {
 	script: LanguageScript;
@@ -45,6 +47,8 @@ type Model = {
 	scores: Float32Array;
 	/** Per word: its score in each language, and in which languages' commonest words it is (a bit each). */
 	words: Map<string, { score: Float32Array; in: number }>;
+	/** Per word read lately: the sum of its triples' scores in each language (most words recur across notes). */
+	seen: Map<string, Float64Array>;
 };
 
 const SCRIPT_WORD: Record<LanguageScript, RegExp> = {
@@ -120,9 +124,36 @@ const build = (): Model[] => {
 			grams,
 			scores: Float32Array.from(rows.flat()),
 			words,
+			seen: new Map(),
 		});
 	}
 	return out;
+};
+
+/** A word's triples' scores summed, per language of the model. */
+const gramScores = (m: Model, w: string): Float64Array => {
+	let g = m.seen.get(w);
+	if (g) return g;
+	const n = m.bits.length;
+	g = new Float64Array(n);
+	// The word with a space before and after it, three letters at a time (one code unit a letter: the three
+	// scripts are in the Basic Multilingual Plane). A letter out of the alphabet is in no profile's triple.
+	let a = -1;
+	let b = m.space;
+	for (let k = 0; k <= w.length; k++) {
+		const code = k < w.length ? w.charCodeAt(k) - m.low : -1;
+		const d = k === w.length ? m.space : code >= 0 && code < m.letters.length ? (m.letters[code] as number) : -1;
+		if (a >= 0 && b >= 0 && d >= 0) {
+			const row = m.grams.get((a * m.size + b) * m.size + d);
+			if (row !== undefined)
+				for (let j = 0, at = row * n; j < n; j++) g[j] = (g[j] as number) + (m.scores[at + j] as number);
+		}
+		a = b;
+		b = d;
+	}
+	if (m.seen.size >= SEEN_WORDS) m.seen.clear();
+	m.seen.set(w, g);
+	return g;
 };
 
 /** Which languages of one script the words are in: a bit per language of the model; 0 when it cannot be told. */
@@ -141,23 +172,8 @@ const scriptLanguages = (m: Model, words: readonly string[], counts: readonly nu
 			into[i] = e.in;
 			for (let j = 0; j < n; j++) score[j] = (score[j] as number) + c * (e.score[j] as number);
 		}
-		// The word with a space before and after it, three letters at a time (one code unit a letter: the three
-		// scripts are in the Basic Multilingual Plane). A letter out of the alphabet is in no profile's triple.
-		let a = -1;
-		let b = m.space;
-		for (let k = 0; k <= w.length; k++) {
-			const code = k < w.length ? w.charCodeAt(k) - m.low : -1;
-			const d =
-				k === w.length ? m.space : code >= 0 && code < m.letters.length ? (m.letters[code] as number) : -1;
-			if (a >= 0 && b >= 0 && d >= 0) {
-				const row = m.grams.get((a * m.size + b) * m.size + d);
-				if (row !== undefined)
-					for (let j = 0, at = row * n; j < n; j++)
-						score[j] = (score[j] as number) + c * (m.scores[at + j] as number);
-			}
-			a = b;
-			b = d;
-		}
+		const g = gramScores(m, w);
+		for (let j = 0; j < n; j++) score[j] = (score[j] as number) + c * (g[j] as number);
 	}
 	let best = 0;
 	for (let j = 1; j < n; j++) if ((score[j] as number) > (score[best] as number)) best = j;
