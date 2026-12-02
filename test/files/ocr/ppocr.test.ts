@@ -11,6 +11,7 @@ import {
 	orderLines,
 	parseDict,
 	ppocr,
+	REC_BATCH_AREA,
 	type Session,
 } from "../../../src/files/ocr/ppocr";
 
@@ -239,5 +240,62 @@ describe("the PP-OCR pipeline", () => {
 		expect(r.boxes).toBe(1);
 		expect(r.text).toBe("بتك");
 		expect(r.conf).toBeCloseTo(0.9, 5);
+	});
+});
+
+describe("PP-OCR memory", () => {
+	/** A detector that sees text where the picture is dark, wherever the piece it is given came from. */
+	const darkDetector = (seen: number[][]): Session => ({
+		inputNames: ["x"],
+		outputNames: ["y"],
+		run: async (feeds) => {
+			const { data, dims } = feeds.x as { data: Float32Array; dims: number[] };
+			seen.push(dims);
+			const [, , h, w] = dims as [number, number, number, number];
+			const out = new Float32Array(w * h);
+			for (let i = 0; i < w * h; i++) out[i] = (data[i] as number) < 0 ? 0.95 : 0;
+			return { y: { data: out, dims: [1, 1, h, w] } };
+		},
+	});
+	/** A white RGB picture with dark rectangles (x0, y0, x1, y1). */
+	const picture = (iw: number, ih: number, rects: Array<[number, number, number, number]>): Uint8Array => {
+		const rgb = new Uint8Array(iw * ih * 3).fill(255);
+		for (const [x0, y0, x1, y1] of rects)
+			for (let y = y0; y < y1; y++) rgb.fill(0, (y * iw + x0) * 3, (y * iw + x1) * 3);
+		return rgb;
+	};
+
+	it("reads long lines a few at a time, so no batch of the recogniser grows past its budget", async () => {
+		const iw = 1216;
+		const ih = 896;
+		// ten lines across the picture, and ten short ones
+		const rects: Array<[number, number, number, number]> = [];
+		for (let i = 0; i < 10; i++) rects.push([20, 20 + i * 40, 1180, 44 + i * 40]);
+		for (let i = 0; i < 10; i++) rects.push([20, 480 + i * 40, 140, 504 + i * 40]);
+		const dims: number[][] = [];
+		const rec: Session = {
+			inputNames: ["x"],
+			outputNames: ["y"],
+			run: async (feeds) => {
+				const d = (feeds.x as { dims: number[] }).dims;
+				dims.push(d);
+				const B = d[0]!;
+				return { y: { data: new Float32Array(B * 2 * 3).fill(1 / 3), dims: [B, 2, 3] } };
+			},
+		};
+		await ppocr(
+			{ rgb: picture(iw, ih, rects), iw, ih, scaled: async () => new Uint8Array(0) },
+			{
+				tensor: (data, d) => ({ data, dims: d }),
+				det: darkDetector([]),
+				db: DB_V6,
+				rec: [{ session: rec, dict: parseDict("a\nb") }],
+				limit: 1280,
+			},
+		);
+		expect(dims.reduce((n, d) => n + d[0]!, 0)).toBe(20);
+		for (const [B, , , W] of dims) if (B! > 1) expect(B! * W! * W!).toBeLessThanOrEqual(REC_BATCH_AREA);
+		// the short lines still go together
+		expect(Math.max(...dims.map((d) => d[0]!))).toBe(8);
 	});
 });

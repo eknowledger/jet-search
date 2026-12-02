@@ -31,6 +31,12 @@ const DET_MEAN = [0.485, 0.456, 0.406] as const;
 const DET_STD = [0.229, 0.224, 0.225] as const;
 const REC_H = 48;
 const REC_MAX_W = 3200;
+/**
+ * A recogniser batch holds lines while batch size x width² stays under this (8 lines up to 480 px wide):
+ * its attention grows with that, and 8 lines of 3,200 px took 2 GB more GPU memory than one at a time on
+ * one photo. Wider lines go fewer at a time, the widest alone; the time did not change.
+ */
+export const REC_BATCH_AREA = 8 * 480 * 480;
 
 export type DetShape = {
 	/** The image scaled for the detector (multiples of 32). */
@@ -640,8 +646,12 @@ export const ppocr = async (input: PpInput, o: PpOptions): Promise<PpResult> => 
 	type Item = { i: number; b: Box; plan: CropPlan; res?: { text: string; conf: number } };
 	const runItems = async (rec: Recogniser, items: Item[]): Promise<void> => {
 		const order = items.slice().sort((a, b) => a.plan.w - b.plan.w);
-		for (let s = 0; s < order.length; s += batch) {
-			const grp = order.slice(s, s + batch);
+		for (let s = 0; s < order.length;) {
+			// in order of width: as many as fit the budget at the widest of them (one at least)
+			let n = 1;
+			while (n < batch && s + n < order.length && (n + 1) * order[s + n]!.plan.w ** 2 <= REC_BATCH_AREA) n++;
+			const grp = order.slice(s, s + n);
+			s += n;
 			const mw = Math.max(...grp.map((g) => g.plan.w));
 			const T = new Float32Array(grp.length * 3 * REC_H * mw);
 			grp.forEach((g, k) => fillCrop(input.rgb, input.iw, input.ih, g.b, g.plan, T, k, mw));
