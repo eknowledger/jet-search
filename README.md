@@ -30,7 +30,7 @@
 
 <br>
 
-![Jet Search in motion: names and full text; files: a PDF page, a sheet, a slide, an ebook, a scanned invoice, a whiteboard photo, a Japanese map and an Arabic recipe card; then filters, scopes, meaning, answers and right to left](https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/media/tour.webp)
+![Jet Search in motion: names and full text; files: a PDF page, a sheet, a slide, an ebook, a scanned invoice, a whiteboard photo, and scans in any language; then filters, scopes, meaning, answers, right to left, and the numbers for notes, files, scans and languages](https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/media/tour.webp)
 
 ## Why Jet
 
