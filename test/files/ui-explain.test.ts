@@ -32,7 +32,7 @@ describe("Explain, for a file", () => {
 		expect(v.setup).toEqual([
 			["Look in", "Notes and files"],
 			["By", "Words"],
-			["Word forms", "Notes only"],
+			["Word forms", "Notes and files"],
 		]);
 		// With the time it was read: a "Last read" row.
 		const read = listedView({

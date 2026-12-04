@@ -55,7 +55,7 @@ const fixed = (x: number): string => x.toFixed(2);
 export const fileSetup = (meaning: boolean): Array<[string, string]> => [
 	["Look in", "Notes and files"],
 	["By", meaning ? "Meaning" : "Words"],
-	["Word forms", "Notes only"],
+	["Word forms", "Notes and files"],
 ];
 
 /** How a search that went by meaning too was set: by meaning (this file), or words and meaning fused. */

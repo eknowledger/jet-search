@@ -3227,7 +3227,6 @@ What Jet does not do, and what is not yet verified. Where a number is known, it 
 | OCR | Handwriting reads poorly. Latin-script languages are not told apart by the language suggestion (`ocr/detect.ts`), only scripts. A page read with confidence under 0.65 counts as no text, which drops some real but poor scans. PP-OCR on the processor has one thread, because Obsidian is not cross-origin isolated (`ocr/estimate.ts`). |
 | Evidence | The files engine was measured on invented text, and in Obsidian on one test vault per machine. No test runs a real OCR engine, a real nested Worker or two windows on one vault. Files were not tried on a phone. |
 | The report says little | The doc worker's counts and the pool's kills are in the Files settings, not in the report; the trace has no Files events, and the recorder does not count files searches. |
-| Explain's setup line | Explain for a file says "Word forms: Notes only" (`fileSetup` in `ui/explain-file.ts`), but the doc worker is given the word-form languages and uses them, gated by each file's languages. The wording is older than the code. |
 
 ## 16. Contributing
 
