@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { packsFor } from "../../../src/files/ocr/route";
 import { langPlan } from "../../../src/files/ocr/langs";
 import { PAGE_LIMIT, PHOTO_LIMIT, route, routeKey, routePacks } from "../../../src/files/ocr/route";
 
@@ -95,5 +96,20 @@ describe("OCR routing", () => {
 		if (r.lane === "skip") throw new Error("skip");
 		expect(routeKey(r)).toBe("p:v6:v6:1280:g");
 		expect(routeKey({ lane: "tesseract", langs: ["fra", "eng"] })).toBe("t:fra+eng");
+	});
+});
+
+describe("the packs the OCR worker opens", () => {
+	it("are the ones the vault's languages read with, not every pack installed", () => {
+		expect(packsFor(langPlan(["en"])).sort()).toEqual(["checker", "photo", "scan"]);
+		// with Latin beside it, Arabic photos use the v6 detector: the v5 one stays on disk
+		expect(packsFor(langPlan(["en", "ar"])).sort()).toEqual([
+			"checker",
+			"photo",
+			"photo-arabic",
+			"scan",
+			"scan-ara",
+		]);
+		expect(packsFor(langPlan(["ar"]))).toContain("photo-det5");
 	});
 });

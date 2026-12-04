@@ -115,6 +115,14 @@ export const routePacks = (r: Route | NoRoute): string[] => {
 	return [...out];
 };
 
+/**
+ * The packs the OCR worker opens for a vault: what its pages and pictures are read with, and the scan pack
+ * (its JPEG 2000 decoder serves every scanned page). Packs installed for other languages stay on disk.
+ */
+export const packsFor = (plan: LangPlan): string[] => [
+	...new Set(["scan", ...routePacks(route("pdf-page", plan)), ...routePacks(route("image", plan))]),
+];
+
 /** A short, stable name of a route's engines and models: part of the cache key. */
 export const routeKey = (r: TessRoute | PpRoute): string =>
 	r.lane === "tesseract" ? `t:${r.langs.join("+")}` : `p:${r.det}:${r.rec.join("+")}:${r.limit}${r.gate ? ":g" : ""}`;

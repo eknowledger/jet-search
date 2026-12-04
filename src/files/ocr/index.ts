@@ -16,6 +16,7 @@ import { DEFAULT_LANGS, type LangPlan, langPlan } from "./langs";
 import { PACK_BASE, type PackBytes } from "./packs";
 import type { OcrOutcome } from "./protocol";
 import { type Idle, type OcrItem, type OcrProgress, OcrQueue } from "./queue";
+import { packsFor } from "./route";
 
 /**
  * OCR for Files, behind one switch ("Search text in scans and images"): what the pool and the window call.
@@ -40,7 +41,7 @@ export { estimateOcr, SPEED } from "./estimate";
 export type { OcrCounts, OcrEstimate } from "./estimate";
 export { DEFAULT_LANGS, knownLang, langPlan } from "./langs";
 export type { LangPlan, RecModel, Script } from "./langs";
-export { route, routePacks } from "./route";
+export { packsFor, route, routePacks } from "./route";
 export type { OcrSource, Route } from "./route";
 export { PACK_BASE, PackError, downloadBytes } from "./packs";
 export type { InstallProgress, PackHost } from "./install";
@@ -84,6 +85,8 @@ export const ocrUnit = (item: OcrItem, outcome: OcrOutcome): FileUnit | null => 
 export class Ocr {
 	readonly host: PackHost;
 	private client: OcrClient | null = null;
+	/** The vault's languages, from its queue: the worker opens the packs they need. */
+	private langs: readonly string[] = DEFAULT_LANGS;
 
 	constructor(
 		app: App,
@@ -140,6 +143,7 @@ export class Ocr {
 		onResult: (item: OcrItem, outcome: OcrOutcome) => void;
 		onProgress?: (p: OcrProgress) => void;
 	}): OcrQueue {
+		this.langs = o.langs ?? DEFAULT_LANGS;
 		// The worker starts with the first picture (not before: it holds the models once they ran).
 		return new OcrQueue({
 			runner: this.worker(),
@@ -159,9 +163,11 @@ export class Ocr {
 		this.client ??= new OcrClient({
 			cacheName: `jet-search-ocr-${this.vaultId}`,
 			fixedShapes: false,
+			// Only the packs this vault's languages read with: others installed stay on disk.
 			load: async () => {
 				const out: Record<string, PackBytes> = {};
-				for (const id of await this.installed()) out[id] = await readPack(this.host, id);
+				const need = new Set(packsFor(this.plan(this.langs)));
+				for (const id of await this.installed()) if (need.has(id)) out[id] = await readPack(this.host, id);
 				return out;
 			},
 		});
