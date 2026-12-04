@@ -8,7 +8,7 @@ import { PACK_PINS } from "./pins";
  */
 
 /** Where the packs live: a separate public repository, one folder per pack. */
-export const PACK_BASE = "https://raw.githubusercontent.com/eknowledger/jet-search-packs/v1/packs/";
+export const PACK_BASE = "https://raw.githubusercontent.com/eknowledger/jet-search-packs/v2/packs/";
 
 export type PackFile = {
 	/** The file's name for the engine, for example "det.onnx". */

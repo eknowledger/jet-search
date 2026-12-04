@@ -9,7 +9,8 @@
 //
 // --deps: a folder where the pinned npm packages are installed (outside this repo):
 //         npm i tesseract-wasm@0.11.0 onnxruntime-web@1.31.1
-// --ppocr: PP-OCR ONNX models, one folder per model (inference.onnx, dict.txt), as the PaddleOCR names them.
+// --ppocr: PP-OCR ONNX models, one folder per model (inference.onnx, dict.txt), as the PaddleOCR names them,
+//          after scripts/packs/adapt-models.py (detectors take 8-bit pixels, recognisers give each step's best character).
 // --tessdata: tessdata_fast language files (<lang>.traineddata).
 // --jpx: a folder with pdfjs-dist@5.6.205 installed and openjpeg-glue.mjs (pdf.js's OpenJPEG loader, cut from
 //        build/pdf.worker.mjs with `export default OpenJPEG` added): the JPEG 2000 decoder for scanned pages.
@@ -47,25 +48,25 @@ const INPUTS = {
 		"7838b4b2e77d6f1a739cd0de800e7f18a089328b365e6af4d416a88a94fd7fd3",
 	"npm:onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.wasm":
 		"5ab8361783822d02a57d1e97cf2514bceb451a628f2b29ae0d7b6e618201ff8f",
-	"pp:PP-OCRv6_small_det/inference.onnx": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
-	"pp:PP-OCRv6_small_rec/inference.onnx": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+	"pp:PP-OCRv6_small_det/inference.onnx": "37d5e8acaf455c61e1dec70809e8c21ef5ede9dea6743085be158261ba7d91c7",
+	"pp:PP-OCRv6_small_rec/inference.onnx": "7f5e6e1e1914cd592c705c069781ee0b5534dddc2a002797f8a966f2ffaf9329",
 	"pp:PP-OCRv6_small_rec/dict.txt": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
-	"pp:PP-OCRv6_tiny_det/inference.onnx": "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8",
-	"pp:PP-OCRv5_mobile_det/inference.onnx": "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d",
-	"pp:arabic_PP-OCRv5_mobile_rec/inference.onnx": "799113ebf267fbe742deb99eb36e8d42c9ddc5291ceacf92add41b4d52a59110",
+	"pp:PP-OCRv6_tiny_det/inference.onnx": "088a14cbd461ad12d45a33c26320339732082a068987bdfe2b34fdd05b0c59d5",
+	"pp:PP-OCRv5_mobile_det/inference.onnx": "b1a24eb7f74fee1f69b61db0fbf1f51d3a92a14527e8f7db1dd975dc7e88390c",
+	"pp:arabic_PP-OCRv5_mobile_rec/inference.onnx": "7739746addb067337b9adef71bc3f94cb54336368c677d39e5ddcd80c2162dcd",
 	"pp:arabic_PP-OCRv5_mobile_rec/dict.txt": "7f92f7dbb9b75a4787a83bfb4f6d14a8ab515525130c9d40a9036f61cf6999e9",
 	"pp:devanagari_PP-OCRv5_mobile_rec/inference.onnx":
-		"cb789212ce96c69d3e74728ae4309d179281d68cb3945d0616b67cafab41c986",
+		"42e8768768eff788e6ebc8b12b809fd7f805a4d8feee9fdb2332f51909625be2",
 	"pp:devanagari_PP-OCRv5_mobile_rec/dict.txt": "09c7440bfc5477e5c41052304b6b185aff8c4a5e8b2b4c23c1c706f6fe1ee9fc",
-	"pp:eslav_PP-OCRv5_mobile_rec/inference.onnx": "b3018ef2b09a0250b6e0c8e871c927098363e5fd4df890cc68e8358eb0aaf1bd",
+	"pp:eslav_PP-OCRv5_mobile_rec/inference.onnx": "ce9024dbe87e87f9c20156d6e5280078d3d4cf88dc9623f1c1e76bd4479700a1",
 	"pp:eslav_PP-OCRv5_mobile_rec/dict.txt": "3e95f1581557162870cacdba5af91a4c6be2890710d395b0c3c7578e7ee5e6eb",
-	"pp:el_PP-OCRv5_mobile_rec/inference.onnx": "2acf17fcaea2bc81b878e311e6263b8885f48bb03796f75f9f30ed3242bbaa6d",
+	"pp:el_PP-OCRv5_mobile_rec/inference.onnx": "baae7a00d8ef569a8981fe4d3dfd07ce0fb111459dd1830d8f8493d0e24b0f13",
 	"pp:el_PP-OCRv5_mobile_rec/dict.txt": "31defc62c0c3ad3674a82da6192226a2ba98ef4ff014a7045cb88d59f9c3de31",
-	"pp:ta_PP-OCRv5_mobile_rec/inference.onnx": "c6d2b682d2a0ea4cb1fccdba295976f93fd439964d16cdc666cadef531accbee",
+	"pp:ta_PP-OCRv5_mobile_rec/inference.onnx": "c6c7bcd63167d186709aa83217ce8479731344abcd523f912c54191892502e0c",
 	"pp:ta_PP-OCRv5_mobile_rec/dict.txt": "85b541352ae18dc6ba6d47152d8bf8adff6b0266e605d2eef2990c1bf466117b",
-	"pp:th_PP-OCRv5_mobile_rec/inference.onnx": "27618be66018f8598ac0a526a593f9f1cebf794e7eded93428e8fb016e537f5f",
+	"pp:th_PP-OCRv5_mobile_rec/inference.onnx": "87f18a19bbfc558cb6e6c5814da687075d8727ee686c9efdc2664d9ec2982674",
 	"pp:th_PP-OCRv5_mobile_rec/dict.txt": "57f5406f94bb6688fb7077f7be65f08bbd71cecf48c01ea26c522cb5c4836b7a",
-	"pp:korean_PP-OCRv5_mobile_rec/inference.onnx": "92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08",
+	"pp:korean_PP-OCRv5_mobile_rec/inference.onnx": "0cbc34f055f8a0d103b8d0d39cd65c1f0755f48c408dbfc412188b8527918988",
 	"pp:korean_PP-OCRv5_mobile_rec/dict.txt": "a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7",
 };
 
