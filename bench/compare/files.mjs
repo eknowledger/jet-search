@@ -15,6 +15,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ADAPTERS } from "./adapters.mjs";
 import { connect } from "./cdp.mjs";
+import { workerHeaps } from "./workers.mjs";
 import { fileQueries, readTruth } from "./files-queries.mjs";
 import { pids } from "./launch.mjs";
 import { REPO, WORK, press, sleep, typeChar } from "./lib.mjs";
@@ -167,6 +168,9 @@ const START = isJet
 	   for (let i = 0; i < 6000 && (p.feeder.progress || p.data.indexedAt === null); i++) await new Promise((r) => setTimeout(r, 50));
 	   await new Promise((r) => setTimeout(r, 2000));
 	   const t0 = performance.now();
+	   // Each picture's outcome, by reason, for the report (the OCR client's run, wrapped).
+	   const oc = p.ocr.worker(); const run = oc.run.bind(oc); window.__ocrOutcomes = {};
+	   oc.run = async (j) => { const o = await run(j); const k = o.ok ? "ok" : o.reason + ": " + String(o.message).slice(0, 80); window.__ocrOutcomes[k] = (window.__ocrOutcomes[k] ?? 0) + 1; return o; };
 	   p.data.settings.files = true; p.data.settings.filesOcr = ${name === "jet-files"}; await p.save(); p.setFiles(true);
 	   return t0;`
 	: AGAIN
@@ -370,7 +374,9 @@ const procs = ids.map((pid) => {
 			.match(/phys_footprint:\s+([\d.]+)\s+(KB|MB|GB)/);
 		if (m) footprint = Number(m[1]) * { KB: 1 / 1024, MB: 1, GB: 1024 }[m[2]];
 	}
-	return { kind: cmd.match(/\((\w+)\)/)?.[1] ?? "main", rss, footprint };
+	// The GPU process is a plain helper on macOS: told by its type, not its name.
+	const kind = /--type=gpu-process/.test(cmd) ? "GPU" : (cmd.match(/\((\w+)\)/)?.[1] ?? "main");
+	return { kind, rss, footprint };
 });
 result.memory = {
 	rssMB: procs.reduce((a, p) => a + p.rss, 0),
@@ -378,6 +384,12 @@ result.memory = {
 	rendererFootprintMB: procs.filter((p) => p.kind === "Renderer").reduce((a, p) => a + (p.footprint ?? 0), 0),
 	gpuFootprintMB: procs.filter((p) => p.kind === "GPU").reduce((a, p) => a + (p.footprint ?? 0), 0),
 };
+result.workers = await workerHeaps().catch((e) => String(e));
+if (isJet)
+	result.ocrWorker = await ev(
+		`const p = app.plugins.plugins["jet-search"]; return { running: !!p.ocrPacks?.client?.running, run: p.ocrRun?.state() ?? null, outcomes: window.__ocrOutcomes ?? null };`,
+	);
+log("memory", JSON.stringify(result.memory), JSON.stringify(result.workers), JSON.stringify(result.ocrWorker ?? null));
 result.stored = await ev(
 	isJet
 		? `const s = await app.plugins.plugins["jet-search"].files.stats(); return { indexBytes: s.bytes, files: s.files, indexed: s.indexed, failed: s.failed, skipped: s.skipped, ocr: s.ocr ?? null };`
