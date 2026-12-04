@@ -53,6 +53,23 @@ const sample = (): Vault =>
 		.put("src/client.ts", "export const nebulaClient = () => 1;\n");
 
 describe("doc router: what the window asks", () => {
+	it("keeps no segment merged away: a long build holds only the segments it searches", async () => {
+		const v = new Vault();
+		for (let i = 0; i < 40; i++) v.put(`Docs/f${i}.txt`, `walnut ${i}`);
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		// many small batches, each a segment, merged again and again
+		for (let round = 0; round < 12; round++) {
+			for (let i = 0; i < 40; i += 3) v.put(`Docs/f${i}.txt`, `walnut ${i} round ${round}`);
+			await r.changed(v.items());
+			await r.idle();
+		}
+		const inner = r as unknown as { engine: { segments: unknown[] }; segIds: Map<unknown, number> };
+		expect(paths(r, "round").length).toBeGreaterThan(0);
+		expect(inner.segIds.size).toBe(inner.engine.segments.length);
+	});
+
 	it("Never index drops a file's text and keeps its name; taking the rule back reads it again", async () => {
 		const v = sample();
 		const r = router(v);

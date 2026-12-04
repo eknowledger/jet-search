@@ -1045,8 +1045,15 @@ export class DocRouter {
 	/** Segments no longer live (merged away) are deleted with a manifest that no longer names them. */
 	private async pruneSegments(): Promise<void> {
 		const live = new Set(this.engine.segments.map((s) => this.segIds.get(s)));
+		this.forgetSegments();
 		const gone = [...this.storedSegments].filter((id) => !live.has(id));
 		if (gone.length) await this.commit({ deleteSegments: gone });
+	}
+
+	/** Lets go of the segments merged away: each holds its whole buffer, and a long build makes hundreds. */
+	private forgetSegments(): void {
+		const live = new Set(this.engine.segments);
+		for (const s of this.segIds.keys()) if (!live.has(s)) this.segIds.delete(s);
 	}
 
 	private async mergeNow(): Promise<void> {
@@ -1061,6 +1068,7 @@ export class DocRouter {
 			put.push([id, s.buffer]);
 		}
 		const live = new Set(this.engine.segments.map((s) => this.segIds.get(s)));
+		this.forgetSegments();
 		await this.commit({ putSegments: put, deleteSegments: [...this.storedSegments].filter((id) => !live.has(id)) });
 	}
 
