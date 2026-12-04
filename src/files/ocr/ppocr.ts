@@ -10,10 +10,12 @@ export type Tensor = { data: Float32Array | ArrayLike<number>; dims: readonly nu
 export type Session = {
 	readonly inputNames: readonly string[];
 	readonly outputNames: readonly string[];
+	/** "uint8": a detector that takes the picture's 8-bit planes and normalises them itself. */
+	readonly inputType?: "uint8" | "float32";
 	run(feeds: Record<string, unknown>): Promise<Record<string, Tensor>>;
 };
-/** The runtime's tensor constructor (onnxruntime-web's `ort.Tensor`). */
-export type MakeTensor = (data: Float32Array, dims: number[]) => unknown;
+/** The runtime's tensor constructor (onnxruntime-web's `ort.Tensor`): float32, or uint8 for 8-bit planes. */
+export type MakeTensor = (data: Float32Array | Uint8Array, dims: number[]) => unknown;
 
 /** DB post-processing settings: pixel threshold, box score threshold, how much a box grows, most boxes. */
 export type DbParams = { thresh: number; boxThresh: number; unclip: number; minSize?: number; maxCand?: number };
@@ -88,6 +90,27 @@ export const detTensorData = (rgb: Uint8Array, shape: DetShape): Float32Array =>
 			out[i] = rgb[p + 2]! * k[0]! - o[0]!;
 			out[plane + i] = rgb[p + 1]! * k[1]! - o[1]!;
 			out[2 * plane + i] = rgb[p]! * k[2]! - o[2]!;
+		}
+	}
+	return out;
+};
+
+/**
+ * RGB at sw x sh into BGR planes of dw x dh, 8 bits a value; the padding is white. For a detector that
+ * normalises them itself: a quarter of the bytes of `detTensorData` to hand to the runtime and upload.
+ */
+export const detTensorBytes = (rgb: Uint8Array, shape: DetShape): Uint8Array => {
+	const { sw, sh, dw, dh } = shape;
+	const plane = dw * dh;
+	const out = new Uint8Array(3 * plane);
+	if (sw !== dw || sh !== dh) out.fill(255);
+	for (let y = 0; y < sh; y++) {
+		let p = y * sw * 3;
+		let i = y * dw;
+		for (let x = 0; x < sw; x++, p += 3, i++) {
+			out[i] = rgb[p + 2]!;
+			out[plane + i] = rgb[p + 1]!;
+			out[2 * plane + i] = rgb[p]!;
 		}
 	}
 	return out;
@@ -484,6 +507,37 @@ export const fillCrop = (
 };
 
 /** Greedy CTC decoding of (B, T, C) outputs; `softmax` when the outputs are logits. Index 0 is the blank. */
+/**
+ * `ctcDecode` for a recogniser that gives each step's best character (`best`, B x T) and its probability
+ * (`p`): the argmax ran in the model, so only B x T values leave the GPU, not B x T x the whole dictionary.
+ */
+export const ctcBest = (
+	best: ArrayLike<number>,
+	p: ArrayLike<number>,
+	B: number,
+	T: number,
+	dict: readonly string[],
+): Array<{ text: string; conf: number }> => {
+	const res: Array<{ text: string; conf: number }> = [];
+	for (let k = 0; k < B; k++) {
+		let last = 0;
+		let s = "";
+		let conf = 0;
+		let nc = 0;
+		for (let t = 0; t < T; t++) {
+			const c = best[k * T + t]!;
+			if (c !== 0 && c !== last) {
+				s += dict[c] ?? "";
+				conf += p[k * T + t]!;
+				nc++;
+			}
+			last = c;
+		}
+		res.push({ text: s, conf: nc ? conf / nc : 0 });
+	}
+	return res;
+};
+
 export const ctcDecode = (
 	data: ArrayLike<number>,
 	B: number,
@@ -625,7 +679,7 @@ export const detect = async (
 ): Promise<{ rects: ScoredRect[]; shape: DetShape }> => {
 	const shape = detShape(input.iw, input.ih, o.limit, o.fixed);
 	const small = shape.sw === input.iw && shape.sh === input.ih ? input.rgb : await input.scaled(shape.sw, shape.sh);
-	const data = detTensorData(small, shape);
+	const data = o.det.inputType === "uint8" ? detTensorBytes(small, shape) : detTensorData(small, shape);
 	const out = await o.det.run({ [o.det.inputNames[0]!]: o.tensor(data, [1, 3, shape.dh, shape.dw]) });
 	const prob = out[o.det.outputNames[0]!]!.data;
 	return { rects: dbBoxes(prob, shape.dw, shape.dh, o.db), shape };
@@ -659,6 +713,14 @@ export const ppocr = async (input: PpInput, o: PpOptions): Promise<PpResult> => 
 				[rec.session.inputNames[0]!]: o.tensor(T, [grp.length, 3, REC_H, mw]),
 			});
 			const ot = res[rec.session.outputNames[0]!]!;
+			if (rec.session.outputNames.length >= 2) {
+				// each step's best character and its probability, from the model
+				const [B, Tn] = ot.dims as [number, number];
+				const dec = ctcBest(ot.data, res[rec.session.outputNames[1]!]!.data, B, Tn, rec.dict);
+				grp.forEach((g, k) => (g.res = dec[k]));
+				check();
+				continue;
+			}
 			const [B, Tn, C] = ot.dims as [number, number, number];
 			if (rec.logits === undefined) {
 				let s0 = 0;

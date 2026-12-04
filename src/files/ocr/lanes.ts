@@ -44,7 +44,7 @@ type Ort = {
 		wasm: { numThreads: number; proxy: boolean; wasmPaths?: unknown; wasmBinary?: ArrayBufferLike | Uint8Array };
 		logLevel?: string;
 	};
-	Tensor: new (type: "float32", data: Float32Array, dims: number[]) => unknown;
+	Tensor: new (type: "float32" | "uint8", data: Float32Array | Uint8Array, dims: number[]) => unknown;
 	InferenceSession: { create(model: Uint8Array, o: OrtSessionOptions): Promise<Session> };
 };
 
@@ -61,6 +61,10 @@ type Scope = {
 
 const blobUrl = (bytes: Uint8Array, type: string): string =>
 	URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+
+/** A session says what its input takes: a detector may take 8-bit planes (and normalise them itself). */
+const typed = (s: Session & { readonly inputMetadata?: ReadonlyArray<{ type?: string }> }): Session =>
+	s.inputMetadata?.[0]?.type === "uint8" ? Object.assign(s, { inputType: "uint8" as const }) : s;
 
 /** After this many pictures failed on the GPU (and were read on the CPU), the worker stays on the CPU. */
 const GPU_FAILS = 3;
@@ -217,14 +221,16 @@ export class WorkerLanes implements Lanes {
 				const base = { graphOptimizationLevel: "all", logSeverityLevel: 3 };
 				if (gpu)
 					try {
-						return await ort.InferenceSession.create(model, { ...base, executionProviders: ["webgpu"] });
+						return typed(
+							await ort.InferenceSession.create(model, { ...base, executionProviders: ["webgpu"] }),
+						);
 					} catch (e) {
 						this.gpuError = e instanceof Error ? e.message : String(e);
 						console.warn("Jet Search: WebGPU did not open for OCR, using the CPU", e);
 						this.webgpu = false;
 					}
 				try {
-					return await ort.InferenceSession.create(model, { ...base, executionProviders: ["wasm"] });
+					return typed(await ort.InferenceSession.create(model, { ...base, executionProviders: ["wasm"] }));
 				} catch (e) {
 					const m = e instanceof Error ? e.message : String(e);
 					throw new Error(this.gpuError ? `${m} (WebGPU first failed: ${this.gpuError})` : m, { cause: e });
@@ -273,8 +279,8 @@ export class WorkerLanes implements Lanes {
 		return { rgb: img.rgb(), iw: img.width, ih: img.height, scaled: (w, h) => img.scaled(w, h) };
 	}
 
-	private tensor = (data: Float32Array, dims: number[]): unknown =>
-		new (this.runtime().Tensor)("float32", data, dims);
+	private tensor = (data: Float32Array | Uint8Array, dims: number[]): unknown =>
+		new (this.runtime().Tensor)(data instanceof Uint8Array ? "uint8" : "float32", data, dims);
 
 	async gate(img: Decoded, deadline: number): Promise<boolean> {
 		// the checker reads a small copy: the full picture's RGB only when it is small already

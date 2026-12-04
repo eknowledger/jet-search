@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
 	boxesToImage,
+	ctcBest,
 	ctcDecode,
 	DB_V6,
 	dbBoxes,
 	detShape,
+	detTensorBytes,
 	detTensorData,
+	detect,
 	gateSaysText,
 	type Line,
 	orderLines,
@@ -64,6 +67,42 @@ describe("PP-OCR detector input", () => {
 		expect(t[1]).toBeGreaterThan(2);
 		expect(t[4 + 1]).toBeGreaterThan(2);
 	});
+
+	it("gives a detector that takes 8-bit pixels the same BGR planes, before their normalisation", () => {
+		const rgb = new Uint8Array([255, 0, 0, 10, 20, 30]);
+		const shape = { sw: 1, sh: 2, dw: 2, dh: 2 };
+		const b = detTensorBytes(rgb, shape);
+		expect(b).toBeInstanceOf(Uint8Array);
+		// B, G, R planes; the padding is white
+		expect([...b]).toEqual([0, 255, 30, 255, 0, 255, 20, 255, 255, 255, 10, 255]);
+		// what the model computes from them is the float input as it is today
+		const f = detTensorData(rgb, shape);
+		const k = [1 / (255 * 0.229), 1 / (255 * 0.224), 1 / (255 * 0.225)];
+		const o = [0.485 / 0.229, 0.456 / 0.224, 0.406 / 0.225];
+		for (let i = 0; i < 12; i++) expect(f[i]).toBeCloseTo(b[i]! * k[i >> 2]! - o[i >> 2]!, 5);
+	});
+
+	it("feeds the detector 8-bit planes when its input is 8-bit", async () => {
+		const seen: unknown[] = [];
+		const det: Session = {
+			inputNames: ["x"],
+			outputNames: ["y"],
+			inputType: "uint8",
+			run: async (feeds) => {
+				const { data, dims } = feeds.x as { data: unknown; dims: number[] };
+				seen.push(data);
+				const [, , h, w] = dims as [number, number, number, number];
+				return { y: { data: new Float32Array(w * h), dims: [1, 1, h, w] } };
+			},
+		};
+		const iw = 64;
+		const ih = 32;
+		await detect(
+			{ rgb: new Uint8Array(iw * ih * 3).fill(255), iw, ih, scaled: async () => new Uint8Array(0) },
+			{ tensor: (data, dims) => ({ data, dims }), det, db: DB_V6, limit: 1280 },
+		);
+		expect(seen[0]).toBeInstanceOf(Uint8Array);
+	});
 });
 
 describe("DB boxes", () => {
@@ -108,6 +147,23 @@ describe("DB boxes", () => {
 });
 
 describe("CTC decoding and order", () => {
+	it("reads a recogniser that gives each step's best character and its probability, as the full output", () => {
+		// 2 lines, 4 steps, dict a b c (index 0 is the blank)
+		const dict = parseDict("a\nb\nc");
+		const C = dict.length;
+		const best = [1, 1, 0, 2, 3, 0, 3, 3];
+		const p = [0.9, 0.8, 0.99, 0.7, 0.6, 0.95, 0.5, 0.4];
+		const full = new Float32Array(2 * 4 * C);
+		best.forEach((c, i) => {
+			for (let j = 0; j < C; j++) full[i * C + j] = (1 - p[i]!) / (C - 1);
+			full[i * C + c] = p[i]!;
+		});
+		const fromFull = ctcDecode(full, 2, 4, C, dict);
+		const fromBest = ctcBest(Int32Array.from(best), Float32Array.from(p), 2, 4, dict);
+		expect(fromBest).toEqual(fromFull);
+		expect(fromBest.map((r) => r.text)).toEqual(["ab", "cc"]);
+	});
+
 	const dict = parseDict("a\nb\nc\n");
 
 	it("reads the blank-separated best path and merges repeats", () => {
@@ -197,6 +253,45 @@ describe("the PP-OCR pipeline", () => {
 		expect(r.boxes).toBe(1);
 		expect(r.text).toBe("ac");
 		expect(r.conf).toBeCloseTo(0.9, 5);
+	});
+
+	it("reads lines with a recogniser that gives each step's best character", async () => {
+		const det: Session = {
+			inputNames: ["x"],
+			outputNames: ["y"],
+			run: async (feeds) => {
+				const [, , h, w] = (feeds.x as { dims: number[] }).dims as [number, number, number, number];
+				return { y: { data: map(w, h, [[4, 4, 60, 20, 0.95]]), dims: [1, 1, h, w] } };
+			},
+		};
+		const rec: Session = {
+			inputNames: ["x"],
+			outputNames: ["best", "best_p"],
+			run: async (feeds) => {
+				const B = (feeds.x as { dims: number[] }).dims[0]!;
+				const best = new Int32Array(B * 3);
+				const p = new Float32Array(B * 3);
+				for (let k = 0; k < B; k++) {
+					best.set([2, 0, 3], k * 3);
+					p.set([0.8, 0.9, 0.6], k * 3);
+				}
+				return { best: { data: best, dims: [B, 3] }, best_p: { data: p, dims: [B, 3] } };
+			},
+		};
+		const iw = 64;
+		const ih = 32;
+		const r = await ppocr(
+			{ rgb: new Uint8Array(iw * ih * 3).fill(255), iw, ih, scaled: async (w, h) => new Uint8Array(w * h * 3) },
+			{
+				tensor: (data, dims) => ({ data, dims }),
+				det,
+				db: DB_V6,
+				rec: [{ session: rec, dict: parseDict("a\nb\nc") }],
+				limit: 1280,
+			},
+		);
+		expect(r.text).toBe("bc");
+		expect(r.conf).toBeCloseTo(0.7, 5);
 	});
 
 	it("gives an Arabic line in reading order, as the index needs it", async () => {
