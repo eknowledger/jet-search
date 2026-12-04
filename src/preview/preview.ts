@@ -2,7 +2,7 @@ import { type App, Component, loadPdfJs, MarkdownRenderer, setIcon, type TFile }
 import { answerSpans } from "../answers/answers";
 import { findHits } from "../excerpt/excerpt";
 import { crumb, shortLabel, titleOf } from "../modal/format";
-import { FilePicture, type PdfJsLib } from "./file-picture";
+import { FilePicture, freeCanvases, type PdfJsLib } from "./file-picture";
 import { sectionAround } from "./section";
 import { warned } from "../diag/diag";
 
@@ -394,6 +394,8 @@ export class Preview {
 	}
 
 	private unload(): void {
+		// what was drawn goes with it, now rather than at the next garbage collection
+		freeCanvases(this.bodyEl);
 		this.comp?.unload();
 		this.comp = null;
 		this.marks = [];

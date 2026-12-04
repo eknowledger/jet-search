@@ -182,6 +182,26 @@ describe("the file itself in the preview", () => {
 		expect(calls.destroyed).toBe(1);
 	});
 
+	it("frees a drawn page's canvas as soon as the preview moves on, not when garbage is collected", async () => {
+		fakePdf();
+		const p = new Preview(new App() as never, document.body, () => {});
+		p.showFile(new TFile("Files/UN/resolution.pdf"), pdfRow(), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		const canvas = p.el.querySelector<HTMLCanvasElement>(".fx-pv-pic canvas")!;
+		expect(canvas.width).toBeGreaterThan(0);
+		// another file, then a note: each takes the place of the drawn page
+		p.showFile(new TFile("Files/UN/other.pdf"), pdfRow(3), 3);
+		expect(canvas.width).toBe(0);
+		expect(canvas.height).toBe(0);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		const second = p.el.querySelector<HTMLCanvasElement>(".fx-pv-pic canvas")!;
+		expect(second.width).toBeGreaterThan(0);
+		p.clear();
+		expect(second.width).toBe(0);
+	});
+
 	it("leaves the text alone when the page cannot be drawn (a password, a file too large)", async () => {
 		fakePdf({ fail: true });
 		const p = new Preview(new App() as never, document.body, () => {});

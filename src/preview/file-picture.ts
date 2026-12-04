@@ -151,6 +151,17 @@ export const markBoxes = (
 	return out;
 };
 
+/**
+ * Frees the drawn pages' canvases under `el`. A canvas holds its pixels on the GPU until the garbage
+ * collector finds it, and the window collects seldom: 240 file searches kept 740 MB of them.
+ */
+export const freeCanvases = (el: HTMLElement): void => {
+	for (const c of Array.from(el.querySelectorAll("canvas"))) {
+		c.width = 0;
+		c.height = 0;
+	}
+};
+
 export class FilePicture {
 	private open: { key: string; doc: Promise<PdfDocument>; task: { destroy(): Promise<void> } } | null = null;
 	private render: { cancel(): void } | null = null;
@@ -201,13 +212,22 @@ export class FilePicture {
 			if (!g) return false;
 			const r = page.render({ canvasContext: g, viewport: vp });
 			this.render = r;
-			await r.promise;
+			await r.promise.catch((e: unknown) => {
+				canvas.width = canvas.height = 0;
+				throw e;
+			});
 			this.render = null;
-			if (!alive()) return false;
+			if (!alive()) {
+				canvas.width = canvas.height = 0;
+				return false;
+			}
 			// Drawn off the page, then swapped in whole with its marks.
 			const layer = createDiv({ cls: "fx-pv-marks" });
 			const items = (await page.getTextContent()).items.filter((i): i is TextItem => "str" in i);
-			if (!alive()) return false;
+			if (!alive()) {
+				canvas.width = canvas.height = 0;
+				return false;
+			}
 			for (const m of markBoxes(
 				items,
 				o.terms,
@@ -221,6 +241,7 @@ export class FilePicture {
 						style: `left:${(m.x / dpr).toFixed(1)}px;top:${(m.y / dpr).toFixed(1)}px;width:${(m.w / dpr).toFixed(1)}px;height:${(m.h / dpr).toFixed(1)}px`,
 					},
 				});
+			freeCanvases(box);
 			box.empty();
 			box.append(canvas, layer);
 			box.addClass("is-drawn");
