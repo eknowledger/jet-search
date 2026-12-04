@@ -298,16 +298,26 @@ The settled times are measured as in the notes comparison above (one key every 1
 
 ### Memory and storage
 
-After the searches and a garbage collection:
+Memory is the macOS footprint of Obsidian's processes, the GPU process included. Jet's figures are from a later run of the same test with the memory fixes below (its found, speed and build figures matched the runs above). After the run, its searches and a garbage collection:
 
-| | Jet, scans and images on | Jet, scans and images off | Omnisearch with Text Extractor, started again |
-|---|---:|---:|---:|
-| JavaScript heap of the window | 26 MB | 25 MB | 1,281 MB |
-| The window's process, with its workers (macOS footprint) | 3.9 and 4.0 GB | 750 MB | 1.5 GB |
-| Every Obsidian process (resident memory) | 5.8 and 7.2 GB | 2.1 GB | 2.3 GB |
-| Stored | a 71 MB index, outside the vault | a 70 MB index, outside the vault | 263 MB of text in 1,186 JSON files inside the vault, and Omnisearch's index |
+| | Jet, scans and images on | Omnisearch with Text Extractor, started again |
+|---|---:|---:|
+| JavaScript heap of the window | 26 MB | 1,281 MB |
+| The window's process, with its workers | 567 MB | 1.5 GB |
+| Every Obsidian process | 854 MB | 1.6 GB |
+| Stored | a 71 MB index, outside the vault | 263 MB of text in 1,186 JSON files inside the vault, and Omnisearch's index |
 
-**This is bad for Jet.** With scans and images on, Jet's window kept 3.1 GB more after its 1,579 pictures were read: the models that read scans and images stay loaded once they have run. Omnisearch had no pictures to read in these runs (Text Extractor had kept their text), so its row has no such cost; its index is on the window's heap instead, 1.3 GB of it.
+While Jet read the scans and images, sampled every 10 s:
+
+| | The window's process | The GPU process |
+|---|---:|---:|
+| Photos and screenshots, median (highest) | 1.0 GB (1.2 GB) | 235 MB (408 MB) |
+| Scanned pages Tesseract read poorly, read again with PP-OCR at 1,920 px, median (highest) | 1.24 GB (1.64 GB) | 656 MB (1.3 GB) |
+| While the found searches were typed, after the last picture, median | 664 MB | 654 MB |
+
+The OCR worker starts with the first picture and stops 30 s after the last one, and all its memory goes with it. Omnisearch had no pictures to read in these runs (Text Extractor had kept their text); its index is on the window's heap instead, 1.3 GB of it.
+
+**Before the memory fixes**, the same run ended with 3.9 and 4.0 GB in the window and 7.6 GB in every process: the OCR models stayed loaded once they had run, the runtime kept up to 4 GB of spare GPU buffers, a batch of 8 long lines took 2 GB of GPU memory, each batch of the recogniser sent back a score for each of its 18,000 characters, the files worker kept every piece of its index it had merged away, and the preview kept each drawn PDF page on the GPU until a garbage collection. With scans and images off, that build ended with 750 MB in the window; it was not run again after the fixes.
 
 ### Jet's readers against the libraries
 
