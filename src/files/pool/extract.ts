@@ -6,7 +6,7 @@ import {
 	type ReadContext,
 	ReadError,
 } from "../readers/types";
-import { SOURCE_MIN_BYTES } from "./budget";
+import { FALLBACK_MAX_BYTES, SOURCE_MIN_BYTES } from "./budget";
 import { ByteReadError, type FetchLike, readWhole } from "./bytes";
 import type { ExtractJob, ExtractOutcome } from "./protocol";
 import { reasonOfReadError } from "./reasons";
@@ -66,14 +66,18 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 	if (job.size > job.limits.maxInputBytes) return miss("over-size", `${job.size} bytes`);
 	let units = 0;
 	let fetched = 0;
-	/** The reader run on bytes or a source, its result checked and cut to the limits; `readMs`: the bytes' fetch. */
+	/**
+	 * The reader run on bytes or a source, its result checked and cut to the limits; `readMs`: the bytes' fetch;
+	 * `deadline`: when the reader must stop (the job's time budget from now, by default).
+	 */
 	const run = async (
 		read: (ctx: ReadContext) => FileReadResult | Promise<FileReadResult>,
 		readMs: number,
+		deadline = now() + job.limits.timeMs,
 	): Promise<ExtractOutcome> => {
 		const ctx: ReadContext = {
 			limits: job.limits,
-			deadline: now() + job.limits.timeMs,
+			deadline,
 			ext: job.ext,
 			onUnit: () => {
 				units++;
@@ -99,8 +103,11 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 		}
 	};
 	const readSource = reader.readSource?.bind(reader);
+	/** What reading by ranges gave, when the source failed before its first byte (ranges refused here). */
+	let ranged: ExtractOutcome | null = null;
 	if (!job.bytes && readSource && deps.source && job.size >= (deps.sourceMinBytes ?? SOURCE_MIN_BYTES)) {
-		// By ranges; a source that fails before its first byte (ranges refused here) leaves the file to a whole read.
+		// By ranges; a source that fails before its first byte leaves the file to a whole read, if it is small
+		// enough to hold, within what is left of the job's time (the pool's watchdog counts from the job's start).
 		let failed = false;
 		let src: ByteSource | null = null;
 		try {
@@ -108,8 +115,9 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 				fetched = b;
 				deps.beat?.(units, b);
 			});
-		} catch {
+		} catch (e) {
 			failed = true;
+			ranged = miss("unreadable", e instanceof Error ? e.message : "no byte source", { fetchFailed: true });
 		}
 		if (src) {
 			const from = src;
@@ -126,9 +134,13 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 			};
 			const o = await run((ctx) => readSource(watched, ctx), 0);
 			if (!failed || fetched > 0) return o;
+			ranged = o;
 			units = 0;
 		}
+		if (ranged && job.size > FALLBACK_MAX_BYTES) return { ...ranged, rangesFailed: true };
 	}
+	/** The whole read's outcome; after failed ranges, flagged, and the ranged attempt's error if it fails too. */
+	const after = (o: ExtractOutcome): ExtractOutcome => (ranged ? { ...(o.ok ? o : ranged), rangesFailed: true } : o);
 	let bytes: Uint8Array;
 	try {
 		bytes = job.bytes
@@ -136,11 +148,12 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 			: await readWhole(deps.fetch, job.url, job.size, { onProgress: (b) => deps.beat?.(0, b) });
 	} catch (e) {
 		if (e instanceof ByteReadError)
-			return miss(e.code, e.message, e.code === "unreadable" ? { fetchFailed: true } : {});
-		return miss("unreadable", e instanceof Error ? e.message : "read failed", { fetchFailed: true });
+			return after(miss(e.code, e.message, e.code === "unreadable" ? { fetchFailed: true } : {}));
+		return after(miss("unreadable", e instanceof Error ? e.message : "read failed", { fetchFailed: true }));
 	}
-	if (bytes.length !== job.size) return miss("changing", `${bytes.length} bytes, listed ${job.size}`);
-	if (bytes.length > job.limits.maxInputBytes) return miss("over-size", `${bytes.length} bytes`);
+	if (bytes.length !== job.size) return after(miss("changing", `${bytes.length} bytes, listed ${job.size}`));
+	if (bytes.length > job.limits.maxInputBytes) return after(miss("over-size", `${bytes.length} bytes`));
 	fetched = bytes.length;
-	return run((ctx) => reader.read(bytes, ctx), now() - t0);
+	const o = await run((ctx) => reader.read(bytes, ctx), now() - t0, ranged ? t0 + job.limits.timeMs : undefined);
+	return after(o);
 };

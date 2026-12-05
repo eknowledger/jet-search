@@ -4,7 +4,7 @@ import { cutExcerpt, hasPhrase } from "../../excerpt/excerpt";
 import { DocEngine } from "../engine/engine";
 import { type DocFileInput, DocSegment, UnitKind } from "../engine/segment";
 import { docInput, docInputSteps } from "../engine/input";
-import { FALLBACK_MAX_BYTES, limitsFor, readCost, sizeLimit } from "../pool/budget";
+import { FALLBACK_MAX_BYTES, limitsFor, readCost, readsByRanges, sizeLimit } from "../pool/budget";
 import { calibrate, type Estimate, estimateWork, readMs } from "../pool/estimate";
 import { inProcessWorker } from "../pool/local";
 import { ExtractionPool, type Extractor } from "../pool/pool";
@@ -222,6 +222,8 @@ export class DocRouter {
 	private soloRunning = false;
 	/** What the reads handed to the pool cost together (see `readCost`): no more than the pool's budget. */
 	private inflightCost = 0;
+	/** Ranged reads work here; once they failed, every file is priced as read whole. */
+	private rangesWork = true;
 	/** Rows whose in-flight marker was cleared in memory: written with the next marker (or commit). */
 	private cleared: FileRow[] = [];
 	/** No new file starts before this (a query came). */
@@ -634,7 +636,10 @@ export class DocRouter {
 			// Newest and smallest first: small files in one band, then by time.
 			q.sort((a, b) => (a.size > 1e6 ? 1 : 0) - (b.size > 1e6 ? 1 : 0) || b.mtime - a.mtime || a.size - b.size);
 			this.queue = new ReadQueue(
-				q.map((r) => ({ id: r.id, cost: readCost(extOf(r.path), r.size) })),
+				q.map((r) => {
+					const ext = extOf(r.path);
+					return { id: r.id, cost: readCost(ext, r.size, this.rangesWork && readsByRanges(ext, r.size)) };
+				}),
 				// Files that fit beside any others: a worker's share of the budget.
 				this.pool.budget / this.pool.size,
 			);
@@ -800,6 +805,11 @@ export class DocRouter {
 			return this.pool.extract({ ...job, bytes: b }, { solo });
 		}
 		const o = await this.pool.extract(job, { solo });
+		if (o.rangesFailed && this.rangesWork) {
+			// The worker read it whole: the files still queued are priced again, as whole reads.
+			this.rangesWork = false;
+			this.queue = null;
+		}
 		if (o.ok || !o.fetchFailed || !this.d.readBinary || job.size > FALLBACK_MAX_BYTES) return o;
 		const readBinary = this.d.readBinary;
 		const b = await given(() => readBinary(path));

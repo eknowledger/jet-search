@@ -6,9 +6,9 @@
  */
 import { describe, expect, it } from "vitest";
 import type { FetchLike } from "../../src/files/pool/bytes";
-import { readCost } from "../../src/files/pool/budget";
+import { MB, READ_BUDGET, readCost } from "../../src/files/pool/budget";
 import { inProcessWorker } from "../../src/files/pool/local";
-import { ExtractionPool, type PoolWorkerLike } from "../../src/files/pool/pool";
+import { type Extractor, ExtractionPool, type PoolWorkerLike } from "../../src/files/pool/pool";
 import { defaultRegistry } from "../../src/files/readers/registry";
 import type { FileReader } from "../../src/files/readers/types";
 import type { DocItem } from "../../src/files/worker/protocol";
@@ -390,6 +390,58 @@ describe("router with the extraction pool", () => {
 		expect(seen.some((s) => s.big === 1 && s.small === 1)).toBe(true);
 		// Cheap files alone go three at a time.
 		expect(seen.some((s) => s.small === 3)).toBe(true);
+	});
+
+	it("prices the files still queued as whole reads once the worker says ranges failed", async () => {
+		const costs: number[] = [];
+		const p: Extractor = {
+			size: 1,
+			budget: READ_BUDGET,
+			readers: () => Promise.resolve([{ id: "pdf", version: 4, exts: ["pdf"] }]),
+			extract: (job) => {
+				costs.push(job.cost ?? 0);
+				return Promise.resolve({
+					ok: true,
+					result: {
+						kind: "pdf",
+						meta: {},
+						flags: [],
+						units: [{ n: 1, label: "page 1", text: "walnut ledger" }],
+					},
+					ms: 1,
+					readMs: 0,
+					...(costs.length === 1 ? { rangesFailed: true } : {}),
+				});
+			},
+			hold: () => {},
+			stats: () => ({
+				workers: 0,
+				running: 0,
+				waiting: 0,
+				done: 0,
+				kills: 0,
+				crashes: 0,
+				recycled: 0,
+				idleStops: 0,
+				progress: [],
+			}),
+			stop: () => {},
+		};
+		const items = [1, 2, 3].map((i) => ({
+			path: `Big/${i}.pdf`,
+			size: 60 * MB,
+			mtime: i,
+			url: `vault://Big/${i}.pdf`,
+		}));
+		const r = await router(new Vault(), memoryDocStore(), { pool: p });
+		await r.diff(items, true);
+		await r.idle();
+		expect(costs).toEqual([
+			readCost("pdf", 60 * MB, true),
+			readCost("pdf", 60 * MB, false),
+			readCost("pdf", 60 * MB, false),
+		]);
+		expect(costs[1]).toBeGreaterThan(costs[0]!);
 	});
 
 	it("an excerpt reads only the chunk that holds its page, and says page n of m", async () => {

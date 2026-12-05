@@ -749,6 +749,85 @@ describe("byte sources for readers that read parts of a file", () => {
 		expect(tries).toBe(1);
 	});
 
+	/** A byte source whose every read is refused (ranges do not work here), counting its tries. */
+	const refused = () => {
+		const s = { tries: 0 };
+		const source = (_u: string, size: number) =>
+			rangeSource(
+				() => {
+					s.tries++;
+					throw new ByteReadError("unreadable", "ranges refused");
+				},
+				"big",
+				size,
+			);
+		return Object.assign(s, { source });
+	};
+
+	it("says a file was read whole because its ranges failed, and gives that read what is left of the job's time", async () => {
+		let t = 1000;
+		const deadlines: number[] = [];
+		const reader: FileReader = {
+			...sourceReader([]),
+			readSource: (s, ctx) => {
+				deadlines.push(ctx.deadline);
+				t += 300;
+				s.read(0, 4);
+				return { kind: "src", meta: {}, flags: [], units: [] };
+			},
+			read: (_b, ctx) => {
+				deadlines.push(ctx.deadline);
+				return { kind: "src", meta: {}, flags: [], units: [{ n: 1, label: "1", text: "whole" }] };
+			},
+		};
+		const big = bytesOf(5000);
+		const o = await runJob(job({ url: "big", size: big.length, reader: "src", ext: "src" }), {
+			readers: [reader],
+			fetch: handler({ big }),
+			source: refused().source,
+			sourceMinBytes: 1000,
+			now: () => t,
+		});
+		expect(o).toMatchObject({ ok: true, rangesFailed: true });
+		const budget = job().limits.timeMs;
+		expect(deadlines).toEqual([1000 + budget, 1000 + budget]);
+	});
+
+	it("reads the file whole when its reader got over a failed range with nothing fetched", async () => {
+		const reader: FileReader = {
+			...sourceReader([]),
+			readSource: (s) => {
+				try {
+					s.read(0, 4);
+				} catch {
+					// a reader that carries on without the bytes
+				}
+				return { kind: "src", meta: {}, flags: [], units: [{ n: 1, label: "1", text: "ranged" }] };
+			},
+		};
+		const big = bytesOf(5000);
+		const o = await runJob(job({ url: "big", size: big.length, reader: "src", ext: "src" }), {
+			readers: [reader],
+			fetch: handler({ big }),
+			source: refused().source,
+			sourceMinBytes: 1000,
+		});
+		expect(o.ok && o.result.units[0]?.text).toBe("whole");
+	});
+
+	it("keeps the ranged read's error when the whole read fails too, and reads no large file whole", async () => {
+		const deps = { readers: [sourceReader([])], source: refused().source, sourceMinBytes: 1000 };
+		const both = await runJob(job({ url: "big", size: 5000, reader: "src", ext: "src" }), {
+			...deps,
+			fetch: handler({}),
+		});
+		expect(both).toMatchObject({ ok: false, reason: "unreadable", message: "ranges refused", rangesFailed: true });
+		const fetch = handler({ big: bytesOf(10) });
+		const large = await runJob(job({ url: "big", size: 60 * MB, reader: "src", ext: "src" }), { ...deps, fetch });
+		expect(large).toMatchObject({ ok: false, reason: "unreadable", rangesFailed: true });
+		expect(fetch.calls).toEqual([]);
+	});
+
 	it("does not read the file again when its byte source fails after bytes came (the file changed)", async () => {
 		const seen: string[] = [];
 		const big = bytesOf(5000);
