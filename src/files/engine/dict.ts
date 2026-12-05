@@ -300,7 +300,7 @@ export class TermDict implements TermTable {
 	private readonly starts = new Int32Array(BLOCK + 1);
 	/** The block whose posting offsets are in `posts`. */
 	private countBlock = -1;
-	private readonly posts = new Float64Array(BLOCK + 1);
+	private readonly posts = new Uint32Array(BLOCK + 1);
 	private readonly dfs: Uint8Array;
 	private readonly dfOver: Uint32Array;
 	private readonly postings: Uint8Array;
