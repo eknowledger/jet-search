@@ -106,3 +106,16 @@ export const capped = (units: FileUnit[], maxChars: number, maxUnits: number): F
 	}
 	return out;
 };
+
+/** A byte source over bytes, copying every read as a file would. */
+export const byteSource = (b: Uint8Array): { size: number; read(o: number, n: number): Uint8Array } => ({
+	size: b.length,
+	read: (o, n) => b.slice(o, Math.min(b.length, o + n)),
+});
+
+/** A reader's result from its bytes and from a byte source over them: they must be the same. */
+export const readBothWays = async (reader: FileReader, bytes: Uint8Array, ext: string) => {
+	const whole = await reader.read(bytes, ctx(ext));
+	const ranged = await reader.readSource?.(byteSource(bytes), ctx(ext));
+	return { whole, ranged };
+};

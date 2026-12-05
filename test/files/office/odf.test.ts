@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { flatOdfReader, odfReader } from "../../../src/files/readers/office/odf";
-import { allText, capped, ctx, makeZip, read, utf8 } from "./helpers";
+import { allText, capped, ctx, makeZip, read, readBothWays, utf8 } from "./helpers";
 import { robustness } from "./robustness";
 
 const NS =
@@ -99,6 +99,21 @@ describe("odf", () => {
 				.join("\n")
 				.replace(/\s+/g, " "),
 		).toBe(want.replace(/\s+/g, " "));
+	});
+
+	it("reads from a byte source with the same result as from its bytes, zipped or flat", async () => {
+		const sheet = odf(
+			"spreadsheet",
+			ledger([
+				["Walnut", 200],
+				["Hazel", 3],
+			]),
+		);
+		const zipped = await readBothWays(odfReader, sheet, "ods");
+		expect(zipped.ranged).toEqual(zipped.whole);
+		const xml = `<?xml version="1.0" encoding="UTF-8"?><office:document ${NS} office:mimetype="application/vnd.oasis.opendocument.text"><office:body><office:text><text:p>Flat Walnut text</text:p></office:text></office:body></office:document>`;
+		const flat = await readBothWays(odfReader, utf8(xml), "fodt");
+		expect(flat.ranged).toEqual(flat.whole);
 	});
 
 	it("reads a presentation, one unit per slide", async () => {

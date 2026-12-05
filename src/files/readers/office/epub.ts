@@ -10,7 +10,7 @@ import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
 import { htmlSink } from "./html";
-import { addSliced, finish, readOfficeZip, startSink } from "./zipkind";
+import { addSliced, finish, readOfficeSource, readOfficeZip, startSink } from "./zipkind";
 
 /** As the format writes it: a missing attribute decodes as the word "undefined" (kept as the reader always did). */
 const uri = (s: string | undefined): string => decodeURIComponent(String(s));
@@ -156,4 +156,5 @@ export const epubReader: FileReader = {
 	version: 1,
 	exts: ["epub"],
 	read: (bytes, ctx) => guard(bytes, ctx, () => readOfficeZip(bytes, ctx)),
+	readSource: (src, ctx) => readOfficeSource(src, ctx),
 };

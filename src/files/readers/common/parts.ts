@@ -4,11 +4,11 @@ import type { ReadContext } from "../types";
 import { inflatedFor, msLeft } from "./budget";
 import type { DocMeta } from "./doc";
 import { XmlScanner, attr, type XmlHandlers, type XmlOptions } from "./xml";
-import { fromBytes, openZip, type Zip, type ZipEntry } from "./zip";
+import { fromBytes, openZip, type Zip, type ZipEntry, type ZipSource } from "./zip";
 
-/** Opens a zip under the context's limits: its deadline and its inflate cap. */
-export const openZipFor = (bytes: Uint8Array, ctx: ReadContext): Promise<Zip> =>
-	openZip(fromBytes(bytes), {
+/** Opens a zip, from its bytes or a source, under the context's limits: its deadline and its inflate cap. */
+export const openZipFor = (bytes: Uint8Array | ZipSource, ctx: ReadContext): Promise<Zip> =>
+	openZip(bytes instanceof Uint8Array ? fromBytes(bytes) : bytes, {
 		ms: Math.max(1, msLeft(ctx)),
 		maxTotalOut: ctx.limits.maxInflatedBytes,
 		maxEntryOut: Math.min(256 << 20, ctx.limits.maxInflatedBytes),

@@ -6,10 +6,10 @@
 
 import { budgetFor, chargeInflated, inflatedFor, LimitError, linkContext } from "../common/budget";
 import { isCfb, openCfb, type Cfb } from "../common/cfb";
-import { metaText, UnitSink, fileMeta, type Doc, type DocUnit } from "../common/doc";
+import { guard, metaText, UnitSink, fileMeta, type Doc, type DocUnit } from "../common/doc";
 import { isZip, openZipFor } from "../common/parts";
-import { ZipError, type Zip } from "../common/zip";
-import { ReadError, type FileReader, type FileReadResult, type ReadContext } from "../types";
+import { fromByteSource, ZipError, type Zip, type ZipSource } from "../common/zip";
+import { ReadError, type ByteSource, type FileReader, type FileReadResult, type ReadContext } from "../types";
 import { docxFromZip } from "./docx";
 import { gunzip, isGzip, metafileText } from "./metafile";
 import { epubFromZip } from "./epub";
@@ -32,8 +32,8 @@ export const sniffZipKind = (zip: Zip): ZipKind | null => {
 	return null;
 };
 
-/** Reads any zip-based Office file by what it holds. */
-export const readOfficeZip = async (bytes: Uint8Array, ctx: ReadContext): Promise<FileReadResult> => {
+/** Reads any zip-based Office file by what it holds, from its bytes or a source (read by ranges). */
+export const readOfficeZip = async (bytes: Uint8Array | ZipSource, ctx: ReadContext): Promise<FileReadResult> => {
 	checkDeadline(ctx);
 	const zip = await openZipFor(bytes, ctx);
 	switch (sniffZipKind(zip)) {
@@ -51,6 +51,10 @@ export const readOfficeZip = async (bytes: Uint8Array, ctx: ReadContext): Promis
 			throw new ZipError("unknown zip kind", "kind");
 	}
 };
+
+/** A zip-based Office file read by ranges: its parts are fetched as they are read, the file is never held whole. */
+export const readOfficeSource = (src: ByteSource, ctx: ReadContext): Promise<FileReadResult> =>
+	guard(src, ctx, () => readOfficeZip(fromByteSource(src), ctx));
 
 /** Contexts of documents read from inside another one: they never open embedded documents themselves (depth 1). */
 const EMBEDDED = new WeakSet<ReadContext>();

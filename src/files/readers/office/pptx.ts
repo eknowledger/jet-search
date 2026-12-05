@@ -10,7 +10,16 @@ import { coreProps, extraProps, officeDocument, readRels, scanEntry } from "../c
 import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
-import { addSliced, embeddedTexts, finish, pictureText, readOfficeZip, startSink, pictureFileName } from "./zipkind";
+import {
+	addSliced,
+	embeddedTexts,
+	finish,
+	pictureText,
+	readOfficeSource,
+	readOfficeZip,
+	startSink,
+	pictureFileName,
+} from "./zipkind";
 
 /** Text of a SmartArt data part, a chart (titles and category labels in string caches) or a comments part. */
 const auxText = async (zip: Zip, path: string): Promise<string> => {
@@ -262,4 +271,5 @@ export const pptxReader: FileReader = {
 	version: 3,
 	exts: ["pptx", "pptm", "ppsx", "ppsm", "potx", "potm"],
 	read: (bytes, ctx) => guard(bytes, ctx, () => readOfficeZip(bytes, ctx)),
+	readSource: (src, ctx) => readOfficeSource(src, ctx),
 };

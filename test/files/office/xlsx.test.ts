@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { xlsxReader } from "../../../src/files/readers/office/xlsx";
-import { allText, capped, makeZip, read, wordsOf } from "./helpers";
+import { allText, capped, makeZip, read, readBothWays, wordsOf } from "./helpers";
 import { robustness } from "./robustness";
 
 const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
@@ -156,6 +156,15 @@ describe("xlsx", () => {
 		const cut = await read(xlsxReader, bytes, "xlsx", { maxOutputChars: 20_000, maxUnits: 60 });
 		expect(cut.units.some((u) => u.label.startsWith("Walnut"))).toBe(true);
 		expect(cut.flags).toEqual(["truncated"]);
+	});
+
+	it("reads from a byte source with the same result as from its bytes", async () => {
+		const bytes = book([
+			{ name: "Walnut", xml: ledgerRows(300, "walnut") },
+			{ name: "Ledger", xml: ledger },
+		]);
+		const { whole, ranged } = await readBothWays(xlsxReader, bytes, "xlsx");
+		expect(ranged).toEqual(whole);
 	});
 
 	robustness(xlsxReader, "xlsx", () => book([{ name: "Ledger", xml: ledger }]));

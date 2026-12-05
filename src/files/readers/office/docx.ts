@@ -11,7 +11,16 @@ import { coreProps, extraProps, officeDocument, scanEntry } from "../common/part
 import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
-import { addSliced, embeddedTexts, finish, pictureText, readOfficeZip, startSink, pictureFileName } from "./zipkind";
+import {
+	addSliced,
+	embeddedTexts,
+	finish,
+	pictureText,
+	readOfficeSource,
+	readOfficeZip,
+	startSink,
+	pictureFileName,
+} from "./zipkind";
 
 const EXTRA_PARTS: [RegExp, string][] = [
 	[/^word\/(header|footer)\d*\.xml$/, "headers and footers"],
@@ -221,4 +230,5 @@ export const docxReader: FileReader = {
 	version: 3,
 	exts: ["docx", "docm", "dotx", "dotm"],
 	read: (bytes, ctx) => guard(bytes, ctx, () => readOfficeZip(bytes, ctx)),
+	readSource: (src, ctx) => readOfficeSource(src, ctx),
 };

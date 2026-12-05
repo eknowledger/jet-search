@@ -4,6 +4,7 @@
  * real input, for headers that lie), and a deadline.
  */
 
+import type { ByteSource } from "../types";
 import { InflateLimitError, inflateRaw } from "./inflate";
 
 export type ZipErrorCode = "notzip" | "corrupt" | "limit" | "time" | "encrypted" | "method" | "kind";
@@ -54,6 +55,12 @@ export type ZipSource = { size: number; read(off: number, len: number): Promise<
 export const fromBytes = (u8: Uint8Array): ZipSource => ({
 	size: u8.length,
 	read: (off, len) => Promise.resolve(u8.subarray(off, Math.min(off + len, u8.length))),
+});
+
+/** A source over a reader's byte source (ranged reads in the extraction worker). */
+export const fromByteSource = (src: ByteSource): ZipSource => ({
+	size: src.size,
+	read: (off, len) => Promise.resolve(src.read(off, len)),
 });
 
 export const fromBlob = (blob: Blob): ZipSource => ({

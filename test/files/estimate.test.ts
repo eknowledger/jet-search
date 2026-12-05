@@ -80,9 +80,9 @@ describe("the estimate before Files reads a vault", () => {
 
 	it("prices a file read whole at least at its own bytes, with no cap", () => {
 		// A file read whole is held whole: three slide decks of 190 MB do not fit the budget together.
-		expect(readCost("pptx", 190 * MB)).toBeGreaterThanOrEqual(190 * MB);
+		expect(readCost("pptx", 190 * MB, false)).toBeGreaterThanOrEqual(190 * MB);
 		expect(readCost("mbox", 190 * MB)).toBeGreaterThanOrEqual(190 * MB);
-		expect(2 * readCost("pptx", 190 * MB)).toBeGreaterThan(READ_BUDGET);
+		expect(2 * readCost("mbox", 190 * MB)).toBeGreaterThan(READ_BUDGET);
 		// Text takes about three times its size, however large.
 		expect(readCost("txt", 100 * MB)).toBeGreaterThanOrEqual(300 * MB);
 		// A PDF read whole (its ranges failed here) is priced as a whole read.
@@ -93,7 +93,8 @@ describe("the estimate before Files reads a vault", () => {
 
 	it("knows which readers read by ranges", () => {
 		const readers = defaultRegistry({ legacy: true, images: true }).readers;
-		const ranged = readers.filter((r) => r.readSource).flatMap((r) => [...r.exts]);
+		// Flat OpenDocument files: one XML text, read whole even from a source.
+		const ranged = readers.filter((r) => r.readSource).flatMap((r) => r.exts.filter((e) => !e.startsWith("fod")));
 		for (const r of readers)
 			for (const ext of r.exts) expect(readsByRanges(ext, SOURCE_MIN_BYTES), ext).toBe(ranged.includes(ext));
 		expect(readsByRanges("pdf", SOURCE_MIN_BYTES - 1)).toBe(false);

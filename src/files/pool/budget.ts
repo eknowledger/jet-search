@@ -114,8 +114,16 @@ const MEMORY: Readonly<Record<RateClass, { base: number; perMB: number; max: num
 
 /** Files of this size and more are read from a byte source when their reader takes one (`readSource`). */
 export const SOURCE_MIN_BYTES = 8 * MB;
-/** The extensions whose reader takes a byte source (a test holds this to the readers themselves). */
-const RANGED = new Set(["pdf"]);
+/**
+ * The extensions whose reader takes a byte source (a test holds this to the readers themselves): PDFs, and the
+ * zipped Office files, whose parts are fetched as they are read. Flat OpenDocument files are one XML text, read
+ * whole even from a source.
+ */
+const RANGED = new Set(
+	"pdf docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm epub odt ods odp odg ott ots otp".split(
+		" ",
+	),
+);
 
 /** Whether a file of this kind and size is read by ranges, not held whole, when ranges work here. */
 export const readsByRanges = (ext: string, size: number): boolean =>

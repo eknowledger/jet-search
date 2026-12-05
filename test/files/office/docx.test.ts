@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { docxReader } from "../../../src/files/readers/office/docx";
-import { allText, makeZip, read } from "./helpers";
+import { allText, makeZip, read, readBothWays } from "./helpers";
 import { robustness } from "./robustness";
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
@@ -58,6 +58,15 @@ describe("docx: embedded documents", () => {
 		expect(performance.now() - t0).toBeLessThan(5000);
 		const r2 = await read(docxReader, outer, "docx");
 		expect(names(r2).size).toBeLessThanOrEqual(16); // the count cap
+	});
+});
+
+describe("docx: by ranges", () => {
+	it("reads from a byte source with the same result as from its bytes", async () => {
+		const body = Array.from({ length: 400 }, (_, i) => p(`Hazel atlas paragraph ${i}`)).join("");
+		const { whole, ranged } = await readBothWays(docxReader, docx(body), "docx");
+		expect(ranged).toEqual(whole);
+		expect(whole.units.length).toBeGreaterThan(1);
 	});
 });
 

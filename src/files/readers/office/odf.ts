@@ -18,6 +18,7 @@ import {
 	addSliced,
 	checkDeadline,
 	finish,
+	readOfficeSource,
 	readOfficeZip,
 	sheetCharsNeeded,
 	startSink,
@@ -338,4 +339,7 @@ export const odfReader: FileReader = {
 		FLAT.has(ctx.ext.toLowerCase())
 			? flatOdfReader.read(bytes, ctx)
 			: guard(bytes, ctx, () => readOfficeZip(bytes, ctx)),
+	// A flat file is one XML text: read whole from its source.
+	readSource: (src, ctx) =>
+		FLAT.has(ctx.ext.toLowerCase()) ? flatOdfReader.read(src.read(0, src.size), ctx) : readOfficeSource(src, ctx),
 };

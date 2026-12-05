@@ -18,6 +18,7 @@ import {
 	embeddedTexts,
 	finish,
 	pictureText,
+	readOfficeSource,
 	readOfficeZip,
 	sheetCharsNeeded,
 	startSink,
@@ -321,4 +322,5 @@ export const xlsxReader: FileReader = {
 	version: 3,
 	exts: ["xlsx", "xlsm", "xltx", "xltm"],
 	read: (bytes, ctx) => guard(bytes, ctx, () => readOfficeZip(bytes, ctx)),
+	readSource: (src, ctx) => readOfficeSource(src, ctx),
 };

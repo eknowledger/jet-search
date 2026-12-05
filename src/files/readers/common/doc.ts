@@ -7,6 +7,7 @@
 
 import {
 	ReadError,
+	type ByteSource,
 	type FileMeta,
 	type FileReadResult,
 	type FileUnit,
@@ -98,13 +99,17 @@ export const toReadError = (e: unknown): ReadError => {
 	return new ReadError("corrupt", msg);
 };
 
-/** Runs a reader body; whatever it throws leaves as a `ReadError`. Refuses input above the size limit first. */
+/**
+ * Runs a reader body; whatever it throws leaves as a `ReadError`. Refuses input (bytes, or a byte source) above
+ * the size limit first.
+ */
 export const guard = async (
-	bytes: Uint8Array,
+	input: Uint8Array | ByteSource,
 	ctx: ReadContext,
 	body: () => FileReadResult | Promise<FileReadResult>,
 ): Promise<FileReadResult> => {
-	if (bytes.length > ctx.limits.maxInputBytes) throw new ReadError("limit", "input too large");
+	const size = input instanceof Uint8Array ? input.length : input.size;
+	if (size > ctx.limits.maxInputBytes) throw new ReadError("limit", "input too large");
 	try {
 		return await body();
 	} catch (e) {
