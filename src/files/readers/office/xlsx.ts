@@ -7,7 +7,7 @@
 
 import { CapError, guard, isCap, newDoc, type DocUnit } from "../common/doc";
 import { coreProps, extraProps, officeDocument, readRels, scanEntry } from "../common/parts";
-import { SheetText, StringTable } from "../common/sheet";
+import { PlainValues, SheetText, StringTable } from "../common/sheet";
 import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
@@ -130,7 +130,7 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 		let v = "";
 		let isT = "";
 		let trunc = false;
-		const plain: { off: number[]; text: string[] } = { off: [], text: [] };
+		const plain = new PlainValues();
 		/** Adds a cell with text; its offset, or -1 for an empty one. */
 		const emit = (val: string): number => {
 			if (!val) return -1;
@@ -219,8 +219,7 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 							}
 							const at = emit(val);
 							if (alt && at >= 0) {
-								plain.off.push(at);
-								plain.text.push(alt);
+								plain.add(at, alt);
 							}
 							break;
 						}
@@ -243,7 +242,10 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 				...cells.take(),
 				truncated: trunc,
 			};
-			if (plain.off.length) u.plain = plain;
+			if (plain.size) {
+				plain.seal();
+				u.plain = plain;
+			}
 			doc.units.push(u);
 		}
 		if (trunc) doc.truncated = true;

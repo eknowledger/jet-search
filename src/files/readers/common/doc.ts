@@ -15,6 +15,7 @@ import {
 } from "../types";
 import { LimitError } from "./budget";
 import { InflateLimitError } from "./inflate";
+import type { PlainValues } from "./sheet";
 import { ZipError } from "./zip";
 
 export type DocUnit = {
@@ -32,7 +33,7 @@ export type DocUnit = {
 	 * What cells also are, written plainly (the number behind "$1,234.50", the ISO date behind "1/15/2024"), with the
 	 * offset of each cell: searched with the rows that hold them, not shown in the line.
 	 */
-	plain?: { off: number[]; text: string[] };
+	plain?: PlainValues;
 	truncated?: boolean;
 };
 

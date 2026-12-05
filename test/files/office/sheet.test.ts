@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SheetText, StringTable } from "../../../src/files/readers/common/sheet";
+import { PlainValues, SheetText, StringTable } from "../../../src/files/readers/common/sheet";
 
 /** The sheet text as cells are added one by one: a tab between cells of a row, a newline between rows. */
 const naive = (cells: Array<[number, number, string]>) => {
@@ -33,6 +33,17 @@ describe("string table", () => {
 		expect(t.get(9_999)).toBe(words[9_999]);
 		for (const n of [-1, 10_000, 1.5, Number.NaN]) expect(t.get(n)).toBe("");
 		expect(t.get(-0)).toBe(words[0]);
+	});
+});
+
+describe("plain values", () => {
+	it("gives each value with its cell's offset, in order", () => {
+		const p = new PlainValues();
+		for (let i = 0; i < 3000; i++) p.add(i * 7, `${i}.25`);
+		p.seal();
+		expect(p.size).toBe(3000);
+		expect([p.cellAt(0), p.text(0)]).toEqual([0, "0.25"]);
+		expect([p.cellAt(2999), p.text(2999)]).toEqual([2999 * 7, "2999.25"]);
 	});
 });
 

@@ -112,3 +112,37 @@ export class StringTable {
 		return Number.isInteger(i) && i >= 0 && i < this.n ? this.all.slice(this.at[i], this.at[i + 1]) : "";
 	}
 }
+
+/**
+ * What cells also are, written plainly (the number behind "$1,234.50"), each with its cell's offset in the sheet
+ * text: the strings in one flat string, the offsets in a typed array, so values cut from the sheet's XML do not
+ * keep that XML. All added in order, then sealed, then read.
+ */
+export class PlainValues {
+	private readonly strings = new StringTable();
+	private at = new Uint32Array(256);
+
+	get size(): number {
+		return this.strings.size;
+	}
+
+	add(cellOffset: number, text: string): void {
+		if (this.size === this.at.length) this.at = grown(this.at);
+		this.at[this.size] = cellOffset;
+		this.strings.add(text);
+	}
+
+	/** No more values: they can be read. */
+	seal(): void {
+		this.strings.seal();
+	}
+
+	/** The offset of value `i`'s cell, and the value. */
+	cellAt(i: number): number {
+		return this.at[i] as number;
+	}
+
+	text(i: number): string {
+		return this.strings.get(i);
+	}
+}

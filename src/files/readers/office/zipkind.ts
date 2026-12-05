@@ -263,7 +263,7 @@ export const addSheetBlocks = (sink: UnitSink, u: DocUnit, name: string): boolea
 		const p = u.plain;
 		if (!p) return undefined;
 		const out: string[] = [];
-		while (pi < p.off.length && p.off[pi]! < to) out.push(p.text[pi++]!);
+		while (pi < p.size && p.cellAt(pi) < to) out.push(p.text(pi++));
 		return out.length ? out.join(" ") : undefined;
 	};
 	if (!a || a.off.length === 0 || text.length <= BLOCK_MAX) return addSliced(sink, name, text, plainIn(Infinity));
