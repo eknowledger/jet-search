@@ -93,7 +93,7 @@ describe("the Files tab", () => {
 		await new Promise((r) => setTimeout(r, ASK_MS + 50));
 		expect(document.querySelector(".modal-title")?.textContent).toBe("Search text in scans and images?");
 		// The packs for English scans, images and photos, and the text check: their pinned sizes.
-		expect(buttonNamed(document, /Download 37\.6 MB and start/)).not.toBeNull();
+		expect(buttonNamed(document, /Download 37\.7 MB and start/)).not.toBeNull();
 		expect(document.querySelector(".jet-mconfirm table")?.textContent).toContain("2.8 MB, English");
 		expect(plugin.data.settings.filesOcr).toBe(false);
 		plugin.onunload();

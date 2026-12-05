@@ -40,7 +40,13 @@ type TessEngine = {
 };
 type TessLib = { createOCREngine(o: { wasmBinary: Uint8Array }): Promise<TessEngine> };
 
-type OrtSessionOptions = { executionProviders: string[]; graphOptimizationLevel: string; logSeverityLevel?: number };
+type OrtSessionOptions = {
+	executionProviders: string[];
+	graphOptimizationLevel: string;
+	logSeverityLevel?: number;
+	/** The model's weights, by the file name the model gives them. */
+	externalData?: Array<{ path: string; data: Uint8Array }>;
+};
 type Ort = {
 	env: {
 		wasm: { numThreads: number; proxy: boolean; wasmPaths?: unknown; wasmBinary?: ArrayBufferLike | Uint8Array };
@@ -97,6 +103,8 @@ export class WorkerLanes implements Lanes {
 	private loadedOrt: Ort | null = null;
 	private readonly files: PackFiles;
 	private readonly sessions = new Map<string, Promise<Session>>();
+	/** The last session to open: the next one opens after it. */
+	private opening: Promise<unknown> = Promise.resolve();
 	private readonly recs = new Map<string, Promise<Recogniser>>();
 	private gpuFails = 0;
 	/** Whether PP-OCR runs on WebGPU (false after a WebGPU session failed to open). */
@@ -221,16 +229,26 @@ export class WorkerLanes implements Lanes {
 		return this.ort;
 	}
 
-	/** A model's session on the GPU (when WebGPU is on and opens) or on the CPU. */
+	/**
+	 * A model's session on the GPU (when WebGPU is on and opens) or on the CPU. Its weights are beside it in
+	 * the pack (`det.onnx`, `det.data`), as external data: on the GPU the runtime uploads them from those
+	 * bytes, not through its wasm memory, which never shrinks. Sessions open one at a time: the runtime keeps
+	 * the weights it is given in one table for all sessions, emptied whenever one has opened.
+	 */
 	private session(pack: string, name: string, gpu: boolean): Promise<Session> {
 		const key = `${gpu ? "gpu" : "cpu"}:${pack}/${name}`;
 		let s = this.sessions.get(key);
 		if (!s) {
-			s = (async () => {
+			s = this.opening.then(async () => {
 				const ort = await this.runtime();
 				// the model's bytes are held only while it opens: the session has its own copy
-				const [model] = await this.files.take(pack, name);
-				const base = { graphOptimizationLevel: "all", logSeverityLevel: 3 };
+				const weights = name.replace(/\.onnx$/, ".data");
+				const [model, data] = await this.files.take(pack, name, weights);
+				const base = {
+					graphOptimizationLevel: "all",
+					logSeverityLevel: 3,
+					externalData: [{ path: weights, data }],
+				};
 				try {
 					if (gpu)
 						try {
@@ -256,7 +274,8 @@ export class WorkerLanes implements Lanes {
 					// the runtime compiled its binary when it opened its first session (or never will): it goes
 					ort.env.wasm.wasmBinary = undefined;
 				}
-			})();
+			});
+			this.opening = s.catch(() => undefined);
 			s.catch(() => this.sessions.delete(key));
 			this.sessions.set(key, s);
 		}
