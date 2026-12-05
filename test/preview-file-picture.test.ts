@@ -252,6 +252,67 @@ describe("the file itself in the preview", () => {
 		expect(second.width).toBe(0);
 	});
 
+	it("lets go of the open PDF a little after the preview stops showing it, and keeps it when it comes back", async () => {
+		const calls = fakePdf();
+		const p = new Preview(new App() as never, document.body, () => {});
+		const file = new TFile("Files/UN/resolution.pdf");
+		const unit = { n: 1, label: "page 1", text: "the lentil soup", marks: [] };
+		const docx = () =>
+			p.showFile(new TFile("Files/a.docx"), { badge: "DOCX", kind: "docx", pages: 1, units: [unit] }, 1);
+		p.showFile(file, pdfRow(2), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		// Typing brings another kind of file up, then the same PDF back: it is still open.
+		docx();
+		await vi.advanceTimersByTimeAsync(1000);
+		p.showFile(file, pdfRow(3), 3);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls).toMatchObject({ open: 1, pages: [2, 3], destroyed: 0 });
+		docx();
+		await vi.advanceTimersByTimeAsync(2900);
+		expect(calls.destroyed).toBe(0);
+		await vi.advanceTimersByTimeAsync(200);
+		expect(calls.destroyed).toBe(1);
+		p.clear();
+		expect(calls.destroyed).toBe(1);
+	});
+
+	it("lets go of the PDF when the preview rests on it, the drawn page staying, and opens it again when asked", async () => {
+		const calls = fakePdf();
+		const p = new Preview(new App() as never, document.body, () => {});
+		const unit = (n: number) => ({ n, label: `page ${n}`, text: "adverse climate change", marks: [] });
+		p.showFile(new TFile("Files/UN/resolution.pdf"), { ...pdfRow(), units: [unit(2), unit(3)] }, 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(calls.destroyed).toBe(1);
+		expect(live()).toHaveLength(1);
+		expect(p.el.querySelector(".fx-pv-pic.is-drawn canvas")).toBe(live()[0]);
+		p.el.querySelectorAll<HTMLElement>(".fx-pg")[1]!.click();
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls).toMatchObject({ open: 2, pages: [2, 3], rendered: 2 });
+	});
+
+	it("keeps the PDF open while a page of it is drawing, however long it takes", async () => {
+		const calls = fakePdf({ hold: true });
+		const p = new Preview(new App() as never, document.body, () => {});
+		const file = new TFile("Files/UN/resolution.pdf");
+		p.showFile(file, pdfRow(2), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		// The drawing of page 2 is cancelled for page 3, which takes long: the PDF stays open for it.
+		p.showFile(file, pdfRow(3), 3);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(calls).toMatchObject({ cancelled: 1, destroyed: 0 });
+		calls.finish();
+		await flush();
+		expect(live()).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(3100);
+		expect(calls.destroyed).toBe(1);
+	});
+
 	it("frees the drawn page when another of the file's pages is picked, or a note is shown", async () => {
 		const calls = fakePdf();
 		const p = new Preview(new App() as never, document.body, () => {});

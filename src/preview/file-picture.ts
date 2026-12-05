@@ -30,6 +30,12 @@ export type TextItem = { str: string; transform: number[]; width: number; height
 
 /** A PDF larger than this is not drawn (the text preview stays): its bytes are read whole by the engine. */
 export const PICTURE_MAX_BYTES = 64 * 1024 * 1024;
+/**
+ * The open PDF is let go of this long after its last drawing, or after the preview stopped showing it:
+ * typing that brings the same file back finds it open, and pdf.js's worker, the file's bytes and its fonts
+ * (tens of MB for a large file) are not kept while Jet rests.
+ */
+const DOC_IDLE_MS = 3000;
 /** Pixels drawn per CSS pixel, at most (a sharp page on a Retina screen, no more). */
 const MAX_DPR = 2;
 /**
@@ -181,6 +187,10 @@ export class FilePicture {
 	private open: { key: string; doc: Promise<PdfDocument>; task: { destroy(): Promise<void> } } | null = null;
 	private render: { cancel(): void } | null = null;
 	private ctx: CanvasRenderingContext2D | null = null;
+	/** The countdown to letting go of the open PDF. */
+	private idle: number | null = null;
+	/** The drawings asked for so far: only the latest one starts the countdown when it ends. */
+	private drawings = 0;
 
 	constructor(private readonly load: () => Promise<PdfJsLib>) {}
 
@@ -203,6 +213,8 @@ export class FilePicture {
 	): Promise<boolean> {
 		if (o.size > PICTURE_MAX_BYTES) return false;
 		this.cancel();
+		this.stopIdle();
+		const drawing = ++this.drawings;
 		let page: PdfPage | null = null;
 		// The canvas being drawn: freed at the end unless it is in the preview by then.
 		let canvas: HTMLCanvasElement | null = null;
@@ -270,6 +282,7 @@ export class FilePicture {
 			// pdf.js keeps a drawn page's decoded pictures (on the GPU), its fonts' glyphs and its drawing
 			// commands for drawing it again, until asked to let go: the page is on the canvas now, so they go.
 			page?.cleanup();
+			if (drawing === this.drawings) this.closeSoon();
 		}
 	}
 
@@ -286,11 +299,31 @@ export class FilePicture {
 		this.render = null;
 	}
 
+	/** The preview shows the PDF of `key`, or something else (null): the open PDF stays for it, or goes soon. */
+	keep(key: string | null): void {
+		if (!this.open) return;
+		if (this.open.key === key) this.stopIdle();
+		else this.closeSoon();
+	}
+
 	/** Let go of the open PDF. */
 	close(): void {
 		this.cancel();
+		this.stopIdle();
 		const o = this.open;
 		this.open = null;
 		if (o) void o.task.destroy().catch(() => undefined);
+	}
+
+	private closeSoon(): void {
+		this.idle ??= window.setTimeout(() => {
+			this.idle = null;
+			this.close();
+		}, DOC_IDLE_MS);
+	}
+
+	private stopIdle(): void {
+		if (this.idle !== null) window.clearTimeout(this.idle);
+		this.idle = null;
 	}
 }

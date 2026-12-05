@@ -17,6 +17,9 @@ const setFull = (el: HTMLElement, text: string, full = text): void => {
 /** A PDF's page is drawn this long after its text shows: arrowing through results opens no PDF. */
 const PICTURE_REST_MS = 150;
 
+/** What tells one PDF from another for the preview: its path and when it last changed. */
+const pdfKey = (file: TFile): string => `${file.path}:${file.stat.mtime}`;
+
 /** Properties shown under the title, in this order when present. */
 const PROPS = ["type", "status", "project", "area", "created", "date", "tags"];
 
@@ -102,6 +105,7 @@ export class Preview {
 		const token = ++this.token;
 		this.path = file.path;
 		this.stopPicture();
+		this.picture.keep(null);
 		this.unload();
 		const head = this.headEl;
 		setFull(
@@ -222,6 +226,7 @@ export class Preview {
 		this.token++;
 		this.path = file.path;
 		this.stopPicture();
+		this.picture.keep(f.kind === "pdf" ? pdfKey(file) : null);
 		this.unload();
 		const head = this.headEl;
 		const name = file.path.split("/").pop() ?? file.path;
@@ -333,7 +338,7 @@ export class Preview {
 				.pdf(
 					{
 						url: this.app.vault.getResourcePath(file),
-						key: `${file.path}:${file.stat.mtime}`,
+						key: pdfKey(file),
 						size: f.size ?? file.stat.size,
 						n,
 						terms: f.terms ?? [],
