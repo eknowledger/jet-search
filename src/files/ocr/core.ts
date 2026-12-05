@@ -56,10 +56,6 @@ export type Orientation = readonly [number, number, number, number];
 
 const TURNS: Record<Turn, Orientation> = { half: [-1, 0, 0, -1], right: [0, 1, -1, 0], left: [0, -1, 1, 0] };
 
-/**
- * The picture turned or flipped by `o`, each pixel moved (its RGBA once, when asked). A quarter turn swaps
- * width and height. The picture it turns is closed by its owner.
- */
 /** Whether `o` is a quarter turn, which swaps width and height. */
 export const swapsSides = (o: Orientation): boolean => o[0] === 0;
 
@@ -88,10 +84,31 @@ export const orientPixels = <T extends Uint8Array | Uint8ClampedArray>(
 	return out;
 };
 
+/**
+ * A w x h RGBA picture flipped or turned half by `o` where it is, without a second array: each of these moves
+ * is its own undoing, so pixels are swapped in pairs. Quarter turns change the size and need `orientPixels`.
+ */
+export const orientInPlace = (data: Uint8Array | Uint8ClampedArray, w: number, h: number, o: Orientation): void => {
+	if (swapsSides(o)) throw new Error("a quarter turn cannot be made in place");
+	const [a, , , d] = o;
+	const px = new Uint32Array(data.buffer, data.byteOffset, w * h);
+	for (let y = 0; y < h; y++)
+		for (let x = 0; x < w; x++) {
+			const s = y * w + x;
+			const t = (d < 0 ? h - 1 - y : y) * w + (a < 0 ? w - 1 - x : x);
+			if (t <= s) continue;
+			const v = px[s]!;
+			px[s] = px[t]!;
+			px[t] = v;
+		}
+};
+
+/**
+ * The picture turned or flipped by `o`, each pixel moved (its RGBA once, when asked). A quarter turn swaps
+ * width and height. The picture it turns is closed by its owner.
+ */
 export const orientedPicture = (img: Decoded, o: Orientation): Decoded => {
 	const swap = swapsSides(o);
-	const move = <T extends Uint8Array | Uint8ClampedArray>(src: ArrayLike<number>, w: number, h: number, out: T): T =>
-		orientPixels(src, w, h, o, out);
 	let rgba: { data: Uint8ClampedArray; width: number; height: number } | null = null;
 	return {
 		width: swap ? img.height : img.width,
@@ -99,16 +116,16 @@ export const orientedPicture = (img: Decoded, o: Orientation): Decoded => {
 		rgba: () => {
 			if (rgba) return rgba;
 			const src = img.rgba();
-			const data = move(src.data, src.width, src.height, new Uint8ClampedArray(src.data.length));
+			const data = orientPixels(src.data, src.width, src.height, o, new Uint8ClampedArray(src.data.length));
 			rgba = { data, width: swap ? src.height : src.width, height: swap ? src.width : src.height };
 			return rgba;
 		},
 		scaled: async (w, h, next) => {
 			// The turned picture at w x h is the stored one at h x w when a quarter turn is undone.
-			const sw = swap ? h : w;
-			const sh = swap ? w : h;
-			const src = await img.scaled(sw, sh, next && (swap ? { w: next.h, h: next.w } : next));
-			return move(src, sw, sh, new Uint8ClampedArray(src.length));
+			const storedW = swap ? h : w;
+			const storedH = swap ? w : h;
+			const src = await img.scaled(storedW, storedH, next && (swap ? { w: next.h, h: next.w } : next));
+			return orientPixels(src, storedW, storedH, o, new Uint8ClampedArray(src.length));
 		},
 		close: () => {
 			rgba = null;

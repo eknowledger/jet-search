@@ -254,6 +254,43 @@ describe("decoding a picture for OCR", () => {
 		d.close();
 	});
 
+	it("gives a turned page the very same copies before and after it is read, in all eight placements", async () => {
+		// 41 x 603: neither side a whole number of blocks, so the left-out edges must match
+		const gray = Uint8Array.from({ length: 41 * 603 }, (_, i) => (i * 97 + (i >> 5) * 13) % 256);
+		for (const matrix of [
+			[1, 0, 0, 1, 0, 0],
+			[-1, 0, 0, 1, 0, 0],
+		])
+			for (const rotate of [0, 90, 180, 270]) {
+				const page = {
+					type: "page" as const,
+					kind: "raw" as const,
+					width: 41,
+					height: 603,
+					bpc: 8,
+					bytes: gray.slice().buffer as ArrayBuffer,
+					matrix,
+					rotate,
+				};
+				const decode = makeDecoder(async () => null);
+				const sizeOf = (d: { width: number; height: number }) => ({
+					w: Math.floor(d.width / 4.3),
+					h: Math.floor(d.height / 4.3),
+				});
+				const early = await decode(page, 1e6, Infinity);
+				const s = sizeOf(early);
+				const before = [...(await early.scaled(s.w, s.h))];
+				early.close();
+				const late = await decode(page, 1e6, Infinity);
+				late.rgba();
+				const after = [...(await late.scaled(s.w, s.h))];
+				late.close();
+				const worst = before.reduce((m, v, i) => Math.max(m, Math.abs(v - after[i]!)), 0);
+				// the same pixels, whichever way the page was read
+				expect(worst, `${matrix} ${rotate}`).toBe(0);
+			}
+	});
+
 	it("makes each scaled copy in the decoder's own arrays: the same size twice is scaled once", async () => {
 		const decode = makeDecoder(async () => null);
 		const d = await decode(pixels(30, 20), 1000, Infinity);

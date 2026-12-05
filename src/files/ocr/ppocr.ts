@@ -55,8 +55,9 @@ type Typed = Float32Array | Uint8Array | Int32Array;
  * the largest size asked and stays; what it gives is a view of the size asked, holding whatever its last
  * use left (callers write every value they read). For 4:3 photos they come to about 12 MB at a 1280 px
  * detector size and 24 MB at 1920 px (a page). The decoder keeps two more for its scaled copies, the size
- * asked and the one made with it (about 6 MB at 640 and 1280 px, 11 MB more at 1920 px), and two to turn a
- * page's copies in; the OCR worker keeps them all until it stops.
+ * asked and the one made with it (about 6 MB at 640 and 1280 px, 11 MB more at 1920 px), and, once a page
+ * turned a quarter was read, two more as large to turn its copies in (flips and half turns are made in
+ * place); the OCR worker keeps them all until it stops.
  */
 export class Scratch {
 	private readonly arrays = new Map<string, Typed>();

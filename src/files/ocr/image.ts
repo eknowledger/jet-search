@@ -1,5 +1,13 @@
-import { type Decode, type Decoded, type Orientation, orientPixels, type PictureImage, swapsSides } from "./core";
-import { Resampler, type Target } from "./resample";
+import {
+	type Decode,
+	type Decoded,
+	type Orientation,
+	orientInPlace,
+	orientPixels,
+	type PictureImage,
+	swapsSides,
+} from "./core";
+import { type Edges, Resampler, type Target } from "./resample";
 import { imageSize, pageSize } from "./headers";
 import { JPX_MAX_FULL_PIXELS, jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
 import { Scratch } from "./ppocr";
@@ -91,8 +99,8 @@ const pixelsOf = (bmp: ImageBitmap): ImageData => {
  * A bitmap's pixels scaled to each target, drawn on white a band of rows at a time and scaled as they come,
  * so its full RGBA is never in memory.
  */
-const scaleBitmap = (bmp: ImageBitmap, targets: readonly Target[]): void => {
-	const scaler = new Resampler(bmp.width, bmp.height, targets);
+const scaleBitmap = (bmp: ImageBitmap, targets: readonly Target[], edges?: Edges): void => {
+	const scaler = new Resampler(bmp.width, bmp.height, targets, edges);
 	const band = Math.min(BAND_ROWS, bmp.height);
 	const c = new OffscreenCanvas(bmp.width, band);
 	try {
@@ -143,8 +151,16 @@ const decoded = (bmp: ImageBitmap, maxPixels: number, scratch: Scratch, turn: Or
 		}
 		b.close();
 		open = null;
-		// turned into a new array; the one read goes
-		rgba = turn ? new ImageData(orientPixels(read.data, w, h, turn, new Uint8ClampedArray(w * h * 4)), W, H) : read;
+		if (!turn) rgba = read;
+		else if (!swap) {
+			// a flip or half turn moves the pixels where they are
+			orientInPlace(read.data, w, h, turn);
+			rgba = read;
+		} else {
+			// a quarter turn into a new array, the one read then let go of: two full RGBAs for the turn's time
+			// (35 MB more at 300 dpi A4, 100 MB at the pixel cap)
+			rgba = new ImageData(orientPixels(read.data, w, h, turn, new Uint8ClampedArray(w * h * 4)), W, H);
+		}
 		return rgba;
 	};
 	/** The copies the last pass made, by size: the checker's second look and the detector find theirs. */
@@ -166,13 +182,27 @@ const decoded = (bmp: ImageBitmap, maxPixels: number, scratch: Scratch, turn: Or
 				sizes.map((s, i) => ({ ...s, out: slots[i]! })),
 			);
 		else {
-			// scaled the bitmap's way up, then each copy turned into its slot
-			const stored = sizes.map((s, i) => {
-				const [sw2, sh2] = swap ? [s.h, s.w] : [s.w, s.h];
-				return { w: sw2, h: sh2, out: scratch.u8(i ? "turning-next" : "turning", sw2 * sh2 * 4) };
-			});
-			scaleBitmap(bitmap(), stored);
-			stored.forEach((t, i) => orientPixels(t.out, t.w, t.h, turn, slots[i]!));
+			// Scaled the bitmap's way up, then turned. The blocks leave out what the upright picture's leave
+			// out: the stored sides that end up at its right and bottom.
+			const [a, b, c, d] = turn;
+			const edges = { left: a === -1 || b === -1, top: c === -1 || d === -1 };
+			if (!swap) {
+				scaleBitmap(
+					bitmap(),
+					sizes.map((s, i) => ({ ...s, out: slots[i]! })),
+					edges,
+				);
+				sizes.forEach((s, i) => orientInPlace(slots[i]!, s.w, s.h, turn));
+			} else {
+				// a quarter turn: each copy made at the bitmap's size, then turned into its slot
+				const stored = sizes.map((s, i) => ({
+					w: s.h,
+					h: s.w,
+					out: scratch.u8(i ? "turning-next" : "turning", s.w * s.h * 4),
+				}));
+				scaleBitmap(bitmap(), stored, edges);
+				stored.forEach((t, i) => orientPixels(t.out, t.w, t.h, turn, slots[i]!));
+			}
 		}
 		kept = new Map(sizes.map((s, i) => [`${s.w}x${s.h}`, slots[i]!]));
 		return slots[0]!;

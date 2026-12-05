@@ -5,6 +5,8 @@ import {
 	type Lanes,
 	MAX_IMAGE_BYTES,
 	OcrCore,
+	orientInPlace,
+	orientPixels,
 	orientedPicture,
 	turnedPicture,
 } from "../../../src/files/ocr/core";
@@ -195,6 +197,22 @@ describe("the OCR worker's core", () => {
 		expect(gray(right.rgba().data, 4)).toEqual([4, 1, 5, 2, 6, 3]);
 		expect(gray(turnedPicture(pic, "left").rgba().data, 4)).toEqual([3, 6, 2, 5, 1, 4]);
 		expect(gray(await right.scaled(2, 3), 4)).toEqual([4, 1, 5, 2, 6, 3]);
+	});
+
+	it("flips or turns a picture half where it is, as into a new array", () => {
+		const w = 5;
+		const h = 3;
+		const src = Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) => i % 251);
+		for (const o of [
+			[-1, 0, 0, 1],
+			[1, 0, 0, -1],
+			[-1, 0, 0, -1],
+		] as const) {
+			const here = src.slice();
+			orientInPlace(here, w, h, o);
+			expect(here).toEqual(orientPixels(src, w, h, o, new Uint8ClampedArray(src.length)));
+		}
+		expect(() => orientInPlace(src.slice(), w, h, [0, 1, -1, 0])).toThrow(/quarter/);
 	});
 
 	it("flips and turns a picture by any axis-aligned transform, as a page's placement asks", async () => {
