@@ -173,6 +173,28 @@ describe("the OCR lanes", () => {
 		expect(t.created.find((c) => c.model === "det5")).toEqual({ model: "det5", ep: "wasm", binary: "binary" });
 	});
 
+	it("keep a model that opened on the CPU after WebGPU failed as the CPU's, and stop trying WebGPU", async () => {
+		const t = lanes({ webgpu: true, gpuOpens: false });
+		await t.l.ppocr(picture(), route(), Infinity);
+		// the recogniser, after the detector's failed GPU open, opens on the CPU straight away
+		expect(t.created.map((c) => `${c.model}@${c.ep}`)).toEqual([
+			"photo det@webgpu",
+			"photo det@wasm",
+			"photo rec@wasm",
+		]);
+		expect(t.l.webgpu).toBe(false);
+		// the next picture, on the CPU, finds them: nothing read again, nothing opened twice
+		await t.l.ppocr(picture(), route(), Infinity);
+		await t.l.gate(picture(), Infinity);
+		expect(t.created.map((c) => `${c.model}@${c.ep}`)).toEqual([
+			"photo det@webgpu",
+			"photo det@wasm",
+			"photo rec@wasm",
+			"checker det@wasm",
+		]);
+		expect(t.reloads).toEqual([]);
+	});
+
 	it("read a picture whose GPU run failed again on the CPU, its models read again once", async () => {
 		const t = lanes({ webgpu: true, gpuRuns: false });
 		const r = await t.l.ppocr(picture(), route(), Infinity);

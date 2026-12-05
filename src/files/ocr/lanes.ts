@@ -122,6 +122,9 @@ const GATE_SECOND_LIMIT = 1280;
 /** Tesseract images larger than this are recreated with a fresh engine afterwards (wasm memory never shrinks). */
 const TESS_BIG_PIXELS = 12_000_000;
 
+/** Where a session runs. */
+type Device = "gpu" | "cpu";
+
 export type LaneOptions = { webgpu: boolean; fixedShapes: boolean };
 
 export class WorkerLanes implements Lanes {
@@ -266,57 +269,72 @@ export class WorkerLanes implements Lanes {
 	}
 
 	/**
-	 * A model's session on the GPU (when WebGPU is on and opens) or on the CPU. Its weights are beside it in
-	 * the pack (`det.onnx`, `det.data`), as external data: on the GPU the runtime uploads them from those
-	 * bytes, not through its wasm memory, which never shrinks. Sessions open one at a time: the runtime keeps
-	 * the weights it is given in one table for all sessions, emptied whenever one has opened.
+	 * A model's session on the GPU (when it is asked for and WebGPU is still on) or on the CPU, kept by the
+	 * device it opened on: a GPU open that failed and fell back is the CPU's session, which the next picture
+	 * (on the CPU) finds. Sessions open one at a time: the runtime keeps the weights it is given in one table
+	 * for all sessions, emptied whenever one has opened.
 	 */
 	private session(pack: string, name: string, gpu: boolean): Promise<Session> {
-		const key = `${gpu ? "gpu" : "cpu"}:${pack}/${name}`;
-		let s = this.sessions.get(key);
-		if (!s) {
-			s = this.opening.then(async () => {
-				const ort = await this.runtime();
-				// the model's bytes are held only while it opens: the session has its own copy
-				const weights = name.replace(/\.onnx$/, ".data");
-				const [model, data] = this.files.hasFile(pack, weights)
-					? await this.files.take(pack, name, weights)
-					: await this.files.take(pack, name);
-				const base = {
-					graphOptimizationLevel: "all",
-					logSeverityLevel: 3,
-					...(data ? { externalData: [{ path: weights, data }] } : {}),
-				};
-				try {
-					if (gpu)
-						try {
-							return typed(
-								await ort.InferenceSession.create(model, { ...base, executionProviders: ["webgpu"] }),
-							);
-						} catch (e) {
-							this.gpuError = e instanceof Error ? e.message : String(e);
-							console.warn("Jet Search: WebGPU did not open for OCR, using the CPU", e);
-							this.webgpu = false;
-						}
-					try {
-						return typed(
-							await ort.InferenceSession.create(model, { ...base, executionProviders: ["wasm"] }),
-						);
-					} catch (e) {
-						const m = e instanceof Error ? e.message : String(e);
-						throw new Error(this.gpuError ? `${m} (WebGPU first failed: ${this.gpuError})` : m, {
-							cause: e,
-						});
-					}
-				} finally {
-					this.runtimeStarted(ort);
-				}
-			});
-			this.opening = s.catch(() => undefined);
-			s.catch(() => this.sessions.delete(key));
-			this.sessions.set(key, s);
-		}
+		const device: Device = gpu && this.webgpu ? "gpu" : "cpu";
+		const key = (d: Device): string => `${d}:${pack}/${name}`;
+		const known = this.sessions.get(key(device));
+		if (known) return known;
+		const s: Promise<Session> = this.opening.then(async () => {
+			const opened = await this.open(pack, name, device);
+			if (opened.device !== device) {
+				this.sessions.delete(key(device));
+				this.sessions.set(key(opened.device), s);
+			}
+			return opened.session;
+		});
+		this.opening = s.catch(() => undefined);
+		s.catch(() => {
+			if (this.sessions.get(key(device)) === s) this.sessions.delete(key(device));
+		});
+		this.sessions.set(key(device), s);
 		return s;
+	}
+
+	/**
+	 * Opens a model on `device`, or on the CPU when WebGPU fails to open it (then WebGPU is off). Its weights
+	 * are beside it in the pack (`det.onnx`, `det.data`), as external data: on the GPU the runtime uploads
+	 * them from those bytes, not through its wasm memory, which never shrinks.
+	 */
+	private async open(pack: string, name: string, device: Device): Promise<{ session: Session; device: Device }> {
+		const ort = await this.runtime();
+		// the model's bytes are held only while it opens: the session has its own copy
+		const weights = name.replace(/\.onnx$/, ".data");
+		const [model, data] = this.files.hasFile(pack, weights)
+			? await this.files.take(pack, name, weights)
+			: await this.files.take(pack, name);
+		const base = {
+			graphOptimizationLevel: "all",
+			logSeverityLevel: 3,
+			...(data ? { externalData: [{ path: weights, data }] } : {}),
+		};
+		try {
+			if (device === "gpu")
+				try {
+					const session = await ort.InferenceSession.create(model, {
+						...base,
+						executionProviders: ["webgpu"],
+					});
+					return { session: typed(session), device: "gpu" };
+				} catch (e) {
+					this.gpuError = e instanceof Error ? e.message : String(e);
+					console.warn("Jet Search: WebGPU did not open for OCR, using the CPU", e);
+					this.webgpu = false;
+				}
+			try {
+				const session = await ort.InferenceSession.create(model, { ...base, executionProviders: ["wasm"] });
+				return { session: typed(session), device: "cpu" };
+			} catch (e) {
+				const m = e instanceof Error ? e.message : String(e);
+				throw new Error(this.gpuError ? `${m} (WebGPU first failed: ${this.gpuError})` : m, { cause: e });
+			}
+		} finally {
+			this.runtimeStarted(ort);
+		}
 	}
 
 	/**
@@ -331,7 +349,7 @@ export class WorkerLanes implements Lanes {
 	}
 
 	private async recogniser(m: RecModel, gpu: boolean): Promise<Recogniser> {
-		const key = `${gpu ? "gpu" : "cpu"}:${m}`;
+		const key = `${gpu && this.webgpu ? "gpu" : "cpu"}:${m}`;
 		let r = this.recs.get(key);
 		if (!r) {
 			const pack = m === "v6" ? "photo" : `photo-${m}`;
