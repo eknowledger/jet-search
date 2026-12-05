@@ -210,7 +210,11 @@ class Cubic implements Rows, Sums {
 			const v1 = px[base + index[q + 1]!]!;
 			const v2 = px[base + index[q + 2]!]!;
 			const v3 = px[base + index[q + 3]!]!;
-			const [c0, c1, c2, c3] = [weight[q]!, weight[q + 1]!, weight[q + 2]!, weight[q + 3]!];
+			// plain locals: a destructured array would be one allocation a pixel
+			const c0 = weight[q]!;
+			const c1 = weight[q + 1]!;
+			const c2 = weight[q + 2]!;
+			const c3 = weight[q + 3]!;
 			across[o] = c0 * (v0 & 255) + c1 * (v1 & 255) + c2 * (v2 & 255) + c3 * (v3 & 255);
 			across[o + 1] =
 				c0 * ((v0 >>> 8) & 255) + c1 * ((v1 >>> 8) & 255) + c2 * ((v2 >>> 8) & 255) + c3 * ((v3 >>> 8) & 255);
@@ -227,13 +231,14 @@ class Cubic implements Rows, Sums {
 		const { index, weight } = this.cols;
 		const across = this.ring[this.row % TAPS]!;
 		for (let x = 0, o = 0, q = 0; x < this.w; x++, o += 3, q += TAPS) {
-			const [p0, p1, p2, p3] = [index[q]! * 3, index[q + 1]! * 3, index[q + 2]! * 3, index[q + 3]! * 3];
-			const [c0, c1, c2, c3] = [
-				weight[q]! * scale,
-				weight[q + 1]! * scale,
-				weight[q + 2]! * scale,
-				weight[q + 3]! * scale,
-			];
+			const p0 = index[q]! * 3;
+			const p1 = index[q + 1]! * 3;
+			const p2 = index[q + 2]! * 3;
+			const p3 = index[q + 3]! * 3;
+			const c0 = weight[q]! * scale;
+			const c1 = weight[q + 1]! * scale;
+			const c2 = weight[q + 2]! * scale;
+			const c3 = weight[q + 3]! * scale;
 			across[o] = c0 * sum[p0]! + c1 * sum[p1]! + c2 * sum[p2]! + c3 * sum[p3]!;
 			across[o + 1] = c0 * sum[p0 + 1]! + c1 * sum[p1 + 1]! + c2 * sum[p2 + 1]! + c3 * sum[p3 + 1]!;
 			across[o + 2] = c0 * sum[p0 + 2]! + c1 * sum[p1 + 2]! + c2 * sum[p2 + 2]! + c3 * sum[p3 + 2]!;
@@ -252,13 +257,14 @@ class Cubic implements Rows, Sums {
 		const { index, weight } = this.rows;
 		const q = y * TAPS;
 		const ring = this.ring;
-		const [s0, s1, s2, s3] = [0, 1, 2, 3].map((k) => ring[index[q + k]! % TAPS]!) as [
-			Float32Array,
-			Float32Array,
-			Float32Array,
-			Float32Array,
-		];
-		const [c0, c1, c2, c3] = [weight[q]!, weight[q + 1]!, weight[q + 2]!, weight[q + 3]!];
+		const s0 = ring[index[q]! % TAPS]!;
+		const s1 = ring[index[q + 1]! % TAPS]!;
+		const s2 = ring[index[q + 2]! % TAPS]!;
+		const s3 = ring[index[q + 3]! % TAPS]!;
+		const c0 = weight[q]!;
+		const c1 = weight[q + 1]!;
+		const c2 = weight[q + 2]!;
+		const c3 = weight[q + 3]!;
 		const out = this.out;
 		for (let x = 0, o = y * this.w * 4, i = 0; x < this.w; x++, o += 4, i += 3) {
 			out[o] = byte(c0 * s0[i]! + c1 * s1[i]! + c2 * s2[i]! + c3 * s3[i]!);
