@@ -173,6 +173,21 @@ describe("a files index of the previous version", () => {
 		for (const [id, buf] of segments) expect(bytes(store.segments.get(id) as ArrayBuffer)).toEqual(bytes(buf));
 	});
 
+	it("is started again when a segment of this version cannot be read, and searches as before once read again", async () => {
+		const { store, fetch, before } = await indexed();
+		const answers = search(before);
+		const [id, buf] = [...store.segments][0] as [number, ArrayBuffer];
+		store.segments.set(id, buf.slice(0, buf.byteLength >> 1));
+		const { r, reads } = reopen(store, fetch);
+		await r.open();
+		expect(store.segments.size).toBe(0);
+		expect(store.files.size).toBe(0);
+		await r.diff(items(), true);
+		await r.idle();
+		expect(reads.n).toBe(vault.size);
+		expect(search(r)).toEqual(answers);
+	});
+
 	it("is started again when a segment is cut short, and searches as before once read again", async () => {
 		const { store, fetch, before } = await indexed();
 		const answers = search(before);

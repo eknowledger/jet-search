@@ -372,7 +372,15 @@ export class DocRouter {
 			dead.push(o.manifest?.dead[i] ?? []);
 			ids.push(id);
 		});
-		this.engine.load({ segments, dead });
+		try {
+			this.engine.load({ segments, dead });
+		} catch {
+			// A segment that cannot be read (cut short, or not a files segment): start again, the files read again.
+			await this.d.store.clear();
+			this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment: 1 };
+			this.updatedAt = null;
+			return;
+		}
 		this.commits++;
 		this.engine.segments.forEach((s, i) => this.segIds.set(s, ids[i] as number));
 		this.storedSegments = new Set(ids);
