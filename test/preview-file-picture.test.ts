@@ -278,21 +278,44 @@ describe("the file itself in the preview", () => {
 		expect(calls.destroyed).toBe(1);
 	});
 
-	it("lets go of the PDF when the preview rests on it, the drawn page staying, and opens it again when asked", async () => {
+	it("keeps the PDF open while the preview shows it, and lets go of it after a minute without a drawing", async () => {
 		const calls = fakePdf();
 		const p = new Preview(new App() as never, document.body, () => {});
+		const file = new TFile("Files/UN/resolution.pdf");
 		const unit = (n: number) => ({ n, label: `page ${n}`, text: "adverse climate change", marks: [] });
-		p.showFile(new TFile("Files/UN/resolution.pdf"), { ...pdfRow(), units: [unit(2), unit(3)] }, 2);
+		p.showFile(file, { ...pdfRow(), units: [unit(2), unit(3)] }, 2);
 		await vi.advanceTimersByTimeAsync(200);
 		await flush();
-		await vi.advanceTimersByTimeAsync(3000);
+		// Read for a while, then type on to another of its pages: it is still open.
+		await vi.advanceTimersByTimeAsync(10_000);
+		p.showFile(file, pdfRow(3), 3);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls).toMatchObject({ open: 1, pages: [2, 3], rendered: 2, destroyed: 0 });
+		await vi.advanceTimersByTimeAsync(59_000);
+		expect(calls.destroyed).toBe(0);
+		await vi.advanceTimersByTimeAsync(1000);
 		expect(calls.destroyed).toBe(1);
+		// The drawn page stays; a page asked for after that opens the file again.
 		expect(live()).toHaveLength(1);
 		expect(p.el.querySelector(".fx-pv-pic.is-drawn canvas")).toBe(live()[0]);
-		p.el.querySelectorAll<HTMLElement>(".fx-pg")[1]!.click();
+		p.showFile(file, { ...pdfRow(), units: [unit(2), unit(3)] }, 2);
 		await vi.advanceTimersByTimeAsync(200);
 		await flush();
-		expect(calls).toMatchObject({ open: 2, pages: [2, 3], rendered: 2 });
+		expect(calls).toMatchObject({ open: 2, pages: [2, 3, 2], rendered: 3 });
+	});
+
+	it("leaves no countdown behind when Jet closes during a drawing", async () => {
+		const calls = fakePdf({ hold: true });
+		const p = new Preview(new App() as never, document.body, () => {});
+		p.showFile(new TFile("Files/UN/resolution.pdf"), pdfRow(), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		p.destroy();
+		await flush();
+		expect(calls).toMatchObject({ cancelled: 1, destroyed: 1 });
+		expect(vi.getTimerCount()).toBe(0);
+		expect(live()).toHaveLength(0);
 	});
 
 	it("keeps the PDF open while a page of it is drawing, however long it takes", async () => {
@@ -309,11 +332,11 @@ describe("the file itself in the preview", () => {
 		calls.finish();
 		await flush();
 		expect(live()).toHaveLength(1);
-		await vi.advanceTimersByTimeAsync(3100);
-		expect(calls.destroyed).toBe(1);
+		expect(calls.destroyed).toBe(0);
 	});
 
 	it("shows the page drawn last again, the new words marked, without drawing it or opening the file", async () => {
+		vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
 		const calls = fakePdf();
 		const p = new Preview(new App() as never, document.body, () => {});
 		const file = new TFile("Files/UN/resolution.pdf");
@@ -322,9 +345,10 @@ describe("the file itself in the preview", () => {
 		await vi.advanceTimersByTimeAsync(200);
 		await flush();
 		const canvas = p.el.querySelector<HTMLCanvasElement>(".fx-pv-pic.is-drawn canvas")!;
-		const climate = left();
+		// "climate" starts 140 points in, "change" 220, on a page 600 points wide drawn 400 pixels wide.
+		expect(left()).toBe("93.3px");
 		// The PDF rests and closes; typing on finds the same page with other words.
-		await vi.advanceTimersByTimeAsync(3000);
+		await vi.advanceTimersByTimeAsync(60_000);
 		expect(calls.destroyed).toBe(1);
 		p.showFile(file, { ...pdfRow(2), terms: ["change"] }, 2);
 		await vi.advanceTimersByTimeAsync(200);
@@ -333,7 +357,7 @@ describe("the file itself in the preview", () => {
 		const pic = p.el.querySelector(".fx-pv-pic.is-drawn")!;
 		expect(pic.querySelector("canvas")).toBe(canvas);
 		expect(pic.querySelectorAll(".fx-pv-mark")).toHaveLength(1);
-		expect(left()).not.toBe(climate);
+		expect(left()).toBe("146.7px");
 		expect(live()).toEqual([canvas]);
 	});
 

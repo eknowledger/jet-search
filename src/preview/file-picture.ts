@@ -31,11 +31,16 @@ export type TextItem = { str: string; transform: number[]; width: number; height
 /** A PDF larger than this is not drawn (the text preview stays): its bytes are read whole by the engine. */
 export const PICTURE_MAX_BYTES = 64 * 1024 * 1024;
 /**
- * The open PDF is let go of this long after its last drawing, or after the preview stopped showing it:
- * typing that brings the same file back finds it open, and pdf.js's worker, the file's bytes and its fonts
- * (tens of MB for a large file) are not kept while Jet rests.
+ * The open PDF is let go of this long after the preview moves off it: typing that brings the same file back
+ * finds it open, and pdf.js's worker, the file's bytes and its fonts (tens of MB for a large file) are not
+ * kept for files no longer shown.
  */
-const DOC_IDLE_MS = 3000;
+const DOC_LEFT_MS = 3000;
+/**
+ * While the preview shows it, the open PDF is let go of after this long without a drawing: reading a page
+ * and then typing on to another of its pages finds it open, and a preview left on a PDF does not keep it.
+ */
+const DOC_SHOWN_MS = 60_000;
 /** Pixels drawn per CSS pixel, at most (a sharp page on a Retina screen, no more). */
 const MAX_DPR = 2;
 /**
@@ -204,8 +209,8 @@ export class FilePicture {
 	private render: { cancel(): void } | null = null;
 	private drawn: Drawn | null = null;
 	private ctx: CanvasRenderingContext2D | null = null;
-	/** The countdown to letting go of the open PDF. */
-	private idle: number | null = null;
+	/** The countdown to letting go of the open PDF, and when it ends. */
+	private idle: { timer: number; at: number } | null = null;
 	/** The drawings asked for so far: only the latest one starts the countdown when it ends. */
 	private drawings = 0;
 
@@ -300,7 +305,9 @@ export class FilePicture {
 			// pdf.js keeps a drawn page's decoded pictures (on the GPU), its fonts' glyphs and its drawing
 			// commands for drawing it again, until asked to let go: the page is on the canvas now, so they go.
 			page?.cleanup();
-			if (drawing === this.drawings) this.closeSoon();
+			// The countdown starts again while the preview still shows the drawing. Had the preview moved on, it
+			// set the countdown itself; had Jet closed, nothing is open any more.
+			if (this.open && drawing === this.drawings && alive()) this.closeAfter(DOC_SHOWN_MS);
 		}
 	}
 
@@ -336,15 +343,15 @@ export class FilePicture {
 	/**
 	 * The preview moves on to page `n` of the PDF of `key`, or to something else (null). The page drawn last
 	 * is taken out of the preview it leaves when it is that page, to be shown again, and freed when it is not.
-	 * The open PDF stays when it is that file, and goes soon when it is not.
+	 * The open PDF stays while the preview shows that file, and goes soon when it does not.
 	 */
 	keep(page: { key: string; n: number } | null): void {
 		const d = this.drawn;
 		if (d && d.key === page?.key && d.n === page.n) d.canvas.remove();
 		else this.forget();
 		if (!this.open) return;
-		if (this.open.key === page?.key) this.stopIdle();
-		else this.closeSoon();
+		if (this.open.key === page?.key) this.closeAfter(DOC_SHOWN_MS);
+		else this.closeAfter(DOC_LEFT_MS, true);
 	}
 
 	/** Let go of the open PDF and of the page drawn last. */
@@ -368,15 +375,20 @@ export class FilePicture {
 		if (o) void o.task.destroy().catch(() => undefined);
 	}
 
-	private closeSoon(): void {
-		this.idle ??= window.setTimeout(() => {
+	/** Let go of the open PDF in `ms`; `sooner`: or when the countdown already running ends, if earlier. */
+	private closeAfter(ms: number, sooner = false): void {
+		const at = Date.now() + ms;
+		if (sooner && this.idle && this.idle.at <= at) return;
+		this.stopIdle();
+		const timer = window.setTimeout(() => {
 			this.idle = null;
 			this.closeDocument();
-		}, DOC_IDLE_MS);
+		}, ms);
+		this.idle = { timer, at };
 	}
 
 	private stopIdle(): void {
-		if (this.idle !== null) window.clearTimeout(this.idle);
+		if (this.idle) window.clearTimeout(this.idle.timer);
 		this.idle = null;
 	}
 }
