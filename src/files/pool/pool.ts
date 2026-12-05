@@ -15,6 +15,10 @@ import type { ExtractJob, ExtractOutcome, PoolMessage, PoolRequest, ReaderInfo }
  * One big file at a time: a file of `bigBytes` or more waits while another big one is read, whatever the
  * pool's size, and small files waiting behind it pass it. What reading a file takes grows with its size,
  * so two big files at once is where a build's memory peaks.
+ *
+ * A worker with nothing to read for `idleMs` is stopped, and the next file starts one again: an idle
+ * worker keeps all it allocated (its heap is not collected while it waits), and a new one starts in
+ * milliseconds.
  */
 
 /** What the pool needs of a worker (a real `Worker`, or an in-process stand-in). */
@@ -75,6 +79,8 @@ export type PoolOptions = {
 	recycleBytes?: number;
 	/** Files of this size and more are read one at a time. */
 	bigBytes?: number;
+	/** A worker with nothing to read for this long is stopped. */
+	idleMs?: number;
 };
 
 /**
@@ -84,6 +90,12 @@ export type PoolOptions = {
  * about 25 times their size). Files from 4 MB were 5% of the files and a third of the reading time.
  */
 export const BIG_FILE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * A worker with nothing to read for this long is stopped. Measured in node on the same vault: after a
+ * build an idle worker held up to 415 MB of heap; a new one says hello in about 20 ms and holds 8 MB.
+ */
+export const IDLE_MS = 10_000;
 
 /** Workers for this machine: a quarter of its cores, 1 to 3. */
 export const poolSize = (cores: number | undefined): number => Math.max(1, Math.min(3, Math.floor((cores ?? 4) / 4)));
@@ -97,7 +109,8 @@ type Running = {
 	bytes: number;
 	resolve: (o: ExtractOutcome) => void;
 };
-type Slot = { worker: PoolWorkerLike; files: number; job: Running | null; hello: boolean };
+/** A worker; `idleSince` is when it last had nothing to read (its start, or its last file's end). */
+type Slot = { worker: PoolWorkerLike; files: number; job: Running | null; hello: boolean; idleSince: number };
 type Waiting = { job: ExtractJob; solo: boolean; resolve: (o: ExtractOutcome) => void; reject: (e: Error) => void };
 
 /** Failures that happen before a reader runs leave nothing behind in the worker. */
@@ -115,6 +128,7 @@ export class ExtractionPool implements Extractor {
 	private holdUntil = 0;
 	private holdTimer: unknown = null;
 	private ticker: unknown = null;
+	private idleTimer: unknown = null;
 	private stopped = false;
 	private startFailures = 0;
 	private catalog: Promise<ReaderInfo[]>;
@@ -138,6 +152,7 @@ export class ExtractionPool implements Extractor {
 			tickMs: 250,
 			recycleAfter: 200,
 			recycleBytes: 30 * 1024 * 1024,
+			idleMs: IDLE_MS,
 			...o,
 		};
 		this.catalog = new Promise((res, rej) => {
@@ -191,15 +206,14 @@ export class ExtractionPool implements Extractor {
 			s.worker.terminate();
 		}
 		for (const w of this.waiting.splice(0)) w.reject(new Error("Jet Search: the extraction pool stopped"));
-		if (this.ticker !== null) this.o.timers.clear(this.ticker);
-		if (this.holdTimer !== null) this.o.timers.clear(this.holdTimer);
-		this.ticker = this.holdTimer = null;
+		for (const t of [this.ticker, this.holdTimer, this.idleTimer]) if (t !== null) this.o.timers.clear(t);
+		this.ticker = this.holdTimer = this.idleTimer = null;
 		this.noCatalog(new Error("Jet Search: the extraction pool stopped"));
 	}
 
 	private spawn(): Slot {
 		const worker = this.o.spawn();
-		const slot: Slot = { worker, files: 0, job: null, hello: false };
+		const slot: Slot = { worker, files: 0, job: null, hello: false, idleSince: this.o.now() };
 		worker.onmessage = (e) => this.message(slot, e.data);
 		worker.onerror = (e) => {
 			// Handled here: an error left unhandled in a nested worker is reported again in the doc worker
@@ -222,6 +236,12 @@ export class ExtractionPool implements Extractor {
 
 	private pump(): void {
 		if (this.stopped) return;
+		this.startWaiting();
+		this.armIdle();
+	}
+
+	/** Starts what may start of the waiting jobs, on free workers or new ones up to the pool's size. */
+	private startWaiting(): void {
 		const now = this.o.now();
 		const held = now < this.holdUntil;
 		if (held) {
@@ -249,6 +269,24 @@ export class ExtractionPool implements Extractor {
 			this.start(slot, next);
 			if (next.solo) return;
 		}
+	}
+
+	/** Stops each worker that has had nothing to read for `idleMs`, counted from its own last file. */
+	private armIdle(): void {
+		if (this.idleTimer !== null || this.stopped) return;
+		const idle = this.slots.filter((s) => !s.job && s.hello);
+		if (!idle.length) return;
+		const due = Math.min(...idle.map((s) => s.idleSince)) + this.o.idleMs;
+		this.idleTimer = this.o.timers.set(
+			() => {
+				this.idleTimer = null;
+				const now = this.o.now();
+				for (const s of this.slots.filter((x) => !x.job && x.hello && now - x.idleSince >= this.o.idleMs))
+					this.retire(s);
+				this.armIdle();
+			},
+			Math.max(1, due - this.o.now()),
+		);
 	}
 
 	/**
@@ -314,6 +352,8 @@ export class ExtractionPool implements Extractor {
 				this.known = m.readers;
 				this.gotCatalog(m.readers);
 			}
+			// One started only for the readers' list is stopped like any idle worker.
+			this.armIdle();
 			return;
 		}
 		const r = slot.job;
@@ -325,6 +365,7 @@ export class ExtractionPool implements Extractor {
 			return;
 		}
 		slot.job = null;
+		slot.idleSince = this.o.now();
 		slot.files++;
 		this.counts.done++;
 		const o = m.outcome;

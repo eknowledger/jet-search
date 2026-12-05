@@ -357,6 +357,49 @@ describe("extraction pool", () => {
 		p.stop();
 	});
 
+	it("stops its workers after a while with nothing to read, and starts one again for the next file", async () => {
+		const c = clock();
+		const held: Array<() => void> = [];
+		const f = workers((j, say) => held.push(() => done(j, say)));
+		const p = new ExtractionPool({ spawn: f.spawn, size: 2, timers: c.t, now: c.now, idleMs: 1000 });
+		const both = Promise.all([p.extract(spec()), p.extract(spec())]);
+		while (held.length) held.shift()?.();
+		expect(await both).toMatchObject([{ ok: true }, { ok: true }]);
+		expect(p.stats().workers).toBe(2);
+		c.advance(999);
+		expect(f.made.map((w) => w.dead)).toEqual([false, false]);
+		c.advance(1);
+		expect(f.made.map((w) => w.dead)).toEqual([true, true]);
+		expect(p.stats()).toMatchObject({ workers: 0, recycled: 0 });
+		const again = p.extract(spec());
+		held.shift()?.();
+		expect(await again).toMatchObject({ ok: true });
+		expect(f.made.map((w) => w.dead)).toEqual([true, true, false]);
+		p.stop();
+	});
+
+	it("keeps a worker while it reads, and stops each one a while after its own last file", async () => {
+		const c = clock();
+		const held: Array<() => void> = [];
+		const f = workers((j, say) => (j.size === 50 ? held.push(() => done(j, say)) : done(j, say)));
+		const p = new ExtractionPool({ spawn: f.spawn, size: 2, timers: c.t, now: c.now, idleMs: 1000 });
+		const long = p.extract(spec(50));
+		await p.extract(spec());
+		c.advance(600);
+		held.shift()?.();
+		await long;
+		c.advance(500);
+		expect(f.made.map((w) => w.dead)).toEqual([false, true]);
+		c.advance(500);
+		expect(f.made.map((w) => w.dead)).toEqual([true, true]);
+		// The worker started only for the readers' list goes the same way.
+		const q = new ExtractionPool({ spawn: f.spawn, timers: c.t, now: c.now, idleMs: 1000 });
+		await q.readers();
+		c.advance(1000);
+		expect(f.made.at(-1)?.dead).toBe(true);
+		expect(await q.readers()).toHaveLength(1);
+	});
+
 	it("counts files from 4 MB as big by default", () => {
 		const p = new ExtractionPool({ spawn: workers(() => {}).spawn });
 		expect(p.bigBytes).toBe(4 * MB);
