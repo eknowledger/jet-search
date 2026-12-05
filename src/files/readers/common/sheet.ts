@@ -31,6 +31,11 @@ export class SheetText {
 		return this.n;
 	}
 
+	/** Whether a cell in row `r` starts a new row after the cells so far. */
+	startsRow(r: number): boolean {
+		return this.lastRow >= 0 && this.lastRow !== r;
+	}
+
 	/** Adds a cell's text after the cells before it; returns the cell's offset in the text. */
 	add(r: number, c: number, text: string): number {
 		if (this.lastRow === r) this.push("\t");

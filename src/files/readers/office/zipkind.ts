@@ -243,6 +243,14 @@ const BLOCK_MIN = 1000;
 const BLOCK_MAX = 3000;
 
 /**
+ * Sheet text past this many characters (all sheets so far) never reaches the result: the output cap, plus a
+ * character for each unit (a cut drops the newline or space it falls on), plus one block, so the block the cap
+ * falls in closes as it would. A reader stops reading sheets at the first row past it.
+ */
+export const sheetCharsNeeded = (ctx: ReadContext): number =>
+	ctx.limits.maxOutputChars + ctx.limits.maxUnits + BLOCK_MAX;
+
+/**
  * Adds a sheet unit as blocks of rows, cut at row boundaries (the newline at the cut is dropped, so joining the
  * blocks with "\n" keeps the words). Label: the sheet name for a one-block sheet, else "name, rows a-b".
  */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { xlsxReader } from "../../../src/files/readers/office/xlsx";
+import type { FileUnit } from "../../../src/files/readers/types";
 import { allText, makeZip, read, wordsOf } from "./helpers";
 import { robustness } from "./robustness";
 
@@ -113,6 +114,71 @@ describe("xlsx", () => {
 		expect(blocks.every((b) => /^Big, rows \d+-\d+$/.test(b.label) && b.text.length <= 3000)).toBe(true);
 		expect(blocks[0]!.text.startsWith("Walnut row 1\t")).toBe(true);
 		expect(wordsOf(blocks.map((b) => b.text).join("\n")).length).toBe(200 * 7);
+	});
+
+	/** Rows of two cells, the second a formatted number (its plain value goes with the row's block). */
+	const ledgerRows = (n: number, word: string): string =>
+		sheet(
+			Array.from(
+				{ length: n },
+				(_, i) =>
+					`<row r="${i + 1}"><c r="A${i + 1}" t="inlineStr"><is><t>${word} entry ${i + 1} of the harbour ledger</t></is></c><c r="B${i + 1}" s="1"><v>${i * 3}.5</v></c></row>`,
+			).join(""),
+		);
+
+	/** The units a sink with these caps keeps of `units`, as the reader's sink cuts them. */
+	const capped = (units: FileUnit[], maxChars: number, maxUnits: number): FileUnit[] => {
+		const out: FileUnit[] = [];
+		let chars = 0;
+		for (const u of units) {
+			if (out.length >= maxUnits) break;
+			const room = maxChars - chars;
+			if (u.text.length > room) {
+				out.push({ n: u.n, label: u.label, text: u.text.slice(0, Math.max(0, room)) });
+				break;
+			}
+			if (u.extra !== undefined && u.text.length + u.extra.length > room) {
+				const extra = u.extra.slice(0, Math.max(0, room - u.text.length));
+				out.push({ n: u.n, label: u.label, text: u.text, ...(extra ? { extra } : {}) });
+				break;
+			}
+			chars += u.text.length + (u.extra?.length ?? 0);
+			out.push(u);
+		}
+		return out;
+	};
+
+	it("stops reading sheets once the output is full, with the text the whole read cut at the cap gives", async () => {
+		const bytes = book([
+			{ name: "Walnut", xml: ledgerRows(900, "walnut") },
+			{ name: "Hazel", xml: ledgerRows(900, "hazel") },
+		]);
+		const whole = await read(xlsxReader, bytes, "xlsx");
+		expect(whole.flags).toEqual([]);
+		for (const [maxChars, maxUnits] of [
+			[20_000, 60],
+			[50_000, 1000],
+			[30, 1000],
+		] as const) {
+			const cut = await read(xlsxReader, bytes, "xlsx", { maxOutputChars: maxChars, maxUnits });
+			expect(cut.units, `${maxChars} ${maxUnits}`).toEqual(capped(whole.units, maxChars, maxUnits));
+			expect(cut.flags).toEqual(["truncated"]);
+		}
+	});
+
+	it("never reads a sheet past the output cap, so a damaged one there does not fail the file", async () => {
+		const bytes = book([
+			{ name: "Walnut", xml: ledgerRows(900, "walnut") },
+			{ name: "Broken", xml: ledgerRows(50, "broken") },
+		]);
+		// The second sheet's compressed bytes, made unreadable.
+		const name = new TextEncoder().encode("xl/worksheets/sheet2.xml");
+		const at = bytes.findIndex((_, i) => name.every((b, k) => bytes[i + k] === b)) + name.length;
+		bytes.fill(0xff, at, at + 8);
+		await expect(read(xlsxReader, bytes, "xlsx")).rejects.toThrow();
+		const cut = await read(xlsxReader, bytes, "xlsx", { maxOutputChars: 20_000, maxUnits: 60 });
+		expect(cut.units.some((u) => u.label.startsWith("Walnut"))).toBe(true);
+		expect(cut.flags).toEqual(["truncated"]);
 	});
 
 	robustness(xlsxReader, "xlsx", () => book([{ name: "Ledger", xml: ledger }]));

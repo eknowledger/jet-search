@@ -12,7 +12,16 @@ import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
 import { BUILTIN_DATE, builtinFormat, formatCell, isDateFmt, serialToIso } from "./numfmt";
-import { addSheetBlocks, addSliced, embeddedTexts, finish, pictureText, readOfficeZip, startSink } from "./zipkind";
+import {
+	addSheetBlocks,
+	addSliced,
+	embeddedTexts,
+	finish,
+	pictureText,
+	readOfficeZip,
+	sheetCharsNeeded,
+	startSink,
+} from "./zipkind";
 
 const colNum = (s: string): number => {
 	let n = 0;
@@ -100,7 +109,12 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 		});
 	}
 	let totalCells = 0;
+	// Sheet text past `needed` (all sheets so far) never reaches the result: reading stops there.
+	const needed = sheetCharsNeeded(ctx);
+	let before = 0;
+	let full = false;
 	for (const sh of sheets) {
+		if (full) break;
 		const rel = sh.rid === undefined ? undefined : rels.get(sh.rid);
 		const part = rel ? zip.get(rel.target) : undefined;
 		if (!part) continue;
@@ -123,7 +137,14 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 				trunc = true;
 				throw new CapError("cells");
 			}
-			return cells.add(r, c, val);
+			const startsRow = cells.startsRow(r);
+			const at = cells.add(r, c, val);
+			// The first cell of a row past what the result can hold: the block before it closes, nothing after counts.
+			if (startsRow && before + at > needed) {
+				full = true;
+				throw new CapError("output");
+			}
+			return at;
 		};
 		try {
 			await scanEntry(zip, part, {
@@ -214,6 +235,7 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 			doc.truncated = true;
 		}
 		if (cells.length) {
+			before += cells.length;
 			const u: DocUnit = {
 				ref: sh.name ?? "",
 				hidden: sh.state !== "visible",
