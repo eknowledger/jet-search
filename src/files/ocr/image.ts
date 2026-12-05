@@ -152,6 +152,8 @@ const decoded = (bmp: ImageBitmap, maxPixels: number, scratch: Scratch, turn: Or
 	const scaled = async (sw: number, sh: number, next?: { w: number; h: number }): Promise<Uint8Array> => {
 		const known = kept.get(`${sw}x${sh}`);
 		if (known) return known;
+		// the pass writes over the kept copies' arrays: none is kept until it is done
+		kept = new Map();
 		const sizes = [{ w: sw, h: sh }];
 		if (next && (next.w !== sw || next.h !== sh)) sizes.push(next);
 		const slots = sizes.map((s, i) => scratch.u8(i ? "scaled-next" : "scaled", s.w * s.h * 4));

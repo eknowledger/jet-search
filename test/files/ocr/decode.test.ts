@@ -150,6 +150,29 @@ describe("decoding a picture for OCR", () => {
 		expect(large).toEqual([...resample(whole, 40, 200)]);
 	});
 
+	it("keeps no copy a pass that failed half-way wrote over", async () => {
+		const img = pixels(30, 600);
+		const src = new Uint8ClampedArray(img.data.slice(0));
+		const d = await makeDecoder(async () => null)(img, 1e6, Infinity);
+		await d.scaled(15, 300);
+		// the next pass fails at its second band
+		const read = FakeCanvas.prototype.getContext;
+		let bands = 0;
+		FakeCanvas.prototype.getContext = function (this: FakeCanvas) {
+			const ctx = read.call(this);
+			const get = ctx.getImageData;
+			ctx.getImageData = (...a: [number, number, number, number]) => {
+				if (++bands === 2) throw new Error("lost the canvas");
+				return get(...a);
+			};
+			return ctx;
+		};
+		await expect(d.scaled(10, 200)).rejects.toThrow("lost the canvas");
+		FakeCanvas.prototype.getContext = read;
+		// the size made before is made again, not taken from arrays the failed pass wrote into
+		expect([...(await d.scaled(15, 300))]).toEqual([...resample({ data: src, width: 30, height: 600 }, 15, 300)]);
+	});
+
 	it("reads a picture with transparency as on white paper, whole or in bands", async () => {
 		// opaque black on the left half, fully transparent black on the right
 		const data = new Uint8ClampedArray(20 * 300 * 4);
