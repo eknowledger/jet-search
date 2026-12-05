@@ -921,12 +921,14 @@ export class PdfDoc {
 			const l = local && local.get(key);
 			if (l) return l;
 		}
-		if (this.decodedTotal >= this.opts.maxTotalDecoded) {
+		// A stream decoded again (not kept on its first use) is counted once: kept, it would have been free.
+		const again = typeof key === "number" && this.decodedOnce.has(key);
+		if (!again && this.decodedTotal >= this.opts.maxTotalDecoded) {
 			this.limited = this.limited || "bytes";
 			return EMPTY;
 		}
 		let d = this.decodeRaw(s);
-		this.decodedTotal += d.length;
+		if (!again) this.decodedTotal += d.length;
 		if (!keep) {
 			if (local && typeof key === "number") local.set(key, d);
 			return d;

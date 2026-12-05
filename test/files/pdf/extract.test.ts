@@ -273,6 +273,24 @@ describe("pdf limits", () => {
 		expect(of("a")).toBe(2);
 	});
 
+	it("counts a stream decoded again (it is kept from its second use) once toward the decoding budget", () => {
+		// The same drawing on four pages, or on the first only: what is counted differs by the pages' own words.
+		const reused = drawn(
+			Array.from({ length: 4 }, () => ["a"]),
+			5000,
+		);
+		const once = drawn([["a"], [], [], []], 5000);
+		expect(reused.of("a")).toBe(2);
+		expect(reused.r.doc.decodedTotal - once.r.doc.decodedTotal).toBeLessThan(100);
+		// With exactly that budget, every page is read.
+		const exact = drawn(
+			Array.from({ length: 4 }, () => ["a"]),
+			5000,
+			{ maxTotalDecoded: reused.r.doc.decodedTotal },
+		);
+		expect(exact.r.stats.limited).toBeNull();
+	});
+
 	it("cuts later pages once the document budget is spent", () => {
 		const refs = "4 0 R 4 0 R 4 0 R";
 		const bytes = pdf({
