@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SheetText } from "../../../src/files/readers/common/sheet";
+import { SheetText, StringTable } from "../../../src/files/readers/common/sheet";
 
 /** The sheet text as cells are added one by one: a tab between cells of a row, a newline between rows. */
 const naive = (cells: Array<[number, number, string]>) => {
@@ -21,6 +21,20 @@ const naive = (cells: Array<[number, number, string]>) => {
 	}
 	return { text, off, row, col };
 };
+
+describe("string table", () => {
+	it("gives each string by its number, and an empty one for any other number", () => {
+		const t = new StringTable();
+		const words = Array.from({ length: 10_000 }, (_, i) => (i % 7 ? `walnut ledger ${i}` : ""));
+		for (const w of words) t.add(w);
+		t.seal();
+		expect(t.size).toBe(10_000);
+		for (let i = 0; i < words.length; i += 97) expect(t.get(i)).toBe(words[i]);
+		expect(t.get(9_999)).toBe(words[9_999]);
+		for (const n of [-1, 10_000, 1.5, Number.NaN]) expect(t.get(n)).toBe("");
+		expect(t.get(-0)).toBe(words[0]);
+	});
+});
 
 describe("sheet text", () => {
 	it("joins cells with tabs and rows with newlines, with each cell's offset, row and column", () => {

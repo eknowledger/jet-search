@@ -7,7 +7,7 @@
 
 import { CapError, guard, isCap, newDoc, type DocUnit } from "../common/doc";
 import { coreProps, extraProps, officeDocument, readRels, scanEntry } from "../common/parts";
-import { SheetText } from "../common/sheet";
+import { SheetText, StringTable } from "../common/sheet";
 import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
@@ -55,7 +55,7 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 		},
 	});
 	// shared strings (phonetic runs left out)
-	const sst: string[] = [];
+	const sst = new StringTable();
 	const ssEntry = [...rels.values()].find((r) => r.type.endsWith("/sharedStrings"));
 	const ssPart = ssEntry ? zip.get(ssEntry.target) : undefined;
 	if (ssPart) {
@@ -69,7 +69,7 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 				else if (n === "t") inT = !sc;
 			},
 			close(n) {
-				if (n === "si") sst.push(cur);
+				if (n === "si") sst.add(cur);
 				else if (n === "rPh") phon = 0;
 				else if (n === "t") inT = false;
 			},
@@ -78,6 +78,7 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 			},
 		});
 	}
+	sst.seal();
 	// styles: the format of every cell style, and which ones are dates
 	let dateXf: Set<number> | null = null;
 	const xfCode: (string | undefined)[] = [];
@@ -196,7 +197,7 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 						case "c": {
 							let val = "";
 							let alt = "";
-							if (t === "s") val = sst[+v] ?? "";
+							if (t === "s") val = sst.get(+v);
 							else if (t === "inlineStr") val = isT;
 							else if (t === "str") val = v;
 							else if (t === "n") {
