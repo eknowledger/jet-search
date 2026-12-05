@@ -12,6 +12,7 @@ import {
 	ppocr,
 	type PpInput,
 	type Recogniser,
+	Scratch,
 	type Session,
 } from "./ppocr";
 import { GATE_LIMIT, type PpRoute, type TessRoute } from "./route";
@@ -277,18 +278,28 @@ export class WorkerLanes implements Lanes {
 		return { out: await run(false), gpu: false };
 	}
 
+	/** The arrays PP-OCR works in, kept from one picture to the next. */
+	private readonly scratch = new Scratch();
+
 	private input(img: Decoded): PpInput {
-		return { rgb: img.rgb(), iw: img.width, ih: img.height, scaled: (w, h) => img.scaled(w, h) };
+		return {
+			px: img.rgba().data,
+			channels: 4,
+			iw: img.width,
+			ih: img.height,
+			scaled: (w, h) => img.scaled(w, h),
+		};
 	}
 
 	private tensor = (data: Float32Array | Uint8Array, dims: number[]): unknown =>
 		new (this.runtime().Tensor)(data instanceof Uint8Array ? "uint8" : "float32", data, dims);
 
 	async gate(img: Decoded, deadline: number): Promise<boolean> {
-		// the checker reads a small copy: the full picture's RGB only when it is small already
+		// the checker reads a small copy: the full picture's pixels only when it is small already
 		const tiny = img.width <= GATE_LIMIT && img.height <= GATE_LIMIT;
 		const small: PpInput = {
-			rgb: tiny ? img.rgb() : new Uint8Array(0),
+			px: tiny ? img.rgba().data : new Uint8Array(0),
+			channels: 4,
 			iw: img.width,
 			ih: img.height,
 			scaled: (w, h) => img.scaled(w, h),
@@ -305,6 +316,7 @@ export class WorkerLanes implements Lanes {
 							limit,
 							fixed: this.o.fixedShapes && gpu,
 							deadline,
+							scratch: this.scratch,
 						})
 					).rects,
 				);
@@ -329,6 +341,7 @@ export class WorkerLanes implements Lanes {
 				limit: r.limit,
 				fixed: this.o.fixedShapes && gpu,
 				deadline,
+				scratch: this.scratch,
 			});
 		});
 		return { text: out.text, conf: out.conf, engine: `ppocr:${r.rec.join("+")}${gpu ? ":gpu" : ""}` };

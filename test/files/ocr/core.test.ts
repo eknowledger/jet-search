@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { MemoryOcrCache } from "../../../src/files/ocr/cache";
-import { type Decoded, type Lanes, MAX_IMAGE_BYTES, OcrCore, turnedPicture } from "../../../src/files/ocr/core";
+import {
+	type Decoded,
+	type Lanes,
+	lastScaled,
+	MAX_IMAGE_BYTES,
+	OcrCore,
+	turnedPicture,
+} from "../../../src/files/ocr/core";
 import { estimateOcr, SPEED, timeLeft } from "../../../src/files/ocr/estimate";
 import { langPlan } from "../../../src/files/ocr/langs";
 import { PACK_PINS } from "../../../src/files/ocr/pins";
@@ -12,9 +19,8 @@ const bytes = (s: string): OcrImage => ({ type: "encoded", bytes: new TextEncode
 const decoded = (): Decoded => ({
 	width: 10,
 	height: 10,
-	rgb: () => new Uint8Array(300),
 	rgba: () => ({ data: new Uint8ClampedArray(400), width: 10, height: 10 }),
-	scaled: async (w, h) => new Uint8Array(w * h * 3),
+	scaled: async (w, h) => new Uint8ClampedArray(w * h * 4),
 	close: () => undefined,
 });
 
@@ -174,9 +180,11 @@ describe("the OCR worker's core", () => {
 		const pic: Decoded = {
 			width: 3,
 			height: 2,
-			rgb: () => Uint8Array.from(g.flatMap((v) => [v, v, v])),
 			rgba: () => ({ data: Uint8ClampedArray.from(g.flatMap((v) => [v, v, v, 255])), width: 3, height: 2 }),
-			scaled: async (w, h) => Uint8Array.from({ length: w * h * 3 }, (_, i) => g[Math.floor(i / 3)] ?? 0),
+			scaled: async (w, h) =>
+				Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) =>
+					i % 4 === 3 ? 255 : (g[Math.floor(i / 4)] ?? 0),
+				),
 			close: () => undefined,
 		};
 		const gray = (d: ArrayLike<number>, at: number): number[] =>
@@ -185,8 +193,34 @@ describe("the OCR worker's core", () => {
 		const right = turnedPicture(pic, "right");
 		expect([right.width, right.height]).toEqual([2, 3]);
 		expect(gray(right.rgba().data, 4)).toEqual([4, 1, 5, 2, 6, 3]);
-		expect(gray(turnedPicture(pic, "left").rgb(), 3)).toEqual([3, 6, 2, 5, 1, 4]);
-		expect(gray(await right.scaled(2, 3), 3)).toEqual([4, 1, 5, 2, 6, 3]);
+		expect(gray(turnedPicture(pic, "left").rgba().data, 4)).toEqual([3, 6, 2, 5, 1, 4]);
+		expect(gray(await right.scaled(2, 3), 4)).toEqual([4, 1, 5, 2, 6, 3]);
+	});
+
+	it("scales a picture once for each size asked in a row, the checker's second look and the detector alike", async () => {
+		const asked: string[] = [];
+		const s = lastScaled(async (w, h) => {
+			asked.push(`${w}x${h}`);
+			return new Uint8ClampedArray(w * h * 4);
+		});
+		const a = await s.scaled(64, 48);
+		const b = await s.scaled(128, 96);
+		expect(await s.scaled(128, 96)).toBe(b);
+		expect(await s.scaled(64, 48)).not.toBe(a);
+		expect(asked).toEqual(["64x48", "128x96", "64x48"]);
+		s.forget();
+		await s.scaled(64, 48);
+		expect(asked.length).toBe(4);
+	});
+
+	it("scales again after a scale that failed", async () => {
+		let n = 0;
+		const s = lastScaled(async () => {
+			if (n++ === 0) throw new Error("no bitmap");
+			return new Uint8ClampedArray(4);
+		});
+		await expect(s.scaled(1, 1)).rejects.toThrow("no bitmap");
+		expect((await s.scaled(1, 1)).length).toBe(4);
 	});
 
 	it("reads a wide picture of a page that reads poorly turned a quarter too", async () => {

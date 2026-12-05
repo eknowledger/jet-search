@@ -1,4 +1,4 @@
-import type { Decode, Decoded } from "./core";
+import { type Decode, type Decoded, lastScaled } from "./core";
 import { imageSize, pageSize } from "./headers";
 import { JPX_MAX_FULL_PIXELS, jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
 import type { OcrImage } from "./protocol";
@@ -81,39 +81,26 @@ const pixelsOf = (bmp: ImageBitmap): ImageData => {
 	return data;
 };
 
-const rgbOf = (d: ImageData): Uint8Array => {
-	const n = d.width * d.height;
-	const out = new Uint8Array(n * 3);
-	const s = d.data;
-	for (let i = 0; i < n; i++) {
-		out[i * 3] = s[i * 4]!;
-		out[i * 3 + 1] = s[i * 4 + 1]!;
-		out[i * 3 + 2] = s[i * 4 + 2]!;
-	}
-	return out;
-};
-
 const decoded = (bmp: ImageBitmap): Decoded => {
 	let rgba: ImageData | null = null;
-	let rgb: Uint8Array | null = null;
+	// the last size asked is kept: the checker's second look and the detector share it
+	const scaler = lastScaled(async (w, h) => {
+		const s = await createImageBitmap(bmp, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+		try {
+			return pixelsOf(s).data;
+		} finally {
+			s.close();
+		}
+	});
 	return {
 		width: bmp.width,
 		height: bmp.height,
 		rgba: () => (rgba ??= pixelsOf(bmp)),
-		// PP-OCR reads only the RGB: the RGBA it is made from is kept only when Tesseract asked for it.
-		rgb: () => (rgb ??= rgbOf(rgba ?? pixelsOf(bmp))),
-		scaled: async (w, h) => {
-			const s = await createImageBitmap(bmp, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
-			try {
-				return rgbOf(pixelsOf(s));
-			} finally {
-				s.close();
-			}
-		},
+		scaled: (w, h) => scaler.scaled(w, h),
 		close: () => {
 			bmp.close();
 			rgba = null;
-			rgb = null;
+			scaler.forget();
 		},
 	};
 };

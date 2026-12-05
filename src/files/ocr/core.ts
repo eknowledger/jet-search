@@ -11,15 +11,43 @@ import { FALLBACK_BELOW, type PpRoute, type Route, routeKey, type TessRoute } fr
  * when the first reads poorly and then the picture upside down, keep the result. Pure enough to test with stand-in engines.
  */
 
-/** A decoded picture. RGB and RGBA are made on demand (a page for Tesseract needs only RGBA). */
+/**
+ * A decoded picture. Its RGBA is made on demand, once: Tesseract and PP-OCR both read it (PP-OCR skips
+ * the alpha), so no RGB copy is made.
+ */
 export type Decoded = {
 	width: number;
 	height: number;
-	rgb(): Uint8Array;
 	rgba(): { data: Uint8ClampedArray; width: number; height: number };
-	/** The picture at w x h, RGB, with the browser's scaler. */
-	scaled(w: number, h: number): Promise<Uint8Array>;
+	/** The picture at w x h, RGBA, with the browser's scaler. Readers must not change it (it may be shared). */
+	scaled(w: number, h: number): Promise<Uint8ClampedArray>;
 	close(): void;
+};
+
+/**
+ * A scaler that keeps its last copy until another size is asked or `forget`: the checker's second look and
+ * the detector ask for the same size (1280 px on the long side), which is then scaled once, not twice.
+ */
+export const lastScaled = <T>(
+	scale: (w: number, h: number) => Promise<T>,
+): { scaled(w: number, h: number): Promise<T>; forget(): void } => {
+	let last: { w: number; h: number; px: Promise<T> } | null = null;
+	return {
+		scaled: (w, h) => {
+			if (last?.w === w && last.h === h) return last.px;
+			const px = scale(w, h);
+			const kept = { w, h, px };
+			last = kept;
+			// a scale that failed is not kept: the next ask tries again
+			px.catch(() => {
+				if (last === kept) last = null;
+			});
+			return px;
+		},
+		forget: () => {
+			last = null;
+		},
+	};
 };
 
 export type LaneResult = { text: string; conf: number; engine: string };
@@ -66,10 +94,6 @@ export const turnedPicture = (img: Decoded, turn: Turn): Decoded => {
 	return {
 		width: swap ? H : W,
 		height: swap ? W : H,
-		rgb: () => {
-			const src = img.rgb();
-			return move(src, W, H, 3, new Uint8Array(src.length));
-		},
 		rgba: () => {
 			const src = img.rgba();
 			const data = move(src.data, src.width, src.height, 4, new Uint8ClampedArray(src.data.length));
@@ -80,7 +104,7 @@ export const turnedPicture = (img: Decoded, turn: Turn): Decoded => {
 			const sw = swap ? h : w;
 			const sh = swap ? w : h;
 			const src = await img.scaled(sw, sh);
-			return move(src, sw, sh, 3, new Uint8Array(src.length));
+			return move(src, sw, sh, 4, new Uint8ClampedArray(src.length));
 		},
 		// The picture it turns is closed by its owner.
 		close: () => undefined,

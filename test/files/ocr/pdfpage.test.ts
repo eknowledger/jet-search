@@ -68,9 +68,8 @@ describe("OCR of scanned PDF pages in the OCR worker", () => {
 		const decoded = (w: number): Decoded => ({
 			width: w,
 			height: 1,
-			rgb: () => new Uint8Array(w * 3),
 			rgba: () => ({ data: new Uint8ClampedArray(w * 4), width: w, height: 1 }),
-			scaled: async (x, y) => new Uint8Array(x * y * 3),
+			scaled: async (x, y) => new Uint8ClampedArray(x * y * 4),
 			close: () => undefined,
 		});
 		const cache = new MemoryOcrCache();
