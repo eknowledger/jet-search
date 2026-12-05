@@ -338,19 +338,19 @@ export const expand = (
 	// language of the same letters is on.
 	const gated = gatedLanguages(config.stemming);
 	const exact = exactTerm(seg, word);
-	if (exact >= 0 && !limits.kanaAfter && !limits.noExact) put(exact, EXACT * (limits.plainWeight ?? 1), 0);
+	if (exact >= 0 && !limits.kanaAfter && !limits.noExact) put(exact, EXACT * (limits.plainWeight ?? 1), 0, 0, word);
 	// Typed with the article (المكتبة): also the word without it, which notes index (not for أل, ألم);
 	// typed with ä: also with ae.
 	const also = limits.also !== undefined ? limits.also : arabicBare(word);
 	if (also) {
 		const b = exactTerm(seg, also);
-		if (b >= 0) put(b, EXACT * (limits.alsoWeight ?? 0.95), 0);
+		if (b >= 0) put(b, EXACT * (limits.alsoWeight ?? 0.95), 0, 0, also);
 	}
 	// English in its other spelling, British or American (colour, color; centre, center): the same word.
 	if (config.stemming.includes("en"))
 		for (const v of otherSpellings(word)) {
 			const b = exactTerm(seg, v);
-			if (b >= 0) put(b, EXACT * 0.95, 0);
+			if (b >= 0) put(b, EXACT * 0.95, 0, 0, v);
 		}
 	const len = word.length;
 	// A number typed is a number: no prefixes for a short one ("20" is not 200, 2025), no near spellings at all.
@@ -381,7 +381,7 @@ export const expand = (
 			if (t !== exact && /^.\p{Script=Hiragana}$/u.test(pair) && !JA_PARTICLES.has(pair.slice(-1)))
 				put(t, EXACT, 0, 0, pair);
 		}
-		if (exact >= 0 && best.size === 0) put(exact, EXACT, 0);
+		if (exact >= 0 && best.size === 0) put(exact, EXACT, 0, 0, word);
 	} else if (cjkChar(word)) {
 		const [from, to] = prefixRange(seg, word);
 		for (let t = from; t < to && t < from + PREFIX_LIMIT; t++) if (t !== exact) put(t, EXACT, 0);

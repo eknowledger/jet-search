@@ -76,15 +76,24 @@ const strings = new TermArray(list, df);
 describe("term dictionary", () => {
 	it("reads every term, its count and where its postings are, in any order", () => {
 		let at = 0;
+		const starts: number[] = [];
 		for (let t = 0; t < list.length; t++) {
 			expect(dict.term(t)).toBe(list[t]);
 			expect(dict.df(t)).toBe(df[t]);
 			expect([dict.postingStart(t), dict.postingEnd(t)]).toEqual([at, at + (lengths[t] as number)]);
+			starts.push(at);
 			at += lengths[t] as number;
 		}
+		// At random, back and forth within a block too.
 		for (let k = 0; k < 2000; k++) {
 			const t = Math.floor(r() * list.length);
+			const u = Math.min(list.length - 1, (t & ~15) + Math.floor(r() * 16));
 			expect([dict.term(t), dict.df(t)]).toEqual([list[t], df[t]]);
+			expect([dict.postingEnd(t), dict.postingStart(u), dict.postingStart(t)]).toEqual([
+				(starts[t] as number) + (lengths[t] as number),
+				starts[u],
+				starts[t],
+			]);
 		}
 	});
 

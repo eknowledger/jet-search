@@ -258,8 +258,13 @@ export class TermDict implements TermTable {
 	private textPos = 0;
 	private codes = new Uint16Array(512);
 	private readonly starts = new Int32Array(BLOCK + 1);
-	/** The block whose posting offsets are in `posts`. */
+	/**
+	 * The block whose first `countsDecoded` terms' posting offsets are in `posts` (term j's from
+	 * `posts[j]` to `posts[j + 1]`), and where its counts read on.
+	 */
 	private countBlock = -1;
+	private countsDecoded = 0;
+	private countPos = 0;
 	private readonly posts = new Uint32Array(BLOCK + 1);
 	private readonly dfs: Uint8Array;
 	private readonly dfOver: Uint32Array;
@@ -323,10 +328,15 @@ export class TermDict implements TermTable {
 		const j = t & IN_BLOCK;
 		const from = this.starts[j] as number;
 		const to = this.starts[j + 1] as number;
+		const c = this.codes;
 		let s = "";
-		// In runs: a string of tens of thousands of code units is past what one call takes.
-		for (let i = from; i < to; i += 4096)
-			s += String.fromCharCode.apply(null, this.codes.subarray(i, Math.min(to, i + 4096)) as unknown as number[]);
+		// A short term a unit at a time (V8 keeps a string under 13 units flat), five times as fast for
+		// two units as one call; a longer one in runs: a string of tens of thousands of units is past what
+		// one call takes.
+		if (to - from < 13) for (let i = from; i < to; i++) s += String.fromCharCode(c[i] as number);
+		else
+			for (let i = from; i < to; i += 4096)
+				s += String.fromCharCode.apply(null, c.subarray(i, Math.min(to, i + 4096)) as unknown as number[]);
 		return s;
 	}
 
@@ -357,12 +367,12 @@ export class TermDict implements TermTable {
 
 	/** Where term `t`'s postings start, and end. */
 	postingStart(t: number): number {
-		if (t >>> BLOCK_BITS !== this.countBlock) this.loadCounts(t >>> BLOCK_BITS);
+		if (t >>> BLOCK_BITS !== this.countBlock || (t & IN_BLOCK) >= this.countsDecoded) this.loadCounts(t);
 		return this.posts[t & IN_BLOCK] as number;
 	}
 
 	postingEnd(t: number): number {
-		if (t >>> BLOCK_BITS !== this.countBlock) this.loadCounts(t >>> BLOCK_BITS);
+		if (t >>> BLOCK_BITS !== this.countBlock || (t & IN_BLOCK) >= this.countsDecoded) this.loadCounts(t);
 		return this.posts[(t & IN_BLOCK) + 1] as number;
 	}
 
@@ -544,18 +554,23 @@ export class TermDict implements TermTable {
 		this.codes = next;
 	}
 
-	/** Decode the counts of block `k`. */
-	private loadCounts(k: number): void {
-		const x = this.counts;
+	/** Decode the posting offsets of term `t`'s block up to `t` (on from those decoded already). */
+	private loadCounts(t: number): void {
+		const k = t >>> BLOCK_BITS;
 		const posts = this.posts;
+		if (k !== this.countBlock) {
+			this.countBlock = k;
+			this.countsDecoded = 0;
+			this.countPos = this.blocks[k * ROW + 1] as number;
+			posts[0] = this.blocks[k * ROW + 2] as number;
+		}
+		const x = this.counts;
 		const dfs = this.dfs;
 		const q = this.postings;
-		let p = this.blocks[k * ROW + 1] as number;
-		let at = this.blocks[k * ROW + 2] as number;
-		posts[0] = at;
 		const first = k * BLOCK;
-		const n = Math.min(BLOCK, this.size - first);
-		for (let j = 0; j < n; j++) {
+		let p = this.countPos;
+		let at = posts[this.countsDecoded] as number;
+		for (let j = this.countsDecoded, last = t & IN_BLOCK; j <= last; j++) {
 			if (dfs[first + j] === 1) at = skipPosting(q, at);
 			else {
 				let b = x[p++] as number;
@@ -565,6 +580,7 @@ export class TermDict implements TermTable {
 			}
 			posts[j + 1] = at;
 		}
-		this.countBlock = k;
+		this.countsDecoded = (t & IN_BLOCK) + 1;
+		this.countPos = p;
 	}
 }
