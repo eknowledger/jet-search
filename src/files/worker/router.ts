@@ -638,7 +638,9 @@ export class DocRouter {
 			this.queue = new ReadQueue(
 				q.map((r) => {
 					const ext = extOf(r.path);
-					const cost = readCost(ext, r.size, this.rangesWork && readsByRanges(ext, r.size));
+					// Once ranges failed here, a file is priced as read whole, unless too large to be read whole at all.
+					const whole = !this.rangesWork && r.size <= FALLBACK_MAX_BYTES;
+					const cost = readCost(ext, r.size, readsByRanges(ext, r.size) && !whole);
 					return { id: r.id, cost, ...(r.solo ? { solo: true } : {}) };
 				}),
 				// Files that fit beside any others: a worker's share of the budget.

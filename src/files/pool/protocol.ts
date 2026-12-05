@@ -31,7 +31,7 @@ export type ExtractOutcome =
 			/** Wall time of the whole job, and of reading the bytes. */
 			ms: number;
 			readMs: number;
-			/** Its ranged reads failed before their first byte: it was read whole. */
+			/** Its ranged reads failed before their first byte, then its bytes came whole: ranges are refused here. */
 			rangesFailed?: boolean;
 	  }
 	| {
@@ -43,7 +43,7 @@ export type ExtractOutcome =
 			fetchFailed?: boolean;
 			/** The watchdog stopped the worker, or the worker died: counts as a crash of this file. */
 			killed?: boolean;
-			/** Its ranged reads failed before their first byte (the whole read was not tried, or failed too). */
+			/** Its ranged reads failed before their first byte, then its bytes came whole (and its reader failed on them). */
 			rangesFailed?: boolean;
 	  };
 

@@ -8,7 +8,9 @@ import { inProcessWorker } from "../../src/files/pool/local";
 import { ExtractionPool, poolSize, type PoolWorkerLike, type Timers } from "../../src/files/pool/pool";
 import type { ExtractJob, ExtractOutcome, PoolMessage, PoolRequest } from "../../src/files/pool/protocol";
 import { reasonOfReadError, stateOfReason } from "../../src/files/pool/reasons";
+import { docxReader } from "../../src/files/readers/office/docx";
 import { defaultRegistry } from "../../src/files/readers/registry";
+import { makeZip } from "./office/helpers";
 import { DEFAULT_LIMITS, type FileReader, ReadError } from "../../src/files/readers/types";
 
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
@@ -840,17 +842,67 @@ describe("byte sources for readers that read parts of a file", () => {
 		expect(o.ok && o.result.units[0]?.text).toBe("whole");
 	});
 
-	it("keeps the ranged read's error when the whole read fails too, and reads no large file whole", async () => {
+	it("keeps the ranged read's error when the whole fetch fails too (a file gone), and reads no large file whole", async () => {
 		const deps = { readers: [sourceReader([])], source: refused().source, sourceMinBytes: 1000 };
 		const both = await runJob(job({ url: "big", size: 5000, reader: "src", ext: "src" }), {
 			...deps,
 			fetch: handler({}),
 		});
-		expect(both).toMatchObject({ ok: false, reason: "unreadable", message: "ranges refused", rangesFailed: true });
+		// Nothing says ranges are refused here: the file is simply gone.
+		expect(both).toMatchObject({ ok: false, reason: "unreadable", message: "ranges refused", fetchFailed: true });
+		expect(both).not.toHaveProperty("rangesFailed");
 		const fetch = handler({ big: bytesOf(10) });
 		const large = await runJob(job({ url: "big", size: 60 * MB, reader: "src", ext: "src" }), { ...deps, fetch });
-		expect(large).toMatchObject({ ok: false, reason: "unreadable", rangesFailed: true });
+		expect(large).toMatchObject({ ok: false, reason: "unreadable", fetchFailed: true });
+		expect(large).not.toHaveProperty("rangesFailed");
 		expect(fetch.calls).toEqual([]);
+	});
+
+	it("gives the whole read's own failure after failed ranges, not the ranged one", async () => {
+		const reader: FileReader = {
+			...sourceReader([]),
+			read: () => {
+				throw new ReadError("encrypted", "needs a password");
+			},
+		};
+		const big = bytesOf(5000);
+		const o = await runJob(job({ url: "big", size: big.length, reader: "src", ext: "src" }), {
+			readers: [reader],
+			fetch: handler({ big }),
+			source: refused().source,
+			sourceMinBytes: 1000,
+		});
+		expect(o).toMatchObject({ ok: false, reason: "password", rangesFailed: true });
+		expect(o).not.toHaveProperty("fetchFailed");
+	});
+
+	it("reports a ranged read that fails after bytes came as the file's error, whatever the reader made of it", async () => {
+		const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+		const body = Array.from(
+			{ length: 3000 },
+			(_, i) => `<w:p><w:r><w:t>Hazel atlas paragraph ${i}</w:t></w:r></w:p>`,
+		).join("");
+		const bytes = makeZip({
+			"[Content_Types].xml": "<Types/>",
+			"word/document.xml": `<w:document ${W}><w:body>${body}</w:body></w:document>`,
+		});
+		const run = (fail: (k: number, off: number, len: number) => Uint8Array) => {
+			let k = 0;
+			return runJob(job({ url: "d", size: bytes.length, reader: "docx", ext: "docx" }), {
+				readers: [docxReader],
+				fetch: handler({ d: bytes }),
+				source: (_u, size, onRead) =>
+					rangeSource((_x, off, len) => fail(++k, off, len), "d", size, { onRead, block: 512, blocks: 1 }),
+				sourceMinBytes: 1000,
+			});
+		};
+		const gone = await run((k, off, len) => {
+			if (k > 3) throw new ByteReadError("unreadable", "status 404");
+			return bytes.slice(off, off + len);
+		});
+		expect(gone).toMatchObject({ ok: false, reason: "unreadable" });
+		const shorter = await run((k, off, len) => bytes.slice(off, off + len - (k > 3 ? 1 : 0)));
+		expect(shorter).toMatchObject({ ok: false, reason: "changing" });
 	});
 
 	it("does not read the file again when its byte source fails after bytes came (the file changed)", async () => {

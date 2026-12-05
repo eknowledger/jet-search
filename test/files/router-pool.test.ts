@@ -392,7 +392,7 @@ describe("router with the extraction pool", () => {
 		expect(seen.some((s) => s.small === 3)).toBe(true);
 	});
 
-	it("prices the files still queued as whole reads once the worker says ranges failed", async () => {
+	it("prices the files still queued as whole reads once the worker read one whole after failed ranges, but those too large for that", async () => {
 		const costs: number[] = [];
 		const p: Extractor = {
 			size: 1,
@@ -427,9 +427,10 @@ describe("router with the extraction pool", () => {
 			}),
 			stop: () => {},
 		};
-		const items = [1, 2, 3].map((i) => ({
+		// Read newest first: 45 MB, 45 MB, then 60 MB (too large to be read whole after failed ranges).
+		const items = [60, 45, 45].map((mb, i) => ({
 			path: `Big/${i}.pdf`,
-			size: 60 * MB,
+			size: mb * MB,
 			mtime: i,
 			url: `vault://Big/${i}.pdf`,
 		}));
@@ -437,9 +438,9 @@ describe("router with the extraction pool", () => {
 		await r.diff(items, true);
 		await r.idle();
 		expect(costs).toEqual([
+			readCost("pdf", 45 * MB, true),
+			readCost("pdf", 45 * MB, false),
 			readCost("pdf", 60 * MB, true),
-			readCost("pdf", 60 * MB, false),
-			readCost("pdf", 60 * MB, false),
 		]);
 		expect(costs[1]).toBeGreaterThan(costs[0]!);
 	});

@@ -103,12 +103,15 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 		}
 	};
 	const readSource = reader.readSource?.bind(reader);
-	/** What reading by ranges gave, when the source failed before its first byte (ranges refused here). */
+	/** The ranged read's error, when its source failed before its first byte (ranges refused, or the file gone). */
 	let ranged: ExtractOutcome | null = null;
 	if (!job.bytes && readSource && deps.source && job.size >= (deps.sourceMinBytes ?? SOURCE_MIN_BYTES)) {
-		// By ranges; a source that fails before its first byte leaves the file to a whole read, if it is small
-		// enough to hold, within what is left of the job's time (the pool's watchdog counts from the job's start).
-		let failed = false;
+		// By ranges. A source read that fails is the file's error, whatever the reader made of it: after bytes
+		// came, the file changed or went; before, ranges may be refused here, and a file small enough to hold
+		// is read whole instead, within what is left of the job's time (the watchdog counts from its start).
+		let failure: ByteReadError | null = null;
+		const sourceMiss = (e: ByteReadError): ExtractOutcome =>
+			miss(e.code, e.message, e.code === "unreadable" && fetched === 0 ? { fetchFailed: true } : {});
 		let src: ByteSource | null = null;
 		try {
 			src = deps.source(job.url, job.size, (b) => {
@@ -116,8 +119,7 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 				deps.beat?.(units, b);
 			});
 		} catch (e) {
-			failed = true;
-			ranged = miss("unreadable", e instanceof Error ? e.message : "no byte source", { fetchFailed: true });
+			failure = new ByteReadError("unreadable", e instanceof Error ? e.message : "no byte source");
 		}
 		if (src) {
 			const from = src;
@@ -127,30 +129,33 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 					try {
 						return from.read(offset, length);
 					} catch (e) {
-						failed = true;
+						failure ??= e instanceof ByteReadError ? e : new ByteReadError("unreadable", "read failed");
 						throw e;
 					}
 				},
 			};
 			const o = await run((ctx) => readSource(watched, ctx), 0);
-			if (!failed || fetched > 0) return o;
-			ranged = o;
+			if (!failure) return o;
+			if (fetched > 0) return sourceMiss(failure);
 			units = 0;
 		}
-		if (ranged && job.size > FALLBACK_MAX_BYTES) return { ...ranged, rangesFailed: true };
+		ranged = sourceMiss(failure as ByteReadError);
+		if (job.size > FALLBACK_MAX_BYTES) return ranged;
 	}
-	/** The whole read's outcome; after failed ranges, flagged, and the ranged attempt's error if it fails too. */
-	const after = (o: ExtractOutcome): ExtractOutcome => (ranged ? { ...(o.ok ? o : ranged), rangesFailed: true } : o);
 	let bytes: Uint8Array;
 	try {
 		bytes = job.bytes
 			? new Uint8Array(job.bytes)
 			: await readWhole(deps.fetch, job.url, job.size, { onProgress: (b) => deps.beat?.(0, b) });
 	} catch (e) {
+		// After failed ranges, the whole fetch failing too says nothing of ranges: the ranged read's error.
+		if (ranged) return ranged;
 		if (e instanceof ByteReadError)
-			return after(miss(e.code, e.message, e.code === "unreadable" ? { fetchFailed: true } : {}));
-		return after(miss("unreadable", e instanceof Error ? e.message : "read failed", { fetchFailed: true }));
+			return miss(e.code, e.message, e.code === "unreadable" ? { fetchFailed: true } : {});
+		return miss("unreadable", e instanceof Error ? e.message : "read failed", { fetchFailed: true });
 	}
+	/** The whole read's outcome; after failed ranges, flagged: the bytes came whole, not by ranges. */
+	const after = (o: ExtractOutcome): ExtractOutcome => (ranged ? { ...o, rangesFailed: true } : o);
 	if (bytes.length !== job.size) return after(miss("changing", `${bytes.length} bytes, listed ${job.size}`));
 	if (bytes.length > job.limits.maxInputBytes) return after(miss("over-size", `${bytes.length} bytes`));
 	fetched = bytes.length;
