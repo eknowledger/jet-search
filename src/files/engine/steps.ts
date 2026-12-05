@@ -210,6 +210,61 @@ export const sortedOrder = function* (keys: UnitKeys, chunk: number): Generator<
 	return order;
 };
 
+/**
+ * Sorted lists of keys (each the indices of its keys, in key order) merged into one, each key once: a key in
+ * several lists is the same index in each. Merged two at a time in a balanced tree, so each key is
+ * compared once per level (as a heap of the lists would), in steps of about `chunk` keys.
+ */
+export const mergeSortedSteps = function* (
+	keys: UnitKeys,
+	lists: readonly Int32Array[],
+	chunk: number,
+): Generator<void, Int32Array> {
+	let level = lists.filter((l) => l.length);
+	if (!level.length) return new Int32Array(0);
+	while (level.length > 1) {
+		const next: Int32Array[] = [];
+		for (let i = 0; i + 1 < level.length; i += 2)
+			next.push(yield* mergeTwo(keys, level[i] as Int32Array, level[i + 1] as Int32Array, chunk));
+		if (level.length % 2) next.push(level[level.length - 1] as Int32Array);
+		level = next;
+	}
+	return level[0] as Int32Array;
+};
+
+/** Two sorted lists of `mergeSortedSteps`, merged. */
+const mergeTwo = function* (keys: UnitKeys, a: Int32Array, b: Int32Array, chunk: number): Generator<void, Int32Array> {
+	const out = new Int32Array(a.length + b.length);
+	let i = 0;
+	let j = 0;
+	let o = 0;
+	let work = 0;
+	while (i < a.length && j < b.length) {
+		const x = a[i] as number;
+		const y = b[j] as number;
+		if (x === y) {
+			out[o++] = x;
+			i++;
+			j++;
+		} else if (compareFrom(keys, x, y, 0) < 0) {
+			out[o++] = x;
+			i++;
+		} else {
+			out[o++] = y;
+			j++;
+		}
+		if (++work >= chunk) {
+			work = 0;
+			yield;
+		}
+	}
+	out.set(a.subarray(i), o);
+	o += a.length - i;
+	out.set(b.subarray(j), o);
+	o += b.length - j;
+	return out.subarray(0, o);
+};
+
 /** Sorted lists to walk together: how long each is, and its key at a position (read once per position). */
 export type KeyedList = { readonly size: number; key(i: number): string };
 

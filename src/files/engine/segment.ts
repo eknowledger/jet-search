@@ -507,17 +507,18 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 	for (const { seg } of parts) size += seg.postings.byteLength;
 	const w = new Bytes(size + 64);
 	const dict = new DictWriter();
-	// Which terms of each part are endings; the merged ones gathered as they are written, sorted after.
-	// A term is an ending or not by its spelling alone, so the first part holding it says.
-	const isEnding: Uint8Array[] = [];
+	// Which terms of each part are endings, per part and term: -1, not one; -2, one; then the merged ending
+	// it is, once written. A term is an ending or not by its spelling alone, so the first part holding it
+	// says.
+	const endingAt: Int32Array[] = [];
 	const step = cheap(chunk);
 	for (const { seg } of parts) {
-		const marks = new Uint8Array(seg.termCount);
-		for (let j = 0; j < seg.table.endingCount; j++) {
-			marks[seg.table.ending(j)] = 1;
-			if (j % step === step - 1) yield;
+		const at = new Int32Array(seg.termCount).fill(-1);
+		for (let e = 0; e < seg.table.endingCount; e++) {
+			at[seg.table.ending(e)] = -2;
+			if (e % step === step - 1) yield;
 		}
-		isEnding.push(marks);
+		endingAt.push(at);
 	}
 	const endings = new EndingRun(parts.reduce((n, { seg }) => n + seg.table.endingCount, 0));
 	// Each part read by a cursor of its own: queries between steps read the segments through their own
@@ -568,7 +569,11 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 			gone = Math.min(gone, union.shared);
 			continue;
 		}
-		if ((isEnding[held[0] as number] as Uint8Array)[top.t]) endings.add(dict.size, top.units, top.length);
+		if ((endingAt[held[0] as number] as Int32Array)[top.t] !== -1) {
+			const e = endings.add(dict.size, top.units, top.length);
+			for (let k = 0; k < held.length; k++)
+				(endingAt[held[k] as number] as Int32Array)[(cursors[held[k] as number] as DictCursor).t] = e;
+		}
 		dict.addFrom(top, Math.min(gone, union.shared), df, w.length - start);
 		gone = Number.POSITIVE_INFINITY;
 		if (work >= chunk) {
@@ -576,8 +581,22 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 			yield;
 		}
 	}
-	// The same order a build of the same files gives the same terms.
-	const packed = yield* endings.packed(dict.size, chunk);
+	// Each part's endings in its order, as merged endings (a term every posting of was dropped has none);
+	// merged, the order a build of the same files gives the same terms.
+	const lists: Int32Array[] = [];
+	for (let i = 0; i < parts.length; i++) {
+		const { table } = (parts[i] as DocMergePart).seg;
+		const at = endingAt[i] as Int32Array;
+		const list = new Int32Array(table.endingCount);
+		let n = 0;
+		for (let e = 0; e < table.endingCount; e++) {
+			const j = at[table.ending(e)] as number;
+			if (j >= 0) list[n++] = j;
+			if (e % step === step - 1) yield;
+		}
+		lists.push(list.subarray(0, n));
+	}
+	const packed = yield* endings.packed(lists, dict.size, chunk);
 	return yield* writeSteps(
 		{
 			dict: dict.finish(packed),

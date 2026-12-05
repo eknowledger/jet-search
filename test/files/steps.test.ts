@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { reverse } from "../../src/engine/terms";
-import { reversedKeySteps, run, sortedOrder, unitKeySteps, unitKeys } from "../../src/files/engine/steps";
+import {
+	mergeSortedSteps,
+	reversedKeySteps,
+	run,
+	sortedOrder,
+	unitKeySteps,
+	unitKeys,
+} from "../../src/files/engine/steps";
 
 /** A seeded random generator (mulberry32), so failures repeat. */
 const rng = (seed: number) => () => {
@@ -59,5 +66,20 @@ describe("sorting by code units", () => {
 		});
 		const order = run(sortedOrder(keys, 1000));
 		expect(Array.from(order, (i) => reverse(list[i] as string))).toEqual(list.map(reverse).sort(byUnit));
+	});
+
+	it("merges sorted lists into the order of all their keys, each key once", () => {
+		const list = words(5, 4000, 8);
+		const keys = unitKeys(list);
+		const all = Array.from(run(sortedOrder(keys, 1000)));
+		const r = rng(6);
+		for (const k of [0, 1, 2, 3, 4, 5, 7]) {
+			// Each key in one list or more, or none; each list in key order.
+			const lists = Array.from({ length: k }, () => all.filter(() => r() < 0.4));
+			const want = all.filter((i) => lists.some((l) => l.includes(i)));
+			const parts = lists.map((l) => Int32Array.from(l));
+			expect(Array.from(run(mergeSortedSteps(keys, parts, 1 << 20)))).toEqual(want);
+			expect(Array.from(run(mergeSortedSteps(keys, parts, 3)))).toEqual(want);
+		}
 	});
 });
