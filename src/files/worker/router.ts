@@ -914,9 +914,11 @@ export class DocRouter {
 	async langs(): Promise<FoundLang[]> {
 		const at = this.commits;
 		if (this.langsSeen && this.langsSeen.at === at) return this.langsSeen.langs;
+		// Each segment read by a reader of its own: queries between the steps read through the segment's.
 		const lists: KeyedList[] = this.engine.segments.map((s) => {
-			const from = s.table.lowerBound(FIRST_SCRIPT_LETTER);
-			return { size: s.termCount - from, key: (i) => s.table.term(from + i) };
+			const table = s.table.fork();
+			const from = table.lowerBound(FIRST_SCRIPT_LETTER);
+			return { size: s.termCount - from, key: (i) => table.term(from + i) };
 		});
 		const count = new LanguageCount();
 		let n = 0;

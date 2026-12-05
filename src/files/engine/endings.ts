@@ -1,5 +1,4 @@
 import { U16, U32 } from "./bytes";
-import type { TermView } from "./dict";
 import { sortedOrder } from "./steps";
 
 /**
@@ -31,17 +30,16 @@ export class EndingRun {
 		this.from = new Uint32Array(count);
 	}
 
-	/** Ending `j`, the term `view` merged at position `id`, reversed by code point (as `reverse` does). */
-	add(j: number, id: number, view: TermView): void {
+	/** Ending `j`, the term `units[0, length)` merged at position `id`, reversed by code point (as `reverse` does). */
+	add(j: number, id: number, units: Uint16Array, length: number): void {
 		const pool = this.pool;
-		pool.reserve(view.length);
-		const c = view.codes;
+		pool.reserve(length);
 		const out = pool.a;
 		const start = pool.n;
 		let k = start;
-		for (let i = view.from + view.length - 1; i >= view.from; i--) {
-			const u = c[i] as number;
-			const h = i > view.from ? (c[i - 1] as number) : 0;
+		for (let i = length - 1; i >= 0; i--) {
+			const u = units[i] as number;
+			const h = i > 0 ? (units[i - 1] as number) : 0;
 			if (u >= 0xdc00 && u < 0xe000 && h >= 0xd800 && h < 0xdc00) {
 				out[k++] = h;
 				i--;
@@ -49,7 +47,7 @@ export class EndingRun {
 			out[k++] = u;
 		}
 		pool.n = k;
-		const n = view.length;
+		const n = length;
 		this.ids[j] = id;
 		this.lengths[j] = n;
 		this.from[j] = start;

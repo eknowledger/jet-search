@@ -1,6 +1,8 @@
 import { endingMatters } from "../../engine/expand";
 import { reverse, type TermTable } from "../../engine/terms";
-import { Bytes, U32 } from "./bytes";
+import { Bytes, readUnit, U32, unitBytes } from "./bytes";
+import { DictCursor } from "./cursor";
+import { skipPosting } from "./postings";
 import { reversedKeys, sortedOrder, type UnitKeys } from "./steps";
 
 /**
@@ -26,21 +28,14 @@ import { reversedKeys, sortedOrder, type UnitKeys } from "./steps";
 /** Terms per block (a power of two): a lookup reads one; 32 saves 2% of the dictionary and doubles that read. */
 const BLOCK_BITS = 4;
 export const BLOCK = 1 << BLOCK_BITS;
-const IN_BLOCK = BLOCK - 1;
+export const IN_BLOCK = BLOCK - 1;
 /** Numbers per row of `blocks`: text offset, counts offset, postings offset. */
-const ROW = 3;
-
-/**
- * A term's code units: `codes[from, from + length)`, and how many it shares with the term before it
- * (the one before in its dictionary, -1 when unknown: a block's first; given by `unionDicts`, the term
- * it gave before).
- */
-export type TermView = { codes: Uint16Array; from: number; length: number; shared: number };
+export const ROW = 3;
 
 /** Counts this big or bigger are kept in `dfOver`. */
-const DF_BYTE = 255;
+export const DF_BYTE = 255;
 /** A term header in one byte: the units shared in the high half, below this, the units added in the low. */
-const SHARED_IN_BYTE = 15;
+export const SHARED_IN_BYTE = 15;
 
 /** Bytes per stored ending for a dictionary of `size` terms. */
 const endingWidth = (size: number): number => (size > 0x1000000 ? 4 : 3);
@@ -104,13 +99,6 @@ export class DictWriter {
 			}
 		}
 		w.units(codes, from + c, from + length);
-		this.dfs.byte(Math.min(df, DF_BYTE));
-		if (df >= DF_BYTE) {
-			this.dfOver.push(this.size);
-			this.dfOver.push(df);
-		}
-		if (df !== 1) this.counts.varint(postingBytes);
-		this.posting += postingBytes;
 		// Kept as the one before the next: its first `c` units are there already.
 		if (length > this.prev.length) {
 			const next = new Uint16Array(length * 2);
@@ -119,6 +107,46 @@ export class DictWriter {
 		}
 		for (let i = c; i < length; i++) this.prev[i] = codes[from + i] as number;
 		this.prevLength = length;
+		this.count(df, postingBytes);
+	}
+
+	/**
+	 * The current term of a merge's `cursor`, which shares `shared` units with the term added before (as a
+	 * merge knows them; `addUnits` is not mixed with this). When that is what it shares with the term before
+	 * it in its own dictionary, its added units' bytes are copied as they are.
+	 */
+	addFrom(cursor: DictCursor, shared: number, df: number, postingBytes: number): void {
+		const w = this.text;
+		const length = cursor.length;
+		let c = 0;
+		if (this.size % BLOCK === 0) {
+			this.blocks.push(w.length);
+			this.blocks.push(this.counts.length);
+			this.blocks.push(this.posting);
+			w.varint(length);
+		} else {
+			c = shared;
+			if (c < SHARED_IN_BYTE && length - c < 16) w.byte((c << 4) | (length - c));
+			else {
+				w.byte(SHARED_IN_BYTE << 4);
+				w.varint(c);
+				w.varint(length - c);
+			}
+		}
+		if (c === cursor.shared) w.copy(cursor.textBytes, cursor.textFrom, cursor.textTo);
+		else w.units(cursor.units, c, length);
+		this.count(df, postingBytes);
+	}
+
+	/** A term's count and posting length. */
+	private count(df: number, postingBytes: number): void {
+		this.dfs.byte(Math.min(df, DF_BYTE));
+		if (df >= DF_BYTE) {
+			this.dfOver.push(this.size);
+			this.dfOver.push(df);
+		}
+		if (df !== 1) this.counts.varint(postingBytes);
+		this.posting += postingBytes;
 		this.size++;
 	}
 
@@ -166,123 +194,6 @@ export const endingSteps = function* (
 	return Uint32Array.from(order, (i) => ids[i] as number);
 };
 
-/** The first place from `from` on where views `a` and `b` differ (the shorter one's length when neither does). */
-const differAt = (a: TermView, b: TermView, from: number): number => {
-	const n = Math.min(a.length, b.length);
-	let k = from;
-	while (k < n && a.codes[a.from + k] === b.codes[b.from + k]) k++;
-	return k;
-};
-
-/** Views `a` and `b` against each other from where they differ, `d`: below 0 when `a` sorts first. */
-const orderAt = (a: TermView, b: TermView, d: number): number =>
-	d < a.length && d < b.length
-		? (a.codes[a.from + d] as number) - (b.codes[b.from + d] as number)
-		: a.length - b.length;
-
-/**
- * The terms of several dictionaries in order, each once, read block by block as code units: each step
- * gives the term (a copy, with the units it shares with the term given before) and puts in `held` the
- * dictionaries holding it with its position in each, as pairs `[dictionary, position, ...]` in dictionary
- * order. Each dictionary's current term is kept with the units it shares with the term given last: of
- * two terms after it, the one sharing more sorts first, and two sharing as many are compared from there
- * on, so most comparisons read no unit; a dictionary moving on in a block knows its next term's share
- * from the block. Nothing is made per term.
- */
-export const unionDicts = (dicts: readonly TermDict[], held: number[]): Generator<TermView> =>
-	dicts.length <= 2 ? unionTwo(dicts[0] as TermDict, dicts[1] ?? null, held) : unionMany(dicts, held);
-
-/**
- * `unionDicts` of one or two dictionaries (most merges): one comparison per term, the term given as its
- * dictionary's view. Its share with the term given before is the share in its block when that one was
- * its dictionary's too.
- */
-const unionTwo = function* (a: TermDict, b: TermDict | null, held: number[]): Generator<TermView> {
-	let i = 0;
-	let j = 0;
-	const na = a.size;
-	const nb = b?.size ?? 0;
-	let va = na ? a.view(0) : null;
-	let vb = nb && b ? b.view(0) : null;
-	// Whether the term given last was a's, and b's.
-	let fromA = false;
-	let fromB = false;
-	while (va || vb) {
-		held.length = 0;
-		const c = va && vb ? orderAt(va, vb, differAt(va, vb, 0)) : va ? -1 : 1;
-		const v = (c <= 0 ? va : vb) as TermView;
-		if (!(c <= 0 ? fromA : fromB)) v.shared = -1;
-		if (c <= 0) held.push(0, i);
-		if (c >= 0) held.push(1, j);
-		yield v;
-		fromA = c <= 0;
-		fromB = c >= 0;
-		if (fromA) va = ++i < na ? a.view(i) : null;
-		if (fromB) vb = ++j < nb ? (b as TermDict).view(j) : null;
-	}
-};
-
-/** `unionDicts` of three dictionaries or more. */
-const unionMany = function* (dicts: readonly TermDict[], held: number[]): Generator<TermView> {
-	const k = dicts.length;
-	const at = new Int32Array(k);
-	const views = dicts.map((d) => (d.size ? d.view(0) : null));
-	// Units each current term shares with the term given last (none yet: the empty term).
-	const lcp = new Int32Array(k);
-	const term: TermView = { codes: new Uint16Array(64), from: 0, length: 0, shared: 0 };
-	for (;;) {
-		// The first term: of two, the one sharing more with the last given; as many, compared from there.
-		let w = -1;
-		for (let j = 0; j < k; j++) {
-			const v = views[j];
-			if (!v) continue;
-			if (w < 0) {
-				w = j;
-				continue;
-			}
-			const lj = lcp[j] as number;
-			const lw = lcp[w] as number;
-			if (lj > lw || (lj === lw && orderAt(v, views[w] as TermView, differAt(v, views[w] as TermView, lj)) < 0))
-				w = j;
-		}
-		if (w < 0) return;
-		const win = views[w] as TermView;
-		const lw = lcp[w] as number;
-		// The others' share with it, and the ones holding it too (in dictionary order, as the loop goes).
-		held.length = 0;
-		for (let j = 0; j < k; j++) {
-			const v = views[j];
-			if (!v) continue;
-			if (j === w) {
-				held.push(j, at[j] as number);
-				continue;
-			}
-			const lj = lcp[j] as number;
-			const d = lj === lw ? differAt(v, win, lj) : Math.min(lj, lw);
-			lcp[j] = d;
-			if (d === v.length && d === win.length) held.push(j, at[j] as number);
-		}
-		if (win.length > term.codes.length) term.codes = new Uint16Array(win.length * 2);
-		for (let u = 0; u < win.length; u++) term.codes[u] = win.codes[win.from + u] as number;
-		term.length = win.length;
-		term.shared = lw;
-		yield term;
-		// The holders move on; a term in the same block says what it shares with the one before, which is this.
-		for (let i = 0; i < held.length; i += 2) {
-			const j = held[i] as number;
-			const t = (at[j] as number) + 1;
-			at[j] = t;
-			if (t >= (dicts[j] as TermDict).size) {
-				views[j] = null;
-				continue;
-			}
-			const v = (dicts[j] as TermDict).view(t);
-			views[j] = v;
-			lcp[j] = v.shared >= 0 ? v.shared : differAt(v, term, 0);
-		}
-	}
-};
-
 /** A term dictionary over its stored sections. */
 export class TermDict implements TermTable {
 	private readonly text: Uint8Array;
@@ -308,17 +219,13 @@ export class TermDict implements TermTable {
 	private readonly width: number;
 	/** How many endings are stored. */
 	readonly endingCount: number;
-	/** The view `view` gives. */
-	private readonly current: TermView = { codes: this.codes, from: 0, length: 0, shared: -1 };
-	/** Per term of the decoded block, the units it shares with the one before (-1 for the first). */
-	private readonly shares = new Int32Array(BLOCK);
 	/** The key a lookup compares with, as code units. */
 	private key = new Uint16Array(64);
 
 	/** Over its sections, and the postings of its segment (whose bytes say where a term held once ends). */
 	constructor(
 		readonly size: number,
-		s: DictSections,
+		private readonly s: DictSections,
 		postings: Uint8Array,
 	) {
 		this.text = s.text;
@@ -330,6 +237,19 @@ export class TermDict implements TermTable {
 		this.postings = postings;
 		this.width = endingWidth(size);
 		this.endingCount = s.endings.length / this.width;
+	}
+
+	/**
+	 * A reader of its own over the same sections, for a walk that gives way between steps (queries read
+	 * through this one meanwhile, and move its decoded blocks).
+	 */
+	fork(): TermDict {
+		return new TermDict(this.size, this.s, this.postings);
+	}
+
+	/** A cursor reading every term in order, of its own: for a merge. */
+	cursor(): DictCursor {
+		return new DictCursor(this.s, this.size, this.postings);
 	}
 
 	/** Bytes the dictionary takes in its segment. */
@@ -344,22 +264,6 @@ export class TermDict implements TermTable {
 		const at = i * this.width;
 		const t = (e[at] as number) | ((e[at + 1] as number) << 8) | ((e[at + 2] as number) << 16);
 		return this.width === 3 ? t : (t | ((e[at + 3] as number) << 24)) >>> 0;
-	}
-
-	/**
-	 * Term `t`'s code units, `codes[from, from + length)` of the returned view (one per dictionary, reused):
-	 * good until this dictionary reads past the term's block. For a merge, which reads every term in order
-	 * and compares them as code units, making no strings.
-	 */
-	view(t: number): TermView {
-		this.loadText(t);
-		const j = t & IN_BLOCK;
-		const v = this.current;
-		v.codes = this.codes;
-		v.from = this.starts[j] as number;
-		v.length = (this.starts[j + 1] as number) - v.from;
-		v.shared = this.shares[j] as number;
-		return v;
 	}
 
 	term(t: number): string {
@@ -504,14 +408,9 @@ export class TermDict implements TermTable {
 		for (let sh = 7; b & 0x80; sh += 7) len |= ((b = x[p++] as number) & 0x7f) << sh;
 		const n = Math.min(len, m);
 		for (let i = 0; i < n; i++) {
-			const v = x[p++] as number;
-			let u = v;
-			if (v >= 0xe0) {
-				const w = x[p++] as number;
-				u = ((v & 0x0f) << 12) | ((w & 0x3f) << 6) | ((x[p++] as number) & 0x3f);
-			} else if (v >= 0x80) u = ((v & 0x1f) << 6) | ((x[p++] as number) & 0x3f);
-			const d = u - (key[i] as number);
+			const d = readUnit(x, p) - (key[i] as number);
 			if (d) return d;
+			p += unitBytes(x[p] as number);
 		}
 		return len - m;
 	}
@@ -569,17 +468,10 @@ export class TermDict implements TermTable {
 			const from = i ? (starts[i - 1] as number) : 0;
 			for (let u = 0; u < shared; u++) c[at++] = c[from + u] as number;
 			for (let u = 0; u < added; u++) {
-				// One code unit as `Bytes.units` wrote it.
-				const v = x[p++] as number;
-				if (v < 0x80) c[at++] = v;
-				else if (v < 0xe0) c[at++] = ((v & 0x1f) << 6) | ((x[p++] as number) & 0x3f);
-				else {
-					const w = x[p++] as number;
-					c[at++] = ((v & 0x0f) << 12) | ((w & 0x3f) << 6) | ((x[p++] as number) & 0x3f);
-				}
+				c[at++] = readUnit(x, p);
+				p += unitBytes(x[p] as number);
 			}
 			starts[i + 1] = at;
-			this.shares[i] = i ? shared : -1;
 		}
 		this.decoded = j + 1;
 		this.textPos = p;
@@ -603,13 +495,8 @@ export class TermDict implements TermTable {
 		const first = k * BLOCK;
 		const n = Math.min(BLOCK, this.size - first);
 		for (let j = 0; j < n; j++) {
-			if (dfs[first + j] === 1) {
-				// One posting: its value, and its count after it when the value's low bit says so.
-				let b = q[at++] as number;
-				const more = b & 1;
-				while (b & 0x80) b = q[at++] as number;
-				if (more) while ((q[at++] as number) & 0x80);
-			} else {
+			if (dfs[first + j] === 1) at = skipPosting(q, at);
+			else {
 				let b = x[p++] as number;
 				let len = b & 0x7f;
 				for (let sh = 7; b & 0x80; sh += 7) len |= ((b = x[p++] as number) & 0x7f) << sh;

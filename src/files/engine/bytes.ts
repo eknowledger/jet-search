@@ -65,6 +65,17 @@ export class Bytes {
 	}
 }
 
+/** Bytes the code unit written by `Bytes.units` starting with byte `b` takes. */
+export const unitBytes = (b: number): number => (b < 0x80 ? 1 : b < 0xe0 ? 2 : 3);
+
+/** The code unit written by `Bytes.units` at `p` in `x`. */
+export const readUnit = (x: Uint8Array, p: number): number => {
+	const v = x[p] as number;
+	if (v < 0x80) return v;
+	if (v < 0xe0) return ((v & 0x1f) << 6) | ((x[p + 1] as number) & 0x3f);
+	return ((v & 0x0f) << 12) | (((x[p + 1] as number) & 0x3f) << 6) | ((x[p + 2] as number) & 0x3f);
+};
+
 /** A growable list of UTF-16 code units. */
 export class U16 {
 	a = new Uint16Array(1024);

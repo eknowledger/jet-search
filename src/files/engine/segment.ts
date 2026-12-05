@@ -1,7 +1,9 @@
 import { detectLanguages } from "../../engine/language";
 import { Bytes, U32 } from "./bytes";
 import { EndingRun, mergeEndings, sortEndings } from "./endings";
-import { BLOCK, type DictSections, DictWriter, endingSteps, TermDict, unionDicts } from "./dict";
+import { type DictCursor, TermUnion } from "./cursor";
+import { BLOCK, type DictSections, DictWriter, endingSteps, TermDict } from "./dict";
+import { firstValue, lastUnit, readPosting, writePosting } from "./postings";
 import { run, sortedOrder, unitKeys } from "./steps";
 
 /**
@@ -79,14 +81,6 @@ const S = {
 } as const;
 /** Stats: body (and OCR) unit length sum and count, meta unit length sum and count, file length sum and count. */
 const STATS = 6;
-
-/** One posting value: the unit gap with the "tf over one" bit, then the rest of tf when there is one. */
-const writePosting = (w: Bytes, gap: number, tf: number): void => {
-	if (tf > 1) {
-		w.varint(gap * 2 + 1);
-		w.varint(tf - 2);
-	} else w.varint(gap * 2);
-};
 
 /** Everything a segment is written from: its dictionary and term count, postings in term order, the tables. */
 export type Tables = {
@@ -429,23 +423,6 @@ export class DocSegment {
 /** A segment to merge, with the files (by index in it) left out. */
 export type DocMergePart = { seg: DocSegment; dead: Uint8Array | null };
 
-/** The last unit of a term's postings in a segment (gaps summed; the counts are skipped). */
-const lastUnit = (seg: DocSegment, t: number): number => {
-	const p = seg.postings;
-	let pos = seg.table.postingStart(t);
-	const end = seg.table.postingEnd(t);
-	let u = -1;
-	while (pos < end) {
-		let b = p[pos++] as number;
-		let v = b & 0x7f;
-		for (let sh = 7; b & 0x80; sh += 7) v |= ((b = p[pos++] as number) & 0x7f) << sh;
-		v >>>= 0;
-		if (v & 1) while ((p[pos++] as number) & 0x80);
-		u += (v >>> 1) + 1;
-	}
-	return u;
-};
-
 /**
  * Merge segments into one, in steps (as `buildSteps`): their live files in order. A part without dead
  * files has its postings copied as bytes, with only the first value of each list rewritten; a part with
@@ -533,55 +510,44 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 		? parts.map(({ seg }) => new EndingRun(seg.table.endingCount))
 		: [new EndingRun(parts.reduce((n, { seg }) => n + seg.table.endingCount, 0))];
 	let work = 0;
-	const held: number[] = [];
-	let skipped = false;
-	for (const view of unionDicts(
-		parts.map((p) => p.seg.table),
-		held,
-	)) {
+	// Each part read by a cursor of its own: queries between steps read the segments through their own
+	// readers and move nothing here.
+	const cursors = parts.map(({ seg }) => seg.table.cursor());
+	const union = new TermUnion(cursors);
+	const at = { pos: 0, value: 0 };
+	// The fewest units shared along the terms left out since the last written: what the next shares with it.
+	let gone = Number.POSITIVE_INFINITY;
+	while (union.next()) {
+		const top = union.top as DictCursor;
+		const held = union.holders;
 		const start = w.length;
 		let df = 0;
 		let prev = -1;
-		for (let k = 0; k < held.length; k += 2) {
+		for (let k = 0; k < held.length; k++) {
 			const i = held[k] as number;
-			const t = held[k + 1] as number;
-			const { seg } = parts[i] as DocMergePart;
+			const c = cursors[i] as DictCursor;
 			const m = remap[i] as Int32Array;
-			const p = seg.postings;
-			let pos = seg.table.postingStart(t);
-			const end = seg.table.postingEnd(t);
-			work += end - pos;
+			const p = (parts[i] as DocMergePart).seg.postings;
+			const end = c.postingEnd;
+			work += end - c.postingStart;
 			if (clean[i]) {
 				// Byte copy: the first value carries the gap from the previous part's last unit.
-				let b = p[pos++] as number;
-				let v = b & 0x7f;
-				for (let sh = 7; b & 0x80; sh += 7) v |= ((b = p[pos++] as number) & 0x7f) << sh;
-				v >>>= 0;
-				const first = m[v >>> 1] as number;
-				w.varint((first - prev - 1) * 2 + (v & 1));
-				w.copy(p, pos, end);
-				df += seg.table.df(t);
+				at.pos = c.postingStart;
+				firstValue(p, at);
+				const first = m[at.value >>> 1] as number;
+				w.varint((first - prev - 1) * 2 + (at.value & 1));
+				w.copy(p, at.pos, end);
+				df += c.df;
 				// Where the list ends, for the gap to the next part's list: none for the last part holding the term.
-				if (k + 2 < held.length) prev = m[lastUnit(seg, t)] as number;
+				if (k + 1 < held.length) prev = m[lastUnit(p, c.postingStart, end)] as number;
 				continue;
 			}
-			let u = -1;
-			while (pos < end) {
-				let b = p[pos++] as number;
-				let v = b & 0x7f;
-				for (let sh = 7; b & 0x80; sh += 7) v |= ((b = p[pos++] as number) & 0x7f) << sh;
-				v >>>= 0;
-				let tf = 1;
-				if (v & 1) {
-					b = p[pos++] as number;
-					tf = b & 0x7f;
-					for (let sh = 7; b & 0x80; sh += 7) tf |= ((b = p[pos++] as number) & 0x7f) << sh;
-					tf += 2;
-				}
-				u += (v >>> 1) + 1;
-				const n = m[u] as number;
+			const r = { pos: c.postingStart, unit: -1, tf: 0 };
+			while (r.pos < end) {
+				readPosting(p, r);
+				const n = m[r.unit] as number;
 				if (n < 0) continue;
-				writePosting(w, n - prev - 1, tf);
+				writePosting(w, n - prev - 1, r.tf);
 				prev = n;
 				df++;
 			}
@@ -589,21 +555,19 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 		if (!df) {
 			// Every posting was a dead file's: the term is gone, as a build would not have it.
 			w.length = start;
-			skipped = true;
+			gone = Math.min(gone, union.shared);
 			continue;
 		}
 		if (!few) {
-			if (((endingAt[held[0] as number] as Int32Array)[held[1] as number] as number) >= 0)
-				(runs[0] as EndingRun).add(gathered++, dict.size, view);
+			if (((endingAt[held[0] as number] as Int32Array)[top.t] as number) >= 0)
+				(runs[0] as EndingRun).add(gathered++, dict.size, top.units, top.length);
 		} else
-			for (let k = 0; k < held.length; k += 2) {
-				const j = (endingAt[held[k] as number] as Int32Array)[held[k + 1] as number] as number;
-				if (j >= 0) (runs[held[k] as number] as EndingRun).add(j, dict.size, view);
+			for (const i of held) {
+				const j = (endingAt[i] as Int32Array)[(cursors[i] as DictCursor).t] as number;
+				if (j >= 0) (runs[i] as EndingRun).add(j, dict.size, top.units, top.length);
 			}
-		// What it shares with the term given before is what it shares with the one written before, unless
-		// a term between them was left out.
-		dict.addUnits(view.codes, view.from, view.length, df, w.length - start, skipped ? -1 : view.shared);
-		skipped = false;
+		dict.addFrom(top, Math.min(gone, union.shared), df, w.length - start);
+		gone = Number.POSITIVE_INFINITY;
 		if (work >= chunk) {
 			work = 0;
 			yield;
