@@ -15,6 +15,13 @@
  * output is opaque: pictures are drawn on white before they get here).
  */
 
+/**
+ * Where whole blocks leave out the source pixels that do not fill one (fewer than a factor): at the right and
+ * bottom, or at the left (`left`) and top (`top`). Left out at the start at every stage, the shared blocks
+ * still leave out what each size leaves out alone.
+ */
+export type Edges = { left: boolean; top: boolean };
+
 /** A size to make, and where its RGBA goes. */
 export type Target = { w: number; h: number; out: Uint8Array | Uint8ClampedArray };
 
@@ -40,6 +47,9 @@ class Blocks implements Rows {
 	private readonly w: number;
 	private readonly h: number;
 	private readonly sum: Float32Array;
+	/** The remainder left out at the left and top (else at the right and bottom), in source pixels. */
+	private readonly ox: number;
+	private readonly oy: number;
 	private row = 0;
 
 	constructor(
@@ -48,18 +58,21 @@ class Blocks implements Rows {
 		private readonly fx: number,
 		private readonly fy: number,
 		private readonly next: Sums,
+		edges: Edges,
 	) {
 		this.w = Math.floor(iw / fx);
 		this.h = Math.floor(ih / fy);
 		this.sum = new Float32Array(this.w * 3);
+		this.ox = edges.left ? iw - this.w * fx : 0;
+		this.oy = edges.top ? ih - this.h * fy : 0;
 	}
 
 	push(px: Uint32Array, base: number): void {
 		const { w, fx, fy, sum } = this;
-		const j = this.row++;
-		if (j >= this.h * fy) return;
+		const j = this.row++ - this.oy;
+		if (j < 0 || j >= this.h * fy) return;
 		if (j % fy === 0) sum.fill(0);
-		for (let x = 0, p = base, o = 0; x < w; x++, o += 3) {
+		for (let x = 0, p = base + this.ox, o = 0; x < w; x++, o += 3) {
 			let r = 0;
 			let g = 0;
 			let b = 0;
@@ -82,6 +95,9 @@ class MoreBlocks implements Sums {
 	private readonly w: number;
 	private readonly h: number;
 	private readonly sum: Float32Array;
+	/** The remainder left out at the left and top (else at the right and bottom), in source pixels. */
+	private readonly ox: number;
+	private readonly oy: number;
 	private row = 0;
 
 	constructor(
@@ -90,18 +106,21 @@ class MoreBlocks implements Sums {
 		private readonly fx: number,
 		private readonly fy: number,
 		private readonly next: Sums,
+		edges: Edges,
 	) {
 		this.w = Math.floor(iw / fx);
 		this.h = Math.floor(ih / fy);
 		this.sum = new Float32Array(this.w * 3);
+		this.ox = edges.left ? iw - this.w * fx : 0;
+		this.oy = edges.top ? ih - this.h * fy : 0;
 	}
 
 	sums(src: Float32Array, n: number): void {
 		const { w, fx, fy, sum } = this;
-		const j = this.row++;
-		if (j >= this.h * fy) return;
+		const j = this.row++ - this.oy;
+		if (j < 0 || j >= this.h * fy) return;
 		if (j % fy === 0) sum.fill(0);
-		for (let x = 0, p = 0, o = 0; x < w; x++, o += 3) {
+		for (let x = 0, p = this.ox * 3, o = 0; x < w; x++, o += 3) {
 			let r = 0;
 			let g = 0;
 			let b = 0;
@@ -329,6 +348,7 @@ export class Resampler {
 		private readonly iw: number,
 		private readonly ih: number,
 		targets: readonly Target[],
+		edges: Edges = { left: false, top: false },
 	) {
 		if (!LITTLE_ENDIAN) throw new Error("the OCR scaler reads pixels as on a little-endian machine");
 		if (!targets.length) throw new Error("the OCR scaler was given no size to make");
@@ -350,6 +370,7 @@ export class Resampler {
 								fx[i]!,
 								fy[i]!,
 								finish(Math.floor(iw / fx[i]!), Math.floor(ih / fy[i]!), t),
+								edges,
 							),
 				),
 			);
@@ -359,9 +380,9 @@ export class Resampler {
 		const each = targets.map((t, i) => {
 			const [ax, ay] = [fx[i]! / gx, fy[i]! / gy];
 			const last = finish(Math.floor(sw / ax), Math.floor(sh / ay), t);
-			return ax * ay === 1 ? last : new MoreBlocks(sw, sh, ax, ay, last);
+			return ax * ay === 1 ? last : new MoreBlocks(sw, sh, ax, ay, last, edges);
 		});
-		this.first.push(new Blocks(iw, ih, gx, gy, each.length === 1 ? each[0]! : new Fan(each)));
+		this.first.push(new Blocks(iw, ih, gx, gy, each.length === 1 ? each[0]! : new Fan(each), edges));
 	}
 
 	/** Whether every source row came. */

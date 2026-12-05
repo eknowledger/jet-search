@@ -190,6 +190,22 @@ describe("the OCR scaler", () => {
 		expect([...out].filter((_, i) => i % 4 !== 3)).toEqual([...src.data].filter((_, i) => i % 4 !== 3));
 	});
 
+	it("leaves out the pixels no block fills at the left and top when asked, alone or shared", () => {
+		// 38 x 31 in blocks of 3 and of 6: 2 columns and 1 row left out either way
+		const src = picture(38, 31, 21);
+		const crop = new Uint8ClampedArray(36 * 30 * 4);
+		for (let y = 0; y < 30; y++)
+			crop.set(src.data.subarray(((y + 1) * 38 + 2) * 4, ((y + 1) * 38 + 38) * 4), y * 36 * 4);
+		const cropped = { data: crop, width: 36, height: 30 };
+		const sizes = [
+			[11, 9],
+			[6, 5],
+		] as const;
+		const targets = sizes.map(([w, h]) => ({ w, h, out: new Uint8ClampedArray(w * h * 4) }));
+		new Resampler(38, 31, targets, { left: true, top: true }).push(src.data, 31);
+		for (const t of targets) expect(t.out).toEqual(resample(cropped, t.w, t.h));
+	});
+
 	it("reads rows that do not start at a 4-byte boundary alike", () => {
 		const src = picture(9, 7, 3);
 		const shifted = new Uint8ClampedArray(src.data.length + 1);
