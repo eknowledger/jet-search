@@ -457,8 +457,14 @@ describe("PP-OCR on the browser's RGBA, with arrays kept from one picture to the
 			}
 		return out;
 	};
-	/** Every tensor a session was given, as a list of numbers. */
-	const fed: number[][] = [];
+	/** Every tensor a session was given: its length and an FNV-1a hash of its bytes. */
+	const fed: string[] = [];
+	const digest = (a: Uint8Array | Float32Array): string => {
+		const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+		let h = 0x811c9dc5;
+		for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i]!, 0x01000193);
+		return `${a.length}:${h >>> 0}`;
+	};
 	/** A detector that sees text where its 8-bit input is dark (in any plane). */
 	const detector: Session = {
 		inputNames: ["x"],
@@ -466,7 +472,7 @@ describe("PP-OCR on the browser's RGBA, with arrays kept from one picture to the
 		inputType: "uint8",
 		run: async (feeds) => {
 			const { data, dims } = feeds.x as { data: Uint8Array; dims: number[] };
-			fed.push([...data]);
+			fed.push(digest(data));
 			const [, , h, w] = dims as [number, number, number, number];
 			const out = new Float32Array(w * h);
 			for (let i = 0; i < w * h; i++)
@@ -480,7 +486,7 @@ describe("PP-OCR on the browser's RGBA, with arrays kept from one picture to the
 		outputNames: ["best", "best_p"],
 		run: async (feeds) => {
 			const { data, dims } = feeds.x as { data: Float32Array; dims: number[] };
-			fed.push([...data]);
+			fed.push(digest(data));
 			const [B, , H, W] = dims as [number, number, number, number];
 			const T = Math.ceil(W / 8);
 			const best = new Int32Array(B * T);
@@ -505,7 +511,7 @@ describe("PP-OCR on the browser's RGBA, with arrays kept from one picture to the
 		iw: number,
 		ih: number,
 		scratch?: Scratch,
-	): Promise<{ result: Omit<PpResult, "ms">; fed: number[][] }> => {
+	): Promise<{ result: Omit<PpResult, "ms">; fed: string[] }> => {
 		fed.length = 0;
 		const { ms: _ms, ...result } = await ppocr(
 			{ px, channels, iw, ih, scaled: async (w, h) => scale(px, channels, iw, ih, w, h) },
@@ -514,7 +520,7 @@ describe("PP-OCR on the browser's RGBA, with arrays kept from one picture to the
 				det: detector,
 				db: DB_V6,
 				rec: [{ session: recogniser, dict }],
-				limit: 320,
+				limit: 256,
 				scratch,
 			},
 		);
@@ -524,10 +530,10 @@ describe("PP-OCR on the browser's RGBA, with arrays kept from one picture to the
 	it("reads RGBA exactly as RGB, and the arrays a picture leaves change nothing for the next", async () => {
 		const scratch = new Scratch();
 		// a larger picture first, so every kept array holds its leftovers
-		await read(rgba(page(700, 520, 1)), 4, 700, 520, scratch);
+		await read(rgba(page(420, 330, 1)), 4, 420, 330, scratch);
 		for (const [iw, ih, seed] of [
-			[300, 200, 2],
-			[640, 480, 3],
+			[260, 180, 2],
+			[400, 300, 3],
 			[257, 190, 4],
 		] as const) {
 			const rgb = page(iw, ih, seed);
