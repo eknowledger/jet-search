@@ -252,6 +252,54 @@ describe("the file itself in the preview", () => {
 		expect(second.width).toBe(0);
 	});
 
+	it("frees the drawn page when another of the file's pages is picked, or a note is shown", async () => {
+		const calls = fakePdf();
+		const p = new Preview(new App() as never, document.body, () => {});
+		const unit = (n: number) => ({ n, label: `page ${n}`, text: "adverse climate change", marks: [] });
+		p.showFile(new TFile("Files/UN/resolution.pdf"), { ...pdfRow(), units: [unit(2), unit(3)] }, 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		const first = p.el.querySelector<HTMLCanvasElement>(".fx-pv-pic canvas")!;
+		p.el.querySelectorAll<HTMLElement>(".fx-pg")[1]!.click();
+		expect(first.width).toBe(0);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls.pages).toEqual([2, 3]);
+		const second = p.el.querySelector<HTMLCanvasElement>(".fx-pv-pic canvas")!;
+		expect(second.width).toBeGreaterThan(0);
+		await p.show(new TFile("Notes/lentils.md"), []);
+		expect(second.width).toBe(0);
+		expect(live()).toHaveLength(0);
+	});
+
+	it("stops drawing a PDF's page at once when the preview moves to another kind of file", async () => {
+		const calls = fakePdf({ hold: true });
+		const p = new Preview(new App() as never, document.body, () => {});
+		p.showFile(new TFile("Files/UN/resolution.pdf"), pdfRow(), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		const unit = { n: 1, label: "page 1", text: "the lentil soup", marks: [] };
+		p.showFile(new TFile("Files/a.docx"), { badge: "DOCX", kind: "docx", pages: 1, units: [unit] }, 1);
+		await flush();
+		expect(calls).toMatchObject({ cancelled: 1, cleanup: 1 });
+		expect(live()).toHaveLength(0);
+	});
+
+	it("lets go of an image file's picture as soon as the preview moves on", async () => {
+		const p = new Preview(new App() as never, document.body, () => {});
+		const unit = { n: 1, label: "image", text: "Moonbridge kiosk receipt", marks: [] };
+		const row = { badge: "Image", kind: "image", pages: 1, units: [unit] };
+		p.showFile(new TFile("Files/Receipts/kiosk.png"), row, 1);
+		const img = p.el.querySelector<HTMLImageElement>(".fx-pv-pic.is-image img")!;
+		img.dispatchEvent(new Event("load"));
+		p.showFile(new TFile("Files/Receipts/walnut.png"), row, 1);
+		expect(img.hasAttribute("src")).toBe(false);
+		const next = p.el.querySelector<HTMLImageElement>(".fx-pv-pic.is-image img")!;
+		expect(next.getAttribute("src")).toBe("app://local/Files/Receipts/walnut.png");
+		p.clear();
+		expect(next.hasAttribute("src")).toBe(false);
+	});
+
 	it("lets go of what pdf.js keeps of a page once it is drawn", async () => {
 		const calls = fakePdf();
 		const p = new Preview(new App() as never, document.body, () => {});

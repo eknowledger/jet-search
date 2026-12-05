@@ -2,7 +2,7 @@ import { type App, Component, loadPdfJs, MarkdownRenderer, setIcon, type TFile }
 import { answerSpans } from "../answers/answers";
 import { findHits } from "../excerpt/excerpt";
 import { crumb, shortLabel, titleOf } from "../modal/format";
-import { FilePicture, freeCanvases, type PdfJsLib } from "./file-picture";
+import { FilePicture, freePictures, type PdfJsLib } from "./file-picture";
 import { sectionAround } from "./section";
 import { warned } from "../diag/diag";
 
@@ -116,7 +116,7 @@ export class Preview {
 		const fm = this.app.metadataCache.getFileCache(file)?.frontmatterPosition;
 		const bodyStart = fm ? Math.min(text.length, fm.end.offset) : 0;
 		const { from, to } = sectionAround(text, bodyStart, offset);
-		this.bodyEl.empty();
+		this.emptyBody();
 		this.comp = new Component();
 		this.comp.load();
 		// Rendered off the page, then swapped in: Obsidian reads styles as it renders, and each read on the
@@ -130,8 +130,7 @@ export class Preview {
 			fresh.createEl("pre", { cls: "jet-plain", text: text.slice(from, to) });
 		}
 		if (token !== this.token) return;
-		this.bodyEl.replaceWith(fresh);
-		this.bodyEl = fresh;
+		this.replaceBody(fresh);
 		this.mark(terms);
 		if (answer) this.outline(answer.line, answer.question);
 	}
@@ -222,6 +221,7 @@ export class Preview {
 	): void {
 		this.token++;
 		this.path = file.path;
+		this.stopPicture();
 		this.unload();
 		const head = this.headEl;
 		const name = file.path.split("/").pop() ?? file.path;
@@ -308,8 +308,7 @@ export class Preview {
 						.catch(() => undefined);
 				} else if (!u.text) box.appendText("This page has no text in the index.");
 			}
-			this.bodyEl.replaceWith(fresh);
-			this.bodyEl = fresh;
+			this.replaceBody(fresh);
 			this.ticksEl.empty();
 			const label = u ? u.label || `page ${u.n}` : "";
 			const hit = u ? ` · hit ${at + 1} of ${pages.length}` : page === 0 ? "name only" : "";
@@ -360,7 +359,7 @@ export class Preview {
 		this.token++;
 		this.path = null;
 		this.unload();
-		this.bodyEl.empty();
+		this.emptyBody();
 		this.ticksEl.empty();
 		this.countEl.setText("");
 		this.countEl.removeAttribute("title");
@@ -394,12 +393,24 @@ export class Preview {
 	}
 
 	private unload(): void {
-		// what was drawn goes with it, now rather than at the next garbage collection
-		freeCanvases(this.bodyEl);
 		this.comp?.unload();
 		this.comp = null;
 		this.marks = [];
 		this.cur = 0;
+	}
+
+	/** Put `fresh` in the body's place; the pictures drawn in the old one go with it. */
+	private replaceBody(fresh: HTMLElement): void {
+		const old = this.bodyEl;
+		old.replaceWith(fresh);
+		this.bodyEl = fresh;
+		freePictures(old);
+	}
+
+	/** Empty the body; the pictures drawn in it go with it, now rather than at the next garbage collection. */
+	private emptyBody(): void {
+		freePictures(this.bodyEl);
+		this.bodyEl.empty();
 	}
 
 	private props(file: TFile): void {

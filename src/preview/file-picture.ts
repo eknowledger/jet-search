@@ -164,14 +164,17 @@ export const markBoxes = (
 };
 
 /**
- * Frees the drawn pages' canvases under `el`. A canvas holds its pixels on the GPU until the garbage
- * collector finds it, and the window collects seldom: 240 file searches kept 740 MB of them.
+ * Frees the pictures under `el` the preview lets go of. A canvas holds its pixels on the GPU, and an image
+ * its file and decoded picture, until the garbage collector finds the element, and the window collects
+ * seldom: 240 file searches kept 740 MB of canvases.
  */
-export const freeCanvases = (el: HTMLElement): void => {
+export const freePictures = (el: HTMLElement): void => {
 	for (const c of Array.from(el.querySelectorAll("canvas"))) {
 		c.width = 0;
 		c.height = 0;
 	}
+	// Without a source an image lets go of its picture (an empty source would report an error instead).
+	for (const img of Array.from(el.querySelectorAll("img"))) img.removeAttribute("src");
 };
 
 export class FilePicture {
@@ -253,7 +256,7 @@ export class FilePicture {
 						style: `left:${(m.x / px).toFixed(1)}px;top:${(m.y / px).toFixed(1)}px;width:${(m.w / px).toFixed(1)}px;height:${(m.h / px).toFixed(1)}px`,
 					},
 				});
-			freeCanvases(box);
+			freePictures(box);
 			box.empty();
 			box.append(canvas, layer);
 			box.addClass("is-drawn");
