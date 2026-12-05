@@ -178,7 +178,7 @@ export const extractPages = (bytes: Uint8Array | ByteSource, opts: ExtractOption
 			// page content is used once: decoded for this page only (a part named twice is decoded once), not kept
 			let total = 0;
 			const bufs: Uint8Array[] = [];
-			const local = new Map<number, Uint8Array>();
+			const local = new Map<string, Uint8Array>();
 			for (const s of parts) {
 				const d = doc.decodeCounted(s, pt, false, local);
 				bufs.push(d);

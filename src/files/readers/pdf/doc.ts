@@ -211,7 +211,7 @@ const NEED_MORE = new Error("window too short");
 export class PdfDoc {
 	opts: DocOptions;
 	cnt: Record<string, number> = {};
-	/** Decoded streams by object number, the one used least recently first. */
+	/** Decoded streams by number and place in the file (see `decode`), the one used least recently first. */
 	decCache = new Map<string, Uint8Array>();
 	encCache = new Map<number, EncCMap>();
 	decCacheBytes = 0;
@@ -903,11 +903,11 @@ export class PdfDoc {
 	}
 
 	/**
-	 * Cached by object number from its second decode (a stream drawn or referenced again is decoded twice at most,
-	 * one used once is never kept); stops at the deadline. With `keep` false (page content, used once) the result
-	 * goes to `local` only, so it is freed with the page.
+	 * Cached by the stream (its number and place in the file) from its second decode: a stream drawn or referenced
+	 * again is decoded twice at most, one used once is never kept; stops at the deadline. With `keep` false (page
+	 * content, used once) the result goes to `local` only, so it is freed with the page.
 	 */
-	decode(s: Stream, keep = true, local?: Map<number, Uint8Array>): Uint8Array {
+	decode(s: Stream, keep = true, local?: Map<string, Uint8Array>): Uint8Array {
 		if (this.opts.deadline && performance.now() > this.opts.deadline) {
 			this.limited = this.limited || "time";
 			return EMPTY;
@@ -922,7 +922,7 @@ export class PdfDoc {
 			this.decCache.set(key, c);
 			return c;
 		}
-		const l = local && local.get(s.num);
+		const l = local && local.get(key);
 		if (l) return l;
 		// The one decode that puts a stream in the cache (its second) is free: kept from its first use, as before,
 		// it would have cost nothing. Every other decode is counted and checked against the budget.
@@ -935,7 +935,7 @@ export class PdfDoc {
 		if (admitting) this.admitted.add(key);
 		if (!(admitting && d.length <= 8 << 20)) this.decodedTotal += d.length;
 		if (!keep) {
-			if (local) local.set(s.num, d);
+			if (local) local.set(key, d);
 			return d;
 		}
 		if (d.length <= 8 << 20) {
@@ -961,7 +961,7 @@ export class PdfDoc {
 		s: Stream,
 		pt: { bytes: number; truncated?: boolean },
 		keep = true,
-		local?: Map<number, Uint8Array>,
+		local?: Map<string, Uint8Array>,
 	): Uint8Array {
 		if (pt.bytes > this.opts.maxPageBytes || this.pageBytesTotal > this.opts.maxDocBytes) {
 			pt.truncated = true;
