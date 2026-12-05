@@ -81,8 +81,8 @@ export type OcrRequest =
 	  }
 	| { op: "job"; job: OcrJob }
 	| { op: "probe" }
-	/** The answer to a `need`: the packs read again (none, with why, when they could not be read). */
-	| { op: "packs"; id: number; packs: Record<string, PackBytes>; message?: string };
+	/** The answer to a `need`: the manifest and the files asked for, as stored (none, and why, on a failure). */
+	| { op: "files"; id: number; pack: PackBytes | null; message?: string };
 
 export type OcrMessage =
 	| { op: "ready"; caps: OcrCaps; ms: number }
@@ -90,7 +90,7 @@ export type OcrMessage =
 	| { op: "done"; id: number; outcome: OcrOutcome }
 	| { op: "error"; message: string }
 	/**
-	 * The worker asks for packs' bytes again while it reads a picture: it lets go of a model once its session
-	 * is open, and needs it again to open it once more (on the CPU, after the GPU failed).
+	 * The worker asks for some of a pack's files again while it reads a picture: it lets go of a model once
+	 * its session is open, and needs it again to open it once more (on the CPU, after the GPU failed).
 	 */
-	| { op: "need"; id: number; packs: string[] };
+	| { op: "need"; id: number; pack: string; names: string[] };

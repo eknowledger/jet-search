@@ -8,8 +8,8 @@ import { IdbOcrCache } from "./cache";
 import { OcrCore } from "./core";
 import { makeDecoder } from "./image";
 import { WorkerLanes, workerScope } from "./lanes";
-import { openPack, type PackBytes } from "./packs";
-import type { OpenPacks } from "./pack-files";
+import { openPack } from "./packs";
+import { type OpenPacks, PackAsks } from "./pack-files";
 import { PACK_PINS } from "./pins";
 import { pdfPages } from "./pdfpage";
 import { rangeSource, xhrRange } from "../pool/source";
@@ -63,28 +63,11 @@ let core: OcrCore | null = null;
 let lanes: WorkerLanes | null = null;
 let queue: Promise<void> = Promise.resolve();
 
-/** Packs asked for again, by request, until the client answers. */
-const asked = new Map<number, { resolve(p: Record<string, PackBytes>): void; reject(e: Error): void }>();
-let lastAsk = 0;
-
 /** Some of a pack's files, read again by the client and checked as at the start. */
-const reload = async (id: string, names: readonly string[]): Promise<Map<string, Uint8Array>> => {
-	const n = ++lastAsk;
-	const packs = await new Promise<Record<string, PackBytes>>((resolve, reject) => {
-		asked.set(n, { resolve, reject });
-		scope.postMessage({ op: "need", id: n, packs: [id] });
-	});
-	const pack = packs[id];
-	if (!pack) throw new Error(`the ${id} pack could not be read again`);
-	return openPack(id, pack, PACK_PINS, names);
-};
-
-const answered = (m: Extract<OcrRequest, { op: "packs" }>): void => {
-	const w = asked.get(m.id);
-	asked.delete(m.id);
-	if (m.message) w?.reject(new Error(m.message));
-	else w?.resolve(m.packs);
-};
+const asks = new PackAsks(
+	(ask) => scope.postMessage({ op: "need", ...ask }),
+	(id, pack, names) => openPack(id, pack, PACK_PINS, names),
+);
 
 const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> => {
 	const open: OpenPacks = new Map();
@@ -98,7 +81,12 @@ const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> 
 	}
 	const gpu = req.webgpu === false ? { webgpu: false } : await probeGpu();
 	lanes?.close();
-	lanes = new WorkerLanes(open, { webgpu: gpu.webgpu, fixedShapes: req.fixedShapes ?? false }, reload, workerScope());
+	lanes = new WorkerLanes(
+		open,
+		{ webgpu: gpu.webgpu, fixedShapes: req.fixedShapes ?? false },
+		asks.reload,
+		workerScope(),
+	);
 	const l = lanes;
 	core = new OcrCore(
 		l,
@@ -114,7 +102,7 @@ const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> 
 scope.onmessage = (e) => {
 	const req = e.data;
 	// packs read again: the picture being read waits for them, so they do not wait their turn
-	if (req.op === "packs") return answered(req);
+	if (req.op === "files") return asks.answer(req.id, req.pack, req.message);
 	// one request at a time, in order
 	queue = queue.then(async () => {
 		try {

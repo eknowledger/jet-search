@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type OpenPacks, PackFiles } from "../../../src/files/ocr/pack-files";
+import { type Ask, type OpenPacks, PackAsks, PackFiles } from "../../../src/files/ocr/pack-files";
+import type { PackBytes } from "../../../src/files/ocr/packs";
 
 const bytes = (...v: number[]): Uint8Array => Uint8Array.from(v);
 
@@ -28,6 +29,52 @@ const files = (): { files: PackFiles; asked: string[] } => {
 		asked,
 	};
 };
+
+describe("the OCR worker's asks for pack files", () => {
+	const stored = (names: readonly string[]): PackBytes => ({
+		manifest: new ArrayBuffer(1),
+		files: Object.fromEntries(names.map((n) => [n, new ArrayBuffer(n.length)])),
+	});
+	/** Asks, posted; opening a pack gives each file's stored size. */
+	const asks = () => {
+		const posted: Ask[] = [];
+		const a = new PackAsks(
+			(ask) => posted.push(ask),
+			async (pack, bytes, names) =>
+				new Map(names.map((n) => [n, new Uint8Array(bytes.files[n]?.byteLength ?? 0).fill(pack.length)])),
+		);
+		return { a, posted };
+	};
+
+	it("asks for a pack's files and opens what the client answers, each answer to its own ask", async () => {
+		const { a, posted } = asks();
+		const first = a.reload("photo", ["rec.onnx", "rec.data"]);
+		const second = a.reload("checker", ["det.onnx"]);
+		expect(posted).toEqual([
+			{ id: 1, pack: "photo", names: ["rec.onnx", "rec.data"] },
+			{ id: 2, pack: "checker", names: ["det.onnx"] },
+		]);
+		a.answer(2, stored(["det.onnx"]));
+		a.answer(1, stored(["rec.onnx", "rec.data"]));
+		expect([...(await first).entries()].map(([n, b]) => [n, b.length])).toEqual([
+			["rec.onnx", 8],
+			["rec.data", 8],
+		]);
+		expect([...(await second).keys()]).toEqual(["det.onnx"]);
+	});
+
+	it("fails an ask with the client's reason, or when it has nothing", async () => {
+		const { a } = asks();
+		const failed = a.reload("photo", ["rec.onnx"]);
+		const empty = a.reload("photo", ["rec.onnx"]);
+		a.answer(1, null, "the photo pack is not installed");
+		a.answer(2, null);
+		// an answer to no ask is ignored
+		a.answer(9, stored([]));
+		await expect(failed).rejects.toThrow("the photo pack is not installed");
+		await expect(empty).rejects.toThrow("the photo pack could not be read again");
+	});
+});
 
 describe("the OCR worker's pack files", () => {
 	it("hands a model over once and lets go of it, then reads it again when it is asked again", async () => {

@@ -1,8 +1,49 @@
+import type { PackBytes } from "./packs";
+
 /** Opened packs: pack id to file name to bytes. */
 export type OpenPacks = Map<string, Map<string, Uint8Array>>;
 
 /** Some of a pack's files read again (by the OCR client, from disk), checked as when the worker started. */
 export type Reload = (pack: string, names: readonly string[]) => Promise<Map<string, Uint8Array>>;
+
+/** An ask for some of a pack's files, which the client answers by its number. */
+export type Ask = { id: number; pack: string; names: string[] };
+
+/**
+ * The worker's asks for pack files: each is posted to the client, and its answer (the stored files, or why
+ * there are none) is opened as the worker opened the pack, checks and all, by `open`.
+ */
+export class PackAsks {
+	private readonly waiting = new Map<number, (bytes: PackBytes | null, message?: string) => void>();
+	private last = 0;
+
+	constructor(
+		private readonly post: (ask: Ask) => void,
+		private readonly open: (
+			pack: string,
+			bytes: PackBytes,
+			names: readonly string[],
+		) => Promise<Map<string, Uint8Array>>,
+	) {}
+
+	readonly reload: Reload = async (pack, names) => {
+		const id = ++this.last;
+		const bytes = await new Promise<PackBytes>((resolve, reject) => {
+			this.waiting.set(id, (b, message) =>
+				b ? resolve(b) : reject(new Error(message ?? `the ${pack} pack could not be read again`)),
+			);
+			this.post({ id, pack, names: [...names] });
+		});
+		return this.open(pack, bytes, names);
+	};
+
+	/** The client's answer to ask `id`. */
+	answer(id: number, bytes: PackBytes | null, message?: string): void {
+		const settle = this.waiting.get(id);
+		this.waiting.delete(id);
+		settle?.(bytes, message);
+	}
+}
 
 /**
  * The opened packs' files in the OCR worker. An engine's code and a model are handed over once (`take`):
