@@ -76,9 +76,27 @@ describe("where the words are on a drawn page", () => {
 	});
 });
 
-/** A stand-in for Obsidian's PDF engine: counts what it was asked. */
-const fakePdf = (o: { fail?: boolean } = {}) => {
-	const calls = { open: 0, pages: [] as number[], destroyed: 0, rendered: 0 };
+/**
+ * A stand-in for Obsidian's PDF engine: counts what it was asked. `hold` keeps each drawing going until
+ * `calls.finish()`; `textFails` makes reading a page's text fail; `page` is the pages' size in points.
+ */
+const fakePdf = (
+	o: { fail?: boolean; hold?: boolean; textFails?: boolean; page?: { width: number; height: number } } = {},
+) => {
+	const size = o.page ?? { width: 600, height: 800 };
+	const held: Array<() => void> = [];
+	const calls = {
+		open: 0,
+		pages: [] as number[],
+		destroyed: 0,
+		rendered: 0,
+		cancelled: 0,
+		cleanup: 0,
+		/** Ends the drawings held so far. */
+		finish: () => {
+			for (const done of held.splice(0)) done();
+		},
+	};
 	pdfJs.lib = {
 		Util: {
 			transform: (a: number[], b: number[]) => [b[0]! * a[0]!, 0, 0, b[3]! * a[0]!, b[4]! * a[0]!, b[5]! * a[0]!],
@@ -93,16 +111,43 @@ const fakePdf = (o: { fail?: boolean } = {}) => {
 							calls.pages.push(n);
 							return {
 								getViewport: ({ scale }: { scale: number }) => ({
-									width: 600 * scale,
-									height: 800 * scale,
+									width: size.width * scale,
+									height: size.height * scale,
 									scale,
 									transform: [scale, 0, 0, scale, 0, 0],
 								}),
-								render: () => ({
-									promise: Promise.resolve().then(() => void calls.rendered++),
-									cancel: () => undefined,
-								}),
-								getTextContent: async () => ({ items: [item("adverse climate change", 60, 200)] }),
+								render: () => {
+									let settled = false;
+									let stop: (e: Error) => void = () => undefined;
+									const promise = new Promise<void>((resolve, reject) => {
+										stop = reject;
+										const done = () => {
+											if (settled) return;
+											settled = true;
+											calls.rendered++;
+											resolve();
+										};
+										if (o.hold) held.push(done);
+										else void Promise.resolve().then(done);
+									});
+									return {
+										promise,
+										cancel: () => {
+											if (settled) return;
+											settled = true;
+											calls.cancelled++;
+											stop(new Error("RenderingCancelledException"));
+										},
+									};
+								},
+								getTextContent: async () => {
+									if (o.textFails) throw new Error("UnknownErrorException");
+									return { items: [item("adverse climate change", 60, 200)] };
+								},
+								cleanup: () => {
+									calls.cleanup++;
+									return true;
+								},
 							};
 						},
 						destroy: async () => undefined,
@@ -114,6 +159,10 @@ const fakePdf = (o: { fail?: boolean } = {}) => {
 	return calls;
 };
 
+/** The page canvases given a drawing context so far, and those of them still holding pixels. */
+const canvases: HTMLCanvasElement[] = [];
+const live = () => canvases.filter((c) => c.classList.contains("fx-pv-canvas") && c.width * c.height > 0);
+
 const flush = async () => {
 	for (let i = 0; i < 20; i++) await Promise.resolve();
 };
@@ -121,10 +170,11 @@ const flush = async () => {
 describe("the file itself in the preview", () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
-		vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-			font: "",
-			measureText: (s: string) => ({ width: s.length * 10 }),
-		} as never);
+		canvases.length = 0;
+		vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+			canvases.push(this);
+			return { font: "", measureText: (s: string) => ({ width: s.length * 10 }) } as never;
+		});
 	});
 	afterEach(() => {
 		vi.useRealTimers();
@@ -200,6 +250,49 @@ describe("the file itself in the preview", () => {
 		expect(second.width).toBeGreaterThan(0);
 		p.clear();
 		expect(second.width).toBe(0);
+	});
+
+	it("lets go of what pdf.js keeps of a page once it is drawn", async () => {
+		const calls = fakePdf();
+		const p = new Preview(new App() as never, document.body, () => {});
+		p.showFile(new TFile("Files/UN/resolution.pdf"), pdfRow(), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls).toMatchObject({ rendered: 1, cleanup: 1 });
+		expect(p.el.querySelector(".fx-pv-pic.is-drawn canvas")).not.toBeNull();
+	});
+
+	it("cancels a drawing the preview no longer wants, frees its canvas and lets go of its page", async () => {
+		const calls = fakePdf({ hold: true });
+		const p = new Preview(new App() as never, document.body, () => {});
+		const file = new TFile("Files/UN/resolution.pdf");
+		p.showFile(file, pdfRow(2), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(live()).toHaveLength(1);
+		p.showFile(file, pdfRow(3), 3);
+		await flush();
+		expect(calls).toMatchObject({ cancelled: 1, cleanup: 1 });
+		expect(live()).toHaveLength(0);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		calls.finish();
+		await flush();
+		expect(calls).toMatchObject({ rendered: 1, cleanup: 2 });
+		expect(live()).toHaveLength(1);
+		expect(p.el.querySelector(".fx-pv-pic.is-drawn canvas")).toBe(live()[0]);
+	});
+
+	it("frees the canvas and the page when the page's text cannot be read", async () => {
+		const calls = fakePdf({ textFails: true });
+		const p = new Preview(new App() as never, document.body, () => {});
+		p.showFile(new TFile("Files/UN/resolution.pdf"), pdfRow(), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls).toMatchObject({ rendered: 1, cleanup: 1 });
+		expect(canvases.some((c) => c.classList.contains("fx-pv-canvas"))).toBe(true);
+		expect(live()).toHaveLength(0);
+		expect(p.el.querySelector(".fx-pv-pic")).toBeNull();
 	});
 
 	it("leaves the text alone when the page cannot be drawn (a password, a file too large)", async () => {

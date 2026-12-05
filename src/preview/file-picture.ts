@@ -23,6 +23,8 @@ type PdfPage = {
 		cancel(): void;
 	};
 	getTextContent(): Promise<{ items: Array<TextItem | { type: string }> }>;
+	/** Frees what pdf.js keeps of the page after drawing it; a page still drawing lets go once done. */
+	cleanup(): boolean;
 };
 export type TextItem = { str: string; transform: number[]; width: number; height: number; dir?: string };
 
@@ -188,6 +190,9 @@ export class FilePicture {
 	): Promise<boolean> {
 		if (o.size > PICTURE_MAX_BYTES) return false;
 		this.cancel();
+		let page: PdfPage | null = null;
+		// The canvas being drawn: freed at the end unless it is in the preview by then.
+		let canvas: HTMLCanvasElement | null = null;
 		try {
 			const lib = await this.load();
 			if (!alive()) return false;
@@ -198,36 +203,31 @@ export class FilePicture {
 			}
 			const doc = await this.open.doc;
 			if (!alive() || o.n < 1 || o.n > doc.numPages) return false;
-			const page = await doc.getPage(o.n);
+			page = await doc.getPage(o.n);
 			if (!alive()) return false;
 			const css = Math.max(1, box.clientWidth);
 			const base = page.getViewport({ scale: 1 });
 			box.style.aspectRatio = `${base.width} / ${base.height}`;
 			const dpr = Math.min(MAX_DPR, window.devicePixelRatio || 1);
 			const vp = page.getViewport({ scale: (css / base.width) * dpr });
-			const canvas = createEl("canvas", { cls: "fx-pv-canvas" });
+			canvas = createEl("canvas", { cls: "fx-pv-canvas" });
 			canvas.width = Math.round(vp.width);
 			canvas.height = Math.round(vp.height);
 			const g = canvas.getContext("2d");
 			if (!g) return false;
 			const r = page.render({ canvasContext: g, viewport: vp });
 			this.render = r;
-			await r.promise.catch((e: unknown) => {
-				canvas.width = canvas.height = 0;
-				throw e;
-			});
-			this.render = null;
-			if (!alive()) {
-				canvas.width = canvas.height = 0;
-				return false;
+			try {
+				await r.promise;
+			} finally {
+				// A newer drawing may have started meanwhile: its task stays the one to cancel.
+				if (this.render === r) this.render = null;
 			}
+			if (!alive()) return false;
 			// Drawn off the page, then swapped in whole with its marks.
 			const layer = createDiv({ cls: "fx-pv-marks" });
 			const items = (await page.getTextContent()).items.filter((i): i is TextItem => "str" in i);
-			if (!alive()) {
-				canvas.width = canvas.height = 0;
-				return false;
-			}
+			if (!alive()) return false;
 			for (const m of markBoxes(
 				items,
 				o.terms,
@@ -245,11 +245,16 @@ export class FilePicture {
 			box.empty();
 			box.append(canvas, layer);
 			box.addClass("is-drawn");
+			canvas = null;
 			return true;
 		} catch {
 			// No password, a damaged file, a cancelled drawing: the text preview stays alone.
-			this.render = null;
 			return false;
+		} finally {
+			if (canvas) canvas.width = canvas.height = 0;
+			// pdf.js keeps a drawn page's decoded pictures (on the GPU), its fonts' glyphs and its drawing
+			// commands for drawing it again, until asked to let go: the page is on the canvas now, so they go.
+			page?.cleanup();
 		}
 	}
 
