@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { unescapeOffice } from "../../../src/files/readers/common/parts";
+import { randomBytes } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
 import { makeBudget, LimitError } from "../../../src/files/readers/common/budget";
 import { sliceText, UnitSink } from "../../../src/files/readers/common/doc";
@@ -27,6 +28,29 @@ describe("inflate", () => {
 	it("throws on garbage instead of looping", () => {
 		const junk = new Uint8Array(64).map((_, i) => (i * 37 + 11) & 255);
 		expect(() => inflateRaw(junk, 1 << 20)).toThrow();
+	});
+});
+
+describe("zip: an entry that says it is small", () => {
+	it("reads a large compressed entry in chunks even when its listed size is tiny", async () => {
+		// 2 MB that does not compress, listed as 100 bytes.
+		const noise = new Uint8Array(randomBytes(2 << 20));
+		const bytes = makeZip({ "big.bin": noise }, { lieSize: 100 });
+		let longest = 0;
+		const z = await openZip({
+			size: bytes.length,
+			read: (off, len) => {
+				longest = Math.max(longest, len);
+				return Promise.resolve(bytes.subarray(off, Math.min(bytes.length, off + len)));
+			},
+		});
+		await zipCode(
+			(async () => {
+				for await (const _ of z.stream(z.get("big.bin")!));
+			})(),
+		);
+		expect(z.get("big.bin")?.csize).toBeGreaterThan(2_000_000);
+		expect(longest).toBeLessThanOrEqual(z.limits.chunk);
 	});
 });
 

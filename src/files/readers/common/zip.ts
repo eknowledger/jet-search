@@ -254,7 +254,10 @@ export const openZip = async (src: ZipSource, limits: Partial<ZipLimits> = {}): 
 			}
 			return;
 		}
-		if (en.usize <= L.syncBelow || typeof DecompressionStream === "undefined") {
+		// A small entry is inflated at once, unless its stored bytes are many (a listed size that lies): those are read
+		// in chunks, as a large entry is.
+		const small = en.usize <= L.syncBelow && en.csize <= L.chunk;
+		if (small || typeof DecompressionStream === "undefined") {
 			// a small entry (or an old WebView): one synchronous inflate; a small entry may not expand past twice its declared size
 			const comp = await src.read(start, en.csize);
 			let o: Uint8Array;
