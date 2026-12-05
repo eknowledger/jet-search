@@ -54,6 +54,8 @@ export const current = (buf: ArrayBuffer): boolean => segmentVersion(buf) === LA
 /**
  * The UTF-8 bytes `b` from `at` decoded into code units `out[from, to)`, as `TextDecoder` decodes the
  * text `TextEncoder` wrote. Returns where the bytes read end; throws when they do not make those units.
+ * `TextEncoder` writes a lone surrogate as U+FFFD, but no term holds one (the analyzer keeps letters and
+ * digits), so the terms decode to the very code units they were.
  */
 const decodeUnits = (b: Uint8Array, at: number, out: Uint16Array, from: number, to: number): number => {
 	let p = at;
