@@ -10,6 +10,7 @@
 import { budgetFor, LimitError, makeBudget, type Budget } from "../../common/budget";
 import { isCfb, openCfb } from "../../common/cfb";
 import { guardSync, newDoc, toResult, type Doc, type DocUnit } from "../../common/doc";
+import { SheetText, type SheetUnitText, StringTable } from "../../common/sheet";
 import { cpToLabel } from "../../enc/encoding";
 import type { FileReader } from "../../types";
 import { BUILTIN_DATE, builtinFormat, formatCell, isDateFmt, serialToIso } from "../numfmt";
@@ -46,10 +47,8 @@ type Sheet = {
 	hidden: boolean;
 	type: number;
 	name: string;
-	text?: string;
-	offs?: number[];
-	rows?: number[];
-	cols?: number[];
+	/** Its cells' text and positions, once read. */
+	cells?: SheetUnitText;
 	boxes?: string[];
 };
 
@@ -82,7 +81,7 @@ export const extractXls = (u8: Uint8Array, opt: XlsOptions = {}): Doc => {
 	};
 	let d8 = dec8();
 	const sheets: Sheet[] = [];
-	const sst: string[] = [];
+	const sst = new StringTable();
 	const fmtCodes = new Map<number, string>();
 	const xfFmt: number[] = [];
 	const names: string[] = [];
@@ -171,7 +170,7 @@ export const extractXls = (u8: Uint8Array, opt: XlsOptions = {}): Doc => {
 				skip -= t;
 			}
 			budget.charge(s.length);
-			sst.push(s);
+			sst.add(s);
 		}
 	};
 	// ---- globals ----
@@ -227,6 +226,7 @@ export const extractXls = (u8: Uint8Array, opt: XlsOptions = {}): Doc => {
 		} else if (r.id === 0x000a) break;
 	}
 	if (inSst) readSst(sstChunks);
+	sst.seal();
 	const code = (ixfe: number): string | null => {
 		const id = xfFmt[ixfe];
 		if (id == null) return null;
@@ -268,108 +268,96 @@ export const extractXls = (u8: Uint8Array, opt: XlsOptions = {}): Doc => {
 			seenOff.add(sh.off);
 			const isSheet = sh.type === 0 || sh.type === 2; // a worksheet, or a chart sheet (text boxes only)
 			if (!isSheet) continue;
-			let text = "";
-			let last = -1;
-			const off: number[] = [];
-			const rows: number[] = [];
-			const cols: number[] = [];
+			const sheet = new SheetText();
 			let pending: [number, number] | null = null;
 			let depth = 0;
 			let txoLeft = 0;
 			let txoBuf = "";
 			const boxes: string[] = [];
-			sh.text = text;
-			sh.offs = off;
-			sh.rows = rows;
-			sh.cols = cols;
 			sh.boxes = boxes;
 			const emit = (r: number, c: number, v: string | undefined): void => {
 				if (v === "" || v == null) return;
 				if (++cells > maxCells) throw new LimitError("entries", "too many cells");
 				outChars += v.length + 1;
 				if (outChars > CAP) throw new OutputFull("output budget exceeded");
-				if (last === r) text += "\t";
-				else {
-					if (last >= 0) text += "\n";
-					last = r;
-				}
-				off.push(text.length);
-				rows.push(r + 1);
-				cols.push(c + 1);
-				text += v;
-				sh.text = text;
+				sheet.add(r + 1, c + 1, v);
 			};
-			let q = sh.off;
-			while (q + 4 <= wb.length) {
-				const r = rec(q);
-				const d = wb.subarray(r.off, Math.min(wb.length, r.off + r.len));
-				q = r.off + r.len;
-				budget.tick();
-				switch (r.id) {
-					case 0x0809:
-						depth++;
-						break;
-					case 0x00fd:
-						emit(u16(d, 0), u16(d, 2), sst[u32(d, 6)]);
-						break;
-					case 0x0203:
-						emit(u16(d, 0), u16(d, 2), shown(u16(d, 4), f64(d, 6)));
-						break;
-					case 0x027e:
-						emit(u16(d, 0), u16(d, 2), shown(u16(d, 4), rk(u32(d, 6))));
-						break;
-					case 0x00bd: {
-						const row = u16(d, 0);
-						const c0 = u16(d, 2);
-						const c1 = u16(d, d.length - 2);
-						for (let c = c0, o = 4; c <= c1 && o + 6 <= d.length - 2; c++, o += 6)
-							emit(row, c, shown(u16(d, o), rk(u32(d, o + 2))));
-						break;
-					}
-					case 0x0204: {
-						const row = u16(d, 0);
-						const col = u16(d, 2);
-						const s = biff === 8 ? readXlStr(d, 6, 2)[0] : d8.decode(d.subarray(8, 8 + u16(d, 6)));
-						emit(row, col, s);
-						break;
-					}
-					case 0x00d6:
-						emit(u16(d, 0), u16(d, 2), readXlStr(d, 6, 2)[0]);
-						break;
-					case 0x0205:
-						if (d[7] === 0) emit(u16(d, 0), u16(d, 2), d[6] ? "TRUE" : "FALSE");
-						else emit(u16(d, 0), u16(d, 2), ERR[d[6] ?? -1] ?? "");
-						break;
-					case 0x0006:
-						if (d[12] === 0xff && d[13] === 0xff) {
-							if (d[6] === 0) pending = [u16(d, 0), u16(d, 2)];
-							else if (d[6] === 1) emit(u16(d, 0), u16(d, 2), d[8] ? "TRUE" : "FALSE");
-						} else emit(u16(d, 0), u16(d, 2), shown(u16(d, 4), f64(d, 6)));
-						break;
-					case 0x0207:
-						if (pending) {
-							emit(pending[0], pending[1], readXlStr(d, 0, 2)[0]);
-							pending = null;
+			try {
+				let q = sh.off;
+				while (q + 4 <= wb.length) {
+					const r = rec(q);
+					const d = wb.subarray(r.off, Math.min(wb.length, r.off + r.len));
+					q = r.off + r.len;
+					budget.tick();
+					switch (r.id) {
+						case 0x0809:
+							depth++;
+							break;
+						case 0x00fd:
+							emit(u16(d, 0), u16(d, 2), sst.get(u32(d, 6)));
+							break;
+						case 0x0203:
+							emit(u16(d, 0), u16(d, 2), shown(u16(d, 4), f64(d, 6)));
+							break;
+						case 0x027e:
+							emit(u16(d, 0), u16(d, 2), shown(u16(d, 4), rk(u32(d, 6))));
+							break;
+						case 0x00bd: {
+							const row = u16(d, 0);
+							const c0 = u16(d, 2);
+							const c1 = u16(d, d.length - 2);
+							for (let c = c0, o = 4; c <= c1 && o + 6 <= d.length - 2; c++, o += 6)
+								emit(row, c, shown(u16(d, o), rk(u32(d, o + 2))));
+							break;
 						}
-						break;
-					case 0x01b6: // TXO: the text of a comment or a text box follows in CONTINUE records
-						txoLeft = d.length >= 12 ? u16(d, 10) : 0;
-						txoBuf = "";
-						break;
-					case 0x003c:
-						if (txoLeft > 0 && d.length > 1) {
-							const hi = (d[0] ?? 0) & 1;
-							const n = Math.min(txoLeft, hi ? (d.length - 1) >> 1 : d.length - 1);
-							txoBuf += hi ? d16.decode(d.subarray(1, 1 + n * 2)) : d8.decode(d.subarray(1, 1 + n));
-							txoLeft -= n;
-							if (txoLeft <= 0 && txoBuf.trim()) boxes.push(txoBuf);
+						case 0x0204: {
+							const row = u16(d, 0);
+							const col = u16(d, 2);
+							const s = biff === 8 ? readXlStr(d, 6, 2)[0] : d8.decode(d.subarray(8, 8 + u16(d, 6)));
+							emit(row, col, s);
+							break;
 						}
-						break;
+						case 0x00d6:
+							emit(u16(d, 0), u16(d, 2), readXlStr(d, 6, 2)[0]);
+							break;
+						case 0x0205:
+							if (d[7] === 0) emit(u16(d, 0), u16(d, 2), d[6] ? "TRUE" : "FALSE");
+							else emit(u16(d, 0), u16(d, 2), ERR[d[6] ?? -1] ?? "");
+							break;
+						case 0x0006:
+							if (d[12] === 0xff && d[13] === 0xff) {
+								if (d[6] === 0) pending = [u16(d, 0), u16(d, 2)];
+								else if (d[6] === 1) emit(u16(d, 0), u16(d, 2), d[8] ? "TRUE" : "FALSE");
+							} else emit(u16(d, 0), u16(d, 2), shown(u16(d, 4), f64(d, 6)));
+							break;
+						case 0x0207:
+							if (pending) {
+								emit(pending[0], pending[1], readXlStr(d, 0, 2)[0]);
+								pending = null;
+							}
+							break;
+						case 0x01b6: // TXO: the text of a comment or a text box follows in CONTINUE records
+							txoLeft = d.length >= 12 ? u16(d, 10) : 0;
+							txoBuf = "";
+							break;
+						case 0x003c:
+							if (txoLeft > 0 && d.length > 1) {
+								const hi = (d[0] ?? 0) & 1;
+								const n = Math.min(txoLeft, hi ? (d.length - 1) >> 1 : d.length - 1);
+								txoBuf += hi ? d16.decode(d.subarray(1, 1 + n * 2)) : d8.decode(d.subarray(1, 1 + n));
+								txoLeft -= n;
+								if (txoLeft <= 0 && txoBuf.trim()) boxes.push(txoBuf);
+							}
+							break;
+					}
+					if (r.id === 0x000a) {
+						depth--;
+						if (depth <= 0) break;
+					}
 				}
-				if (r.id === 0x000a) {
-					depth--;
-					if (depth <= 0) break;
-				}
+			} finally {
+				// What the sheet holds so far, also when the output cap stopped the walk in it.
+				sh.cells = sheet.take();
 			}
 		}
 	} catch (e) {
@@ -385,17 +373,14 @@ export const extractXls = (u8: Uint8Array, opt: XlsOptions = {}): Doc => {
 			.join("\n"),
 	});
 	for (const sh of sheets) {
-		if (!sh.text && !sh.boxes?.length) continue;
+		const text = sh.cells?.text ?? "";
+		if (!text && !sh.boxes?.length) continue;
 		doc.units.push({
 			ref: sh.name,
 			label: sh.name,
 			hidden: sh.hidden,
-			text: sh.text ?? "",
-			anchors: {
-				off: Uint32Array.from(sh.offs ?? []),
-				row: Uint32Array.from(sh.rows ?? []),
-				col: Uint16Array.from(sh.cols ?? []),
-			},
+			text,
+			anchors: sh.cells?.anchors ?? { off: new Uint32Array(0), row: new Uint32Array(0), col: new Uint16Array(0) },
 		});
 		if (sh.boxes?.length)
 			doc.units.push({
