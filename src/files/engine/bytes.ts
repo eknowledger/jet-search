@@ -20,15 +20,15 @@ export class Bytes {
 	}
 
 	/**
-	 * The UTF-16 code units of `s` from `from` on, each in one to three bytes as UTF-8 writes a character
-	 * of that value: a surrogate is written alone, so a string may be cut inside a character.
+	 * UTF-16 code units `src[from, to)`, each in one to three bytes as UTF-8 writes a character of that
+	 * value: a surrogate is written alone, so a term may be cut inside a character.
 	 */
-	units(s: string, from: number): void {
-		if (this.length + 3 * (s.length - from) > this.buf.length) this.grow(this.length + 3 * (s.length - from));
+	units(src: Uint16Array, from: number, to: number): void {
+		if (this.length + 3 * (to - from) > this.buf.length) this.grow(this.length + 3 * (to - from));
 		const b = this.buf;
 		let n = this.length;
-		for (let i = from; i < s.length; i++) {
-			const u = s.charCodeAt(i);
+		for (let i = from; i < to; i++) {
+			const u = src[i] as number;
 			if (u < 0x80) b[n++] = u;
 			else if (u < 0x800) {
 				b[n++] = 0xc0 | (u >> 6);
@@ -57,6 +57,19 @@ export class Bytes {
 		const next = new Uint8Array(Math.max(min, this.buf.length * 2));
 		next.set(this.buf.subarray(0, this.length));
 		this.buf = next;
+	}
+}
+
+/** A growable list of UTF-16 code units. */
+export class U16 {
+	a = new Uint16Array(1024);
+	n = 0;
+	/** Room for `more` units after the last. */
+	reserve(more: number): void {
+		if (this.n + more <= this.a.length) return;
+		const next = new Uint16Array(Math.max(this.n + more, this.a.length * 2));
+		next.set(this.a.subarray(0, this.n));
+		this.a = next;
 	}
 }
 

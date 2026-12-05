@@ -1,5 +1,6 @@
 import { DictWriter, endingSteps } from "./dict";
 import { type Tables, write } from "./segment";
+import { unitKeys } from "./steps";
 
 /**
  * Segments of the previous layout (2) rewritten in the current one, from their own bytes: the postings,
@@ -71,7 +72,7 @@ export const upgradeSteps = function* (buf: ArrayBuffer, chunk = 50_000): Genera
 		dict.add(term, df[t] as number, (postingOff[t + 1] as number) - (postingOff[t] as number));
 		if (t % TERM_STEP === TERM_STEP - 1) yield;
 	}
-	const endings = yield* endingSteps(terms, chunk);
+	const endings = yield* endingSteps(terms, unitKeys(terms), chunk);
 	const tables: Tables = {
 		dict: dict.finish(endings),
 		terms: T,

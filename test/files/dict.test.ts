@@ -3,7 +3,7 @@ import { endingMatters } from "../../src/engine/expand";
 import { reverse, TermArray } from "../../src/engine/terms";
 import { prefixRange, typoMatches } from "../../src/engine/typos";
 import { BLOCK, DictWriter, endingSteps, TermDict } from "../../src/files/engine/dict";
-import { run } from "../../src/files/engine/steps";
+import { run, unitKeys } from "../../src/files/engine/steps";
 
 /** A seeded random generator (mulberry32), so failures repeat. */
 const rng = (seed: number) => () => {
@@ -29,7 +29,7 @@ const byUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const dictOf = (list: readonly string[], df: Uint32Array, lengths: Uint32Array): TermDict => {
 	const w = new DictWriter();
 	list.forEach((t, i) => w.add(t, df[i] as number, lengths[i] as number));
-	return new TermDict(list.length, w.finish(run(endingSteps(list, 1000))));
+	return new TermDict(list.length, w.finish(run(endingSteps(list, unitKeys(list), 1000))));
 };
 
 const r = rng(17);

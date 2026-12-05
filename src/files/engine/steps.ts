@@ -1,63 +1,150 @@
 /** Work the files index does in steps (a bounded piece per `next()`), so a worker answers queries between them. Pure. */
 
-/** Strings sorted in runs this long at a time, then the runs merged two by two, a chunk of work per step. */
-const SORT_RUN = 2048;
+/** Keys as code units: key `i` is `units[starts[i], ends[i])`. */
+export type UnitKeys = { readonly units: Uint16Array; readonly starts: Uint32Array; readonly ends: Uint32Array };
+
+/** Strings as `UnitKeys`. */
+export const unitKeys = (strings: readonly string[]): UnitKeys => {
+	let size = 0;
+	for (const s of strings) size += s.length;
+	const units = new Uint16Array(size);
+	const starts = new Uint32Array(strings.length);
+	const ends = new Uint32Array(strings.length);
+	let k = 0;
+	for (let i = 0; i < strings.length; i++) {
+		const s = strings[i] as string;
+		starts[i] = k;
+		for (let j = 0; j < s.length; j++) units[k++] = s.charCodeAt(j);
+		ends[i] = k;
+	}
+	return { units, starts, ends };
+};
+
+/** Keys `ids` of `keys`, each reversed by code point (as `reverse` does), as `UnitKeys` of their own. */
+export const reversedKeys = (keys: UnitKeys, ids: ArrayLike<number>): UnitKeys => {
+	const { units, starts, ends } = keys;
+	let size = 0;
+	for (let i = 0; i < ids.length; i++)
+		size += (ends[ids[i] as number] as number) - (starts[ids[i] as number] as number);
+	const out = new Uint16Array(size);
+	const from = new Uint32Array(ids.length);
+	const to = new Uint32Array(ids.length);
+	let k = 0;
+	for (let i = 0; i < ids.length; i++) {
+		const id = ids[i] as number;
+		const first = starts[id] as number;
+		from[i] = k;
+		for (let j = (ends[id] as number) - 1; j >= first; j--) {
+			const c = units[j] as number;
+			const h = j > first ? (units[j - 1] as number) : 0;
+			if (c >= 0xdc00 && c < 0xe000 && h >= 0xd800 && h < 0xdc00) {
+				out[k++] = h;
+				j--;
+			}
+			out[k++] = c;
+		}
+		to[i] = k;
+	}
+	return { units: out, starts: from, ends: to };
+};
+
+/** Key `a` against key `b` from code unit `from` on (they agree before it): below 0 when `a` sorts first. */
+const compareFrom = (k: UnitKeys, a: number, b: number, from: number): number => {
+	const u = k.units;
+	let i = (k.starts[a] as number) + from;
+	let j = (k.starts[b] as number) + from;
+	const ea = k.ends[a] as number;
+	const eb = k.ends[b] as number;
+	for (; i < ea && j < eb; i++, j++) {
+		const d = (u[i] as number) - (u[j] as number);
+		if (d) return d;
+	}
+	return ea - i - (eb - j);
+};
+
+/** Groups this small are sorted by insertion rather than split again. */
+const SMALL_GROUP = 24;
 
 /**
- * The order of `names` (distinct strings) sorted by code unit, in steps of about `chunk` comparisons: sorted
- * runs, then a bottom-up merge. The same order as one sort of them all.
+ * The order of distinct keys by code unit (as strings compare), in steps of about `chunk` key looks: a
+ * radix sort, one code unit at a time from the first, a key that has ended before the others. A group
+ * whose units at that place span 256 values or fewer is split on them in one pass; one spanning more is
+ * split on their high byte first. Small groups are sorted by insertion. About three times as fast as
+ * comparing the keys as strings.
  */
-export const sortedOrder = function* (names: readonly string[], chunk: number): Generator<void, Int32Array> {
-	const T = names.length;
-	const cmp = (a: number, b: number): number => {
-		const x = names[a] as string;
-		const y = names[b] as string;
-		return x < y ? -1 : x > y ? 1 : 0;
-	};
-	let a = new Int32Array(T);
-	for (let i = 0; i < T; i++) a[i] = i;
+export const sortedOrder = function* (keys: UnitKeys, chunk: number): Generator<void, Int32Array> {
+	const n = keys.starts.length;
+	const { units, starts, ends } = keys;
+	const order = new Int32Array(n);
+	for (let i = 0; i < n; i++) order[i] = i;
+	const tmp = new Int32Array(n);
+	// Each key's unit at the place a group is split on, then its group there.
+	const here = new Int32Array(n);
+	// Per digit plus one (digit 0: the key has ended), how many keys, then where each group begins.
+	const count = new Int32Array(258);
+	// Groups still to sort: from, to, and the code unit they first differ at.
+	const todo: number[] = n > 1 ? [0, n, 0] : [];
 	let work = 0;
-	for (let lo = 0; lo < T; lo += SORT_RUN) {
-		a.subarray(lo, Math.min(T, lo + SORT_RUN)).sort(cmp);
-		// About n log n comparisons per run.
-		work += SORT_RUN * 11;
+	while (todo.length) {
+		const unit = todo.pop() as number;
+		const hi = todo.pop() as number;
+		const lo = todo.pop() as number;
+		work += hi - lo;
+		if (hi - lo <= SMALL_GROUP) {
+			for (let i = lo + 1; i < hi; i++) {
+				const x = order[i] as number;
+				let j = i - 1;
+				for (; j >= lo && compareFrom(keys, order[j] as number, x, unit) > 0; j--)
+					order[j + 1] = order[j] as number;
+				order[j + 1] = x;
+			}
+			work += (hi - lo) * 3;
+		} else {
+			// Each key's unit here, read once (0x10000: the key has ended), and their span.
+			let min = 0xffff;
+			let max = 0;
+			for (let i = lo; i < hi; i++) {
+				const k = order[i] as number;
+				const at = (starts[k] as number) + unit;
+				const u = at < (ends[k] as number) ? (units[at] as number) : 0x10000;
+				here[i] = u;
+				if (u === 0x10000) continue;
+				if (u < min) min = u;
+				if (u > max) max = u;
+			}
+			// Split on the unit (less its smallest) when it spans 256 values or fewer, else on its high byte.
+			const byte = max - min > 255;
+			const base = byte ? 0 : min;
+			const shift = byte ? 8 : 0;
+			count.fill(0);
+			for (let i = lo; i < hi; i++) {
+				const u = here[i] as number;
+				const d = u === 0x10000 ? 0 : ((u - base) >> shift) + 1;
+				here[i] = d;
+				count[d + 1] = (count[d + 1] as number) + 1;
+			}
+			for (let d = 1; d < 258; d++) count[d] = (count[d] as number) + (count[d - 1] as number);
+			for (let i = lo; i < hi; i++) {
+				const d = here[i] as number;
+				tmp[lo + (count[d] as number)] = order[i] as number;
+				count[d] = (count[d] as number) + 1;
+			}
+			order.set(tmp.subarray(lo, hi), lo);
+			// `count[d]` is now where group d ends; group 0 (keys ended) is one key at most. A group split on
+			// the high byte is split again at the same unit; one split on the unit, at the next.
+			for (let d = 1, from = count[0] as number; d < 257; d++) {
+				const to = count[d] as number;
+				if (to - from > 1) todo.push(lo + from, lo + to, byte ? unit : unit + 1);
+				from = to;
+			}
+			work += hi - lo;
+		}
 		if (work >= chunk) {
 			work = 0;
 			yield;
 		}
 	}
-	if (T <= SORT_RUN) return a;
-	let b = new Int32Array(T);
-	for (let width = SORT_RUN; width < T; width *= 2) {
-		for (let lo = 0; lo < T; lo += 2 * width) {
-			const mid = Math.min(lo + width, T);
-			const hi = Math.min(lo + 2 * width, T);
-			let i = lo;
-			let j = mid;
-			let k = lo;
-			while (i < mid && j < hi) {
-				const x = a[i] as number;
-				const y = a[j] as number;
-				if ((names[x] as string) < (names[y] as string)) {
-					b[k++] = x;
-					i++;
-				} else {
-					b[k++] = y;
-					j++;
-				}
-				if (++work >= chunk) {
-					work = 0;
-					yield;
-				}
-			}
-			while (i < mid) b[k++] = a[i++] as number;
-			while (j < hi) b[k++] = a[j++] as number;
-		}
-		const t = a;
-		a = b;
-		b = t;
-	}
-	return a;
+	return order;
 };
 
 /** Sorted lists to walk together: how long each is, and its key at a position (read once per position). */
@@ -121,80 +208,6 @@ export const unionKeys = function* (lists: readonly KeyedList[]): Generator<[str
 		}
 		holders.sort((a, b) => a[0] - b[0]);
 		yield [key, holders];
-	}
-};
-
-/** Sorted keys kept as one run of code units: key `j` ends at `ends[j]`, where key `j + 1` starts. */
-export type UnitRun = { readonly units: Uint16Array; readonly ends: Uint32Array };
-
-/** Key `i` of run `a` against key `j` of run `b`, by code unit: below 0 when it sorts first. */
-const compareKeys = (a: UnitRun, i: number, b: UnitRun, j: number): number => {
-	const af = i ? (a.ends[i - 1] as number) : 0;
-	const al = (a.ends[i] as number) - af;
-	const bf = j ? (b.ends[j - 1] as number) : 0;
-	const bl = (b.ends[j] as number) - bf;
-	const n = Math.min(al, bl);
-	for (let k = 0; k < n; k++) {
-		const d = (a.units[af + k] as number) - (b.units[bf + k] as number);
-		if (d) return d;
-	}
-	return al - bl;
-};
-
-/**
- * The keys of several sorted runs in order, each once, as the first run (in run order) holding it and
- * its position there. A small heap of the runs by their current key, as `unionKeys`, without strings.
- */
-export const unionRuns = function* (runs: readonly UnitRun[]): Generator<[number, number]> {
-	const at = runs.map(() => 0);
-	const heap: number[] = [];
-	const less = (a: number, b: number): boolean => {
-		const c = compareKeys(runs[a] as UnitRun, at[a] as number, runs[b] as UnitRun, at[b] as number);
-		return c < 0 || (c === 0 && a < b);
-	};
-	const down = (k: number): void => {
-		for (;;) {
-			const l = 2 * k + 1;
-			const r = l + 1;
-			let m = k;
-			if (l < heap.length && less(heap[l] as number, heap[m] as number)) m = l;
-			if (r < heap.length && less(heap[r] as number, heap[m] as number)) m = r;
-			if (m === k) return;
-			[heap[k], heap[m]] = [heap[m] as number, heap[k] as number];
-			k = m;
-		}
-	};
-	runs.forEach((r, i) => {
-		if (!r.ends.length) return;
-		heap.push(i);
-		for (let k = heap.length - 1; k > 0;) {
-			const p = (k - 1) >> 1;
-			if (!less(heap[k] as number, heap[p] as number)) break;
-			[heap[k], heap[p]] = [heap[p] as number, heap[k] as number];
-			k = p;
-		}
-	});
-	const advance = (i: number): void => {
-		at[i] = (at[i] as number) + 1;
-		if (at[i] < (runs[i] as UnitRun).ends.length) down(0);
-		else {
-			heap[0] = heap[heap.length - 1] as number;
-			heap.pop();
-			if (heap.length) down(0);
-		}
-	};
-	while (heap.length) {
-		const i = heap[0] as number;
-		const j = at[i] as number;
-		yield [i, j];
-		const run = runs[i] as UnitRun;
-		advance(i);
-		// The same key in later runs: passed over.
-		while (
-			heap.length &&
-			compareKeys(runs[heap[0] as number] as UnitRun, at[heap[0] as number] as number, run, j) === 0
-		)
-			advance(heap[0] as number);
 	}
 };
 
