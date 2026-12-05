@@ -183,9 +183,26 @@ export const freePictures = (el: HTMLElement): void => {
 	for (const img of Array.from(el.querySelectorAll("img"))) img.removeAttribute("src");
 };
 
+/** The page drawn last, kept while the preview shows it, to be shown again without drawing it. */
+type Drawn = {
+	key: string;
+	n: number;
+	/** The box width (CSS pixels) and the pixel ratio it was drawn for. */
+	css: number;
+	dpr: number;
+	canvas: HTMLCanvasElement;
+	aspect: string;
+	/** For marking words on it: its text runs, where they go on the canvas, and canvas pixels per CSS pixel. */
+	items: TextItem[];
+	toPage: (t: readonly number[]) => number[];
+	scale: number;
+	px: number;
+};
+
 export class FilePicture {
 	private open: { key: string; doc: Promise<PdfDocument>; task: { destroy(): Promise<void> } } | null = null;
 	private render: { cancel(): void } | null = null;
+	private drawn: Drawn | null = null;
 	private ctx: CanvasRenderingContext2D | null = null;
 	/** The countdown to letting go of the open PDF. */
 	private idle: number | null = null;
@@ -204,7 +221,8 @@ export class FilePicture {
 
 	/**
 	 * Draw page `n` of a PDF into `box` (its width is the box's), the words marked. `alive` says whether the
-	 * preview still wants it; when it stops, the drawing is cancelled. Resolves false when nothing was drawn.
+	 * preview still wants it; when it stops, the drawing is cancelled. The page drawn last, at the same size,
+	 * is shown again as it was drawn, only its marks new. Resolves false when nothing was drawn.
 	 */
 	async pdf(
 		o: { url: string; key: string; size: number; n: number; terms: readonly string[] },
@@ -219,10 +237,17 @@ export class FilePicture {
 		// The canvas being drawn: freed at the end unless it is in the preview by then.
 		let canvas: HTMLCanvasElement | null = null;
 		try {
+			const css = Math.max(1, box.clientWidth);
+			const dpr = Math.min(MAX_DPR, window.devicePixelRatio || 1);
+			const last = this.drawn;
+			if (last?.key === o.key && last.n === o.n && last.css === css && last.dpr === dpr) {
+				this.place(last, box, o.terms);
+				return true;
+			}
 			const lib = await this.load();
 			if (!alive()) return false;
 			if (this.open?.key !== o.key) {
-				this.close();
+				this.closeDocument();
 				const task = lib.getDocument({ url: o.url, isEvalSupported: false, disableAutoFetch: true });
 				this.open = { key: o.key, doc: task.promise, task };
 			}
@@ -230,13 +255,10 @@ export class FilePicture {
 			if (!alive() || o.n < 1 || o.n > doc.numPages) return false;
 			page = await doc.getPage(o.n);
 			if (!alive()) return false;
-			const css = Math.max(1, box.clientWidth);
 			const base = page.getViewport({ scale: 1 });
-			box.style.aspectRatio = `${base.width} / ${base.height}`;
-			const dpr = Math.min(MAX_DPR, window.devicePixelRatio || 1);
+			const aspect = `${base.width} / ${base.height}`;
+			box.style.aspectRatio = aspect;
 			const vp = page.getViewport({ scale: drawScale(base.width, base.height, css, dpr) });
-			// Canvas pixels per CSS pixel: the pixel ratio, less on a page drawn within the pixel cap.
-			const px = vp.width / css;
 			canvas = createEl("canvas", { cls: "fx-pv-canvas" });
 			canvas.width = Math.round(vp.width);
 			canvas.height = Math.round(vp.height);
@@ -251,28 +273,24 @@ export class FilePicture {
 				if (this.render === r) this.render = null;
 			}
 			if (!alive()) return false;
-			// Drawn off the page, then swapped in whole with its marks.
-			const layer = createDiv({ cls: "fx-pv-marks" });
 			const items = (await page.getTextContent()).items.filter((i): i is TextItem => "str" in i);
 			if (!alive()) return false;
-			for (const m of markBoxes(
+			this.forget();
+			this.drawn = {
+				key: o.key,
+				n: o.n,
+				css,
+				dpr,
+				canvas,
+				aspect,
 				items,
-				o.terms,
-				(t) => lib.Util.transform(vp.transform, t),
-				vp.scale,
-				this.measure,
-			))
-				layer.createDiv({
-					cls: "fx-pv-mark",
-					attr: {
-						style: `left:${(m.x / px).toFixed(1)}px;top:${(m.y / px).toFixed(1)}px;width:${(m.w / px).toFixed(1)}px;height:${(m.h / px).toFixed(1)}px`,
-					},
-				});
-			freePictures(box);
-			box.empty();
-			box.append(canvas, layer);
-			box.addClass("is-drawn");
+				toPage: (t) => lib.Util.transform(vp.transform, t),
+				scale: vp.scale,
+				// The pixel ratio, less on a page drawn within the pixel cap.
+				px: vp.width / css,
+			};
 			canvas = null;
+			this.place(this.drawn, box, o.terms);
 			return true;
 		} catch {
 			// No password, a damaged file, a cancelled drawing: the text preview stays alone.
@@ -284,6 +302,22 @@ export class FilePicture {
 			page?.cleanup();
 			if (drawing === this.drawings) this.closeSoon();
 		}
+	}
+
+	/** Put a drawn page in `box` with its marks for `terms`: drawn off the page, then swapped in whole. */
+	private place(d: Drawn, box: HTMLElement, terms: readonly string[]): void {
+		const layer = createDiv({ cls: "fx-pv-marks" });
+		for (const m of markBoxes(d.items, terms, d.toPage, d.scale, this.measure))
+			layer.createDiv({
+				cls: "fx-pv-mark",
+				attr: {
+					style: `left:${(m.x / d.px).toFixed(1)}px;top:${(m.y / d.px).toFixed(1)}px;width:${(m.w / d.px).toFixed(1)}px;height:${(m.h / d.px).toFixed(1)}px`,
+				},
+			});
+		box.style.aspectRatio = d.aspect;
+		box.empty();
+		box.append(d.canvas, layer);
+		box.addClass("is-drawn");
 	}
 
 	/** An image file, as the window shows it (decoded off the main thread); removed when it cannot be shown. */
@@ -299,15 +333,34 @@ export class FilePicture {
 		this.render = null;
 	}
 
-	/** The preview shows the PDF of `key`, or something else (null): the open PDF stays for it, or goes soon. */
-	keep(key: string | null): void {
+	/**
+	 * The preview moves on to page `n` of the PDF of `key`, or to something else (null). The page drawn last
+	 * is taken out of the preview it leaves when it is that page, to be shown again, and freed when it is not.
+	 * The open PDF stays when it is that file, and goes soon when it is not.
+	 */
+	keep(page: { key: string; n: number } | null): void {
+		const d = this.drawn;
+		if (d && d.key === page?.key && d.n === page.n) d.canvas.remove();
+		else this.forget();
 		if (!this.open) return;
-		if (this.open.key === key) this.stopIdle();
+		if (this.open.key === page?.key) this.stopIdle();
 		else this.closeSoon();
 	}
 
-	/** Let go of the open PDF. */
+	/** Let go of the open PDF and of the page drawn last. */
 	close(): void {
+		this.forget();
+		this.closeDocument();
+	}
+
+	/** Free the page drawn last. */
+	private forget(): void {
+		const d = this.drawn;
+		this.drawn = null;
+		if (d) d.canvas.width = d.canvas.height = 0;
+	}
+
+	private closeDocument(): void {
 		this.cancel();
 		this.stopIdle();
 		const o = this.open;
@@ -318,7 +371,7 @@ export class FilePicture {
 	private closeSoon(): void {
 		this.idle ??= window.setTimeout(() => {
 			this.idle = null;
-			this.close();
+			this.closeDocument();
 		}, DOC_IDLE_MS);
 	}
 

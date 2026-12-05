@@ -226,7 +226,6 @@ export class Preview {
 		this.token++;
 		this.path = file.path;
 		this.stopPicture();
-		this.picture.keep(f.kind === "pdf" ? pdfKey(file) : null);
 		this.unload();
 		const head = this.headEl;
 		const name = file.path.split("/").pop() ?? file.path;
@@ -251,6 +250,9 @@ export class Preview {
 		const pages = f.units.filter((u) => u.n > 0);
 		const token = this.token;
 		const draw = (n: number): void => {
+			// A PDF's page drawn above the text: its first when only the name matched.
+			const shown = n > 0 ? n : 1;
+			this.picture.keep(f.kind === "pdf" ? { key: pdfKey(file), n: shown } : null);
 			const fresh = createDiv({ cls: "jet-pin" });
 			const at = pages.findIndex((u) => u.n === n);
 			if (pages.length) {
@@ -268,11 +270,11 @@ export class Preview {
 					c.addEventListener("click", () => draw(u.n));
 				}
 			}
-			// The file itself: a PDF's page (its first when only the name matched), an image as the picture.
+			// The file itself: a PDF's page, an image as the picture.
 			if (f.kind === "pdf" || f.kind === "image") {
 				const pic = fresh.createDiv({ cls: `fx-pv-pic is-${f.kind}` });
 				if (f.kind === "image") this.picture.image(this.app.vault.getResourcePath(file), pic);
-				else this.pagePicture(file, f, n > 0 ? n : 1, pic, () => this.token === token && this.bodyEl === fresh);
+				else this.pagePicture(file, f, shown, pic, () => this.token === token && this.bodyEl === fresh);
 			}
 			const u = pages[at];
 			if (!u) {

@@ -313,6 +313,50 @@ describe("the file itself in the preview", () => {
 		expect(calls.destroyed).toBe(1);
 	});
 
+	it("shows the page drawn last again, the new words marked, without drawing it or opening the file", async () => {
+		const calls = fakePdf();
+		const p = new Preview(new App() as never, document.body, () => {});
+		const file = new TFile("Files/UN/resolution.pdf");
+		const left = () => p.el.querySelector<HTMLElement>(".fx-pv-pic.is-drawn .fx-pv-mark")?.style.left;
+		p.showFile(file, pdfRow(2), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		const canvas = p.el.querySelector<HTMLCanvasElement>(".fx-pv-pic.is-drawn canvas")!;
+		const climate = left();
+		// The PDF rests and closes; typing on finds the same page with other words.
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(calls.destroyed).toBe(1);
+		p.showFile(file, { ...pdfRow(2), terms: ["change"] }, 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls).toMatchObject({ open: 1, pages: [2], rendered: 1 });
+		const pic = p.el.querySelector(".fx-pv-pic.is-drawn")!;
+		expect(pic.querySelector("canvas")).toBe(canvas);
+		expect(pic.querySelectorAll(".fx-pv-mark")).toHaveLength(1);
+		expect(left()).not.toBe(climate);
+		expect(live()).toEqual([canvas]);
+	});
+
+	it("draws the page again when the preview has become wider", async () => {
+		const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+		const calls = fakePdf();
+		const p = new Preview(new App() as never, document.body, () => {});
+		const file = new TFile("Files/UN/resolution.pdf");
+		p.showFile(file, pdfRow(2), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		const narrow = p.el.querySelector<HTMLCanvasElement>(".fx-pv-pic.is-drawn canvas")!;
+		width.mockReturnValue(500);
+		p.showFile(file, { ...pdfRow(2), terms: ["change"] }, 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls.rendered).toBe(2);
+		const wide = p.el.querySelector<HTMLCanvasElement>(".fx-pv-pic.is-drawn canvas")!;
+		expect(wide).not.toBe(narrow);
+		expect(wide.width).toBeGreaterThan(narrow.width);
+		expect(live()).toEqual([wide]);
+	});
+
 	it("frees the drawn page when another of the file's pages is picked, or a note is shown", async () => {
 		const calls = fakePdf();
 		const p = new Preview(new App() as never, document.body, () => {});
