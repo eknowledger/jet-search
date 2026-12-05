@@ -170,6 +170,20 @@ describe("decoding a picture for OCR", () => {
 		expect(made[0]?.closed).toBe(true);
 	});
 
+	it("decodes one picture at a time: the next only once the last is closed, its copies in the same arrays", async () => {
+		const decode = makeDecoder(async () => null);
+		const first = await decode(pixels(30, 20), 1000, Infinity);
+		await expect(decode(pixels(30, 20), 1000, Infinity)).rejects.toThrow(/still open/);
+		const kept = [...(await first.scaled(10, 5))];
+		first.close();
+		const second = await decode(pixels(30, 20, new Uint8ClampedArray(30 * 20 * 4).fill(255)), 1000, Infinity);
+		expect([...(await second.scaled(10, 5))]).not.toEqual(kept);
+		second.close();
+		// a picture that fails to decode leaves the decoder free
+		await expect(decode({ type: "encoded", bytes: new ArrayBuffer(4) }, 1000, Infinity)).rejects.toThrow();
+		(await decode(pixels(2, 2), 1000, Infinity)).close();
+	});
+
 	it("makes each scaled copy in the decoder's own arrays: the same size twice is scaled once", async () => {
 		const decode = makeDecoder(async () => null);
 		const d = await decode(pixels(30, 20), 1000, Infinity);

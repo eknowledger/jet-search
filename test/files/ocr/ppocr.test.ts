@@ -569,6 +569,12 @@ describe("PP-OCR on the browser's RGBA, with arrays kept from one picture to the
 		}
 	});
 
+	it("refuses pixels that are not the size the detector's input is made from", () => {
+		const shape = { sw: 4, sh: 3, dw: 4, dh: 3 };
+		expect(() => detTensorBytes({ data: new Uint8Array(4 * 2 * 4), channels: 4 }, shape)).toThrow(/not 4 x 3/);
+		expect(() => detTensorData({ data: new Uint8Array(4 * 3 * 3), channels: 4 }, shape)).toThrow(/not 4 x 3/);
+	});
+
 	it("finds the same boxes with the labels a larger map left behind", () => {
 		const scratch = new Scratch();
 		dbBoxes(map(200, 150, [[0, 0, 200, 150, 0.9]]), 200, 150, DB_V6, scratch);

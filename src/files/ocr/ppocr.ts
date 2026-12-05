@@ -111,10 +111,16 @@ export const detShape = (iw: number, ih: number, limit: number, fixed = false): 
 	return sw >= sh ? { sw, sh, dw: L, dh: short } : { sw, sh, dw: short, dh: L };
 };
 
+/** Throws unless the pixels are a whole sw x sh picture (a copy made at another size, or since overwritten). */
+const ofSize = (pixels: Pixels, sw: number, sh: number): void => {
+	if (pixels.data.length !== sw * sh * pixels.channels) throw new Error(`the picture's pixels are not ${sw} x ${sh}`);
+};
+
 /** A picture at sw x sh into a normalised BGR NCHW tensor of dw x dh; the padding is white. */
 export const detTensorData = (pixels: Pixels, shape: DetShape, scratch: Scratch = new Scratch()): Float32Array => {
 	const { data: px, channels: c } = pixels;
 	const { sw, sh, dw, dh } = shape;
+	ofSize(pixels, sw, sh);
 	const plane = dw * dh;
 	const out = scratch.f32("det", 3 * plane);
 	const k = [1 / (255 * DET_STD[0]), 1 / (255 * DET_STD[1]), 1 / (255 * DET_STD[2])];
@@ -144,6 +150,7 @@ export const detTensorData = (pixels: Pixels, shape: DetShape, scratch: Scratch 
 export const detTensorBytes = (pixels: Pixels, shape: DetShape, scratch: Scratch = new Scratch()): Uint8Array => {
 	const { data: px, channels: c } = pixels;
 	const { sw, sh, dw, dh } = shape;
+	ofSize(pixels, sw, sh);
 	const plane = dw * dh;
 	const out = scratch.u8("det", 3 * plane);
 	if (sw !== dw || sh !== dh) out.fill(255);

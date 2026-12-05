@@ -1,4 +1,4 @@
-import { type Decode, type Decoded, lastScaled, orientedPicture } from "./core";
+import { type Decode, type Decoded, lastScaled, orientedPicture, type PictureImage } from "./core";
 import { BoxScaler, boxScale } from "./downscale";
 import { imageSize, pageSize } from "./headers";
 import { JPX_MAX_FULL_PIXELS, jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
@@ -189,7 +189,7 @@ const readUpright = (img: Decoded, matrix: readonly number[], rotate: number): D
 export const makeDecoder = (jpx: () => Promise<OpenJpegModule | null>): Decode => {
 	/** The scaled copies of every picture this decoder makes, one at a time, in the same arrays. */
 	const scratch = new Scratch();
-	return async (img, maxPixels, deadline) => {
+	const decode = async (img: PictureImage, maxPixels: number, deadline: number): Promise<Decoded> => {
 		if (img.type === "page") {
 			const bytes = new Uint8Array(img.bytes);
 			const size = pagePlan(img);
@@ -220,5 +220,25 @@ export const makeDecoder = (jpx: () => Promise<OpenJpegModule | null>): Decode =
 		// upright by its EXIF orientation, so its size may be its header's turned
 		const bmp = await createImageBitmap(new Blob([bytes]), { imageOrientation: "from-image" });
 		return decoded(bmp, maxPixels, scratch);
+	};
+	/** Whether a picture is being decoded or still open: its copies are in `scratch`. */
+	let busy = false;
+	return async (img, maxPixels, deadline) => {
+		if (busy) throw new Error("the OCR decoder's last picture is still open (it reads one at a time)");
+		busy = true;
+		let d: Decoded;
+		try {
+			d = await decode(img, maxPixels, deadline);
+		} catch (e) {
+			busy = false;
+			throw e;
+		}
+		return {
+			...d,
+			close: () => {
+				busy = false;
+				d.close();
+			},
+		};
 	};
 };
