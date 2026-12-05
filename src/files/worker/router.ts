@@ -28,7 +28,7 @@ import type {
 import type { Commit, DocStore, FileRow, Manifest, Opened } from "./store";
 import { wordsFor } from "../meaning/question";
 import { isQuestion } from "../../meaning/question";
-import { FIRST_SCRIPT_LETTER, type FoundLang, langsOfWords } from "../ocr/detect";
+import { FIRST_SCRIPT_LETTER, type FoundLang, LanguageCount } from "../ocr/detect";
 import { MeaningRoute } from "../meaning/route";
 import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackText } from "./textstore";
 
@@ -72,6 +72,8 @@ export const REST_MS = 60_000;
 /** Rows recorded per step of a catch-up or a change: 2,000 at once held a query for about 20 ms. */
 const UPSERT_STEP = 250;
 
+/** Words the languages walk takes between looks at the clock: about 1.5 ms of them on 2 million terms. */
+const LANGS_STEP = 1000;
 /** Files read per segment, and terms, at most: a batch is committed when either is reached. */
 const BATCH_FILES = 64;
 const BATCH_TERMS = 250_000;
@@ -904,17 +906,26 @@ export class DocRouter {
 	private commits = 0;
 	private langsSeen: { at: number; langs: FoundLang[] } | null = null;
 
-	/** The languages the indexed words are written in (scripts only); worked out again after a commit. */
-	langs(): FoundLang[] {
-		if (this.langsSeen && this.langsSeen.at === this.commits) return this.langsSeen.langs;
-		// Each segment's terms from the first letter of another script on, walked together: each word once,
-		// one at a time (a Set of them all held every term of the index as a string).
+	/**
+	 * The languages the indexed words are written in (scripts only); worked out again after a commit. Each
+	 * segment's terms from the first letter of another script on are walked together, each word once, in
+	 * steps: queries are answered between them (2 million terms take about 0.7 s).
+	 */
+	async langs(): Promise<FoundLang[]> {
+		const at = this.commits;
+		if (this.langsSeen && this.langsSeen.at === at) return this.langsSeen.langs;
 		const lists: KeyedList[] = this.engine.segments.map((s) => {
 			const from = s.table.lowerBound(FIRST_SCRIPT_LETTER);
 			return { size: s.termCount - from, key: (i) => s.table.term(from + i) };
 		});
-		const langs = langsOfWords(keysOf(unionKeys(lists)));
-		this.langsSeen = { at: this.commits, langs };
+		const count = new LanguageCount();
+		let n = 0;
+		for (const w of keysOf(unionKeys(lists))) {
+			count.add(w);
+			if (++n % LANGS_STEP === 0) await this.pace();
+		}
+		const langs = count.languages();
+		this.langsSeen = { at, langs };
 		return langs;
 	}
 

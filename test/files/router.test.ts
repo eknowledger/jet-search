@@ -67,7 +67,29 @@ describe("doc router: what the window asks", () => {
 		await r.idle();
 		const inner = r as unknown as { engine: { segments: unknown[] } };
 		expect(inner.engine.segments.length).toBe(2);
-		expect(r.langs()).toEqual([{ tag: "el", words: 45 }]);
+		expect(await r.langs()).toEqual([{ tag: "el", words: 45 }]);
+	});
+
+	it("tells the languages in steps, giving queries their turn between them", async () => {
+		const letters = "αβγδεζηθικλμνξοπ";
+		const words = Array.from(
+			{ length: 4000 },
+			(_, i) => `${letters[i % 16]}${letters[(i >> 4) % 16]}${letters[i >> 8]}ω`,
+		);
+		const v = new Vault().put("Docs/greek.txt", words.join(" "));
+		let turns = 0;
+		const r = router(v, memoryDocStore(), {
+			budgetMs: 0,
+			yieldNow: () => {
+				turns++;
+				return Promise.resolve();
+			},
+		});
+		await r.diff(v.items(), true);
+		await r.idle();
+		const before = turns;
+		expect(await r.langs()).toEqual([{ tag: "el", words: 4000 }]);
+		expect(turns - before).toBeGreaterThanOrEqual(3);
 	});
 
 	it("lets the engine's query scratch go a minute after the last query", async () => {
