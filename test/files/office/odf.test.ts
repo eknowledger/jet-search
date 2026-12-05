@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { flatOdfReader, odfReader } from "../../../src/files/readers/office/odf";
-import { allText, ctx, makeZip, read, utf8 } from "./helpers";
+import { allText, capped, ctx, makeZip, read, utf8 } from "./helpers";
 import { robustness } from "./robustness";
 
 const NS =
@@ -43,6 +43,62 @@ describe("odf", () => {
 			["Budget", "Kiosk\t12.50\t7"],
 		]);
 		expect(r.meta.count).toBe(2);
+	});
+
+	/** Sheets of rows of two cells, the second a number shown formatted, and a text box outside the cells. */
+	const ledger = (sheets: Array<[name: string, rows: number]>): string =>
+		"<office:spreadsheet>" +
+		sheets
+			.map(
+				([name, rows]) =>
+					`<table:table table:name="${name}"><table:shapes><draw:frame><draw:text-box><text:p>${name} box</text:p></draw:text-box></draw:frame></table:shapes>` +
+					Array.from(
+						{ length: rows },
+						(_, i) =>
+							`<table:table-row><table:table-cell office:value-type="string"><text:p>${name} entry ${i + 1} of the harbour ledger</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="${i * 3}.5"><text:p>${i * 3},50</text:p></table:table-cell></table:table-row>`,
+					).join("") +
+					"</table:table>",
+			)
+			.join("") +
+		"</office:spreadsheet>";
+
+	it("keeps no sheet text past the output cap, with the text the whole read cut at the cap gives, every sheet named", async () => {
+		const bytes = odf(
+			"spreadsheet",
+			ledger([
+				["Walnut", 900],
+				["Hazel", 900],
+				["Nebula", 5],
+			]),
+		);
+		const whole = await read(odfReader, bytes, "ods");
+		expect(whole.flags).toEqual([]);
+		for (const [maxChars, maxUnits] of [
+			[20_000, 60],
+			[50_000, 1000],
+			[30, 1000],
+		] as const) {
+			const cut = await read(odfReader, bytes, "ods", { maxOutputChars: maxChars, maxUnits });
+			expect(cut.units, `${maxChars} ${maxUnits}`).toEqual(capped(whole.units, maxChars, maxUnits));
+			expect(cut.flags).toEqual(["truncated"]);
+			expect(cut.meta.count).toBe(3);
+		}
+	});
+
+	it("reads a long text document in flat pieces, with the same text", async () => {
+		const paras = Array.from(
+			{ length: 6000 },
+			(_, i) => `<text:p><text:span>atlas ${i} </text:span><text:span>kiosk</text:span><text:tab/>moon</text:p>`,
+		).join("");
+		const r = await read(odfReader, odf("text", `<office:text>${paras}</office:text>`), "odt");
+		const want = Array.from({ length: 6000 }, (_, i) => `atlas ${i} kiosk\tmoon\n`).join("");
+		expect(
+			r.units
+				.filter((u) => u.label.startsWith("document"))
+				.map((u) => u.text)
+				.join("\n")
+				.replace(/\s+/g, " "),
+		).toBe(want.replace(/\s+/g, " "));
 	});
 
 	it("reads a presentation, one unit per slide", async () => {

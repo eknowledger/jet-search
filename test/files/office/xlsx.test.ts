@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { xlsxReader } from "../../../src/files/readers/office/xlsx";
-import type { FileUnit } from "../../../src/files/readers/types";
-import { allText, makeZip, read, wordsOf } from "./helpers";
+import { allText, capped, makeZip, read, wordsOf } from "./helpers";
 import { robustness } from "./robustness";
 
 const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
@@ -125,28 +124,6 @@ describe("xlsx", () => {
 					`<row r="${i + 1}"><c r="A${i + 1}" t="inlineStr"><is><t>${word} entry ${i + 1} of the harbour ledger</t></is></c><c r="B${i + 1}" s="1"><v>${i * 3}.5</v></c></row>`,
 			).join(""),
 		);
-
-	/** The units a sink with these caps keeps of `units`, as the reader's sink cuts them. */
-	const capped = (units: FileUnit[], maxChars: number, maxUnits: number): FileUnit[] => {
-		const out: FileUnit[] = [];
-		let chars = 0;
-		for (const u of units) {
-			if (out.length >= maxUnits) break;
-			const room = maxChars - chars;
-			if (u.text.length > room) {
-				out.push({ n: u.n, label: u.label, text: u.text.slice(0, Math.max(0, room)) });
-				break;
-			}
-			if (u.extra !== undefined && u.text.length + u.extra.length > room) {
-				const extra = u.extra.slice(0, Math.max(0, room - u.text.length));
-				out.push({ n: u.n, label: u.label, text: u.text, ...(extra ? { extra } : {}) });
-				break;
-			}
-			chars += u.text.length + (u.extra?.length ?? 0);
-			out.push(u);
-		}
-		return out;
-	};
 
 	it("stops reading sheets once the output is full, with the text the whole read cut at the cap gives", async () => {
 		const bytes = book([

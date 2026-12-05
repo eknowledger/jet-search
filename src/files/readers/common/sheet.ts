@@ -22,7 +22,7 @@ export type SheetUnitText = { text: string; anchors: { off: Uint32Array; row: Ui
  * offset, row and column (where the sheet is cut into blocks of rows).
  */
 export class SheetText {
-	private readonly text = new FlatText();
+	private readonly out = new FlatText();
 	private lastRow = -1;
 	private n = 0;
 	private off = new Uint32Array(1024);
@@ -31,7 +31,7 @@ export class SheetText {
 
 	/** Characters so far. */
 	get length(): number {
-		return this.text.length;
+		return this.out.length;
 	}
 
 	/** Cells so far. */
@@ -46,9 +46,9 @@ export class SheetText {
 
 	/** Adds a cell's text after the cells before it; returns the cell's offset in the text. */
 	add(r: number, c: number, text: string): number {
-		if (this.lastRow === r) this.text.push("\t");
+		if (this.lastRow === r) this.out.push("\t");
 		else {
-			if (this.lastRow >= 0) this.text.push("\n");
+			if (this.lastRow >= 0) this.out.push("\n");
 			this.lastRow = r;
 		}
 		if (this.n === this.off.length) {
@@ -56,20 +56,25 @@ export class SheetText {
 			this.row = grown(this.row);
 			this.col = grown(this.col);
 		}
-		const at = this.text.length;
+		const at = this.out.length;
 		this.off[this.n] = at;
 		this.row[this.n] = r;
 		this.col[this.n] = c;
 		this.n++;
-		this.text.push(text);
+		this.out.push(text);
 		return at;
+	}
+
+	/** Text that is no cell's (a paragraph outside the cells), added as it is. */
+	text(s: string): void {
+		this.out.push(s);
 	}
 
 	/** The text and the cells' positions so far; the builder is empty again. */
 	take(): SheetUnitText {
 		const n = this.n;
 		const out: SheetUnitText = {
-			text: this.text.take(),
+			text: this.out.take(),
 			anchors: { off: this.off.slice(0, n), row: this.row.slice(0, n), col: this.col.slice(0, n) },
 		};
 		this.lastRow = -1;

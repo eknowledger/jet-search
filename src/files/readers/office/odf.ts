@@ -6,12 +6,22 @@
  */
 
 import { CapError, guard, isCap, newDoc, type Doc, type DocUnit } from "../common/doc";
+import { FlatText } from "../common/flat";
 import { scanEntry } from "../common/parts";
+import { SheetText } from "../common/sheet";
 import { attr, XmlScanner, type XmlHandlers } from "../common/xml";
 import type { Zip } from "../common/zip";
 import { decodeFile } from "../enc/encoding";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
-import { addSheetBlocks, addSliced, checkDeadline, finish, readOfficeZip, startSink } from "./zipkind";
+import {
+	addSheetBlocks,
+	addSliced,
+	checkDeadline,
+	finish,
+	readOfficeZip,
+	sheetCharsNeeded,
+	startSink,
+} from "./zipkind";
 
 type OdfKind = "odt" | "ods" | "odp" | "odg";
 
@@ -31,10 +41,21 @@ const SKIP_ELEMENTS = new Set([
 	"text:note-citation",
 ]);
 
-const handlers = (kind: OdfKind): { h: XmlHandlers; finish: () => DocUnit[] } => {
+/**
+ * The content's handlers, and the units once it is read. Text gathers in flat pieces (a long document is
+ * hundreds of thousands of runs), a sheet's cells with their positions. Sheet text past `needed` characters
+ * (all sheets so far) never reaches the result: from the first row past it no text is kept, but the rest is
+ * still read for the sheet names (unit 0) and counted against the cell cap, as before.
+ */
+const handlers = (kind: OdfKind, needed = Infinity): { h: XmlHandlers; finish: () => DocUnit[] } => {
 	const units: DocUnit[] = [];
 	const tableNames: string[] = [];
-	let cur: DocUnit = { ref: kind === "ods" ? "sheet" : kind === "odp" ? "slide" : "document", text: "" };
+	let cur: { ref: string; label?: string } = {
+		ref: kind === "ods" ? "sheet" : kind === "odp" ? "slide" : "document",
+	};
+	/** The current unit's text (text, slides, drawings), and a sheet's cells. */
+	const body = new FlatText();
+	const cells = new SheetText();
 	let para = "";
 	let skip = 0;
 	// spreadsheet state
@@ -48,28 +69,29 @@ const handlers = (kind: OdfKind): { h: XmlHandlers; finish: () => DocUnit[] } =>
 	let rowRep = 1;
 	const maxCells = 5e6;
 	let total = 0;
-	let offs: number[] = [];
-	let rows: number[] = [];
-	let cols: number[] = [];
-	let lastRow = -1;
 	let sheetName: string | undefined;
 	let slideN = 0;
+	/** Sheet text so far, of the sheets already ended; and whether the sheets are past what the result holds. */
+	let before = 0;
+	let full = false;
+	const add = (s: string): void => {
+		if (kind !== "ods") body.push(s);
+		else if (!full) cells.text(s);
+	};
 	const flushPara = (): void => {
 		if (inCell) cellVal += (cellVal && para ? "\n" : "") + para;
-		else cur.text += para + "\n";
+		else {
+			add(para);
+			add("\n");
+		}
 		para = "";
 	};
 	const endSheet = (): void => {
-		if (cur.text) {
-			cur.ref = sheetName ?? "";
-			cur.anchors = { off: Uint32Array.from(offs), row: Uint32Array.from(rows), col: Uint16Array.from(cols) };
-			units.push(cur);
+		if (cells.length) {
+			before += cells.length;
+			units.push({ ref: sheetName ?? "", ...cells.take() });
 		}
-		cur = { ref: "", text: "" };
-		offs = [];
-		rows = [];
-		cols = [];
-		lastRow = -1;
+		cur = { ref: "" };
 	};
 	const closeCell = (): void => {
 		if (kind === "ods" && inCell) {
@@ -77,18 +99,15 @@ const handlers = (kind: OdfKind): { h: XmlHandlers; finish: () => DocUnit[] } =>
 			if (!cellVal) cellVal = cellAttr; // the displayed text wins; the stored value is the fallback
 			if (cellVal && cellType !== "void") {
 				if (total++ > maxCells) throw new CapError("cells");
-				if (lastRow === row) cur.text += "\t";
-				else {
-					if (lastRow >= 0) cur.text += "\n";
-					lastRow = row;
+				if (!full) {
+					const startsRow = cells.startsRow(row);
+					const at = cells.add(row, col, cellVal);
+					// The first cell of a row past what the result can hold: the block before it closes.
+					if (startsRow && before + at > needed) full = true;
 				}
-				offs.push(cur.text.length);
-				rows.push(row);
-				cols.push(col);
-				cur.text += cellVal;
 			}
 			col += cellRep - 1;
-		} else if (kind !== "ods") cur.text += "\t";
+		} else if (kind !== "ods") add("\t");
 	};
 	const h: XmlHandlers = {
 		open(n, a, sc) {
@@ -148,7 +167,9 @@ const handlers = (kind: OdfKind): { h: XmlHandlers; finish: () => DocUnit[] } =>
 				case "draw:page":
 					if (kind === "odp") {
 						slideN++;
-						cur = { ref: "slide " + String(slideN), text: "" };
+						// what came before the slide is not its text
+						body.take();
+						cur = { ref: "slide " + String(slideN) };
 						const nm = attr(a, "draw:name");
 						if (nm !== undefined) cur.label = nm;
 					}
@@ -174,15 +195,15 @@ const handlers = (kind: OdfKind): { h: XmlHandlers; finish: () => DocUnit[] } =>
 					break;
 				case "table:table-row":
 					if (kind === "ods") row += (rowRep || 1) - 1;
-					else cur.text += "\n";
+					else add("\n");
 					break;
 				case "table:table":
 					if (kind === "ods") endSheet();
 					break;
 				case "draw:page":
 					if (kind === "odp") {
-						units.push(cur);
-						cur = { ref: "", text: "" };
+						units.push({ ...cur, text: body.take() });
+						cur = { ref: "" };
 					}
 					break;
 			}
@@ -194,7 +215,10 @@ const handlers = (kind: OdfKind): { h: XmlHandlers; finish: () => DocUnit[] } =>
 	return {
 		h,
 		finish: () => {
-			if ((kind === "odt" || kind === "odg") && cur.text.trim()) units.push(cur);
+			if (kind === "odt" || kind === "odg") {
+				const text = body.take();
+				if (text.trim()) units.push({ ...cur, text });
+			}
 			if (kind === "ods" && tableNames.length) units.unshift({ ref: "sheet names", text: tableNames.join("\n") });
 			return units;
 		},
@@ -226,12 +250,12 @@ const toOdfResult = (doc: Doc, kind: OdfKind, ctx: ReadContext): FileReadResult 
 };
 
 /** A flat (single XML file) OpenDocument file. */
-export const extractFlatOdf = (xml: string, deadline?: number): { doc: Doc; kind: OdfKind } => {
+export const extractFlatOdf = (xml: string, deadline?: number, needed?: number): { doc: Doc; kind: OdfKind } => {
 	const mt = /office:mimetype="([^"]+)"/.exec(xml.slice(0, 4000));
 	const m = mt ? mt[1]! : "";
 	const kind: OdfKind = /spreadsheet/.test(m) ? "ods" : /presentation/.test(m) ? "odp" : "odt";
 	const doc = newDoc(kind);
-	const { h, finish: done } = handlers(kind);
+	const { h, finish: done } = handlers(kind, needed);
 	const sc = new XmlScanner(h, { deadline });
 	try {
 		for (let i = 0; i < xml.length; i += 1 << 20) sc.write(xml.slice(i, i + (1 << 20)));
@@ -277,7 +301,7 @@ export const odfFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadRe
 	}
 	const content = zip.get("content.xml");
 	if (!content) throw new Error("no content part");
-	const { h, finish: done } = handlers(kind);
+	const { h, finish: done } = handlers(kind, sheetCharsNeeded(ctx));
 	try {
 		await scanEntry(zip, content, h);
 	} catch (e) {
@@ -298,7 +322,7 @@ export const flatOdfReader: FileReader = {
 			checkDeadline(ctx);
 			const d = decodeFile(bytes);
 			if (!d) throw new Error("binary");
-			const { doc, kind } = extractFlatOdf(d.text, ctx.deadline);
+			const { doc, kind } = extractFlatOdf(d.text, ctx.deadline, sheetCharsNeeded(ctx));
 			return toOdfResult(doc, kind, ctx);
 		}),
 };

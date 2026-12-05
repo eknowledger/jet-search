@@ -1,7 +1,7 @@
 // Shared by the file reader tests: tiny zips built in the test, a read context, and the text of a result.
 import { crc32 as zcrc32, deflateRawSync } from "node:zlib";
 import { makeContext } from "../../../src/files/readers/common/budget";
-import type { FileReader, FileReadResult, ReadContext, ReadLimits } from "../../../src/files/readers/types";
+import type { FileReader, FileReadResult, FileUnit, ReadContext, ReadLimits } from "../../../src/files/readers/types";
 
 const enc = new TextEncoder();
 
@@ -84,3 +84,25 @@ export const wordsOf = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{
 
 export const read = async (reader: FileReader, bytes: Uint8Array, ext: string, limits: Partial<ReadLimits> = {}) =>
 	await reader.read(bytes, ctx(ext, limits));
+
+/** The units a sink with these caps keeps of `units`, as the reader's sink cuts them. */
+export const capped = (units: FileUnit[], maxChars: number, maxUnits: number): FileUnit[] => {
+	const out: FileUnit[] = [];
+	let chars = 0;
+	for (const u of units) {
+		if (out.length >= maxUnits) break;
+		const room = maxChars - chars;
+		if (u.text.length > room) {
+			out.push({ n: u.n, label: u.label, text: u.text.slice(0, Math.max(0, room)) });
+			break;
+		}
+		if (u.extra !== undefined && u.text.length + u.extra.length > room) {
+			const extra = u.extra.slice(0, Math.max(0, room - u.text.length));
+			out.push({ n: u.n, label: u.label, text: u.text, ...(extra ? { extra } : {}) });
+			break;
+		}
+		chars += u.text.length + (u.extra?.length ?? 0);
+		out.push(u);
+	}
+	return out;
+};

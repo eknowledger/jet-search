@@ -55,6 +55,15 @@ describe("sheet text", () => {
 		expect(s.take().text).toBe("Kiosk");
 	});
 
+	it("keeps text that is no cell's in its place, the cells after it counted from it", () => {
+		const s = new SheetText();
+		s.text("Atlas box\n");
+		expect(s.add(1, 1, "Cobalt")).toBe(10);
+		s.text("aside\n");
+		expect(s.add(1, 2, "Walnut")).toBe(23);
+		expect(s.take()).toMatchObject({ text: "Atlas box\nCobaltaside\n\tWalnut" });
+	});
+
 	it("gives the same text and positions as adding to one string, for a sheet of many cells", () => {
 		let seed = 3;
 		const rnd = (n: number): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
