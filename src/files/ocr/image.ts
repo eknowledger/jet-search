@@ -1,5 +1,5 @@
 import { type Decode, type Decoded, lastScaled, orientedPicture, type PictureImage } from "./core";
-import { BoxScaler, boxScale } from "./downscale";
+import { Resampler, resample } from "./downscale";
 import { imageSize, pageSize } from "./headers";
 import { JPX_MAX_FULL_PIXELS, jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
 import { Scratch } from "./ppocr";
@@ -92,7 +92,7 @@ const pixelsOf = (bmp: ImageBitmap): ImageData => {
  * come, so its full RGBA is never in memory.
  */
 const scaleBitmap = <T extends Uint8Array | Uint8ClampedArray>(bmp: ImageBitmap, w: number, h: number, out: T): T => {
-	const scaler = new BoxScaler(bmp.width, bmp.height, w, h, out);
+	const scaler = new Resampler(bmp.width, bmp.height, w, h, out);
 	const band = Math.min(BAND_ROWS, bmp.height);
 	const c = new OffscreenCanvas(bmp.width, band);
 	try {
@@ -141,7 +141,7 @@ const decoded = (bmp: ImageBitmap, maxPixels: number, scratch: Scratch): Decoded
 	// the last size asked is kept: the checker's second look and the detector share it
 	const scaler = lastScaled(async (sw, sh) => {
 		const out = scratch.u8("scaled", sw * sh * 4);
-		return rgba ? boxScale(rgba, sw, sh, out) : scaleBitmap(bitmap(), sw, sh, out);
+		return rgba ? resample(rgba, sw, sh, out) : scaleBitmap(bitmap(), sw, sh, out);
 	});
 	return {
 		width: w,

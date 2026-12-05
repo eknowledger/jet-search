@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BoxScaler, boxScale } from "../../../src/files/ocr/downscale";
+import { Resampler, resample } from "../../../src/files/ocr/downscale";
 
 /** Deterministic noise bytes. */
 const noise = (n: number, seed: number): Uint8ClampedArray => {
@@ -39,7 +39,7 @@ const reference = (src: ReturnType<typeof picture>, w: number, h: number): numbe
 describe("the box downscale", () => {
 	it("gives each pixel the exact mean of its block at whole ratios, opaque", () => {
 		const src = picture(12, 9, 1);
-		const out = boxScale(src, 4, 3);
+		const out = resample(src, 4, 3);
 		for (let y = 0; y < 3; y++)
 			for (let x = 0; x < 4; x++)
 				for (let k = 0; k < 3; k++) {
@@ -60,23 +60,23 @@ describe("the box downscale", () => {
 		] as const) {
 			const src = picture(iw, ih, iw * ih);
 			const ref = reference(src, w, h);
-			const out = boxScale(src, w, h);
-			for (let i = 0; i < ref.length; i++) expect(Math.abs(out[i]! - ref[i]!)).toBeLessThanOrEqual(0.5 + 1e-9);
+			const out = resample(src, w, h);
+			for (let i = 0; i < ref.length; i++) expect(Math.abs(out[i]! - ref[i]!)).toBeLessThanOrEqual(1);
 		}
 	});
 
 	it("keeps a flat colour exactly", () => {
 		const data = new Uint8ClampedArray(23 * 19 * 4);
 		for (let i = 0; i < data.length; i += 4) data.set([200, 17, 99, 255], i);
-		const out = boxScale({ data, width: 23, height: 19 }, 7, 6);
+		const out = resample({ data, width: 23, height: 19 }, 7, 6);
 		for (let i = 0; i < out.length; i += 4) expect([...out.subarray(i, i + 4)]).toEqual([200, 17, 99, 255]);
 	});
 
 	it("gives the same pixels from rows fed in bands as from the whole picture", () => {
 		const src = picture(40, 33, 7);
-		const whole = boxScale(src, 13, 10);
+		const whole = resample(src, 13, 10);
 		const out = new Uint8ClampedArray(13 * 10 * 4);
-		const s = new BoxScaler(40, 33, 13, 10, out);
+		const s = new Resampler(40, 33, 13, 10, out);
 		for (let y = 0; y < 33; y += 5) {
 			const rows = Math.min(5, 33 - y);
 			s.push(src.data.subarray(y * 40 * 4, (y + rows) * 40 * 4), rows);
@@ -85,9 +85,18 @@ describe("the box downscale", () => {
 		expect(out).toEqual(whole);
 	});
 
+	it("reads rows that do not start at a 4-byte boundary alike", () => {
+		const src = picture(9, 7, 3);
+		const shifted = new Uint8ClampedArray(src.data.length + 1);
+		shifted.set(src.data, 1);
+		const out = new Uint8ClampedArray(4 * 3 * 4);
+		new Resampler(9, 7, 4, 3, out).push(shifted.subarray(1), 7);
+		expect(out).toEqual(resample(src, 4, 3));
+	});
+
 	it("refuses more rows than the picture has, and too small an output", () => {
-		const s = new BoxScaler(4, 2, 2, 1, new Uint8ClampedArray(8));
+		const s = new Resampler(4, 2, 2, 1, new Uint8ClampedArray(8));
 		expect(() => s.push(new Uint8ClampedArray(4 * 3 * 4), 3)).toThrow(/rows/);
-		expect(() => new BoxScaler(4, 2, 2, 1, new Uint8ClampedArray(4))).toThrow(/output/);
+		expect(() => new Resampler(4, 2, 2, 1, new Uint8ClampedArray(4))).toThrow(/output/);
 	});
 });

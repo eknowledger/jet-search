@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { boxScale } from "../../../src/files/ocr/downscale";
+import { resample } from "../../../src/files/ocr/downscale";
 import { makeDecoder } from "../../../src/files/ocr/image";
 
 /** A bitmap of RGBA pixels, which says when it is closed. */
@@ -107,7 +107,7 @@ describe("decoding a picture for OCR", () => {
 		expect(d.rgba().data).toEqual(src);
 		expect(made[0]?.closed).toBe(true);
 		// a scaled copy, by Jet's box filter, from the pixels read
-		expect([...(await d.scaled(10, 5))]).toEqual([...boxScale({ data: src, width: 30, height: 20 }, 10, 5)]);
+		expect([...(await d.scaled(10, 5))]).toEqual([...resample({ data: src, width: 30, height: 20 }, 10, 5)]);
 	});
 
 	it("scales a picture over the cap down as its rows are read, a band at a time, never by the browser", async () => {
@@ -116,7 +116,7 @@ describe("decoding a picture for OCR", () => {
 		const d = await makeDecoder(async () => null)(img, 6000, Infinity);
 		expect(d.width * d.height).toBeLessThanOrEqual(6000);
 		const rgba = d.rgba();
-		expect(rgba.data).toEqual(boxScale({ data: src, width: 40, height: 600 }, d.width, d.height));
+		expect(rgba.data).toEqual(resample({ data: src, width: 40, height: 600 }, d.width, d.height));
 		// bands of at most 256 rows, every row once
 		expect(FakeCanvas.reads).toEqual([256, 256, 88]);
 		expect(made[0]?.closed).toBe(true);
@@ -126,7 +126,7 @@ describe("decoding a picture for OCR", () => {
 		const img = pixels(40, 600);
 		const src = new Uint8ClampedArray(img.data.slice(0));
 		const d = await makeDecoder(async () => null)(img, 1e6, Infinity);
-		expect([...(await d.scaled(8, 120))]).toEqual([...boxScale({ data: src, width: 40, height: 600 }, 8, 120)]);
+		expect([...(await d.scaled(8, 120))]).toEqual([...resample({ data: src, width: 40, height: 600 }, 8, 120)]);
 		expect(FakeCanvas.reads).toEqual([256, 256, 88]);
 		expect(made[0]?.closed).toBe(false);
 		// PP-OCR asks for the picture: read whole, once, and then its copies come from it
