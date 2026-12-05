@@ -16,8 +16,8 @@ describe("the runtime's GPU buffer pool", () => {
 		expect(Math.max(...kept)).toBeLessThanOrEqual(GPU_POOL_MAX);
 	});
 
-	it("leaves a runtime without that table as it is", () => {
-		const src = "x=new Map([[1,2]]);";
-		expect(capGpuPool(src)).toBe(src);
+	it("refuses a runtime without that table, or with two, rather than keep every buffer unnoticed", () => {
+		expect(() => capGpuPool("x=new Map([[1,2]]);")).toThrow(/OCR runtime/);
+		expect(() => capGpuPool(`a=1;${TABLE};${TABLE}`)).toThrow(/OCR runtime/);
 	});
 });

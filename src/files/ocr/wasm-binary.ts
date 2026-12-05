@@ -5,6 +5,7 @@
  * scope). Nothing reads them again (the compiled module is kept apart), so each lets go of them once the
  * instance is made. Each change is made only to the code it was written for: other code is refused.
  */
+import { onlyAt, replaceOnce } from "./runtime-patch";
 
 /** The loader: where it keeps the bytes it was given, and where it hands on the instance it made. */
 const LOADER_KEEPS = "f.wasmBinary&&(ta=f.wasmBinary);";
@@ -16,21 +17,17 @@ const RUNTIME_READS = "c=r.wasmBinary,";
 const RUNTIME_READY = "rl=b,m(),d&&URL.revokeObjectURL(d)";
 const RUNTIME_DROPS = "rl=b,c=void 0,m(),d&&URL.revokeObjectURL(d)";
 
-const once = (src: string, part: string): boolean => {
-	const at = src.indexOf(part);
-	return at >= 0 && src.indexOf(part, at + 1) < 0;
-};
+const LOADER = "OCR runtime's wasm loader";
+const RUNTIME = "OCR runtime";
 
 /** The wasm loader's code, letting go of the binary once instantiated. Throws on any other code. */
 export const dropLoaderBinary = (src: string): string => {
-	if (!once(src, LOADER_KEEPS) || !once(src, LOADER_MADE))
-		throw new Error("the OCR runtime's wasm loader is not the expected one");
-	return src.replace(LOADER_MADE, LOADER_DROPS);
+	onlyAt(src, LOADER_KEEPS, LOADER);
+	return replaceOnce(src, LOADER_MADE, LOADER_DROPS, LOADER);
 };
 
 /** The runtime's code, letting go of the binary once its wasm backend started. Throws on any other code. */
 export const dropRuntimeBinary = (src: string): string => {
-	if (!once(src, RUNTIME_READS) || !once(src, RUNTIME_READY))
-		throw new Error("the OCR runtime is not the expected one");
-	return src.replace(RUNTIME_READY, RUNTIME_DROPS);
+	onlyAt(src, RUNTIME_READS, RUNTIME);
+	return replaceOnce(src, RUNTIME_READY, RUNTIME_DROPS, RUNTIME);
 };

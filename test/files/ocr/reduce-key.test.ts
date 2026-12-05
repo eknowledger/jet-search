@@ -13,8 +13,12 @@ describe("the runtime's reduce shaders", () => {
 		expect(out.endsWith(";y=2")).toBe(true);
 	});
 
-	it("leaves a runtime without that program as it is", () => {
-		const src = "return{name:r,shaderCache:e,getShaderSource:y=>{}}";
-		expect(keyReduceShaders(src)).toBe(src);
+	it("refuses a runtime without that program, rather than run another size's shader unnoticed", () => {
+		expect(() => keyReduceShaders("return{name:r,shaderCache:e,getShaderSource:y=>{}}")).toThrow(/OCR runtime/);
+		const head = PROGRAM.slice(0, PROGRAM.indexOf("l.forEach"));
+		// its cache key missing, before it, or twice
+		expect(() => keyReduceShaders(head)).toThrow(/OCR runtime/);
+		expect(() => keyReduceShaders(`return{name:r,shaderCache:e,getShaderSource:0};${head}`)).toThrow(/OCR runtime/);
+		expect(() => keyReduceShaders(`${PROGRAM};${PROGRAM}`)).toThrow(/OCR runtime/);
 	});
 });
