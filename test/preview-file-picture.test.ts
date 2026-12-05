@@ -565,6 +565,19 @@ describe("the file itself in the preview", () => {
 		expect(left()).toBe("93.3px");
 	});
 
+	it("draws a page of any shape within the longest side a canvas can have", async () => {
+		vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+		vi.stubGlobal("devicePixelRatio", 2);
+		fakePdf({ page: { width: 10, height: 200_000 } });
+		const p = new Preview(new App() as never, document.body, () => {});
+		p.showFile(new TFile("Files/ribbon.pdf"), pdfRow(), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		const canvas = p.el.querySelector<HTMLCanvasElement>(".fx-pv-pic.is-drawn canvas")!;
+		expect(canvas.height).toBe(32_767);
+		expect(canvas.width).toBeGreaterThan(0);
+	});
+
 	it("leaves the text alone when the page cannot be drawn (a password, a file too large)", async () => {
 		fakePdf({ fail: true });
 		const p = new Preview(new App() as never, document.body, () => {});

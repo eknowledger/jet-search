@@ -49,10 +49,19 @@ const MAX_DPR = 2;
  * by a theme is drawn a little less sharp past this, rather than in tens of MB more.
  */
 export const MAX_CANVAS_PIXELS = 4_000_000;
+/** The longest side a canvas can have in Chromium, in pixels (a page as thin as a ribbon would pass it). */
+const MAX_CANVAS_SIDE = 32_767;
 
-/** The scale a page `width` × `height` points is drawn at: `css` pixels wide at `dpr`, within the pixel cap. */
+/**
+ * The scale a page `width` × `height` points is drawn at: `css` pixels wide at `dpr`, within the pixel cap
+ * and the longest side.
+ */
 const drawScale = (width: number, height: number, css: number, dpr: number): number =>
-	Math.min((css / width) * dpr, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)));
+	Math.min(
+		(css / width) * dpr,
+		Math.sqrt(MAX_CANVAS_PIXELS / (width * height)),
+		MAX_CANVAS_SIDE / Math.max(width, height),
+	);
 
 /** Letters of scripts the index does not cut at spaces: Han, kana, Hangul, Thai, Lao, Khmer, Myanmar, Tibetan. */
 const UNSPACED =
