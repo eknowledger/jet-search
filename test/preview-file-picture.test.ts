@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, pdfJs, TFile } from "obsidian";
-import { markBoxes, MAX_CANVAS_PIXELS, PICTURE_MAX_BYTES, type TextItem } from "../src/preview/file-picture";
+import {
+	FilePicture,
+	freePictures,
+	markBoxes,
+	MAX_CANVAS_PIXELS,
+	type PdfJsLib,
+	PICTURE_MAX_BYTES,
+	type TextItem,
+} from "../src/preview/file-picture";
 import { Preview } from "../src/preview/preview";
 
 const item = (str: string, x: number, y: number, size = 10, turned = false): TextItem => ({
@@ -179,6 +187,7 @@ describe("the file itself in the preview", () => {
 	afterEach(() => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
 		pdfJs.lib = null;
 		document.body.empty();
 	});
@@ -381,6 +390,67 @@ describe("the file itself in the preview", () => {
 		expect(live()).toEqual([wide]);
 	});
 
+	it("draws the page again for a screen of another pixel ratio, and for the file changed since", async () => {
+		vi.stubGlobal("devicePixelRatio", 1);
+		const calls = fakePdf();
+		const p = new Preview(new App() as never, document.body, () => {});
+		const file = new TFile("Files/UN/resolution.pdf");
+		p.showFile(file, pdfRow(2), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		vi.stubGlobal("devicePixelRatio", 2);
+		p.showFile(file, { ...pdfRow(2), terms: ["change"] }, 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls).toMatchObject({ open: 1, rendered: 2 });
+		const sharp = p.el.querySelector<HTMLCanvasElement>(".fx-pv-pic.is-drawn canvas")!;
+		expect(live()).toEqual([sharp]);
+		file.stat = { ...file.stat, mtime: 5 };
+		p.showFile(file, pdfRow(2), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls).toMatchObject({ open: 2, destroyed: 1, rendered: 3 });
+		expect(live()).toHaveLength(1);
+		expect(live()[0]).not.toBe(sharp);
+	});
+
+	it("frees the page kept for a narrower preview once it is drawn anew, even when that drawing is given up", async () => {
+		const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+		const calls = fakePdf({ hold: true });
+		const p = new Preview(new App() as never, document.body, () => {});
+		const file = new TFile("Files/UN/resolution.pdf");
+		p.showFile(file, pdfRow(2), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		calls.finish();
+		await flush();
+		const narrow = p.el.querySelector<HTMLCanvasElement>(".fx-pv-pic.is-drawn canvas")!;
+		width.mockReturnValue(500);
+		p.showFile(file, pdfRow(2), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(narrow.width).toBe(0);
+		const unit = { n: 1, label: "page 1", text: "the lentil soup", marks: [] };
+		p.showFile(new TFile("Files/a.docx"), { badge: "DOCX", kind: "docx", pages: 1, units: [unit] }, 1);
+		await flush();
+		expect(calls.cancelled).toBe(1);
+		expect(live()).toHaveLength(0);
+	});
+
+	it("draws a page again rather than show a kept canvas freed under it", async () => {
+		const calls = fakePdf();
+		const picture = new FilePicture(async () => pdfJs.lib as PdfJsLib);
+		const o = { url: "app://local/a.pdf", key: "a.pdf:0", size: 1000, n: 2, terms: ["climate"] };
+		const first = document.body.createDiv();
+		expect(await picture.pdf(o, first, () => true)).toBe(true);
+		freePictures(first);
+		const second = document.body.createDiv();
+		expect(await picture.pdf(o, second, () => true)).toBe(true);
+		expect(calls.rendered).toBe(2);
+		expect(second.querySelector("canvas")!.width).toBeGreaterThan(0);
+		picture.close();
+	});
+
 	it("frees the drawn page when another of the file's pages is picked, or a note is shown", async () => {
 		const calls = fakePdf();
 		const p = new Preview(new App() as never, document.body, () => {});
@@ -493,7 +563,6 @@ describe("the file itself in the preview", () => {
 		expect(scroll.width * scroll.height).toBeGreaterThan(MAX_CANVAS_PIXELS * 0.99);
 		expect(scroll.height / scroll.width).toBeCloseTo(50, 1);
 		expect(left()).toBe("93.3px");
-		vi.unstubAllGlobals();
 	});
 
 	it("leaves the text alone when the page cannot be drawn (a password, a file too large)", async () => {

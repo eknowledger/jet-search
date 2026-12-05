@@ -245,10 +245,19 @@ export class FilePicture {
 			const css = Math.max(1, box.clientWidth);
 			const dpr = Math.min(MAX_DPR, window.devicePixelRatio || 1);
 			const last = this.drawn;
-			if (last?.key === o.key && last.n === o.n && last.css === css && last.dpr === dpr) {
+			// Its canvas still holding the page (nothing freed it under the preview it was taken from).
+			if (
+				last?.key === o.key &&
+				last.n === o.n &&
+				last.css === css &&
+				last.dpr === dpr &&
+				last.canvas.width > 0
+			) {
 				this.place(last, box, o.terms);
 				return true;
 			}
+			// Drawn anew: the page kept (another size) goes now, not only once the new drawing is done.
+			this.forget();
 			const lib = await this.load();
 			if (!alive()) return false;
 			if (this.open?.key !== o.key) {
@@ -280,7 +289,6 @@ export class FilePicture {
 			if (!alive()) return false;
 			const items = (await page.getTextContent()).items.filter((i): i is TextItem => "str" in i);
 			if (!alive()) return false;
-			this.forget();
 			this.drawn = {
 				key: o.key,
 				n: o.n,
@@ -343,7 +351,8 @@ export class FilePicture {
 	/**
 	 * The preview moves on to page `n` of the PDF of `key`, or to something else (null). The page drawn last
 	 * is taken out of the preview it leaves when it is that page, to be shown again, and freed when it is not.
-	 * The open PDF stays while the preview shows that file, and goes soon when it does not.
+	 * The open PDF stays while the preview shows that file, and goes soon when it does not. Called before
+	 * the preview frees what it leaves, so that the page taken out is not freed with it.
 	 */
 	keep(page: { key: string; n: number } | null): void {
 		const d = this.drawn;
