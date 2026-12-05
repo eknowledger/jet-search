@@ -319,8 +319,9 @@ export class FilePicture {
 			return false;
 		} finally {
 			if (canvas) canvas.width = canvas.height = 0;
-			// pdf.js keeps a drawn page's decoded pictures (on the GPU), its fonts' glyphs and its drawing
-			// commands for drawing it again, until asked to let go: the page is on the canvas now, so they go.
+			// pdf.js keeps a drawn page's decoded pictures (often on the GPU) and its drawing commands for drawing
+			// it again, until asked to let go: the page is on the canvas now, so they go. The fonts and the
+			// pictures shared by pages belong to the whole PDF and go when it is closed.
 			page?.cleanup();
 			// The countdown starts again while the preview still shows the drawing. Had the preview moved on, it
 			// set the countdown itself; had Jet closed, nothing is open any more.
