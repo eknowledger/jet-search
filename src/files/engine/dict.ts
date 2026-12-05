@@ -1,7 +1,7 @@
 import { endingMatters } from "../../engine/expand";
 import { reverse, type TermTable } from "../../engine/terms";
 import { Bytes, U32 } from "./bytes";
-import { sortedOrder } from "./steps";
+import { type Order, sortedOrder } from "./steps";
 
 /**
  * The files index's term dictionary, read from its bytes as terms are touched: nothing is decoded when a
@@ -69,6 +69,47 @@ export class DictWriter {
 		return { text: this.text.view(), counts: this.counts.view(), blocks: this.blocks.view(), endings };
 	}
 }
+
+/**
+ * Compare by reversed spelling, as `reverse(a)` and `reverse(b)` compare, without making them: both read
+ * backwards a code point at a time.
+ */
+export const byEnding: Order = (a, b) => {
+	let i = a.length;
+	let j = b.length;
+	let lowA = -1;
+	let lowB = -1;
+	for (;;) {
+		let x = -1;
+		if (lowA >= 0) {
+			x = lowA;
+			lowA = -1;
+		} else if (i > 0) {
+			x = a.charCodeAt(--i);
+			const h = i > 0 ? a.charCodeAt(i - 1) : 0;
+			if (x >= 0xdc00 && x < 0xe000 && h >= 0xd800 && h < 0xdc00) {
+				lowA = x;
+				x = h;
+				i--;
+			}
+		}
+		let y = -1;
+		if (lowB >= 0) {
+			y = lowB;
+			lowB = -1;
+		} else if (j > 0) {
+			y = b.charCodeAt(--j);
+			const h = j > 0 ? b.charCodeAt(j - 1) : 0;
+			if (y >= 0xdc00 && y < 0xe000 && h >= 0xd800 && h < 0xdc00) {
+				lowB = y;
+				y = h;
+				j--;
+			}
+		}
+		if (x !== y) return x - y;
+		if (x < 0) return 0;
+	}
+};
 
 /** Terms looked at per step while the endings are picked out. */
 const PICK_STEP = 20_000;
@@ -291,21 +332,40 @@ export class TermDict implements TermTable {
 			this.starts[0] = 0;
 		}
 		if (j < this.decoded) return;
-		// Terms read at random cost half a block on average.
-		this.pos = this.textPos;
-		let at = this.starts[this.decoded] as number;
+		// Terms read at random cost half a block on average. Read with locals: this runs for every term read.
+		const x = this.text;
+		const starts = this.starts;
+		let p = this.textPos;
+		let at = starts[this.decoded] as number;
 		for (let i = this.decoded; i <= j; i++) {
-			const shared = i ? this.varint(this.text) : 0;
-			const added = this.varint(this.text);
+			let shared = 0;
+			if (i) {
+				let b = x[p++] as number;
+				shared = b & 0x7f;
+				for (let sh = 7; b & 0x80; sh += 7) shared |= ((b = x[p++] as number) & 0x7f) << sh;
+			}
+			let b = x[p++] as number;
+			let added = b & 0x7f;
+			for (let sh = 7; b & 0x80; sh += 7) added |= ((b = x[p++] as number) & 0x7f) << sh;
 			if (at + shared + added > this.codes.length) this.grow(at + shared + added);
 			const c = this.codes;
-			// `at` is where term i starts: right after term i - 1.
-			for (let from = this.starts[i - 1] as number, u = 0; u < shared; u++) c[at++] = c[from + u] as number;
-			for (let u = 0; u < added; u++) c[at++] = this.unit();
-			this.starts[i + 1] = at;
+			// `at` is where term i starts: right after term i - 1, whose first `shared` units it repeats.
+			const from = i ? (starts[i - 1] as number) : 0;
+			for (let u = 0; u < shared; u++) c[at++] = c[from + u] as number;
+			for (let u = 0; u < added; u++) {
+				// One code unit as `Bytes.unit` wrote it.
+				const v = x[p++] as number;
+				if (v < 0x80) c[at++] = v;
+				else if (v < 0xe0) c[at++] = ((v & 0x1f) << 6) | ((x[p++] as number) & 0x3f);
+				else {
+					const w = x[p++] as number;
+					c[at++] = ((v & 0x0f) << 12) | ((w & 0x3f) << 6) | ((x[p++] as number) & 0x3f);
+				}
+			}
+			starts[i + 1] = at;
 		}
 		this.decoded = j + 1;
-		this.textPos = this.pos;
+		this.textPos = p;
 	}
 
 	private grow(min: number): void {

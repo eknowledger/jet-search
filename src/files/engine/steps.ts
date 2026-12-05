@@ -63,17 +63,27 @@ export const sortedOrder = function* (names: readonly string[], chunk: number): 
 /** Sorted lists to walk together: how long each is, and its key at a position (read once per position). */
 export type KeyedList = { readonly size: number; key(i: number): string };
 
+/** A string order: below 0 when `a` sorts first, 0 when they are the same. */
+export type Order = (a: string, b: string) => number;
+
 /**
  * The keys of several sorted lists in order, each once, with the lists (and positions in them) that hold
- * it, in list order. A small heap of the lists by their current key.
+ * it, in list order. A small heap of the lists by their current key. Sorted by code unit, or by `order`.
  */
-export const unionKeys = function* (lists: readonly KeyedList[]): Generator<[string, Array<[number, number]>]> {
+export const unionKeys = function* (
+	lists: readonly KeyedList[],
+	order?: Order,
+): Generator<[string, Array<[number, number]>]> {
 	const at = lists.map(() => 0);
 	const heads = lists.map((l) => (l.size ? l.key(0) : ""));
 	const heap: number[] = [];
 	const less = (a: number, b: number): boolean => {
 		const x = heads[a] as string;
 		const y = heads[b] as string;
+		if (order) {
+			const c = order(x, y);
+			return c < 0 || (c === 0 && a < b);
+		}
 		return x < y || (x === y && a < b);
 	};
 	const up = (k: number): void => {
