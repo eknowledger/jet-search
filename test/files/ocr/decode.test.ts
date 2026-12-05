@@ -149,6 +149,27 @@ describe("decoding a picture for OCR", () => {
 		expect(half(whole.rgba().data, 20)).toEqual([0, 255]);
 	});
 
+	it("turns a page the PDF rotates by moving its pixels, never on a canvas", async () => {
+		// a 3 x 2 gray page, 1 2 3 / 4 5 6, which the PDF turns a quarter clockwise
+		const page = {
+			type: "page" as const,
+			kind: "raw" as const,
+			width: 3,
+			height: 2,
+			bpc: 8,
+			bytes: Uint8Array.from([1, 2, 3, 4, 5, 6]).buffer as ArrayBuffer,
+			matrix: [1, 0, 0, 1, 0, 0],
+			rotate: 90,
+		};
+		const d = await makeDecoder(async () => null)(page, 1e6, Infinity);
+		expect([d.width, d.height]).toEqual([2, 3]);
+		const gray = (px: ArrayLike<number>): number[] => Array.from({ length: px.length / 4 }, (_, i) => px[i * 4]!);
+		expect(gray(d.rgba().data)).toEqual([4, 1, 5, 2, 6, 3]);
+		expect(gray(await d.scaled(2, 3))).toEqual([4, 1, 5, 2, 6, 3]);
+		d.close();
+		expect(made[0]?.closed).toBe(true);
+	});
+
 	it("makes each scaled copy in the decoder's own arrays: the same size twice is scaled once", async () => {
 		const decode = makeDecoder(async () => null);
 		const d = await decode(pixels(30, 20), 1000, Infinity);

@@ -72,47 +72,67 @@ export type Turn = "half" | "left" | "right";
 /** Files whose turn is remembered, at most (the oldest is forgotten first). */
 const TURN_FILES = 500;
 
-export const turnedPicture = (img: Decoded, turn: Turn): Decoded => {
-	const swap = turn !== "half";
-	const W = img.width;
-	const H = img.height;
-	// Where the pixel at (x, y) of a W x H picture goes, as an index into the turned one.
-	const to = (x: number, y: number, w: number, h: number): number =>
-		turn === "half" ? (h - 1 - y) * w + (w - 1 - x) : turn === "right" ? x * h + (h - 1 - y) : (w - 1 - x) * h + y;
+/**
+ * An axis-aligned turn or flip, as a canvas transform's [a b c d]: the picture's +x goes along (a, b) in the
+ * turned one, its +y along (c, d), each a unit axis.
+ */
+export type Orientation = readonly [number, number, number, number];
+
+const TURNS: Record<Turn, Orientation> = { half: [-1, 0, 0, -1], right: [0, 1, -1, 0], left: [0, -1, 1, 0] };
+
+/**
+ * The picture turned or flipped by `o`, each pixel moved (its RGBA once, when asked). A quarter turn swaps
+ * width and height. The picture it turns is closed by its owner.
+ */
+export const orientedPicture = (img: Decoded, o: Orientation): Decoded => {
+	const [a, b, c, d] = o;
+	const swap = a === 0;
+	// The pixel at (x, y) of a w x h picture, moved: its offset in the turned one.
 	const move = <T extends Uint8Array | Uint8ClampedArray>(
 		src: ArrayLike<number>,
 		w: number,
 		h: number,
-		at: number,
 		out: T,
 	): T => {
+		const W = swap ? h : w;
+		const ex = (a < 0 ? w - 1 : 0) + (c < 0 ? h - 1 : 0);
+		const ey = (b < 0 ? w - 1 : 0) + (d < 0 ? h - 1 : 0);
 		for (let y = 0; y < h; y++)
 			for (let x = 0; x < w; x++) {
-				const s = (y * w + x) * at;
-				const t = to(x, y, w, h) * at;
-				for (let k = 0; k < at; k++) out[t + k] = src[s + k] as number;
+				const s = (y * w + x) * 4;
+				const t = ((b * x + d * y + ey) * W + (a * x + c * y + ex)) * 4;
+				out[t] = src[s]!;
+				out[t + 1] = src[s + 1]!;
+				out[t + 2] = src[s + 2]!;
+				out[t + 3] = src[s + 3]!;
 			}
 		return out;
 	};
+	let rgba: { data: Uint8ClampedArray; width: number; height: number } | null = null;
 	return {
-		width: swap ? H : W,
-		height: swap ? W : H,
+		width: swap ? img.height : img.width,
+		height: swap ? img.width : img.height,
 		rgba: () => {
+			if (rgba) return rgba;
 			const src = img.rgba();
-			const data = move(src.data, src.width, src.height, 4, new Uint8ClampedArray(src.data.length));
-			return { data, width: swap ? src.height : src.width, height: swap ? src.width : src.height };
+			const data = move(src.data, src.width, src.height, new Uint8ClampedArray(src.data.length));
+			rgba = { data, width: swap ? src.height : src.width, height: swap ? src.width : src.height };
+			return rgba;
 		},
 		scaled: async (w, h) => {
-			// The upright picture at w x h is the stored one at h x w when a quarter turn is undone.
+			// The turned picture at w x h is the stored one at h x w when a quarter turn is undone.
 			const sw = swap ? h : w;
 			const sh = swap ? w : h;
 			const src = await img.scaled(sw, sh);
-			return move(src, sw, sh, 4, new Uint8ClampedArray(src.length));
+			return move(src, sw, sh, new Uint8ClampedArray(src.length));
 		},
-		// The picture it turns is closed by its owner.
-		close: () => undefined,
+		close: () => {
+			rgba = null;
+		},
 	};
 };
+
+export const turnedPicture = (img: Decoded, turn: Turn): Decoded => orientedPicture(img, TURNS[turn]);
 
 const lineCount = (text: string): number => text.split("\n").filter((l) => l.trim()).length;
 

@@ -1,4 +1,4 @@
-import { type Decode, type Decoded, lastScaled } from "./core";
+import { type Decode, type Decoded, lastScaled, orientedPicture } from "./core";
 import { BoxScaler, boxScale } from "./downscale";
 import { imageSize, pageSize } from "./headers";
 import { JPX_MAX_FULL_PIXELS, jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
@@ -167,19 +167,22 @@ const grayImage = (gray: Uint8Array, w: number, h: number): ImageData => {
 	return new ImageData(rgba, w, h);
 };
 
-/** A bitmap turned and flipped so the page reads upright (a new bitmap; the old one is closed). */
-const turned = async (bmp: ImageBitmap, matrix: readonly number[], rotate: number): Promise<ImageBitmap> => {
-	const u = upright(bmp.width, bmp.height, matrix, rotate);
-	if (u.m[0] === 1 && u.m[1] === 0 && u.m[2] === 0 && u.m[3] === 1) return bmp;
-	const c = new OffscreenCanvas(u.width, u.height);
-	const ctx = c.getContext("2d");
-	if (!ctx) throw new Error("no 2D canvas in the OCR worker");
-	ctx.fillStyle = "#fff";
-	ctx.fillRect(0, 0, u.width, u.height);
-	ctx.setTransform(...u.m);
-	ctx.drawImage(bmp, 0, 0);
-	bmp.close();
-	return c.transferToImageBitmap();
+/**
+ * A page image's picture turned and flipped so the page reads upright: its pixels are moved in JS once
+ * scaled to the pixel cap, not drawn turned on a canvas at the page image's own size.
+ */
+const readUpright = (img: Decoded, matrix: readonly number[], rotate: number): Decoded => {
+	// only the transform's axes are used, which do not depend on the size
+	const [a, b, c, d] = upright(img.width, img.height, matrix, rotate).m;
+	if (a === 1 && b === 0 && c === 0 && d === 1) return img;
+	const turned = orientedPicture(img, [a, b, c, d]);
+	return {
+		...turned,
+		close: () => {
+			turned.close();
+			img.close();
+		},
+	};
 };
 
 /** The decoder, with the JPEG 2000 module when the scan pack has it (loaded on the first JPEG 2000 page). */
@@ -201,7 +204,7 @@ export const makeDecoder = (jpx: () => Promise<OpenJpegModule | null>): Decode =
 				const j = jpxGray(mod, bytes, maxPixels, img.channels === 4, { width: img.width, height: img.height });
 				bmp = await createImageBitmap(grayImage(j.gray, j.width, j.height));
 			}
-			return decoded(await turned(bmp, img.matrix, img.rotate), maxPixels, scratch);
+			return readUpright(decoded(bmp, maxPixels, scratch), img.matrix, img.rotate);
 		}
 		if (img.type === "tiff") {
 			const t = tiffGray(new Uint8Array(img.bytes), img.page, { maxPixels: DECODE_MAX_PIXELS, deadline });

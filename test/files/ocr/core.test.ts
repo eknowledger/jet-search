@@ -6,6 +6,7 @@ import {
 	lastScaled,
 	MAX_IMAGE_BYTES,
 	OcrCore,
+	orientedPicture,
 	turnedPicture,
 } from "../../../src/files/ocr/core";
 import { estimateOcr, SPEED, timeLeft } from "../../../src/files/ocr/estimate";
@@ -195,6 +196,30 @@ describe("the OCR worker's core", () => {
 		expect(gray(right.rgba().data, 4)).toEqual([4, 1, 5, 2, 6, 3]);
 		expect(gray(turnedPicture(pic, "left").rgba().data, 4)).toEqual([3, 6, 2, 5, 1, 4]);
 		expect(gray(await right.scaled(2, 3), 4)).toEqual([4, 1, 5, 2, 6, 3]);
+	});
+
+	it("flips and turns a picture by any axis-aligned transform, as a page's placement asks", async () => {
+		// 3 x 2: 1 2 3 / 4 5 6
+		const g = [1, 2, 3, 4, 5, 6];
+		const pic: Decoded = {
+			width: 3,
+			height: 2,
+			rgba: () => ({ data: Uint8ClampedArray.from(g.flatMap((v) => [v, v, v, 255])), width: 3, height: 2 }),
+			scaled: async (w, h) =>
+				Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) =>
+					i % 4 === 3 ? 255 : (g[Math.floor(i / 4)] ?? 0),
+				),
+			close: () => undefined,
+		};
+		const gray = (d: ArrayLike<number>): number[] =>
+			Array.from({ length: d.length / 4 }, (_, i) => d[i * 4] as number);
+		const flipped = orientedPicture(pic, [1, 0, 0, -1]);
+		expect(gray(flipped.rgba().data)).toEqual([4, 5, 6, 1, 2, 3]);
+		expect(flipped.rgba()).toBe(flipped.rgba());
+		const transposed = orientedPicture(pic, [0, 1, 1, 0]);
+		expect([transposed.width, transposed.height]).toEqual([2, 3]);
+		expect(gray(transposed.rgba().data)).toEqual([1, 4, 2, 5, 3, 6]);
+		expect(gray(await transposed.scaled(2, 3))).toEqual([1, 4, 2, 5, 3, 6]);
 	});
 
 	it("scales a picture once for each size asked in a row, the checker's second look and the detector alike", async () => {
