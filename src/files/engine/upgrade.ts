@@ -1,5 +1,5 @@
 import { DictWriter, endingSteps } from "./dict";
-import { LAYOUT_VERSION, type Tables, write } from "./segment";
+import { LAYOUT_VERSION, MAGIC, STATS, type Tables, write } from "./segment";
 
 /**
  * Segments of the previous layout (2) rewritten in the current one, from their own bytes: the postings,
@@ -8,14 +8,16 @@ import { LAYOUT_VERSION, type Tables, write } from "./segment";
  *
  * Layout 2, as it was written: a header of 32 words (magic, version, files, units, terms, postings bytes,
  * term bytes, then the 18 section offsets), the terms as one UTF-8 string with code-unit offsets, df and
- * posting offsets per term, then the sections the current layout keeps.
+ * posting offsets per term, then the sections the current layout keeps (its stats as now: body, meta and
+ * file length sums and counts).
  */
 
-const MAGIC = 0x31434f44; // "DOC1"
-const OLD_VERSION = 2;
-const HEAD_WORDS = 32;
-/** Where layout 2 kept each section's offset: header word 7 onwards, in this order. */
-const OLD = {
+export const OLD_VERSION = 2;
+export const OLD_HEADER_WORDS = 32;
+/** Header words before layout 2's section offsets. */
+export const OLD_HEAD = 7;
+/** Where layout 2 kept each section's offset: header word `OLD_HEAD` onwards, in this order. */
+export const OLD = {
 	termOffsets: 0,
 	termBytes: 1,
 	df: 2,
@@ -35,11 +37,10 @@ const OLD = {
 	stats: 16,
 	fileLangs: 17,
 } as const;
-/** Stats in layout 2, as now: body, meta and file length sums and counts. */
-const STATS = 6;
+
 /** The layout a segment's buffer is written in (0: not a files segment). */
 export const segmentVersion = (buf: ArrayBuffer): number => {
-	if (buf.byteLength < HEAD_WORDS * 4) return 0;
+	if (buf.byteLength < OLD_HEADER_WORDS * 4) return 0;
 	const head = new Uint32Array(buf, 0, 2);
 	return head[0] === MAGIC ? (head[1] as number) : 0;
 };
@@ -86,11 +87,11 @@ const decodeUnits = (b: Uint8Array, at: number, out: Uint16Array, from: number, 
  */
 export const upgradeSteps = function* (buf: ArrayBuffer, chunk = 50_000): Generator<void, ArrayBuffer> {
 	if (!upgradable(buf)) throw new Error("not a Jet files index of the previous layout");
-	const head = new Uint32Array(buf, 0, HEAD_WORDS);
+	const head = new Uint32Array(buf, 0, OLD_HEADER_WORDS);
 	const F = head[2] as number;
 	const U = head[3] as number;
 	const T = head[4] as number;
-	const o = (i: number): number => head[7 + i] as number;
+	const o = (i: number): number => head[OLD_HEAD + i] as number;
 	// Term t is code units `units[offsets[t], offsets[t + 1])`.
 	const offsets = new Uint32Array(buf, o(OLD.termOffsets), T + 1);
 	const df = new Uint32Array(buf, o(OLD.df), T);

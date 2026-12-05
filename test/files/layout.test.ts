@@ -11,7 +11,7 @@ import { corpus } from "./corpus";
  * rather than misread. That covers what the dictionary stores, such as which terms are endings.
  */
 const PINNED: Record<string, string> = {
-	"7/3": "5a276dca8ce8706c302177224ac2a7067a31e2e415dde231eb9b33d405c2a7d7",
+	"7/3": "eab931b76d6975e34f80a6255f33fe27f8e7fdcc396b9da2626cb7910bd36bee",
 };
 
 const digest = (buf: ArrayBuffer): string => createHash("sha256").update(new Uint8Array(buf)).digest("hex");

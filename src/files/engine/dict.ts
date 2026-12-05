@@ -1,5 +1,5 @@
 import { endingMatters } from "../../engine/expand";
-import { reverse, type TermTable } from "../../engine/terms";
+import { reverse, reverseUnits, type TermTable } from "../../engine/terms";
 import { Bytes, readUnit, U32, unitBytes } from "./bytes";
 import { DictCursor } from "./cursor";
 import { skipPosting } from "./postings";
@@ -224,6 +224,8 @@ export class TermDict implements TermTable {
 	readonly endingCount: number;
 	/** The key a lookup compares with, as code units. */
 	private key = new Uint16Array(64);
+	/** A term reversed, for a lookup by ending. */
+	private reversed = new Uint16Array(64);
 
 	/** Over its sections, and the postings of its segment (whose bytes say where a term held once ends). */
 	constructor(
@@ -375,27 +377,16 @@ export class TermDict implements TermTable {
 		this.loadText(t);
 		const j = t & IN_BLOCK;
 		const from = this.starts[j] as number;
-		const c = this.codes;
-		let i = (this.starts[j + 1] as number) - 1;
-		let k = 0;
-		while (k < key.length && i >= from) {
-			const u = c[i] as number;
-			const h = i > from ? (c[i - 1] as number) : 0;
-			if (u >= 0xdc00 && u < 0xe000 && h >= 0xd800 && h < 0xdc00) {
-				// A pair above U+FFFF reads high half first, as it is written.
-				const d = h - key.charCodeAt(k++);
-				if (d) return d;
-				if (k === key.length) return 0;
-				const e = u - key.charCodeAt(k++);
-				if (e) return e;
-				i -= 2;
-			} else {
-				const d = u - key.charCodeAt(k++);
-				if (d) return d;
-				i--;
-			}
+		const to = this.starts[j + 1] as number;
+		if (to - from > this.reversed.length) this.reversed = new Uint16Array(2 * (to - from));
+		const r = this.reversed;
+		const n = reverseUnits(this.codes, from, to, r, 0);
+		const m = Math.min(n, key.length);
+		for (let k = 0; k < m; k++) {
+			const d = (r[k] as number) - key.charCodeAt(k);
+			if (d) return d;
 		}
-		return k === key.length ? 0 : -1;
+		return m === key.length ? 0 : -1;
 	}
 
 	/**

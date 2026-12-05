@@ -2,8 +2,8 @@ import { detectLanguages } from "../../engine/language";
 import { Bytes, U32 } from "./bytes";
 import { EndingRun } from "./endings";
 import { type DictCursor, TermUnion } from "./cursor";
-import { BLOCK, type DictSections, DictWriter, endingSteps, TermDict } from "./dict";
-import { firstValue, lastUnit, readPosting, writePosting } from "./postings";
+import { type DictSections, DictWriter, endingSteps, TermDict } from "./dict";
+import { firstValue, lastUnit, type PostingAt, readPosting, writePosting } from "./postings";
 import { run, sortedOrder, unitKeys } from "./steps";
 
 /**
@@ -12,7 +12,8 @@ import { run, sortedOrder, unitKeys } from "./steps";
  * units are contiguous, so a file's score is summed from its pages in the same pass. Segments hold file
  * ids, never paths: a rename touches only the files table. Pure: runs in the worker and in tests.
  *
- * One ArrayBuffer of sections at 8-byte-aligned offsets recorded in the header (as the notes index):
+ * One ArrayBuffer of sections at 8-byte-aligned offsets, each one's offset and byte length recorded in
+ * the header (as the notes index), so each is read as it was written:
  *
  *   dict       the terms (sorted by UTF-16 code unit) in blocks, front-coded, with each one's df (units
  *              holding it) and postings length, and the terms a lookup by ending finds (see `dict.ts`)
@@ -47,15 +48,12 @@ export type DocFileInput = {
 	units: readonly DocUnitInput[];
 };
 
-const MAGIC = 0x31434f44; // "DOC1"
+export const MAGIC = 0x31434f44; // "DOC1"
 /** 3: the term dictionary in blocks, read from the bytes, with the terms a lookup by ending finds. */
 export const LAYOUT_VERSION = 3;
-const HEADER_WORDS = 32;
-/**
- * Header words before the section offsets: magic, version, files, units, terms, postings bytes, text
- * bytes, counts bytes, endings bytes, terms held 255 times or more.
- */
-const HEAD = 10;
+const HEADER_WORDS = 48;
+/** Header words before each section's offset and byte length: magic, version, files, units, terms. */
+const HEAD = 5;
 /** Index of each section in the header's offset list. */
 const S = {
 	dictText: 0,
@@ -80,7 +78,7 @@ const S = {
 	dictDfOver: 19,
 } as const;
 /** Stats: body (and OCR) unit length sum and count, meta unit length sum and count, file length sum and count. */
-const STATS = 6;
+export const STATS = 6;
 
 /** Everything a segment is written from: its dictionary and term count, postings in term order, the tables. */
 export type Tables = {
@@ -133,19 +131,11 @@ export const write = (t: Tables): ArrayBuffer => {
 	}
 	const buf = new ArrayBuffer((size + 7) & ~7);
 	const head = new Uint32Array(buf, 0, HEADER_WORDS);
-	head.set([
-		MAGIC,
-		LAYOUT_VERSION,
-		t.fileId.length,
-		t.unitLen.length,
-		t.terms,
-		t.postings.byteLength,
-		t.dict.text.byteLength,
-		t.dict.counts.byteLength,
-		t.dict.endings.byteLength,
-		t.dict.dfOver.length / 2,
-	]);
-	offsets.forEach((o, i) => (head[HEAD + i] = o));
+	head.set([MAGIC, LAYOUT_VERSION, t.fileId.length, t.unitLen.length, t.terms]);
+	sections.forEach((s, i) => {
+		head[HEAD + 2 * i] = offsets[i] as number;
+		head[HEAD + 2 * i + 1] = s.byteLength;
+	});
 	const bytes = new Uint8Array(buf);
 	sections.forEach((s, i) => bytes.set(new Uint8Array(s.buffer, s.byteOffset, s.byteLength), offsets[i]));
 	return buf;
@@ -360,61 +350,50 @@ export class DocSegment {
 		const head = new Uint32Array(buffer, 0, HEADER_WORDS);
 		if (head[0] !== MAGIC || head[1] !== LAYOUT_VERSION)
 			throw new Error("not a Jet files index (or another version)");
-		const F = head[2] as number;
-		const U = head[3] as number;
-		const T = head[4] as number;
-		const o = (i: number): number => head[HEAD + i] as number;
-		this.fileCount = F;
-		this.unitCount = U;
-		this.termCount = T;
-		this.postings = new Uint8Array(buffer, o(S.postings), head[5]);
+		this.fileCount = head[2] as number;
+		this.unitCount = head[3] as number;
+		this.termCount = head[4] as number;
+		// Section `i` as it was written: from its offset, its byte length in elements of the view.
+		const at = (i: number): number => head[HEAD + 2 * i] as number;
+		const bytes = (i: number): number => head[HEAD + 2 * i + 1] as number;
+		const u8 = (i: number): Uint8Array => new Uint8Array(buffer, at(i), bytes(i));
+		const u32 = (i: number): Uint32Array => new Uint32Array(buffer, at(i), bytes(i) / 4);
+		const f64 = (i: number): Float64Array => new Float64Array(buffer, at(i), bytes(i) / 8);
+		this.postings = u8(S.postings);
 		this.table = new TermDict(
-			T,
+			this.termCount,
 			{
-				text: new Uint8Array(buffer, o(S.dictText), head[6]),
-				dfs: new Uint8Array(buffer, o(S.dictDfs), T),
-				dfOver: new Uint32Array(buffer, o(S.dictDfOver), (head[9] as number) * 2),
-				counts: new Uint8Array(buffer, o(S.dictCounts), head[7]),
-				blocks: new Uint32Array(buffer, o(S.dictBlocks), (Math.ceil(T / BLOCK) + 1) * 3),
-				endings: new Uint8Array(buffer, o(S.endings), head[8]),
+				text: u8(S.dictText),
+				dfs: u8(S.dictDfs),
+				dfOver: u32(S.dictDfOver),
+				counts: u8(S.dictCounts),
+				blocks: u32(S.dictBlocks),
+				endings: u8(S.endings),
 			},
 			this.postings,
 		);
-		this.unitLen = new Uint32Array(buffer, o(S.unitLen), U);
-		this.unitFile = new Uint32Array(buffer, o(S.unitFile), U);
-		this.unitNo = new Uint32Array(buffer, o(S.unitNo), U);
-		this.unitKind = new Uint8Array(buffer, o(S.unitKind), U);
-		this.fileFirst = new Uint32Array(buffer, o(S.fileFirst), F + 1);
-		this.fileId = new Uint32Array(buffer, o(S.fileId), F);
-		this.fileKind = new Uint8Array(buffer, o(S.fileKind), F);
-		this.fileMtime = new Float64Array(buffer, o(S.fileMtime), F);
-		this.fileSize = new Float64Array(buffer, o(S.fileSize), F);
-		this.pages = new Uint32Array(buffer, o(S.fileCount), F);
-		this.fileLen = new Uint32Array(buffer, o(S.fileLen), F);
-		this.stats = new Float64Array(buffer, o(S.stats), STATS);
-		this.fileLangs = new Uint32Array(buffer, o(S.fileLangs), F);
+		this.unitLen = u32(S.unitLen);
+		this.unitFile = u32(S.unitFile);
+		this.unitNo = u32(S.unitNo);
+		this.unitKind = u8(S.unitKind);
+		this.fileFirst = u32(S.fileFirst);
+		this.fileId = u32(S.fileId);
+		this.fileKind = u8(S.fileKind);
+		this.fileMtime = f64(S.fileMtime);
+		this.fileSize = f64(S.fileSize);
+		this.pages = u32(S.fileCount);
+		this.fileLen = u32(S.fileLen);
+		this.stats = f64(S.stats);
+		this.fileLangs = u32(S.fileLangs);
 	}
 
 	/** Call `fn(unit, tf)` for each posting of term `t`. */
 	forPostings(t: number, fn: (unit: number, tf: number) => void): void {
-		const p = this.postings;
-		let pos = this.table.postingStart(t);
+		const at: PostingAt = { pos: this.table.postingStart(t), unit: -1, tf: 0 };
 		const end = this.table.postingEnd(t);
-		let u = -1;
-		while (pos < end) {
-			let b = p[pos++] as number;
-			let v = b & 0x7f;
-			for (let sh = 7; b & 0x80; sh += 7) v |= ((b = p[pos++] as number) & 0x7f) << sh;
-			v >>>= 0;
-			let tf = 1;
-			if (v & 1) {
-				b = p[pos++] as number;
-				tf = b & 0x7f;
-				for (let sh = 7; b & 0x80; sh += 7) tf |= ((b = p[pos++] as number) & 0x7f) << sh;
-				tf += 2;
-			}
-			u += (v >>> 1) + 1;
-			fn(u, tf);
+		while (at.pos < end) {
+			readPosting(this.postings, at);
+			fn(at.unit, at.tf);
 		}
 	}
 }

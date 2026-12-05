@@ -1,4 +1,5 @@
-import { DocSegment } from "../../src/files/engine/segment";
+import { DocSegment, MAGIC } from "../../src/files/engine/segment";
+import { OLD, OLD_HEAD, OLD_HEADER_WORDS, OLD_VERSION } from "../../src/files/engine/upgrade";
 
 /**
  * A segment written again in the previous layout (2), as that version wrote it: for tests of the upgrade.
@@ -17,27 +18,26 @@ export const asLayout2 = (buf: ArrayBuffer): ArrayBuffer => {
 	const postingOff = Uint32Array.from({ length: T + 1 }, (_, t) =>
 		t < T ? seg.table.postingStart(t) : seg.postings.byteLength,
 	);
-	const sections: ArrayBufferView[] = [
-		offsets,
-		text,
-		df,
-		postingOff,
-		seg.postings,
-		seg.unitLen,
-		seg.unitFile,
-		seg.unitNo,
-		seg.unitKind,
-		seg.fileFirst,
-		seg.fileId,
-		seg.fileKind,
-		seg.fileMtime,
-		seg.fileSize,
-		seg.pages,
-		seg.fileLen,
-		seg.stats,
-		seg.fileLangs,
-	];
-	let size = 32 * 4;
+	const sections: ArrayBufferView[] = [];
+	sections[OLD.termOffsets] = offsets;
+	sections[OLD.termBytes] = text;
+	sections[OLD.df] = df;
+	sections[OLD.postingOff] = postingOff;
+	sections[OLD.postings] = seg.postings;
+	sections[OLD.unitLen] = seg.unitLen;
+	sections[OLD.unitFile] = seg.unitFile;
+	sections[OLD.unitNo] = seg.unitNo;
+	sections[OLD.unitKind] = seg.unitKind;
+	sections[OLD.fileFirst] = seg.fileFirst;
+	sections[OLD.fileId] = seg.fileId;
+	sections[OLD.fileKind] = seg.fileKind;
+	sections[OLD.fileMtime] = seg.fileMtime;
+	sections[OLD.fileSize] = seg.fileSize;
+	sections[OLD.fileCount] = seg.pages;
+	sections[OLD.fileLen] = seg.fileLen;
+	sections[OLD.stats] = seg.stats;
+	sections[OLD.fileLangs] = seg.fileLangs;
+	let size = OLD_HEADER_WORDS * 4;
 	const at: number[] = [];
 	for (const s of sections) {
 		size = (size + 7) & ~7;
@@ -45,16 +45,9 @@ export const asLayout2 = (buf: ArrayBuffer): ArrayBuffer => {
 		size += s.byteLength;
 	}
 	const out = new ArrayBuffer((size + 7) & ~7);
-	new Uint32Array(out, 0, 32).set([
-		0x31434f44,
-		2,
-		seg.fileCount,
-		seg.unitCount,
-		T,
-		seg.postings.byteLength,
-		text.byteLength,
-		...at,
-	]);
+	const head = new Uint32Array(out, 0, OLD_HEADER_WORDS);
+	head.set([MAGIC, OLD_VERSION, seg.fileCount, seg.unitCount, T, seg.postings.byteLength, text.byteLength]);
+	head.set(at, OLD_HEAD);
 	const bytes = new Uint8Array(out);
 	sections.forEach((s, i) => bytes.set(new Uint8Array(s.buffer, s.byteOffset, s.byteLength), at[i]));
 	return out;
