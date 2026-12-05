@@ -237,9 +237,9 @@ describe("pdf limits", () => {
 		/** Bytes every decode produced, all streams. */
 		let decoded = 0;
 		const raw = Object.getOwnPropertyDescriptor(PdfDoc.prototype, "decodeRaw")!.value as PdfDoc["decodeRaw"];
-		PdfDoc.prototype.decodeRaw = function (this: PdfDoc, s: Stream) {
+		PdfDoc.prototype.decodeRaw = function (this: PdfDoc, s: Stream, counted?: boolean) {
 			decodes.set(s.num, (decodes.get(s.num) ?? 0) + 1);
-			const d = raw.call(this, s);
+			const d = raw.call(this, s, counted);
 			decoded += d.length;
 			return d;
 		};
@@ -347,8 +347,8 @@ describe("pdf limits", () => {
 		}
 		let decoded = 0;
 		const raw = Object.getOwnPropertyDescriptor(PdfDoc.prototype, "decodeRaw")!.value as PdfDoc["decodeRaw"];
-		PdfDoc.prototype.decodeRaw = function (this: PdfDoc, s: Stream) {
-			const d = raw.call(this, s);
+		PdfDoc.prototype.decodeRaw = function (this: PdfDoc, s: Stream, counted?: boolean) {
+			const d = raw.call(this, s, counted);
 			decoded += d.length;
 			return d;
 		};
@@ -379,6 +379,51 @@ describe("pdf limits", () => {
 		// The first chain's middle step spends the budget: nothing more is decoded.
 		expect(r.doc.decodedTotal).toBeLessThan(10 << 20);
 	}, 30_000);
+
+	it("puts a stream of a filter chain in the cache free, and keeps it once the budget is spent", () => {
+		// A drawing filtered twice (ASCII85 over Flate), drawn on three pages.
+		const ascii85 = (b: Uint8Array): string => {
+			let out = "";
+			for (let i = 0; i < b.length; i += 4) {
+				const n = Math.min(4, b.length - i);
+				let v = 0;
+				for (let k = 0; k < 4; k++) v = v * 256 + (b[i + k] ?? 0);
+				const g: string[] = [];
+				for (let k = 0; k < 5; k++) {
+					g.unshift(String.fromCharCode(33 + (v % 85)));
+					v = Math.floor(v / 85);
+				}
+				out += g.join("").slice(0, n + 1);
+			}
+			return out + "~>";
+		};
+		const drawing = textStream("hazel form words");
+		const flated = new Uint8Array(deflateSync(enc.encode(drawing)));
+		const contents = [0, 1, 2].map((i) => `q /Fa Do Q ${textStream(`page ${i}`)}`);
+		const objects: Record<number, Obj> = {
+			1: base[1]!,
+			2: "<< /Type /Pages /Kids [10 0 R 12 0 R 14 0 R] /Count 3 >>",
+			6: base[6]!,
+			9: { dict: "/Type /XObject /Subtype /Form /Filter [/ASCII85Decode /FlateDecode]", data: ascii85(flated) },
+		};
+		contents.forEach((c, i) => {
+			objects[10 + 2 * i] =
+				`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> /XObject << /Fa 9 0 R >> >> /Contents ${11 + 2 * i} 0 R >>`;
+			objects[11 + 2 * i] = { dict: "", data: c };
+		});
+		const bytes = pdf(objects);
+		// Counted: each page's content, and the drawing's first decode (its middle step and its text); not the
+		// decode that put it in the cache.
+		const once = flated.length + drawing.length;
+		const all = contents.reduce((a, c) => a + c.length, 0) + once;
+		const whole = extractPages(bytes);
+		expect(whole.doc.decodedTotal).toBe(all);
+		expect(whole.pages.every((p) => p.text.includes("hazel form words"))).toBe(true);
+		// The budget spent by the second page's content: its drawing still comes, from the cache made then.
+		const spent = contents[0]!.length + once + contents[1]!.length;
+		const cut = extractPages(bytes, { maxTotalDecoded: spent });
+		expect(cut.pages[1]!.text).toContain("hazel form words");
+	});
 
 	it("counts every decode of page content, which is never kept", () => {
 		// One content stream named on every page: decoded for each page (kept for that page only), each counted.

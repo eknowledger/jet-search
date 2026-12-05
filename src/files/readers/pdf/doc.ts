@@ -217,6 +217,8 @@ export class PdfDoc {
 	decCacheBytes = 0;
 	/** Streams decoded once and not kept: kept when decoded again. */
 	private decodedOnce = new Set<string>();
+	/** The last decode's chain was stopped by the decoding budget (its result is not kept). */
+	private cutByBudget = false;
 	/** Streams whose free decode (the one that put them in the cache) is spent. */
 	private admitted = new Set<string>();
 	pageBytesTotal = 0;
@@ -931,9 +933,12 @@ export class PdfDoc {
 			this.limited = this.limited || "bytes";
 			return EMPTY;
 		}
-		let d = this.decodeRaw(s);
+		this.cutByBudget = false;
+		let d = this.decodeRaw(s, !admitting);
 		if (admitting) this.admitted.add(key);
 		if (!(admitting && d.length <= 8 << 20)) this.decodedTotal += d.length;
+		// Cut short by the budget: given as it is, never kept (a later use may not be cut).
+		if (this.cutByBudget) return d;
 		if (!keep) {
 			if (local) local.set(key, d);
 			return d;
@@ -974,8 +979,9 @@ export class PdfDoc {
 		return d;
 	}
 
-	decodeRaw(s: Stream): Uint8Array {
-		const r = this.decodeFilters(s, this.opts.maxStream, true);
+	/** The text's bytes of a stream; with `counted`, its chain's steps count toward the decoding budget. */
+	decodeRaw(s: Stream, counted = true): Uint8Array {
+		const r = this.decodeFilters(s, this.opts.maxStream, counted);
 		return r.filter === null ? r.data : new Uint8Array(0); // image filters (DCT, JPX, CCITT, JBIG2): no text
 	}
 
@@ -1045,6 +1051,7 @@ export class PdfDoc {
 				this.decodedTotal += data.length;
 				if (this.decodedTotal > this.opts.maxTotalDecoded) {
 					this.limited = this.limited || "bytes";
+					this.cutByBudget = true;
 					return { data: EMPTY, filter: null, parms: null };
 				}
 			}
