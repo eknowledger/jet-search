@@ -6,6 +6,7 @@ import {
 	type ReadContext,
 	ReadError,
 } from "../readers/types";
+import { SOURCE_MIN_BYTES } from "./budget";
 import { ByteReadError, type FetchLike, readWhole } from "./bytes";
 import type { ExtractJob, ExtractOutcome } from "./protocol";
 import { reasonOfReadError } from "./reasons";
@@ -27,9 +28,6 @@ export type ExtractDeps = {
 	/** Files from this size go to a reader's `readSource` when it has one. */
 	sourceMinBytes?: number;
 };
-
-/** Files of this size and more are read from a byte source when their reader takes one. */
-export const SOURCE_MIN_BYTES = 8 * 1024 * 1024;
 
 /** What a reader returned, cut to the limits it was given (a reader that overshoots is not trusted). */
 export const clampResult = (r: FileReadResult, maxUnits: number, maxChars: number): FileReadResult => {

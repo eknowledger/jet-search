@@ -1,7 +1,8 @@
 import { App, TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 import { JetFiles } from "../../src/files/files";
-import { MB, rateClass, READ_BUDGET, readCost } from "../../src/files/pool/budget";
+import { MB, rateClass, READ_BUDGET, readCost, readsByRanges, SOURCE_MIN_BYTES } from "../../src/files/pool/budget";
+import { defaultRegistry } from "../../src/files/readers/registry";
 import { calibrate, estimateWork, rangeFactors, readMs, roundMs } from "../../src/files/pool/estimate";
 
 const GB = 1024 * MB;
@@ -75,6 +76,27 @@ describe("the estimate before Files reads a vault", () => {
 		expect(3 * readCost("pdf", 50 * MB)).toBeLessThanOrEqual(READ_BUDGET);
 		expect(2 * readCost("xlsx", 50 * MB)).toBeLessThanOrEqual(READ_BUDGET);
 		expect(3 * readCost("xlsx", 50 * MB)).toBeGreaterThan(READ_BUDGET);
+	});
+
+	it("prices a file read whole at least at its own bytes, with no cap", () => {
+		// A file read whole is held whole: three slide decks of 190 MB do not fit the budget together.
+		expect(readCost("pptx", 190 * MB)).toBeGreaterThanOrEqual(190 * MB);
+		expect(readCost("mbox", 190 * MB)).toBeGreaterThanOrEqual(190 * MB);
+		expect(2 * readCost("pptx", 190 * MB)).toBeGreaterThan(READ_BUDGET);
+		// Text takes about three times its size, however large.
+		expect(readCost("txt", 100 * MB)).toBeGreaterThanOrEqual(300 * MB);
+		// A PDF read whole (its ranges failed here) is priced as a whole read.
+		expect(readCost("pdf", 120 * MB, false)).toBeGreaterThanOrEqual(120 * MB);
+		expect(readCost("pdf", 120 * MB)).toBe(readCost("pdf", 120 * MB, true));
+		expect(readCost("pdf", 4 * MB)).toBe(readCost("pdf", 4 * MB, false));
+	});
+
+	it("knows which readers read by ranges", () => {
+		const readers = defaultRegistry({ legacy: true, images: true }).readers;
+		const ranged = readers.filter((r) => r.readSource).flatMap((r) => [...r.exts]);
+		for (const r of readers)
+			for (const ext of r.exts) expect(readsByRanges(ext, SOURCE_MIN_BYTES), ext).toBe(ranged.includes(ext));
+		expect(readsByRanges("pdf", SOURCE_MIN_BYTES - 1)).toBe(false);
 	});
 
 	it("times a vault of large spreadsheets by the memory their reads take, not by the workers alone", () => {

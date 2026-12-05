@@ -109,20 +109,35 @@ const MEMORY: Readonly<Record<RateClass, { base: number; perMB: number; max: num
 	pdf: { base: 30, perMB: 5, max: 70 },
 	office: { base: 5, perMB: 8, max: 60 },
 	sheet: { base: 10, perMB: 15, max: 110 },
-	text: { base: 1, perMB: 3, max: 150 },
+	text: { base: 1, perMB: 3, max: Infinity },
 };
+
+/** Files of this size and more are read from a byte source when their reader takes one (`readSource`). */
+export const SOURCE_MIN_BYTES = 8 * MB;
+/** The extensions whose reader takes a byte source (a test holds this to the readers themselves). */
+const RANGED = new Set(["pdf"]);
+
+/** Whether a file of this kind and size is read by ranges, not held whole, when ranges work here. */
+export const readsByRanges = (ext: string, size: number): boolean =>
+	size >= SOURCE_MIN_BYTES && RANGED.has(ext.toLowerCase());
 
 /**
  * What the reads running at once may take, by their costs (`readCost`): three of the largest PDFs, or two
- * of the largest spreadsheets. A read that costs more than is left waits; smaller ones pass it.
+ * of the largest spreadsheets. A read that costs more than is left waits; smaller ones pass it. A soft
+ * target: the costs are what the reads were measured to add, not the garbage a worker has yet to collect.
  */
 export const READ_BUDGET = 220 * MB;
 
-/** What reading a file of this kind and size takes in its worker, in bytes (see `MEMORY` and `READ_BUDGET`). */
-export const readCost = (ext: string, size: number): number => {
+/**
+ * What reading a file of this kind and size takes in its worker, in bytes (see `MEMORY` and `READ_BUDGET`). A
+ * file read whole is held whole: it costs at least its own bytes, however the reader's growth is capped.
+ */
+export const readCost = (ext: string, size: number, ranged = readsByRanges(ext, size)): number => {
 	const e = ext.toLowerCase();
 	// A flat OpenDocument file is one XML text, decoded whole: it takes what a text file does (measured: 142 MB
 	// for a flat spreadsheet of 72 MB, 86 MB for a flat document of 24 MB).
 	const m = MEMORY[FLAT_XML.has(e) ? "text" : rateClass(e)];
-	return Math.min(m.max, m.base + (size / MB) * m.perMB) * MB;
+	const mb = size / MB;
+	const grown = Math.min(m.max, m.base + mb * m.perMB);
+	return (ranged ? grown : Math.max(grown, mb + m.base)) * MB;
 };
