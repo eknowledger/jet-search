@@ -384,7 +384,10 @@ export class WorkerLanes implements Lanes {
 	/** The arrays PP-OCR works in, kept from one picture to the next. */
 	private readonly scratch = new Scratch();
 
-	/** A picture for PP-OCR: its RGBA, the whole picture's only when `whole` (the checker reads a scaled copy). */
+	/**
+	 * A picture for PP-OCR. Its full RGBA is read only when `whole`: otherwise the detector reads a scaled
+	 * copy, which the decoder makes from the picture's bitmap without reading it whole.
+	 */
 	private input(img: Decoded, whole = true): PpInput {
 		return {
 			px: { data: whole ? img.rgba().data : new Uint8Array(0), channels: 4 },
@@ -402,7 +405,7 @@ export class WorkerLanes implements Lanes {
 	};
 
 	async gate(img: Decoded, deadline: number): Promise<boolean> {
-		// the checker reads a small copy: the full picture's pixels only when it is small already
+		// the checker reads a small copy (a picture it finds no text in is never read whole), or the picture itself when it is small already
 		const small = this.input(img, img.width <= GATE_LIMIT && img.height <= GATE_LIMIT);
 		const { out } = await this.onDevice(async (gpu) => {
 			const det = await this.session("checker", "det.onnx", gpu);

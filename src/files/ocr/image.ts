@@ -73,60 +73,76 @@ const toRgba = (img: Extract<OcrImage, { type: "pixels" }>): Uint8ClampedArray<A
 /** Draws a bitmap on white (pictures with transparency read as on paper) and returns its pixels. */
 const pixelsOf = (bmp: ImageBitmap): ImageData => {
 	const c = new OffscreenCanvas(bmp.width, bmp.height);
-	const ctx = c.getContext("2d", { willReadFrequently: true });
-	if (!ctx) throw new Error("no 2D canvas in the OCR worker");
-	ctx.fillStyle = "#fff";
-	ctx.fillRect(0, 0, bmp.width, bmp.height);
-	ctx.drawImage(bmp, 0, 0);
-	const data = ctx.getImageData(0, 0, bmp.width, bmp.height);
-	// The canvas's own pixels go now, not when the garbage collector finds it (a photo's are tens of MB).
-	c.width = 0;
-	c.height = 0;
-	return data;
+	try {
+		const ctx = c.getContext("2d", { willReadFrequently: true });
+		if (!ctx) throw new Error("no 2D canvas in the OCR worker");
+		ctx.fillStyle = "#fff";
+		ctx.fillRect(0, 0, bmp.width, bmp.height);
+		ctx.drawImage(bmp, 0, 0);
+		return ctx.getImageData(0, 0, bmp.width, bmp.height);
+	} finally {
+		// The canvas's own pixels go now, not when the garbage collector finds it (a photo's are tens of MB).
+		c.width = 0;
+		c.height = 0;
+	}
 };
 
 /**
- * A bitmap's pixels scaled down to w x h, drawn on white a band of rows at a time and scaled as they come, so
- * its full RGBA is never in memory.
+ * A bitmap's pixels scaled to w x h into `out`, drawn on white a band of rows at a time and scaled as they
+ * come, so its full RGBA is never in memory.
  */
-const scaledPixelsOf = (bmp: ImageBitmap, w: number, h: number): ImageData => {
-	const out = new Uint8ClampedArray(w * h * 4);
+const scaleBitmap = <T extends Uint8Array | Uint8ClampedArray>(bmp: ImageBitmap, w: number, h: number, out: T): T => {
 	const scaler = new BoxScaler(bmp.width, bmp.height, w, h, out);
 	const band = Math.min(BAND_ROWS, bmp.height);
 	const c = new OffscreenCanvas(bmp.width, band);
-	const ctx = c.getContext("2d", { willReadFrequently: true });
-	if (!ctx) throw new Error("no 2D canvas in the OCR worker");
-	ctx.fillStyle = "#fff";
-	for (let y = 0; y < bmp.height; y += band) {
-		const rows = Math.min(band, bmp.height - y);
-		ctx.fillRect(0, 0, bmp.width, band);
-		ctx.drawImage(bmp, 0, -y);
-		scaler.push(ctx.getImageData(0, 0, bmp.width, rows).data, rows);
+	try {
+		const ctx = c.getContext("2d", { willReadFrequently: true });
+		if (!ctx) throw new Error("no 2D canvas in the OCR worker");
+		ctx.fillStyle = "#fff";
+		for (let y = 0; y < bmp.height; y += band) {
+			const rows = Math.min(band, bmp.height - y);
+			ctx.fillRect(0, 0, bmp.width, band);
+			// only the band's rows of the bitmap are drawn
+			ctx.drawImage(bmp, 0, y, bmp.width, rows, 0, 0, bmp.width, rows);
+			scaler.push(ctx.getImageData(0, 0, bmp.width, rows).data, rows);
+		}
+	} finally {
+		c.width = 0;
+		c.height = 0;
 	}
-	c.width = 0;
-	c.height = 0;
-	return new ImageData(out, w, h);
+	return out;
 };
 
 /**
  * A decoded picture: its bitmap at its own size, read as RGBA at most `maxPixels` large (scaled down when
- * larger) the first time it is asked, the bitmap then closed. Its scaled copies are made from that RGBA into
- * `scratch`, one at a time: each is read before the next is asked.
+ * larger) only when that is asked (PP-OCR's lines, Tesseract), the bitmap then closed. Its scaled copies are
+ * made into `scratch`, one at a time (each is read before the next is asked): from that RGBA once it is read,
+ * else from the bitmap in bands (the checker's, on a picture it may find no text in).
  */
 const decoded = (bmp: ImageBitmap, maxPixels: number, scratch: Scratch): Decoded => {
 	const { w, h } = fitted(bmp.width, bmp.height, maxPixels);
 	let rgba: ImageData | null = null;
 	let open: ImageBitmap | null = bmp;
+	const bitmap = (): ImageBitmap => {
+		if (!open) throw new Error("the picture was closed");
+		return open;
+	};
 	const full = (): ImageData => {
 		if (rgba) return rgba;
-		if (!open) throw new Error("the picture was closed");
-		rgba = w === open.width && h === open.height ? pixelsOf(open) : scaledPixelsOf(open, w, h);
-		open.close();
+		const b = bitmap();
+		rgba =
+			w === b.width && h === b.height
+				? pixelsOf(b)
+				: new ImageData(scaleBitmap(b, w, h, new Uint8ClampedArray(w * h * 4)), w, h);
+		b.close();
 		open = null;
 		return rgba;
 	};
 	// the last size asked is kept: the checker's second look and the detector share it
-	const scaler = lastScaled(async (sw, sh) => boxScale(full(), sw, sh, scratch.u8("scaled", sw * sh * 4)));
+	const scaler = lastScaled(async (sw, sh) => {
+		const out = scratch.u8("scaled", sw * sh * 4);
+		return rgba ? boxScale(rgba, sw, sh, out) : scaleBitmap(bitmap(), sw, sh, out);
+	});
 	return {
 		width: w,
 		height: h,

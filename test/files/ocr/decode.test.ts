@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boxScale } from "../../../src/files/ocr/downscale";
 import { makeDecoder } from "../../../src/files/ocr/image";
 
-/** A bitmap of RGBA pixels, which says when it is closed and whether it was asked to resize. */
+/** A bitmap of RGBA pixels, which says when it is closed. */
 class FakeBitmap {
 	closed = false;
 	constructor(
@@ -15,27 +15,46 @@ class FakeBitmap {
 	}
 }
 
-/** A 2D canvas that draws a bitmap at an offset (no scaling) and reads its pixels back, as on white. */
+/**
+ * A 2D canvas: white fills, bitmaps drawn at their own size (source over, as the browser does), pixels read
+ * back. Each read's row count is noted.
+ */
 class FakeCanvas {
 	static reads: number[] = [];
-	private drawn: { bmp: FakeBitmap; dy: number } | null = null;
+	private px: Uint8ClampedArray;
 	constructor(
 		public width: number,
 		public height: number,
-	) {}
+	) {
+		this.px = new Uint8ClampedArray(width * height * 4);
+	}
 	getContext() {
+		const W = this.width;
+		const px = this.px;
 		return {
 			fillStyle: "",
-			fillRect: () => undefined,
-			drawImage: (bmp: FakeBitmap, dx: number, dy: number) => {
-				expect(dx).toBe(0);
-				this.drawn = { bmp, dy };
+			fillRect: (x: number, y: number, w: number, h: number) => {
+				for (let j = y; j < y + h; j++) px.fill(255, (j * W + x) * 4, (j * W + x + w) * 4);
+			},
+			drawImage: (bmp: FakeBitmap, ...a: number[]) => {
+				const [sx, sy, sw, sh, dx, dy] = a.length === 2 ? [0, 0, bmp.width, bmp.height, a[0]!, a[1]!] : a;
+				if (a.length === 8) expect([a[6], a[7]]).toEqual([sw, sh]);
+				for (let j = 0; j < sh!; j++)
+					for (let i = 0; i < sw!; i++) {
+						const s = ((sy! + j) * bmp.width + sx! + i) * 4;
+						const t = ((dy! + j) * W + dx! + i) * 4;
+						const al = bmp.data[s + 3]! / 255;
+						for (let k = 0; k < 3; k++)
+							px[t + k] = Math.round(bmp.data[s + k]! * al + px[t + k]! * (1 - al));
+						px[t + 3] = 255;
+					}
 			},
 			getImageData: (x: number, y: number, w: number, h: number) => {
-				const { bmp, dy } = this.drawn!;
 				FakeCanvas.reads.push(h);
-				const top = y - dy;
-				return { data: bmp.data.slice(top * bmp.width * 4, (top + h) * bmp.width * 4), width: w, height: h };
+				const data = new Uint8ClampedArray(w * h * 4);
+				for (let j = 0; j < h; j++)
+					data.set(px.subarray(((y + j) * W + x) * 4, ((y + j) * W + x + w) * 4), j * w * 4);
+				return { data, width: w, height: h };
 			},
 		};
 	}
@@ -71,12 +90,12 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const pixels = (width: number, height: number) => ({
+const pixels = (width: number, height: number, data = noise(width * height * 4)) => ({
 	type: "pixels" as const,
 	width,
 	height,
 	channels: 4 as const,
-	data: noise(width * height * 4).buffer as ArrayBuffer,
+	data: data.buffer as ArrayBuffer,
 });
 
 describe("decoding a picture for OCR", () => {
@@ -101,6 +120,33 @@ describe("decoding a picture for OCR", () => {
 		// bands of at most 256 rows, every row once
 		expect(FakeCanvas.reads).toEqual([256, 256, 88]);
 		expect(made[0]?.closed).toBe(true);
+	});
+
+	it("makes the checker's copy from the bitmap in bands, and reads the whole picture only when asked", async () => {
+		const img = pixels(40, 600);
+		const src = new Uint8ClampedArray(img.data.slice(0));
+		const d = await makeDecoder(async () => null)(img, 1e6, Infinity);
+		expect([...(await d.scaled(8, 120))]).toEqual([...boxScale({ data: src, width: 40, height: 600 }, 8, 120)]);
+		expect(FakeCanvas.reads).toEqual([256, 256, 88]);
+		expect(made[0]?.closed).toBe(false);
+		// PP-OCR asks for the picture: read whole, once, and then its copies come from it
+		expect(d.rgba().data).toEqual(src);
+		await d.scaled(20, 300);
+		expect(FakeCanvas.reads).toEqual([256, 256, 88, 600]);
+		expect(made[0]?.closed).toBe(true);
+	});
+
+	it("reads a picture with transparency as on white paper, whole or in bands", async () => {
+		// opaque black on the left half, fully transparent black on the right
+		const data = new Uint8ClampedArray(20 * 300 * 4);
+		for (let i = 0; i < 20 * 300; i++) data[i * 4 + 3] = i % 20 < 10 ? 255 : 0;
+		const decode = makeDecoder(async () => null);
+		const half = (d: ArrayLike<number>, w: number): number[] => [d[0]!, d[(w - 1) * 4]!];
+		const banded = await decode(pixels(20, 300, data.slice()), 1e6, Infinity);
+		expect(half(await banded.scaled(10, 150), 10)).toEqual([0, 255]);
+		banded.close();
+		const whole = await decode(pixels(20, 300, data.slice()), 1e6, Infinity);
+		expect(half(whole.rgba().data, 20)).toEqual([0, 255]);
 	});
 
 	it("makes each scaled copy in the decoder's own arrays: the same size twice is scaled once", async () => {
