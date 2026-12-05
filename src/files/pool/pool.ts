@@ -17,8 +17,8 @@ import type { ExtractJob, ExtractOutcome, PoolMessage, PoolRequest, ReaderInfo }
  * so two big files at once is where a build's memory peaks.
  *
  * A worker with nothing to read for `idleMs` is stopped, and the next file starts one again: an idle
- * worker keeps all it allocated (its heap is not collected while it waits), and a new one starts in
- * milliseconds.
+ * worker holds what its last files took until its heap is next collected, which may be long after (in
+ * node, one held 415 MB between two files), and a new one starts in milliseconds.
  */
 
 /** What the pool needs of a worker (a real `Worker`, or an in-process stand-in). */
@@ -56,6 +56,8 @@ export type PoolStats = {
 	crashes: number;
 	/** Workers replaced after their quota, a big file or a failure. */
 	recycled: number;
+	/** Workers stopped after `idleMs` with nothing to read. */
+	idleStops: number;
 	/** Units read so far by each running job. */
 	progress: Array<{ units: number; bytes: number; ms: number }>;
 };
@@ -135,7 +137,7 @@ export class ExtractionPool implements Extractor {
 	private gotCatalog: (r: ReaderInfo[]) => void = () => {};
 	private noCatalog: (e: Error) => void = () => {};
 	private known: ReaderInfo[] | null = null;
-	private readonly counts = { done: 0, kills: 0, crashes: 0, recycled: 0 };
+	private readonly counts = { done: 0, kills: 0, crashes: 0, recycled: 0, idleStops: 0 };
 
 	constructor(o: PoolOptions) {
 		this.size = Math.max(1, Math.min(3, o.size ?? 1));
@@ -199,16 +201,21 @@ export class ExtractionPool implements Extractor {
 	}
 
 	stop(): void {
+		this.shutdown(new Error("Jet Search: the extraction pool stopped"));
+	}
+
+	/** Stops for good: every worker and timer, and whatever waits (for a file or the readers' list) gets `e`. */
+	private shutdown(e: Error): void {
 		this.stopped = true;
 		for (const s of this.slots.splice(0)) {
 			s.worker.onmessage = null;
 			s.worker.onerror = null;
 			s.worker.terminate();
 		}
-		for (const w of this.waiting.splice(0)) w.reject(new Error("Jet Search: the extraction pool stopped"));
+		for (const w of this.waiting.splice(0)) w.reject(e);
 		for (const t of [this.ticker, this.holdTimer, this.idleTimer]) if (t !== null) this.o.timers.clear(t);
 		this.ticker = this.holdTimer = this.idleTimer = null;
-		this.noCatalog(new Error("Jet Search: the extraction pool stopped"));
+		this.noCatalog(e);
 	}
 
 	private spawn(): Slot {
@@ -281,8 +288,10 @@ export class ExtractionPool implements Extractor {
 			() => {
 				this.idleTimer = null;
 				const now = this.o.now();
-				for (const s of this.slots.filter((x) => !x.job && x.hello && now - x.idleSince >= this.o.idleMs))
+				for (const s of this.slots.filter((x) => !x.job && x.hello && now - x.idleSince >= this.o.idleMs)) {
+					this.counts.idleStops++;
 					this.retire(s);
+				}
 				this.armIdle();
 			},
 			Math.max(1, due - this.o.now()),
@@ -397,10 +406,7 @@ export class ExtractionPool implements Extractor {
 			});
 		} else if (!slot.hello && ++this.startFailures >= MAX_START_FAILURES) {
 			// Workers cannot start in this environment: nothing waits for ever.
-			this.stopped = true;
-			const e = new Error("Jet Search: extraction workers cannot start here");
-			this.noCatalog(e);
-			for (const w of this.waiting.splice(0)) w.reject(e);
+			this.shutdown(new Error("Jet Search: extraction workers cannot start here"));
 			return;
 		}
 		// Someone may be waiting for the readers' list.

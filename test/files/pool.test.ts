@@ -250,7 +250,7 @@ const clock = () => {
 		}
 		now = end;
 	};
-	return { t, now: () => now, advance };
+	return { t, now: () => now, advance, pending: () => timers.size };
 };
 
 type Script = (job: ExtractJob, say: (m: PoolMessage) => void) => void;
@@ -370,7 +370,7 @@ describe("extraction pool", () => {
 		expect(f.made.map((w) => w.dead)).toEqual([false, false]);
 		c.advance(1);
 		expect(f.made.map((w) => w.dead)).toEqual([true, true]);
-		expect(p.stats()).toMatchObject({ workers: 0, recycled: 0 });
+		expect(p.stats()).toMatchObject({ workers: 0, recycled: 0, idleStops: 2 });
 		const again = p.extract(spec());
 		held.shift()?.();
 		expect(await again).toMatchObject({ ok: true });
@@ -398,6 +398,46 @@ describe("extraction pool", () => {
 		c.advance(1000);
 		expect(f.made.at(-1)?.dead).toBe(true);
 		expect(await q.readers()).toHaveLength(1);
+		p.stop();
+		q.stop();
+	});
+
+	it("keeps a worker that gets a file just before it would be stopped, and counts from that file's end", async () => {
+		const c = clock();
+		const held: Array<() => void> = [];
+		const f = workers((j, say) => held.push(() => done(j, say)));
+		const p = new ExtractionPool({ spawn: f.spawn, timers: c.t, now: c.now, idleMs: 1000 });
+		const first = p.extract(spec());
+		held.shift()?.();
+		await first;
+		c.advance(999);
+		const next = p.extract(spec());
+		c.advance(500);
+		expect(f.made.map((w) => w.dead)).toEqual([false]);
+		held.shift()?.();
+		await next;
+		c.advance(999);
+		expect(f.made.map((w) => w.dead)).toEqual([false]);
+		c.advance(1);
+		expect(f.made.map((w) => w.dead)).toEqual([true]);
+		expect(p.stats()).toMatchObject({ idleStops: 1 });
+		p.stop();
+	});
+
+	it("stops the worker that replaced one that died, once it has nothing to read", async () => {
+		const c = clock();
+		const f = workers((j, say) => (j.size === 13 ? undefined : done(j, say)));
+		const p = new ExtractionPool({ spawn: f.spawn, timers: c.t, now: c.now, idleMs: 1000 });
+		const lost = p.extract(spec(13));
+		await flush();
+		f.made[0]?.crash();
+		expect(await lost).toMatchObject({ ok: false, reason: "crashed" });
+		expect(await p.extract(spec())).toMatchObject({ ok: true });
+		expect(f.made.map((w) => w.dead)).toEqual([true, false]);
+		c.advance(1000);
+		expect(f.made.map((w) => w.dead)).toEqual([true, true]);
+		expect(p.stats()).toMatchObject({ workers: 0, crashes: 1, idleStops: 1 });
+		p.stop();
 	});
 
 	it("counts files from 4 MB as big by default", () => {
@@ -524,7 +564,11 @@ describe("extraction pool", () => {
 			return w;
 		};
 		const p = new ExtractionPool({ spawn, timers: c.t, now: c.now });
+		// A query held the pool meanwhile: its timer goes too, as with stop().
+		p.hold(60_000);
 		await expect(p.readers()).rejects.toThrow(/cannot start/);
+		expect(c.pending()).toBe(0);
+		await expect(p.extract(spec())).rejects.toThrow(/stopped/);
 	});
 
 	it("reads real files with the in-process worker", async () => {
