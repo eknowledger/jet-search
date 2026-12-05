@@ -76,6 +76,7 @@ const S = {
 	fileLangs: 17,
 	dictDfs: 18,
 	dictDfOver: 19,
+	endingHeads: 20,
 } as const;
 /** Stats: body (and OCR) unit length sum and count, meta unit length sum and count, file length sum and count. */
 export const STATS = 6;
@@ -123,6 +124,7 @@ export const writeSteps = function* (t: Tables, chunk: number): Generator<void, 
 	sections[S.fileLangs] = t.fileLangs;
 	sections[S.dictDfs] = t.dict.dfs;
 	sections[S.dictDfOver] = t.dict.dfOver;
+	sections[S.endingHeads] = t.dict.heads;
 	let size = HEADER_WORDS * 4;
 	const offsets: number[] = [];
 	for (const s of sections) {
@@ -389,6 +391,7 @@ export class DocSegment {
 				counts: u8(S.dictCounts),
 				blocks: u32(S.dictBlocks),
 				endings: u8(S.endings),
+				heads: u32(S.endingHeads),
 			},
 			this.postings,
 		);

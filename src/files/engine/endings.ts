@@ -1,6 +1,6 @@
 import { reverseUnits } from "../../engine/terms";
 import { U16 } from "./bytes";
-import { packEndings } from "./dict";
+import { packEndings, type PackedEndings } from "./dict";
 import { sortedOrder } from "./steps";
 
 /**
@@ -44,11 +44,11 @@ export class EndingRun {
 	 * The endings sorted by the reversed terms and packed as a dictionary of `size` terms stores them, in
 	 * steps of about `chunk` units looked at.
 	 */
-	*packed(size: number, chunk: number): Generator<void, Uint8Array> {
+	*packed(size: number, chunk: number): Generator<void, PackedEndings> {
 		const n = this.count;
 		const keys = { units: this.pool.a, starts: this.starts.subarray(0, n), ends: this.ends.subarray(0, n) };
 		const order = yield* sortedOrder(keys, chunk);
-		return yield* packEndings(this.ids, order, size, chunk);
+		return yield* packEndings(keys, this.ids, order, size, chunk);
 	}
 
 	private grow(): void {

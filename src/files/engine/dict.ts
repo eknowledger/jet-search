@@ -22,6 +22,8 @@ import { cheap, reversedKeySteps, sortedOrder, type UnitKeys } from "./steps";
  *   blocks   per block: where its text and counts start, and where its first term's postings start
  *   endings  the terms a lookup by ending can find (see `endingMatters`), sorted by reversed spelling,
  *            three bytes each (four for more than 2^24 terms)
+ *   heads    per code unit the reversed endings start with, in order: the unit and the first ending
+ *            starting with it, so a lookup by ending reads only those (a character alone, none at all)
  *
  * Which terms are endings is stored: changing `endingMatters` (or the limits and `cjkChar` it reads)
  * changes the bytes a build writes, so it needs `DOC_INDEX_VERSION` bumped, as any change of this layout
@@ -54,6 +56,7 @@ export type DictSections = {
 	counts: Uint8Array;
 	blocks: Uint32Array;
 	endings: Uint8Array;
+	heads: Uint32Array;
 };
 
 /** Write a dictionary: terms in order with their counts and posting lengths, then the endings. */
@@ -157,7 +160,7 @@ export class DictWriter {
 	}
 
 	/** The sections, with the endings as `packEndings` wrote them. */
-	finish(endings: Uint8Array): DictSections {
+	finish({ endings, heads }: PackedEndings): DictSections {
 		// A last row: where everything ends.
 		this.blocks.push(this.text.length);
 		this.blocks.push(this.counts.length);
@@ -169,6 +172,7 @@ export class DictWriter {
 			counts: this.counts.view(),
 			blocks: this.blocks.view(),
 			endings,
+			heads,
 		};
 	}
 }
@@ -176,27 +180,38 @@ export class DictWriter {
 /** Terms looked at per step while the endings are picked out. */
 const PICK_STEP = 20_000;
 
+/** A dictionary's endings as it stores them: the term positions, and where each first unit's begin. */
+export type PackedEndings = { endings: Uint8Array; heads: Uint32Array };
+
 /**
- * Term positions `positions[order[k]]` for each k, as a dictionary of `size` terms stores its endings,
- * in steps.
+ * Endings `positions[order[k]]` for each k, reversed spellings `reversed` sorted by `order`, as a
+ * dictionary of `size` terms stores them, in steps.
  */
 export const packEndings = function* (
+	reversed: UnitKeys,
 	positions: ArrayLike<number>,
 	order: Int32Array,
 	size: number,
 	chunk: number,
-): Generator<void, Uint8Array> {
+): Generator<void, PackedEndings> {
 	const width = endingWidth(size);
 	const n = order.length;
-	const packed = new Uint8Array(n * width);
+	const endings = new Uint8Array(n * width);
+	const heads = new U32(256);
 	for (let i = 0; i < n;) {
 		for (const end = Math.min(n, i + cheap(chunk)); i < end; i++) {
-			const t = positions[order[i] as number] as number;
-			for (let b = 0; b < width; b++) packed[i * width + b] = (t >>> (8 * b)) & 0xff;
+			const k = order[i] as number;
+			const t = positions[k] as number;
+			for (let b = 0; b < width; b++) endings[i * width + b] = (t >>> (8 * b)) & 0xff;
+			const unit = reversed.units[reversed.starts[k] as number] as number;
+			if (!heads.n || heads.a[heads.n - 2] !== unit) {
+				heads.push(unit);
+				heads.push(i);
+			}
 		}
 		if (i < n) yield;
 	}
-	return packed;
+	return { endings, heads: heads.view().slice() };
 };
 
 /**
@@ -208,7 +223,7 @@ export const endingSteps = function* (
 	keys: UnitKeys,
 	order: Int32Array | null,
 	chunk: number,
-): Generator<void, Uint8Array> {
+): Generator<void, PackedEndings> {
 	const { units, starts, ends } = keys;
 	const T = starts.length;
 	// The endings' positions in the dictionary, and their keys.
@@ -224,7 +239,7 @@ export const endingSteps = function* (
 	}
 	const reversed = yield* reversedKeySteps(keys, ids.view(), chunk);
 	const sorted = yield* sortedOrder(reversed, chunk);
-	return yield* packEndings(positions.view(), sorted, T, chunk);
+	return yield* packEndings(reversed, positions.view(), sorted, T, chunk);
 };
 
 /** A term dictionary over its stored sections. */
@@ -233,6 +248,7 @@ export class TermDict implements TermTable {
 	private readonly counts: Uint8Array;
 	private readonly blocks: Uint32Array;
 	private readonly endings: Uint8Array;
+	private readonly heads: Uint32Array;
 	/**
 	 * The block whose first `decoded` terms are in `codes` (each from `starts[j]` to `starts[j + 1]`), and
 	 * where its next term's bytes are.
@@ -269,6 +285,7 @@ export class TermDict implements TermTable {
 		this.counts = s.counts;
 		this.blocks = s.blocks;
 		this.endings = s.endings;
+		this.heads = s.heads;
 		this.postings = postings;
 		this.width = endingWidth(size);
 		this.endingCount = s.endings.length / this.width;
@@ -289,7 +306,7 @@ export class TermDict implements TermTable {
 
 	/** Bytes the dictionary takes in its segment. */
 	get byteLength(): number {
-		const s = [this.text, this.dfs, this.dfOver, this.counts, this.blocks, this.endings];
+		const s = [this.text, this.dfs, this.dfOver, this.counts, this.blocks, this.endings, this.heads];
 		return s.reduce((n, x) => n + x.byteLength, 0);
 	}
 
@@ -387,12 +404,32 @@ export class TermDict implements TermTable {
 		const key = reverse(word);
 		let a = 0;
 		let b = this.endingCount;
+		if (key.length) {
+			// The endings starting with the key's first unit: all of them for a key of one.
+			const h = this.heads;
+			const unit = key.charCodeAt(0);
+			let lo = 0;
+			let hi = h.length >> 1;
+			while (lo < hi) {
+				const mid = (lo + hi) >>> 1;
+				if ((h[2 * mid] as number) < unit) lo = mid + 1;
+				else hi = mid;
+			}
+			if (lo === h.length >> 1 || h[2 * lo] !== unit) return;
+			a = h[2 * lo + 1] as number;
+			b = lo + 1 < h.length >> 1 ? (h[2 * lo + 3] as number) : this.endingCount;
+			if (key.length === 1) {
+				for (let i = a; i < b; i++) yield this.ending(i);
+				return;
+			}
+		}
+		const end = b;
 		while (a < b) {
 			const mid = (a + b) >>> 1;
 			if (this.endingOrder(this.ending(mid), key) < 0) a = mid + 1;
 			else b = mid;
 		}
-		for (let i = a; i < this.endingCount; i++) {
+		for (let i = a; i < end; i++) {
 			const t = this.ending(i);
 			if (this.endingOrder(t, key) !== 0) return;
 			yield t;

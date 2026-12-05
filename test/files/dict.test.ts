@@ -133,7 +133,10 @@ describe("term dictionary", () => {
 		const kept = list.filter(matters);
 		expect(kept.length).toBeGreaterThan(500);
 		expect(kept.length).toBeLessThan(list.length);
-		for (const w of ["a", "中", "的", "\u{20000}", "ไ", "aก", "\u{1f600}", "sz", "e"]) {
+		// Keys of one unit (the endings starting with it read without their terms), of two and more, none.
+		const tails = new Set(kept.flatMap((t) => [t.slice(-1), t.slice(-2), t.slice(-3)]));
+		const keys = ["a", "中", "的", "\u{20000}", "ไ", "aก", "\u{1f600}", "sz", "e", "\uffff", "", ...tails];
+		for (const w of keys) {
 			const all = [...strings.endingWith(w)];
 			expect([...dict.endingWith(w)]).toEqual(all.filter((t) => matters(list[t] as string)));
 		}
