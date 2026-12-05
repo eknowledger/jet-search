@@ -20,21 +20,26 @@ export class Bytes {
 	}
 
 	/**
-	 * One UTF-16 code unit in one to three bytes, as UTF-8 writes a character of that value: a surrogate is
-	 * written alone, so bytes compare as the code units do and a term may be cut inside a character.
+	 * The UTF-16 code units of `s` from `from` on, each in one to three bytes as UTF-8 writes a character
+	 * of that value: a surrogate is written alone, so a string may be cut inside a character.
 	 */
-	unit(u: number): void {
-		if (this.length + 3 > this.buf.length) this.grow(this.length + 3);
+	units(s: string, from: number): void {
+		if (this.length + 3 * (s.length - from) > this.buf.length) this.grow(this.length + 3 * (s.length - from));
 		const b = this.buf;
-		if (u < 0x80) b[this.length++] = u;
-		else if (u < 0x800) {
-			b[this.length++] = 0xc0 | (u >> 6);
-			b[this.length++] = 0x80 | (u & 0x3f);
-		} else {
-			b[this.length++] = 0xe0 | (u >> 12);
-			b[this.length++] = 0x80 | ((u >> 6) & 0x3f);
-			b[this.length++] = 0x80 | (u & 0x3f);
+		let n = this.length;
+		for (let i = from; i < s.length; i++) {
+			const u = s.charCodeAt(i);
+			if (u < 0x80) b[n++] = u;
+			else if (u < 0x800) {
+				b[n++] = 0xc0 | (u >> 6);
+				b[n++] = 0x80 | (u & 0x3f);
+			} else {
+				b[n++] = 0xe0 | (u >> 12);
+				b[n++] = 0x80 | ((u >> 6) & 0x3f);
+				b[n++] = 0x80 | (u & 0x3f);
+			}
 		}
+		this.length = n;
 	}
 
 	copy(src: Uint8Array, from: number, to: number): void {

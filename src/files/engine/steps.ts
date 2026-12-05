@@ -63,27 +63,17 @@ export const sortedOrder = function* (names: readonly string[], chunk: number): 
 /** Sorted lists to walk together: how long each is, and its key at a position (read once per position). */
 export type KeyedList = { readonly size: number; key(i: number): string };
 
-/** A string order: below 0 when `a` sorts first, 0 when they are the same. */
-export type Order = (a: string, b: string) => number;
-
 /**
  * The keys of several sorted lists in order, each once, with the lists (and positions in them) that hold
- * it, in list order. A small heap of the lists by their current key. Sorted by code unit, or by `order`.
+ * it, in list order. A small heap of the lists by their current key.
  */
-export const unionKeys = function* (
-	lists: readonly KeyedList[],
-	order?: Order,
-): Generator<[string, Array<[number, number]>]> {
+export const unionKeys = function* (lists: readonly KeyedList[]): Generator<[string, Array<[number, number]>]> {
 	const at = lists.map(() => 0);
 	const heads = lists.map((l) => (l.size ? l.key(0) : ""));
 	const heap: number[] = [];
 	const less = (a: number, b: number): boolean => {
 		const x = heads[a] as string;
 		const y = heads[b] as string;
-		if (order) {
-			const c = order(x, y);
-			return c < 0 || (c === 0 && a < b);
-		}
 		return x < y || (x === y && a < b);
 	};
 	const up = (k: number): void => {
@@ -131,6 +121,80 @@ export const unionKeys = function* (
 		}
 		holders.sort((a, b) => a[0] - b[0]);
 		yield [key, holders];
+	}
+};
+
+/** Sorted keys kept as one run of code units: key `j` ends at `ends[j]`, where key `j + 1` starts. */
+export type UnitRun = { readonly units: Uint16Array; readonly ends: Uint32Array };
+
+/** Key `i` of run `a` against key `j` of run `b`, by code unit: below 0 when it sorts first. */
+const compareKeys = (a: UnitRun, i: number, b: UnitRun, j: number): number => {
+	const af = i ? (a.ends[i - 1] as number) : 0;
+	const al = (a.ends[i] as number) - af;
+	const bf = j ? (b.ends[j - 1] as number) : 0;
+	const bl = (b.ends[j] as number) - bf;
+	const n = Math.min(al, bl);
+	for (let k = 0; k < n; k++) {
+		const d = (a.units[af + k] as number) - (b.units[bf + k] as number);
+		if (d) return d;
+	}
+	return al - bl;
+};
+
+/**
+ * The keys of several sorted runs in order, each once, as the first run (in run order) holding it and
+ * its position there. A small heap of the runs by their current key, as `unionKeys`, without strings.
+ */
+export const unionRuns = function* (runs: readonly UnitRun[]): Generator<[number, number]> {
+	const at = runs.map(() => 0);
+	const heap: number[] = [];
+	const less = (a: number, b: number): boolean => {
+		const c = compareKeys(runs[a] as UnitRun, at[a] as number, runs[b] as UnitRun, at[b] as number);
+		return c < 0 || (c === 0 && a < b);
+	};
+	const down = (k: number): void => {
+		for (;;) {
+			const l = 2 * k + 1;
+			const r = l + 1;
+			let m = k;
+			if (l < heap.length && less(heap[l] as number, heap[m] as number)) m = l;
+			if (r < heap.length && less(heap[r] as number, heap[m] as number)) m = r;
+			if (m === k) return;
+			[heap[k], heap[m]] = [heap[m] as number, heap[k] as number];
+			k = m;
+		}
+	};
+	runs.forEach((r, i) => {
+		if (!r.ends.length) return;
+		heap.push(i);
+		for (let k = heap.length - 1; k > 0;) {
+			const p = (k - 1) >> 1;
+			if (!less(heap[k] as number, heap[p] as number)) break;
+			[heap[k], heap[p]] = [heap[p] as number, heap[k] as number];
+			k = p;
+		}
+	});
+	const advance = (i: number): void => {
+		at[i] = (at[i] as number) + 1;
+		if (at[i] < (runs[i] as UnitRun).ends.length) down(0);
+		else {
+			heap[0] = heap[heap.length - 1] as number;
+			heap.pop();
+			if (heap.length) down(0);
+		}
+	};
+	while (heap.length) {
+		const i = heap[0] as number;
+		const j = at[i] as number;
+		yield [i, j];
+		const run = runs[i] as UnitRun;
+		advance(i);
+		// The same key in later runs: passed over.
+		while (
+			heap.length &&
+			compareKeys(runs[heap[0] as number] as UnitRun, at[heap[0] as number] as number, run, j) === 0
+		)
+			advance(heap[0] as number);
 	}
 };
 

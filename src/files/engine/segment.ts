@@ -1,7 +1,7 @@
 import { detectLanguages } from "../../engine/language";
 import { Bytes, U32 } from "./bytes";
-import { BLOCK, byEnding, type DictSections, DictWriter, endingSteps, TermDict } from "./dict";
-import { type KeyedList, run, sortedOrder, unionKeys } from "./steps";
+import { BLOCK, type DictSections, DictWriter, endingSteps, TermDict } from "./dict";
+import { type KeyedList, run, sortedOrder, type UnitRun, unionKeys, unionRuns } from "./steps";
 
 /**
  * The files index: segments of units. A unit is one page, slide, sheet block or chapter slice of a
@@ -497,16 +497,12 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 	for (const { seg } of parts) size += seg.postings.byteLength;
 	const w = new Bytes(size + 64);
 	const dict = new DictWriter();
-	// Each part's endings as its terms go by: their spelling and place in the merged dictionary, read in
-	// order here so their merge below reads no term again.
-	const endingAt = parts.map(({ seg }) => {
-		const at = new Int32Array(seg.termCount).fill(-1);
-		seg.table.endingList.forEach((t, j) => (at[t] = j));
-		return at;
-	});
-	const endingTerms = parts.map(({ seg }) => Array.from<string>({ length: seg.table.endingList.length }));
-	const endingPlace = parts.map(({ seg }) => new Int32Array(seg.table.endingList.length).fill(-1));
-	const termLists: KeyedList[] = parts.map(({ seg }) => ({ size: seg.termCount, key: (t) => seg.table.term(t) }));
+	// Every term of every part and their endings reversed, decoded at once while the merge runs; and each
+	// term's place in the merged dictionary (-1: gone with the dead files).
+	const decoded: Array<{ terms: string[]; endings: UnitRun }> = [];
+	for (const { seg } of parts) decoded.push(yield* seg.table.decodeSteps(chunk));
+	const placed = parts.map(({ seg }) => new Int32Array(seg.termCount).fill(-1));
+	const termLists: KeyedList[] = decoded.map(({ terms }) => ({ size: terms.length, key: (t) => terms[t] as string }));
 	let work = 0;
 	for (const [term, holders] of unionKeys(termLists)) {
 		const start = w.length;
@@ -558,12 +554,7 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 			w.length = start;
 			continue;
 		}
-		for (const [i, t] of holders) {
-			const j = (endingAt[i] as Int32Array)[t] as number;
-			if (j < 0) continue;
-			(endingTerms[i] as string[])[j] = term;
-			(endingPlace[i] as Int32Array)[j] = dict.size;
-		}
+		for (const [i, t] of holders) (placed[i] as Int32Array)[t] = dict.size;
 		dict.add(term, df, w.length - start);
 		if (work >= chunk) {
 			work = 0;
@@ -572,20 +563,9 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 	}
 	// The endings merged as the terms were: a build of the same files sorts the same terms the same way.
 	const endings = new U32(1 << 12);
-	const endingLists: Array<KeyedList & { place: number[] }> = parts.map((_, i) => {
-		// The endings of terms still held, in their order.
-		const terms: string[] = [];
-		const place: number[] = [];
-		(endingPlace[i] as Int32Array).forEach((t, j) => {
-			if (t < 0) return;
-			terms.push((endingTerms[i] as string[])[j] as string);
-			place.push(t);
-		});
-		return { size: terms.length, key: (j) => terms[j] as string, place };
-	});
-	for (const [, holders] of unionKeys(endingLists, byEnding)) {
-		const [i, j] = holders[0] as [number, number];
-		endings.push((endingLists[i] as { place: number[] }).place[j] as number);
+	for (const [i, j] of unionRuns(decoded.map((d) => d.endings))) {
+		const t = (placed[i] as Int32Array)[(parts[i] as DocMergePart).seg.table.endingList[j] as number] as number;
+		if (t >= 0) endings.push(t);
 		if (++work >= chunk) {
 			work = 0;
 			yield;

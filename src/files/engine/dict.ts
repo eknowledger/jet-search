@@ -1,7 +1,7 @@
 import { endingMatters } from "../../engine/expand";
 import { reverse, type TermTable } from "../../engine/terms";
 import { Bytes, U32 } from "./bytes";
-import { type Order, sortedOrder } from "./steps";
+import { sortedOrder, type UnitRun } from "./steps";
 
 /**
  * The files index's term dictionary, read from its bytes as terms are touched: nothing is decoded when a
@@ -24,6 +24,8 @@ export const BLOCK = 1 << BLOCK_BITS;
 const IN_BLOCK = BLOCK - 1;
 /** Numbers per row of `blocks`: text offset, counts offset, postings offset. */
 const ROW = 3;
+/** Code units turned into a string per call, at most: a call takes only so many arguments. */
+const RUN = 4096;
 
 /** The sections of a dictionary, as they are stored. */
 export type DictSections = { text: Uint8Array; counts: Uint8Array; blocks: Uint32Array; endings: Uint32Array };
@@ -45,7 +47,7 @@ export class DictWriter {
 			this.blocks.push(this.counts.length);
 			this.blocks.push(this.posting);
 			w.varint(term.length);
-			for (let i = 0; i < term.length; i++) w.unit(term.charCodeAt(i));
+			w.units(term, 0);
 		} else {
 			const p = this.prev;
 			const lim = Math.min(p.length, term.length);
@@ -53,7 +55,7 @@ export class DictWriter {
 			while (c < lim && p.charCodeAt(c) === term.charCodeAt(c)) c++;
 			w.varint(c);
 			w.varint(term.length - c);
-			for (let i = c; i < term.length; i++) w.unit(term.charCodeAt(i));
+			w.units(term, c);
 		}
 		this.counts.varint(df);
 		this.counts.varint(postingBytes);
@@ -73,44 +75,58 @@ export class DictWriter {
 }
 
 /**
- * Compare by reversed spelling, as `reverse(a)` and `reverse(b)` compare, without making them: both read
- * backwards a code point at a time.
+ * Code units as one string. TextDecoder reads UTF-16 seven times as fast as building it by hand, but it
+ * would replace a lone surrogate, so a run holding one is built by hand.
  */
-export const byEnding: Order = (a, b) => {
-	let i = a.length;
-	let j = b.length;
-	let lowA = -1;
-	let lowB = -1;
-	for (;;) {
-		let x = -1;
-		if (lowA >= 0) {
-			x = lowA;
-			lowA = -1;
-		} else if (i > 0) {
-			x = a.charCodeAt(--i);
-			const h = i > 0 ? a.charCodeAt(i - 1) : 0;
-			if (x >= 0xdc00 && x < 0xe000 && h >= 0xd800 && h < 0xdc00) {
-				lowA = x;
-				x = h;
+const textOf = (units: Uint16Array, n: number): string => {
+	let alone = false;
+	for (let i = 0; i < n && !alone; i++) {
+		const u = units[i] as number;
+		if (u < 0xd800 || u >= 0xe000) continue;
+		if (u < 0xdc00 && i + 1 < n && (units[i + 1] as number) >= 0xdc00 && (units[i + 1] as number) < 0xe000) i++;
+		else alone = true;
+	}
+	if (!alone) return utf16.decode(units.subarray(0, n));
+	let s = "";
+	for (let i = 0; i < n; i += RUN)
+		s += String.fromCharCode.apply(null, units.subarray(i, Math.min(n, i + RUN)) as unknown as number[]);
+	return s;
+};
+const utf16 = new TextDecoder("utf-16le");
+
+/** `text` cut at `ends` (each piece starts where the one before ends), pieces [from, to) pushed to `out`. */
+const cut = (text: string, ends: Uint32Array, from: number, to: number, out: string[]): void => {
+	for (let i = from, at = from ? (ends[from - 1] as number) : 0; i < to; i++) {
+		out.push(text.slice(at, ends[i]));
+		at = ends[i] as number;
+	}
+};
+
+/** Terms `ids` of a run of code units (cut at `ends`), each reversed as `reverse` does, into one run. */
+const reversedRun = (units: Uint16Array, ends: Uint32Array, ids: Uint32Array): UnitRun => {
+	let size = 0;
+	for (let j = 0; j < ids.length; j++) {
+		const t = ids[j] as number;
+		size += (ends[t] as number) - (t ? (ends[t - 1] as number) : 0);
+	}
+	const out = new Uint16Array(size);
+	const at = new Uint32Array(ids.length);
+	let k = 0;
+	for (let j = 0; j < ids.length; j++) {
+		const t = ids[j] as number;
+		const from = t ? (ends[t - 1] as number) : 0;
+		for (let i = (ends[t] as number) - 1; i >= from; i--) {
+			const c = units[i] as number;
+			const h = i > from ? (units[i - 1] as number) : 0;
+			if (c >= 0xdc00 && c < 0xe000 && h >= 0xd800 && h < 0xdc00) {
+				out[k++] = h;
 				i--;
 			}
+			out[k++] = c;
 		}
-		let y = -1;
-		if (lowB >= 0) {
-			y = lowB;
-			lowB = -1;
-		} else if (j > 0) {
-			y = b.charCodeAt(--j);
-			const h = j > 0 ? b.charCodeAt(j - 1) : 0;
-			if (y >= 0xdc00 && y < 0xe000 && h >= 0xd800 && h < 0xdc00) {
-				lowB = y;
-				y = h;
-				j--;
-			}
-		}
-		if (x !== y) return x - y;
-		if (x < 0) return 0;
+		at[j] = k;
 	}
+	return { units: out, ends: at };
 };
 
 /** Terms looked at per step while the endings are picked out. */
@@ -154,8 +170,6 @@ export class TermDict implements TermTable {
 	private countBlock = -1;
 	private readonly dfs = new Uint32Array(BLOCK);
 	private readonly posts = new Float64Array(BLOCK + 1);
-	/** Read position in `text` or `counts`. */
-	private pos = 0;
 
 	constructor(
 		readonly size: number,
@@ -170,6 +184,53 @@ export class TermDict implements TermTable {
 	/** Bytes the dictionary takes in its segment. */
 	get byteLength(): number {
 		return this.text.byteLength + this.counts.byteLength + this.blocks.byteLength + this.endings.byteLength;
+	}
+
+	/**
+	 * What a merge reads of the dictionary, decoded at once: every term as a string, and the stored endings'
+	 * terms each reversed (as `reverse` does), as one run of code units. Decoded block by block into one
+	 * run, made one string and cut, as a string each would cost three times as long; in steps of about
+	 * `chunk` terms. Held only while the merge runs.
+	 */
+	*decodeSteps(chunk: number): Generator<void, { terms: string[]; endings: UnitRun }> {
+		const run = { units: new Uint16Array(Math.max(1024, this.text.byteLength * 2)), n: 0 };
+		// Where each term ends in the run (it starts where the one before ends).
+		const ends = new Uint32Array(this.size);
+		// Whole blocks per step.
+		const blocks = Math.max(BLOCK, chunk - (chunk % BLOCK));
+		for (let t = 0; t < this.size; t += blocks) {
+			this.appendBlocks(t, Math.min(this.size, t + blocks), run, ends);
+			yield;
+		}
+		const all = textOf(run.units, run.n);
+		yield;
+		const terms: string[] = [];
+		for (let t = 0; t < this.size; t += chunk) {
+			cut(all, ends, t, Math.min(this.size, t + chunk), terms);
+			yield;
+		}
+		const endings = reversedRun(run.units, ends, this.endings);
+		yield;
+		return { terms, endings };
+	}
+
+	/** The code units of terms [from, to) (`from` starting a block) appended to `run`, and where each ends. */
+	private appendBlocks(from: number, to: number, run: { units: Uint16Array; n: number }, ends: Uint32Array): void {
+		for (let t = from; t < to; t += BLOCK) {
+			const last = Math.min(to, t + BLOCK) - 1;
+			this.loadText(last);
+			const len = this.starts[(last & IN_BLOCK) + 1] as number;
+			if (run.n + len > run.units.length) {
+				const next = new Uint16Array(Math.max(run.n + len, run.units.length * 2));
+				next.set(run.units.subarray(0, run.n));
+				run.units = next;
+			}
+			const u = run.units;
+			const c = this.codes;
+			for (let i = 0; i < len; i++) u[run.n + i] = c[i] as number;
+			for (let j = t; j <= last; j++) ends[j] = run.n + (this.starts[(j & IN_BLOCK) + 1] as number);
+			run.n += len;
+		}
 	}
 
 	term(t: number): string {
@@ -282,16 +343,9 @@ export class TermDict implements TermTable {
 		return this.endings;
 	}
 
-	private varint(bytes: Uint8Array): number {
-		let b = bytes[this.pos++] as number;
-		let v = b & 0x7f;
-		for (let sh = 7; b & 0x80; sh += 7) v |= ((b = bytes[this.pos++] as number) & 0x7f) << sh;
-		return v >>> 0;
-	}
-
 	/**
 	 * Block `k`'s first term against `key`, read from the bytes (its length, then each code unit as
-	 * `Bytes.unit` wrote it): below 0 when it sorts first. With locals: a lookup reads 17 of them.
+	 * `Bytes.units` wrote it): below 0 when it sorts first. With locals: a lookup reads 17 of them.
 	 */
 	private compareHead(k: number, key: string): number {
 		const x = this.text;
@@ -358,7 +412,7 @@ export class TermDict implements TermTable {
 			const from = i ? (starts[i - 1] as number) : 0;
 			for (let u = 0; u < shared; u++) c[at++] = c[from + u] as number;
 			for (let u = 0; u < added; u++) {
-				// One code unit as `Bytes.unit` wrote it.
+				// One code unit as `Bytes.units` wrote it.
 				const v = x[p++] as number;
 				if (v < 0x80) c[at++] = v;
 				else if (v < 0xe0) c[at++] = ((v & 0x1f) << 6) | ((x[p++] as number) & 0x3f);
@@ -381,12 +435,23 @@ export class TermDict implements TermTable {
 
 	/** Decode the counts of block `k`. */
 	private loadCounts(k: number): void {
-		this.pos = this.blocks[k * ROW + 1] as number;
-		this.posts[0] = this.blocks[k * ROW + 2] as number;
+		const x = this.counts;
+		const dfs = this.dfs;
+		const posts = this.posts;
+		let p = this.blocks[k * ROW + 1] as number;
+		let at = this.blocks[k * ROW + 2] as number;
+		posts[0] = at;
 		const n = Math.min(BLOCK, this.size - k * BLOCK);
 		for (let j = 0; j < n; j++) {
-			this.dfs[j] = this.varint(this.counts);
-			this.posts[j + 1] = (this.posts[j] as number) + this.varint(this.counts);
+			let b = x[p++] as number;
+			let df = b & 0x7f;
+			for (let sh = 7; b & 0x80; sh += 7) df |= ((b = x[p++] as number) & 0x7f) << sh;
+			dfs[j] = df;
+			b = x[p++] as number;
+			let len = b & 0x7f;
+			for (let sh = 7; b & 0x80; sh += 7) len |= ((b = x[p++] as number) & 0x7f) << sh;
+			at += len >>> 0;
+			posts[j + 1] = at;
 		}
 		this.countBlock = k;
 	}
