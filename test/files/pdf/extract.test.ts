@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseCMap, parseEncCMap } from "../../../src/files/readers/pdf/cmap";
-import { fontDecode, PdfDoc, type Font } from "../../../src/files/readers/pdf/doc";
+import { DEC_CACHE_BYTES, fontDecode, PdfDoc, type Font } from "../../../src/files/readers/pdf/doc";
 import { extractPages, type ExtractOptions } from "../../../src/files/readers/pdf/extract";
 import { parseTrueTypeGidToUni } from "../../../src/files/readers/pdf/fontfile";
 import type { PdfDict, Stream } from "../../../src/files/readers/pdf/lexer";
@@ -209,6 +209,38 @@ describe("pdf limits", () => {
 		for (const c of contents) doc.decodeCounted(doc.get(c as never) as Stream, pt);
 		expect(raw).toBe(1);
 	});
+
+	// It decodes 18 MB, which takes seconds on a busy machine.
+	it("keeps at most 16 MB of decoded drawings, and reads every page's text", () => {
+		const pages = 9;
+		const objects: Record<number, Obj> = {
+			1: base[1]!,
+			2: `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${10 + 3 * i} 0 R`).join(" ")}] /Count ${pages} >>`,
+			6: base[6]!,
+		};
+		// A drawing of 2 MB, a form of its own on every page (a comment: cheap to read, as large to keep).
+		const drawing = `%${"x".repeat(2 << 20)}\n10 10 m 200 300 l S\n`;
+		for (let i = 0; i < pages; i++) {
+			objects[10 + 3 * i] =
+				`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> /XObject << /Fm0 ${12 + 3 * i} 0 R >> >> /Contents ${11 + 3 * i} 0 R >>`;
+			objects[11 + 3 * i] = {
+				dict: "",
+				data: `q /Fm0 Do Q ${textStream(`plan ${String.fromCharCode(97 + i)} of the hazel atlas`)}`,
+			};
+			objects[12 + 3 * i] = {
+				dict: "/Type /XObject /Subtype /Form /BBox [0 0 612 792]",
+				data: drawing,
+				flate: true,
+			};
+		}
+		const bytes = pdf(objects);
+		const r = extractPages(bytes);
+		expect(r.doc.decCacheBytes).toBeLessThanOrEqual(DEC_CACHE_BYTES);
+		expect(DEC_CACHE_BYTES).toBe(16 << 20);
+		expect(r.pages.map((p) => p.text)).toEqual(
+			Array.from({ length: pages }, (_, i) => `plan ${String.fromCharCode(97 + i)} of the hazel atlas`),
+		);
+	}, 30_000);
 
 	it("cuts later pages once the document budget is spent", () => {
 		const refs = "4 0 R 4 0 R 4 0 R";

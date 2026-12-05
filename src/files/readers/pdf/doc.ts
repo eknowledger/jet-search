@@ -194,6 +194,13 @@ const DEFAULTS: DocOptions = {
 	rangeChunk: 1 << 22,
 };
 
+/**
+ * Decoded streams kept for reuse (fonts, CMaps, drawings), at most. Measured on 655 PDFs of a test vault, the
+ * most any file kept was 5.5 MB; a file whose pages each draw a large drawing of their own filled 96 MB and
+ * peaked at 178 MB, at 16 MB it peaks at 88 MB with the same text and the same time.
+ */
+export const DEC_CACHE_BYTES = 16 << 20;
+
 /** Thrown inside a parse that ran into the end of its window (files read by ranges): retried on a longer window. */
 const NEED_MORE = new Error("window too short");
 
@@ -910,7 +917,7 @@ export class PdfDoc {
 			if ((this.src || d.buffer !== this.b.buffer) && d.buffer.byteLength > d.length * 1.5 + 65536) d = d.slice();
 			this.decCache.set(key, d);
 			this.decCacheBytes += d.length;
-			while (this.decCacheBytes > 96 << 20 && this.decCache.size > 1) {
+			while (this.decCacheBytes > DEC_CACHE_BYTES && this.decCache.size > 1) {
 				const k0 = this.decCache.keys().next().value!;
 				this.decCacheBytes -= this.decCache.get(k0)!.length;
 				this.decCache.delete(k0);
