@@ -85,6 +85,20 @@ describe("odf", () => {
 		}
 	});
 
+	it("counts sheets without names past the output cap too", async () => {
+		const body = ledger([
+			["Walnut", 900],
+			["Hazel", 900],
+			["Nebula", 5],
+		]).replace(/ table:name="[^"]*"/g, "");
+		const bytes = odf("spreadsheet", body);
+		const whole = await read(odfReader, bytes, "ods");
+		const cut = await read(odfReader, bytes, "ods", { maxOutputChars: 20_000, maxUnits: 60 });
+		expect(whole.meta.count).toBe(3);
+		expect(cut.meta.count).toBe(3);
+		expect(cut.units).toEqual(capped(whole.units, 20_000, 60));
+	});
+
 	it("reads a long text document in flat pieces, with the same text", async () => {
 		const paras = Array.from(
 			{ length: 6000 },

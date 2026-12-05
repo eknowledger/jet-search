@@ -48,7 +48,10 @@ const SKIP_ELEMENTS = new Set([
  * (all sheets so far) never reaches the result: from the first row past it no text is kept, but the rest is
  * still read for the sheet names (unit 0) and counted against the cell cap, as before.
  */
-const handlers = (kind: OdfKind, needed = Infinity): { h: XmlHandlers; finish: () => DocUnit[] } => {
+const handlers = (
+	kind: OdfKind,
+	needed = Infinity,
+): { h: XmlHandlers; finish: () => DocUnit[]; sheets: () => number } => {
 	const units: DocUnit[] = [];
 	const tableNames: string[] = [];
 	let cur: { ref: string; label?: string } = {
@@ -75,9 +78,15 @@ const handlers = (kind: OdfKind, needed = Infinity): { h: XmlHandlers; finish: (
 	/** Sheet text so far, of the sheets already ended; and whether the sheets are past what the result holds. */
 	let before = 0;
 	let full = false;
+	/** The sheet has text (kept or not), and the sheets ended with text: the count when sheets have no names. */
+	let filled = false;
+	let filledSheets = 0;
 	const add = (s: string): void => {
 		if (kind !== "ods") body.push(s);
-		else if (!full) cells.text(s);
+		else {
+			filled = true;
+			if (!full) cells.text(s);
+		}
 	};
 	const flushPara = (): void => {
 		if (inCell) cellVal += (cellVal && para ? "\n" : "") + para;
@@ -88,6 +97,8 @@ const handlers = (kind: OdfKind, needed = Infinity): { h: XmlHandlers; finish: (
 		para = "";
 	};
 	const endSheet = (): void => {
+		if (filled) filledSheets++;
+		filled = false;
 		if (cells.length) {
 			before += cells.length;
 			units.push({ ref: sheetName ?? "", ...cells.take() });
@@ -100,6 +111,7 @@ const handlers = (kind: OdfKind, needed = Infinity): { h: XmlHandlers; finish: (
 			if (!cellVal) cellVal = cellAttr; // the displayed text wins; the stored value is the fallback
 			if (cellVal && cellType !== "void") {
 				if (total++ > maxCells) throw new CapError("cells");
+				filled = true;
 				if (!full) {
 					const startsRow = cells.startsRow(row);
 					const at = cells.add(row, col, cellVal);
@@ -223,10 +235,12 @@ const handlers = (kind: OdfKind, needed = Infinity): { h: XmlHandlers; finish: (
 			if (kind === "ods" && tableNames.length) units.unshift({ ref: "sheet names", text: tableNames.join("\n") });
 			return units;
 		},
+		sheets: () => filledSheets,
 	};
 };
 
-const toOdfResult = (doc: Doc, kind: OdfKind, ctx: ReadContext): FileReadResult => {
+/** `sheets`: the spreadsheet's sheets with text, counted when they have no names. */
+const toOdfResult = (doc: Doc, kind: OdfKind, ctx: ReadContext, sheets = 0): FileReadResult => {
 	const names = kind === "ods" ? doc.units.filter((u) => u.ref === "sheet names" && !u.anchors) : [];
 	const body = doc.units.filter((u) => !names.includes(u));
 	const sink = startSink(
@@ -235,7 +249,7 @@ const toOdfResult = (doc: Doc, kind: OdfKind, ctx: ReadContext): FileReadResult 
 		names.map((u) => u.text),
 	);
 	let count: number | undefined;
-	if (kind === "ods") count = names[0] ? names[0].text.split("\n").length : body.length;
+	if (kind === "ods") count = names[0] ? names[0].text.split("\n").length : sheets;
 	if (kind === "odp") count = body.length;
 	let n = 0;
 	for (const u of body) {
@@ -251,12 +265,16 @@ const toOdfResult = (doc: Doc, kind: OdfKind, ctx: ReadContext): FileReadResult 
 };
 
 /** A flat (single XML file) OpenDocument file. */
-export const extractFlatOdf = (xml: string, deadline?: number, needed?: number): { doc: Doc; kind: OdfKind } => {
+export const extractFlatOdf = (
+	xml: string,
+	deadline?: number,
+	needed?: number,
+): { doc: Doc; kind: OdfKind; sheets: number } => {
 	const mt = /office:mimetype="([^"]+)"/.exec(xml.slice(0, 4000));
 	const m = mt ? mt[1]! : "";
 	const kind: OdfKind = /spreadsheet/.test(m) ? "ods" : /presentation/.test(m) ? "odp" : "odt";
 	const doc = newDoc(kind);
-	const { h, finish: done } = handlers(kind, needed);
+	const { h, finish: done, sheets } = handlers(kind, needed);
 	const sc = new XmlScanner(h, { deadline });
 	try {
 		for (let i = 0; i < xml.length; i += 1 << 20) sc.write(xml.slice(i, i + (1 << 20)));
@@ -266,7 +284,7 @@ export const extractFlatOdf = (xml: string, deadline?: number, needed?: number):
 	}
 	sc.end();
 	doc.units = done();
-	return { doc, kind };
+	return { doc, kind, sheets: sheets() };
 };
 
 export const odfFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadResult> => {
@@ -302,7 +320,7 @@ export const odfFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadRe
 	}
 	const content = zip.get("content.xml");
 	if (!content) throw new Error("no content part");
-	const { h, finish: done } = handlers(kind, sheetCharsNeeded(ctx));
+	const { h, finish: done, sheets } = handlers(kind, sheetCharsNeeded(ctx));
 	try {
 		await scanEntry(zip, content, h);
 	} catch (e) {
@@ -310,7 +328,7 @@ export const odfFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadRe
 		else throw e;
 	}
 	doc.units = done();
-	return toOdfResult(doc, kind, ctx);
+	return toOdfResult(doc, kind, ctx, sheets());
 };
 
 /** Flat OpenDocument files: one XML file, no zip. */
@@ -323,8 +341,8 @@ export const flatOdfReader: FileReader = {
 			checkDeadline(ctx);
 			const d = decodeFile(bytes);
 			if (!d) throw new Error("binary");
-			const { doc, kind } = extractFlatOdf(d.text, ctx.deadline, sheetCharsNeeded(ctx));
-			return toOdfResult(doc, kind, ctx);
+			const { doc, kind, sheets } = extractFlatOdf(d.text, ctx.deadline, sheetCharsNeeded(ctx));
+			return toOdfResult(doc, kind, ctx, sheets);
 		}),
 };
 
