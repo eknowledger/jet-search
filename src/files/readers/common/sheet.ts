@@ -6,34 +6,7 @@
  * string, 15 MB of text; on one of 300,000 shared strings, the table held 49 MB as strings for 14 M characters.
  */
 
-/** Strings gathered before they are joined into one flat piece. */
-const JOIN_PARTS = 4096;
-
-/** Text added in order, joined into flat pieces as it goes. */
-class FlatText {
-	private pieces: string[] = [];
-	private parts: string[] = [];
-	length = 0;
-
-	push(s: string): void {
-		this.parts.push(s);
-		this.length += s.length;
-		if (this.parts.length >= JOIN_PARTS) {
-			this.pieces.push(this.parts.join(""));
-			this.parts = [];
-		}
-	}
-
-	/** All the text, as one string; empty again after. */
-	take(): string {
-		this.pieces.push(this.parts.join(""));
-		const text = this.pieces.join("");
-		this.pieces = [];
-		this.parts = [];
-		this.length = 0;
-		return text;
-	}
-}
+import { FlatText } from "./flat";
 
 /** A copy of `a` twice as long. */
 const grown = <T extends Uint32Array | Uint16Array>(a: T): T => {

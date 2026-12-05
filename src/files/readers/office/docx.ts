@@ -6,6 +6,7 @@
  */
 
 import { CapError, guard, isCap, newDoc } from "../common/doc";
+import { FlatText } from "../common/flat";
 import { coreProps, extraProps, officeDocument, scanEntry } from "../common/parts";
 import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
@@ -24,7 +25,8 @@ export const docxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 	const main = await officeDocument(zip, "word/document.xml");
 	doc.meta = await coreProps(zip);
 	const pages = [""];
-	let cur = "";
+	// The page so far, in flat pieces: a long document is hundreds of thousands of runs.
+	const cur = new FlatText();
 	let inT = false;
 	let skip = 0;
 	let para = "";
@@ -33,14 +35,14 @@ export const docxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 	let sawLRPB = false;
 	let size = 0;
 	const flushPara = (): void => {
-		cur += para + "\n";
+		cur.push(para);
+		cur.push("\n");
 		if (paraHeading && para.trim()) doc.headings.push(para.trim());
 		para = "";
 		paraHeading = false;
 	};
 	const brk = (): void => {
-		pages.push(cur);
-		cur = "";
+		pages.push(cur.take());
 	};
 	const mainEntry = zip.get(main);
 	if (!mainEntry) throw new Error("no main document part");
@@ -77,9 +79,9 @@ export const docxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 						} else para += "\n";
 						break;
 					case "w:lastRenderedPageBreak":
-						if (cur || para) {
+						if (cur.length || para) {
 							sawLRPB = true; // a page boundary inside a paragraph
-							cur += para;
+							cur.push(para);
 							para = "";
 							brk();
 						}
@@ -117,7 +119,7 @@ export const docxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 						para += "\t";
 						break;
 					case "w:tr":
-						cur += "\n";
+						cur.push("\n");
 						break;
 				}
 			},
@@ -134,7 +136,7 @@ export const docxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 		else throw e;
 	}
 	if (para) flushPara();
-	pages.push(cur);
+	pages.push(cur.take());
 	const real = pages.filter((p) => p.trim());
 	real.forEach((text, i) =>
 		doc.units.push({ ref: sawLRPB || real.length > 1 ? "page " + String(i + 1) : "document", text }),
