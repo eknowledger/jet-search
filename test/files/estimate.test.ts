@@ -75,6 +75,11 @@ describe("the estimate before Files reads a vault", () => {
 		expect(readCost("xlsx", 15 * MB)).toBe(readCost("xlsx", 40 * MB));
 		expect(readCost("docx", 2 * MB)).toBeLessThan(readCost("xlsx", 2 * MB));
 		expect(readCost("txt", 1000)).toBeLessThan(2 * MB);
+		// Legacy and OpenDocument sheets are spreadsheets; flat OpenDocument files are one XML text read whole.
+		expect(readCost("xls", 6 * MB)).toBe(readCost("xlsx", 6 * MB));
+		expect(readCost("ods", 6 * MB)).toBe(readCost("xlsx", 6 * MB));
+		expect(readCost("fods", 72 * MB)).toBeGreaterThan(140 * MB);
+		expect(readCost("fodt", 24 * MB)).toBeGreaterThan(70 * MB);
 		// Three of the largest PDFs fit at once; two of the largest spreadsheets do too, not three.
 		expect(3 * readCost("pdf", 50 * MB)).toBeLessThanOrEqual(READ_BUDGET);
 		expect(2 * readCost("xlsx", 50 * MB)).toBeLessThanOrEqual(READ_BUDGET);

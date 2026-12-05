@@ -40,7 +40,8 @@ type Rate = {
  * (90th percentile): PDFs 34 MB below 1 MB, 52 MB at 2 to 4 MB, 68 MB from 8 MB (read by ranges, so no more
  * for a larger file; 60 MB for one of 195 MB); spreadsheets 16 MB below 1 MB, 60 MB at 2 to 4 MB, 112 MB at
  * 4 to 8 MB (and less above: reading stops at the output cap); Word 5 MB below 1 MB, 22 MB at 1 to 2 MB, 47 MB
- * for one of 20 MB; pictures and text about three times their size.
+ * for one of 20 MB; pictures and text about three times their size. Generated legacy Excel and OpenDocument
+ * sheets take less than spreadsheets (43 MB for 6.5 MB, 36 MB for 8.4 MB), OpenDocument text what Word does.
  */
 export const RATES: Readonly<Record<RateClass, Rate>> = {
 	pdf: { small: 3.2, big: 20, perMB: 21.7, text: 0.03, mem: { base: 30, perMB: 5, max: 70 } },
@@ -71,6 +72,8 @@ export const INDEX_MS_PER_TEXT_MB = 120;
 const DISK_PER_TEXT = 0.65;
 
 const SHEETS = new Set(["xlsx", "xlsm", "xltx", "ods", "fods", "xls", "numbers"]);
+/** OpenDocument files of one XML file, not zipped. */
+const FLAT_XML = new Set(["fodt", "fods", "fodp"]);
 const OFFICE = new Set([
 	"docx",
 	"docm",
@@ -122,7 +125,10 @@ export const readMs = (ext: string, size: number): number => {
 
 /** What reading a file of this kind and size takes in its worker, in bytes (see `RATES` and `READ_BUDGET`). */
 export const readCost = (ext: string, size: number): number => {
-	const m = RATES[rateClass(ext)].mem;
+	const e = ext.toLowerCase();
+	// A flat OpenDocument file is one XML text, decoded whole: it takes what a text file does (measured: 142 MB
+	// for a flat spreadsheet of 72 MB, 86 MB for a flat document of 24 MB).
+	const m = RATES[FLAT_XML.has(e) ? "text" : rateClass(e)].mem;
 	return Math.min(m.max, m.base + (size / MB) * m.perMB) * MB;
 };
 
