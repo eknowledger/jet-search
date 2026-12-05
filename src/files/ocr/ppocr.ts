@@ -54,8 +54,9 @@ type Typed = Float32Array | Uint8Array | Int32Array;
  * stack, the recogniser's batches. Made afresh, they came to tens of MB of garbage a photo. Each grows to
  * the largest size asked and stays; what it gives is a view of the size asked, holding whatever its last
  * use left (callers write every value they read). For 4:3 photos they come to about 12 MB at a 1280 px
- * detector size and 24 MB at 1920 px (a page), and the decoder keeps one more for its scaled copies (about
- * 5 MB at 1280 px, 11 MB at 1920 px); the OCR worker keeps them until it stops.
+ * detector size and 24 MB at 1920 px (a page). The decoder keeps two more for its scaled copies, the size
+ * asked and the one made with it (about 6 MB at 640 and 1280 px, 11 MB more at 1920 px), and two to turn a
+ * page's copies in; the OCR worker keeps them all until it stops.
  */
 export class Scratch {
 	private readonly arrays = new Map<string, Typed>();

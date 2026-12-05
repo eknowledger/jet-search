@@ -373,10 +373,6 @@ export class WorkerLanes implements Lanes {
 	}
 
 	/**
-	 * Runs on the GPU when WebGPU is on; a picture whose GPU run fails (a kernel that does not fit, a lost
-	 * device) is read again on the CPU. After GPU_FAILS such pictures the worker stays on the CPU.
-	 */
-	/**
 	 * Whether a run asked on the GPU has its sessions there: not once WebGPU failed to open one (they then
 	 * opened on the CPU).
 	 */
@@ -384,6 +380,11 @@ export class WorkerLanes implements Lanes {
 		return gpu && this.webgpu;
 	}
 
+	/**
+	 * Runs on the GPU when WebGPU is on; a picture whose GPU run fails (a kernel that does not fit, a lost
+	 * device) is read again on the CPU. After GPU_FAILS such pictures the worker stays on the CPU. A run whose
+	 * sessions fell back to the CPU as they opened (even only its recogniser's, mid-run) says the CPU.
+	 */
 	private async onDevice<T>(run: (gpu: boolean) => Promise<T>): Promise<{ out: T; gpu: boolean }> {
 		if (this.webgpu)
 			try {
@@ -423,7 +424,8 @@ export class WorkerLanes implements Lanes {
 	};
 
 	async gate(img: Decoded, deadline: number): Promise<boolean> {
-		// the checker reads a small copy (a picture it finds no text in is never read whole), or the picture itself when it is small already
+		// the checker reads a small copy (a picture it finds no text in is never read whole), or the picture
+		// itself when it is small already
 		// on a large picture, the 1280 px copy (its second look, or else the detector's) is made with the 640 px one
 		const large = Math.max(img.width, img.height) >= GATE_SECOND_FROM;
 		const second = detShape(img.width, img.height, GATE_SECOND_LIMIT);
