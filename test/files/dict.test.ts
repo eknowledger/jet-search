@@ -4,7 +4,8 @@ import { reverse, TermArray } from "../../src/engine/terms";
 import { prefixRange, typoMatches } from "../../src/engine/typos";
 import { Bytes } from "../../src/files/engine/bytes";
 import { BLOCK, DictWriter, endingSteps, TermDict } from "../../src/files/engine/dict";
-import { run, unitKeys } from "../../src/files/engine/steps";
+import { run } from "../../src/files/engine/steps";
+import { addTerm, unitKeys } from "./keys";
 
 /** A seeded random generator (mulberry32), so failures repeat. */
 const rng = (seed: number) => () => {
@@ -53,7 +54,7 @@ const dictOf = (
 ): { dict: TermDict; lengths: Uint32Array } => {
 	const postings = postingsOf(df, r);
 	const w = new DictWriter();
-	list.forEach((t, i) => w.add(t, df[i] as number, postings.lengths[i] as number));
+	list.forEach((t, i) => addTerm(w, t, df[i] as number, postings.lengths[i] as number));
 	const dict = new TermDict(list.length, w.finish(run(endingSteps(unitKeys(list), null, 1000))), postings.bytes);
 	return { dict, lengths: postings.lengths };
 };
@@ -74,6 +75,14 @@ const { dict, lengths } = dictOf(list, df, r);
 const strings = new TermArray(list, df);
 
 describe("term dictionary", () => {
+	it("takes its terms from code units or from a merge's cursor, never both", () => {
+		const w = new DictWriter();
+		addTerm(w, "amber", 1, 1);
+		const c = dict.cursor();
+		c.next();
+		expect(() => w.addFrom(c, 0, 1, 1)).toThrow(/not both/);
+	});
+
 	it("reads every term, its count and where its postings are, in any order", () => {
 		let at = 0;
 		const starts: number[] = [];

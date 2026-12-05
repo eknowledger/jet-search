@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { reverse } from "../../src/engine/terms";
-import {
-	mergeSortedSteps,
-	reversedKeySteps,
-	run,
-	sortedOrder,
-	unitKeySteps,
-	unitKeys,
-} from "../../src/files/engine/steps";
+import { mergeSortedSteps, reversedKeySteps, run, sortedOrder, unitKeySteps } from "../../src/files/engine/steps";
+import { unitKeys } from "./keys";
 
 /** A seeded random generator (mulberry32), so failures repeat. */
 const rng = (seed: number) => () => {

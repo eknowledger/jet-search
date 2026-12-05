@@ -43,7 +43,50 @@ export const ROW = 3;
 /** Counts this big or bigger are kept in `dfOver`. */
 export const DF_BYTE = 255;
 /** A term header in one byte: the units shared in the high half, below this, the units added in the low. */
-export const SHARED_IN_BYTE = 15;
+const SHARED_IN_BYTE = 15;
+
+/**
+ * A term's header in `text`: for a block's first term (`shared` -1) its length, else the units it shares
+ * with the term before and the units it adds (one byte when they are under 15 and 16).
+ */
+const writeHeader = (w: Bytes, shared: number, length: number): void => {
+	if (shared < 0) w.varint(length);
+	else if (shared < SHARED_IN_BYTE && length - shared < 16) w.byte((shared << 4) | (length - shared));
+	else {
+		w.byte(SHARED_IN_BYTE << 4);
+		w.varint(shared);
+		w.varint(length - shared);
+	}
+};
+
+/** A header `readHeader` read: the units shared (0 for a block's first term) and added. */
+export const header = new Int32Array(2);
+
+/**
+ * The header `writeHeader` wrote at `x[p]` (`first`: a block's first term's), into `header`; returns
+ * where the term's added units begin.
+ */
+export const readHeader = (x: Uint8Array, p: number, first: boolean): number => {
+	let shared = 0;
+	let added: number;
+	const h = first ? SHARED_IN_BYTE << 4 : (x[p++] as number);
+	if (h >> 4 < SHARED_IN_BYTE) {
+		shared = h >> 4;
+		added = h & 15;
+	} else {
+		if (!first) {
+			let b = x[p++] as number;
+			shared = b & 0x7f;
+			for (let sh = 7; b & 0x80; sh += 7) shared |= ((b = x[p++] as number) & 0x7f) << sh;
+		}
+		let b = x[p++] as number;
+		added = b & 0x7f;
+		for (let sh = 7; b & 0x80; sh += 7) added |= ((b = x[p++] as number) & 0x7f) << sh;
+	}
+	header[0] = shared;
+	header[1] = added;
+	return p;
+};
 
 /** Bytes per stored ending for a dictionary of `size` terms: three hold the positions below 2^24. */
 const endingWidth = (size: number): number => (size > 0x1000000 ? 4 : 3);
@@ -66,47 +109,32 @@ export class DictWriter {
 	private readonly dfOver = new U32(64);
 	private readonly counts = new Bytes(1 << 14);
 	private readonly blocks = new U32(1 << 10);
-	/** The last term's code units, and a term given as a string, as code units. */
+	/** The last term's code units (kept by `addUnits`). */
 	private prev = new Uint16Array(64);
 	private prevLength = 0;
-	private given = new Uint16Array(64);
 	private posting = 0;
+	/** How terms are added: by `addUnits` or by `addFrom`, never both (each knows the term before its own way). */
+	private source: "units" | "cursor" | null = null;
 	size = 0;
 
-	/** The next term (above the last one), the entries holding it and the bytes of its postings. */
-	add(term: string, df: number, postingBytes: number): void {
-		if (term.length > this.given.length) this.given = new Uint16Array(term.length * 2);
-		for (let i = 0; i < term.length; i++) this.given[i] = term.charCodeAt(i);
-		this.addUnits(this.given, 0, term.length, df, postingBytes);
-	}
-
 	/**
-	 * `add` for a term given as code units `codes[from, from + length)`, with the units it shares with the
-	 * term added before when the caller knows them (`shared`, else -1).
+	 * The next term (above the last one), as code units `codes[from, from + length)`, the entries holding it
+	 * and the bytes of its postings.
 	 */
-	addUnits(codes: Uint16Array, from: number, length: number, df: number, postingBytes: number, shared = -1): void {
+	addUnits(codes: Uint16Array, from: number, length: number, df: number, postingBytes: number): void {
+		this.from("units");
 		const w = this.text;
-		// The units this term shares with the one before (none for a block's first).
-		let c = 0;
-		if (this.size % BLOCK === 0) {
-			this.blocks.push(w.length);
-			this.blocks.push(this.counts.length);
-			this.blocks.push(this.posting);
-			w.varint(length);
-		} else {
-			if (shared >= 0) c = shared;
-			else {
-				const p = this.prev;
-				const lim = Math.min(this.prevLength, length);
-				while (c < lim && p[c] === codes[from + c]) c++;
-			}
-			if (c < SHARED_IN_BYTE && length - c < 16) w.byte((c << 4) | (length - c));
-			else {
-				w.byte(SHARED_IN_BYTE << 4);
-				w.varint(c);
-				w.varint(length - c);
-			}
+		// The units this term shares with the one before (-1 for a block's first).
+		let c = -1;
+		if (this.size % BLOCK === 0) this.blockStarts();
+		else {
+			const p = this.prev;
+			const lim = Math.min(this.prevLength, length);
+			c = 0;
+			while (c < lim && p[c] === codes[from + c]) c++;
 		}
+		writeHeader(w, c, length);
+		if (c < 0) c = 0;
 		w.units(codes, from + c, from + length);
 		// Kept as the one before the next: its first `c` units are there already.
 		if (length > this.prev.length) {
@@ -125,26 +153,29 @@ export class DictWriter {
 	 * it in its own dictionary, its added units' bytes are copied as they are.
 	 */
 	addFrom(cursor: DictCursor, shared: number, df: number, postingBytes: number): void {
+		this.from("cursor");
 		const w = this.text;
 		const length = cursor.length;
-		let c = 0;
-		if (this.size % BLOCK === 0) {
-			this.blocks.push(w.length);
-			this.blocks.push(this.counts.length);
-			this.blocks.push(this.posting);
-			w.varint(length);
-		} else {
-			c = shared;
-			if (c < SHARED_IN_BYTE && length - c < 16) w.byte((c << 4) | (length - c));
-			else {
-				w.byte(SHARED_IN_BYTE << 4);
-				w.varint(c);
-				w.varint(length - c);
-			}
-		}
+		const first = this.size % BLOCK === 0;
+		if (first) this.blockStarts();
+		writeHeader(w, first ? -1 : shared, length);
+		const c = first ? 0 : shared;
 		if (c === cursor.shared) w.copy(cursor.textBytes, cursor.textFrom, cursor.textTo);
 		else w.units(cursor.units, c, length);
 		this.count(df, postingBytes);
+	}
+
+	private from(source: "units" | "cursor"): void {
+		if (this.source !== source && this.source !== null)
+			throw new Error("a dictionary's terms are added by addUnits or by addFrom, not both");
+		this.source = source;
+	}
+
+	/** A new block's row: where its text, counts and postings start. */
+	private blockStarts(): void {
+		this.blocks.push(this.text.length);
+		this.blocks.push(this.counts.length);
+		this.blocks.push(this.posting);
 	}
 
 	/** A term's count and posting length. */
@@ -524,22 +555,9 @@ export class TermDict implements TermTable {
 		let p = this.textPos;
 		let at = starts[this.decoded] as number;
 		for (let i = this.decoded; i <= j; i++) {
-			let shared = 0;
-			let added: number;
-			const h = i ? (x[p++] as number) : SHARED_IN_BYTE << 4;
-			if (h >> 4 < SHARED_IN_BYTE) {
-				shared = h >> 4;
-				added = h & 15;
-			} else {
-				if (i) {
-					let b = x[p++] as number;
-					shared = b & 0x7f;
-					for (let sh = 7; b & 0x80; sh += 7) shared |= ((b = x[p++] as number) & 0x7f) << sh;
-				}
-				let b = x[p++] as number;
-				added = b & 0x7f;
-				for (let sh = 7; b & 0x80; sh += 7) added |= ((b = x[p++] as number) & 0x7f) << sh;
-			}
+			p = readHeader(x, p, i === 0);
+			const shared = header[0] as number;
+			const added = header[1] as number;
 			if (at + shared + added > this.codes.length) this.grow(at + shared + added);
 			const c = this.codes;
 			// `at` is where term i starts: right after term i - 1, whose first `shared` units it repeats.

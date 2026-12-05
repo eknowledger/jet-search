@@ -34,9 +34,6 @@ export const unitKeySteps = function* (strings: readonly string[], chunk: number
 	return { units, starts, ends };
 };
 
-/** Strings as `UnitKeys`, at once. */
-export const unitKeys = (strings: readonly string[]): UnitKeys => run(unitKeySteps(strings, Number.MAX_SAFE_INTEGER));
-
 /**
  * Keys `ids` of `keys`, each reversed by code point (as `reverse` does), as `UnitKeys` of their own, in
  * steps of about `chunk` code units.

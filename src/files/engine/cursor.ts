@@ -1,5 +1,5 @@
 import { readUnit, unitBytes } from "./bytes";
-import { BLOCK, type DictSections, DF_BYTE, IN_BLOCK, ROW, SHARED_IN_BYTE } from "./dict";
+import { BLOCK, type DictSections, DF_BYTE, header, IN_BLOCK, readHeader, ROW } from "./dict";
 import { skipPosting } from "./postings";
 
 /**
@@ -41,30 +41,11 @@ export class DictCursor {
 		const t = ++this.t;
 		if (t >= this.size) return false;
 		const x = this.s.text;
-		let p = this.pos;
-		let shared = 0;
-		let added: number;
-		if ((t & IN_BLOCK) === 0) {
-			p = this.s.blocks[(t / BLOCK) * ROW] as number;
-			let b = x[p++] as number;
-			added = b & 0x7f;
-			for (let sh = 7; b & 0x80; sh += 7) added |= ((b = x[p++] as number) & 0x7f) << sh;
-			this.shared = -1;
-		} else {
-			const h = x[p++] as number;
-			if (h >> 4 < SHARED_IN_BYTE) {
-				shared = h >> 4;
-				added = h & 15;
-			} else {
-				let b = x[p++] as number;
-				shared = b & 0x7f;
-				for (let sh = 7; b & 0x80; sh += 7) shared |= ((b = x[p++] as number) & 0x7f) << sh;
-				b = x[p++] as number;
-				added = b & 0x7f;
-				for (let sh = 7; b & 0x80; sh += 7) added |= ((b = x[p++] as number) & 0x7f) << sh;
-			}
-			this.shared = shared;
-		}
+		const first = (t & IN_BLOCK) === 0;
+		let p = readHeader(x, first ? (this.s.blocks[(t / BLOCK) * ROW] as number) : this.pos, first);
+		const shared = header[0] as number;
+		const added = header[1] as number;
+		this.shared = first ? -1 : shared;
 		if (shared + added > this.units.length) {
 			const next = new Uint16Array((shared + added) * 2);
 			next.set(this.units.subarray(0, shared));
