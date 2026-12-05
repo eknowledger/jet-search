@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, pdfJs, TFile } from "obsidian";
-import { markBoxes, PICTURE_MAX_BYTES, type TextItem } from "../src/preview/file-picture";
+import { markBoxes, MAX_CANVAS_PIXELS, PICTURE_MAX_BYTES, type TextItem } from "../src/preview/file-picture";
 import { Preview } from "../src/preview/preview";
 
 const item = (str: string, x: number, y: number, size = 10, turned = false): TextItem => ({
@@ -293,6 +293,30 @@ describe("the file itself in the preview", () => {
 		expect(canvases.some((c) => c.classList.contains("fx-pv-canvas"))).toBe(true);
 		expect(live()).toHaveLength(0);
 		expect(p.el.querySelector(".fx-pv-pic")).toBeNull();
+	});
+
+	it("draws a page at the preview's width on a sharp screen, a tall page within the pixel cap, marked in place", async () => {
+		vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+		vi.stubGlobal("devicePixelRatio", 2);
+		const p = new Preview(new App() as never, document.body, () => {});
+		// "climate" starts 140 points in: 93.3 CSS pixels on a page 600 points wide drawn 400 pixels wide.
+		const left = () => p.el.querySelector<HTMLElement>(".fx-pv-mark")?.style.left;
+		const drawn = async (page: { width: number; height: number }) => {
+			fakePdf({ page });
+			p.showFile(new TFile(`Files/${page.height}.pdf`), pdfRow(), 2);
+			await vi.advanceTimersByTimeAsync(200);
+			await flush();
+			return p.el.querySelector<HTMLCanvasElement>(".fx-pv-pic.is-drawn canvas")!;
+		};
+		const a4 = await drawn({ width: 600, height: 800 });
+		expect([a4.width, a4.height]).toEqual([800, 1067]);
+		expect(left()).toBe("93.3px");
+		const scroll = await drawn({ width: 600, height: 30_000 });
+		expect(scroll.width * scroll.height).toBeLessThanOrEqual(MAX_CANVAS_PIXELS * 1.001);
+		expect(scroll.width * scroll.height).toBeGreaterThan(MAX_CANVAS_PIXELS * 0.99);
+		expect(scroll.height / scroll.width).toBeCloseTo(50, 1);
+		expect(left()).toBe("93.3px");
+		vi.unstubAllGlobals();
 	});
 
 	it("leaves the text alone when the page cannot be drawn (a password, a file too large)", async () => {

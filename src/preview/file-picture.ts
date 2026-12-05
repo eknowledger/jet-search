@@ -32,6 +32,16 @@ export type TextItem = { str: string; transform: number[]; width: number; height
 export const PICTURE_MAX_BYTES = 64 * 1024 * 1024;
 /** Pixels drawn per CSS pixel, at most (a sharp page on a Retina screen, no more). */
 const MAX_DPR = 2;
+/**
+ * Pixels of a drawn page, at most (16 MB of canvas). A page as wide as the preview (about 370 CSS pixels in
+ * Jet's window) is 0.8 million on a Retina screen; a tall page (a receipt, a scroll) or a preview made wider
+ * by a theme is drawn a little less sharp past this, rather than in tens of MB more.
+ */
+export const MAX_CANVAS_PIXELS = 4_000_000;
+
+/** The scale a page `width` × `height` points is drawn at: `css` pixels wide at `dpr`, within the pixel cap. */
+const drawScale = (width: number, height: number, css: number, dpr: number): number =>
+	Math.min((css / width) * dpr, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)));
 
 /** Letters of scripts the index does not cut at spaces: Han, kana, Hangul, Thai, Lao, Khmer, Myanmar, Tibetan. */
 const UNSPACED =
@@ -209,7 +219,9 @@ export class FilePicture {
 			const base = page.getViewport({ scale: 1 });
 			box.style.aspectRatio = `${base.width} / ${base.height}`;
 			const dpr = Math.min(MAX_DPR, window.devicePixelRatio || 1);
-			const vp = page.getViewport({ scale: (css / base.width) * dpr });
+			const vp = page.getViewport({ scale: drawScale(base.width, base.height, css, dpr) });
+			// Canvas pixels per CSS pixel: the pixel ratio, less on a page drawn within the pixel cap.
+			const px = vp.width / css;
 			canvas = createEl("canvas", { cls: "fx-pv-canvas" });
 			canvas.width = Math.round(vp.width);
 			canvas.height = Math.round(vp.height);
@@ -238,7 +250,7 @@ export class FilePicture {
 				layer.createDiv({
 					cls: "fx-pv-mark",
 					attr: {
-						style: `left:${(m.x / dpr).toFixed(1)}px;top:${(m.y / dpr).toFixed(1)}px;width:${(m.w / dpr).toFixed(1)}px;height:${(m.h / dpr).toFixed(1)}px`,
+						style: `left:${(m.x / px).toFixed(1)}px;top:${(m.y / px).toFixed(1)}px;width:${(m.w / px).toFixed(1)}px;height:${(m.h / px).toFixed(1)}px`,
 					},
 				});
 			freeCanvases(box);
