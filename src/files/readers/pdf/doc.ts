@@ -217,6 +217,8 @@ export class PdfDoc {
 	decCacheBytes = 0;
 	/** Streams decoded once and not kept: kept when decoded again. */
 	private decodedOnce = new Set<number>();
+	/** Streams whose free decode (the one that put them in the cache) is spent. */
+	private admitted = new Set<number>();
 	pageBytesTotal = 0;
 	decodedTotal = 0;
 	/** ToUnicode CMaps by stream object number: a CMap shared by fonts, or met again after the font cache is cleared, is parsed once. */
@@ -897,6 +899,7 @@ export class PdfDoc {
 		this.decCache.clear();
 		this.decCacheBytes = 0;
 		this.decodedOnce.clear();
+		this.admitted.clear();
 	}
 
 	/**
@@ -921,14 +924,16 @@ export class PdfDoc {
 			const l = local && local.get(key);
 			if (l) return l;
 		}
-		// A stream decoded again (not kept on its first use) is counted once: kept, it would have been free.
-		const again = typeof key === "number" && this.decodedOnce.has(key);
-		if (!again && this.decodedTotal >= this.opts.maxTotalDecoded) {
+		// The one decode that puts a stream in the cache (its second) is free: kept from its first use, as before,
+		// it would have cost nothing. Every other decode is counted and checked against the budget.
+		const admitting = keep && typeof key === "number" && this.decodedOnce.has(key) && !this.admitted.has(key);
+		if (!admitting && this.decodedTotal >= this.opts.maxTotalDecoded) {
 			this.limited = this.limited || "bytes";
 			return EMPTY;
 		}
 		let d = this.decodeRaw(s);
-		if (!again) this.decodedTotal += d.length;
+		if (admitting) this.admitted.add(key);
+		if (!(admitting && d.length <= 8 << 20)) this.decodedTotal += d.length;
 		if (!keep) {
 			if (local && typeof key === "number") local.set(key, d);
 			return d;

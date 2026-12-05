@@ -233,17 +233,21 @@ describe("pdf limits", () => {
 			objects[202 + 3 * i] = { dict: "/Type /XObject /Subtype /Form", data: drawing("o") };
 		});
 		const decodes = new Map<number, number>();
+		/** Bytes every decode produced, all streams. */
+		let decoded = 0;
 		const raw = Object.getOwnPropertyDescriptor(PdfDoc.prototype, "decodeRaw")!.value as PdfDoc["decodeRaw"];
 		PdfDoc.prototype.decodeRaw = function (this: PdfDoc, s: Stream) {
 			decodes.set(s.num, (decodes.get(s.num) ?? 0) + 1);
-			return raw.call(this, s);
+			const d = raw.call(this, s);
+			decoded += d.length;
+			return d;
 		};
 		try {
 			const r = extractPages(pdf(objects), opts);
 			expect(r.pages.map((p) => p.text)).toEqual(pages.map((_, i) => `page ${i} of the walnut atlas`));
 			const of = (k: string): number => decodes.get(formNum(k)) ?? 0;
 			const own = pages.map((_, i) => decodes.get(202 + 3 * i) ?? 0);
-			return { r, of, own };
+			return { r, of, own, decoded, drawingBytes: drawing("a").length };
 		} finally {
 			PdfDoc.prototype.decodeRaw = raw;
 		}
@@ -290,6 +294,22 @@ describe("pdf limits", () => {
 		);
 		expect(exact.r.stats.limited).toBeNull();
 	});
+
+	it("counts every decode of a stream the cache cannot keep, but the one that put it in the cache", () => {
+		// "a" and "b" in turn, with room for one: each is kept on its second use, then pushed out by the other.
+		const pages = Array.from({ length: 10 }, (_, i) => [i % 2 ? "b" : "a"]);
+		const { r, of, decoded, drawingBytes } = drawn(pages, 1000, { maxCacheBytes: 1500 });
+		expect(of("a")).toBe(5);
+		expect(of("b")).toBe(5);
+		expect(r.doc.decodedTotal).toBe(decoded - 2 * drawingBytes);
+	});
+
+	it("counts every decode of a stream too large to keep toward the budget, as before", () => {
+		// 9 MB: never kept, by any cache; three pages draw it, three decodes counted in full.
+		const all = drawn([["a"], ["a"], ["a"]], 9 << 20);
+		expect(all.of("a")).toBe(3);
+		expect(all.r.doc.decodedTotal).toBe(all.decoded);
+	}, 30_000);
 
 	it("cuts later pages once the document budget is spent", () => {
 		const refs = "4 0 R 4 0 R 4 0 R";
