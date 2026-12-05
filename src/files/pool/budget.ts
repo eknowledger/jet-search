@@ -1,3 +1,4 @@
+import { READER_CATALOG } from "../readers/catalog";
 import type { ReadLimits } from "../readers/types";
 
 /**
@@ -50,50 +51,29 @@ export const limitsFor = (o: BudgetOptions = {}): ReadLimits => {
 /** Families that read at one speed. */
 export type RateClass = "pdf" | "office" | "sheet" | "text";
 
-const SHEETS = new Set(["xlsx", "xlsm", "xltx", "ods", "fods", "xls", "numbers"]);
-/** OpenDocument files of one XML file, not zipped. */
-const FLAT_XML = new Set(["fodt", "fods", "fodp"]);
-const OFFICE = new Set([
-	"docx",
-	"docm",
-	"dotx",
-	"pptx",
-	"pptm",
-	"ppsx",
-	"potx",
-	"odt",
-	"odp",
-	"fodt",
-	"fodp",
-	"epub",
-	"fb2",
-	"rtf",
-	"html",
-	"htm",
-	"xhtml",
-	"eml",
-	"mbox",
-	"srt",
-	"vtt",
-	"ipynb",
-	"bib",
-	"tex",
-	"doc",
-	"ppt",
-	"msg",
-	"mobi",
-	"azw3",
-	"pages",
-	"key",
-]);
-
-export const rateClass = (ext: string): RateClass => {
-	const e = ext.toLowerCase();
-	if (e === "pdf") return "pdf";
-	if (SHEETS.has(e)) return "sheet";
-	if (OFFICE.has(e)) return "office";
-	return "text";
+/** Each reader's family, by its id (see `READER_CATALOG`); readers not named read as text does. */
+const FAMILY_OF_READER: Readonly<Record<string, RateClass>> = {
+	pdf: "pdf",
+	xlsx: "sheet",
+	xls: "sheet",
+	...Object.fromEntries(
+		["docx", "pptx", "odf", "epub", "fb2", "rtf", "html", "tex", "eml", "mbox", "subtitles", "ipynb", "bib"]
+			.concat(["doc", "ppt", "msg", "mobi", "iwork"])
+			.map((id) => [id, "office" as const]),
+	),
 };
+/** The spreadsheets of readers that also read other kinds (OpenDocument, iWork). */
+const SHEET_EXTS = new Set(["ods", "ots", "fods", "numbers"]);
+/** Every extension the readers take, with its family. */
+const FAMILY = new Map<string, RateClass>(
+	READER_CATALOG.flatMap((r) =>
+		r.exts.map((e): [string, RateClass] => [e, SHEET_EXTS.has(e) ? "sheet" : (FAMILY_OF_READER[r.id] ?? "text")]),
+	),
+);
+/** OpenDocument files of one XML file, not zipped (a test holds this to the flat reader's own list). */
+const FLAT_XML = new Set(["fodt", "fods", "fodp"]);
+
+export const rateClass = (ext: string): RateClass => FAMILY.get(ext.toLowerCase()) ?? "text";
 
 /**
  * What one read takes in its worker, MB, by family: per file, per MB of the file, at most.
@@ -115,14 +95,13 @@ const MEMORY: Readonly<Record<RateClass, { base: number; perMB: number; max: num
 /** Files of this size and more are read from a byte source when their reader takes one (`readSource`). */
 export const SOURCE_MIN_BYTES = 8 * MB;
 /**
- * The extensions whose reader takes a byte source (a test holds this to the readers themselves): PDFs, and the
- * zipped Office files, whose parts are fetched as they are read. Flat OpenDocument files are one XML text, read
- * whole even from a source.
+ * The readers that take a byte source (a test holds this to the readers themselves): PDFs, and the zipped
+ * Office files, whose parts are fetched as they are read. Flat OpenDocument files are one XML text, read whole
+ * even from a source.
  */
+const RANGED_READERS = new Set(["pdf", "docx", "xlsx", "pptx", "epub", "odf"]);
 const RANGED = new Set(
-	"pdf docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm epub odt ods odp odg ott ots otp".split(
-		" ",
-	),
+	READER_CATALOG.filter((r) => RANGED_READERS.has(r.id)).flatMap((r) => r.exts.filter((e) => !FLAT_XML.has(e))),
 );
 
 /** Whether a file of this kind and size is read by ranges, not held whole, when ranges work here. */

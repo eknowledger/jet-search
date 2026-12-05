@@ -2,6 +2,7 @@ import { App, TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 import { JetFiles } from "../../src/files/files";
 import { MB, rateClass, READ_BUDGET, readCost, readsByRanges, SOURCE_MIN_BYTES } from "../../src/files/pool/budget";
+import { flatOdfReader } from "../../src/files/readers/office/odf";
 import { defaultRegistry } from "../../src/files/readers/registry";
 import { calibrate, estimateWork, rangeFactors, readMs, roundMs } from "../../src/files/pool/estimate";
 
@@ -89,6 +90,17 @@ describe("the estimate before Files reads a vault", () => {
 		expect(readCost("pdf", 120 * MB, false)).toBeGreaterThanOrEqual(120 * MB);
 		expect(readCost("pdf", 120 * MB)).toBe(readCost("pdf", 120 * MB, true));
 		expect(readCost("pdf", 4 * MB)).toBe(readCost("pdf", 4 * MB, false));
+	});
+
+	it("knows every extension of the Office and sheet readers, from the readers' own lists", () => {
+		for (const e of ["dotm", "ppsm", "potm", "odt", "odg", "ott", "otp", "epub", "ltx", "mbx", "dot", "pps", "azw"])
+			expect(rateClass(e), e).toBe("office");
+		for (const e of ["xltm", "xlt", "ods", "ots", "fods", "numbers"]) expect(rateClass(e), e).toBe("sheet");
+		for (const e of ["dotm", "xltm", "ppsm", "potm", "odg", "ott", "ots", "otp"])
+			expect(readsByRanges(e, SOURCE_MIN_BYTES), e).toBe(true);
+		// Flat OpenDocument files: the flat reader's own list, never ranged.
+		for (const e of flatOdfReader.exts) expect(readsByRanges(e, SOURCE_MIN_BYTES), e).toBe(false);
+		expect(readCost("fodp", 30 * MB)).toBe(readCost("txt", 30 * MB));
 	});
 
 	it("knows which readers read by ranges", () => {
