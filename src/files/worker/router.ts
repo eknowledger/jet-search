@@ -65,10 +65,16 @@ export const DOC_INDEX_VERSION = 7;
 /** An index of this version is rewritten in this one at open (its segments' layout), not read again. */
 const UPGRADABLE_VERSION = 6;
 /**
- * After this long without a query the engine lets go of its query scratch (1.8 MB for 65,000 pages, 80 MB
- * at 3 million); the next query makes it again, which costs it 1 to 3 ms for 65,000 pages.
+ * After this long without a query the engine lets go of its query scratch, when it takes `REST_BYTES` or
+ * more; the next query makes it again.
  */
 export const REST_MS = 60_000;
+/**
+ * Scratch this big is let go when the engine rests: 16 MB, about 600,000 pages. Making it again costs
+ * the next query about 1.3 ms at 300,000 pages (8 MB), 5 ms at a million (26 MB) and 14 ms at 3 million
+ * (78 MB); at 65,000 pages (1.8 MB) it would cost 1 to 3 ms to save next to nothing.
+ */
+export const REST_BYTES = 16 * 1024 * 1024;
 /** Rows recorded per step of a catch-up or a change: 2,000 at once held a query for about 20 ms. */
 const UPSERT_STEP = 250;
 
@@ -148,6 +154,8 @@ export type DocRouterDeps = {
 	writer?: boolean;
 	/** Call `fn` in about `ms` (the engine's scratch is let go once queries stop). */
 	later?: (fn: () => void, ms: number) => void;
+	/** Query scratch let go when the engine rests: this big or bigger (see `REST_BYTES`). */
+	restBytes?: number;
 };
 
 type Timers = { setTimeout(fn: () => void, ms: number): unknown };
@@ -273,6 +281,7 @@ export class DocRouter {
 			chunk: 20_000,
 			writer: true,
 			later: (fn, ms) => (self as unknown as Timers).setTimeout(fn, ms),
+			restBytes: REST_BYTES,
 			...deps,
 		};
 		this.neverPaths = new Set(deps.never ?? []);
@@ -1209,7 +1218,7 @@ export class DocRouter {
 				return;
 			}
 			this.restDue = false;
-			this.engine.rest();
+			this.engine.rest(this.d.restBytes);
 		};
 		this.d.later(check, REST_MS);
 	}

@@ -396,7 +396,11 @@ describe("files engine updates", () => {
 		const before = answers(e);
 		const units = e.segments.reduce((n, s) => n + s.unitCount, 0);
 		expect(e.scratchBytes).toBeGreaterThan(units * 26);
-		e.rest();
+		// Only when it takes that much.
+		const bytes = e.scratchBytes;
+		e.rest(bytes + 1);
+		expect(e.scratchBytes).toBe(bytes);
+		e.rest(bytes);
 		expect(e.scratchBytes).toBe(0);
 		expect(answers(e)).toEqual(before);
 	});

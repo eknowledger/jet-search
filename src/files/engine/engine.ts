@@ -350,9 +350,10 @@ export class DocEngine {
 
 	/**
 	 * Let go of each segment's query scratch (about 26 bytes a unit, 80 a file) until the next query, which
-	 * makes it again: for an index left alone a while.
+	 * makes it again: for an index left alone a while, when all of it takes `minBytes` or more.
 	 */
-	rest(): void {
+	rest(minBytes = 0): void {
+		if (this.scratchBytes < minBytes) return;
 		for (const p of this.parts) p.scratch = null;
 	}
 

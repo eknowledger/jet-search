@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { defaultRegistry } from "../../src/files/readers/registry";
-import { DocRouter, type DocRouterDeps, REST_MS } from "../../src/files/worker/router";
+import { DocRouter, type DocRouterDeps, REST_BYTES, REST_MS } from "../../src/files/worker/router";
 import { type DocStore, idbDocStore, memoryDocStore } from "../../src/files/worker/store";
 import type { DocItem } from "../../src/files/worker/protocol";
 
@@ -92,13 +92,14 @@ describe("doc router: what the window asks", () => {
 		expect(turns - before).toBeGreaterThanOrEqual(3);
 	});
 
-	it("lets the engine's query scratch go a minute after the last query", async () => {
+	it("lets the engine's query scratch go a minute after the last query, when it is big", async () => {
 		let clock = 0;
 		const timers: Array<{ at: number; fn: () => void }> = [];
 		const v = sample();
 		const r = router(v, memoryDocStore(), {
 			now: () => clock,
 			later: (fn, ms) => timers.push({ at: clock + ms, fn }),
+			restBytes: 1,
 		});
 		await r.diff(v.items(), true);
 		await r.idle();
@@ -118,6 +119,19 @@ describe("doc router: what the window asks", () => {
 		tick(40_000 + REST_MS);
 		expect(engine.scratchBytes).toBe(0);
 		expect(paths(r, "walnut")).toEqual(["Docs/walnut.txt"]);
+		// Scratch smaller than that is kept.
+		const small = router(v, memoryDocStore(), {
+			now: () => clock,
+			later: (fn, ms) => timers.push({ at: clock + ms, fn }),
+		});
+		await small.diff(v.items(), true);
+		await small.idle();
+		expect(paths(small, "walnut")).toEqual(["Docs/walnut.txt"]);
+		const kept = (small as unknown as { engine: { scratchBytes: number } }).engine;
+		expect(kept.scratchBytes).toBeGreaterThan(0);
+		expect(kept.scratchBytes).toBeLessThan(REST_BYTES);
+		tick(clock + 2 * REST_MS);
+		expect(kept.scratchBytes).toBeGreaterThan(0);
 	});
 
 	it("keeps no segment merged away: a long build holds only the segments it searches", async () => {
