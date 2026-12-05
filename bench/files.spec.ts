@@ -1,5 +1,6 @@
 /**
- * The files engine at scale: build in batches, merge, size, query speed by class, ranking parity with
+ * The files engine at scale: build in batches, merge (all, and four small segments as the worker merges
+ * them), size, query speed by class, ranking parity with
  * the notes engine and known-item finds. Pages are cut from a token stream as long PDFs are: files of
  * a log-normal page count (mean 25), pages of about 420 tokens.
  *   node scripts/bench.mjs files [tokens] [--verify] [--parity] [--out file.json] [--save index] [--index index]
@@ -173,10 +174,20 @@ const merged = saved
 	? new Uint8Array(readFileSync(saved)).buffer
 	: mergeDocSegments(segs.map((b) => ({ seg: new DocSegment(b), dead: null })));
 const mergeMs = now() - s;
+// The merge the worker does most: its small segments, four at a time.
+gc();
+s = now();
+if (segs.length >= 4) mergeDocSegments(segs.slice(0, 4).map((b) => ({ seg: new DocSegment(b), dead: null })));
+const merge4Ms = segs.length >= 4 ? now() - s : 0;
 const saveTo = at("--save");
 if (saveTo) writeFileSync(saveTo, new Uint8Array(merged));
 const seg = new DocSegment(merged);
-result.build = { segments: segs.length, buildMs: Math.round(buildMs), mergeMs: Math.round(mergeMs) };
+result.build = {
+	segments: segs.length,
+	buildMs: Math.round(buildMs),
+	mergeMs: Math.round(mergeMs),
+	merge4Ms: Math.round(merge4Ms),
+};
 result.size = {
 	MiB: mib(merged.byteLength),
 	postingsMiB: mib(seg.postings.byteLength),

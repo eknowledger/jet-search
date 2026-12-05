@@ -34,30 +34,50 @@ export type TermTable = SortedTerms & {
 	endingWith(word: string): Iterable<number>;
 };
 
-/** Code units of a reversed string, reused. */
-const reversed: number[] = [];
+/**
+ * Code units `src[from, to)` reversed by code point into `out` from `at` (as long): a character above
+ * U+FFFF keeps its two code units in order, a lone surrogate stands alone. Returns where they end. Every
+ * reversal of terms goes through here. A lone surrogate never reaches an index (the analyzer keeps
+ * letters and digits), so the reversal is one to one on terms.
+ */
+export const reverseUnits = (
+	src: ArrayLike<number>,
+	from: number,
+	to: number,
+	out: Uint16Array,
+	at: number,
+): number => {
+	let k = at;
+	for (let i = to - 1; i >= from; i--) {
+		const c = src[i] as number;
+		const h = i > from ? (src[i - 1] as number) : 0;
+		if (c >= 0xdc00 && c < 0xe000 && h >= 0xd800 && h < 0xdc00) {
+			out[k++] = h;
+			i--;
+		}
+		out[k++] = c;
+	}
+	return k;
+};
+
+/** A string's code units and their reversal, reused. */
+let forward = new Uint16Array(64);
+let backward = new Uint16Array(64);
 /** Code units turned into a string per call, at most: a call takes only so many arguments. */
 const RUN = 4096;
 
-/**
- * A string reversed by code point, as `[...s].reverse().join("")` (twice as slow): a character above U+FFFF
- * keeps its two code units in order, a lone surrogate stands alone. One flat string, cheap to compare.
- */
+/** A string reversed by code point, as `[...s].reverse().join("")` (twice as slow), as `reverseUnits` does. */
 export const reverse = (s: string): string => {
-	const out = reversed;
-	out.length = 0;
-	for (let i = s.length - 1; i >= 0; i--) {
-		const c = s.charCodeAt(i);
-		const h = i > 0 ? s.charCodeAt(i - 1) : 0;
-		if (c >= 0xdc00 && c < 0xe000 && h >= 0xd800 && h < 0xdc00) {
-			out.push(h);
-			i--;
-		}
-		out.push(c);
+	const n = s.length;
+	if (n > forward.length) {
+		forward = new Uint16Array(n * 2);
+		backward = new Uint16Array(n * 2);
 	}
-	if (out.length <= RUN) return String.fromCharCode.apply(null, out);
+	for (let i = 0; i < n; i++) forward[i] = s.charCodeAt(i);
+	reverseUnits(forward, 0, n, backward, 0);
 	let r = "";
-	for (let i = 0; i < out.length; i += RUN) r += String.fromCharCode.apply(null, out.slice(i, i + RUN));
+	for (let i = 0; i < n; i += RUN)
+		r += String.fromCharCode.apply(null, backward.subarray(i, Math.min(n, i + RUN)) as unknown as number[]);
 	return r;
 };
 

@@ -1,3 +1,4 @@
+import { reverseUnits } from "../../engine/terms";
 /** Work the files index does in steps (a bounded piece per `next()`), so a worker answers queries between them. Pure. */
 
 /** Keys as code units: key `i` is `units[starts[i], ends[i])`. */
@@ -34,15 +35,7 @@ export const reversedKeys = (keys: UnitKeys, ids: ArrayLike<number>): UnitKeys =
 		const id = ids[i] as number;
 		const first = starts[id] as number;
 		from[i] = k;
-		for (let j = (ends[id] as number) - 1; j >= first; j--) {
-			const c = units[j] as number;
-			const h = j > first ? (units[j - 1] as number) : 0;
-			if (c >= 0xdc00 && c < 0xe000 && h >= 0xd800 && h < 0xdc00) {
-				out[k++] = h;
-				j--;
-			}
-			out[k++] = c;
-		}
+		k = reverseUnits(units, first, ends[id] as number, out, k);
 		to[i] = k;
 	}
 	return { units: out, starts: from, ends: to };
@@ -89,7 +82,6 @@ export const sortedOrder = function* (keys: UnitKeys, chunk: number): Generator<
 		const unit = todo.pop() as number;
 		const hi = todo.pop() as number;
 		const lo = todo.pop() as number;
-		work += hi - lo;
 		if (hi - lo <= SMALL_GROUP) {
 			for (let i = lo + 1; i < hi; i++) {
 				const x = order[i] as number;
@@ -98,47 +90,75 @@ export const sortedOrder = function* (keys: UnitKeys, chunk: number): Generator<
 					order[j + 1] = order[j] as number;
 				order[j + 1] = x;
 			}
-			work += (hi - lo) * 3;
-		} else {
-			// Each key's unit here, read once (0x10000: the key has ended), and their span.
-			let min = 0xffff;
-			let max = 0;
-			for (let i = lo; i < hi; i++) {
+			work += (hi - lo) * 4;
+			if (work >= chunk) {
+				work = 0;
+				yield;
+			}
+			continue;
+		}
+		// Each key's unit here, read once (0x10000: the key has ended), and their span. Each pass over a
+		// big group goes in slices, so no step takes much more than `chunk` looks.
+		let min = 0xffff;
+		let max = 0;
+		let ended = 0;
+		for (let i = lo; i < hi;) {
+			for (const end = Math.min(hi, i + chunk); i < end; i++) {
 				const k = order[i] as number;
 				const at = (starts[k] as number) + unit;
 				const u = at < (ends[k] as number) ? (units[at] as number) : 0x10000;
 				here[i] = u;
-				if (u === 0x10000) continue;
-				if (u < min) min = u;
-				if (u > max) max = u;
+				if (u === 0x10000) ended++;
+				else {
+					if (u < min) min = u;
+					if (u > max) max = u;
+				}
 			}
-			// Split on the unit (less its smallest) when it spans 256 values or fewer, else on its high byte.
-			const byte = max - min > 255;
-			const base = byte ? 0 : min;
-			const shift = byte ? 8 : 0;
-			count.fill(0);
-			for (let i = lo; i < hi; i++) {
-				const u = here[i] as number;
-				const d = u === 0x10000 ? 0 : ((u - base) >> shift) + 1;
-				here[i] = d;
-				count[d + 1] = (count[d + 1] as number) + 1;
+			work += chunk;
+			if (i < hi && work >= chunk) {
+				work = 0;
+				yield;
 			}
-			for (let d = 1; d < 258; d++) count[d] = (count[d] as number) + (count[d - 1] as number);
-			for (let i = lo; i < hi; i++) {
+		}
+		if (!ended && min === max) {
+			// Every key has the same unit here: on to the next.
+			todo.push(lo, hi, unit + 1);
+			continue;
+		}
+		// Split on the unit (less its smallest) when it spans 256 values or fewer, else on its high byte.
+		const byte = max - min > 255;
+		const base = byte ? 0 : min;
+		const shift = byte ? 8 : 0;
+		const top = ended === hi - lo ? 0 : ((max - base) >> shift) + 1;
+		count.fill(0, 0, top + 2);
+		for (let i = lo; i < hi; i++) {
+			const u = here[i] as number;
+			const d = u === 0x10000 ? 0 : ((u - base) >> shift) + 1;
+			here[i] = d;
+			count[d + 1] = (count[d + 1] as number) + 1;
+		}
+		for (let d = 1; d <= top + 1; d++) count[d] = (count[d] as number) + (count[d - 1] as number);
+		for (let i = lo; i < hi;) {
+			for (const end = Math.min(hi, i + chunk); i < end; i++) {
 				const d = here[i] as number;
 				tmp[lo + (count[d] as number)] = order[i] as number;
 				count[d] = (count[d] as number) + 1;
 			}
-			order.set(tmp.subarray(lo, hi), lo);
-			// `count[d]` is now where group d ends; group 0 (keys ended) is one key at most. A group split on
-			// the high byte is split again at the same unit; one split on the unit, at the next.
-			for (let d = 1, from = count[0] as number; d < 257; d++) {
-				const to = count[d] as number;
-				if (to - from > 1) todo.push(lo + from, lo + to, byte ? unit : unit + 1);
-				from = to;
+			work += chunk;
+			if (i < hi && work >= chunk) {
+				work = 0;
+				yield;
 			}
-			work += hi - lo;
 		}
+		for (let i = lo; i < hi; i++) order[i] = tmp[i] as number;
+		// `count[d]` is now where group d ends; group 0 (keys ended) is one key at most. A group split on
+		// the high byte is split again at the same unit; one split on the unit, at the next.
+		for (let d = 1, from = count[0] as number; d <= top; d++) {
+			const to = count[d] as number;
+			if (to - from > 1) todo.push(lo + from, lo + to, byte ? unit : unit + 1);
+			from = to;
+		}
+		work += 2 * (hi - lo);
 		if (work >= chunk) {
 			work = 0;
 			yield;

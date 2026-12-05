@@ -6,6 +6,7 @@ import { parseQuery } from "../../src/engine/query";
 import { ALL_LANGUAGES, languageBit } from "../../src/engine/language";
 import { DocEngine } from "../../src/files/engine/engine";
 import { dehyphenate, docInput, MAX_FILE_TERMS } from "../../src/files/engine/input";
+import { corpus } from "./corpus";
 import {
 	buildDocSegment,
 	buildSteps,
@@ -166,6 +167,19 @@ describe("files merge", () => {
 				.map((c, i) => ({ seg: new DocSegment(buildDocSegment(files.slice(cuts[i], c))), dead: null }));
 			expect(bytes(mergeDocSegments(parts))).toEqual(bytes(buildDocSegment(files)));
 		}
+	});
+
+	it("is so for one to twelve parts, Chinese pairs and Thai compounds among the terms", () => {
+		const c = corpus(7, 120);
+		for (const k of [1, 2, 3, 5, 6, 12]) {
+			const per = Math.ceil(c.files.length / k);
+			const parts = Array.from({ length: k }, (_, i) => ({
+				seg: new DocSegment(buildDocSegment(c.files.slice(i * per, (i + 1) * per))),
+				dead: null,
+			}));
+			expect(bytes(mergeDocSegments(parts))).toEqual(bytes(buildDocSegment(c.files)));
+		}
+		expect(() => mergeDocSegments([])).not.toThrow();
 	});
 
 	it("leaves out dead files as a build without them would, terms only they held included", () => {
