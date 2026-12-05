@@ -160,6 +160,13 @@ class Scratch {
 			this.fNorm[f] = K1 * (1 - B_FILE + (B_FILE * (seg.fileLen[f] as number)) / Math.max(1, avgFile));
 	}
 
+	/** Bytes the arrays take. */
+	get byteLength(): number {
+		let n = 0;
+		for (const v of Object.values(this)) if (ArrayBuffer.isView(v)) n += v.byteLength;
+		return n;
+	}
+
 	constructor(units: number, files: number) {
 		this.uNorm = new Float32Array(units);
 		this.uK = new Float32Array(units);
@@ -336,6 +343,21 @@ export class DocEngine {
 				}
 			}
 		});
+	}
+
+	/**
+	 * Let go of each segment's query scratch (about 26 bytes a unit, 80 a file) until the next query, which
+	 * makes it again: for an index left alone a while.
+	 */
+	rest(): void {
+		for (const p of this.parts) p.scratch = null;
+	}
+
+	/** Bytes of query scratch held now. */
+	get scratchBytes(): number {
+		let n = 0;
+		for (const p of this.parts) n += p.scratch?.byteLength ?? 0;
+		return n;
 	}
 
 	/** The segments as they are (for the store and tests). */

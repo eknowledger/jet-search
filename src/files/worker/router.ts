@@ -64,6 +64,11 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
 export const DOC_INDEX_VERSION = 7;
 /** An index of this version is rewritten in this one at open (its segments' layout), not read again. */
 const UPGRADABLE_VERSION = 6;
+/**
+ * After this long without a query the engine lets go of its query scratch (1.8 MB for 65,000 pages, 80 MB
+ * at 3 million); the next query makes it again, which costs it 1 to 3 ms for 65,000 pages.
+ */
+export const REST_MS = 60_000;
 /** Rows recorded per step of a catch-up or a change: 2,000 at once held a query for about 20 ms. */
 const UPSERT_STEP = 250;
 
@@ -139,6 +144,8 @@ export type DocRouterDeps = {
 	chunk?: number;
 	/** False in a window that is not the vault's writer: it answers queries and writes nothing. */
 	writer?: boolean;
+	/** Call `fn` in about `ms` (the engine's scratch is let go once queries stop). */
+	later?: (fn: () => void, ms: number) => void;
 };
 
 type Timers = { setTimeout(fn: () => void, ms: number): unknown };
@@ -263,6 +270,7 @@ export class DocRouter {
 			batchTerms: BATCH_TERMS,
 			chunk: 20_000,
 			writer: true,
+			later: (fn, ms) => (self as unknown as Timers).setTimeout(fn, ms),
 			...deps,
 		};
 		this.neverPaths = new Set(deps.never ?? []);
@@ -1163,11 +1171,33 @@ export class DocRouter {
 		return { ...r, hits };
 	}
 
+	/** When the last query came, and whether a check for rest is due. */
+	private lastQuery = 0;
+	private restDue = false;
+
+	/** Let the engine rest once no query has come for `REST_MS`. */
+	private restLater(): void {
+		this.lastQuery = this.d.now();
+		if (this.restDue) return;
+		this.restDue = true;
+		const check = (): void => {
+			const quiet = this.d.now() - this.lastQuery;
+			if (quiet < REST_MS) {
+				this.d.later(check, REST_MS - quiet);
+				return;
+			}
+			this.restDue = false;
+			this.engine.rest();
+		};
+		this.d.later(check, REST_MS);
+	}
+
 	query(
 		text: string,
 		opts: { limit?: number; kinds?: readonly string[]; seq?: number; meaning?: boolean } = {},
 	): DocQueryReply {
 		const t = this.d.now();
+		this.restLater();
 		// A question's words route leaves its stop words out.
 		const words = wordsFor(text);
 		const q = parseQuery(words);

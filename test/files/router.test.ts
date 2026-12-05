@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { defaultRegistry } from "../../src/files/readers/registry";
-import { DocRouter, type DocRouterDeps } from "../../src/files/worker/router";
+import { DocRouter, type DocRouterDeps, REST_MS } from "../../src/files/worker/router";
 import { type DocStore, idbDocStore, memoryDocStore } from "../../src/files/worker/store";
 import type { DocItem } from "../../src/files/worker/protocol";
 
@@ -68,6 +68,34 @@ describe("doc router: what the window asks", () => {
 		const inner = r as unknown as { engine: { segments: unknown[] } };
 		expect(inner.engine.segments.length).toBe(2);
 		expect(r.langs()).toEqual([{ tag: "el", words: 45 }]);
+	});
+
+	it("lets the engine's query scratch go a minute after the last query", async () => {
+		let clock = 0;
+		const timers: Array<{ at: number; fn: () => void }> = [];
+		const v = sample();
+		const r = router(v, memoryDocStore(), {
+			now: () => clock,
+			later: (fn, ms) => timers.push({ at: clock + ms, fn }),
+		});
+		await r.diff(v.items(), true);
+		await r.idle();
+		const engine = (r as unknown as { engine: { scratchBytes: number } }).engine;
+		const tick = (to: number): void => {
+			clock = to;
+			for (const t of timers.splice(0).sort((a, b) => a.at - b.at))
+				if (t.at <= clock) t.fn();
+				else timers.push(t);
+		};
+		expect(paths(r, "walnut")).toEqual(["Docs/walnut.txt"]);
+		expect(engine.scratchBytes).toBeGreaterThan(0);
+		tick(40_000);
+		expect(paths(r, "kiosk")).toEqual(["Docs/walnut.txt"]);
+		tick(REST_MS);
+		expect(engine.scratchBytes).toBeGreaterThan(0);
+		tick(40_000 + REST_MS);
+		expect(engine.scratchBytes).toBe(0);
+		expect(paths(r, "walnut")).toEqual(["Docs/walnut.txt"]);
 	});
 
 	it("keeps no segment merged away: a long build holds only the segments it searches", async () => {

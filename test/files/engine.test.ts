@@ -374,6 +374,19 @@ describe("files engine updates", () => {
 			),
 		);
 
+	it("lets go of its query scratch when resting, and answers the same after", () => {
+		const e = new DocEngine();
+		e.add(files.slice(0, 15));
+		e.add(files.slice(15));
+		expect(e.scratchBytes).toBe(0);
+		const before = answers(e);
+		const units = e.segments.reduce((n, s) => n + s.unitCount, 0);
+		expect(e.scratchBytes).toBeGreaterThan(units * 26);
+		e.rest();
+		expect(e.scratchBytes).toBe(0);
+		expect(answers(e)).toEqual(before);
+	});
+
 	it("answers the same after batches are merged, and after a save and load", () => {
 		const one = new DocEngine();
 		one.add(files);
