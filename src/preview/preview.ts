@@ -120,11 +120,11 @@ export class Preview {
 		const fm = this.app.metadataCache.getFileCache(file)?.frontmatterPosition;
 		const bodyStart = fm ? Math.min(text.length, fm.end.offset) : 0;
 		const { from, to } = sectionAround(text, bodyStart, offset);
-		this.emptyBody();
 		this.comp = new Component();
 		this.comp.load();
 		// Rendered off the page, then swapped in: Obsidian reads styles as it renders, and each read on the
-		// page would lay it out again (a dropped frame or more per note).
+		// page would lay it out again (a dropped frame or more per note). The note before stays until then,
+		// its pictures too: a picture in both is still loaded when the next note asks for it.
 		const fresh = createDiv({ cls: "jet-pin markdown-rendered" });
 		try {
 			await MarkdownRenderer.render(this.app, text.slice(from, to), fresh, file.path, this.comp);

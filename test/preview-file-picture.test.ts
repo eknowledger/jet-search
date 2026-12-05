@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { App, pdfJs, TFile } from "obsidian";
+import { App, MarkdownRenderer, pdfJs, TFile } from "obsidian";
 import {
 	FilePicture,
 	freePictures,
@@ -642,5 +642,29 @@ describe("the file itself in the preview", () => {
 		// Other files (a Word file) keep the text preview only.
 		p.showFile(new TFile("Files/a.docx"), { badge: "DOCX", kind: "docx", pages: 1, units: [unit] }, 1);
 		expect(p.el.querySelector(".fx-pv-pic")).toBeNull();
+	});
+});
+
+describe("a note's pictures in the preview", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+		document.body.empty();
+	});
+
+	it("keeps the note shown, its pictures with it, until the next note is drawn, then lets go of them", async () => {
+		const p = new Preview(new App() as never, document.body, () => {});
+		const seen: Array<string | null> = [];
+		let old: HTMLImageElement | null = null;
+		vi.spyOn(MarkdownRenderer, "render").mockImplementation(async (_app, _markdown, el) => {
+			// While the next note is drawn, the one before is still on screen with its picture.
+			if (old) seen.push(p.el.contains(old) ? old.getAttribute("src") : "gone");
+			el.createEl("img", { attr: { src: "app://local/Pictures/walnut.png" } });
+		});
+		await p.show(new TFile("Notes/lentils.md"), []);
+		old = p.el.querySelector("img");
+		await p.show(new TFile("Notes/walnut.md"), []);
+		expect(seen).toEqual(["app://local/Pictures/walnut.png"]);
+		expect(old!.hasAttribute("src")).toBe(false);
+		expect(p.el.querySelector("img")?.getAttribute("src")).toBe("app://local/Pictures/walnut.png");
 	});
 });
