@@ -265,9 +265,12 @@ export const openZip = async (src: ZipSource, limits: Partial<ZipLimits> = {}): 
 		const small = listedSmall && en.csize <= L.chunk;
 		if (small || typeof DecompressionStream === "undefined") {
 			// a small entry (or an old WebView): one synchronous inflate, of its stored bytes read in chunks
-			const parts: Uint8Array[] = [];
-			for await (const b of raw()) parts.push(b);
-			const comp = parts.length === 1 ? (parts[0] as Uint8Array) : concatBytes(parts);
+			let comp: Uint8Array = new Uint8Array(0);
+			if (en.csize <= L.chunk) for await (const b of raw()) comp = b;
+			else {
+				comp = new Uint8Array(en.csize);
+				for await (const b of raw()) comp.set(b, pos - b.length);
+			}
 			let o: Uint8Array;
 			try {
 				o = inflateRaw(comp, maxOut, en.usize);
@@ -351,19 +354,6 @@ export const openZip = async (src: ZipSource, limits: Partial<ZipLimits> = {}): 
 		totalOut: () => totalOut,
 		limits: L,
 	};
-};
-
-/** One buffer of all the parts, in order. */
-const concatBytes = (parts: readonly Uint8Array[]): Uint8Array => {
-	let n = 0;
-	for (const p of parts) n += p.length;
-	const out = new Uint8Array(n);
-	let at = 0;
-	for (const p of parts) {
-		out.set(p, at);
-		at += p.length;
-	}
-	return out;
 };
 
 /** The text encoding of an XML part, from its byte-order mark or its declaration; UTF-8 otherwise. */
