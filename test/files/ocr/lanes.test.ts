@@ -167,6 +167,19 @@ describe("the OCR lanes", () => {
 		expect(t.revoked).toHaveLength(1);
 	});
 
+	it("refuse a runtime whose code is not the expected one for good, without reading it again", async () => {
+		const t = lanes({ runtime: "var ort = {};" });
+		await expect(t.l.ppocr(picture(), route(), Infinity)).rejects.toThrow(
+			"the OCR runtime is not the expected one",
+		);
+		await expect(t.l.ppocr(picture(), route(), Infinity)).rejects.toThrow(
+			"the OCR runtime is not the expected one",
+		);
+		expect(t.ran).toEqual([]);
+		expect(t.reloads).toEqual([]);
+		expect(t.created).toEqual([]);
+	});
+
 	it("open a model that has no weights file without external data", async () => {
 		const t = lanes();
 		await t.l.ppocr(picture(), route("v5"), Infinity);

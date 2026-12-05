@@ -16,10 +16,9 @@ import {
 	type Session,
 } from "./ppocr";
 import { GATE_LIMIT, type PpRoute, type TessRoute } from "./route";
-import { capGpuPool } from "./gpu-pool";
-import { keyReduceShaders } from "./reduce-key";
 import { type OpenPacks, PackFiles, type Reload } from "./pack-files";
-import { dropLoaderBinary, dropRuntimeBinary } from "./wasm-binary";
+import { runtimeLoader, runtimeScript } from "./runtime-code";
+import { UnexpectedCode } from "./runtime-patch";
 
 /**
  * The engines, in the OCR worker, loaded only from the opened packs' bytes (checked against their pins
@@ -244,14 +243,12 @@ export class WorkerLanes implements Lanes {
 
 	private runtime(): Promise<Ort> {
 		this.ort ??= (async () => {
-			// The runtime as checked, with its GPU buffer pool kept to small buffers (gpu-pool.ts), its reduce
-			// shaders keyed by the sizes they reduce over (reduce-key.ts), and its wasm backend and loader
-			// letting go of the wasm binary once instantiated (wasm-binary.ts).
+			// The runtime as checked, with Jet's changes (runtime-code.ts).
 			const [code, loader, binary] = await this.files.take("photo", "ort.js", "ort-wasm.mjs", "ort-wasm.wasm");
 			const text = (b: Uint8Array): string => new TextDecoder().decode(b);
 			const bytes = (s: string): Uint8Array => new TextEncoder().encode(s);
-			const runtimeCode = dropRuntimeBinary(keyReduceShaders(capGpuPool(text(code))));
-			const loaderCode = dropLoaderBinary(text(loader));
+			const runtimeCode = runtimeScript(text(code));
+			const loaderCode = runtimeLoader(text(loader));
 			this.scope.run(bytes(runtimeCode));
 			const ort = this.scope.ort;
 			if (!ort) throw new Error("the OCR runtime did not load");
@@ -264,7 +261,10 @@ export class WorkerLanes implements Lanes {
 			this.loadedOrt = ort;
 			return ort;
 		})();
-		this.ort.catch(() => (this.ort = null));
+		// a runtime Jet's changes do not fit stays refused (reading it again would give the same bytes)
+		this.ort.catch((e: unknown) => {
+			if (!(e instanceof UnexpectedCode)) this.ort = null;
+		});
 		return this.ort;
 	}
 

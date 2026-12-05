@@ -4,8 +4,15 @@
  * that is not the expected one is refused, rather than run without the change unnoticed.
  */
 
-/** The error for code that is not the one a change was written for. */
-export const unexpected = (name: string): Error => new Error(`the ${name} is not the expected one`);
+/** Code that is not the one a change was written for: it stays so, trying again does not help. */
+export class UnexpectedCode extends Error {
+	constructor(name: string) {
+		super(`the ${name} is not the expected one`);
+		this.name = "UnexpectedCode";
+	}
+}
+
+export const unexpected = (name: string): UnexpectedCode => new UnexpectedCode(name);
 
 /** Where `part` is in `src`; throws unless it is there exactly once. */
 export const onlyAt = (src: string, part: string, name: string): number => {

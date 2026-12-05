@@ -19,9 +19,12 @@
 // Files that shrink by 10% or more are stored gzipped (`<name>.gz`); the manifest says which. tesseract-wasm's
 // module is bundled (with this repo's esbuild) into a classic script, so the OCR worker can load it from its bytes;
 // in it and in onnxruntime's loader module, `import.meta.url` (a blob: URL there) is replaced by NO_URL.
+// The OCR worker changes the runtime's code when it loads it (src/files/ocr/runtime-code.ts); the build makes
+// the same changes to the runtime it packs and stops when one does not fit, so such a runtime is never packed.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 /**
@@ -29,6 +32,27 @@ import { gzipSync } from "node:zlib";
  * get their wasm as bytes). A blob: URL cannot be a base, so leaving it would break `new URL(x, base)`.
  */
 const NO_URL = "https://invalid.invalid/";
+
+/** Packed files the OCR worker changes when it loads them, and the change (runtime-code.ts) each takes. */
+const RUNTIME_CHANGES = { "ort.js": "runtimeScript", "ort-wasm.mjs": "runtimeLoader" };
+
+/** runtime-code.ts, bundled with this repo's esbuild, once. */
+let changes = null;
+const runtimeChanges = async () => {
+	if (changes) return changes;
+	const { build } = await import("esbuild");
+	const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+	const out = await build({
+		entryPoints: [join(root, "src/files/ocr/runtime-code.ts")],
+		bundle: true,
+		write: false,
+		format: "esm",
+		platform: "neutral",
+		logLevel: "silent",
+	});
+	changes = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+	return changes;
+};
 
 const NPM = { "tesseract-wasm": "0.11.0", "onnxruntime-web": "1.31.1" };
 
@@ -279,6 +303,14 @@ for (const id of ids) {
 	const files = [];
 	for (const [name, input] of Object.entries(def.files)) {
 		const raw = await read(input);
+		if (RUNTIME_CHANGES[name]) {
+			const change = (await runtimeChanges())[RUNTIME_CHANGES[name]];
+			try {
+				change(raw.toString("utf8"));
+			} catch (e) {
+				throw new Error(`${id}/${name}: the OCR worker's changes to the runtime do not fit it (${e.message})`);
+			}
+		}
 		const gz = gzipSync(raw, { level: 9 });
 		const zipped = gz.length <= raw.length * 0.9;
 		const stored = zipped ? gz : raw;
