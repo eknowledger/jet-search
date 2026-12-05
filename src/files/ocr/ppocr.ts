@@ -54,7 +54,8 @@ type Typed = Float32Array | Uint8Array | Int32Array;
  * stack, the recogniser's batches. Made afresh, they came to tens of MB of garbage a photo. Each grows to
  * the largest size asked and stays; what it gives is a view of the size asked, holding whatever its last
  * use left (callers write every value they read). For 4:3 photos they come to about 12 MB at a 1280 px
- * detector size and 24 MB at 1920 px (a page); the OCR worker keeps them until it stops.
+ * detector size and 24 MB at 1920 px (a page), and the decoder keeps one more for its scaled copies (about
+ * 5 MB at 1280 px, 11 MB at 1920 px); the OCR worker keeps them until it stops.
  */
 export class Scratch {
 	private readonly arrays = new Map<string, Typed>();
@@ -715,7 +716,7 @@ export type PpInput = {
 	iw: number;
 	ih: number;
 	/**
-	 * The image at sw x sh: the caller resizes (in the worker, with the browser's image scaler). The detector
+	 * The image at sw x sh: the caller resizes (in the worker, the decoder with Jet's own filter, downscale.ts). The detector
 	 * only reads it.
 	 */
 	scaled: (sw: number, sh: number) => Promise<Pixels>;
