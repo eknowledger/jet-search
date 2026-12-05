@@ -9,7 +9,6 @@ import {
 } from "../../engine/expand";
 import type { Query } from "../../engine/query";
 import { K1 } from "../../engine/segment";
-import { type PostingAt, readPosting } from "./postings";
 import {
 	buildSteps,
 	type DocFileInput,
@@ -223,8 +222,6 @@ export class DocEngine {
 	private q = 0;
 	private w = 0;
 	private e = 0;
-	/** Where the posting loop is in a term's list. */
-	private readonly at: PostingAt = { pos: 0, unit: -1, tf: 0 };
 
 	configure(config: DocEngineConfig): void {
 		this.config = { stemming: [...config.stemming] };
@@ -490,14 +487,24 @@ export class DocEngine {
 					const { seg, dead } = parts[p] as Part;
 					const s = (parts[p] as Part).scratch as Scratch;
 					const post = seg.postings;
-					const at = this.at;
-					at.pos = seg.table.postingStart(t);
-					at.unit = -1;
+					let pos = seg.table.postingStart(t);
 					const end = seg.table.postingEnd(t);
-					while (at.pos < end) {
-						readPosting(post, at);
-						const u = at.unit;
-						const tf = at.tf;
+					let u = -1;
+					while (pos < end) {
+						// A posting as `readPosting` reads it (see `postings.ts`), with locals: this loop runs for every
+						// posting a query reads, and a reader's state in an object costs it 10 to 15 %.
+						let b = post[pos++] as number;
+						let v = b & 0x7f;
+						for (let sh = 7; b & 0x80; sh += 7) v |= ((b = post[pos++] as number) & 0x7f) << sh;
+						v >>>= 0;
+						let tf = 1;
+						if (v & 1) {
+							b = post[pos++] as number;
+							tf = b & 0x7f;
+							for (let sh = 7; b & 0x80; sh += 7) tf |= ((b = post[pos++] as number) & 0x7f) << sh;
+							tf += 2;
+						}
+						u += (v >>> 1) + 1;
 						const f = seg.unitFile[u] as number;
 						if (dead[f]) continue;
 						const inside = !gate || ((seg.fileLangs[f] as number) & gate) !== 0;

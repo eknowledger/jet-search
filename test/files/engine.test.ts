@@ -3,8 +3,9 @@ import { tokenize } from "../../src/engine/analyzer";
 import { fieldsFromMarkdown, type NoteInput } from "../../src/engine/fields";
 import { JetEngine } from "../../src/engine/jet-engine";
 import { parseQuery } from "../../src/engine/query";
+import { K1 } from "../../src/engine/segment";
 import { ALL_LANGUAGES, languageBit } from "../../src/engine/language";
-import { DocEngine } from "../../src/files/engine/engine";
+import { type DocHit, type DocHitUnit, DocEngine } from "../../src/files/engine/engine";
 import { dehyphenate, docInput, MAX_FILE_TERMS } from "../../src/files/engine/input";
 import { corpus } from "./corpus";
 import {
@@ -365,6 +366,51 @@ describe("files ranking", () => {
 	it("answers nothing for no words or no index", () => {
 		expect(new DocEngine().query(parseQuery("x")).hits).toEqual([]);
 		expect(engine([]).query(parseQuery("")).hits).toEqual([]);
+	});
+});
+
+describe("files engine postings", () => {
+	it("reads each posting as the postings format does: every page and count, long gaps and counts too", () => {
+		// One page each, all as long, so a page's score is c * tf / (tf + K1): long gaps between the pages with
+		// the word, and counts from one to past what a byte holds.
+		const LENGTH = 400;
+		const counts = [1, 2, 3, 127, 128, 129, 130, 200, 255, 256, 300, 399];
+		const files: DocFileInput[] = [];
+		for (let id = 1; id <= 600; id++) {
+			const tf = id % 50 === 7 ? (counts[(id / 50) | 0] as number) : 0;
+			const terms = [
+				...Array.from({ length: tf }, () => "walnut"),
+				...Array.from({ length: LENGTH - tf }, () => "filler"),
+			];
+			files.push({
+				fileId: id,
+				kind: 1,
+				mtime: id,
+				size: 1,
+				count: 1,
+				units: [
+					{ n: 0, kind: UnitKind.meta, terms: [`name${id}`] },
+					{ n: 1, kind: UnitKind.body, terms },
+				],
+			});
+		}
+		const e = new DocEngine();
+		e.add(files);
+		const seg = e.segments[0] as DocSegment;
+		const t = seg.table.lowerBound("walnut");
+		const tfOf = new Map<number, number>();
+		seg.forPostings(t, (u, tf) => tfOf.set(seg.fileId[seg.unitFile[u] as number] as number, tf));
+		expect([...tfOf.values()]).toEqual(counts);
+		const hits = search(e, "walnut ", { limit: 100 });
+		expect(hits.map((h) => h.fileId).sort((a, b) => a - b)).toEqual([...tfOf.keys()]);
+		const f = (tf: number): number => tf / (tf + K1);
+		const [first] = hits as [DocHit];
+		for (const h of hits) {
+			const want =
+				((h.units[0] as DocHitUnit).score / (first.units[0] as DocHitUnit).score) *
+				f(tfOf.get(first.fileId) as number);
+			expect(f(tfOf.get(h.fileId) as number)).toBeCloseTo(want, 5);
+		}
 	});
 });
 

@@ -3,7 +3,8 @@ import type { Bytes } from "./bytes";
 /**
  * How the files index writes a term's postings: per unit holding it, in order, varint(gap * 2 + (tf > 1))
  * where the gap is the units passed since the one before (the first: since -1), then varint(tf - 2) when
- * tf is over one. Everything that reads or writes postings goes through here. Pure.
+ * tf is over one. Everything that reads or writes postings goes through here, but the query's posting
+ * loop, which reads them as `readPosting` does with locals of its own (a test holds the two together). Pure.
  */
 
 /** One posting: the gap from the unit before (less one) with the "tf over one" bit, then the rest of tf. */
