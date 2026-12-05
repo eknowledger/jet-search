@@ -3,7 +3,6 @@ import { MemoryOcrCache } from "../../../src/files/ocr/cache";
 import {
 	type Decoded,
 	type Lanes,
-	lastScaled,
 	MAX_IMAGE_BYTES,
 	OcrCore,
 	orientedPicture,
@@ -220,32 +219,6 @@ describe("the OCR worker's core", () => {
 		expect([transposed.width, transposed.height]).toEqual([2, 3]);
 		expect(gray(transposed.rgba().data)).toEqual([1, 4, 2, 5, 3, 6]);
 		expect(gray(await transposed.scaled(2, 3))).toEqual([1, 4, 2, 5, 3, 6]);
-	});
-
-	it("scales a picture once for each size asked in a row, the checker's second look and the detector alike", async () => {
-		const asked: string[] = [];
-		const s = lastScaled(async (w, h) => {
-			asked.push(`${w}x${h}`);
-			return new Uint8ClampedArray(w * h * 4);
-		});
-		const a = await s.scaled(64, 48);
-		const b = await s.scaled(128, 96);
-		expect(await s.scaled(128, 96)).toBe(b);
-		expect(await s.scaled(64, 48)).not.toBe(a);
-		expect(asked).toEqual(["64x48", "128x96", "64x48"]);
-		s.forget();
-		await s.scaled(64, 48);
-		expect(asked.length).toBe(4);
-	});
-
-	it("scales again after a scale that failed", async () => {
-		let n = 0;
-		const s = lastScaled(async () => {
-			if (n++ === 0) throw new Error("no bitmap");
-			return new Uint8ClampedArray(4);
-		});
-		await expect(s.scaled(1, 1)).rejects.toThrow("no bitmap");
-		expect((await s.scaled(1, 1)).length).toBe(4);
 	});
 
 	it("reads a wide picture of a page that reads poorly turned a quarter too", async () => {

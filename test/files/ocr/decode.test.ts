@@ -136,6 +136,20 @@ describe("decoding a picture for OCR", () => {
 		expect(made[0]?.closed).toBe(true);
 	});
 
+	it("makes the size asked next in the same pass, the same pixels as alone, and finds it when asked", async () => {
+		const img = pixels(120, 600);
+		const src = new Uint8ClampedArray(img.data.slice(0));
+		const d = await makeDecoder(async () => null)(img, 1e6, Infinity);
+		const small = [...(await d.scaled(20, 100, { w: 40, h: 200 }))];
+		expect(FakeCanvas.reads).toEqual([256, 256, 88]);
+		const large = [...(await d.scaled(40, 200))];
+		// no second read of the picture
+		expect(FakeCanvas.reads).toEqual([256, 256, 88]);
+		const whole = { data: src, width: 120, height: 600 };
+		expect(small).toEqual([...resample(whole, 20, 100)]);
+		expect(large).toEqual([...resample(whole, 40, 200)]);
+	});
+
 	it("reads a picture with transparency as on white paper, whole or in bands", async () => {
 		// opaque black on the left half, fully transparent black on the right
 		const data = new Uint8ClampedArray(20 * 300 * 4);

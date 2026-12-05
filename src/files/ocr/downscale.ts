@@ -5,81 +5,130 @@
  *
  * The route Chromium's high-quality resize takes, which read as well: first an exact area average by a whole
  * factor on each axis, down to within 2x of the target (plain block sums), then a Mitchell-Netravali cubic
- * (B = C = 1/3) over that smaller picture, a little sharper than an average alone. Rows come in order and may
+ * (B = C = 1/3) over that smaller picture, a little sharper than an average alone. Several sizes can be made
+ * in one pass: their block sums are shared as far as their factors share a divisor (the checker's 640 px copy
+ * from the 1280 px one's sums), which gives the same pixels as making each alone. Rows come in order and may
  * come in bands, and each stage keeps only the rows it still needs, so a large picture never needs to be whole
- * in memory beside its scaled copy. RGBA in and out (pixels read four bytes at a time); the output is opaque
- * (pictures are drawn on white before they get here).
+ * in memory beside its scaled copies. RGBA in and out, pixels read four bytes at a time and RGB only (the
+ * output is opaque: pictures are drawn on white before they get here).
  */
 
-/** Something that takes a picture's rows in order. */
-type Rows = { push(data: Uint8Array | Uint8ClampedArray, rows: number): void };
+/** A size to make, and where its RGBA goes. */
+export type Target = { w: number; h: number; out: Uint8Array | Uint8ClampedArray };
+
+/** Something that takes a picture's rows in order (RGBA, four bytes a pixel). */
+type Rows = { push(px: Uint32Array, base: number): void };
+/** Something that takes rows of block sums: three a pixel, each times k its mean. */
+type Sums = { sums(sum: Float32Array, k: number): void };
 
 /** A pixel's four bytes read as one number put R in its low byte only on a little-endian machine. */
 const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
-/** The rows' pixels a pixel at a time (copied only when the bytes do not start at a 4-byte boundary). */
-const pixels = (data: Uint8Array | Uint8ClampedArray, n: number): Uint32Array => {
-	if (data.length < n * 4) throw new Error("fewer pixels than the rows given");
-	const aligned = data.byteOffset % 4 === 0 ? data : data.slice(0, n * 4);
-	return new Uint32Array(aligned.buffer, aligned.byteOffset, n);
-};
-
 /** A channel's value, rounded and kept in 0 to 255 (the cubic overshoots a little at edges). */
 const byte = (v: number): number => (v <= 0 ? 0 : v >= 254.5 ? 255 : (v + 0.5) | 0);
 
-/** What takes the block average's rows: three sums a pixel, each times k its mean. */
-type Means = { mean(sum: Float64Array, k: number): void };
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 
 /**
- * The area average by whole factors fx x fy: each output pixel the mean of its block, handed on unrounded.
- * Source pixels past the last whole block (fewer than a factor, at the right and bottom edges) are left out.
+ * Block sums by whole factors fx x fy of the picture's rows (the first stage). Source pixels past the last
+ * whole block (fewer than a factor, at the right and bottom edges) are left out. The sums are whole numbers,
+ * exact in 32-bit floats (at most 255 x the block's pixels).
  */
 class Blocks implements Rows {
 	private readonly w: number;
 	private readonly h: number;
-	private readonly sum: Float64Array;
+	private readonly sum: Float32Array;
 	private row = 0;
 
 	constructor(
-		private readonly iw: number,
+		iw: number,
 		ih: number,
 		private readonly fx: number,
 		private readonly fy: number,
-		private readonly next: Means,
+		private readonly next: Sums,
 	) {
 		this.w = Math.floor(iw / fx);
 		this.h = Math.floor(ih / fy);
-		this.sum = new Float64Array(this.w * 3);
+		this.sum = new Float32Array(this.w * 3);
 	}
 
-	push(data: Uint8Array | Uint8ClampedArray, rows: number): void {
-		const px = pixels(data, rows * this.iw);
+	push(px: Uint32Array, base: number): void {
 		const { w, fx, fy, sum } = this;
-		for (let r = 0; r < rows; r++) {
-			const j = this.row++;
-			if (j >= this.h * fy) continue;
-			if (j % fy === 0) sum.fill(0);
-			for (let x = 0, p = r * this.iw, o = 0; x < w; x++, o += 3) {
-				let red = 0;
-				let green = 0;
-				let blue = 0;
-				for (let k = 0; k < fx; k++, p++) {
-					const v = px[p]!;
-					red += v & 255;
-					green += (v >>> 8) & 255;
-					blue += (v >>> 16) & 255;
-				}
-				sum[o]! += red;
-				sum[o + 1]! += green;
-				sum[o + 2]! += blue;
+		const j = this.row++;
+		if (j >= this.h * fy) return;
+		if (j % fy === 0) sum.fill(0);
+		for (let x = 0, p = base, o = 0; x < w; x++, o += 3) {
+			let r = 0;
+			let g = 0;
+			let b = 0;
+			for (let k = 0; k < fx; k++, p++) {
+				const v = px[p]!;
+				r += v & 255;
+				g += (v >>> 8) & 255;
+				b += (v >>> 16) & 255;
 			}
-			if (j % fy === fy - 1) this.next.mean(sum, 1 / (fx * fy));
+			sum[o]! += r;
+			sum[o + 1]! += g;
+			sum[o + 2]! += b;
 		}
+		if (j % fy === fy - 1) this.next.sums(sum, 1 / (fx * fy));
 	}
 }
 
-/** For each of m output pixels: the first source pixel (of n) it reads, how many, and their weights. */
-type Taps = { start: Int32Array; count: Int32Array; at: Int32Array; weight: Float64Array; most: number };
+/** Block sums of block sums, by whole factors (a coarser size from a finer one's sums: the same sums). */
+class MoreBlocks implements Sums {
+	private readonly w: number;
+	private readonly h: number;
+	private readonly sum: Float32Array;
+	private row = 0;
+
+	constructor(
+		iw: number,
+		ih: number,
+		private readonly fx: number,
+		private readonly fy: number,
+		private readonly next: Sums,
+	) {
+		this.w = Math.floor(iw / fx);
+		this.h = Math.floor(ih / fy);
+		this.sum = new Float32Array(this.w * 3);
+	}
+
+	sums(src: Float32Array, k: number): void {
+		const { w, fx, fy, sum } = this;
+		const j = this.row++;
+		if (j >= this.h * fy) return;
+		if (j % fy === 0) sum.fill(0);
+		for (let x = 0, p = 0, o = 0; x < w; x++, o += 3) {
+			let r = 0;
+			let g = 0;
+			let b = 0;
+			for (let i = 0; i < fx; i++, p += 3) {
+				r += src[p]!;
+				g += src[p + 1]!;
+				b += src[p + 2]!;
+			}
+			sum[o]! += r;
+			sum[o + 1]! += g;
+			sum[o + 2]! += b;
+		}
+		if (j % fy === fy - 1) this.next.sums(sum, k / (fx * fy));
+	}
+}
+
+/** Rows of sums handed to several stages alike. */
+class Fan implements Sums {
+	constructor(private readonly to: Sums[]) {}
+	sums(sum: Float32Array, k: number): void {
+		for (const t of this.to) t.sums(sum, k);
+	}
+}
+
+/** The cubic reads four source pixels for each output pixel (the support of a cubic sampler). */
+const TAPS = 4;
+
+/** For each of m output pixels, its four source pixels (of n) and their weights: tap k of x at x * 4 + k. */
+type Taps = { index: Int32Array; weight: Float32Array };
 
 const mitchell = (x: number): number => {
 	const t = Math.abs(x);
@@ -89,31 +138,30 @@ const mitchell = (x: number): number => {
 };
 
 /**
- * The Mitchell cubic's taps from n source pixels to m, centres matched: the source pixels within 2 of the
- * centre, as a cubic sampler reads them (the blocks before it leave less than 2x to shrink, so it is not
- * stretched). Cut by the source's edges, the weights left are made to sum to 1.
+ * The Mitchell cubic's taps from n source pixels to m, centres matched: the four source pixels within 2 of
+ * the centre, as a cubic sampler reads them (the blocks before it leave less than 2x to shrink, so it is not
+ * stretched). A tap past the source's edge reads the edge pixel with no weight, and the weights left are
+ * made to sum to 1.
  */
 const makeTaps = (n: number, m: number): Taps => {
 	const scale = n / m;
-	const start = new Int32Array(m);
-	const count = new Int32Array(m);
-	const at = new Int32Array(m);
-	const weights: number[] = [];
-	let most = 0;
+	const index = new Int32Array(m * TAPS);
+	const weight = new Float32Array(m * TAPS);
 	for (let x = 0; x < m; x++) {
 		const centre = (x + 0.5) * scale;
-		const i0 = Math.max(0, Math.floor(centre - 2));
-		const i1 = Math.min(n, Math.ceil(centre + 2));
-		const w: number[] = [];
-		for (let i = i0; i < i1; i++) w.push(mitchell(i + 0.5 - centre));
-		const sum = w.reduce((s, v) => s + v, 0);
-		start[x] = i0;
-		count[x] = w.length;
-		at[x] = weights.length;
-		for (const v of w) weights.push(v / sum);
-		most = Math.max(most, w.length);
+		// the pixels whose centres (i + 0.5) lie within 2 of it
+		const i0 = Math.floor(centre - 1.5);
+		let sum = 0;
+		for (let k = 0; k < TAPS; k++) {
+			const i = i0 + k;
+			const w = i < 0 || i >= n ? 0 : mitchell(i + 0.5 - centre);
+			index[x * TAPS + k] = Math.min(n - 1, Math.max(0, i));
+			weight[x * TAPS + k] = w;
+			sum += w;
+		}
+		for (let k = 0; k < TAPS; k++) weight[x * TAPS + k]! /= sum;
 	}
-	return { start, count, at, weight: Float64Array.from(weights), most };
+	return { index, weight };
 };
 
 /** Tap tables made lately, by sizes: a picture's copies, and the next picture's of the same sizes. */
@@ -131,19 +179,19 @@ const tapsFor = (n: number, m: number): Taps => {
 };
 
 /**
- * The cubic pass, separable: each source row is reduced across once and kept in a ring of the rows still
- * needed; the output rows it completes are summed down from the ring.
+ * The cubic pass, separable: each row (of the picture, or of block sums) is reduced across once and kept in a
+ * ring of the four rows an output row reads; each output row is summed down from them as its last one comes.
  */
-class Cubic implements Rows, Means {
+class Cubic implements Rows, Sums {
 	private readonly cols: Taps;
 	private readonly rows: Taps;
-	private readonly ring: Float64Array[];
-	private readonly acc: Float64Array;
+	/** Rows reduced across, by row number modulo the ring's length (three values a pixel). */
+	private readonly ring: Float32Array[];
 	private row = 0;
 	private next = 0;
 
 	constructor(
-		private readonly iw: number,
+		iw: number,
 		ih: number,
 		private readonly w: number,
 		private readonly h: number,
@@ -151,103 +199,92 @@ class Cubic implements Rows, Means {
 	) {
 		this.cols = tapsFor(iw, w);
 		this.rows = tapsFor(ih, h);
-		this.ring = Array.from({ length: this.rows.most }, () => new Float64Array(w * 3));
-		this.acc = new Float64Array(w * 3);
+		this.ring = Array.from({ length: TAPS }, () => new Float32Array(w * 3));
 	}
 
-	push(data: Uint8Array | Uint8ClampedArray, rows: number): void {
-		const px = pixels(data, rows * this.iw);
-		for (let r = 0; r < rows; r++) this.add(px, r * this.iw);
-	}
-
-	private add(px: Uint32Array, base: number): void {
-		const { start, count, at, weight } = this.cols;
-		const j = this.row++;
-		const across = this.ring[j % this.ring.length]!;
-		for (let x = 0, o = 0; x < this.w; x++, o += 3) {
-			let r = 0;
-			let g = 0;
-			let b = 0;
-			let p = base + start[x]!;
-			for (let k = at[x]!, e = k + count[x]!; k < e; k++, p++) {
-				const v = px[p]!;
-				const c = weight[k]!;
-				r += c * (v & 255);
-				g += c * ((v >>> 8) & 255);
-				b += c * ((v >>> 16) & 255);
-			}
-			across[o] = r;
-			across[o + 1] = g;
-			across[o + 2] = b;
+	push(px: Uint32Array, base: number): void {
+		const { index, weight } = this.cols;
+		const across = this.ring[this.row % TAPS]!;
+		for (let x = 0, o = 0, q = 0; x < this.w; x++, o += 3, q += TAPS) {
+			const v0 = px[base + index[q]!]!;
+			const v1 = px[base + index[q + 1]!]!;
+			const v2 = px[base + index[q + 2]!]!;
+			const v3 = px[base + index[q + 3]!]!;
+			const [c0, c1, c2, c3] = [weight[q]!, weight[q + 1]!, weight[q + 2]!, weight[q + 3]!];
+			across[o] = c0 * (v0 & 255) + c1 * (v1 & 255) + c2 * (v2 & 255) + c3 * (v3 & 255);
+			across[o + 1] =
+				c0 * ((v0 >>> 8) & 255) + c1 * ((v1 >>> 8) & 255) + c2 * ((v2 >>> 8) & 255) + c3 * ((v3 >>> 8) & 255);
+			across[o + 2] =
+				c0 * ((v0 >>> 16) & 255) +
+				c1 * ((v1 >>> 16) & 255) +
+				c2 * ((v2 >>> 16) & 255) +
+				c3 * ((v3 >>> 16) & 255);
 		}
-		this.added(j);
+		this.added();
 	}
 
-	/** A row of the block average, reduced across alike. */
-	mean(sum: Float64Array, scale: number): void {
-		const { start, count, at, weight } = this.cols;
-		const j = this.row++;
-		const across = this.ring[j % this.ring.length]!;
-		for (let x = 0, o = 0; x < this.w; x++, o += 3) {
-			let r = 0;
-			let g = 0;
-			let b = 0;
-			let p = start[x]! * 3;
-			for (let k = at[x]!, e = k + count[x]!; k < e; k++, p += 3) {
-				const c = weight[k]!;
-				r += c * sum[p]!;
-				g += c * sum[p + 1]!;
-				b += c * sum[p + 2]!;
-			}
-			across[o] = r * scale;
-			across[o + 1] = g * scale;
-			across[o + 2] = b * scale;
+	sums(sum: Float32Array, scale: number): void {
+		const { index, weight } = this.cols;
+		const across = this.ring[this.row % TAPS]!;
+		for (let x = 0, o = 0, q = 0; x < this.w; x++, o += 3, q += TAPS) {
+			const [p0, p1, p2, p3] = [index[q]! * 3, index[q + 1]! * 3, index[q + 2]! * 3, index[q + 3]! * 3];
+			const [c0, c1, c2, c3] = [
+				weight[q]! * scale,
+				weight[q + 1]! * scale,
+				weight[q + 2]! * scale,
+				weight[q + 3]! * scale,
+			];
+			across[o] = c0 * sum[p0]! + c1 * sum[p1]! + c2 * sum[p2]! + c3 * sum[p3]!;
+			across[o + 1] = c0 * sum[p0 + 1]! + c1 * sum[p1 + 1]! + c2 * sum[p2 + 1]! + c3 * sum[p3 + 1]!;
+			across[o + 2] = c0 * sum[p0 + 2]! + c1 * sum[p1 + 2]! + c2 * sum[p2 + 2]! + c3 * sum[p3 + 2]!;
 		}
-		this.added(j);
+		this.added();
 	}
 
-	/** Emits the output rows whose last source row is row j. */
-	private added(j: number): void {
-		const rows = this.rows;
-		while (this.next < this.h && rows.start[this.next]! + rows.count[this.next]! - 1 <= j) this.emit(this.next++);
+	/** Emits the output rows whose last row this one is. */
+	private added(): void {
+		const j = this.row++;
+		const { index } = this.rows;
+		while (this.next < this.h && index[this.next * TAPS + TAPS - 1]! <= j) this.emit(this.next++);
 	}
 
 	private emit(y: number): void {
-		const { start, count, at, weight } = this.rows;
-		const acc = this.acc.fill(0);
-		const n = acc.length;
-		for (let k = 0; k < count[y]!; k++) {
-			const c = weight[at[y]! + k]!;
-			const src = this.ring[(start[y]! + k) % this.ring.length]!;
-			for (let i = 0; i < n; i++) acc[i]! += c * src[i]!;
-		}
+		const { index, weight } = this.rows;
+		const q = y * TAPS;
+		const ring = this.ring;
+		const [s0, s1, s2, s3] = [0, 1, 2, 3].map((k) => ring[index[q + k]! % TAPS]!) as [
+			Float32Array,
+			Float32Array,
+			Float32Array,
+			Float32Array,
+		];
+		const [c0, c1, c2, c3] = [weight[q]!, weight[q + 1]!, weight[q + 2]!, weight[q + 3]!];
 		const out = this.out;
 		for (let x = 0, o = y * this.w * 4, i = 0; x < this.w; x++, o += 4, i += 3) {
-			out[o] = byte(acc[i]!);
-			out[o + 1] = byte(acc[i + 1]!);
-			out[o + 2] = byte(acc[i + 2]!);
+			out[o] = byte(c0 * s0[i]! + c1 * s1[i]! + c2 * s2[i]! + c3 * s3[i]!);
+			out[o + 1] = byte(c0 * s0[i + 1]! + c1 * s1[i + 1]! + c2 * s2[i + 1]! + c3 * s3[i + 1]!);
+			out[o + 2] = byte(c0 * s0[i + 2]! + c1 * s1[i + 2]! + c2 * s2[i + 2]! + c3 * s3[i + 2]!);
 			out[o + 3] = 255;
 		}
 	}
 }
 
 /**
- * Rows written as they come into the output: the picture's own (asked at its own size), or the block
- * average's when it lands on the size asked.
+ * Rows written as they come into the output: the picture's own (asked at its own size), or the block sums'
+ * means when they land on the size asked.
  */
-class Copy implements Rows, Means {
+class Copy implements Rows, Sums {
 	private row = 0;
 	constructor(
 		private readonly w: number,
 		private readonly out: Uint8Array | Uint8ClampedArray,
 	) {}
 
-	push(data: Uint8Array | Uint8ClampedArray, rows: number): void {
-		this.out.set(data.subarray(0, rows * this.w * 4), this.row * this.w * 4);
-		this.row += rows;
+	push(px: Uint32Array, base: number): void {
+		this.out.set(new Uint8Array(px.buffer, px.byteOffset + base * 4, this.w * 4), this.row++ * this.w * 4);
 	}
 
-	mean(sum: Float64Array, k: number): void {
+	sums(sum: Float32Array, k: number): void {
 		const out = this.out;
 		for (let x = 0, o = this.row++ * this.w * 4, i = 0; x < this.w; x++, o += 4, i += 3) {
 			out[o] = byte(sum[i]! * k);
@@ -258,27 +295,54 @@ class Copy implements Rows, Means {
 	}
 }
 
-/** A picture's scaler from iw x ih to w x h into `out`: the block average, then the cubic where it is needed. */
+/** The last stage for a target from a picture of iw x ih: a copy when it is the size, else the cubic. */
+const finish = (iw: number, ih: number, t: Target): Rows & Sums =>
+	iw === t.w && ih === t.h ? new Copy(t.w, t.out) : new Cubic(iw, ih, t.w, t.h, t.out);
+
+/**
+ * A picture's scaler from iw x ih to each target: block sums by whole factors down to within 2x of it (none
+ * when growing), shared between the targets as far as their factors allow, then the cubic where it is needed.
+ */
 export class Resampler {
-	private readonly first: Rows;
+	private readonly first: Rows[] = [];
 	private row = 0;
 
 	constructor(
-		iw: number,
+		private readonly iw: number,
 		private readonly ih: number,
-		w: number,
-		h: number,
-		out: Uint8Array | Uint8ClampedArray,
+		targets: readonly Target[],
 	) {
 		if (!LITTLE_ENDIAN) throw new Error("the OCR scaler reads pixels as on a little-endian machine");
-		if (out.length < w * h * 4) throw new Error("the scaled picture's output is too small");
-		// whole factors down to within 2x of the target (none when growing)
-		const fx = Math.max(1, Math.floor(iw / w));
-		const fy = Math.max(1, Math.floor(ih / h));
-		const mw = Math.floor(iw / fx);
-		const mh = Math.floor(ih / fy);
-		const last = mw === w && mh === h ? new Copy(w, out) : new Cubic(mw, mh, w, h, out);
-		this.first = fx === 1 && fy === 1 ? last : new Blocks(iw, ih, fx, fy, last);
+		for (const t of targets)
+			if (t.out.length < t.w * t.h * 4) throw new Error("a scaled copy's output is too small");
+		const fx = targets.map((t) => Math.max(1, Math.floor(iw / t.w)));
+		const fy = targets.map((t) => Math.max(1, Math.floor(ih / t.h)));
+		// the factor every target's blocks are made of, on each axis
+		const gx = fx.reduce(gcd);
+		const gy = fy.reduce(gcd);
+		if (gx * gy === 1) {
+			targets.forEach((t, i) =>
+				this.first.push(
+					fx[i]! * fy[i]! === 1
+						? finish(iw, ih, t)
+						: new Blocks(
+								iw,
+								ih,
+								fx[i]!,
+								fy[i]!,
+								finish(Math.floor(iw / fx[i]!), Math.floor(ih / fy[i]!), t),
+							),
+				),
+			);
+			return;
+		}
+		const [sw, sh] = [Math.floor(iw / gx), Math.floor(ih / gy)];
+		const each = targets.map((t, i) => {
+			const [ax, ay] = [fx[i]! / gx, fy[i]! / gy];
+			const last = finish(Math.floor(sw / ax), Math.floor(sh / ay), t);
+			return ax * ay === 1 ? last : new MoreBlocks(sw, sh, ax, ay, last);
+		});
+		this.first.push(new Blocks(iw, ih, gx, gy, each.length === 1 ? each[0]! : new Fan(each)));
 	}
 
 	/** Whether every source row came. */
@@ -289,8 +353,13 @@ export class Resampler {
 	/** The next `rows` source rows (RGBA, iw pixels each), from the start of `data`. */
 	push(data: Uint8Array | Uint8ClampedArray, rows: number): void {
 		if (this.row + rows > this.ih) throw new Error("more rows than the picture has");
+		const n = rows * this.iw;
+		if (data.length < n * 4) throw new Error("fewer pixels than the rows given");
+		// a pixel at a time (copied only when the bytes do not start at a 4-byte boundary)
+		const aligned = data.byteOffset % 4 === 0 ? data : data.slice(0, n * 4);
+		const px = new Uint32Array(aligned.buffer, aligned.byteOffset, n);
+		for (let r = 0; r < rows; r++) for (const s of this.first) s.push(px, r * this.iw);
 		this.row += rows;
-		this.first.push(data, rows);
 	}
 }
 
@@ -301,6 +370,6 @@ export const resample = <T extends Uint8Array | Uint8ClampedArray = Uint8Clamped
 	h: number,
 	out: T = new Uint8ClampedArray(w * h * 4) as T,
 ): T => {
-	new Resampler(src.width, src.height, w, h, out).push(src.data, src.height);
+	new Resampler(src.width, src.height, [{ w, h, out }]).push(src.data, src.height);
 	return out;
 };

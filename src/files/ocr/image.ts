@@ -1,5 +1,5 @@
-import { type Decode, type Decoded, lastScaled, orientedPicture, type PictureImage } from "./core";
-import { Resampler, resample } from "./downscale";
+import { type Decode, type Decoded, orientedPicture, type PictureImage } from "./core";
+import { Resampler, type Target } from "./downscale";
 import { imageSize, pageSize } from "./headers";
 import { JPX_MAX_FULL_PIXELS, jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
 import { Scratch } from "./ppocr";
@@ -88,11 +88,11 @@ const pixelsOf = (bmp: ImageBitmap): ImageData => {
 };
 
 /**
- * A bitmap's pixels scaled to w x h into `out`, drawn on white a band of rows at a time and scaled as they
- * come, so its full RGBA is never in memory.
+ * A bitmap's pixels scaled to each target, drawn on white a band of rows at a time and scaled as they come,
+ * so its full RGBA is never in memory.
  */
-const scaleBitmap = <T extends Uint8Array | Uint8ClampedArray>(bmp: ImageBitmap, w: number, h: number, out: T): T => {
-	const scaler = new Resampler(bmp.width, bmp.height, w, h, out);
+const scaleBitmap = (bmp: ImageBitmap, targets: readonly Target[]): void => {
+	const scaler = new Resampler(bmp.width, bmp.height, targets);
 	const band = Math.min(BAND_ROWS, bmp.height);
 	const c = new OffscreenCanvas(bmp.width, band);
 	try {
@@ -110,14 +110,14 @@ const scaleBitmap = <T extends Uint8Array | Uint8ClampedArray>(bmp: ImageBitmap,
 		c.width = 0;
 		c.height = 0;
 	}
-	return out;
 };
 
 /**
  * A decoded picture: its bitmap at its own size, read as RGBA at most `maxPixels` large (scaled down when
  * larger) only when that is asked (PP-OCR's lines, Tesseract), the bitmap then closed. Its scaled copies are
- * made into `scratch`, one at a time (each is read before the next is asked): from that RGBA once it is read,
- * else from the bitmap in bands (the checker's, on a picture it may find no text in).
+ * made into `scratch`, the size asked and the one it says comes next in one pass, both kept until another
+ * size is asked (each is read before then): from that RGBA once it is read, else from the bitmap in bands
+ * (the checker's, on a picture it may find no text in).
  */
 const decoded = (bmp: ImageBitmap, maxPixels: number, scratch: Scratch): Decoded => {
 	const { w, h } = fitted(bmp.width, bmp.height, maxPixels);
@@ -130,29 +130,39 @@ const decoded = (bmp: ImageBitmap, maxPixels: number, scratch: Scratch): Decoded
 	const full = (): ImageData => {
 		if (rgba) return rgba;
 		const b = bitmap();
-		rgba =
-			w === b.width && h === b.height
-				? pixelsOf(b)
-				: new ImageData(scaleBitmap(b, w, h, new Uint8ClampedArray(w * h * 4)), w, h);
+		if (w === b.width && h === b.height) rgba = pixelsOf(b);
+		else {
+			const out = new Uint8ClampedArray(w * h * 4);
+			scaleBitmap(b, [{ w, h, out }]);
+			rgba = new ImageData(out, w, h);
+		}
 		b.close();
 		open = null;
 		return rgba;
 	};
-	// the last size asked is kept: the checker's second look and the detector share it
-	const scaler = lastScaled(async (sw, sh) => {
-		const out = scratch.u8("scaled", sw * sh * 4);
-		return rgba ? resample(rgba, sw, sh, out) : scaleBitmap(bitmap(), sw, sh, out);
-	});
+	/** The copies the last pass made, by size: the checker's second look and the detector find theirs. */
+	let kept = new Map<string, Uint8Array>();
+	const scaled = async (sw: number, sh: number, next?: { w: number; h: number }): Promise<Uint8Array> => {
+		const known = kept.get(`${sw}x${sh}`);
+		if (known) return known;
+		const targets: Target[] = [{ w: sw, h: sh, out: scratch.u8("scaled", sw * sh * 4) }];
+		if (next && (next.w !== sw || next.h !== sh))
+			targets.push({ w: next.w, h: next.h, out: scratch.u8("scaled-next", next.w * next.h * 4) });
+		if (rgba) new Resampler(rgba.width, rgba.height, targets).push(rgba.data, rgba.height);
+		else scaleBitmap(bitmap(), targets);
+		kept = new Map(targets.map((t) => [`${t.w}x${t.h}`, t.out as Uint8Array]));
+		return targets[0]!.out as Uint8Array;
+	};
 	return {
 		width: w,
 		height: h,
 		rgba: full,
-		scaled: (sw, sh) => scaler.scaled(sw, sh),
+		scaled,
 		close: () => {
 			open?.close();
 			open = null;
 			rgba = null;
-			scaler.forget();
+			kept = new Map();
 		},
 	};
 };

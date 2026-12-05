@@ -20,37 +20,13 @@ export type Decoded = {
 	height: number;
 	rgba(): { data: Uint8ClampedArray; width: number; height: number };
 	/**
-	 * The picture at w x h, RGBA. Readers must not change it, and read it before they ask for another size:
-	 * the decoder makes every picture's copies in the same arrays.
+	 * The picture at w x h, RGBA; with `next`, the size likely asked next is made in the same pass (the
+	 * checker's 640 px look, then its second look and the detector at 1280 px: one read of the picture). A
+	 * size asked again is not made again. Readers must not change a copy, and read it before they ask for
+	 * a size not made yet: the decoder makes every picture's copies in the same arrays.
 	 */
-	scaled(w: number, h: number): Promise<Uint8Array | Uint8ClampedArray>;
+	scaled(w: number, h: number, next?: { w: number; h: number }): Promise<Uint8Array | Uint8ClampedArray>;
 	close(): void;
-};
-
-/**
- * A scaler that keeps its last copy until another size is asked or `forget`: the checker's second look and
- * the detector ask for the same size (1280 px on the long side), which is then scaled once, not twice.
- */
-export const lastScaled = <T>(
-	scale: (w: number, h: number) => Promise<T>,
-): { scaled(w: number, h: number): Promise<T>; forget(): void } => {
-	let last: { w: number; h: number; px: Promise<T> } | null = null;
-	return {
-		scaled: (w, h) => {
-			if (last?.w === w && last.h === h) return last.px;
-			const px = scale(w, h);
-			const kept = { w, h, px };
-			last = kept;
-			// a scale that failed is not kept: the next ask tries again
-			px.catch(() => {
-				if (last === kept) last = null;
-			});
-			return px;
-		},
-		forget: () => {
-			last = null;
-		},
-	};
 };
 
 export type LaneResult = { text: string; conf: number; engine: string };
@@ -119,11 +95,11 @@ export const orientedPicture = (img: Decoded, o: Orientation): Decoded => {
 			rgba = { data, width: swap ? src.height : src.width, height: swap ? src.width : src.height };
 			return rgba;
 		},
-		scaled: async (w, h) => {
+		scaled: async (w, h, next) => {
 			// The turned picture at w x h is the stored one at h x w when a quarter turn is undone.
 			const sw = swap ? h : w;
 			const sh = swap ? w : h;
-			const src = await img.scaled(sw, sh);
+			const src = await img.scaled(sw, sh, next && (swap ? { w: next.h, h: next.w } : next));
 			return move(src, sw, sh, new Uint8ClampedArray(src.length));
 		},
 		close: () => {

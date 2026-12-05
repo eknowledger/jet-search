@@ -87,6 +87,7 @@ describe("the OCR scaler", () => {
 			[31, 7, 30, 6],
 			[40, 30, 13, 9],
 			[5, 4, 7, 9],
+			[2, 3, 32, 32],
 		] as const) {
 			const src = picture(iw, ih, iw * ih);
 			const ref = reference(src, w, h);
@@ -106,7 +107,7 @@ describe("the OCR scaler", () => {
 		const src = picture(40, 33, 7);
 		const whole = resample(src, 13, 10);
 		const out = new Uint8ClampedArray(13 * 10 * 4);
-		const s = new Resampler(40, 33, 13, 10, out);
+		const s = new Resampler(40, 33, [{ w: 13, h: 10, out }]);
 		for (let y = 0; y < 33; y += 5) {
 			const rows = Math.min(5, 33 - y);
 			s.push(src.data.subarray(y * 40 * 4, (y + rows) * 40 * 4), rows);
@@ -115,18 +116,51 @@ describe("the OCR scaler", () => {
 		expect(out).toEqual(whole);
 	});
 
+	it("makes several sizes in one pass, their shared block sums giving each the pixels it has alone", () => {
+		for (const [iw, ih, sizes] of [
+			// factors 6 and 3: the coarser blocks from the finer ones' sums
+			[
+				120,
+				90,
+				[
+					[20, 15],
+					[40, 30],
+					[55, 41],
+				],
+			],
+			// factors 3 and 2: nothing shared
+			[
+				60,
+				45,
+				[
+					[20, 15],
+					[30, 22],
+				],
+			],
+		] as const) {
+			const src = picture(iw, ih, 11);
+			const targets = sizes.map(([w, h]) => ({ w, h, out: new Uint8ClampedArray(w * h * 4) }));
+			const s = new Resampler(iw, ih, targets);
+			for (let y = 0; y < ih; y += 7) {
+				const rows = Math.min(7, ih - y);
+				s.push(src.data.subarray(y * iw * 4, (y + rows) * iw * 4), rows);
+			}
+			for (const t of targets) expect(t.out).toEqual(resample(src, t.w, t.h));
+		}
+	});
+
 	it("reads rows that do not start at a 4-byte boundary alike", () => {
 		const src = picture(9, 7, 3);
 		const shifted = new Uint8ClampedArray(src.data.length + 1);
 		shifted.set(src.data, 1);
 		const out = new Uint8ClampedArray(4 * 3 * 4);
-		new Resampler(9, 7, 4, 3, out).push(shifted.subarray(1), 7);
+		new Resampler(9, 7, [{ w: 4, h: 3, out }]).push(shifted.subarray(1), 7);
 		expect(out).toEqual(resample(src, 4, 3));
 	});
 
 	it("refuses more rows than the picture has, and too small an output", () => {
-		const s = new Resampler(4, 2, 2, 1, new Uint8ClampedArray(8));
+		const s = new Resampler(4, 2, [{ w: 2, h: 1, out: new Uint8ClampedArray(8) }]);
 		expect(() => s.push(new Uint8ClampedArray(4 * 3 * 4), 3)).toThrow(/rows/);
-		expect(() => new Resampler(4, 2, 2, 1, new Uint8ClampedArray(4))).toThrow(/output/);
+		expect(() => new Resampler(4, 2, [{ w: 2, h: 1, out: new Uint8ClampedArray(4) }])).toThrow(/output/);
 	});
 });

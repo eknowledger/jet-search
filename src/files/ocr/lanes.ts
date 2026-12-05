@@ -6,6 +6,7 @@ import {
 	DB_V5,
 	DB_V6,
 	detect,
+	detShape,
 	gateSaysText,
 	OcrTimeout,
 	parseDict,
@@ -405,12 +406,12 @@ export class WorkerLanes implements Lanes {
 	 * A picture for PP-OCR. Its full RGBA is read only when `whole`: otherwise the detector reads a scaled
 	 * copy, which the decoder makes from the picture's bitmap without reading it whole.
 	 */
-	private input(img: Decoded, whole = true): PpInput {
+	private input(img: Decoded, whole = true, next?: { w: number; h: number }): PpInput {
 		return {
 			px: { data: whole ? img.rgba().data : new Uint8Array(0), channels: 4 },
 			iw: img.width,
 			ih: img.height,
-			scaled: async (w, h) => ({ data: await img.scaled(w, h), channels: 4 }),
+			scaled: async (w, h) => ({ data: await img.scaled(w, h, next), channels: 4 }),
 		};
 	}
 
@@ -423,7 +424,11 @@ export class WorkerLanes implements Lanes {
 
 	async gate(img: Decoded, deadline: number): Promise<boolean> {
 		// the checker reads a small copy (a picture it finds no text in is never read whole), or the picture itself when it is small already
-		const small = this.input(img, img.width <= GATE_LIMIT && img.height <= GATE_LIMIT);
+		// on a large picture, the 1280 px copy (its second look, or else the detector's) is made with the 640 px one
+		const large = Math.max(img.width, img.height) >= GATE_SECOND_FROM;
+		const second = detShape(img.width, img.height, GATE_SECOND_LIMIT);
+		const next = large ? { w: second.sw, h: second.sh } : undefined;
+		const small = this.input(img, img.width <= GATE_LIMIT && img.height <= GATE_LIMIT, next);
 		const { out } = await this.onDevice(async (gpu) => {
 			const det = await this.session("checker", "det.onnx", gpu);
 			const at = async (limit: number): Promise<boolean> =>
@@ -442,7 +447,7 @@ export class WorkerLanes implements Lanes {
 				);
 			if (await at(GATE_LIMIT)) return true;
 			// a large picture whose text is small at 640 px (a phone photo of a page): a second look at 1280 px
-			return Math.max(img.width, img.height) >= GATE_SECOND_FROM && (await at(GATE_SECOND_LIMIT));
+			return large && (await at(GATE_SECOND_LIMIT));
 		});
 		return out;
 	}
