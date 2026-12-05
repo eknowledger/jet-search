@@ -41,10 +41,11 @@ const REC_MAX_W = 3200;
  */
 export const REC_BATCH_AREA = 8 * 480 * 480;
 
-/** A picture's bytes, row major: RGBA (as the browser gives them) or RGB. */
-export type Pixels = Uint8Array | Uint8ClampedArray;
-/** Bytes per pixel of `Pixels`: 4 for RGBA (the alpha is never read), 3 for RGB. */
-export type Channels = 3 | 4;
+/**
+ * A picture's bytes, row major, and how many a pixel: 4 for RGBA as the browser gives them (the alpha is
+ * never read), 3 for RGB.
+ */
+export type Pixels = { data: Uint8Array | Uint8ClampedArray; channels: 3 | 4 };
 
 type Typed = Float32Array | Uint8Array | Int32Array;
 
@@ -52,7 +53,8 @@ type Typed = Float32Array | Uint8Array | Int32Array;
  * Working arrays kept from one picture to the next: the detector's input, the box finder's labels and
  * stack, the recogniser's batches. Made afresh, they came to tens of MB of garbage a photo. Each grows to
  * the largest size asked and stays; what it gives is a view of the size asked, holding whatever its last
- * use left (callers write every value they read).
+ * use left (callers write every value they read). For 4:3 photos they come to about 12 MB at a 1280 px
+ * detector size and 24 MB at 1920 px (a page); the OCR worker keeps them until it stops.
  */
 export class Scratch {
 	private readonly arrays = new Map<string, Typed>();
@@ -110,12 +112,8 @@ export const detShape = (iw: number, ih: number, limit: number, fixed = false): 
 };
 
 /** A picture at sw x sh into a normalised BGR NCHW tensor of dw x dh; the padding is white. */
-export const detTensorData = (
-	px: Pixels,
-	shape: DetShape,
-	c: Channels = 3,
-	scratch: Scratch = new Scratch(),
-): Float32Array => {
+export const detTensorData = (pixels: Pixels, shape: DetShape, scratch: Scratch = new Scratch()): Float32Array => {
+	const { data: px, channels: c } = pixels;
 	const { sw, sh, dw, dh } = shape;
 	const plane = dw * dh;
 	const out = scratch.f32("det", 3 * plane);
@@ -143,12 +141,8 @@ export const detTensorData = (
  * A picture at sw x sh into BGR planes of dw x dh, 8 bits a value; the padding is white. For a detector
  * that normalises them itself: a quarter of the bytes of `detTensorData` to hand to the runtime and upload.
  */
-export const detTensorBytes = (
-	px: Pixels,
-	shape: DetShape,
-	c: Channels = 3,
-	scratch: Scratch = new Scratch(),
-): Uint8Array => {
+export const detTensorBytes = (pixels: Pixels, shape: DetShape, scratch: Scratch = new Scratch()): Uint8Array => {
+	const { data: px, channels: c } = pixels;
 	const { sw, sh, dw, dh } = shape;
 	const plane = dw * dh;
 	const out = scratch.u8("det", 3 * plane);
@@ -414,10 +408,9 @@ export const planCrop = (b: Box): CropPlan[] => {
 };
 
 const region = (
-	src: Pixels,
+	pixels: Pixels,
 	iw: number,
 	ih: number,
-	c: Channels,
 	dst: Float32Array,
 	dstW: number,
 	xoff: number,
@@ -432,6 +425,7 @@ const region = (
 	planeSz: number,
 ): void => {
 	const K = 1 / 127.5;
+	const { data: src, channels: c } = pixels;
 	for (let y = 0; y < rh; y++) {
 		for (let x = 0; x < rw; x++) {
 			const px = ox + (x + 0.5) * dxx + (y + 0.5) * dyx - 0.5;
@@ -476,7 +470,6 @@ export const fillCrop = (
 	dst: Float32Array,
 	k: number,
 	maxW: number,
-	c: Channels = 3,
 ): void => {
 	const planeSz = REC_H * maxW;
 	const base = k * 3 * planeSz;
@@ -490,7 +483,6 @@ export const fillCrop = (
 			src,
 			iw,
 			ih,
-			c,
 			view,
 			maxW,
 			0,
@@ -509,7 +501,6 @@ export const fillCrop = (
 			src,
 			iw,
 			ih,
-			c,
 			view,
 			maxW,
 			0,
@@ -528,7 +519,6 @@ export const fillCrop = (
 			src,
 			iw,
 			ih,
-			c,
 			view,
 			maxW,
 			0,
@@ -552,7 +542,6 @@ export const fillCrop = (
 				src,
 				iw,
 				ih,
-				c,
 				view,
 				maxW,
 				s * sw,
@@ -716,12 +705,11 @@ export type Recogniser = {
 
 export type PpInput = {
 	px: Pixels;
-	channels: Channels;
 	iw: number;
 	ih: number;
 	/**
-	 * The image at sw x sh, with as many channels: the caller resizes (in the worker, with the browser's
-	 * image scaler). The detector only reads it.
+	 * The image at sw x sh: the caller resizes (in the worker, with the browser's image scaler). The detector
+	 * only reads it.
 	 */
 	scaled: (sw: number, sh: number) => Promise<Pixels>;
 };
@@ -750,11 +738,8 @@ export const detect = async (
 	const scratch = o.scratch ?? new Scratch();
 	const shape = detShape(input.iw, input.ih, o.limit, o.fixed);
 	const small = shape.sw === input.iw && shape.sh === input.ih ? input.px : await input.scaled(shape.sw, shape.sh);
-	const c = input.channels;
 	const data =
-		o.det.inputType === "uint8"
-			? detTensorBytes(small, shape, c, scratch)
-			: detTensorData(small, shape, c, scratch);
+		o.det.inputType === "uint8" ? detTensorBytes(small, shape, scratch) : detTensorData(small, shape, scratch);
 	const out = await o.det.run({ [o.det.inputNames[0]!]: o.tensor(data, [1, 3, shape.dh, shape.dw]) });
 	const prob = out[o.det.outputNames[0]!]!.data;
 	return { rects: dbBoxes(prob, shape.dw, shape.dh, o.db, scratch), shape };
@@ -784,7 +769,7 @@ export const ppocr = async (input: PpInput, o: PpOptions): Promise<PpResult> => 
 			s += n;
 			const mw = Math.max(...grp.map((g) => g.plan.w));
 			const T = scratch.f32("rec", grp.length * 3 * REC_H * mw).fill(0);
-			grp.forEach((g, k) => fillCrop(input.px, input.iw, input.ih, g.b, g.plan, T, k, mw, input.channels));
+			grp.forEach((g, k) => fillCrop(input.px, input.iw, input.ih, g.b, g.plan, T, k, mw));
 			const res = await rec.session.run({
 				[rec.session.inputNames[0]!]: o.tensor(T, [grp.length, 3, REC_H, mw]),
 			});

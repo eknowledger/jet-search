@@ -318,13 +318,13 @@ export class WorkerLanes implements Lanes {
 	/** The arrays PP-OCR works in, kept from one picture to the next. */
 	private readonly scratch = new Scratch();
 
-	private input(img: Decoded): PpInput {
+	/** A picture for PP-OCR: its RGBA, the whole picture's only when `whole` (the checker reads a scaled copy). */
+	private input(img: Decoded, whole = true): PpInput {
 		return {
-			px: img.rgba().data,
-			channels: 4,
+			px: { data: whole ? img.rgba().data : new Uint8Array(0), channels: 4 },
 			iw: img.width,
 			ih: img.height,
-			scaled: (w, h) => img.scaled(w, h),
+			scaled: async (w, h) => ({ data: await img.scaled(w, h), channels: 4 }),
 		};
 	}
 
@@ -337,14 +337,7 @@ export class WorkerLanes implements Lanes {
 
 	async gate(img: Decoded, deadline: number): Promise<boolean> {
 		// the checker reads a small copy: the full picture's pixels only when it is small already
-		const tiny = img.width <= GATE_LIMIT && img.height <= GATE_LIMIT;
-		const small: PpInput = {
-			px: tiny ? img.rgba().data : new Uint8Array(0),
-			channels: 4,
-			iw: img.width,
-			ih: img.height,
-			scaled: (w, h) => img.scaled(w, h),
-		};
+		const small = this.input(img, img.width <= GATE_LIMIT && img.height <= GATE_LIMIT);
 		const { out } = await this.onDevice(async (gpu) => {
 			const det = await this.session("checker", "det.onnx", gpu);
 			const at = async (limit: number): Promise<boolean> =>

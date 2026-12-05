@@ -14,11 +14,15 @@ import {
 	orderLines,
 	parseDict,
 	ppocr,
+	type Pixels,
 	type PpResult,
 	REC_BATCH_AREA,
 	Scratch,
 	type Session,
 } from "../../../src/files/ocr/ppocr";
+
+/** RGB bytes as PP-OCR's pixels. */
+const rgb3 = (data: Uint8Array): Pixels => ({ data, channels: 3 });
 
 /** A probability map with filled rectangles (x0, y0, x1, y1, value). */
 const map = (w: number, h: number, rects: Array<[number, number, number, number, number]>): Float32Array => {
@@ -61,7 +65,7 @@ describe("PP-OCR detector input", () => {
 
 	it("normalises to BGR planes and pads with white", () => {
 		const rgb = new Uint8Array([255, 0, 0, 0, 0, 255]);
-		const t = detTensorData(rgb, { sw: 1, sh: 2, dw: 2, dh: 2 });
+		const t = detTensorData(rgb3(rgb), { sw: 1, sh: 2, dw: 2, dh: 2 });
 		// pixel (0,0) is red: R plane (index 2) high, B plane (index 0) low
 		expect(t[2 * 4]).toBeGreaterThan(2);
 		expect(t[0]).toBeLessThan(-1.5);
@@ -73,12 +77,12 @@ describe("PP-OCR detector input", () => {
 	it("gives a detector that takes 8-bit pixels the same BGR planes, before their normalisation", () => {
 		const rgb = new Uint8Array([255, 0, 0, 10, 20, 30]);
 		const shape = { sw: 1, sh: 2, dw: 2, dh: 2 };
-		const b = detTensorBytes(rgb, shape);
+		const b = detTensorBytes(rgb3(rgb), shape);
 		expect(b).toBeInstanceOf(Uint8Array);
 		// B, G, R planes; the padding is white
 		expect([...b]).toEqual([0, 255, 30, 255, 0, 255, 20, 255, 255, 255, 10, 255]);
 		// what the model computes from them is the float input as it is today
-		const f = detTensorData(rgb, shape);
+		const f = detTensorData(rgb3(rgb), shape);
 		const k = [1 / (255 * 0.229), 1 / (255 * 0.224), 1 / (255 * 0.225)];
 		const o = [0.485 / 0.229, 0.456 / 0.224, 0.406 / 0.225];
 		for (let i = 0; i < 12; i++) expect(f[i]).toBeCloseTo(b[i]! * k[i >> 2]! - o[i >> 2]!, 5);
@@ -100,7 +104,7 @@ describe("PP-OCR detector input", () => {
 		const iw = 64;
 		const ih = 32;
 		await detect(
-			{ px: new Uint8Array(iw * ih * 3).fill(255), channels: 3, iw, ih, scaled: async () => new Uint8Array(0) },
+			{ px: rgb3(new Uint8Array(iw * ih * 3).fill(255)), iw, ih, scaled: async () => rgb3(new Uint8Array(0)) },
 			{ tensor: (data, dims) => ({ data, dims }), det, db: DB_V6, limit: 1280 },
 		);
 		expect(seen[0]).toBeInstanceOf(Uint8Array);
@@ -241,11 +245,10 @@ describe("the PP-OCR pipeline", () => {
 		const ih = 32;
 		const r = await ppocr(
 			{
-				px: new Uint8Array(iw * ih * 3).fill(255),
-				channels: 3,
+				px: rgb3(new Uint8Array(iw * ih * 3).fill(255)),
 				iw,
 				ih,
-				scaled: async (w, h) => new Uint8Array(w * h * 3),
+				scaled: async (w, h) => rgb3(new Uint8Array(w * h * 3)),
 			},
 			{
 				tensor: (data, dims) => ({ data, dims }),
@@ -290,11 +293,10 @@ describe("the PP-OCR pipeline", () => {
 		const ih = 32;
 		const r = await ppocr(
 			{
-				px: new Uint8Array(iw * ih * 3).fill(255),
-				channels: 3,
+				px: rgb3(new Uint8Array(iw * ih * 3).fill(255)),
 				iw,
 				ih,
-				scaled: async (w, h) => new Uint8Array(w * h * 3),
+				scaled: async (w, h) => rgb3(new Uint8Array(w * h * 3)),
 			},
 			{
 				tensor: (data, dims) => ({ data, dims }),
@@ -338,11 +340,10 @@ describe("the PP-OCR pipeline", () => {
 		const ih = 32;
 		const r = await ppocr(
 			{
-				px: new Uint8Array(iw * ih * 3).fill(255),
-				channels: 3,
+				px: rgb3(new Uint8Array(iw * ih * 3).fill(255)),
 				iw,
 				ih,
-				scaled: async (w, h) => new Uint8Array(w * h * 3),
+				scaled: async (w, h) => rgb3(new Uint8Array(w * h * 3)),
 			},
 			{
 				tensor: (data, dims) => ({ data, dims }),
@@ -399,7 +400,7 @@ describe("PP-OCR memory", () => {
 			},
 		};
 		await ppocr(
-			{ px: picture(iw, ih, rects), channels: 3, iw, ih, scaled: async () => new Uint8Array(0) },
+			{ px: rgb3(picture(iw, ih, rects)), iw, ih, scaled: async () => rgb3(new Uint8Array(0)) },
 			{
 				tensor: (data, d) => ({ data, dims: d }),
 				det: darkDetector([]),
@@ -514,7 +515,12 @@ describe("PP-OCR on the browser's RGBA, with arrays kept from one picture to the
 	): Promise<{ result: Omit<PpResult, "ms">; fed: string[] }> => {
 		fed.length = 0;
 		const { ms: _ms, ...result } = await ppocr(
-			{ px, channels, iw, ih, scaled: async (w, h) => scale(px, channels, iw, ih, w, h) },
+			{
+				px: { data: px, channels },
+				iw,
+				ih,
+				scaled: async (w, h) => ({ data: scale(px, channels, iw, ih, w, h), channels }),
+			},
 			{
 				tensor: (data, dims) => ({ data, dims }),
 				det: detector,
@@ -547,15 +553,19 @@ describe("PP-OCR on the browser's RGBA, with arrays kept from one picture to the
 
 	it("fills the detector's planes alike from RGB and RGBA, padded or not, into a used array", () => {
 		const scratch = new Scratch();
-		detTensorBytes(noise(64 * 64 * 4, 9), { sw: 64, sh: 64, dw: 64, dh: 64 }, 4, scratch);
-		detTensorData(noise(64 * 64 * 4, 9), { sw: 64, sh: 64, dw: 64, dh: 64 }, 4, scratch);
+		detTensorBytes({ data: noise(64 * 64 * 4, 9), channels: 4 }, { sw: 64, sh: 64, dw: 64, dh: 64 }, scratch);
+		detTensorData({ data: noise(64 * 64 * 4, 9), channels: 4 }, { sw: 64, sh: 64, dw: 64, dh: 64 }, scratch);
 		for (const shape of [
 			{ sw: 40, sh: 30, dw: 40, dh: 30 },
 			{ sw: 40, sh: 30, dw: 64, dh: 32 },
 		]) {
 			const rgb = noise(shape.sw * shape.sh * 3, 5);
-			expect(detTensorBytes(rgba(rgb), shape, 4, scratch)).toEqual(detTensorBytes(rgb, shape));
-			expect(detTensorData(rgba(rgb), shape, 4, scratch)).toEqual(detTensorData(rgb, shape));
+			expect(detTensorBytes({ data: rgba(rgb), channels: 4 }, shape, scratch)).toEqual(
+				detTensorBytes(rgb3(rgb), shape),
+			);
+			expect(detTensorData({ data: rgba(rgb), channels: 4 }, shape, scratch)).toEqual(
+				detTensorData(rgb3(rgb), shape),
+			);
 		}
 	});
 
