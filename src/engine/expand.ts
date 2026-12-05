@@ -116,9 +116,10 @@ export type EngineConfig = { stemming: readonly StemLanguage[] };
  * A term a word expands to: its index, how much it counts, and its typo edits. Found only by a language's
  * rules (its word forms, compound parts), `m` holds those languages' bits: the term counts `w` in a note
  * that can be in one of them, elsewhere `w0` (what it counts found otherwise, as a prefix; 0 for nothing).
- * `m` 0: it counts `w` in every note.
+ * `m` 0: it counts `w` in every note. `term`: its spelling, when the expansion read it (a table that reads
+ * its terms from bytes then reads it once).
  */
-export type Expansion = { t: number; w: number; e: number; m: number; w0: number };
+export type Expansion = { t: number; w: number; e: number; m: number; w0: number; term?: string | undefined };
 
 /** What expansion `x` counts in a note of languages `langs` (0: it does not match there). */
 export const weightIn = (x: Expansion, langs: number): number => (x.m === 0 || (langs & x.m) !== 0 ? x.w : x.w0);
@@ -311,14 +312,19 @@ export const expand = (
 ): Expansion[] => {
 	const wordy = !/\p{N}/u.test(word);
 	const best = new Map<number, Expansion>();
-	const put = (t: number, w: number, e: number, m = 0): void => {
+	// Term `t` counting `w` with `e` edits (gate `m`), spelled `term` when that was read.
+	const put = (t: number, w: number, e: number, m = 0, term?: string): void => {
 		// A checksum or an encoded blob is no word's prefix or near spelling (but a typed hash's: 9f86d0).
-		if (wordy && w < EXACT * 0.95 && hashLike(seg.term(t))) return;
+		if (wordy && w < EXACT * 0.95) {
+			term ??= seg.term(t);
+			if (hashLike(term)) return;
+		}
 		const cur = best.get(t);
 		if (!cur) {
-			best.set(t, { t, w, e, m, w0: m ? 0 : w });
+			best.set(t, { t, w, e, m, w0: m ? 0 : w, term });
 			return;
 		}
+		cur.term ??= term;
 		if (!m && w > cur.w0) cur.w0 = w;
 		if (w > cur.w) {
 			cur.w = w;
@@ -352,12 +358,17 @@ export const expand = (
 	if (isLast && len >= 2 && !(number && len < 4)) {
 		const [from, to] = prefixRange(seg, word);
 		const cap = limits.prefixLimit?.(len) ?? PREFIX_LIMIT;
-		for (const t of commonest(seg, from, to, exact, cap)) put(t, PREFIX * Math.sqrt(len / seg.term(t).length), 0);
+		for (const t of commonest(seg, from, to, exact, cap)) {
+			const term = seg.term(t);
+			put(t, PREFIX * Math.sqrt(len / term.length), 0, 0, term);
+		}
 		// Typed with the article (التعلي…): the word also begins bare, as والتعليم and للتعليم index it.
 		if (also && ARABIC_LETTER.test(also) && also.length >= 3) {
 			const [af, at] = prefixRange(seg, also);
-			for (const t of commonest(seg, af, at, -1, cap))
-				put(t, PREFIX * 0.95 * Math.sqrt(also.length / seg.term(t).length), 0);
+			for (const t of commonest(seg, af, at, -1, cap)) {
+				const term = seg.term(t);
+				put(t, PREFIX * 0.95 * Math.sqrt(also.length / term.length), 0, 0, term);
+			}
 		}
 	}
 	// One Chinese or Japanese character: the pairs that start or end with it (猫 in 我的猫很可爱).
@@ -368,7 +379,7 @@ export const expand = (
 		for (let t = from; t < to && t < from + PREFIX_LIMIT * 4; t++) {
 			const pair = seg.term(t);
 			if (t !== exact && /^.\p{Script=Hiragana}$/u.test(pair) && !JA_PARTICLES.has(pair.slice(-1)))
-				put(t, EXACT, 0);
+				put(t, EXACT, 0, 0, pair);
 		}
 		if (exact >= 0 && best.size === 0) put(exact, EXACT, 0);
 	} else if (cjkChar(word)) {
@@ -377,7 +388,9 @@ export const expand = (
 		let k = 0;
 		for (const t of seg.endingWith(word)) {
 			if (k++ >= PREFIX_LIMIT) break;
-			if (t !== exact && seg.term(t).length === 2) put(t, EXACT, 0);
+			if (t === exact) continue;
+			const pair = seg.term(t);
+			if (pair.length === 2) put(t, EXACT, 0, 0, pair);
 		}
 	}
 	const budget = !typos || noTypos(word) || /\p{N}/u.test(word) ? 0 : typoBudget(word);
@@ -409,8 +422,9 @@ export const expand = (
 		for (const t of group) {
 			if (t === exact) continue;
 			// English: forms of the word, not other words Porter2 gives the same stem (experience, experiment).
-			if (lang === "en" && !englishForm(word, seg.term(t))) continue;
-			put(t, STEM, 0, gated & languageBit(lang));
+			const term = lang === "en" ? seg.term(t) : undefined;
+			if (term !== undefined && !englishForm(word, term)) continue;
+			put(t, STEM, 0, gated & languageBit(lang), term);
 			if (++k >= STEM_LIMIT) break;
 		}
 	}
@@ -422,9 +436,10 @@ export const expand = (
 		let k = 0;
 		for (const t of seg.endingWith(word)) {
 			if (k >= COMPOUND_LIMIT) break;
-			const head = seg.term(t).slice(0, -len);
+			const term = seg.term(t);
+			const head = term.slice(0, -len);
 			if (t !== exact && head.length >= SEGMENTED_HEAD) {
-				put(t, COMPOUND, 0);
+				put(t, COMPOUND, 0, 0, term);
 				k++;
 			}
 		}
@@ -439,16 +454,20 @@ export const expand = (
 		const rest = (r: string): boolean => LINKS.some((l) => r.startsWith(l) && isWord(r.slice(l.length)));
 		let k = 0;
 		const [from, to] = prefixRange(seg, word);
-		for (let t = from; t < to && t < from + 2000 && k < COMPOUND_LIMIT; t++)
-			if (t !== exact && rest(seg.term(t).slice(len))) {
-				put(t, COMPOUND, 0, gate);
+		for (let t = from; t < to && t < from + 2000 && k < COMPOUND_LIMIT; t++) {
+			if (t === exact) continue;
+			const term = seg.term(t);
+			if (rest(term.slice(len))) {
+				put(t, COMPOUND, 0, gate, term);
 				k++;
 			}
+		}
 		for (const t of seg.endingWith(word)) {
 			if (k >= COMPOUND_LIMIT * 2) break;
-			const head = seg.term(t).slice(0, -len);
+			const term = seg.term(t);
+			const head = term.slice(0, -len);
 			if (t !== exact && LINKS.some((l) => head.endsWith(l) && isWord(head.slice(0, head.length - l.length)))) {
-				put(t, COMPOUND, 0, gate);
+				put(t, COMPOUND, 0, gate, term);
 				k++;
 			}
 		}

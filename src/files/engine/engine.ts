@@ -444,7 +444,7 @@ export class DocEngine {
 			own.forEach((exps: Expansion[], p) => {
 				const terms = (parts[p] as Part).seg.table;
 				for (const x of exps) {
-					const term = terms.term(x.t);
+					const term = x.term ?? terms.term(x.t);
 					const cur = byTerm.get(term);
 					if (!cur) byTerm.set(term, { w: x.w, e: x.e, m: x.m, w0: x.w0, at: [[p, x.t]] });
 					else {
