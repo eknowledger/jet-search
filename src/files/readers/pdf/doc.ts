@@ -43,6 +43,8 @@ export type DocOptions = {
 	/** Read by ranges: the smallest read, and the chunk of a whole-file scan (rebuild, endstream search). */
 	rangeWindow: number;
 	rangeChunk: number;
+	/** Decoded streams kept for reuse, in bytes at most. */
+	maxCacheBytes: number;
 	/** Gap between TJ glyphs, in thousandths of an em, that counts as a space. */
 	thr?: number;
 };
@@ -174,6 +176,14 @@ export const errText = (e: unknown): string => {
 	return String(m);
 };
 
+/**
+ * Decoded streams kept for reuse (fonts, CMaps, drawings), at most; a stream is kept from its second use, and
+ * the one used least recently goes first. Measured on 655 PDFs of a test vault, the most any file kept was
+ * 5.5 MB when every stream was kept; a page's own drawing is no longer kept at all, so 32 MB holds what is
+ * drawn again (three drawings of 7 MB on every page of a file).
+ */
+export const DEC_CACHE_BYTES = 32 << 20;
+
 const DEFAULTS: DocOptions = {
 	maxStream: 1 << 27,
 	maxObjs: 1e6,
@@ -192,14 +202,8 @@ const DEFAULTS: DocOptions = {
 	// fetch it about once, with the same time.
 	rangeWindow: 1 << 14,
 	rangeChunk: 1 << 22,
+	maxCacheBytes: DEC_CACHE_BYTES,
 };
-
-/**
- * Decoded streams kept for reuse (fonts, CMaps, drawings), at most. Measured on 655 PDFs of a test vault, the
- * most any file kept was 5.5 MB; a file whose pages each draw a large drawing of their own filled 96 MB and
- * peaked at 178 MB, at 16 MB it peaks at 88 MB with the same text and the same time.
- */
-export const DEC_CACHE_BYTES = 16 << 20;
 
 /** Thrown inside a parse that ran into the end of its window (files read by ranges): retried on a longer window. */
 const NEED_MORE = new Error("window too short");
@@ -207,9 +211,12 @@ const NEED_MORE = new Error("window too short");
 export class PdfDoc {
 	opts: DocOptions;
 	cnt: Record<string, number> = {};
+	/** Decoded streams by object number, the one used least recently first. */
 	decCache = new Map<number, Uint8Array>();
 	encCache = new Map<number, EncCMap>();
 	decCacheBytes = 0;
+	/** Streams decoded once and not kept: kept when decoded again. */
+	private decodedOnce = new Set<number>();
 	pageBytesTotal = 0;
 	decodedTotal = 0;
 	/** ToUnicode CMaps by stream object number: a CMap shared by fonts, or met again after the font cache is cleared, is parsed once. */
@@ -447,8 +454,7 @@ export class PdfDoc {
 		this.xref.clear();
 		this.cache.clear();
 		this.objstm.clear();
-		this.decCache.clear();
-		this.decCacheBytes = 0;
+		this.clearDecoded();
 		this.trailer = null;
 		const n = this.size;
 		const found: [number, number, number][] = [];
@@ -774,7 +780,7 @@ export class PdfDoc {
 		if (method === "None" && strMethod === "None") {
 			enc.ok = true;
 			this.cache.clear();
-			this.decCache.clear();
+			this.clearDecoded();
 			return;
 		}
 		if (E.Filter !== undefined && E.Filter !== "/Standard") {
@@ -796,8 +802,7 @@ export class PdfDoc {
 			} else this.warn.push("encrypted-needs-password");
 			this.cache.clear();
 			this.objstm.clear();
-			this.decCache.clear();
-			this.decCacheBytes = 0;
+			this.clearDecoded();
 			return;
 		}
 		const parts = [
@@ -840,8 +845,7 @@ export class PdfDoc {
 		if (!ok) this.warn.push("encrypted-needs-password");
 		this.cache.clear();
 		this.objstm.clear();
-		this.decCache.clear();
-		this.decCacheBytes = 0;
+		this.clearDecoded();
 	}
 
 	objKey(n: number, g: number, method: string): Uint8Array {
@@ -888,9 +892,17 @@ export class PdfDoc {
 	}
 
 	// -- stream decoding --
+	/** Forgets every decoded stream (the objects are read again another way: rebuilt, or decrypted). */
+	private clearDecoded(): void {
+		this.decCache.clear();
+		this.decCacheBytes = 0;
+		this.decodedOnce.clear();
+	}
+
 	/**
-	 * Cached by object number (a stream drawn or referenced again is decoded once); stops at the deadline. With `keep`
-	 * false (page content, used once) the result goes to `local` only, so it is freed with the page.
+	 * Cached by object number from its second decode (a stream drawn or referenced again is decoded twice at most,
+	 * one used once is never kept); stops at the deadline. With `keep` false (page content, used once) the result
+	 * goes to `local` only, so it is freed with the page.
 	 */
 	decode(s: Stream, keep = true, local?: Map<number, Uint8Array>): Uint8Array {
 		if (this.opts.deadline && performance.now() > this.opts.deadline) {
@@ -899,8 +911,15 @@ export class PdfDoc {
 		}
 		const key = s.num;
 		if (typeof key === "number") {
-			const c = this.decCache.get(key) || (local && local.get(key));
-			if (c) return c;
+			const c = this.decCache.get(key);
+			if (c) {
+				// used again: the last to go
+				this.decCache.delete(key);
+				this.decCache.set(key, c);
+				return c;
+			}
+			const l = local && local.get(key);
+			if (l) return l;
 		}
 		if (this.decodedTotal >= this.opts.maxTotalDecoded) {
 			this.limited = this.limited || "bytes";
@@ -913,11 +932,15 @@ export class PdfDoc {
 			return d;
 		}
 		if (typeof key === "number" && d.length <= 8 << 20) {
+			if (!this.decodedOnce.has(key)) {
+				this.decodedOnce.add(key);
+				return d;
+			}
 			// keep only the bytes: a decoder's output buffer can be twice its length
 			if ((this.src || d.buffer !== this.b.buffer) && d.buffer.byteLength > d.length * 1.5 + 65536) d = d.slice();
 			this.decCache.set(key, d);
 			this.decCacheBytes += d.length;
-			while (this.decCacheBytes > DEC_CACHE_BYTES && this.decCache.size > 1) {
+			while (this.decCacheBytes > this.opts.maxCacheBytes && this.decCache.size > 1) {
 				const k0 = this.decCache.keys().next().value!;
 				this.decCacheBytes -= this.decCache.get(k0)!.length;
 				this.decCache.delete(k0);

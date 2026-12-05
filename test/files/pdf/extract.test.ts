@@ -183,7 +183,7 @@ describe("pdf text", () => {
 });
 
 describe("pdf limits", () => {
-	it("decodes a stream named many times once, and the page budget stops the repeats", () => {
+	it("decodes a stream named many times twice at most (kept from its second use), and the page budget stops the repeats", () => {
 		const refs = Array(2000).fill("4 0 R").join(" ");
 		const bytes = pdf({ ...base, 3: page(`[${refs}]`), 4: { dict: "", data: textStream("hello world") } });
 		const r = extractPages(bytes, { maxPageBytes: 5000 });
@@ -207,40 +207,71 @@ describe("pdf limits", () => {
 		const contents = doc.get(doc.pageList()[0]!.dict.Contents) as unknown[];
 		const pt = { bytes: 0 };
 		for (const c of contents) doc.decodeCounted(doc.get(c as never) as Stream, pt);
-		expect(raw).toBe(1);
+		expect(raw).toBe(2);
 	});
 
-	// It decodes 18 MB, which takes seconds on a busy machine.
-	it("keeps at most 16 MB of decoded drawings, and reads every page's text", () => {
-		const pages = 9;
+	/**
+	 * Pages that each draw the forms named (by letter) and one form of their own, every form a drawing of `size`
+	 * bytes, with a line of text; and how many times each form was decoded by the read.
+	 */
+	const drawn = (pages: string[][], size: number, opts: ExtractOptions = {}) => {
+		const shared = [...new Set(pages.flat())];
+		const formNum = (k: string): number => 100 + shared.indexOf(k);
+		const drawing = (k: string): string => `%${k.repeat(size)}\n10 10 m 200 300 l S\n`;
 		const objects: Record<number, Obj> = {
 			1: base[1]!,
-			2: `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${10 + 3 * i} 0 R`).join(" ")}] /Count ${pages} >>`,
+			2: `<< /Type /Pages /Kids [${pages.map((_, i) => `${200 + 3 * i} 0 R`).join(" ")}] /Count ${pages.length} >>`,
 			6: base[6]!,
 		};
-		// A drawing of 2 MB, a form of its own on every page (a comment: cheap to read, as large to keep).
-		const drawing = `%${"x".repeat(2 << 20)}\n10 10 m 200 300 l S\n`;
-		for (let i = 0; i < pages; i++) {
-			objects[10 + 3 * i] =
-				`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> /XObject << /Fm0 ${12 + 3 * i} 0 R >> >> /Contents ${11 + 3 * i} 0 R >>`;
-			objects[11 + 3 * i] = {
-				dict: "",
-				data: `q /Fm0 Do Q ${textStream(`plan ${String.fromCharCode(97 + i)} of the hazel atlas`)}`,
-			};
-			objects[12 + 3 * i] = {
-				dict: "/Type /XObject /Subtype /Form /BBox [0 0 612 792]",
-				data: drawing,
-				flate: true,
-			};
+		for (const k of shared) objects[formNum(k)] = { dict: "/Type /XObject /Subtype /Form", data: drawing(k) };
+		pages.forEach((names, i) => {
+			const xo = [...names.map((k) => `/F${k} ${formNum(k)} 0 R`), `/Own ${202 + 3 * i} 0 R`].join(" ");
+			objects[200 + 3 * i] =
+				`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> /XObject << ${xo} >> >> /Contents ${201 + 3 * i} 0 R >>`;
+			const draws = [...names.map((k) => `/F${k} Do`), "/Own Do"].join(" ");
+			objects[201 + 3 * i] = { dict: "", data: `q ${draws} Q ${textStream(`page ${i} of the walnut atlas`)}` };
+			objects[202 + 3 * i] = { dict: "/Type /XObject /Subtype /Form", data: drawing("o") };
+		});
+		const decodes = new Map<number, number>();
+		const raw = Object.getOwnPropertyDescriptor(PdfDoc.prototype, "decodeRaw")!.value as PdfDoc["decodeRaw"];
+		PdfDoc.prototype.decodeRaw = function (this: PdfDoc, s: Stream) {
+			decodes.set(s.num, (decodes.get(s.num) ?? 0) + 1);
+			return raw.call(this, s);
+		};
+		try {
+			const r = extractPages(pdf(objects), opts);
+			expect(r.pages.map((p) => p.text)).toEqual(pages.map((_, i) => `page ${i} of the walnut atlas`));
+			const of = (k: string): number => decodes.get(formNum(k)) ?? 0;
+			const own = pages.map((_, i) => decodes.get(202 + 3 * i) ?? 0);
+			return { r, of, own };
+		} finally {
+			PdfDoc.prototype.decodeRaw = raw;
 		}
-		const bytes = pdf(objects);
-		const r = extractPages(bytes);
-		expect(r.doc.decCacheBytes).toBeLessThanOrEqual(DEC_CACHE_BYTES);
-		expect(DEC_CACHE_BYTES).toBe(16 << 20);
-		expect(r.pages.map((p) => p.text)).toEqual(
-			Array.from({ length: pages }, (_, i) => `plan ${String.fromCharCode(97 + i)} of the hazel atlas`),
+	};
+
+	it("keeps a drawing used again, decoded twice at most, and never a page's own drawing", () => {
+		const { r, of, own } = drawn(
+			Array.from({ length: 12 }, () => ["a"]),
+			200_000,
 		);
-	}, 30_000);
+		expect(of("a")).toBe(2);
+		expect(own).toEqual(Array.from({ length: 12 }, () => 1));
+		// Only the shared drawing is kept.
+		expect(r.doc.decCache.size).toBe(1);
+		expect(r.doc.decCacheBytes).toBeLessThan(250_000);
+		expect(DEC_CACHE_BYTES).toBe(32 << 20);
+	});
+
+	it("lets go of the drawing used least recently when the cache is full, not the one kept first", () => {
+		// "a" on every page; "b", "c" and "d" in turn: a cache of two drawings keeps "a" all along.
+		const turn = ["b", "c", "d"];
+		const { of } = drawn(
+			Array.from({ length: 12 }, (_, i) => ["a", turn[i % 3]!]),
+			1000,
+			{ maxCacheBytes: 2500 },
+		);
+		expect(of("a")).toBe(2);
+	});
 
 	it("cuts later pages once the document budget is spent", () => {
 		const refs = "4 0 R 4 0 R 4 0 R";
