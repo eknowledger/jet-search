@@ -60,30 +60,38 @@ const TURNS: Record<Turn, Orientation> = { half: [-1, 0, 0, -1], right: [0, 1, -
  * The picture turned or flipped by `o`, each pixel moved (its RGBA once, when asked). A quarter turn swaps
  * width and height. The picture it turns is closed by its owner.
  */
-export const orientedPicture = (img: Decoded, o: Orientation): Decoded => {
+/** Whether `o` is a quarter turn, which swaps width and height. */
+export const swapsSides = (o: Orientation): boolean => o[0] === 0;
+
+/** A w x h RGBA picture's pixels moved by `o` into `out` (of as many bytes). */
+export const orientPixels = <T extends Uint8Array | Uint8ClampedArray>(
+	src: ArrayLike<number>,
+	w: number,
+	h: number,
+	o: Orientation,
+	out: T,
+): T => {
 	const [a, b, c, d] = o;
-	const swap = a === 0;
-	// The pixel at (x, y) of a w x h picture, moved: its offset in the turned one.
-	const move = <T extends Uint8Array | Uint8ClampedArray>(
-		src: ArrayLike<number>,
-		w: number,
-		h: number,
-		out: T,
-	): T => {
-		const W = swap ? h : w;
-		const ex = (a < 0 ? w - 1 : 0) + (c < 0 ? h - 1 : 0);
-		const ey = (b < 0 ? w - 1 : 0) + (d < 0 ? h - 1 : 0);
-		for (let y = 0; y < h; y++)
-			for (let x = 0; x < w; x++) {
-				const s = (y * w + x) * 4;
-				const t = ((b * x + d * y + ey) * W + (a * x + c * y + ex)) * 4;
-				out[t] = src[s]!;
-				out[t + 1] = src[s + 1]!;
-				out[t + 2] = src[s + 2]!;
-				out[t + 3] = src[s + 3]!;
-			}
-		return out;
-	};
+	const W = swapsSides(o) ? h : w;
+	// The pixel at (x, y) goes to (a x + c y + ex, b x + d y + ey) in the turned picture.
+	const ex = (a < 0 ? w - 1 : 0) + (c < 0 ? h - 1 : 0);
+	const ey = (b < 0 ? w - 1 : 0) + (d < 0 ? h - 1 : 0);
+	for (let y = 0; y < h; y++)
+		for (let x = 0; x < w; x++) {
+			const s = (y * w + x) * 4;
+			const t = ((b * x + d * y + ey) * W + (a * x + c * y + ex)) * 4;
+			out[t] = src[s]!;
+			out[t + 1] = src[s + 1]!;
+			out[t + 2] = src[s + 2]!;
+			out[t + 3] = src[s + 3]!;
+		}
+	return out;
+};
+
+export const orientedPicture = (img: Decoded, o: Orientation): Decoded => {
+	const swap = swapsSides(o);
+	const move = <T extends Uint8Array | Uint8ClampedArray>(src: ArrayLike<number>, w: number, h: number, out: T): T =>
+		orientPixels(src, w, h, o, out);
 	let rgba: { data: Uint8ClampedArray; width: number; height: number } | null = null;
 	return {
 		width: swap ? img.height : img.width,

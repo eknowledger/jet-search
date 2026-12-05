@@ -1,4 +1,4 @@
-import { type Decode, type Decoded, orientedPicture, type PictureImage } from "./core";
+import { type Decode, type Decoded, type Orientation, orientPixels, type PictureImage, swapsSides } from "./core";
 import { Resampler, type Target } from "./downscale";
 import { imageSize, pageSize } from "./headers";
 import { JPX_MAX_FULL_PIXELS, jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
@@ -119,8 +119,12 @@ const scaleBitmap = (bmp: ImageBitmap, targets: readonly Target[]): void => {
  * size is asked (each is read before then): from that RGBA once it is read, else from the bitmap in bands
  * (the checker's, on a picture it may find no text in).
  */
-const decoded = (bmp: ImageBitmap, maxPixels: number, scratch: Scratch): Decoded => {
+const decoded = (bmp: ImageBitmap, maxPixels: number, scratch: Scratch, turn: Orientation | null = null): Decoded => {
+	// the bitmap's size scaled to the cap, and the picture's once turned upright
 	const { w, h } = fitted(bmp.width, bmp.height, maxPixels);
+	const swap = !!turn && swapsSides(turn);
+	const [W, H] = swap ? [h, w] : [w, h];
+	/** The upright RGBA, once read. */
 	let rgba: ImageData | null = null;
 	let open: ImageBitmap | null = bmp;
 	const bitmap = (): ImageBitmap => {
@@ -130,14 +134,17 @@ const decoded = (bmp: ImageBitmap, maxPixels: number, scratch: Scratch): Decoded
 	const full = (): ImageData => {
 		if (rgba) return rgba;
 		const b = bitmap();
-		if (w === b.width && h === b.height) rgba = pixelsOf(b);
+		let read: ImageData;
+		if (w === b.width && h === b.height) read = pixelsOf(b);
 		else {
 			const out = new Uint8ClampedArray(w * h * 4);
 			scaleBitmap(b, [{ w, h, out }]);
-			rgba = new ImageData(out, w, h);
+			read = new ImageData(out, w, h);
 		}
 		b.close();
 		open = null;
+		// turned into a new array; the one read goes
+		rgba = turn ? new ImageData(orientPixels(read.data, w, h, turn, new Uint8ClampedArray(w * h * 4)), W, H) : read;
 		return rgba;
 	};
 	/** The copies the last pass made, by size: the checker's second look and the detector find theirs. */
@@ -145,17 +152,32 @@ const decoded = (bmp: ImageBitmap, maxPixels: number, scratch: Scratch): Decoded
 	const scaled = async (sw: number, sh: number, next?: { w: number; h: number }): Promise<Uint8Array> => {
 		const known = kept.get(`${sw}x${sh}`);
 		if (known) return known;
-		const targets: Target[] = [{ w: sw, h: sh, out: scratch.u8("scaled", sw * sh * 4) }];
-		if (next && (next.w !== sw || next.h !== sh))
-			targets.push({ w: next.w, h: next.h, out: scratch.u8("scaled-next", next.w * next.h * 4) });
-		if (rgba) new Resampler(rgba.width, rgba.height, targets).push(rgba.data, rgba.height);
-		else scaleBitmap(bitmap(), targets);
-		kept = new Map(targets.map((t) => [`${t.w}x${t.h}`, t.out as Uint8Array]));
-		return targets[0]!.out as Uint8Array;
+		const sizes = [{ w: sw, h: sh }];
+		if (next && (next.w !== sw || next.h !== sh)) sizes.push(next);
+		const slots = sizes.map((s, i) => scratch.u8(i ? "scaled-next" : "scaled", s.w * s.h * 4));
+		if (rgba) {
+			const targets = sizes.map((s, i) => ({ ...s, out: slots[i]! }));
+			new Resampler(rgba.width, rgba.height, targets).push(rgba.data, rgba.height);
+		} else if (!turn)
+			scaleBitmap(
+				bitmap(),
+				sizes.map((s, i) => ({ ...s, out: slots[i]! })),
+			);
+		else {
+			// scaled the bitmap's way up, then each copy turned into its slot
+			const stored = sizes.map((s, i) => {
+				const [sw2, sh2] = swap ? [s.h, s.w] : [s.w, s.h];
+				return { w: sw2, h: sh2, out: scratch.u8(i ? "turning-next" : "turning", sw2 * sh2 * 4) };
+			});
+			scaleBitmap(bitmap(), stored);
+			stored.forEach((t, i) => orientPixels(t.out, t.w, t.h, turn, slots[i]!));
+		}
+		kept = new Map(sizes.map((s, i) => [`${s.w}x${s.h}`, slots[i]!]));
+		return slots[0]!;
 	};
 	return {
-		width: w,
-		height: h,
+		width: W,
+		height: H,
 		rgba: full,
 		scaled,
 		close: () => {
@@ -178,21 +200,13 @@ const grayImage = (gray: Uint8Array, w: number, h: number): ImageData => {
 };
 
 /**
- * A page image's picture turned and flipped so the page reads upright: its pixels are moved in JS once
- * scaled to the pixel cap, not drawn turned on a canvas at the page image's own size.
+ * How a page image is turned and flipped so the page reads upright, or null when it reads so already: its
+ * pixels are moved once scaled to the pixel cap (decoded), not drawn turned on a canvas at full size.
  */
-const readUpright = (img: Decoded, matrix: readonly number[], rotate: number): Decoded => {
+const uprightTurn = (bmp: ImageBitmap, matrix: readonly number[], rotate: number): Orientation | null => {
 	// only the transform's axes are used, which do not depend on the size
-	const [a, b, c, d] = upright(img.width, img.height, matrix, rotate).m;
-	if (a === 1 && b === 0 && c === 0 && d === 1) return img;
-	const turned = orientedPicture(img, [a, b, c, d]);
-	return {
-		...turned,
-		close: () => {
-			turned.close();
-			img.close();
-		},
-	};
+	const [a, b, c, d] = upright(bmp.width, bmp.height, matrix, rotate).m;
+	return a === 1 && b === 0 && c === 0 && d === 1 ? null : [a, b, c, d];
 };
 
 /** The decoder, with the JPEG 2000 module when the scan pack has it (loaded on the first JPEG 2000 page). */
@@ -214,7 +228,7 @@ export const makeDecoder = (jpx: () => Promise<OpenJpegModule | null>): Decode =
 				const j = jpxGray(mod, bytes, maxPixels, img.channels === 4, { width: img.width, height: img.height });
 				bmp = await createImageBitmap(grayImage(j.gray, j.width, j.height));
 			}
-			return readUpright(decoded(bmp, maxPixels, scratch), img.matrix, img.rotate);
+			return decoded(bmp, maxPixels, scratch, uprightTurn(bmp, img.matrix, img.rotate));
 		}
 		if (img.type === "tiff") {
 			const t = tiffGray(new Uint8Array(img.bytes), img.page, { maxPixels: DECODE_MAX_PIXELS, deadline });

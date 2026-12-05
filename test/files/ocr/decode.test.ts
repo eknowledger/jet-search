@@ -198,6 +198,34 @@ describe("decoding a picture for OCR", () => {
 		(await decode(pixels(2, 2), 1000, Infinity)).close();
 	});
 
+	it("scales a turned page from its bitmap before it is read, and keeps only its upright pixels after", async () => {
+		// a 40 x 600 gray page the PDF turns a quarter clockwise: 600 x 40 upright
+		const gray = Uint8Array.from({ length: 40 * 600 }, (_, i) => (i * 37) % 256);
+		const page = {
+			type: "page" as const,
+			kind: "raw" as const,
+			width: 40,
+			height: 600,
+			bpc: 8,
+			bytes: gray.buffer as ArrayBuffer,
+			matrix: [1, 0, 0, 1, 0, 0],
+			rotate: 90,
+		};
+		const d = await makeDecoder(async () => null)(page, 1e6, Infinity);
+		expect([d.width, d.height]).toEqual([600, 40]);
+		const before = [...(await d.scaled(150, 10))];
+		expect(made[0]?.closed).toBe(false);
+		const rgba = d.rgba();
+		expect(rgba.data.length).toBe(600 * 40 * 4);
+		expect(made[0]?.closed).toBe(true);
+		// upright: the page's left column, read from its bottom, is the top row
+		expect(rgba.data[0]).toBe(gray[599 * 40]);
+		expect(before).toEqual([...resample(rgba, 150, 10)]);
+		// from the upright pixels now, alike
+		expect([...(await d.scaled(150, 20))]).toEqual([...resample(rgba, 150, 20)]);
+		d.close();
+	});
+
 	it("makes each scaled copy in the decoder's own arrays: the same size twice is scaled once", async () => {
 		const decode = makeDecoder(async () => null);
 		const d = await decode(pixels(30, 20), 1000, Infinity);
