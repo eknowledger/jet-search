@@ -975,7 +975,7 @@ export class PdfDoc {
 	}
 
 	decodeRaw(s: Stream): Uint8Array {
-		const r = this.decodeFilters(s, this.opts.maxStream);
+		const r = this.decodeFilters(s, this.opts.maxStream, true);
 		return r.filter === null ? r.data : new Uint8Array(0); // image filters (DCT, JPX, CCITT, JBIG2): no text
 	}
 
@@ -983,8 +983,14 @@ export class PdfDoc {
 	 * Decryption and the general filters, up to the first image filter (DCT, JPX, CCITT, JBIG2) or unknown filter, which
 	 * is returned with its parameters and the bytes it applies to. `maxOut` caps each Flate, LZW and RunLength output.
 	 * Streams with a negative number (inline images, already inside a decrypted content stream) are not decrypted.
+	 * With `counted`, what each step but the last gives counts toward the document's decoding budget (the last
+	 * step's output is counted by `decode`), and a chain stops, with no bytes, once the budget is spent.
 	 */
-	decodeFilters(s: Stream, maxOut: number): { data: Uint8Array; filter: string | null; parms: PdfObj } {
+	decodeFilters(
+		s: Stream,
+		maxOut: number,
+		counted = false,
+	): { data: Uint8Array; filter: string | null; parms: PdfObj } {
 		let data = s.raw;
 		const d = s.dict;
 		const enc = this.enc;
@@ -1034,6 +1040,13 @@ export class PdfDoc {
 					break;
 				default:
 					return { data, filter: typeof name === "string" ? name : "?", parms: pr };
+			}
+			if (counted && i < f.length - 1) {
+				this.decodedTotal += data.length;
+				if (this.decodedTotal > this.opts.maxTotalDecoded) {
+					this.limited = this.limited || "bytes";
+					return { data: EMPTY, filter: null, parms: null };
+				}
 			}
 		}
 		return { data, filter: null, parms: null };

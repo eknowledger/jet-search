@@ -362,6 +362,24 @@ describe("pdf limits", () => {
 		}
 	}, 30_000);
 
+	it("counts each step of a filter chain toward the decoding budget, and stops once it is spent", () => {
+		// Step one gives 8 MB of empty stored blocks, which step two inflates to nothing.
+		const n = (8 << 20) / 5;
+		const mid = new Uint8Array(2 + n * 5 + 5 + 4);
+		mid.set([0x78, 0x01]);
+		for (let i = 0; i < n; i++) mid.set([0, 0, 0, 0xff, 0xff], 2 + i * 5);
+		mid.set([1, 0, 0, 0xff, 0xff], 2 + n * 5);
+		mid.set([0, 0, 0, 1], 2 + n * 5 + 5);
+		const outer = new Uint8Array(deflateSync(mid));
+		const refs = Array.from({ length: 6 }, (_, k) => `${10 + k} 0 R`);
+		const objects: Record<number, Obj> = { ...base, 3: page(`[${refs.join(" ")}]`) };
+		for (let k = 0; k < 6; k++) objects[10 + k] = { dict: "/Filter [/FlateDecode /FlateDecode]", data: outer };
+		const r = extractPages(pdf(objects), { maxTotalDecoded: 4 << 20 });
+		expect(r.stats.limited).toBe("bytes");
+		// The first chain's middle step spends the budget: nothing more is decoded.
+		expect(r.doc.decodedTotal).toBeLessThan(10 << 20);
+	}, 30_000);
+
 	it("counts every decode of page content, which is never kept", () => {
 		// One content stream named on every page: decoded for each page (kept for that page only), each counted.
 		const kids = Array.from({ length: 5 }, (_, i) => `${10 + i} 0 R`).join(" ");
