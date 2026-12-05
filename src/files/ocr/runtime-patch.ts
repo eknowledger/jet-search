@@ -1,7 +1,7 @@
 /**
- * Changes Jet makes to the OCR runtime's code (gpu-pool.ts, gpu-transfer.ts, reduce-key.ts, wasm-binary.ts) are
- * each written for one build of it, pinned with its pack. Each finds what it changes exactly once, or throws: a
- * runtime that is not the expected one is refused, rather than run without the change unnoticed.
+ * Changes Jet makes to the OCR runtime's code (gpu-pool.ts, gpu-submit.ts, gpu-transfer.ts, reduce-key.ts,
+ * wasm-binary.ts) are each written for one build of it, pinned with its pack. Each finds what it changes exactly
+ * once, or throws: a runtime that is not the expected one is refused, rather than run without the change unnoticed.
  */
 
 /** Code that is not the one a change was written for: it stays so, trying again does not help. */

@@ -1,4 +1,5 @@
 import { capGpuPool } from "./gpu-pool";
+import { submitSooner } from "./gpu-submit";
 import { pieceTransfers } from "./gpu-transfer";
 import { keyReduceShaders } from "./reduce-key";
 import { dropLoaderBinary, dropRuntimeBinary } from "./wasm-binary";
@@ -9,11 +10,11 @@ import { dropLoaderBinary, dropRuntimeBinary } from "./wasm-binary";
  * the pack builder calls them on the runtime it packs, so a runtime they refuse is never published.
  */
 
-/** The runtime's script: its GPU buffer pool kept to small buffers, its transfers to and from the GPU made
- * in pieces, its reduce shaders keyed by their sizes, and its wasm backend letting go of the binary once
- * instantiated. */
+/** The runtime's script: its GPU buffer pool kept to small buffers, its work submitted to the GPU sooner, its
+ * transfers to and from the GPU made in pieces, its reduce shaders keyed by their sizes, and its wasm backend
+ * letting go of the binary once instantiated. */
 export const runtimeScript = (src: string): string =>
-	dropRuntimeBinary(keyReduceShaders(pieceTransfers(capGpuPool(src))));
+	dropRuntimeBinary(keyReduceShaders(pieceTransfers(submitSooner(capGpuPool(src)))));
 
 /** The runtime's wasm loader, letting go of the binary once instantiated. */
 export const runtimeLoader = (src: string): string => dropLoaderBinary(src);
