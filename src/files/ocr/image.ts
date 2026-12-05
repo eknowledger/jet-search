@@ -247,22 +247,25 @@ export const makeDecoder = (jpx: () => Promise<OpenJpegModule | null>): Decode =
 		const bmp = await createImageBitmap(new Blob([bytes]), { imageOrientation: "from-image" });
 		return decoded(bmp, maxPixels, scratch);
 	};
-	/** Whether a picture is being decoded or still open: its copies are in `scratch`. */
-	let busy = false;
+	/** The picture being decoded or still open (its copies are in `scratch`), by number; 0 for none. */
+	let current = 0;
+	let made = 0;
 	return async (img, maxPixels, deadline) => {
-		if (busy) throw new Error("the OCR decoder's last picture is still open (it reads one at a time)");
-		busy = true;
+		if (current) throw new Error("the OCR decoder's last picture is still open (it reads one at a time)");
+		const mine = ++made;
+		current = mine;
 		let d: Decoded;
 		try {
 			d = await decode(img, maxPixels, deadline);
 		} catch (e) {
-			busy = false;
+			current = 0;
 			throw e;
 		}
 		return {
 			...d,
+			// a picture closed twice frees only itself
 			close: () => {
-				busy = false;
+				if (current === mine) current = 0;
 				d.close();
 			},
 		};
