@@ -29,6 +29,10 @@ export class Stream {
 	) {
 		this.bytes = raw;
 	}
+	/** Where its bytes start in the file (0 for a stream that is not one of the file's objects). */
+	get at(): number {
+		return this.start;
+	}
 	/** The stream's bytes as stored in the file; read on demand when the file is read by ranges. */
 	get raw(): Uint8Array {
 		return this.bytes || this.src!.read(this.start, this.end - this.start);

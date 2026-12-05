@@ -1,3 +1,4 @@
+import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { parseCMap, parseEncCMap } from "../../../src/files/readers/pdf/cmap";
 import { DEC_CACHE_BYTES, fontDecode, PdfDoc, type Font } from "../../../src/files/readers/pdf/doc";
@@ -310,6 +311,71 @@ describe("pdf limits", () => {
 		expect(all.of("a")).toBe(3);
 		expect(all.r.doc.decodedTotal).toBe(all.decoded);
 	}, 30_000);
+
+	it("never lets a stream go free on another stream's number (cross-reference streams of old revisions)", () => {
+		// Pairs of cross-reference streams under one number, chained by /Prev: a tiny one, then an 8 MB one.
+		const parts: Uint8Array[] = [enc.encode("%PDF-1.5\n")];
+		let off = parts[0]!.length;
+		const push = (b: Uint8Array | string): void => {
+			const u = typeof b === "string" ? enc.encode(b) : b;
+			parts.push(u);
+			off += u.length;
+		};
+		const catalog = off;
+		push("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n");
+		push("2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\n");
+		let prev = -1;
+		for (let k = 0; k < 12; k++)
+			for (const size of [8 << 20, 6]) {
+				const raw = new Uint8Array(size);
+				if (size === 6) raw.set([1, 0, 0, 1, catalog >> 8, catalog & 255]);
+				const data = new Uint8Array(deflateSync(raw));
+				const at = off;
+				push(
+					`${100 + k} 0 obj << /Type /XRef /W [1 2 0] /Index [0 2] /Size 3 /Root 1 0 R /Filter /FlateDecode /Length ${data.length}${prev >= 0 ? ` /Prev ${prev}` : ""} >>\nstream\n`,
+				);
+				push(data);
+				push("\nendstream\nendobj\n");
+				prev = at;
+			}
+		push(`startxref\n${prev}\n%%EOF\n`);
+		const bytes = new Uint8Array(off);
+		let q = 0;
+		for (const p of parts) {
+			bytes.set(p, q);
+			q += p.length;
+		}
+		let decoded = 0;
+		const raw = Object.getOwnPropertyDescriptor(PdfDoc.prototype, "decodeRaw")!.value as PdfDoc["decodeRaw"];
+		PdfDoc.prototype.decodeRaw = function (this: PdfDoc, s: Stream) {
+			const d = raw.call(this, s);
+			decoded += d.length;
+			return d;
+		};
+		try {
+			const r = extractPages(bytes, { maxTotalDecoded: 4 << 20 });
+			// One 8 MB stream past the 4 MB budget at most, as before, not one per pair.
+			expect(decoded).toBeLessThan(9 << 20);
+			expect(r.doc.decodedTotal).toBeGreaterThanOrEqual(decoded);
+		} finally {
+			PdfDoc.prototype.decodeRaw = raw;
+		}
+	}, 30_000);
+
+	it("counts every decode of page content, which is never kept", () => {
+		// One content stream named on every page: decoded for each page (kept for that page only), each counted.
+		const kids = Array.from({ length: 5 }, (_, i) => `${10 + i} 0 R`).join(" ");
+		const objects: Record<number, Obj> = {
+			1: base[1]!,
+			2: `<< /Type /Pages /Kids [${kids}] /Count 5 >>`,
+			4: { dict: "", data: textStream("shared walnut words") },
+			6: base[6]!,
+		};
+		for (let i = 0; i < 5; i++) objects[10 + i] = page("4 0 R");
+		const r = extractPages(pdf(objects));
+		const content = textStream("shared walnut words").length;
+		expect(r.doc.decodedTotal).toBe(5 * content);
+	});
 
 	it("cuts later pages once the document budget is spent", () => {
 		const refs = "4 0 R 4 0 R 4 0 R";

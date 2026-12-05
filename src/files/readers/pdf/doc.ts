@@ -212,13 +212,13 @@ export class PdfDoc {
 	opts: DocOptions;
 	cnt: Record<string, number> = {};
 	/** Decoded streams by object number, the one used least recently first. */
-	decCache = new Map<number, Uint8Array>();
+	decCache = new Map<string, Uint8Array>();
 	encCache = new Map<number, EncCMap>();
 	decCacheBytes = 0;
 	/** Streams decoded once and not kept: kept when decoded again. */
-	private decodedOnce = new Set<number>();
+	private decodedOnce = new Set<string>();
 	/** Streams whose free decode (the one that put them in the cache) is spent. */
-	private admitted = new Set<number>();
+	private admitted = new Set<string>();
 	pageBytesTotal = 0;
 	decodedTotal = 0;
 	/** ToUnicode CMaps by stream object number: a CMap shared by fonts, or met again after the font cache is cleared, is parsed once. */
@@ -637,7 +637,7 @@ export class PdfDoc {
 			if (e < 0) e = this.findEndstream(s);
 			return this.src
 				? new Stream(od, null, n, g as number, this.src, s, Math.max(s, e))
-				: new Stream(od, this.b.subarray(s, e), n, g as number);
+				: new Stream(od, this.b.subarray(s, e), n, g as number, undefined, s, Math.max(s, e));
 		}
 		if (!noDecrypt && this.enc && o != null) return this.decryptObj(o as PdfObj, n, g as number);
 		return o as PdfObj;
@@ -912,21 +912,21 @@ export class PdfDoc {
 			this.limited = this.limited || "time";
 			return EMPTY;
 		}
-		const key = s.num;
-		if (typeof key === "number") {
-			const c = this.decCache.get(key);
-			if (c) {
-				// used again: the last to go
-				this.decCache.delete(key);
-				this.decCache.set(key, c);
-				return c;
-			}
-			const l = local && local.get(key);
-			if (l) return l;
+		// By the stream itself, not its number alone: two streams can share a number (cross-reference streams
+		// of earlier revisions, reached by their /Prev chain).
+		const key = `${s.num}@${s.at}`;
+		const c = this.decCache.get(key);
+		if (c) {
+			// used again: the last to go
+			this.decCache.delete(key);
+			this.decCache.set(key, c);
+			return c;
 		}
+		const l = local && local.get(s.num);
+		if (l) return l;
 		// The one decode that puts a stream in the cache (its second) is free: kept from its first use, as before,
 		// it would have cost nothing. Every other decode is counted and checked against the budget.
-		const admitting = keep && typeof key === "number" && this.decodedOnce.has(key) && !this.admitted.has(key);
+		const admitting = keep && this.decodedOnce.has(key) && !this.admitted.has(key);
 		if (!admitting && this.decodedTotal >= this.opts.maxTotalDecoded) {
 			this.limited = this.limited || "bytes";
 			return EMPTY;
@@ -935,10 +935,10 @@ export class PdfDoc {
 		if (admitting) this.admitted.add(key);
 		if (!(admitting && d.length <= 8 << 20)) this.decodedTotal += d.length;
 		if (!keep) {
-			if (local && typeof key === "number") local.set(key, d);
+			if (local) local.set(s.num, d);
 			return d;
 		}
-		if (typeof key === "number" && d.length <= 8 << 20) {
+		if (d.length <= 8 << 20) {
 			if (!this.decodedOnce.has(key)) {
 				this.decodedOnce.add(key);
 				return d;
