@@ -72,3 +72,16 @@ describe("term array", () => {
 		}
 	});
 });
+
+describe("reverse", () => {
+	it("reverses by code point, a lone surrogate alone, as spreading the string does", () => {
+		const r = rng(9);
+		const units = ["a", "é", "\ud800", "\udc00", "\u{20000}", "\u{1f600}", "中"];
+		for (let k = 0; k < 2000; k++) {
+			let s = "";
+			for (let i = 0, n = Math.floor(r() * 9); i < n; i++) s += units[Math.floor(r() * units.length)];
+			expect(reverse(s)).toBe([...s].reverse().join(""));
+		}
+		expect(reverse("xy".repeat(10_000))).toBe("yx".repeat(10_000));
+	});
+});

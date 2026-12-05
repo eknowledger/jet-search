@@ -206,8 +206,9 @@ result.firstQueryMs = Math.round(now() - s);
 
 // Query classes. Each query is timed 5 times: its own cost is the best run; all runs also count.
 const r = rng(7);
-const terms = seg.terms;
-const df = seg.df;
+// The terms as strings, to pick queries from (the engine reads them from the bytes).
+const terms = Array.from({ length: seg.termCount }, (_, t) => seg.table.term(t));
+const df = Uint32Array.from(terms, (_, t) => seg.table.df(t));
 const byDf = Array.from({ length: terms.length }, (_, i) => i).sort((a, b) => (df[b] as number) - (df[a] as number));
 const U = seg.unitCount;
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)] as T;

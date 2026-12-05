@@ -404,7 +404,7 @@ export class DocEngine {
 			let own = parts.map((p) => expand(p.seg.table, word, isLast(i), this.config, false, lim));
 			let held = 0;
 			own.forEach((exps, p) => {
-				for (const x of exps) held += (parts[p] as Part).seg.df[x.t] as number;
+				for (const x of exps) held += (parts[p] as Part).seg.table.df(x.t);
 			});
 			// Near spellings only for a word the index does not hold as typed: "γάτα" does not bring in "γάλα".
 			const asTyped = own.some((exps) => exps.some((x) => x.w >= EXACT_MIN && x.e === 0));
@@ -417,9 +417,9 @@ export class DocEngine {
 				{ w: number; e: number; m: number; w0: number; at: Array<[number, number]> }
 			>();
 			own.forEach((exps: Expansion[], p) => {
-				const terms = (parts[p] as Part).seg.terms;
+				const terms = (parts[p] as Part).seg.table;
 				for (const x of exps) {
-					const term = terms[x.t] as string;
+					const term = terms.term(x.t);
 					const cur = byTerm.get(term);
 					if (!cur) byTerm.set(term, { w: x.w, e: x.e, m: x.m, w0: x.w0, at: [[p, x.t]] });
 					else {
@@ -441,7 +441,7 @@ export class DocEngine {
 			for (const [term, x] of byTerm) {
 				if (x.e === 0) continue;
 				let df = 0;
-				for (const [p, t] of x.at) df += (parts[p] as Part).seg.df[t] as number;
+				for (const [p, t] of x.at) df += (parts[p] as Part).seg.table.df(t);
 				if (df >= TYPO_MIN_DF) continue;
 				byTerm.delete(term);
 				if (!lone || x.e < lone[1].e || (x.e === lone[1].e && x.w > lone[1].w)) lone = [term, x];
@@ -453,7 +453,7 @@ export class DocEngine {
 			let fileMax = 0;
 			for (const [term, x] of byTerm) {
 				let dfU = 0;
-				for (const [p, t] of x.at) dfU += (parts[p] as Part).seg.df[t] as number;
+				for (const [p, t] of x.at) dfU += (parts[p] as Part).seg.table.df(t);
 				const idfU = Math.log(1 + (NU - dfU + 0.5) / (dfU + 0.5));
 				const E = ++this.e;
 				const wIdf = x.w * idfU;
@@ -464,8 +464,8 @@ export class DocEngine {
 					const { seg, dead } = parts[p] as Part;
 					const s = (parts[p] as Part).scratch as Scratch;
 					const post = seg.postings;
-					let pos = seg.postingOff[t] as number;
-					const end = seg.postingOff[t + 1] as number;
+					let pos = seg.table.postingStart(t);
+					const end = seg.table.postingEnd(t);
 					let u = -1;
 					while (pos < end) {
 						let b = post[pos++] as number;

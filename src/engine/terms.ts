@@ -29,8 +29,32 @@ export type TermTable = SortedTerms & {
 	endingWith(word: string): Iterable<number>;
 };
 
-/** A string reversed by code point (a character above U+FFFF keeps its two code units in order). */
-export const reverse = (s: string): string => [...s].reverse().join("");
+/** Code units of a reversed string, reused. */
+const reversed: number[] = [];
+/** Code units turned into a string per call, at most: a call takes only so many arguments. */
+const RUN = 4096;
+
+/**
+ * A string reversed by code point, as `[...s].reverse().join("")` (twice as slow): a character above U+FFFF
+ * keeps its two code units in order, a lone surrogate stands alone. One flat string, cheap to compare.
+ */
+export const reverse = (s: string): string => {
+	const out = reversed;
+	out.length = 0;
+	for (let i = s.length - 1; i >= 0; i--) {
+		const c = s.charCodeAt(i);
+		const h = i > 0 ? s.charCodeAt(i - 1) : 0;
+		if (c >= 0xdc00 && c < 0xe000 && h >= 0xd800 && h < 0xdc00) {
+			out.push(h);
+			i--;
+		}
+		out.push(c);
+	}
+	if (out.length <= RUN) return String.fromCharCode.apply(null, out);
+	let r = "";
+	for (let i = 0; i < out.length; i += RUN) r += String.fromCharCode.apply(null, out.slice(i, i + RUN));
+	return r;
+};
 
 /** A sorted string list as `SortedTerms`. A view: the list may change between calls. */
 export class StringTerms implements SortedTerms {

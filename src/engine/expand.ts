@@ -171,6 +171,30 @@ export const rootGroup = (seg: TermTable, lang: StemLanguage, stem: string): num
 	return sorted;
 };
 
+/** The last character of a term, two code units for one above U+FFFF. */
+const lastChar = (term: string): string => {
+	const n = term.length;
+	const lo = term.charCodeAt(n - 1);
+	const hi = term.charCodeAt(n - 2);
+	return lo >= 0xdc00 && lo < 0xe000 && hi >= 0xd800 && hi < 0xdc00 ? term.slice(-2) : term.slice(-1);
+};
+
+/**
+ * Whether a lookup by ending (`TermTable.endingWith`) can find `term`: one ending in a Chinese, Japanese or
+ * Korean character (the pairs a character typed alone finds, each counted), a Thai-script term long enough
+ * to end with a word after letters of its own, or one long enough to join two words of a compounding
+ * language. Every other term ending with a word is passed over, so a table may keep only these.
+ */
+export const endingMatters = (term: string): boolean => {
+	const n = term.length;
+	if (n >= COMPOUND_WORD + COMPOUND_REST) return true;
+	// Thai, Lao, Khmer, Burmese, Chinese, Japanese and Korean letters are all past U+0E00, most terms' are not.
+	let past = false;
+	for (let i = 0; i < n && !past; i++) past = term.charCodeAt(i) >= 0x0e00;
+	if (!past) return false;
+	return (n >= SEGMENTED_WORD + SEGMENTED_HEAD && segmented(term)) || cjkChar(lastChar(term));
+};
+
 export const exactTerm = (seg: TermTable, word: string): number => {
 	const i = seg.lowerBound(word);
 	return i < seg.size && seg.term(i) === word ? i : -1;

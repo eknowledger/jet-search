@@ -56,8 +56,9 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
  * ຼ, Chinese forms, elision, Vietnamese tones, kana, Thai sara am, checksums, Persian and Arabic spellings).
  * 5: an Office or EPUB file's author, publisher and description in the properties unit too.
  * 6: each file's languages, for word forms.
+ * 7: the terms in blocks read from the bytes (not decoded at open), and the terms found by their ending.
  */
-export const DOC_INDEX_VERSION = 6;
+export const DOC_INDEX_VERSION = 7;
 /** Rows recorded per step of a catch-up or a change: 2,000 at once held a query for about 20 ms. */
 const UPSERT_STEP = 250;
 
@@ -866,7 +867,7 @@ export class DocRouter {
 	langs(): FoundLang[] {
 		if (this.langsSeen && this.langsSeen.at === this.commits) return this.langsSeen.langs;
 		const words = new Set<string>();
-		for (const s of this.engine.segments) for (const t of s.terms) words.add(t);
+		for (const s of this.engine.segments) for (let t = 0; t < s.termCount; t++) words.add(s.table.term(t));
 		const langs = langsOfWords(words);
 		this.langsSeen = { at: this.commits, langs };
 		return langs;

@@ -64,6 +64,8 @@ const input = (id: number, pages: readonly string[], name = `file${id}`, kind = 
 	);
 
 const bytes = (b: ArrayBuffer): Uint8Array => new Uint8Array(b);
+/** A segment's terms, in order. */
+const termsOf = (seg: DocSegment): string[] => Array.from({ length: seg.termCount }, (_, t) => seg.table.term(t));
 
 const search = (e: DocEngine, text: string, opts = {}) => e.query(parseQuery(text), opts).hits;
 const ids = (e: DocEngine, text: string, opts = {}) => search(e, text, opts).map((h) => h.fileId);
@@ -94,11 +96,11 @@ describe("files segment", () => {
 		];
 		const seg = new DocSegment(buildDocSegment(files));
 		expect([seg.fileCount, seg.unitCount]).toEqual([2, 4]);
-		expect(seg.terms).toEqual(["alpha", "beta", "gamma", "guide", "lantern"]);
-		expect([...seg.df]).toEqual([1, 2, 1, 1, 1]);
+		expect(termsOf(seg)).toEqual(["alpha", "beta", "gamma", "guide", "lantern"]);
+		expect(termsOf(seg).map((_, t) => seg.table.df(t))).toEqual([1, 2, 1, 1, 1]);
 		const post = (t: string): Array<[number, number]> => {
 			const out: Array<[number, number]> = [];
-			seg.forPostings(seg.terms.indexOf(t), (u, tf) => out.push([u, tf]));
+			seg.forPostings(termsOf(seg).indexOf(t), (u, tf) => out.push([u, tf]));
 			return out;
 		};
 		expect(post("alpha")).toEqual([[1, 2]]);
@@ -150,7 +152,7 @@ describe("files segment", () => {
 		let y = once.next();
 		while (!y.done) y = once.next();
 		expect(bytes(x.value)).toEqual(bytes(y.value));
-		expect(new DocSegment(x.value).terms).toEqual([...terms].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+		expect(termsOf(new DocSegment(x.value))).toEqual([...terms].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
 	});
 });
 
@@ -182,7 +184,7 @@ describe("files merge", () => {
 				{ seg: new DocSegment(buildDocSegment(b)), dead: deadB },
 			]);
 			expect(bytes(merged)).toEqual(bytes(buildDocSegment(live)));
-			expect(new DocSegment(merged).terms).not.toContain("uniqueword");
+			expect(termsOf(new DocSegment(merged))).not.toContain("uniqueword");
 		}
 	});
 
