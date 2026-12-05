@@ -63,7 +63,10 @@ const ARABIC_LETTER = /[\u0600-\u06ff]/u;
 const JA_PARTICLES = new Set(["の", "は", "が", "を", "に", "で", "と", "も", "へ", "や", "ね", "よ"]);
 /** Compounds ending with a Thai (Lao, Khmer, Burmese) word, only for a word held alone fewer times than this. */
 const COMPOUND_BELOW = 3;
-/** Such a word this long at least (in code units), found after this many of the compound's own. */
+/**
+ * Such a word this long at least (in code units), found after this many of the compound's own. Read by
+ * `endingMatters`, so stored by the files index: a change needs its `DOC_INDEX_VERSION` bumped.
+ */
 const SEGMENTED_WORD = 3;
 const SEGMENTED_HEAD = 2;
 /** A Hebrew word without the letters before it: under its word forms, as it may be another word. */
@@ -81,7 +84,10 @@ const STEM_LIMIT = 32;
 /** Compound parts: compounds that start or end with the word, below word forms. */
 const COMPOUND = 0.6;
 const COMPOUND_LIMIT = 32;
-/** A compound's part typed: this long at least; the rest of the compound a word this long at least. */
+/**
+ * A compound's part typed: this long at least; the rest of the compound a word this long at least. Read by
+ * `endingMatters`, so stored by the files index: a change needs its `DOC_INDEX_VERSION` bumped.
+ */
 const COMPOUND_WORD = 5;
 const COMPOUND_REST = 4;
 export const COMPOUND_LANGS: ReadonlySet<StemLanguage> = new Set(["de", "nl", "sv"]);
@@ -184,7 +190,8 @@ const lastChar = (term: string): string => {
  * Chinese, Japanese or Korean character (the pairs a character typed alone finds, each counted), a
  * Thai-script term long enough to end with a word after letters of its own, or one long enough to join two
  * words of a compounding language. Every other term ending with a word is passed over, so a table may keep
- * only these.
+ * only these. The files index stores which terms these are: a change here (or to the limits or `cjkChar`
+ * it reads) needs its `DOC_INDEX_VERSION` bumped.
  */
 export const endingMatters = (units: Uint16Array, from: number, to: number): boolean => {
 	const n = to - from;

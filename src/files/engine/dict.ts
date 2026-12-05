@@ -10,16 +10,22 @@ import { reversedKeys, sortedOrder, type UnitKeys } from "./steps";
  * segment opens, and a term is a string only while a query holds it. Terms are in UTF-16 code-unit order,
  * cut in blocks of `BLOCK`:
  *
- *   text     per block: its first term whole (length, code units), then each next term as the code units
- *            it shares with the one before, how many it adds (one byte when under 15 and 16, the high
- *            half 15 then two varints otherwise) and those (each unit in one to three bytes)
+ *   text     per block: its first term whole (its length, then its code units), then each next term as
+ *            a header and the code units it adds to those it shares with the one before (each unit in one
+ *            to three bytes); the header is one byte, the units shared in its high half and the units
+ *            added in its low, when they are under 15 and 16; else a byte with 15 in its high half, then
+ *            both as varints
  *   dfs      per term, the entries holding it in a byte (255: as many or more, and the term with its
  *            count in `dfOver`, by term)
  *   counts   per block: per term held more than once, the bytes of its postings (a varint); a term held
  *            once has one posting, whose bytes say where it ends
  *   blocks   per block: where its text and counts start, and where its first term's postings start
  *   endings  the terms a lookup by ending can find (see `endingMatters`), sorted by reversed spelling,
- *            three bytes each (four for 16 million terms or more)
+ *            three bytes each (four for more than 2^24 terms)
+ *
+ * Which terms are endings is stored: changing `endingMatters` (or the limits and `cjkChar` it reads)
+ * changes the bytes a build writes, so it needs `DOC_INDEX_VERSION` bumped, as any change of this layout
+ * does. The files index layout test pins the bytes of a build per version.
  *
  * A lookup by key searches the blocks' first terms, then reads one block. The last block read is kept
  * decoded, so terms read in order cost a block each 16 terms.
@@ -37,7 +43,7 @@ export const DF_BYTE = 255;
 /** A term header in one byte: the units shared in the high half, below this, the units added in the low. */
 export const SHARED_IN_BYTE = 15;
 
-/** Bytes per stored ending for a dictionary of `size` terms. */
+/** Bytes per stored ending for a dictionary of `size` terms: three hold the positions below 2^24. */
 const endingWidth = (size: number): number => (size > 0x1000000 ? 4 : 3);
 
 /** The sections of a dictionary, as they are stored. */
