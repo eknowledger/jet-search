@@ -1,4 +1,4 @@
-import { READ_BUDGET } from "./budget";
+import { MAX_PASSES, READ_BUDGET } from "./budget";
 import type { ExtractJob, ExtractOutcome, PoolMessage, PoolRequest, ReaderInfo } from "./protocol";
 
 /**
@@ -106,7 +106,14 @@ type Running = {
 };
 /** A worker; `idleSince` is when it last had nothing to read (its start, or its last file's end). */
 type Slot = { worker: PoolWorkerLike; files: number; job: Running | null; hello: boolean; idleSince: number };
-type Waiting = { job: ExtractJob; solo: boolean; resolve: (o: ExtractOutcome) => void; reject: (e: Error) => void };
+/** `passed`: jobs started before it while it waited (it did not fit). */
+type Waiting = {
+	job: ExtractJob;
+	solo: boolean;
+	passed: number;
+	resolve: (o: ExtractOutcome) => void;
+	reject: (e: Error) => void;
+};
 
 /** Failures that happen before a reader runs leave nothing behind in the worker. */
 const BEFORE_READER = new Set(["changing", "over-size", "no-reader", "unreadable"]);
@@ -167,7 +174,7 @@ export class ExtractionPool implements Extractor {
 	extract(job: Omit<ExtractJob, "id">, opts: { solo?: boolean } = {}): Promise<ExtractOutcome> {
 		if (this.stopped) return Promise.reject(new Error("Jet Search: the extraction pool stopped"));
 		return new Promise((resolve, reject) => {
-			this.waiting.push({ job: { ...job, id: this.nextId++ }, solo: !!opts.solo, resolve, reject });
+			this.waiting.push({ job: { ...job, id: this.nextId++ }, solo: !!opts.solo, passed: 0, resolve, reject });
 			this.pump();
 		});
 	}
@@ -266,6 +273,7 @@ export class ExtractionPool implements Extractor {
 				slot = this.spawn();
 			}
 			const [next] = this.waiting.splice(i, 1) as [Waiting];
+			for (let j = 0; j < i; j++) (this.waiting[j] as Waiting).passed++;
 			this.start(slot, next);
 			if (next.solo) return;
 		}
@@ -294,7 +302,7 @@ export class ExtractionPool implements Extractor {
 	/**
 	 * The first waiting job that may start beside the running ones, or -1: a solo job only when nothing
 	 * runs (nothing passes it), another only when its cost fits what the running ones leave of the budget
-	 * (cheaper ones behind it pass it).
+	 * (cheaper ones behind it pass it, `MAX_PASSES` at most).
 	 */
 	private startable(busy: readonly Slot[]): number {
 		let used = 0;
@@ -302,7 +310,10 @@ export class ExtractionPool implements Extractor {
 		for (let i = 0; i < this.waiting.length; i++) {
 			const w = this.waiting[i] as Waiting;
 			if (w.solo) return busy.length ? -1 : i;
-			if (busy.length && used + (w.job.cost ?? 0) > this.budget) continue;
+			if (busy.length && used + (w.job.cost ?? 0) > this.budget) {
+				if (w.passed >= MAX_PASSES) return -1;
+				continue;
+			}
 			return i;
 		}
 		return -1;

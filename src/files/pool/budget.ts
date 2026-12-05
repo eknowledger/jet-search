@@ -129,6 +129,13 @@ export const readsByRanges = (ext: string, size: number): boolean =>
 export const READ_BUDGET = 220 * MB;
 
 /**
+ * A read that does not fit what is left of the budget is passed by at most this many cheaper ones (twice the
+ * most workers: those running beside it when it came, and as many again); then nothing new starts until it
+ * fits. Without a bound, a 12 MB spreadsheet fourth among 300 PDFs of 20 MB started after 299 of them.
+ */
+export const MAX_PASSES = 6;
+
+/**
  * What reading a file of this kind and size takes in its worker, in bytes (see `MEMORY` and `READ_BUDGET`). A
  * file read whole is held whole: it costs at least its own bytes, however the reader's growth is capped.
  */

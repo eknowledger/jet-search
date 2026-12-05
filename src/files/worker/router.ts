@@ -638,7 +638,8 @@ export class DocRouter {
 			this.queue = new ReadQueue(
 				q.map((r) => {
 					const ext = extOf(r.path);
-					return { id: r.id, cost: readCost(ext, r.size, this.rangesWork && readsByRanges(ext, r.size)) };
+					const cost = readCost(ext, r.size, this.rangesWork && readsByRanges(ext, r.size));
+					return { id: r.id, cost, ...(r.solo ? { solo: true } : {}) };
 				}),
 				// Files that fit beside any others: a worker's share of the budget.
 				this.pool.budget / this.pool.size,
@@ -696,7 +697,7 @@ export class DocRouter {
 			const { row, cost } = next;
 			if (row.solo && this.inflight.size) {
 				// After the others finish.
-				this.queue?.putBack({ id: row.id, cost });
+				this.queue?.putBack({ id: row.id, cost, solo: true });
 				return;
 			}
 			const solo = !!row.solo;

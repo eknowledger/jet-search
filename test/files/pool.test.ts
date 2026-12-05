@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { limitsFor, MB, RETRY_TIME_MS, sizeLimit } from "../../src/files/pool/budget";
 import { ByteReadError, type FetchLike, readRange, readWhole } from "../../src/files/pool/bytes";
 import { rangeSource } from "../../src/files/pool/source";
-import { READ_BUDGET } from "../../src/files/pool/budget";
+import { MAX_PASSES, READ_BUDGET } from "../../src/files/pool/budget";
 import { clampResult, runJob } from "../../src/files/pool/extract";
 import { inProcessWorker } from "../../src/files/pool/local";
 import { ExtractionPool, poolSize, type PoolWorkerLike, type Timers } from "../../src/files/pool/pool";
@@ -360,6 +360,31 @@ describe("extraction pool", () => {
 		expect(h.order).toEqual([60, 10, 20, 50]);
 		h.finish(20);
 		h.finish(50);
+		expect((await Promise.all(all)).every((o) => o.ok)).toBe(true);
+		p.stop();
+	});
+
+	it("lets a waiting file be passed a few times only, then starts nothing new until it fits", async () => {
+		const c = clock();
+		const h = holding();
+		const p = new ExtractionPool({ spawn: h.f.spawn, size: 3, timers: c.t, now: c.now, budget: 100 });
+		const small = Array.from({ length: 12 }, (_, i) => i + 1);
+		const all = [p.extract(costing(60)), p.extract(costing(50)), ...small.map((s) => p.extract(costing(s)))];
+		// Each small one that finishes lets the next pass the 50, until it has been passed MAX_PASSES times.
+		for (const s of small) {
+			h.finish(s);
+			await flush();
+		}
+		expect(h.order).toEqual([60, ...small.slice(0, MAX_PASSES)]);
+		h.finish(60);
+		await flush();
+		expect(h.order.slice(MAX_PASSES + 1, MAX_PASSES + 2)).toEqual([50]);
+		h.finish(50);
+		for (const s of small) h.finish(s);
+		for (let i = 0; i < 20; i++) {
+			await flush();
+			for (const s of small) h.finish(s);
+		}
 		expect((await Promise.all(all)).every((o) => o.ok)).toBe(true);
 		p.stop();
 	});
