@@ -1,7 +1,18 @@
 import { App, TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 import { JetFiles } from "../../src/files/files";
-import { MB, rateClass, READ_BUDGET, readCost, readsByRanges, SOURCE_MIN_BYTES } from "../../src/files/pool/budget";
+import {
+	FAMILY_OF_READER,
+	MB,
+	RANGED_READERS,
+	rateClass,
+	READ_BUDGET,
+	readCost,
+	readsByRanges,
+	SHEET_EXTS,
+	SOURCE_MIN_BYTES,
+} from "../../src/files/pool/budget";
+import { READER_CATALOG } from "../../src/files/readers/catalog";
 import { flatOdfReader } from "../../src/files/readers/office/odf";
 import { defaultRegistry } from "../../src/files/readers/registry";
 import { calibrate, estimateWork, rangeFactors, readMs, roundMs } from "../../src/files/pool/estimate";
@@ -101,6 +112,15 @@ describe("the estimate before Files reads a vault", () => {
 		// Flat OpenDocument files: the flat reader's own list, never ranged.
 		for (const e of flatOdfReader.exts) expect(readsByRanges(e, SOURCE_MIN_BYTES), e).toBe(false);
 		expect(readCost("fodp", 30 * MB)).toBe(readCost("txt", 30 * MB));
+	});
+
+	it("names only readers that exist, and spreadsheet extensions they take", () => {
+		const ids = new Set(READER_CATALOG.map((r) => r.id));
+		for (const id of Object.keys(FAMILY_OF_READER)) expect(ids.has(id), id).toBe(true);
+		for (const id of RANGED_READERS) expect(ids.has(id), id).toBe(true);
+		const exts = new Set(READER_CATALOG.flatMap((r) => [...r.exts]));
+		expect([...SHEET_EXTS].sort()).toEqual(["fods", "numbers", "ods", "ots"]);
+		for (const e of SHEET_EXTS) expect(exts.has(e), e).toBe(true);
 	});
 
 	it("knows which readers read by ranges", () => {

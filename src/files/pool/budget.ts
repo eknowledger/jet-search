@@ -52,18 +52,24 @@ export const limitsFor = (o: BudgetOptions = {}): ReadLimits => {
 export type RateClass = "pdf" | "office" | "sheet" | "text";
 
 /** Each reader's family, by its id (see `READER_CATALOG`); readers not named read as text does. */
-const FAMILY_OF_READER: Readonly<Record<string, RateClass>> = {
+export const FAMILY_OF_READER: Readonly<Record<string, RateClass>> = {
 	pdf: "pdf",
 	xlsx: "sheet",
 	xls: "sheet",
 	...Object.fromEntries(
-		["docx", "pptx", "odf", "epub", "fb2", "rtf", "html", "tex", "eml", "mbox", "subtitles", "ipynb", "bib"]
-			.concat(["doc", "ppt", "msg", "mobi", "iwork"])
+		"docx pptx odf epub fb2 rtf html tex eml mbox subtitles ipynb bib doc ppt msg mobi iwork"
+			.split(" ")
 			.map((id) => [id, "office" as const]),
 	),
 };
-/** The spreadsheets of readers that also read other kinds (OpenDocument, iWork). */
-const SHEET_EXTS = new Set(["ods", "ots", "fods", "numbers"]);
+/**
+ * The spreadsheets of readers that also read other kinds, by extension: the OpenDocument reader's (an "s" for
+ * sheet: ods, ots, fods) and iWork's Numbers. A test holds them to those readers' own lists.
+ */
+export const SHEET_EXTS: ReadonlySet<string> = new Set([
+	...(READER_CATALOG.find((r) => r.id === "odf")?.exts ?? []).filter((e) => /^f?o[dt]s$/.test(e)),
+	"numbers",
+]);
 /** Every extension the readers take, with its family. */
 const FAMILY = new Map<string, RateClass>(
 	READER_CATALOG.flatMap((r) =>
@@ -99,7 +105,7 @@ export const SOURCE_MIN_BYTES = 8 * MB;
  * Office files, whose parts are fetched as they are read. Flat OpenDocument files are one XML text, read whole
  * even from a source.
  */
-const RANGED_READERS = new Set(["pdf", "docx", "xlsx", "pptx", "epub", "odf"]);
+export const RANGED_READERS: ReadonlySet<string> = new Set(["pdf", "docx", "xlsx", "pptx", "epub", "odf"]);
 const RANGED = new Set(
 	READER_CATALOG.filter((r) => RANGED_READERS.has(r.id)).flatMap((r) => r.exts.filter((e) => !FLAT_XML.has(e))),
 );
