@@ -1,4 +1,10 @@
 import { detectLanguages } from "../../engine/language";
+import { Bytes, U32 } from "./bytes";
+import { EndingRun } from "./endings";
+import { type DictCursor, TermUnion } from "./cursor";
+import { type DictSections, DictWriter, endingSteps, TermDict } from "./dict";
+import { firstValue, lastUnit, type PostingAt, readPosting, writePosting } from "./postings";
+import { cheap, run, sortedOrder, unitKeySteps } from "./steps";
 
 /**
  * The files index: segments of units. A unit is one page, slide, sheet block or chapter slice of a
@@ -6,9 +12,11 @@ import { detectLanguages } from "../../engine/language";
  * units are contiguous, so a file's score is summed from its pages in the same pass. Segments hold file
  * ids, never paths: a rename touches only the files table. Pure: runs in the worker and in tests.
  *
- * One ArrayBuffer of sections at 8-byte-aligned offsets recorded in the header (as the notes index):
+ * One ArrayBuffer of sections at 8-byte-aligned offsets, each one's offset and byte length recorded in
+ * the header (as the notes index), so each is read as it was written:
  *
- *   terms      sorted (UTF-16 code units), one UTF-8 string + code-unit offsets; df = units per term
+ *   dict       the terms (sorted by UTF-16 code unit) in blocks, front-coded, with each one's df (units
+ *              holding it) and postings length, and the terms a lookup by ending finds (see `dict.ts`)
  *   postings   per term, per unit: varint(gap * 2 + (tf > 1)), then varint(tf - 2) only when tf > 1
  *   units      length (terms), file (index in this segment), number (page; 0 for meta), kind
  *   files      first unit, id, kind, mtime, size, page count, length (terms in all its units), languages (a
@@ -40,15 +48,18 @@ export type DocFileInput = {
 	units: readonly DocUnitInput[];
 };
 
-const MAGIC = 0x31434f44; // "DOC1"
-const VERSION = 2;
-const HEADER_WORDS = 32;
+export const MAGIC = 0x31434f44; // "DOC1"
+/** 3: the term dictionary in blocks, read from the bytes, with the terms a lookup by ending finds. */
+export const LAYOUT_VERSION = 3;
+const HEADER_WORDS = 48;
+/** Header words before each section's offset and byte length: magic, version, files, units, terms. */
+const HEAD = 5;
 /** Index of each section in the header's offset list. */
 const S = {
-	termOffsets: 0,
-	termBytes: 1,
-	df: 2,
-	postingOff: 3,
+	dictText: 0,
+	dictCounts: 1,
+	dictBlocks: 2,
+	endings: 3,
 	postings: 4,
 	unitLen: 5,
 	unitFile: 6,
@@ -63,80 +74,19 @@ const S = {
 	fileLen: 15,
 	stats: 16,
 	fileLangs: 17,
+	dictDfs: 18,
+	dictDfOver: 19,
+	endingHeads: 20,
 } as const;
+if (HEAD + 2 * Object.keys(S).length > HEADER_WORDS)
+	throw new Error("the files segment header has no room for its sections");
 /** Stats: body (and OCR) unit length sum and count, meta unit length sum and count, file length sum and count. */
-const STATS = 6;
+export const STATS = 6;
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-
-/** A growable byte buffer: varints and raw copies. */
-export class Bytes {
-	buf: Uint8Array;
-	length = 0;
-
-	constructor(capacity = 1024) {
-		this.buf = new Uint8Array(Math.max(16, capacity));
-	}
-
-	varint(n: number): void {
-		if (this.length + 5 > this.buf.length) this.grow(this.length + 5);
-		let v = n >>> 0;
-		while (v >= 0x80) {
-			this.buf[this.length++] = (v & 0x7f) | 0x80;
-			v >>>= 7;
-		}
-		this.buf[this.length++] = v;
-	}
-
-	copy(src: Uint8Array, from: number, to: number): void {
-		if (to <= from) return;
-		if (this.length + (to - from) > this.buf.length) this.grow(this.length + (to - from));
-		this.buf.set(src.subarray(from, to), this.length);
-		this.length += to - from;
-	}
-
-	view(): Uint8Array {
-		return this.buf.subarray(0, this.length);
-	}
-
-	private grow(min: number): void {
-		const next = new Uint8Array(Math.max(min, this.buf.length * 2));
-		next.set(this.buf.subarray(0, this.length));
-		this.buf = next;
-	}
-}
-
-/** A growable Uint32 list. */
-class U32 {
-	a: Uint32Array;
-	n = 0;
-	constructor(capacity = 1024) {
-		this.a = new Uint32Array(Math.max(16, capacity));
-	}
-	push(v: number): void {
-		if (this.n === this.a.length) {
-			const next = new Uint32Array(this.a.length * 2);
-			next.set(this.a);
-			this.a = next;
-		}
-		this.a[this.n++] = v;
-	}
-}
-
-/** One posting value: the unit gap with the "tf over one" bit, then the rest of tf when there is one. */
-const writePosting = (w: Bytes, gap: number, tf: number): void => {
-	if (tf > 1) {
-		w.varint(gap * 2 + 1);
-		w.varint(tf - 2);
-	} else w.varint(gap * 2);
-};
-
-/** Everything a segment is written from. Term ids are positions in `terms` (already sorted). */
-type Tables = {
-	terms: readonly string[];
-	df: Uint32Array;
-	postingOff: Uint32Array;
+/** Everything a segment is written from: its dictionary and term count, postings in term order, the tables. */
+export type Tables = {
+	dict: DictSections;
+	terms: number;
 	postings: Uint8Array;
 	unitLen: Uint32Array;
 	unitFile: Uint32Array;
@@ -153,55 +103,13 @@ type Tables = {
 	fileLangs: Uint32Array;
 };
 
-/** Code-unit offsets (n + 1) and the UTF-8 bytes of the strings joined. */
-const pack = (strings: readonly string[]): { offsets: Uint32Array; bytes: Uint8Array } => {
-	const offsets = new Uint32Array(strings.length + 1);
-	let at = 0;
-	for (let i = 0; i < strings.length; i++) {
-		offsets[i] = at;
-		at += (strings[i] as string).length;
-	}
-	offsets[strings.length] = at;
-	return { offsets, bytes: encoder.encode(strings.join("")) };
-};
-
-/** Terms encoded this many at a time by `packSteps`. */
-const PACK_RUN = 16_384;
-
-/** `pack` in steps (one run of terms encoded per step): the same offsets and bytes. */
-const packSteps = function* (strings: readonly string[]): Generator<void, { offsets: Uint32Array; bytes: Uint8Array }> {
-	const offsets = new Uint32Array(strings.length + 1);
-	let at = 0;
-	for (let i = 0; i < strings.length; i++) {
-		offsets[i] = at;
-		at += (strings[i] as string).length;
-	}
-	offsets[strings.length] = at;
-	const parts: Uint8Array[] = [];
-	let total = 0;
-	for (let i = 0; i < strings.length; i += PACK_RUN) {
-		// Cut between terms, so the parts' UTF-8 joined is the UTF-8 of the whole.
-		const b = encoder.encode(strings.slice(i, i + PACK_RUN).join(""));
-		parts.push(b);
-		total += b.length;
-		yield;
-	}
-	const bytes = new Uint8Array(total);
-	let o = 0;
-	for (const b of parts) {
-		bytes.set(b, o);
-		o += b.length;
-	}
-	return { offsets, bytes };
-};
-
-const write = (t: Tables, packed?: { offsets: Uint32Array; bytes: Uint8Array }): ArrayBuffer => {
-	const terms = packed ?? pack(t.terms);
+/** The segment written from `t`, in steps of about `chunk` times 16 bytes copied (64 KB at least). */
+export const writeSteps = function* (t: Tables, chunk: number): Generator<void, ArrayBuffer> {
 	const sections: ArrayBufferView[] = [];
-	sections[S.termOffsets] = terms.offsets;
-	sections[S.termBytes] = terms.bytes;
-	sections[S.df] = t.df;
-	sections[S.postingOff] = t.postingOff;
+	sections[S.dictText] = t.dict.text;
+	sections[S.dictCounts] = t.dict.counts;
+	sections[S.dictBlocks] = t.dict.blocks;
+	sections[S.endings] = t.dict.endings;
 	sections[S.postings] = t.postings;
 	sections[S.unitLen] = t.unitLen;
 	sections[S.unitFile] = t.unitFile;
@@ -216,6 +124,9 @@ const write = (t: Tables, packed?: { offsets: Uint32Array; bytes: Uint8Array }):
 	sections[S.fileLen] = t.fileLen;
 	sections[S.stats] = t.stats;
 	sections[S.fileLangs] = t.fileLangs;
+	sections[S.dictDfs] = t.dict.dfs;
+	sections[S.dictDfOver] = t.dict.dfOver;
+	sections[S.endingHeads] = t.dict.heads;
 	let size = HEADER_WORDS * 4;
 	const offsets: number[] = [];
 	for (const s of sections) {
@@ -225,18 +136,22 @@ const write = (t: Tables, packed?: { offsets: Uint32Array; bytes: Uint8Array }):
 	}
 	const buf = new ArrayBuffer((size + 7) & ~7);
 	const head = new Uint32Array(buf, 0, HEADER_WORDS);
-	head.set([
-		MAGIC,
-		VERSION,
-		t.fileId.length,
-		t.unitLen.length,
-		t.terms.length,
-		t.postings.byteLength,
-		terms.bytes.byteLength,
-	]);
-	offsets.forEach((o, i) => (head[7 + i] = o));
+	head.set([MAGIC, LAYOUT_VERSION, t.fileId.length, t.unitLen.length, t.terms]);
+	sections.forEach((s, i) => {
+		head[HEAD + 2 * i] = offsets[i] as number;
+		head[HEAD + 2 * i + 1] = s.byteLength;
+	});
 	const bytes = new Uint8Array(buf);
-	sections.forEach((s, i) => bytes.set(new Uint8Array(s.buffer, s.byteOffset, s.byteLength), offsets[i]));
+	// 64 KB at least: copied in microseconds.
+	const slice = Math.max(1 << 16, 16 * chunk);
+	for (let i = 0; i < sections.length; i++) {
+		const s = sections[i] as ArrayBufferView;
+		const from = new Uint8Array(s.buffer, s.byteOffset, s.byteLength);
+		for (let at = 0; at < from.length; at += slice) {
+			bytes.set(from.subarray(at, Math.min(from.length, at + slice)), (offsets[i] as number) + at);
+			yield;
+		}
+	}
 	return buf;
 };
 
@@ -258,7 +173,8 @@ const languagesOfPages = (units: readonly DocUnitInput[]): number => {
 };
 
 /** A unit or file table of the files, in order (the part of a build that does not depend on terms). */
-const fileTables = (files: readonly DocFileInput[]) => {
+/** The files' and units' tables, in steps of about `chunk` units and words read. */
+const fileTableSteps = function* (files: readonly DocFileInput[], chunk: number) {
 	let U = 0;
 	for (const f of files) U += f.units.length;
 	const F = files.length;
@@ -278,7 +194,9 @@ const fileTables = (files: readonly DocFileInput[]) => {
 		fileLangs: new Uint32Array(F),
 	};
 	let u = 0;
-	files.forEach((f, i) => {
+	let work = 0;
+	for (let i = 0; i < F; i++) {
+		const f = files[i] as DocFileInput;
 		t.fileFirst[i] = u;
 		t.fileId[i] = f.fileId;
 		t.fileKind[i] = f.kind;
@@ -306,7 +224,12 @@ const fileTables = (files: readonly DocFileInput[]) => {
 		t.fileLangs[i] = languagesOfPages(f.units);
 		t.stats[4] = (t.stats[4] as number) + len;
 		t.stats[5] = (t.stats[5] as number) + 1;
-	});
+		work += f.units.length + Math.min(len, LANGUAGE_WORDS);
+		if (work >= chunk) {
+			work = 0;
+			yield;
+		}
+	}
 	t.fileFirst[F] = u;
 	return t;
 };
@@ -316,66 +239,6 @@ const fileTables = (files: readonly DocFileInput[]) => {
  * postings or terms), so a worker can answer queries between steps. The generator's return value is
  * the segment's buffer. `buildDocSegment` runs it to the end.
  */
-/** Terms sorted in runs this long at a time, then the runs merged two by two, a chunk of work per step. */
-const SORT_RUN = 2048;
-
-/**
- * The order of `names` (distinct strings) sorted by code unit, in steps of about `chunk` comparisons: sorted
- * runs, then a bottom-up merge. The same order as one sort of them all.
- */
-const sortedOrder = function* (names: readonly string[], chunk: number): Generator<void, Int32Array> {
-	const T = names.length;
-	const cmp = (a: number, b: number): number => {
-		const x = names[a] as string;
-		const y = names[b] as string;
-		return x < y ? -1 : x > y ? 1 : 0;
-	};
-	let a = new Int32Array(T);
-	for (let i = 0; i < T; i++) a[i] = i;
-	let work = 0;
-	for (let lo = 0; lo < T; lo += SORT_RUN) {
-		a.subarray(lo, Math.min(T, lo + SORT_RUN)).sort(cmp);
-		// About n log n comparisons per run.
-		work += SORT_RUN * 11;
-		if (work >= chunk) {
-			work = 0;
-			yield;
-		}
-	}
-	if (T <= SORT_RUN) return a;
-	let b = new Int32Array(T);
-	for (let width = SORT_RUN; width < T; width *= 2) {
-		for (let lo = 0; lo < T; lo += 2 * width) {
-			const mid = Math.min(lo + width, T);
-			const hi = Math.min(lo + 2 * width, T);
-			let i = lo;
-			let j = mid;
-			let k = lo;
-			while (i < mid && j < hi) {
-				const x = a[i] as number;
-				const y = a[j] as number;
-				if ((names[x] as string) < (names[y] as string)) {
-					b[k++] = x;
-					i++;
-				} else {
-					b[k++] = y;
-					j++;
-				}
-				if (++work >= chunk) {
-					work = 0;
-					yield;
-				}
-			}
-			while (i < mid) b[k++] = a[i++] as number;
-			while (j < hi) b[k++] = a[j++] as number;
-		}
-		const t = a;
-		a = b;
-		b = t;
-	}
-	return a;
-};
-
 export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_000): Generator<void, ArrayBuffer> {
 	const ids = new Map<string, number>();
 	const names: string[] = [];
@@ -421,12 +284,15 @@ export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_
 	const T = names.length;
 	// Sorted order of the terms, and each term's rank in it. In steps: a batch with a big file has
 	// hundreds of thousands of terms, and one sort of them all would hold queries for tens of ms.
-	const order = yield* sortedOrder(names, chunk);
+	const keys = yield* unitKeySteps(names, chunk);
+	const order = yield* sortedOrder(keys, chunk);
+	const step = cheap(chunk);
 	const rank = new Uint32Array(T);
-	for (let k = 0; k < T; k++) rank[order[k] as number] = k;
+	for (let k = 0; k < T; k++) {
+		rank[order[k] as number] = k;
+		if (k % step === step - 1) yield;
+	}
 	const P = pTerm.n;
-	// Postings loops: cheap per item, so a step takes several chunks of them.
-	const step = chunk * 4;
 	const df = new Uint32Array(T);
 	for (let i = 0; i < P; i++) {
 		const r = rank[pTerm.a[i] as number] as number;
@@ -434,9 +300,12 @@ export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_
 		if (i % step === step - 1) yield;
 	}
 	// Counting sort of the postings by term rank; appended in unit order, so each list stays ascending.
-	const start = new Uint32Array(T + 1);
-	for (let k = 0; k < T; k++) start[k + 1] = (start[k] as number) + (df[k] as number);
-	const fill = start.slice(0, T);
+	// `fill[k]` is where term k's next posting goes: once all are placed, where its postings end.
+	const fill = new Uint32Array(T);
+	for (let k = 1; k < T; k++) {
+		fill[k] = (fill[k - 1] as number) + (df[k - 1] as number);
+		if (k % step === step - 1) yield;
+	}
 	const sUnit = new Uint32Array(P);
 	const sTf = new Uint32Array(P);
 	for (let i = 0; i < P; i++) {
@@ -449,46 +318,41 @@ export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_
 	}
 	yield;
 	const w = new Bytes(P * 2 + 64);
-	const postingOff = new Uint32Array(T + 1);
-	const terms: string[] = [];
+	const dict = new DictWriter();
 	work = 0;
 	for (let k = 0; k < T; k++) {
-		terms.push(names[order[k] as number] as string);
-		postingOff[k] = w.length;
+		const id = order[k] as number;
+		const from = w.length;
 		let prev = -1;
-		for (let j = start[k] as number, end = start[k + 1] as number; j < end; j++) {
+		const first = k ? (fill[k - 1] as number) : 0;
+		for (let j = first, end = fill[k] as number; j < end; j++) {
 			const unit = sUnit[j] as number;
 			writePosting(w, unit - prev - 1, sTf[j] as number);
 			prev = unit;
 		}
-		work += (start[k + 1] as number) - (start[k] as number) + 1;
+		const at = keys.starts[id] as number;
+		dict.addUnits(keys.units, at, (keys.ends[id] as number) - at, df[k] as number, w.length - from);
+		work += (fill[k] as number) - first + 1;
 		if (work >= chunk) {
 			work = 0;
 			yield;
 		}
 	}
-	postingOff[T] = w.length;
-	const packed = yield* packSteps(terms);
-	return write({ terms, df, postingOff, postings: w.view(), ...fileTables(files) }, packed);
-};
-
-const run = <T>(g: Generator<void, T>): T => {
-	for (;;) {
-		const r = g.next();
-		if (r.done) return r.value;
-	}
+	const endings = yield* endingSteps(keys, order, chunk);
+	const tables = yield* fileTableSteps(files, chunk);
+	return yield* writeSteps({ dict: dict.finish(endings), terms: T, postings: w.view(), ...tables }, chunk);
 };
 
 /** Build a segment from files at once. */
 export const buildDocSegment = (files: readonly DocFileInput[]): ArrayBuffer => run(buildSteps(files));
 
-/** A segment read from its buffer: typed-array views; term strings decoded on first use. */
+/** A segment read from its buffer: typed-array views, and its terms read from the bytes as they are touched. */
 export class DocSegment {
 	readonly fileCount: number;
 	readonly unitCount: number;
 	readonly termCount: number;
-	readonly df: Uint32Array;
-	readonly postingOff: Uint32Array;
+	/** The terms, their counts and where their postings are. */
+	readonly table: TermDict;
 	readonly postings: Uint8Array;
 	readonly unitLen: Uint32Array;
 	readonly unitFile: Uint32Array;
@@ -505,148 +369,62 @@ export class DocSegment {
 	readonly stats: Float64Array;
 	/** Per file: the languages with word forms its pages can be in, a bit each (see `languageBit`). */
 	readonly fileLangs: Uint32Array;
-	private readonly termOffsets: Uint32Array;
-	private readonly termBytes: Uint8Array;
-	private termList: string[] | null = null;
 
 	constructor(readonly buffer: ArrayBuffer) {
 		const head = new Uint32Array(buffer, 0, HEADER_WORDS);
-		if (head[0] !== MAGIC || head[1] !== VERSION) throw new Error("not a Jet files index (or another version)");
-		const F = head[2] as number;
-		const U = head[3] as number;
-		const T = head[4] as number;
-		const o = (i: number): number => head[7 + i] as number;
-		this.fileCount = F;
-		this.unitCount = U;
-		this.termCount = T;
-		this.termOffsets = new Uint32Array(buffer, o(S.termOffsets), T + 1);
-		this.termBytes = new Uint8Array(buffer, o(S.termBytes), head[6]);
-		this.df = new Uint32Array(buffer, o(S.df), T);
-		this.postingOff = new Uint32Array(buffer, o(S.postingOff), T + 1);
-		this.postings = new Uint8Array(buffer, o(S.postings), head[5]);
-		this.unitLen = new Uint32Array(buffer, o(S.unitLen), U);
-		this.unitFile = new Uint32Array(buffer, o(S.unitFile), U);
-		this.unitNo = new Uint32Array(buffer, o(S.unitNo), U);
-		this.unitKind = new Uint8Array(buffer, o(S.unitKind), U);
-		this.fileFirst = new Uint32Array(buffer, o(S.fileFirst), F + 1);
-		this.fileId = new Uint32Array(buffer, o(S.fileId), F);
-		this.fileKind = new Uint8Array(buffer, o(S.fileKind), F);
-		this.fileMtime = new Float64Array(buffer, o(S.fileMtime), F);
-		this.fileSize = new Float64Array(buffer, o(S.fileSize), F);
-		this.pages = new Uint32Array(buffer, o(S.fileCount), F);
-		this.fileLen = new Uint32Array(buffer, o(S.fileLen), F);
-		this.stats = new Float64Array(buffer, o(S.stats), STATS);
-		this.fileLangs = new Uint32Array(buffer, o(S.fileLangs), F);
-	}
-
-	/** The sorted terms (decoded once). */
-	get terms(): string[] {
-		if (this.termList) return this.termList;
-		const all = decoder.decode(this.termBytes);
-		const out: string[] = [];
-		for (let i = 0; i < this.termCount; i++) out.push(all.slice(this.termOffsets[i], this.termOffsets[i + 1]));
-		return (this.termList = out);
+		if (head[0] !== MAGIC || head[1] !== LAYOUT_VERSION)
+			throw new Error("not a Jet files index (or another version)");
+		this.fileCount = head[2] as number;
+		this.unitCount = head[3] as number;
+		this.termCount = head[4] as number;
+		// Section `i` as it was written: from its offset, its byte length in elements of the view.
+		const at = (i: number): number => head[HEAD + 2 * i] as number;
+		const bytes = (i: number): number => head[HEAD + 2 * i + 1] as number;
+		const u8 = (i: number): Uint8Array => new Uint8Array(buffer, at(i), bytes(i));
+		const u32 = (i: number): Uint32Array => new Uint32Array(buffer, at(i), bytes(i) / 4);
+		const f64 = (i: number): Float64Array => new Float64Array(buffer, at(i), bytes(i) / 8);
+		this.postings = u8(S.postings);
+		this.table = new TermDict(
+			this.termCount,
+			{
+				text: u8(S.dictText),
+				dfs: u8(S.dictDfs),
+				dfOver: u32(S.dictDfOver),
+				counts: u8(S.dictCounts),
+				blocks: u32(S.dictBlocks),
+				endings: u8(S.endings),
+				heads: u32(S.endingHeads),
+			},
+			this.postings,
+		);
+		this.unitLen = u32(S.unitLen);
+		this.unitFile = u32(S.unitFile);
+		this.unitNo = u32(S.unitNo);
+		this.unitKind = u8(S.unitKind);
+		this.fileFirst = u32(S.fileFirst);
+		this.fileId = u32(S.fileId);
+		this.fileKind = u8(S.fileKind);
+		this.fileMtime = f64(S.fileMtime);
+		this.fileSize = f64(S.fileSize);
+		this.pages = u32(S.fileCount);
+		this.fileLen = u32(S.fileLen);
+		this.stats = f64(S.stats);
+		this.fileLangs = u32(S.fileLangs);
 	}
 
 	/** Call `fn(unit, tf)` for each posting of term `t`. */
 	forPostings(t: number, fn: (unit: number, tf: number) => void): void {
-		const p = this.postings;
-		let pos = this.postingOff[t] as number;
-		const end = this.postingOff[t + 1] as number;
-		let u = -1;
-		while (pos < end) {
-			let b = p[pos++] as number;
-			let v = b & 0x7f;
-			for (let sh = 7; b & 0x80; sh += 7) v |= ((b = p[pos++] as number) & 0x7f) << sh;
-			v >>>= 0;
-			let tf = 1;
-			if (v & 1) {
-				b = p[pos++] as number;
-				tf = b & 0x7f;
-				for (let sh = 7; b & 0x80; sh += 7) tf |= ((b = p[pos++] as number) & 0x7f) << sh;
-				tf += 2;
-			}
-			u += (v >>> 1) + 1;
-			fn(u, tf);
+		const at: PostingAt = { pos: this.table.postingStart(t), unit: -1, tf: 0 };
+		const end = this.table.postingEnd(t);
+		while (at.pos < end) {
+			readPosting(this.postings, at);
+			fn(at.unit, at.tf);
 		}
 	}
 }
 
-/** A segment to merge, with the files (by index in it) left out. */
+/** A segment to merge, with the files (by index in it) left out: not changed while the merge runs. */
 export type DocMergePart = { seg: DocSegment; dead: Uint8Array | null };
-
-/** The last unit of a term's postings in a segment (gaps summed; the counts are skipped). */
-const lastUnit = (seg: DocSegment, t: number): number => {
-	const p = seg.postings;
-	let pos = seg.postingOff[t] as number;
-	const end = seg.postingOff[t + 1] as number;
-	let u = -1;
-	while (pos < end) {
-		let b = p[pos++] as number;
-		let v = b & 0x7f;
-		for (let sh = 7; b & 0x80; sh += 7) v |= ((b = p[pos++] as number) & 0x7f) << sh;
-		v >>>= 0;
-		if (v & 1) while ((p[pos++] as number) & 0x80);
-		u += (v >>> 1) + 1;
-	}
-	return u;
-};
-
-/** Terms of several sorted lists in order, each with the parts (and term index in them) that hold it. */
-const unionTerms = function* (lists: readonly string[][]): Generator<[string, Array<[number, number]>]> {
-	const at = lists.map(() => 0);
-	// A small heap of list indices by their current term.
-	const heap: number[] = [];
-	const cur = (i: number): string => (lists[i] as string[])[at[i] as number] as string;
-	const less = (a: number, b: number): boolean => {
-		const x = cur(a);
-		const y = cur(b);
-		return x < y || (x === y && a < b);
-	};
-	const up = (k: number): void => {
-		while (k > 0) {
-			const p = (k - 1) >> 1;
-			if (!less(heap[k] as number, heap[p] as number)) break;
-			[heap[k], heap[p]] = [heap[p] as number, heap[k] as number];
-			k = p;
-		}
-	};
-	const down = (k: number): void => {
-		for (;;) {
-			const l = 2 * k + 1;
-			const r = l + 1;
-			let m = k;
-			if (l < heap.length && less(heap[l] as number, heap[m] as number)) m = l;
-			if (r < heap.length && less(heap[r] as number, heap[m] as number)) m = r;
-			if (m === k) return;
-			[heap[k], heap[m]] = [heap[m] as number, heap[k] as number];
-			k = m;
-		}
-	};
-	lists.forEach((l, i) => {
-		if (l.length) {
-			heap.push(i);
-			up(heap.length - 1);
-		}
-	});
-	while (heap.length) {
-		const term = cur(heap[0] as number);
-		const holders: Array<[number, number]> = [];
-		while (heap.length && cur(heap[0] as number) === term) {
-			const i = heap[0] as number;
-			holders.push([i, at[i] as number]);
-			at[i] = (at[i] as number) + 1;
-			if (at[i] < (lists[i] as string[]).length) down(0);
-			else {
-				heap[0] = heap[heap.length - 1] as number;
-				heap.pop();
-				if (heap.length) down(0);
-			}
-		}
-		holders.sort((a, b) => a[0] - b[0]);
-		yield [term, holders];
-	}
-};
 
 /**
  * Merge segments into one, in steps (as `buildSteps`): their live files in order. A part without dead
@@ -655,6 +433,7 @@ const unionTerms = function* (lists: readonly string[][]): Generator<[string, Ar
  * of the same live files.
  */
 export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_000): Generator<void, ArrayBuffer> {
+	let work = 0;
 	// New unit numbers per part (-1: a dead file's unit), and the live files' tables.
 	const remap: Int32Array[] = [];
 	const clean: boolean[] = [];
@@ -670,6 +449,11 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 			}
 			F++;
 			for (let u = seg.fileFirst[f] as number; u < (seg.fileFirst[f + 1] as number); u++) m[u] = U++;
+			work += (seg.fileFirst[f + 1] as number) - (seg.fileFirst[f] as number) + 1;
+			if (work >= chunk) {
+				work = 0;
+				yield;
+			}
 		}
 		remap.push(m);
 		clean.push(!any);
@@ -714,57 +498,69 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 			stats[4] = (stats[4] as number) + (seg.fileLen[f] as number);
 			stats[5] = (stats[5] as number) + 1;
 			nf++;
+			work += (seg.fileFirst[f + 1] as number) - (seg.fileFirst[f] as number) + 1;
+			if (work >= chunk) {
+				work = 0;
+				yield;
+			}
 		}
 	fileFirst[F] = nu;
-	yield;
 	let size = 0;
 	for (const { seg } of parts) size += seg.postings.byteLength;
 	const w = new Bytes(size + 64);
-	const terms: string[] = [];
-	const dfs = new U32(1 << 16);
-	const offs = new U32(1 << 16);
-	let work = 0;
-	for (const [term, holders] of unionTerms(parts.map((p) => p.seg.terms))) {
+	const dict = new DictWriter();
+	// Which terms of each part are endings, per part and term: -1, not one; -2, one; then the merged ending
+	// it is, once written. A term is an ending or not by its spelling alone, so the first part holding it
+	// says.
+	const endingAt: Int32Array[] = [];
+	const step = cheap(chunk);
+	for (const { seg } of parts) {
+		const at = new Int32Array(seg.termCount).fill(-1);
+		for (let e = 0; e < seg.table.endingCount; e++) {
+			at[seg.table.ending(e)] = -2;
+			if (e % step === step - 1) yield;
+		}
+		endingAt.push(at);
+	}
+	const endings = new EndingRun(parts.reduce((n, { seg }) => n + seg.table.endingCount, 0));
+	// Each part read by a cursor of its own: queries between steps read the segments through their own
+	// readers and move nothing here.
+	const cursors = parts.map(({ seg }) => seg.table.cursor());
+	const union = new TermUnion(cursors);
+	const at = { pos: 0, value: 0 };
+	// The fewest units shared along the terms left out since the last written: what the next shares with it.
+	let gone = Number.POSITIVE_INFINITY;
+	while (union.next()) {
+		const top = union.top as DictCursor;
+		const held = union.holders;
 		const start = w.length;
 		let df = 0;
 		let prev = -1;
-		for (const [i, t] of holders) {
-			const { seg } = parts[i] as DocMergePart;
+		for (let k = 0; k < held.length; k++) {
+			const i = held[k] as number;
+			const c = cursors[i] as DictCursor;
 			const m = remap[i] as Int32Array;
-			const p = seg.postings;
-			let pos = seg.postingOff[t] as number;
-			const end = seg.postingOff[t + 1] as number;
-			work += end - pos;
+			const p = (parts[i] as DocMergePart).seg.postings;
+			const end = c.postingEnd;
+			work += end - c.postingStart;
 			if (clean[i]) {
 				// Byte copy: the first value carries the gap from the previous part's last unit.
-				let b = p[pos++] as number;
-				let v = b & 0x7f;
-				for (let sh = 7; b & 0x80; sh += 7) v |= ((b = p[pos++] as number) & 0x7f) << sh;
-				v >>>= 0;
-				const first = m[v >>> 1] as number;
-				w.varint((first - prev - 1) * 2 + (v & 1));
-				w.copy(p, pos, end);
-				df += seg.df[t] as number;
-				prev = m[lastUnit(seg, t)] as number;
+				at.pos = c.postingStart;
+				firstValue(p, at);
+				const first = m[at.value >>> 1] as number;
+				w.varint((first - prev - 1) * 2 + (at.value & 1));
+				w.copy(p, at.pos, end);
+				df += c.df;
+				// Where the list ends, for the gap to the next part's list: none for the last part holding the term.
+				if (k + 1 < held.length) prev = m[lastUnit(p, c.postingStart, end)] as number;
 				continue;
 			}
-			let u = -1;
-			while (pos < end) {
-				let b = p[pos++] as number;
-				let v = b & 0x7f;
-				for (let sh = 7; b & 0x80; sh += 7) v |= ((b = p[pos++] as number) & 0x7f) << sh;
-				v >>>= 0;
-				let tf = 1;
-				if (v & 1) {
-					b = p[pos++] as number;
-					tf = b & 0x7f;
-					for (let sh = 7; b & 0x80; sh += 7) tf |= ((b = p[pos++] as number) & 0x7f) << sh;
-					tf += 2;
-				}
-				u += (v >>> 1) + 1;
-				const n = m[u] as number;
+			const r = { pos: c.postingStart, unit: -1, tf: 0 };
+			while (r.pos < end) {
+				readPosting(p, r);
+				const n = m[r.unit] as number;
 				if (n < 0) continue;
-				writePosting(w, n - prev - 1, tf);
+				writePosting(w, n - prev - 1, r.tf);
 				prev = n;
 				df++;
 			}
@@ -772,23 +568,41 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 		if (!df) {
 			// Every posting was a dead file's: the term is gone, as a build would not have it.
 			w.length = start;
+			gone = Math.min(gone, union.shared);
 			continue;
 		}
-		terms.push(term);
-		dfs.push(df);
-		offs.push(start);
+		if ((endingAt[held[0] as number] as Int32Array)[top.t] !== -1) {
+			const e = endings.add(dict.size, top.units, top.length);
+			for (let k = 0; k < held.length; k++)
+				(endingAt[held[k] as number] as Int32Array)[(cursors[held[k] as number] as DictCursor).t] = e;
+		}
+		dict.addFrom(top, Math.min(gone, union.shared), df, w.length - start);
+		gone = Number.POSITIVE_INFINITY;
 		if (work >= chunk) {
 			work = 0;
 			yield;
 		}
 	}
-	offs.push(w.length);
-	const packed = yield* packSteps(terms);
-	return write(
+	// Each part's endings in its order, as merged endings (a term every posting of was dropped has none);
+	// merged, the order a build of the same files gives the same terms.
+	const lists: Int32Array[] = [];
+	for (let i = 0; i < parts.length; i++) {
+		const { table } = (parts[i] as DocMergePart).seg;
+		const at = endingAt[i] as Int32Array;
+		const list = new Int32Array(table.endingCount);
+		let n = 0;
+		for (let e = 0; e < table.endingCount; e++) {
+			const j = at[table.ending(e)] as number;
+			if (j >= 0) list[n++] = j;
+			if (e % step === step - 1) yield;
+		}
+		lists.push(list.subarray(0, n));
+	}
+	const packed = yield* endings.packed(lists, dict.size, chunk);
+	return yield* writeSteps(
 		{
-			terms,
-			df: dfs.a.slice(0, dfs.n),
-			postingOff: offs.a.slice(0, offs.n),
+			dict: dict.finish(packed),
+			terms: dict.size,
 			postings: w.view(),
 			unitLen,
 			unitFile,
@@ -804,7 +618,7 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 			stats,
 			fileLangs,
 		},
-		packed,
+		chunk,
 	);
 };
 

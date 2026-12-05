@@ -5,7 +5,6 @@ import {
 	exactTerm,
 	expand,
 	markTerms,
-	reversedTerms,
 	rootGroup,
 	weightIn,
 	wordLimits,
@@ -174,7 +173,7 @@ export class JetEngine implements SearchEngine {
 	/** Build what queries will need ahead of them (the reversed terms for compounds), e.g. when idle after a load. */
 	warm(): void {
 		if (!this.config.stemming.some((l) => COMPOUND_LANGS.has(l))) return;
-		for (const s of this.segs) reversedTerms(s.seg);
+		for (const s of this.segs) s.seg.table.endings();
 	}
 
 	get size(): number {
@@ -325,13 +324,13 @@ export class JetEngine implements SearchEngine {
 		// Each word's own expansions in every part, and in how many notes they occur (for TYPOS_BELOW).
 		const isLast = (i: number): boolean => q.lastIsPrefix && i === n - 1;
 		const own = parts.map((part) =>
-			q.words.map((w, i) => expand(part.seg, w, isLast(i), this.config, false, wordLimits(q, w))),
+			q.words.map((w, i) => expand(part.seg.table, w, isLast(i), this.config, false, wordLimits(q, w))),
 		);
 		const typos = q.words.map((_, i) => this.liveNotes(parts, own, i) < TYPOS_BELOW);
 		const rare = q.words.map((w) => {
 			let notes = 0;
 			for (const { seg } of parts) {
-				const t = exactTerm(seg, w);
+				const t = exactTerm(seg.table, w);
 				if (t >= 0) notes += seg.df[t] as number;
 			}
 			return notes > 0 && notes < TYPOS_BELOW;
@@ -346,7 +345,7 @@ export class JetEngine implements SearchEngine {
 				s.w++;
 				const touchedW: number[] = [];
 				const exps = typos[i]
-					? expand(seg, word, isLast(i), this.config, true, wordLimits(q, word))
+					? expand(seg.table, word, isLast(i), this.config, true, wordLimits(q, word))
 					: (own[p]?.[i] ?? []);
 				for (const x of exps) {
 					const term = seg.terms[x.t] as string;
@@ -447,7 +446,7 @@ export class JetEngine implements SearchEngine {
 			for (const g of q.groups ?? []) {
 				let docs: Set<number> | null = null;
 				for (const word of g) {
-					const t = exactTerm(seg, word);
+					const t = exactTerm(seg.table, word);
 					const has = new Set<number>();
 					if (t >= 0) {
 						for (let k = seg.metaOff[t] as number, end = seg.metaOff[t + 1] as number; k < end; k++)
@@ -462,7 +461,7 @@ export class JetEngine implements SearchEngine {
 			}
 			// An excluded word goes with its forms (-backup leaves out "backups" too), not its prefixes or near spellings.
 			for (const word of q.excluded)
-				for (const x of expand(seg, word, false, this.config, false, wordLimits(q, word))) {
+				for (const x of expand(seg.table, word, false, this.config, false, wordLimits(q, word))) {
 					if (x.w < EXCLUDE_MIN) continue;
 					const t = x.t;
 					const out = (doc: number): void => {
@@ -535,8 +534,8 @@ export class JetEngine implements SearchEngine {
 			size: this.size,
 			typosBelow: TYPOS_BELOW,
 			expand: (seg: Segment, word: string, isLast: boolean, typos: boolean) =>
-				expand(seg, word, isLast, this.config, typos, wordLimits(q, word)),
-			exactTerm,
+				expand(seg.table, word, isLast, this.config, typos, wordLimits(q, word)),
+			exactTerm: (seg: Segment, word: string) => exactTerm(seg.table, word),
 			liveNotes: (own: Array<Array<Array<{ t: number }>>>, i: number) => this.liveNotes(parts, own, i),
 			locate: (p: string) => {
 				const at = this.ids.get(p);
@@ -598,10 +597,10 @@ export class JetEngine implements SearchEngine {
 		if (!segs.length || !q.words.length) return { text: null, notes: 0 };
 		let changed = false;
 		const words = q.words.map((w) => {
-			if (segs.some((seg) => exactTerm(seg, w) >= 0) || noTypos(w) || w.length < 3) return w;
+			if (segs.some((seg) => exactTerm(seg.table, w) >= 0) || noTypos(w) || w.length < 3) return w;
 			let best: { t: string; df: number; e: number } | null = null;
 			for (const seg of segs)
-				for (const m of typoMatches(seg.terms, w, 2, { limit: 200 })) {
+				for (const m of typoMatches(seg.table, w, 2, { limit: 200 })) {
 					if (m.prefix) continue;
 					const df = seg.df[m.index] as number;
 					if (!best || m.edits < best.e || (m.edits === best.e && df > best.df))
@@ -633,10 +632,10 @@ export class JetEngine implements SearchEngine {
 					return false;
 				};
 				const forms = new Set<number>();
-				const exact = exactTerm(seg, w);
+				const exact = exactTerm(seg.table, w);
 				if (exact >= 0) forms.add(exact);
 				for (const lang of this.config.stemming)
-					if (stemmable(lang, w)) for (const t of rootGroup(seg, lang, STEMMERS[lang](w))) forms.add(t);
+					if (stemmable(lang, w)) for (const t of rootGroup(seg.table, lang, STEMMERS[lang](w))) forms.add(t);
 				for (const t of forms) {
 					for (let k = seg.metaOff[t] as number, end = seg.metaOff[t + 1] as number; k < end; k++)
 						add(seg.metaDocs[k] as number);
@@ -658,7 +657,7 @@ export class JetEngine implements SearchEngine {
 			const { seg, dead } = part;
 			let docs: Set<number> | null = null;
 			for (const w of words) {
-				const t = exactTerm(seg, w);
+				const t = exactTerm(seg.table, w);
 				const has = new Set<number>();
 				if (t >= 0) {
 					for (let k = seg.metaOff[t] as number, end = seg.metaOff[t + 1] as number; k < end; k++)
@@ -781,11 +780,11 @@ export class JetEngine implements SearchEngine {
 		let n = 0;
 		for (const s of this.segs)
 			if (s.seg !== seg) {
-				const t = exactTerm(s.seg, term);
+				const t = exactTerm(s.seg.table, term);
 				if (t >= 0) n += s.seg.df[t] as number;
 			}
 		if (this.delta && this.delta !== seg) {
-			const t = exactTerm(this.delta, term);
+			const t = exactTerm(this.delta.table, term);
 			if (t >= 0) n += this.delta.df[t] as number;
 		}
 		return n;

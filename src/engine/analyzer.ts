@@ -791,7 +791,10 @@ export const arabicBare = (term: string): string | null => {
 };
 
 /** Whether a term is from a script where typos are not tolerated (CJK pairs, segmented scripts). */
-/** One Chinese or Japanese character: indexed inside pairs, so it is looked up as the pairs that hold it. */
+/**
+ * One Chinese or Japanese character: indexed inside pairs, so it is looked up as the pairs that hold it.
+ * Read by `endingMatters`, so stored by the files index: a change needs its `DOC_INDEX_VERSION` bumped.
+ */
 export const cjkChar = (term: string): boolean => [...term].length === 1 && CJK.test(term);
 
 export const noTypos = (term: string): boolean => CJK.test(term) || SEGMENTED.test(term);

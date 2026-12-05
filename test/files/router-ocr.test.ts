@@ -198,7 +198,7 @@ describe("doc router: text from OCR", () => {
 		const r = router(v);
 		await r.diff(v.items(), true);
 		await r.idle();
-		expect(r.langs()).toEqual([]);
+		expect(await r.langs()).toEqual([]);
 		const L = "بتثجحخدذرزسشصضطظعغفقكلمنهي";
 		const arabic = Array.from(
 			{ length: 40 },
@@ -206,7 +206,7 @@ describe("doc router: text from OCR", () => {
 		).join(" ");
 		await r.ocrCommit(commit(v, "Inbox/IMG_1.png", [{ n: 1, label: "image", text: arabic }], [1]));
 		await r.idle();
-		expect(r.langs().map((l) => l.tag)).toEqual(["ar"]);
+		expect((await r.langs()).map((l) => l.tag)).toEqual(["ar"]);
 	});
 
 	it("after Clear, the next listing of the vault builds the index again", async () => {

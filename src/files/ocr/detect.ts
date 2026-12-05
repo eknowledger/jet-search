@@ -24,35 +24,50 @@ const SCRIPTS: ReadonlyArray<[tag: string, re: RegExp]> = [
 const PERSIAN = /[پچژگ]/u;
 const UKRAINIAN = /[іїєґ]/u;
 
+/** Words sorting before this (Latin letters, digits, punctuation) are none of the scripts told apart. */
+export const FIRST_SCRIPT_LETTER = "\u0370";
+
 /** A script counts once this many different words are written in it. */
 export const MIN_WORDS = 20;
 
 export type FoundLang = { tag: string; words: number };
 
+/** Words counted by script, one at a time (`langsOfWords` all at once). */
+export class LanguageCount {
+	private readonly n = new Map<string, number>();
+	private fa = 0;
+	private uk = 0;
+
+	add(w: string): void {
+		// Latin letters, digits and punctuation: most words of most vaults, skipped at once.
+		if (w < FIRST_SCRIPT_LETTER) return;
+		const s = SCRIPTS.find(([, re]) => re.test(w))?.[0];
+		if (!s) return;
+		this.n.set(s, (this.n.get(s) ?? 0) + 1);
+		if (s === "ar" && PERSIAN.test(w)) this.fa++;
+		if (s === "ru" && UKRAINIAN.test(w)) this.uk++;
+	}
+
+	/** The languages the words suggest, most words first (Latin-script languages are never listed). */
+	languages(): FoundLang[] {
+		const n = new Map(this.n);
+		// Japanese is written with kanji too: its Chinese characters count for it once kana are there.
+		if ((n.get("ja") ?? 0) >= MIN_WORDS && n.has("zh")) {
+			n.set("ja", (n.get("ja") ?? 0) + (n.get("zh") ?? 0));
+			n.delete("zh");
+		}
+		if (this.fa >= MIN_WORDS) n.set("fa", this.fa);
+		if (this.uk >= MIN_WORDS) n.set("uk", this.uk);
+		return [...n]
+			.filter(([, v]) => v >= MIN_WORDS)
+			.sort((a, b) => b[1] - a[1])
+			.map(([tag, words]) => ({ tag, words }));
+	}
+}
+
 /** The languages the words suggest, most words first (Latin-script languages are never listed). */
 export const langsOfWords = (words: Iterable<string>): FoundLang[] => {
-	const n = new Map<string, number>();
-	let fa = 0;
-	let uk = 0;
-	for (const w of words) {
-		const c = w.charCodeAt(0);
-		// Latin letters, digits and punctuation: most words of most vaults, skipped at once.
-		if (c < 0x370) continue;
-		const s = SCRIPTS.find(([, re]) => re.test(w))?.[0];
-		if (!s) continue;
-		n.set(s, (n.get(s) ?? 0) + 1);
-		if (s === "ar" && PERSIAN.test(w)) fa++;
-		if (s === "ru" && UKRAINIAN.test(w)) uk++;
-	}
-	// Japanese is written with kanji too: its Chinese characters count for it once kana are there.
-	if ((n.get("ja") ?? 0) >= MIN_WORDS && n.has("zh")) {
-		n.set("ja", (n.get("ja") ?? 0) + (n.get("zh") ?? 0));
-		n.delete("zh");
-	}
-	if (fa >= MIN_WORDS) n.set("fa", fa);
-	if (uk >= MIN_WORDS) n.set("uk", uk);
-	return [...n]
-		.filter(([, v]) => v >= MIN_WORDS)
-		.sort((a, b) => b[1] - a[1])
-		.map(([tag, words]) => ({ tag, words }));
+	const count = new LanguageCount();
+	for (const w of words) count.add(w);
+	return count.languages();
 };

@@ -3,9 +3,11 @@ import { tokenize } from "../../src/engine/analyzer";
 import { fieldsFromMarkdown, type NoteInput } from "../../src/engine/fields";
 import { JetEngine } from "../../src/engine/jet-engine";
 import { parseQuery } from "../../src/engine/query";
+import { K1 } from "../../src/engine/segment";
 import { ALL_LANGUAGES, languageBit } from "../../src/engine/language";
-import { DocEngine } from "../../src/files/engine/engine";
+import { type DocHit, type DocHitUnit, DocEngine } from "../../src/files/engine/engine";
 import { dehyphenate, docInput, MAX_FILE_TERMS } from "../../src/files/engine/input";
+import { corpus } from "./corpus";
 import {
 	buildDocSegment,
 	buildSteps,
@@ -64,6 +66,8 @@ const input = (id: number, pages: readonly string[], name = `file${id}`, kind = 
 	);
 
 const bytes = (b: ArrayBuffer): Uint8Array => new Uint8Array(b);
+/** A segment's terms, in order. */
+const termsOf = (seg: DocSegment): string[] => Array.from({ length: seg.termCount }, (_, t) => seg.table.term(t));
 
 const search = (e: DocEngine, text: string, opts = {}) => e.query(parseQuery(text), opts).hits;
 const ids = (e: DocEngine, text: string, opts = {}) => search(e, text, opts).map((h) => h.fileId);
@@ -94,11 +98,11 @@ describe("files segment", () => {
 		];
 		const seg = new DocSegment(buildDocSegment(files));
 		expect([seg.fileCount, seg.unitCount]).toEqual([2, 4]);
-		expect(seg.terms).toEqual(["alpha", "beta", "gamma", "guide", "lantern"]);
-		expect([...seg.df]).toEqual([1, 2, 1, 1, 1]);
+		expect(termsOf(seg)).toEqual(["alpha", "beta", "gamma", "guide", "lantern"]);
+		expect(termsOf(seg).map((_, t) => seg.table.df(t))).toEqual([1, 2, 1, 1, 1]);
 		const post = (t: string): Array<[number, number]> => {
 			const out: Array<[number, number]> = [];
-			seg.forPostings(seg.terms.indexOf(t), (u, tf) => out.push([u, tf]));
+			seg.forPostings(termsOf(seg).indexOf(t), (u, tf) => out.push([u, tf]));
 			return out;
 		};
 		expect(post("alpha")).toEqual([[1, 2]]);
@@ -150,7 +154,7 @@ describe("files segment", () => {
 		let y = once.next();
 		while (!y.done) y = once.next();
 		expect(bytes(x.value)).toEqual(bytes(y.value));
-		expect(new DocSegment(x.value).terms).toEqual([...terms].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+		expect(termsOf(new DocSegment(x.value))).toEqual([...terms].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
 	});
 });
 
@@ -164,6 +168,19 @@ describe("files merge", () => {
 				.map((c, i) => ({ seg: new DocSegment(buildDocSegment(files.slice(cuts[i], c))), dead: null }));
 			expect(bytes(mergeDocSegments(parts))).toEqual(bytes(buildDocSegment(files)));
 		}
+	});
+
+	it("is so for one to twelve parts, Chinese pairs and Thai compounds among the terms", () => {
+		const c = corpus(7, 120);
+		for (const k of [1, 2, 3, 5, 6, 12]) {
+			const per = Math.ceil(c.files.length / k);
+			const parts = Array.from({ length: k }, (_, i) => ({
+				seg: new DocSegment(buildDocSegment(c.files.slice(i * per, (i + 1) * per))),
+				dead: null,
+			}));
+			expect(bytes(mergeDocSegments(parts))).toEqual(bytes(buildDocSegment(c.files)));
+		}
+		expect(() => mergeDocSegments([])).not.toThrow();
 	});
 
 	it("leaves out dead files as a build without them would, terms only they held included", () => {
@@ -182,7 +199,7 @@ describe("files merge", () => {
 				{ seg: new DocSegment(buildDocSegment(b)), dead: deadB },
 			]);
 			expect(bytes(merged)).toEqual(bytes(buildDocSegment(live)));
-			expect(new DocSegment(merged).terms).not.toContain("uniqueword");
+			expect(termsOf(new DocSegment(merged))).not.toContain("uniqueword");
 		}
 	});
 
@@ -352,6 +369,51 @@ describe("files ranking", () => {
 	});
 });
 
+describe("files engine postings", () => {
+	it("reads each posting as the postings format does: every page and count, long gaps and counts too", () => {
+		// One page each, all as long, so a page's score is c * tf / (tf + K1): long gaps between the pages with
+		// the word, and counts from one to past what a byte holds.
+		const LENGTH = 400;
+		const counts = [1, 2, 3, 127, 128, 129, 130, 200, 255, 256, 300, 399];
+		const files: DocFileInput[] = [];
+		for (let id = 1; id <= 600; id++) {
+			const tf = id % 50 === 7 ? (counts[(id / 50) | 0] as number) : 0;
+			const terms = [
+				...Array.from({ length: tf }, () => "walnut"),
+				...Array.from({ length: LENGTH - tf }, () => "filler"),
+			];
+			files.push({
+				fileId: id,
+				kind: 1,
+				mtime: id,
+				size: 1,
+				count: 1,
+				units: [
+					{ n: 0, kind: UnitKind.meta, terms: [`name${id}`] },
+					{ n: 1, kind: UnitKind.body, terms },
+				],
+			});
+		}
+		const e = new DocEngine();
+		e.add(files);
+		const seg = e.segments[0] as DocSegment;
+		const t = seg.table.lowerBound("walnut");
+		const tfOf = new Map<number, number>();
+		seg.forPostings(t, (u, tf) => tfOf.set(seg.fileId[seg.unitFile[u] as number] as number, tf));
+		expect([...tfOf.values()]).toEqual(counts);
+		const hits = search(e, "walnut ", { limit: 100 });
+		expect(hits.map((h) => h.fileId).sort((a, b) => a - b)).toEqual([...tfOf.keys()]);
+		const f = (tf: number): number => tf / (tf + K1);
+		const [first] = hits as [DocHit];
+		for (const h of hits) {
+			const want =
+				((h.units[0] as DocHitUnit).score / (first.units[0] as DocHitUnit).score) *
+				f(tfOf.get(first.fileId) as number);
+			expect(f(tfOf.get(h.fileId) as number)).toBeCloseTo(want, 5);
+		}
+	});
+});
+
 describe("files engine updates", () => {
 	const files = randomFiles(7, 30).map((f) => input(f.id, f.pages));
 	const queries = (() => {
@@ -371,6 +433,23 @@ describe("files engine updates", () => {
 				search(e, q, { limit: 10 }).map((h) => [h.fileId, h.units.map((u) => u.n), h.score.toFixed(4)]),
 			),
 		);
+
+	it("lets go of its query scratch when resting, and answers the same after", () => {
+		const e = new DocEngine();
+		e.add(files.slice(0, 15));
+		e.add(files.slice(15));
+		expect(e.scratchBytes).toBe(0);
+		const before = answers(e);
+		const units = e.segments.reduce((n, s) => n + s.unitCount, 0);
+		expect(e.scratchBytes).toBeGreaterThan(units * 26);
+		// Only when it takes that much.
+		const bytes = e.scratchBytes;
+		e.rest(bytes + 1);
+		expect(e.scratchBytes).toBe(bytes);
+		e.rest(bytes);
+		expect(e.scratchBytes).toBe(0);
+		expect(answers(e)).toEqual(before);
+	});
 
 	it("answers the same after batches are merged, and after a save and load", () => {
 		const one = new DocEngine();

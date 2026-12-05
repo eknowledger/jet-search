@@ -4,6 +4,8 @@ import { cutExcerpt, hasPhrase } from "../../excerpt/excerpt";
 import { DocEngine } from "../engine/engine";
 import { type DocFileInput, DocSegment, UnitKind } from "../engine/segment";
 import { docInput, docInputSteps } from "../engine/input";
+import { current, upgradable, upgradeSteps } from "../engine/upgrade";
+import { type KeyedList, keysOf, unionKeys } from "../engine/steps";
 import { FALLBACK_MAX_BYTES, limitsFor, readCost, readsByRanges, sizeLimit } from "../pool/budget";
 import { calibrate, type Estimate, estimateWork, readMs } from "../pool/estimate";
 import { inProcessWorker } from "../pool/local";
@@ -24,10 +26,10 @@ import type {
 	SkippedFile,
 } from "./protocol";
 import { ReadQueue } from "./queue";
-import type { Commit, DocStore, FileRow, Manifest } from "./store";
+import type { Commit, DocStore, FileRow, Manifest, Opened } from "./store";
 import { wordsFor } from "../meaning/question";
 import { isQuestion } from "../../meaning/question";
-import { type FoundLang, langsOfWords } from "../ocr/detect";
+import { FIRST_SCRIPT_LETTER, type FoundLang, LanguageCount } from "../ocr/detect";
 import { MeaningRoute } from "../meaning/route";
 import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackText } from "./textstore";
 
@@ -47,7 +49,8 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
  */
 
 /**
- * Bump when the index layout or what goes into it changes: an older index is cleared and rebuilt.
+ * Bump when the index layout or what goes into it changes: an older index is cleared and rebuilt (one whose
+ * segments only changed layout is rewritten at open, see `UPGRADABLE_VERSION`).
  * 2: the words as notes now index them (digits of every script as 0 to 9, a hamza before و on a و seat, the
  * Arabic article only on a plain alef, Hebrew abbreviations and prefixes, Persian
  * words joined by a zero-width non-joiner also in parts, ä ö ü also as ae oe ue, traditional Chinese as
@@ -57,11 +60,27 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
  * ຼ, Chinese forms, elision, Vietnamese tones, kana, Thai sara am, checksums, Persian and Arabic spellings).
  * 5: an Office or EPUB file's author, publisher and description in the properties unit too.
  * 6: each file's languages, for word forms.
+ * 7: the terms in blocks read from the bytes (not decoded at open), and the terms found by their ending.
  */
-export const DOC_INDEX_VERSION = 6;
+export const DOC_INDEX_VERSION = 7;
+/** An index of this version is rewritten in this one at open (its segments' layout), not read again. */
+const UPGRADABLE_VERSION = 6;
+/**
+ * After this long without a query the engine lets go of its query scratch, when it takes `REST_BYTES` or
+ * more; the next query makes it again.
+ */
+export const REST_MS = 60_000;
+/**
+ * Scratch this big is let go when the engine rests: 16 MB, about 600,000 pages. Making it again costs
+ * the next query about 1.3 ms at 300,000 pages (8 MB), 5 ms at a million (26 MB) and 14 ms at 3 million
+ * (78 MB); at 65,000 pages (1.8 MB) it would cost 1 to 3 ms to save next to nothing.
+ */
+export const REST_BYTES = 16 * 1024 * 1024;
 /** Rows recorded per step of a catch-up or a change: 2,000 at once held a query for about 20 ms. */
 const UPSERT_STEP = 250;
 
+/** Words the languages walk takes between looks at the clock: about 1.5 ms of them on 2 million terms. */
+const LANGS_STEP = 1000;
 /** Files read per segment, and terms, at most: a batch is committed when either is reached. */
 const BATCH_FILES = 64;
 const BATCH_TERMS = 250_000;
@@ -134,6 +153,10 @@ export type DocRouterDeps = {
 	chunk?: number;
 	/** False in a window that is not the vault's writer: it answers queries and writes nothing. */
 	writer?: boolean;
+	/** Call `fn` in about `ms` (the engine's scratch is let go once queries stop). */
+	later?: (fn: () => void, ms: number) => void;
+	/** Query scratch let go when the engine rests: this big or bigger (see `REST_BYTES`). */
+	restBytes?: number;
 };
 
 type Timers = { setTimeout(fn: () => void, ms: number): unknown };
@@ -264,6 +287,8 @@ export class DocRouter {
 			batchTerms: BATCH_TERMS,
 			chunk: 20_000,
 			writer: true,
+			later: (fn, ms) => (self as unknown as Timers).setTimeout(fn, ms),
+			restBytes: REST_BYTES,
 			...deps,
 		};
 		this.neverPaths = new Set(deps.never ?? []);
@@ -322,10 +347,21 @@ export class DocRouter {
 
 	private async load(): Promise<void> {
 		const o = await this.d.store.open();
-		if (o.manifest && o.manifest.version !== DOC_INDEX_VERSION) {
-			// Another layout: start again (the files are read again).
-			await this.d.store.clear();
-			return;
+		if (o.manifest && (o.manifest.version !== DOC_INDEX_VERSION || o.manifest.upgrading)) {
+			// Rewritten in this layout from its own bytes (or on from where a closed window left that), nothing
+			// read again. Another layout, or one that cannot be rewritten (a segment cut short, no room to store
+			// it): start again, the files read again.
+			const upgradable = o.manifest.version === UPGRADABLE_VERSION || o.manifest.version === DOC_INDEX_VERSION;
+			const kept =
+				upgradable &&
+				(await this.upgrade(o).then(
+					() => true,
+					() => false,
+				));
+			if (!kept) {
+				await this.d.store.clear();
+				return;
+			}
 		}
 		let nextFile = o.manifest?.nextFile ?? 1;
 		let nextSegment = o.manifest?.nextSegment ?? 1;
@@ -343,7 +379,15 @@ export class DocRouter {
 			dead.push(o.manifest?.dead[i] ?? []);
 			ids.push(id);
 		});
-		this.engine.load({ segments, dead });
+		try {
+			this.engine.load({ segments, dead });
+		} catch {
+			// A segment that cannot be read (cut short, or not a files segment): start again, the files read again.
+			await this.d.store.clear();
+			this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment: 1 };
+			this.updatedAt = null;
+			return;
+		}
 		this.commits++;
 		this.engine.segments.forEach((s, i) => this.segIds.set(s, ids[i] as number));
 		this.storedSegments = new Set(ids);
@@ -386,6 +430,37 @@ export class DocRouter {
 			if (!this.engine.has(r.id) && r.state !== "indexed") this.names.set(r.id, docInput(statOf(r), null));
 		await this.d.store.putFiles(fixed);
 		await this.d.store.deleteSegments(o.orphans);
+	}
+
+	/**
+	 * An index of the version before this one: its segments rewritten in this layout, in steps. Each is
+	 * stored as soon as it is rewritten, marked as an upgrade under way (`upgrading`, with this version, so
+	 * an older plugin starts it again), so a window closed halfway carries on from there; the mark goes
+	 * last. Each old segment's bytes are let go as its rewrite replaces them (the store opened them all).
+	 * Its files, text and OCR results stay as they are. Throws when a segment is in neither layout or
+	 * cannot be read or stored (the index is then started again).
+	 */
+	private async upgrade(o: Opened): Promise<void> {
+		const manifest = o.manifest as Manifest;
+		const live = manifest.segments.filter((id) => o.segments.has(id));
+		const old = live.filter((id) => !current(o.segments.get(id) as ArrayBuffer));
+		if (!old.every((id) => upgradable(o.segments.get(id) as ArrayBuffer)))
+			throw new Error("a files index segment of another layout");
+		manifest.version = DOC_INDEX_VERSION;
+		manifest.upgrading = true;
+		for (const id of old) {
+			const g = upgradeSteps(o.segments.get(id) as ArrayBuffer, this.d.chunk);
+			let step = g.next();
+			while (!step.done) {
+				await this.pace();
+				step = g.next();
+			}
+			o.segments.set(id, step.value);
+			// A window that is not the writer searches the rewritten index and leaves storing it to the writer.
+			if (this.d.writer) await this.d.store.commit({ manifest, putSegments: [[id, step.value]] });
+		}
+		delete manifest.upgrading;
+		if (this.d.writer) await this.d.store.commit({ manifest });
 	}
 
 	private liveIds(): number[] {
@@ -902,13 +977,28 @@ export class DocRouter {
 	private commits = 0;
 	private langsSeen: { at: number; langs: FoundLang[] } | null = null;
 
-	/** The languages the indexed words are written in (scripts only); worked out again after a commit. */
-	langs(): FoundLang[] {
-		if (this.langsSeen && this.langsSeen.at === this.commits) return this.langsSeen.langs;
-		const words = new Set<string>();
-		for (const s of this.engine.segments) for (const t of s.terms) words.add(t);
-		const langs = langsOfWords(words);
-		this.langsSeen = { at: this.commits, langs };
+	/**
+	 * The languages the indexed words are written in (scripts only); worked out again after a commit. Each
+	 * segment's terms from the first letter of another script on are walked together, each word once, in
+	 * steps: queries are answered between them (2 million terms take about 0.7 s).
+	 */
+	async langs(): Promise<FoundLang[]> {
+		const at = this.commits;
+		if (this.langsSeen && this.langsSeen.at === at) return this.langsSeen.langs;
+		// Each segment read by a reader of its own: queries between the steps read through the segment's.
+		const lists: KeyedList[] = this.engine.segments.map((s) => {
+			const table = s.table.fork();
+			const from = table.lowerBound(FIRST_SCRIPT_LETTER);
+			return { size: s.termCount - from, key: (i) => table.term(from + i) };
+		});
+		const count = new LanguageCount();
+		let n = 0;
+		for (const w of keysOf(unionKeys(lists))) {
+			count.add(w);
+			if (++n % LANGS_STEP === 0) await this.pace();
+		}
+		const langs = count.languages();
+		this.langsSeen = { at, langs };
 		return langs;
 	}
 
@@ -1165,11 +1255,33 @@ export class DocRouter {
 		return { ...r, hits };
 	}
 
+	/** When the last query came, and whether a check for rest is due. */
+	private lastQuery = 0;
+	private restDue = false;
+
+	/** Let the engine rest once no query has come for `REST_MS`. */
+	private restLater(): void {
+		this.lastQuery = this.d.now();
+		if (this.restDue) return;
+		this.restDue = true;
+		const check = (): void => {
+			const quiet = this.d.now() - this.lastQuery;
+			if (quiet < REST_MS) {
+				this.d.later(check, REST_MS - quiet);
+				return;
+			}
+			this.restDue = false;
+			this.engine.rest(this.d.restBytes);
+		};
+		this.d.later(check, REST_MS);
+	}
+
 	query(
 		text: string,
 		opts: { limit?: number; kinds?: readonly string[]; seq?: number; meaning?: boolean } = {},
 	): DocQueryReply {
 		const t = this.d.now();
+		this.restLater();
 		// A question's words route leaves its stop words out.
 		const words = wordsFor(text);
 		const q = parseQuery(words);

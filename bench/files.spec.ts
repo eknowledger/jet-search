@@ -1,7 +1,8 @@
 /**
- * The files engine at scale: build in batches, merge, size, query speed by class, ranking parity with
- * the notes engine and known-item finds. Pages are cut from a token stream as long PDFs are: files of
- * a log-normal page count (mean 25), pages of about 420 tokens.
+ * The files engine at scale: build in batches, merge (all, and four small segments as the worker merges
+ * them), size, query speed by class, ranking parity with the notes engine and known-item finds. Pages are
+ * cut from a token stream as long PDFs are: files of a log-normal page count (mean 25), pages of about 420
+ * tokens.
  *   node scripts/bench.mjs files [tokens] [--verify] [--parity] [--out file.json] [--save index] [--index index]
  * With JET_FILES_CORPUS set to a folder holding tokens.u32 (term ids), vocab.txt (one term per line)
  * and sources.json ([[start, end], ...] per source text), the text is real; without it, invented words
@@ -173,10 +174,20 @@ const merged = saved
 	? new Uint8Array(readFileSync(saved)).buffer
 	: mergeDocSegments(segs.map((b) => ({ seg: new DocSegment(b), dead: null })));
 const mergeMs = now() - s;
+// The merge the worker does most: its small segments, four at a time.
+gc();
+s = now();
+if (segs.length >= 4) mergeDocSegments(segs.slice(0, 4).map((b) => ({ seg: new DocSegment(b), dead: null })));
+const merge4Ms = segs.length >= 4 ? now() - s : 0;
 const saveTo = at("--save");
 if (saveTo) writeFileSync(saveTo, new Uint8Array(merged));
 const seg = new DocSegment(merged);
-result.build = { segments: segs.length, buildMs: Math.round(buildMs), mergeMs: Math.round(mergeMs) };
+result.build = {
+	segments: segs.length,
+	buildMs: Math.round(buildMs),
+	mergeMs: Math.round(mergeMs),
+	merge4Ms: Math.round(merge4Ms),
+};
 result.size = {
 	MiB: mib(merged.byteLength),
 	postingsMiB: mib(seg.postings.byteLength),
@@ -204,10 +215,12 @@ s = now();
 engine.query(q([vocab[corpus.tokens[0] as number] as string]));
 result.firstQueryMs = Math.round(now() - s);
 
-// Query classes. Each query is timed 5 times: its own cost is the best run; all runs also count.
+// Query classes. Every class's queries run once untimed first (else the first class timed pays for the
+// engine's warm-up), then each query is timed 5 times: its own cost is the best run; all runs also count.
 const r = rng(7);
-const terms = seg.terms;
-const df = seg.df;
+// The terms as strings, to pick queries from (the engine reads them from the bytes).
+const terms = Array.from({ length: seg.termCount }, (_, t) => seg.table.term(t));
+const df = Uint32Array.from(terms, (_, t) => seg.table.df(t));
 const byDf = Array.from({ length: terms.length }, (_, i) => i).sort((a, b) => (df[b] as number) - (df[a] as number));
 const U = seg.unitCount;
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)] as T;
@@ -257,11 +270,12 @@ const classes: Record<string, () => Query> = {
 };
 const speed: Record<string, { p50: number; p95: number; allP95: number }> = {};
 let worst = 0;
-for (const [name, make] of Object.entries(classes)) {
+const sets = Object.entries(classes).map(([name, make]) => [name, Array.from({ length: N }, make)] as const);
+for (const [, queries] of sets) for (const query of queries) engine.query(query, { limit: 50 });
+for (const [name, queries] of sets) {
 	const best: number[] = [];
 	const all: number[] = [];
-	for (let k = 0; k < N; k++) {
-		const query = make();
+	for (const query of queries) {
 		let b = Infinity;
 		for (let rep = 0; rep < 5; rep++) {
 			const a = now();

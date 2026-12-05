@@ -160,6 +160,13 @@ class Scratch {
 			this.fNorm[f] = K1 * (1 - B_FILE + (B_FILE * (seg.fileLen[f] as number)) / Math.max(1, avgFile));
 	}
 
+	/** Bytes the arrays take. */
+	get byteLength(): number {
+		let n = 0;
+		for (const v of Object.values(this)) if (ArrayBuffer.isView(v)) n += v.byteLength;
+		return n;
+	}
+
 	constructor(units: number, files: number) {
 		this.uNorm = new Float32Array(units);
 		this.uK = new Float32Array(units);
@@ -188,6 +195,47 @@ class Scratch {
 		this.fullQ = new Uint32Array(files);
 	}
 }
+
+/**
+ * A term a word expands to, across segments: what it counts (the best of its expansions, as `Expansion`:
+ * a language's word form, gate `m`, counts `w` in files of that language, `w0` elsewhere), the units
+ * holding it in all of them, where it is in each, and its spelling.
+ */
+type TermGroup = {
+	w: number;
+	e: number;
+	m: number;
+	w0: number;
+	df: number;
+	at: Array<[number, number]>;
+	term: string;
+};
+
+/** Each segment's expansions of a word (`own[p]`) as terms by spelling, in the order first met. */
+const bySpelling = (own: readonly Expansion[][], parts: readonly Part[]): Map<string, TermGroup> => {
+	const byTerm = new Map<string, TermGroup>();
+	own.forEach((exps, p) => {
+		const terms = (parts[p] as Part).seg.table;
+		for (const x of exps) {
+			const term = x.term ?? terms.term(x.t);
+			const df = terms.df(x.t);
+			const cur = byTerm.get(term);
+			if (!cur) byTerm.set(term, { w: x.w, e: x.e, m: x.m, w0: x.w0, df, at: [[p, x.t]], term });
+			else {
+				cur.at.push([p, x.t]);
+				cur.df += df;
+				if (x.w0 > cur.w0) cur.w0 = x.w0;
+				if (x.w > cur.w) {
+					cur.w = x.w;
+					cur.e = x.e;
+					cur.m = x.m;
+				} else if (x.w === cur.w && cur.m) cur.m = x.m ? cur.m | x.m : 0;
+				if (cur.m && cur.w0 >= cur.w) cur.m = 0;
+			}
+		}
+	});
+	return byTerm;
+};
 
 /** A segment with its tombstones (files deleted or replaced since it was built). */
 type Part = { seg: DocSegment; dead: Uint8Array; deadFiles: number; deadUnits: number; scratch: Scratch | null };
@@ -338,6 +386,22 @@ export class DocEngine {
 		});
 	}
 
+	/**
+	 * Let go of each segment's query scratch (about 26 bytes a unit, 80 a file) until the next query, which
+	 * makes it again: for an index left alone a while, when all of it takes `minBytes` or more.
+	 */
+	rest(minBytes = 0): void {
+		if (this.scratchBytes < minBytes) return;
+		for (const p of this.parts) p.scratch = null;
+	}
+
+	/** Bytes of query scratch held now. */
+	get scratchBytes(): number {
+		let n = 0;
+		for (const p of this.parts) n += p.scratch?.byteLength ?? 0;
+		return n;
+	}
+
 	/** The segments as they are (for the store and tests). */
 	get segments(): readonly DocSegment[] {
 		return this.parts.map((p) => p.seg);
@@ -401,48 +465,22 @@ export class DocEngine {
 		for (let i = 0; i < n; i++) {
 			const word = q.words[i] as string;
 			const lim = wordLimits(q, word, limits);
-			let own = parts.map((p) => expand(p.seg, word, isLast(i), this.config, false, lim));
+			let own = parts.map((p) => expand(p.seg.table, word, isLast(i), this.config, false, lim));
+			let byTerm = bySpelling(own, parts);
 			let held = 0;
-			own.forEach((exps, p) => {
-				for (const x of exps) held += (parts[p] as Part).seg.df[x.t] as number;
-			});
+			for (const x of byTerm.values()) held += x.df;
 			// Near spellings only for a word the index does not hold as typed: "γάτα" does not bring in "γάλα".
 			const asTyped = own.some((exps) => exps.some((x) => x.w >= EXACT_MIN && x.e === 0));
-			if (held < TYPOS_BELOW && !asTyped)
-				own = parts.map((p) => expand(p.seg, word, isLast(i), this.config, true, lim));
-			// The word's terms across segments, by spelling: one idf per term for every segment.
-			// A language's word form (gate `m`) counts `w` in files of that language, `w0` elsewhere (see `Expansion`).
-			const byTerm = new Map<
-				string,
-				{ w: number; e: number; m: number; w0: number; at: Array<[number, number]> }
-			>();
-			own.forEach((exps: Expansion[], p) => {
-				const terms = (parts[p] as Part).seg.terms;
-				for (const x of exps) {
-					const term = terms[x.t] as string;
-					const cur = byTerm.get(term);
-					if (!cur) byTerm.set(term, { w: x.w, e: x.e, m: x.m, w0: x.w0, at: [[p, x.t]] });
-					else {
-						cur.at.push([p, x.t]);
-						if (x.w0 > cur.w0) cur.w0 = x.w0;
-						if (x.w > cur.w) {
-							cur.w = x.w;
-							cur.e = x.e;
-							cur.m = x.m;
-						} else if (x.w === cur.w && cur.m) cur.m = x.m ? cur.m | x.m : 0;
-						if (cur.m && cur.w0 >= cur.w) cur.m = 0;
-					}
-				}
-			});
+			if (held < TYPOS_BELOW && !asTyped) {
+				own = parts.map((p) => expand(p.seg.table, word, isLast(i), this.config, true, lim));
+				byTerm = bySpelling(own, parts);
+			}
 			// A typo candidate held by one unit in the whole index is noise (OCR makes such words), not a word,
 			// unless it is all there is: a rare word typed one letter off ("Railcrad") still finds its file.
-			let lone: [string, { w: number; e: number; m: number; w0: number; at: Array<[number, number]> }] | null =
-				null;
+			let lone: [string, TermGroup] | null = null;
 			for (const [term, x] of byTerm) {
 				if (x.e === 0) continue;
-				let df = 0;
-				for (const [p, t] of x.at) df += (parts[p] as Part).seg.df[t] as number;
-				if (df >= TYPO_MIN_DF) continue;
+				if (x.df >= TYPO_MIN_DF) continue;
 				byTerm.delete(term);
 				if (!lone || x.e < lone[1].e || (x.e === lone[1].e && x.w > lone[1].w)) lone = [term, x];
 			}
@@ -451,9 +489,8 @@ export class DocEngine {
 			const single = byTerm.size === 1;
 			let pageMax = 0;
 			let fileMax = 0;
-			for (const [term, x] of byTerm) {
-				let dfU = 0;
-				for (const [p, t] of x.at) dfU += (parts[p] as Part).seg.df[t] as number;
+			for (const x of byTerm.values()) {
+				const dfU = x.df;
 				const idfU = Math.log(1 + (NU - dfU + 0.5) / (dfU + 0.5));
 				const E = ++this.e;
 				const wIdf = x.w * idfU;
@@ -464,10 +501,12 @@ export class DocEngine {
 					const { seg, dead } = parts[p] as Part;
 					const s = (parts[p] as Part).scratch as Scratch;
 					const post = seg.postings;
-					let pos = seg.postingOff[t] as number;
-					const end = seg.postingOff[t + 1] as number;
+					let pos = seg.table.postingStart(t);
+					const end = seg.table.postingEnd(t);
 					let u = -1;
 					while (pos < end) {
+						// A posting as `readPosting` reads it (see `postings.ts`), with locals: this loop runs for every
+						// posting a query reads, and a reader's state in an object costs it 10 to 15 %.
 						let b = post[pos++] as number;
 						let v = b & 0x7f;
 						for (let sh = 7; b & 0x80; sh += 7) v |= ((b = post[pos++] as number) & 0x7f) << sh;
@@ -511,7 +550,7 @@ export class DocEngine {
 					}
 				}
 				if (!filesWith) continue;
-				matchedTerms.add(term);
+				matchedTerms.add(x.term);
 				const idfF = Math.log(1 + (NF - filesWith + 0.5) / (filesWith + 0.5));
 				pageMax = Math.max(pageMax, x.w * idfU);
 				fileMax = Math.max(fileMax, x.w * idfF);
@@ -592,7 +631,7 @@ export class DocEngine {
 			const { seg } = p;
 			// An excluded word goes with its forms (-backup leaves out "backups" too).
 			for (const word of q.excluded)
-				for (const x of expand(seg, word, false, this.config, false, wordLimits(q, word)))
+				for (const x of expand(seg.table, word, false, this.config, false, wordLimits(q, word)))
 					if (x.w >= EXCLUDE_MIN)
 						seg.forPostings(x.t, (u) => {
 							const f = seg.unitFile[u] as number;
@@ -601,7 +640,7 @@ export class DocEngine {
 			for (const g of q.groups ?? []) {
 				let has = null as Set<number> | null;
 				for (const word of g) {
-					const t = exactTerm(seg, word);
+					const t = exactTerm(seg.table, word);
 					const these = new Set<number>();
 					if (t >= 0) seg.forPostings(t, (u) => these.add(seg.unitFile[u] as number));
 					has = has ? new Set([...has].filter((f: number) => these.has(f))) : these;
