@@ -9,10 +9,15 @@ import { reversedKeys, sortedOrder, type UnitKeys } from "./steps";
  * cut in blocks of `BLOCK`:
  *
  *   text     per block: its first term whole (length, code units), then each next term as the code units
- *            it shares with the one before, how many it adds and those (each unit in one to three bytes)
- *   counts   per block: per term, the entries holding it and the bytes of its postings (varints)
+ *            it shares with the one before, how many it adds (one byte when under 15 and 16, the high
+ *            half 15 then two varints otherwise) and those (each unit in one to three bytes)
+ *   dfs      per term, the entries holding it in a byte (255: as many or more, and the term with its
+ *            count in `dfOver`, by term)
+ *   counts   per block: per term held more than once, the bytes of its postings (a varint); a term held
+ *            once has one posting, whose bytes say where it ends
  *   blocks   per block: where its text and counts start, and where its first term's postings start
- *   endings  the terms a lookup by ending can find (see `endingMatters`), sorted by reversed spelling
+ *   endings  the terms a lookup by ending can find (see `endingMatters`), sorted by reversed spelling,
+ *            three bytes each (four for 16 million terms or more)
  *
  * A lookup by key searches the blocks' first terms, then reads one block. The last block read is kept
  * decoded, so terms read in order cost a block each 16 terms.
@@ -32,12 +37,29 @@ const ROW = 3;
  */
 export type TermView = { codes: Uint16Array; from: number; length: number; shared: number };
 
+/** Counts this big or bigger are kept in `dfOver`. */
+const DF_BYTE = 255;
+/** A term header in one byte: the units shared in the high half, below this, the units added in the low. */
+const SHARED_IN_BYTE = 15;
+
+/** Bytes per stored ending for a dictionary of `size` terms. */
+const endingWidth = (size: number): number => (size > 0x1000000 ? 4 : 3);
+
 /** The sections of a dictionary, as they are stored. */
-export type DictSections = { text: Uint8Array; counts: Uint8Array; blocks: Uint32Array; endings: Uint32Array };
+export type DictSections = {
+	text: Uint8Array;
+	dfs: Uint8Array;
+	dfOver: Uint32Array;
+	counts: Uint8Array;
+	blocks: Uint32Array;
+	endings: Uint8Array;
+};
 
 /** Write a dictionary: terms in order with their counts and posting lengths, then the endings. */
 export class DictWriter {
 	private readonly text = new Bytes(1 << 16);
+	private readonly dfs = new Bytes(1 << 14);
+	private readonly dfOver = new U32(64);
 	private readonly counts = new Bytes(1 << 14);
 	private readonly blocks = new U32(1 << 10);
 	/** The last term's code units, and a term given as a string, as code units. */
@@ -74,12 +96,20 @@ export class DictWriter {
 				const lim = Math.min(this.prevLength, length);
 				while (c < lim && p[c] === codes[from + c]) c++;
 			}
-			w.varint(c);
-			w.varint(length - c);
+			if (c < SHARED_IN_BYTE && length - c < 16) w.byte((c << 4) | (length - c));
+			else {
+				w.byte(SHARED_IN_BYTE << 4);
+				w.varint(c);
+				w.varint(length - c);
+			}
 		}
 		w.units(codes, from + c, from + length);
-		this.counts.varint(df);
-		this.counts.varint(postingBytes);
+		this.dfs.byte(Math.min(df, DF_BYTE));
+		if (df >= DF_BYTE) {
+			this.dfOver.push(this.size);
+			this.dfOver.push(df);
+		}
+		if (df !== 1) this.counts.varint(postingBytes);
 		this.posting += postingBytes;
 		// Kept as the one before the next: its first `c` units are there already.
 		if (length > this.prev.length) {
@@ -98,7 +128,20 @@ export class DictWriter {
 		this.blocks.push(this.text.length);
 		this.blocks.push(this.counts.length);
 		this.blocks.push(this.posting);
-		return { text: this.text.view(), counts: this.counts.view(), blocks: this.blocks.view(), endings };
+		const width = endingWidth(this.size);
+		const packed = new Uint8Array(endings.length * width);
+		for (let i = 0; i < endings.length; i++) {
+			const t = endings[i] as number;
+			for (let b = 0; b < width; b++) packed[i * width + b] = (t >>> (8 * b)) & 0xff;
+		}
+		return {
+			text: this.text.view(),
+			dfs: this.dfs.view(),
+			dfOver: this.dfOver.view(),
+			counts: this.counts.view(),
+			blocks: this.blocks.view(),
+			endings: packed,
+		};
 	}
 }
 
@@ -245,7 +288,7 @@ export class TermDict implements TermTable {
 	private readonly text: Uint8Array;
 	private readonly counts: Uint8Array;
 	private readonly blocks: Uint32Array;
-	private readonly endings: Uint32Array;
+	private readonly endings: Uint8Array;
 	/**
 	 * The block whose first `decoded` terms are in `codes` (each from `starts[j]` to `starts[j + 1]`), and
 	 * where its next term's bytes are.
@@ -255,10 +298,16 @@ export class TermDict implements TermTable {
 	private textPos = 0;
 	private codes = new Uint16Array(512);
 	private readonly starts = new Int32Array(BLOCK + 1);
-	/** The block whose counts are in `dfs` and posting offsets in `posts`. */
+	/** The block whose posting offsets are in `posts`. */
 	private countBlock = -1;
-	private readonly dfs = new Uint32Array(BLOCK);
 	private readonly posts = new Float64Array(BLOCK + 1);
+	private readonly dfs: Uint8Array;
+	private readonly dfOver: Uint32Array;
+	private readonly postings: Uint8Array;
+	/** Bytes per stored ending. */
+	private readonly width: number;
+	/** How many endings are stored. */
+	readonly endingCount: number;
 	/** The view `view` gives. */
 	private readonly current: TermView = { codes: this.codes, from: 0, length: 0, shared: -1 };
 	/** Per term of the decoded block, the units it shares with the one before (-1 for the first). */
@@ -266,19 +315,35 @@ export class TermDict implements TermTable {
 	/** The key a lookup compares with, as code units. */
 	private key = new Uint16Array(64);
 
+	/** Over its sections, and the postings of its segment (whose bytes say where a term held once ends). */
 	constructor(
 		readonly size: number,
 		s: DictSections,
+		postings: Uint8Array,
 	) {
 		this.text = s.text;
+		this.dfs = s.dfs;
+		this.dfOver = s.dfOver;
 		this.counts = s.counts;
 		this.blocks = s.blocks;
 		this.endings = s.endings;
+		this.postings = postings;
+		this.width = endingWidth(size);
+		this.endingCount = s.endings.length / this.width;
 	}
 
 	/** Bytes the dictionary takes in its segment. */
 	get byteLength(): number {
-		return this.text.byteLength + this.counts.byteLength + this.blocks.byteLength + this.endings.byteLength;
+		const s = [this.text, this.dfs, this.dfOver, this.counts, this.blocks, this.endings];
+		return s.reduce((n, x) => n + x.byteLength, 0);
+	}
+
+	/** The `i`th stored ending: a term position. */
+	ending(i: number): number {
+		const e = this.endings;
+		const at = i * this.width;
+		const t = (e[at] as number) | ((e[at + 1] as number) << 8) | ((e[at + 2] as number) << 16);
+		return this.width === 3 ? t : (t | ((e[at + 3] as number) << 24)) >>> 0;
 	}
 
 	/**
@@ -320,8 +385,18 @@ export class TermDict implements TermTable {
 	}
 
 	df(t: number): number {
-		if (t >>> BLOCK_BITS !== this.countBlock) this.loadCounts(t >>> BLOCK_BITS);
-		return this.dfs[t & IN_BLOCK] as number;
+		const d = this.dfs[t] as number;
+		if (d < DF_BYTE) return d;
+		// A term held this often or more: its count by term, in order.
+		const o = this.dfOver;
+		let a = 0;
+		let b = o.length >> 1;
+		while (a < b) {
+			const mid = (a + b) >>> 1;
+			if ((o[2 * mid] as number) < t) a = mid + 1;
+			else b = mid;
+		}
+		return o[2 * a + 1] as number;
 	}
 
 	/** Where term `t`'s postings start, and end. */
@@ -371,16 +446,15 @@ export class TermDict implements TermTable {
 
 	*endingWith(word: string): Generator<number> {
 		const key = reverse(word);
-		const e = this.endings;
 		let a = 0;
-		let b = e.length;
+		let b = this.endingCount;
 		while (a < b) {
 			const mid = (a + b) >>> 1;
-			if (this.endingOrder(e[mid] as number, key) < 0) a = mid + 1;
+			if (this.endingOrder(this.ending(mid), key) < 0) a = mid + 1;
 			else b = mid;
 		}
-		for (let i = a; i < e.length; i++) {
-			const t = e[i] as number;
+		for (let i = a; i < this.endingCount; i++) {
+			const t = this.ending(i);
 			if (this.endingOrder(t, key) !== 0) return;
 			yield t;
 		}
@@ -415,11 +489,6 @@ export class TermDict implements TermTable {
 			}
 		}
 		return k === key.length ? 0 : -1;
-	}
-
-	/** The endings as stored: term positions sorted by reversed spelling (for a merge). */
-	get endingList(): Uint32Array {
-		return this.endings;
 	}
 
 	/**
@@ -479,14 +548,21 @@ export class TermDict implements TermTable {
 		let at = starts[this.decoded] as number;
 		for (let i = this.decoded; i <= j; i++) {
 			let shared = 0;
-			if (i) {
+			let added: number;
+			const h = i ? (x[p++] as number) : SHARED_IN_BYTE << 4;
+			if (h >> 4 < SHARED_IN_BYTE) {
+				shared = h >> 4;
+				added = h & 15;
+			} else {
+				if (i) {
+					let b = x[p++] as number;
+					shared = b & 0x7f;
+					for (let sh = 7; b & 0x80; sh += 7) shared |= ((b = x[p++] as number) & 0x7f) << sh;
+				}
 				let b = x[p++] as number;
-				shared = b & 0x7f;
-				for (let sh = 7; b & 0x80; sh += 7) shared |= ((b = x[p++] as number) & 0x7f) << sh;
+				added = b & 0x7f;
+				for (let sh = 7; b & 0x80; sh += 7) added |= ((b = x[p++] as number) & 0x7f) << sh;
 			}
-			let b = x[p++] as number;
-			let added = b & 0x7f;
-			for (let sh = 7; b & 0x80; sh += 7) added |= ((b = x[p++] as number) & 0x7f) << sh;
 			if (at + shared + added > this.codes.length) this.grow(at + shared + added);
 			const c = this.codes;
 			// `at` is where term i starts: right after term i - 1, whose first `shared` units it repeats.
@@ -518,21 +594,27 @@ export class TermDict implements TermTable {
 	/** Decode the counts of block `k`. */
 	private loadCounts(k: number): void {
 		const x = this.counts;
-		const dfs = this.dfs;
 		const posts = this.posts;
+		const dfs = this.dfs;
+		const q = this.postings;
 		let p = this.blocks[k * ROW + 1] as number;
 		let at = this.blocks[k * ROW + 2] as number;
 		posts[0] = at;
-		const n = Math.min(BLOCK, this.size - k * BLOCK);
+		const first = k * BLOCK;
+		const n = Math.min(BLOCK, this.size - first);
 		for (let j = 0; j < n; j++) {
-			let b = x[p++] as number;
-			let df = b & 0x7f;
-			for (let sh = 7; b & 0x80; sh += 7) df |= ((b = x[p++] as number) & 0x7f) << sh;
-			dfs[j] = df;
-			b = x[p++] as number;
-			let len = b & 0x7f;
-			for (let sh = 7; b & 0x80; sh += 7) len |= ((b = x[p++] as number) & 0x7f) << sh;
-			at += len >>> 0;
+			if (dfs[first + j] === 1) {
+				// One posting: its value, and its count after it when the value's low bit says so.
+				let b = q[at++] as number;
+				const more = b & 1;
+				while (b & 0x80) b = q[at++] as number;
+				if (more) while ((q[at++] as number) & 0x80);
+			} else {
+				let b = x[p++] as number;
+				let len = b & 0x7f;
+				for (let sh = 7; b & 0x80; sh += 7) len |= ((b = x[p++] as number) & 0x7f) << sh;
+				at += len >>> 0;
+			}
 			posts[j + 1] = at;
 		}
 		this.countBlock = k;

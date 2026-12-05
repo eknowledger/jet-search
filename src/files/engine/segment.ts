@@ -49,8 +49,11 @@ const MAGIC = 0x31434f44; // "DOC1"
 /** 3: the term dictionary in blocks, read from the bytes, with the terms a lookup by ending finds. */
 const VERSION = 3;
 const HEADER_WORDS = 32;
-/** Header words before the section offsets: magic, version, files, units, terms, and four section sizes. */
-const HEAD = 9;
+/**
+ * Header words before the section offsets: magic, version, files, units, terms, postings bytes, text
+ * bytes, counts bytes, endings bytes, terms held 255 times or more.
+ */
+const HEAD = 10;
 /** Index of each section in the header's offset list. */
 const S = {
 	dictText: 0,
@@ -71,6 +74,8 @@ const S = {
 	fileLen: 15,
 	stats: 16,
 	fileLangs: 17,
+	dictDfs: 18,
+	dictDfOver: 19,
 } as const;
 /** Stats: body (and OCR) unit length sum and count, meta unit length sum and count, file length sum and count. */
 const STATS = 6;
@@ -123,6 +128,8 @@ export const write = (t: Tables): ArrayBuffer => {
 	sections[S.fileLen] = t.fileLen;
 	sections[S.stats] = t.stats;
 	sections[S.fileLangs] = t.fileLangs;
+	sections[S.dictDfs] = t.dict.dfs;
+	sections[S.dictDfOver] = t.dict.dfOver;
 	let size = HEADER_WORDS * 4;
 	const offsets: number[] = [];
 	for (const s of sections) {
@@ -141,7 +148,8 @@ export const write = (t: Tables): ArrayBuffer => {
 		t.postings.byteLength,
 		t.dict.text.byteLength,
 		t.dict.counts.byteLength,
-		t.dict.endings.length,
+		t.dict.endings.byteLength,
+		t.dict.dfOver.length / 2,
 	]);
 	offsets.forEach((o, i) => (head[HEAD + i] = o));
 	const bytes = new Uint8Array(buf);
@@ -366,13 +374,19 @@ export class DocSegment {
 		this.fileCount = F;
 		this.unitCount = U;
 		this.termCount = T;
-		this.table = new TermDict(T, {
-			text: new Uint8Array(buffer, o(S.dictText), head[6]),
-			counts: new Uint8Array(buffer, o(S.dictCounts), head[7]),
-			blocks: new Uint32Array(buffer, o(S.dictBlocks), (Math.ceil(T / BLOCK) + 1) * 3),
-			endings: new Uint32Array(buffer, o(S.endings), head[8]),
-		});
 		this.postings = new Uint8Array(buffer, o(S.postings), head[5]);
+		this.table = new TermDict(
+			T,
+			{
+				text: new Uint8Array(buffer, o(S.dictText), head[6]),
+				dfs: new Uint8Array(buffer, o(S.dictDfs), T),
+				dfOver: new Uint32Array(buffer, o(S.dictDfOver), (head[9] as number) * 2),
+				counts: new Uint8Array(buffer, o(S.dictCounts), head[7]),
+				blocks: new Uint32Array(buffer, o(S.dictBlocks), (Math.ceil(T / BLOCK) + 1) * 3),
+				endings: new Uint8Array(buffer, o(S.endings), head[8]),
+			},
+			this.postings,
+		);
 		this.unitLen = new Uint32Array(buffer, o(S.unitLen), U);
 		this.unitFile = new Uint32Array(buffer, o(S.unitFile), U);
 		this.unitNo = new Uint32Array(buffer, o(S.unitNo), U);
@@ -510,15 +524,14 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 	// less than merging many runs.
 	const endingAt = parts.map(({ seg }) => {
 		const at = new Int32Array(seg.termCount).fill(-1);
-		const e = seg.table.endingList;
-		for (let j = 0; j < e.length; j++) at[e[j] as number] = j;
+		for (let j = 0; j < seg.table.endingCount; j++) at[seg.table.ending(j)] = j;
 		return at;
 	});
 	const few = parts.length <= 2;
 	let gathered = 0;
 	const runs = few
-		? parts.map(({ seg }) => new EndingRun(seg.table.endingList.length))
-		: [new EndingRun(parts.reduce((n, { seg }) => n + seg.table.endingList.length, 0))];
+		? parts.map(({ seg }) => new EndingRun(seg.table.endingCount))
+		: [new EndingRun(parts.reduce((n, { seg }) => n + seg.table.endingCount, 0))];
 	let work = 0;
 	const held: number[] = [];
 	let skipped = false;

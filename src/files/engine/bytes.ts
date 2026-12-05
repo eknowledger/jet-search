@@ -9,6 +9,11 @@ export class Bytes {
 		this.buf = new Uint8Array(Math.max(16, capacity));
 	}
 
+	byte(n: number): void {
+		if (this.length + 1 > this.buf.length) this.grow(this.length + 1);
+		this.buf[this.length++] = n;
+	}
+
 	varint(n: number): void {
 		if (this.length + 5 > this.buf.length) this.grow(this.length + 5);
 		let v = n >>> 0;

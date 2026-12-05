@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { endingMatters } from "../../src/engine/expand";
 import { reverse, TermArray } from "../../src/engine/terms";
 import { prefixRange, typoMatches } from "../../src/engine/typos";
+import { Bytes } from "../../src/files/engine/bytes";
 import { BLOCK, DictWriter, endingSteps, TermDict } from "../../src/files/engine/dict";
 import { run, unitKeys } from "../../src/files/engine/steps";
 
@@ -26,10 +27,35 @@ const word = (r: () => number, max = 12): string => {
 };
 const byUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-const dictOf = (list: readonly string[], df: Uint32Array, lengths: Uint32Array): TermDict => {
+/**
+ * Postings standing in for a segment's: a term held once has one posting (a value with the low bit
+ * saying a count follows, then the count); a longer list is bytes of its length.
+ */
+const postingsOf = (df: Uint32Array, r: () => number): { bytes: Uint8Array; lengths: Uint32Array } => {
+	const w = new Bytes();
+	const lengths = new Uint32Array(df.length);
+	df.forEach((n, t) => {
+		const from = w.length;
+		if (n === 1) {
+			const more = r() < 0.3 ? 1 : 0;
+			w.varint(Math.floor(r() * 200_000) * 2 + more);
+			if (more) w.varint(Math.floor(r() * 300));
+		} else for (let i = 0, len = Math.floor(r() * 3000); i < len; i++) w.byte(0x81);
+		lengths[t] = w.length - from;
+	});
+	return { bytes: w.view(), lengths };
+};
+
+const dictOf = (
+	list: readonly string[],
+	df: Uint32Array,
+	r: () => number,
+): { dict: TermDict; lengths: Uint32Array } => {
+	const postings = postingsOf(df, r);
 	const w = new DictWriter();
-	list.forEach((t, i) => w.add(t, df[i] as number, lengths[i] as number));
-	return new TermDict(list.length, w.finish(run(endingSteps(list, unitKeys(list), 1000))));
+	list.forEach((t, i) => w.add(t, df[i] as number, postings.lengths[i] as number));
+	const dict = new TermDict(list.length, w.finish(run(endingSteps(list, unitKeys(list), 1000))), postings.bytes);
+	return { dict, lengths: postings.lengths };
 };
 
 const r = rng(17);
@@ -40,9 +66,11 @@ const list = [
 		...Array.from({ length: 40 }, (_, i) => `aa${i}`),
 	]),
 ].sort(byUnit);
-const df = Uint32Array.from(list, () => 1 + Math.floor(r() * 300));
-const lengths = Uint32Array.from(list, () => Math.floor(r() * 3000));
-const dict = dictOf(list, df, lengths);
+// Mostly held once, as most terms are; some more often than a byte counts.
+const df = Uint32Array.from(list, () =>
+	r() < 0.6 ? 1 : r() < 0.9 ? 2 + Math.floor(r() * 250) : 255 + Math.floor(r() * 9000),
+);
+const { dict, lengths } = dictOf(list, df, r);
 const strings = new TermArray(list, df);
 
 describe("term dictionary", () => {
@@ -108,8 +136,8 @@ describe("term dictionary", () => {
 			const all = [...strings.endingWith(w)];
 			expect([...dict.endingWith(w)]).toEqual(all.filter((t) => endingMatters(list[t] as string)));
 		}
-		expect(dict.endingList.length).toBe(kept.length);
-		const order = Array.from(dict.endingList, (t) => reverse(list[t] as string));
+		expect(dict.endingCount).toBe(kept.length);
+		const order = Array.from({ length: dict.endingCount }, (_, i) => reverse(list[dict.ending(i)] as string));
 		expect(order).toEqual([...order].sort(byUnit));
 	});
 
@@ -123,8 +151,8 @@ describe("term dictionary", () => {
 			words.add(w);
 		}
 		const sorted = [...words].sort(byUnit);
-		const d = dictOf(sorted, new Uint32Array(sorted.length).fill(1), new Uint32Array(sorted.length).fill(2));
+		const { dict: d } = dictOf(sorted, new Uint32Array(sorted.length).fill(1), r2);
 		const before = new TextEncoder().encode(sorted.join("")).length + 12 * sorted.length;
-		expect(d.byteLength).toBeLessThan(before * 0.6);
+		expect(d.byteLength).toBeLessThan(before * 0.5);
 	});
 });
