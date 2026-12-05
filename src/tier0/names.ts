@@ -14,6 +14,7 @@
  * shared, and scored once per query. A keystroke allocates only its parsed words and the hits it returns.
  */
 import { noTypos } from "../engine/analyzer";
+import { StringTerms } from "../engine/terms";
 import { lowerBound, typoBudget, typoMatches } from "../engine/typos";
 import { bitOf, fold, type Folded, foldWord, hasCjk, PART_END, STRONG, TOKEN_END, WORD } from "./fold";
 
@@ -651,7 +652,7 @@ export class NameIndex {
 			w.marks = null;
 			const budget = w.cjk || noTypos(w.text) ? 0 : typoBudget(w.text);
 			if (!budget) continue;
-			const found = typoMatches(this.sorted, w.text, budget, {
+			const found = typoMatches(new StringTerms(this.sorted), w.text, budget, {
 				fuzzyPrefix: true,
 				prefixBudget: 1,
 				limit: TYPO_LIMIT,

@@ -1,4 +1,5 @@
 import { detectLanguages } from "../../engine/language";
+import { TermArray } from "../../engine/terms";
 
 /**
  * The files index: segments of units. A unit is one page, slide, sheet block or chapter slice of a
@@ -508,6 +509,7 @@ export class DocSegment {
 	private readonly termOffsets: Uint32Array;
 	private readonly termBytes: Uint8Array;
 	private termList: string[] | null = null;
+	private termTable: TermArray | null = null;
 
 	constructor(readonly buffer: ArrayBuffer) {
 		const head = new Uint32Array(buffer, 0, HEADER_WORDS);
@@ -546,6 +548,11 @@ export class DocSegment {
 		const out: string[] = [];
 		for (let i = 0; i < this.termCount; i++) out.push(all.slice(this.termOffsets[i], this.termOffsets[i + 1]));
 		return (this.termList = out);
+	}
+
+	/** The terms with their counts, as word expansion reads them. */
+	get table(): TermArray {
+		return (this.termTable ??= new TermArray(this.terms, this.df));
 	}
 
 	/** Call `fn(unit, tf)` for each posting of term `t`. */

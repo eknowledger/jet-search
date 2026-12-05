@@ -4,6 +4,7 @@ import { FIELDS, fieldsFromMarkdown, type NoteFields, WEIGHTS } from "../src/eng
 import { countInbound } from "../src/engine/jet-engine";
 import { parseQuery, type Query } from "../src/engine/query";
 import { B_BODY, B_META, sat } from "../src/engine/segment";
+import { StringTerms } from "../src/engine/terms";
 import { lowerBound, prefixRange, typoBudget, typoMatches } from "../src/engine/typos";
 import type { BenchEngine, BenchNote } from "./engine";
 
@@ -98,7 +99,7 @@ const expand = (v: Vocab, word: string, isLast: boolean): Expansion[] => {
 	if (exact >= 0) put(exact, EXACT, 0);
 	const len = word.length;
 	if (isLast && len >= 2) {
-		const [from, to] = prefixRange(terms, word);
+		const [from, to] = prefixRange(new StringTerms(terms), word);
 		let range = Array.from({ length: to - from }, (_, k) => from + k).filter((t) => t !== exact);
 		if (range.length > PREFIX_LIMIT)
 			range = range.sort((a, b) => (df[b] as number) - (df[a] as number)).slice(0, PREFIX_LIMIT);
@@ -108,7 +109,11 @@ const expand = (v: Vocab, word: string, isLast: boolean): Expansion[] => {
 	if (budget > 0) {
 		const fuzzy = isLast && len >= 4;
 		let fuzzyCount = 0;
-		for (const m of typoMatches(terms, word, budget, { fuzzyPrefix: fuzzy, prefixBudget: 1, limit: 500 })) {
+		for (const m of typoMatches(new StringTerms(terms), word, budget, {
+			fuzzyPrefix: fuzzy,
+			prefixBudget: 1,
+			limit: 500,
+		})) {
 			if (!m.prefix) put(m.index, m.edits === 1 ? TYPO1 : TYPO2, m.edits);
 			else if (m.edits > 0 && fuzzyCount++ < FUZZY_LIMIT) put(m.index, FUZZY_PREFIX, m.edits);
 		}

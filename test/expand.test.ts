@@ -13,7 +13,7 @@ describe("commonest terms of a range", () => {
 			const cap = Math.floor(r() * 70);
 			let want = Array.from({ length: to - from }, (_, i) => from + i).filter((t) => t !== skip);
 			if (want.length > cap) want = want.sort((a, b) => (df[b] as number) - (df[a] as number)).slice(0, cap);
-			expect(commonest(df, from, to, skip, cap)).toEqual(want);
+			expect(commonest({ df: (t) => df[t] as number }, from, to, skip, cap)).toEqual(want);
 		}
 	});
 });

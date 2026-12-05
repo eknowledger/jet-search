@@ -1,6 +1,7 @@
 import { tokenize } from "./analyzer";
 import { FIELDS, type NoteInput, WEIGHTS } from "./fields";
 import { detectLanguages } from "./language";
+import { TermArray } from "./terms";
 import { ByteWriter, readVarint } from "./varint";
 
 /**
@@ -297,6 +298,7 @@ export class Segment {
 	private readonly nameOffsets: Uint32Array;
 	private readonly nameBytes: Uint8Array;
 	private termList: string[] | null = null;
+	private termTable: TermArray | null = null;
 	private pathList: string[] | null = null;
 	private nameList: string[] | null = null;
 
@@ -338,6 +340,11 @@ export class Segment {
 	/** The sorted terms (decoded once). */
 	get terms(): string[] {
 		return (this.termList ??= unpack(this.termBytes, this.termOffsets));
+	}
+
+	/** The terms with their counts, as word expansion reads them. */
+	get table(): TermArray {
+		return (this.termTable ??= new TermArray(this.terms, this.df));
 	}
 
 	get paths(): string[] {

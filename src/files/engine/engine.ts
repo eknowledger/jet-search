@@ -401,7 +401,7 @@ export class DocEngine {
 		for (let i = 0; i < n; i++) {
 			const word = q.words[i] as string;
 			const lim = wordLimits(q, word, limits);
-			let own = parts.map((p) => expand(p.seg, word, isLast(i), this.config, false, lim));
+			let own = parts.map((p) => expand(p.seg.table, word, isLast(i), this.config, false, lim));
 			let held = 0;
 			own.forEach((exps, p) => {
 				for (const x of exps) held += (parts[p] as Part).seg.df[x.t] as number;
@@ -409,7 +409,7 @@ export class DocEngine {
 			// Near spellings only for a word the index does not hold as typed: "γάτα" does not bring in "γάλα".
 			const asTyped = own.some((exps) => exps.some((x) => x.w >= EXACT_MIN && x.e === 0));
 			if (held < TYPOS_BELOW && !asTyped)
-				own = parts.map((p) => expand(p.seg, word, isLast(i), this.config, true, lim));
+				own = parts.map((p) => expand(p.seg.table, word, isLast(i), this.config, true, lim));
 			// The word's terms across segments, by spelling: one idf per term for every segment.
 			// A language's word form (gate `m`) counts `w` in files of that language, `w0` elsewhere (see `Expansion`).
 			const byTerm = new Map<
@@ -592,7 +592,7 @@ export class DocEngine {
 			const { seg } = p;
 			// An excluded word goes with its forms (-backup leaves out "backups" too).
 			for (const word of q.excluded)
-				for (const x of expand(seg, word, false, this.config, false, wordLimits(q, word)))
+				for (const x of expand(seg.table, word, false, this.config, false, wordLimits(q, word)))
 					if (x.w >= EXCLUDE_MIN)
 						seg.forPostings(x.t, (u) => {
 							const f = seg.unitFile[u] as number;
@@ -601,7 +601,7 @@ export class DocEngine {
 			for (const g of q.groups ?? []) {
 				let has = null as Set<number> | null;
 				for (const word of g) {
-					const t = exactTerm(seg, word);
+					const t = exactTerm(seg.table, word);
 					const these = new Set<number>();
 					if (t >= 0) seg.forPostings(t, (u) => these.add(seg.unitFile[u] as number));
 					has = has ? new Set([...has].filter((f: number) => these.has(f))) : these;
