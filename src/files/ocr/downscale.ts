@@ -3,9 +3,11 @@
  * memory (Skia's cache) in both the window and the browser process, about 214 MB over 280 photos, kept until
  * the OCR worker stopped; a plain decode adds none. So pictures are decoded at their own size and scaled here.
  *
- * The route Chromium's high-quality resize takes, which read as well: first an exact area average by a whole
- * factor on each axis, down to within 2x of the target (plain block sums), then a Mitchell-Netravali cubic
- * (B = C = 1/3) over that smaller picture, a little sharper than an average alone. Several sizes can be made
+ * Close to the route Chromium's high-quality resize takes, which read as well (its mip levels halve, and it
+ * treats edges otherwise): first an exact area average by a whole factor on each axis, down to within 2x of
+ * the target (plain block sums; the source pixels past the last whole block, fewer than a factor at the right
+ * and bottom edges, are left out), then a Mitchell-Netravali cubic (B = C = 1/3) over that smaller picture, a
+ * little sharper than an average alone. Several sizes can be made
  * in one pass: their block sums are shared as far as their factors share a divisor (the checker's 640 px copy
  * from the 1280 px one's sums), which gives the same pixels as making each alone. Rows come in order and may
  * come in bands, and each stage keeps only the rows it still needs, so a large picture never needs to be whole
@@ -289,7 +291,14 @@ class Copy implements Rows, Sums {
 	) {}
 
 	push(px: Uint32Array, base: number): void {
-		this.out.set(new Uint8Array(px.buffer, px.byteOffset + base * 4, this.w * 4), this.row++ * this.w * 4);
+		const out = this.out;
+		for (let x = 0, p = base, o = this.row++ * this.w * 4; x < this.w; x++, p++, o += 4) {
+			const v = px[p]!;
+			out[o] = v & 255;
+			out[o + 1] = (v >>> 8) & 255;
+			out[o + 2] = (v >>> 16) & 255;
+			out[o + 3] = 255;
+		}
 	}
 
 	sums(sum: Float32Array, n: number): void {
@@ -322,6 +331,7 @@ export class Resampler {
 		targets: readonly Target[],
 	) {
 		if (!LITTLE_ENDIAN) throw new Error("the OCR scaler reads pixels as on a little-endian machine");
+		if (!targets.length) throw new Error("the OCR scaler was given no size to make");
 		for (const t of targets)
 			if (t.out.length < t.w * t.h * 4) throw new Error("a scaled copy's output is too small");
 		const fx = targets.map((t) => Math.max(1, Math.floor(iw / t.w)));

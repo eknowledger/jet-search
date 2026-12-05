@@ -179,6 +179,17 @@ describe("the OCR scaler", () => {
 		}
 	});
 
+	it("refuses to make no size", () => {
+		expect(() => new Resampler(4, 4, [])).toThrow(/no size/);
+	});
+
+	it("keeps an opaque output where the picture's own size is asked", () => {
+		const src = picture(5, 4, 9);
+		const out = resample(src, 5, 4);
+		expect([...out].filter((_, i) => i % 4 === 3).every((a) => a === 255)).toBe(true);
+		expect([...out].filter((_, i) => i % 4 !== 3)).toEqual([...src.data].filter((_, i) => i % 4 !== 3));
+	});
+
 	it("reads rows that do not start at a 4-byte boundary alike", () => {
 		const src = picture(9, 7, 3);
 		const shifted = new Uint8ClampedArray(src.data.length + 1);
