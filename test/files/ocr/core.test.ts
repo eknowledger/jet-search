@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { MemoryOcrCache } from "../../../src/files/ocr/cache";
-import { type Decoded, type Lanes, MAX_IMAGE_BYTES, OcrCore, turnedPicture } from "../../../src/files/ocr/core";
+import {
+	type Decoded,
+	type Lanes,
+	MAX_IMAGE_BYTES,
+	OcrCore,
+	orientInPlace,
+	orientPixels,
+	orientedPicture,
+	turnedPicture,
+} from "../../../src/files/ocr/core";
 import { estimateOcr, SPEED, timeLeft } from "../../../src/files/ocr/estimate";
 import { langPlan } from "../../../src/files/ocr/langs";
 import { PACK_PINS } from "../../../src/files/ocr/pins";
@@ -12,9 +21,8 @@ const bytes = (s: string): OcrImage => ({ type: "encoded", bytes: new TextEncode
 const decoded = (): Decoded => ({
 	width: 10,
 	height: 10,
-	rgb: () => new Uint8Array(300),
 	rgba: () => ({ data: new Uint8ClampedArray(400), width: 10, height: 10 }),
-	scaled: async (w, h) => new Uint8Array(w * h * 3),
+	scaled: async (w, h) => new Uint8ClampedArray(w * h * 4),
 	close: () => undefined,
 });
 
@@ -174,9 +182,11 @@ describe("the OCR worker's core", () => {
 		const pic: Decoded = {
 			width: 3,
 			height: 2,
-			rgb: () => Uint8Array.from(g.flatMap((v) => [v, v, v])),
 			rgba: () => ({ data: Uint8ClampedArray.from(g.flatMap((v) => [v, v, v, 255])), width: 3, height: 2 }),
-			scaled: async (w, h) => Uint8Array.from({ length: w * h * 3 }, (_, i) => g[Math.floor(i / 3)] ?? 0),
+			scaled: async (w, h) =>
+				Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) =>
+					i % 4 === 3 ? 255 : (g[Math.floor(i / 4)] ?? 0),
+				),
 			close: () => undefined,
 		};
 		const gray = (d: ArrayLike<number>, at: number): number[] =>
@@ -185,8 +195,48 @@ describe("the OCR worker's core", () => {
 		const right = turnedPicture(pic, "right");
 		expect([right.width, right.height]).toEqual([2, 3]);
 		expect(gray(right.rgba().data, 4)).toEqual([4, 1, 5, 2, 6, 3]);
-		expect(gray(turnedPicture(pic, "left").rgb(), 3)).toEqual([3, 6, 2, 5, 1, 4]);
-		expect(gray(await right.scaled(2, 3), 3)).toEqual([4, 1, 5, 2, 6, 3]);
+		expect(gray(turnedPicture(pic, "left").rgba().data, 4)).toEqual([3, 6, 2, 5, 1, 4]);
+		expect(gray(await right.scaled(2, 3), 4)).toEqual([4, 1, 5, 2, 6, 3]);
+	});
+
+	it("flips or turns a picture half where it is, as into a new array", () => {
+		const w = 5;
+		const h = 3;
+		const src = Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) => i % 251);
+		for (const o of [
+			[-1, 0, 0, 1],
+			[1, 0, 0, -1],
+			[-1, 0, 0, -1],
+		] as const) {
+			const here = src.slice();
+			orientInPlace(here, w, h, o);
+			expect(here).toEqual(orientPixels(src, w, h, o, new Uint8ClampedArray(src.length)));
+		}
+		expect(() => orientInPlace(src.slice(), w, h, [0, 1, -1, 0])).toThrow(/quarter/);
+	});
+
+	it("flips and turns a picture by any axis-aligned transform, as a page's placement asks", async () => {
+		// 3 x 2: 1 2 3 / 4 5 6
+		const g = [1, 2, 3, 4, 5, 6];
+		const pic: Decoded = {
+			width: 3,
+			height: 2,
+			rgba: () => ({ data: Uint8ClampedArray.from(g.flatMap((v) => [v, v, v, 255])), width: 3, height: 2 }),
+			scaled: async (w, h) =>
+				Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) =>
+					i % 4 === 3 ? 255 : (g[Math.floor(i / 4)] ?? 0),
+				),
+			close: () => undefined,
+		};
+		const gray = (d: ArrayLike<number>): number[] =>
+			Array.from({ length: d.length / 4 }, (_, i) => d[i * 4] as number);
+		const flipped = orientedPicture(pic, [1, 0, 0, -1]);
+		expect(gray(flipped.rgba().data)).toEqual([4, 5, 6, 1, 2, 3]);
+		expect(flipped.rgba()).toBe(flipped.rgba());
+		const transposed = orientedPicture(pic, [0, 1, 1, 0]);
+		expect([transposed.width, transposed.height]).toEqual([2, 3]);
+		expect(gray(transposed.rgba().data)).toEqual([1, 4, 2, 5, 3, 6]);
+		expect(gray(await transposed.scaled(2, 3))).toEqual([1, 4, 2, 5, 3, 6]);
 	});
 
 	it("reads a wide picture of a page that reads poorly turned a quarter too", async () => {

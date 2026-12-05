@@ -17,6 +17,8 @@ const timers = self as unknown as { setTimeout(fn: () => void, ms: number): numb
 export type OcrClientOptions = {
 	/** The installed packs' bytes, read again whenever a worker starts. */
 	load: () => Promise<Record<string, PackBytes>>;
+	/** A pack's manifest and some of its files, which a worker asks for again (a model it let go of). */
+	loadFiles: (pack: string, names: readonly string[]) => Promise<PackBytes>;
 	/** The IndexedDB name for the result cache; null: no cache. */
 	cacheName: string | null;
 	/**
@@ -39,6 +41,11 @@ const INIT_MS = 120_000;
 const RELEASE_MS = 30_000;
 
 type Waiter = { resolve: (m: OcrMessage) => void; reject: (e: Error) => void };
+
+/** A pack's buffers, handed to the worker (not copied). */
+const buffers = (p: PackBytes): ArrayBuffer[] => [p.manifest, ...Object.values(p.files)];
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class OcrClient implements OcrRunner {
 	private worker: Worker | null = null;
@@ -64,8 +71,6 @@ export class OcrClient implements OcrRunner {
 		if (this.ready) return this.ready;
 		const ready = (async () => {
 			const packs = await this.o.load();
-			const transfer: ArrayBuffer[] = [];
-			for (const p of Object.values(packs)) transfer.push(p.manifest, ...Object.values(p.files));
 			const m = await this.send(
 				{
 					op: "init",
@@ -74,7 +79,7 @@ export class OcrClient implements OcrRunner {
 					fixedShapes: this.o.fixedShapes,
 					webgpu: this.o.webgpu,
 				},
-				transfer,
+				Object.values(packs).flatMap(buffers),
 				INIT_MS,
 			);
 			if (m.op !== "ready") throw new Error("the OCR worker did not start");
@@ -173,6 +178,8 @@ export class OcrClient implements OcrRunner {
 		this.url = URL.createObjectURL(new Blob([this.o.source ?? code()], { type: "text/javascript" }));
 		const worker = new Worker(this.url, { name: "jet-search-ocr" });
 		worker.onmessage = (e: MessageEvent<OcrMessage>) => {
+			// packs asked for again are answered on the side: the picture being read waits for them
+			if (e.data.op === "need") return void this.reload(worker, e.data);
 			const w = this.waiting;
 			this.waiting = null;
 			w?.resolve(e.data);
@@ -185,6 +192,26 @@ export class OcrClient implements OcrRunner {
 		};
 		this.worker = worker;
 		return worker;
+	}
+
+	/**
+	 * Reads the files a worker asks for again and hands them over, unless that worker stopped meanwhile. A
+	 * failure is answered too, with why: the worker's picture waits for the answer.
+	 */
+	private async reload(worker: Worker, need: Extract<OcrMessage, { op: "need" }>): Promise<void> {
+		const failed = (e: unknown): OcrRequest => ({ op: "files", id: need.id, pack: null, message: message(e) });
+		let reply: OcrRequest;
+		try {
+			reply = { op: "files", id: need.id, pack: await this.o.loadFiles(need.pack, need.names) };
+		} catch (e) {
+			reply = failed(e);
+		}
+		if (this.worker !== worker) return;
+		try {
+			worker.postMessage(reply, reply.op === "files" && reply.pack ? buffers(reply.pack) : []);
+		} catch (e) {
+			worker.postMessage(failed(e));
+		}
 	}
 
 	/** One request, one reply; kills the worker when the reply is later than `timeoutMs`. */

@@ -10,6 +10,10 @@ which build-packs.mjs checks against its pins.
   as the plugin did before: (x / 255 - mean) / std. A quarter of the bytes go to the GPU.
 - Recognisers (`*_rec`) end with the best character of each step (int32) and its probability: the argmax
   runs on the GPU, so B x T values come back instead of B x T x the dictionary (18,000+ for v6-small).
+- Every model's weights go to a file beside it (`det.data` or `rec.data`, the name the pack gives it), as
+  ONNX external data: the runtime uploads them to the GPU straight from that file's bytes, where weights
+  inside the model passed through the wasm memory first (which never shrinks). Weights held in Constant
+  nodes (the v5 recognisers) are made initializers first, as the runtime does when it loads a model.
 
 Every other file (the dictionaries) is copied as it is.
 """
@@ -40,6 +44,10 @@ ORIGINAL = {
 
 MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 STD = np.array([0.229, 0.224, 0.225], np.float32)
+
+# Weights of at least this many bytes go to the external data file; smaller tensors (shapes, the detectors'
+# two normalisation constants) stay inside the model.
+EXTERNAL_FROM = 1024
 
 
 def eight_bit_input(m: onnx.ModelProto) -> None:
@@ -89,6 +97,27 @@ def best_characters(m: onnx.ModelProto) -> None:
     )
 
 
+def constants_to_initializers(m: onnx.ModelProto) -> None:
+    """Large Constant nodes become initializers (the runtime does so too when it loads a model): the v5
+    recognisers keep their weights in Constant nodes, which external data does not reach."""
+    g = m.graph
+    kept = []
+    for n in g.node:
+        value = n.attribute[0] if n.op_type == "Constant" and len(n.attribute) == 1 else None
+        if value is not None and value.name == "value" and numpy_helper.to_array(value.t).nbytes >= EXTERNAL_FROM:
+            t = onnx.TensorProto()
+            t.CopyFrom(value.t)
+            t.name = n.output[0]
+            g.initializer.append(t)
+        else:
+            kept.append(n)
+    if len(kept) < len(g.node) and m.ir_version < 4:
+        # initializers that are not graph inputs came with IR version 4 (the v5 recognisers are IR 3)
+        m.ir_version = 4
+    del g.node[:]
+    g.node.extend(kept)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ppocr", required=True)
@@ -111,11 +140,26 @@ def main() -> None:
             m = onnx.load(os.path.join(src, name))
             if model.endswith("_det"):
                 eight_bit_input(m)
+                weights = "det.data"
             elif model.endswith("_rec"):
                 best_characters(m)
+                weights = "rec.data"
+            else:
+                raise SystemExit(f"{key}: neither a detector nor a recogniser")
+            constants_to_initializers(m)
             onnx.checker.check_model(m)
-            onnx.save(m, os.path.join(dst, name))
-            print(f"{model}/{name}")
+            # the writer appends to a weights file already there
+            if os.path.exists(os.path.join(dst, weights)):
+                os.remove(os.path.join(dst, weights))
+            onnx.save(
+                m,
+                os.path.join(dst, name),
+                save_as_external_data=True,
+                all_tensors_to_one_file=True,
+                location=weights,
+                size_threshold=EXTERNAL_FROM,
+            )
+            print(f"{model}/{name} + {weights}")
 
 
 if __name__ == "__main__":

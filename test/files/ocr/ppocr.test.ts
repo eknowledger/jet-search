@@ -14,9 +14,15 @@ import {
 	orderLines,
 	parseDict,
 	ppocr,
+	type Pixels,
+	type PpResult,
 	REC_BATCH_AREA,
+	Scratch,
 	type Session,
 } from "../../../src/files/ocr/ppocr";
+
+/** RGB bytes as PP-OCR's pixels. */
+const rgb3 = (data: Uint8Array): Pixels => ({ data, channels: 3 });
 
 /** A probability map with filled rectangles (x0, y0, x1, y1, value). */
 const map = (w: number, h: number, rects: Array<[number, number, number, number, number]>): Float32Array => {
@@ -59,7 +65,7 @@ describe("PP-OCR detector input", () => {
 
 	it("normalises to BGR planes and pads with white", () => {
 		const rgb = new Uint8Array([255, 0, 0, 0, 0, 255]);
-		const t = detTensorData(rgb, { sw: 1, sh: 2, dw: 2, dh: 2 });
+		const t = detTensorData(rgb3(rgb), { sw: 1, sh: 2, dw: 2, dh: 2 });
 		// pixel (0,0) is red: R plane (index 2) high, B plane (index 0) low
 		expect(t[2 * 4]).toBeGreaterThan(2);
 		expect(t[0]).toBeLessThan(-1.5);
@@ -71,12 +77,12 @@ describe("PP-OCR detector input", () => {
 	it("gives a detector that takes 8-bit pixels the same BGR planes, before their normalisation", () => {
 		const rgb = new Uint8Array([255, 0, 0, 10, 20, 30]);
 		const shape = { sw: 1, sh: 2, dw: 2, dh: 2 };
-		const b = detTensorBytes(rgb, shape);
+		const b = detTensorBytes(rgb3(rgb), shape);
 		expect(b).toBeInstanceOf(Uint8Array);
 		// B, G, R planes; the padding is white
 		expect([...b]).toEqual([0, 255, 30, 255, 0, 255, 20, 255, 255, 255, 10, 255]);
 		// what the model computes from them is the float input as it is today
-		const f = detTensorData(rgb, shape);
+		const f = detTensorData(rgb3(rgb), shape);
 		const k = [1 / (255 * 0.229), 1 / (255 * 0.224), 1 / (255 * 0.225)];
 		const o = [0.485 / 0.229, 0.456 / 0.224, 0.406 / 0.225];
 		for (let i = 0; i < 12; i++) expect(f[i]).toBeCloseTo(b[i]! * k[i >> 2]! - o[i >> 2]!, 5);
@@ -98,7 +104,7 @@ describe("PP-OCR detector input", () => {
 		const iw = 64;
 		const ih = 32;
 		await detect(
-			{ rgb: new Uint8Array(iw * ih * 3).fill(255), iw, ih, scaled: async () => new Uint8Array(0) },
+			{ px: rgb3(new Uint8Array(iw * ih * 3).fill(255)), iw, ih, scaled: async () => rgb3(new Uint8Array(0)) },
 			{ tensor: (data, dims) => ({ data, dims }), det, db: DB_V6, limit: 1280 },
 		);
 		expect(seen[0]).toBeInstanceOf(Uint8Array);
@@ -238,7 +244,12 @@ describe("the PP-OCR pipeline", () => {
 		const iw = 64;
 		const ih = 32;
 		const r = await ppocr(
-			{ rgb: new Uint8Array(iw * ih * 3).fill(255), iw, ih, scaled: async (w, h) => new Uint8Array(w * h * 3) },
+			{
+				px: rgb3(new Uint8Array(iw * ih * 3).fill(255)),
+				iw,
+				ih,
+				scaled: async (w, h) => rgb3(new Uint8Array(w * h * 3)),
+			},
 			{
 				tensor: (data, dims) => ({ data, dims }),
 				det,
@@ -281,7 +292,12 @@ describe("the PP-OCR pipeline", () => {
 		const iw = 64;
 		const ih = 32;
 		const r = await ppocr(
-			{ rgb: new Uint8Array(iw * ih * 3).fill(255), iw, ih, scaled: async (w, h) => new Uint8Array(w * h * 3) },
+			{
+				px: rgb3(new Uint8Array(iw * ih * 3).fill(255)),
+				iw,
+				ih,
+				scaled: async (w, h) => rgb3(new Uint8Array(w * h * 3)),
+			},
 			{
 				tensor: (data, dims) => ({ data, dims }),
 				det,
@@ -323,7 +339,12 @@ describe("the PP-OCR pipeline", () => {
 		const iw = 64;
 		const ih = 32;
 		const r = await ppocr(
-			{ rgb: new Uint8Array(iw * ih * 3).fill(255), iw, ih, scaled: async (w, h) => new Uint8Array(w * h * 3) },
+			{
+				px: rgb3(new Uint8Array(iw * ih * 3).fill(255)),
+				iw,
+				ih,
+				scaled: async (w, h) => rgb3(new Uint8Array(w * h * 3)),
+			},
 			{
 				tensor: (data, dims) => ({ data, dims }),
 				det,
@@ -379,7 +400,7 @@ describe("PP-OCR memory", () => {
 			},
 		};
 		await ppocr(
-			{ rgb: picture(iw, ih, rects), iw, ih, scaled: async () => new Uint8Array(0) },
+			{ px: rgb3(picture(iw, ih, rects)), iw, ih, scaled: async () => rgb3(new Uint8Array(0)) },
 			{
 				tensor: (data, d) => ({ data, dims: d }),
 				det: darkDetector([]),
@@ -392,5 +413,175 @@ describe("PP-OCR memory", () => {
 		for (const [B, , , W] of dims) if (B! > 1) expect(B! * W! * W!).toBeLessThanOrEqual(REC_BATCH_AREA);
 		// the short lines still go together
 		expect(Math.max(...dims.map((d) => d[0]!))).toBe(8);
+	});
+});
+
+describe("PP-OCR on the browser's RGBA, with arrays kept from one picture to the next", () => {
+	/** Deterministic noise bytes. */
+	const noise = (n: number, seed: number): Uint8Array => {
+		const out = new Uint8Array(n);
+		let s = seed >>> 0;
+		for (let i = 0; i < n; i++) {
+			s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+			out[i] = s >>> 24;
+		}
+		return out;
+	};
+	/** RGB to RGBA, with a made-up alpha (the pipeline never reads it). */
+	const rgba = (rgb: Uint8Array): Uint8ClampedArray => {
+		const n = rgb.length / 3;
+		const out = new Uint8ClampedArray(n * 4);
+		for (let i = 0; i < n; i++) {
+			out.set(rgb.subarray(i * 3, i * 3 + 3), i * 4);
+			out[i * 4 + 3] = i % 251;
+		}
+		return out;
+	};
+	/** A noisy light picture with dark lines, and one tall one. */
+	const page = (iw: number, ih: number, seed: number): Uint8Array => {
+		const rgb = noise(iw * ih * 3, seed).map((v) => 160 + (v >> 2));
+		const dark = (x0: number, y0: number, x1: number, y1: number): void => {
+			for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) rgb[(y * iw + x) * 3 + ((x + y) % 3)] = 20;
+		};
+		for (let i = 0; i < 6; i++) dark(10 + i * 7, 12 + i * 30, Math.min(iw - 50, 40 + i * 90), 26 + i * 30);
+		dark(iw - 40, 20, iw - 24, ih - 20);
+		return rgb;
+	};
+	/** A nearest-pixel scaler, for RGB and RGBA alike. */
+	const scale = (px: ArrayLike<number>, c: 3 | 4, iw: number, ih: number, w: number, h: number): Uint8Array => {
+		const out = new Uint8Array(w * h * c);
+		for (let y = 0; y < h; y++)
+			for (let x = 0; x < w; x++) {
+				const sx = Math.min(iw - 1, Math.floor((x * iw) / w));
+				const sy = Math.min(ih - 1, Math.floor((y * ih) / h));
+				for (let k = 0; k < c; k++) out[(y * w + x) * c + k] = px[(sy * iw + sx) * c + k]!;
+			}
+		return out;
+	};
+	/** Every tensor a session was given: its length and an FNV-1a hash of its bytes. */
+	const fed: string[] = [];
+	const digest = (a: Uint8Array | Float32Array): string => {
+		const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+		let h = 0x811c9dc5;
+		for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i]!, 0x01000193);
+		return `${a.length}:${h >>> 0}`;
+	};
+	/** A detector that sees text where its 8-bit input is dark (in any plane). */
+	const detector: Session = {
+		inputNames: ["x"],
+		outputNames: ["y"],
+		inputType: "uint8",
+		run: async (feeds) => {
+			const { data, dims } = feeds.x as { data: Uint8Array; dims: number[] };
+			fed.push(digest(data));
+			const [, , h, w] = dims as [number, number, number, number];
+			const out = new Float32Array(w * h);
+			for (let i = 0; i < w * h; i++)
+				out[i] = Math.min(data[i]!, data[w * h + i]!, data[2 * w * h + i]!) < 60 ? 0.9 : 0.05;
+			return { y: { data: out, dims: [1, 1, h, w] } };
+		},
+	};
+	/** A recogniser whose characters and confidences come from every value of its batch, padding included. */
+	const recogniser: Session = {
+		inputNames: ["x"],
+		outputNames: ["best", "best_p"],
+		run: async (feeds) => {
+			const { data, dims } = feeds.x as { data: Float32Array; dims: number[] };
+			fed.push(digest(data));
+			const [B, , H, W] = dims as [number, number, number, number];
+			const T = Math.ceil(W / 8);
+			const best = new Int32Array(B * T);
+			const p = new Float32Array(B * T);
+			for (let k = 0; k < B; k++)
+				for (let t = 0; t < T; t++) {
+					let s = 0;
+					for (let c = 0; c < 3; c++)
+						for (let y = 0; y < H; y++)
+							for (let x = t * 8; x < Math.min(W, t * 8 + 8); x++)
+								s += data[((k * 3 + c) * H + y) * W + x]!;
+					best[k * T + t] = Math.abs(Math.round(s * 7)) % 4;
+					p[k * T + t] = 0.5 + (Math.abs(s) % 1) / 2;
+				}
+			return { best: { data: best, dims: [B, T] }, best_p: { data: p, dims: [B, T] } };
+		},
+	};
+	const dict = parseDict("a\nb\nc");
+	const read = async (
+		px: Uint8Array | Uint8ClampedArray,
+		channels: 3 | 4,
+		iw: number,
+		ih: number,
+		scratch?: Scratch,
+	): Promise<{ result: Omit<PpResult, "ms">; fed: string[] }> => {
+		fed.length = 0;
+		const { ms: _ms, ...result } = await ppocr(
+			{
+				px: { data: px, channels },
+				iw,
+				ih,
+				scaled: async (w, h) => ({ data: scale(px, channels, iw, ih, w, h), channels }),
+			},
+			{
+				tensor: (data, dims) => ({ data, dims }),
+				det: detector,
+				db: DB_V6,
+				rec: [{ session: recogniser, dict }],
+				limit: 256,
+				scratch,
+			},
+		);
+		return { result, fed: fed.splice(0) };
+	};
+
+	it("reads RGBA exactly as RGB, and the arrays a picture leaves change nothing for the next", async () => {
+		const scratch = new Scratch();
+		// a larger picture first, so every kept array holds its leftovers
+		await read(rgba(page(420, 330, 1)), 4, 420, 330, scratch);
+		for (const [iw, ih, seed] of [
+			[260, 180, 2],
+			[400, 300, 3],
+			[257, 190, 4],
+		] as const) {
+			const rgb = page(iw, ih, seed);
+			const plain = await read(rgb, 3, iw, ih);
+			const kept = await read(rgba(rgb), 4, iw, ih, scratch);
+			expect(plain.result.boxes).toBeGreaterThan(3);
+			expect(kept.result).toEqual(plain.result);
+			expect(kept.fed).toEqual(plain.fed);
+		}
+	});
+
+	it("fills the detector's planes alike from RGB and RGBA, padded or not, into a used array", () => {
+		const scratch = new Scratch();
+		detTensorBytes({ data: noise(64 * 64 * 4, 9), channels: 4 }, { sw: 64, sh: 64, dw: 64, dh: 64 }, scratch);
+		detTensorData({ data: noise(64 * 64 * 4, 9), channels: 4 }, { sw: 64, sh: 64, dw: 64, dh: 64 }, scratch);
+		for (const shape of [
+			{ sw: 40, sh: 30, dw: 40, dh: 30 },
+			{ sw: 40, sh: 30, dw: 64, dh: 32 },
+		]) {
+			const rgb = noise(shape.sw * shape.sh * 3, 5);
+			expect(detTensorBytes({ data: rgba(rgb), channels: 4 }, shape, scratch)).toEqual(
+				detTensorBytes(rgb3(rgb), shape),
+			);
+			expect(detTensorData({ data: rgba(rgb), channels: 4 }, shape, scratch)).toEqual(
+				detTensorData(rgb3(rgb), shape),
+			);
+		}
+	});
+
+	it("refuses pixels that are not the size the detector's input is made from", () => {
+		const shape = { sw: 4, sh: 3, dw: 4, dh: 3 };
+		expect(() => detTensorBytes({ data: new Uint8Array(4 * 2 * 4), channels: 4 }, shape)).toThrow(/not 4 x 3/);
+		expect(() => detTensorData({ data: new Uint8Array(4 * 3 * 3), channels: 4 }, shape)).toThrow(/not 4 x 3/);
+	});
+
+	it("finds the same boxes with the labels a larger map left behind", () => {
+		const scratch = new Scratch();
+		dbBoxes(map(200, 150, [[0, 0, 200, 150, 0.9]]), 200, 150, DB_V6, scratch);
+		const m = map(100, 60, [
+			[10, 10, 60, 20, 0.9],
+			[10, 35, 40, 45, 0.7],
+		]);
+		expect(dbBoxes(m, 100, 60, DB_V6, scratch)).toEqual(dbBoxes(m, 100, 60, DB_V6));
 	});
 });

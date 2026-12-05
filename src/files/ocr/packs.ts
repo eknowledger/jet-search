@@ -165,15 +165,20 @@ export const openFile = async (f: PackFile, stored: ArrayBuffer | Uint8Array): P
 /** A pack as stored: its manifest's bytes and each stored file, by path. Handed to the OCR worker. */
 export type PackBytes = { manifest: ArrayBuffer; files: Record<string, ArrayBuffer> };
 
-/** Opens a stored pack: the manifest against its pin, each file against the manifest; files by name. */
+/**
+ * Opens a stored pack: the manifest against its pin, each file against the manifest; files by name. With
+ * `names`, only those files are opened (a model read again).
+ */
 export const openPack = async (
 	id: string,
 	pack: PackBytes,
 	pins: Pins = PACK_PINS,
+	names?: readonly string[],
 ): Promise<Map<string, Uint8Array>> => {
 	const m = await checkManifest(id, pack.manifest, pins);
 	const out = new Map<string, Uint8Array>();
 	for (const f of m.files) {
+		if (names && !names.includes(f.name)) continue;
 		const stored = pack.files[f.path];
 		if (!stored) throw new PackError("missing", `${f.path} of the ${id} pack is missing`);
 		out.set(f.name, await openFile(f, stored));

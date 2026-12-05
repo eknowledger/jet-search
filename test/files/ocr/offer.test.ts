@@ -20,7 +20,7 @@ describe("the offer of scan and image search", () => {
 		expect(o.photos).toEqual({ bytes: bytes("photo"), scripts: "Latin, Chinese, Japanese" });
 		expect(o.check.bytes).toBe(bytes("checker"));
 		expect(o.download).toBe(bytes("scan", "photo", "checker"));
-		expect(mbText(o.download)).toBe("37.6 MB");
+		expect(mbText(o.download)).toBe("37.7 MB");
 		expect(o.seconds[0]).toBeLessThan(o.seconds[1]);
 		expect(o.cpuSeconds).toBeGreaterThan(o.seconds[0]);
 	});
@@ -61,14 +61,14 @@ describe("the confirm of scan and image search", () => {
 		expect(calls).toEqual([]);
 		buttonNamed(document, "Languages…")?.click();
 		expect(calls).toEqual(["languages"]);
-		buttonNamed(document, /Download 37\.6 MB and start/)?.click();
+		buttonNamed(document, /Download 37\.7 MB and start/)?.click();
 		await settle();
 		expect(calls).toEqual(["languages", "start 3"]);
 		expect(document.querySelector(".jet-mstatus")?.textContent).toBe(
 			"Nothing was turned on: downloading failed (HTTP 404)",
 		);
 		fail = false;
-		buttonNamed(document, /Download 37\.6 MB and start/)?.click();
+		buttonNamed(document, /Download 37\.7 MB and start/)?.click();
 		await settle();
 		expect(document.querySelector(".jet-mconfirm")).toBeNull();
 	});

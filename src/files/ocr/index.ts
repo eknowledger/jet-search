@@ -14,6 +14,7 @@ import {
 } from "./install";
 import { DEFAULT_LANGS, type LangPlan, langPlan } from "./langs";
 import { PACK_BASE, type PackBytes } from "./packs";
+import { PACK_PINS } from "./pins";
 import type { OcrOutcome } from "./protocol";
 import { type Idle, type OcrItem, type OcrProgress, OcrQueue } from "./queue";
 import { packsFor } from "./route";
@@ -170,6 +171,7 @@ export class Ocr {
 				for (const id of await this.installed()) if (need.has(id)) out[id] = await readPack(this.host, id);
 				return out;
 			},
+			loadFiles: (pack, names) => readPack(this.host, pack, PACK_PINS, names),
 		});
 		return this.client;
 	}

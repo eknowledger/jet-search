@@ -1,8 +1,9 @@
 /**
  * PP-OCR on one image: a DB text detector finds the lines, a CTC recogniser reads each line. Pure: the
  * sessions, the image and the resize come from the caller, so the same code runs in the OCR worker and in
- * tests. Images are RGB bytes (3 per pixel, row major); model inputs are BGR planes, as PaddleOCR's
- * pipeline feeds them. Boxes are parallelograms in the image's own pixels.
+ * tests. Images are RGBA bytes as the browser gives them (4 per pixel, row major, alpha unread) or RGB
+ * (3); model inputs are BGR planes, as PaddleOCR's pipeline feeds them. Boxes are parallelograms in the
+ * image's own pixels.
  */
 import { isRtlLine, toLogical } from "./bidi";
 
@@ -40,6 +41,49 @@ const REC_MAX_W = 3200;
  */
 export const REC_BATCH_AREA = 8 * 480 * 480;
 
+/**
+ * A picture's bytes, row major, and how many a pixel: 4 for RGBA as the browser gives them (the alpha is
+ * never read), 3 for RGB.
+ */
+export type Pixels = { data: Uint8Array | Uint8ClampedArray; channels: 3 | 4 };
+
+type Typed = Float32Array | Uint8Array | Int32Array;
+
+/**
+ * Working arrays kept from one picture to the next: the detector's input, the box finder's labels and
+ * stack, the recogniser's batches. Made afresh, they came to tens of MB of garbage a photo. Each grows to
+ * the largest size asked and stays; what it gives is a view of the size asked, holding whatever its last
+ * use left (callers write every value they read). For 4:3 photos they come to about 12 MB at a 1280 px
+ * detector size and 24 MB at 1920 px (a page). The decoder keeps two more for its scaled copies, the size
+ * asked and the one made with it (about 6 MB at 640 and 1280 px, 11 MB more at 1920 px), and, once a copy of
+ * a page turned a quarter was made from its bitmap (before its full read), two more as large to turn its
+ * copies in (flips and half turns are made in place); the OCR worker keeps them all until it stops.
+ */
+export class Scratch {
+	private readonly arrays = new Map<string, Typed>();
+
+	f32(name: string, n: number): Float32Array {
+		return this.view(`f32:${name}`, n, (m) => new Float32Array(m));
+	}
+
+	u8(name: string, n: number): Uint8Array {
+		return this.view(`u8:${name}`, n, (m) => new Uint8Array(m));
+	}
+
+	i32(name: string, n: number): Int32Array {
+		return this.view(`i32:${name}`, n, (m) => new Int32Array(m));
+	}
+
+	private view<T extends Typed>(key: string, n: number, make: (n: number) => T): T {
+		let a = this.arrays.get(key) as T | undefined;
+		if (!a || a.length < n) {
+			a = make(n);
+			this.arrays.set(key, a);
+		}
+		return a.subarray(0, n) as T;
+	}
+}
+
 export type DetShape = {
 	/** The image scaled for the detector (multiples of 32). */
 	sw: number;
@@ -70,11 +114,18 @@ export const detShape = (iw: number, ih: number, limit: number, fixed = false): 
 	return sw >= sh ? { sw, sh, dw: L, dh: short } : { sw, sh, dw: short, dh: L };
 };
 
-/** RGB at sw x sh into a normalised BGR NCHW tensor of dw x dh; the padding is white. */
-export const detTensorData = (rgb: Uint8Array, shape: DetShape): Float32Array => {
+/** Throws unless the pixels are a whole sw x sh picture (a copy made at another size, or since overwritten). */
+const ofSize = (pixels: Pixels, sw: number, sh: number): void => {
+	if (pixels.data.length !== sw * sh * pixels.channels) throw new Error(`the picture's pixels are not ${sw} x ${sh}`);
+};
+
+/** A picture at sw x sh into a normalised BGR NCHW tensor of dw x dh; the padding is white. */
+export const detTensorData = (pixels: Pixels, shape: DetShape, scratch: Scratch = new Scratch()): Float32Array => {
+	const { data: px, channels: c } = pixels;
 	const { sw, sh, dw, dh } = shape;
+	ofSize(pixels, sw, sh);
 	const plane = dw * dh;
-	const out = new Float32Array(3 * plane);
+	const out = scratch.f32("det", 3 * plane);
 	const k = [1 / (255 * DET_STD[0]), 1 / (255 * DET_STD[1]), 1 / (255 * DET_STD[2])];
 	const o = [DET_MEAN[0] / DET_STD[0], DET_MEAN[1] / DET_STD[1], DET_MEAN[2] / DET_STD[2]];
 	const white = [255 * k[0]! - o[0]!, 255 * k[1]! - o[1]!, 255 * k[2]! - o[2]!];
@@ -84,33 +135,35 @@ export const detTensorData = (rgb: Uint8Array, shape: DetShape): Float32Array =>
 		out.fill(white[2]!, 2 * plane, 3 * plane);
 	}
 	for (let y = 0; y < sh; y++) {
-		let p = y * sw * 3;
+		let p = y * sw * c;
 		let i = y * dw;
-		for (let x = 0; x < sw; x++, p += 3, i++) {
-			out[i] = rgb[p + 2]! * k[0]! - o[0]!;
-			out[plane + i] = rgb[p + 1]! * k[1]! - o[1]!;
-			out[2 * plane + i] = rgb[p]! * k[2]! - o[2]!;
+		for (let x = 0; x < sw; x++, p += c, i++) {
+			out[i] = px[p + 2]! * k[0]! - o[0]!;
+			out[plane + i] = px[p + 1]! * k[1]! - o[1]!;
+			out[2 * plane + i] = px[p]! * k[2]! - o[2]!;
 		}
 	}
 	return out;
 };
 
 /**
- * RGB at sw x sh into BGR planes of dw x dh, 8 bits a value; the padding is white. For a detector that
- * normalises them itself: a quarter of the bytes of `detTensorData` to hand to the runtime and upload.
+ * A picture at sw x sh into BGR planes of dw x dh, 8 bits a value; the padding is white. For a detector
+ * that normalises them itself: a quarter of the bytes of `detTensorData` to hand to the runtime and upload.
  */
-export const detTensorBytes = (rgb: Uint8Array, shape: DetShape): Uint8Array => {
+export const detTensorBytes = (pixels: Pixels, shape: DetShape, scratch: Scratch = new Scratch()): Uint8Array => {
+	const { data: px, channels: c } = pixels;
 	const { sw, sh, dw, dh } = shape;
+	ofSize(pixels, sw, sh);
 	const plane = dw * dh;
-	const out = new Uint8Array(3 * plane);
+	const out = scratch.u8("det", 3 * plane);
 	if (sw !== dw || sh !== dh) out.fill(255);
 	for (let y = 0; y < sh; y++) {
-		let p = y * sw * 3;
+		let p = y * sw * c;
 		let i = y * dw;
-		for (let x = 0; x < sw; x++, p += 3, i++) {
-			out[i] = rgb[p + 2]!;
-			out[plane + i] = rgb[p + 1]!;
-			out[2 * plane + i] = rgb[p]!;
+		for (let x = 0; x < sw; x++, p += c, i++) {
+			out[i] = px[p + 2]!;
+			out[plane + i] = px[p + 1]!;
+			out[2 * plane + i] = px[p]!;
 		}
 	}
 	return out;
@@ -216,12 +269,18 @@ const minAreaRect = (h: Pt[]): RotRect | null => {
 export type ScoredRect = RotRect & { score: number };
 
 /** Text boxes from the detector's probability map (w x h), PaddleOCR's DB post-processing. */
-export const dbBoxes = (prob: ArrayLike<number>, w: number, h: number, p: DbParams): ScoredRect[] => {
+export const dbBoxes = (
+	prob: ArrayLike<number>,
+	w: number,
+	h: number,
+	p: DbParams,
+	scratch: Scratch = new Scratch(),
+): ScoredRect[] => {
 	const thresh = p.thresh;
 	const minSize = p.minSize ?? 3;
 	const maxCand = p.maxCand ?? 1000;
-	const lab = new Uint8Array(w * h);
-	const stack = new Int32Array(w * h);
+	const lab = scratch.u8("lab", w * h).fill(0);
+	const stack = scratch.i32("stack", w * h);
 	const rowMin = new Int32Array(h).fill(1 << 30);
 	const rowMax = new Int32Array(h).fill(-1);
 	const out: ScoredRect[] = [];
@@ -359,7 +418,7 @@ export const planCrop = (b: Box): CropPlan[] => {
 };
 
 const region = (
-	src: Uint8Array,
+	pixels: Pixels,
 	iw: number,
 	ih: number,
 	dst: Float32Array,
@@ -376,6 +435,7 @@ const region = (
 	planeSz: number,
 ): void => {
 	const K = 1 / 127.5;
+	const { data: src, channels: c } = pixels;
 	for (let y = 0; y < rh; y++) {
 		for (let x = 0; x < rw; x++) {
 			const px = ox + (x + 0.5) * dxx + (y + 0.5) * dyx - 0.5;
@@ -390,10 +450,10 @@ const region = (
 			x1 = x1 < 0 ? 0 : x1 > iw - 1 ? iw - 1 : x1;
 			y0 = y0 < 0 ? 0 : y0 > ih - 1 ? ih - 1 : y0;
 			y1 = y1 < 0 ? 0 : y1 > ih - 1 ? ih - 1 : y1;
-			const i00 = (y0 * iw + x0) * 3;
-			const i01 = (y0 * iw + x1) * 3;
-			const i10 = (y1 * iw + x0) * 3;
-			const i11 = (y1 * iw + x1) * 3;
+			const i00 = (y0 * iw + x0) * c;
+			const i01 = (y0 * iw + x1) * c;
+			const i10 = (y1 * iw + x0) * c;
+			const i11 = (y1 * iw + x1) * c;
 			const w00 = (1 - fx) * (1 - fy);
 			const w01 = fx * (1 - fy);
 			const w10 = (1 - fx) * fy;
@@ -407,9 +467,12 @@ const region = (
 	}
 };
 
-/** Writes crop k of a batch into the batch tensor (B, 3, 48, maxW), zero padded on the right. */
+/**
+ * Writes crop k of a batch into the batch tensor (B, 3, 48, maxW): its plan's width from the left; the
+ * columns right of it are left as they are (zeros: the batch is cleared first).
+ */
 export const fillCrop = (
-	src: Uint8Array,
+	src: Pixels,
 	iw: number,
 	ih: number,
 	b: Box,
@@ -651,11 +714,14 @@ export type Recogniser = {
 };
 
 export type PpInput = {
-	rgb: Uint8Array;
+	px: Pixels;
 	iw: number;
 	ih: number;
-	/** The image at sw x sh (RGB): the caller resizes (in the worker, with the browser's image scaler). */
-	scaled: (sw: number, sh: number) => Promise<Uint8Array>;
+	/**
+	 * The image at sw x sh: the caller resizes (in the worker, the decoder with Jet's own filter, resample.ts).
+	 * The detector only reads it.
+	 */
+	scaled: (sw: number, sh: number) => Promise<Pixels>;
 };
 
 export type PpOptions = {
@@ -668,6 +734,8 @@ export type PpOptions = {
 	batch?: number;
 	/** `performance.now()` after which the run stops with OcrTimeout. */
 	deadline?: number;
+	/** Working arrays to use again (the worker keeps one for its life); fresh ones when not given. */
+	scratch?: Scratch;
 };
 
 export type PpResult = { text: string; lines: Line[]; conf: number; boxes: number; ms: { det: number; rec: number } };
@@ -677,12 +745,14 @@ export const detect = async (
 	input: PpInput,
 	o: Omit<PpOptions, "rec">,
 ): Promise<{ rects: ScoredRect[]; shape: DetShape }> => {
+	const scratch = o.scratch ?? new Scratch();
 	const shape = detShape(input.iw, input.ih, o.limit, o.fixed);
-	const small = shape.sw === input.iw && shape.sh === input.ih ? input.rgb : await input.scaled(shape.sw, shape.sh);
-	const data = o.det.inputType === "uint8" ? detTensorBytes(small, shape) : detTensorData(small, shape);
+	const small = shape.sw === input.iw && shape.sh === input.ih ? input.px : await input.scaled(shape.sw, shape.sh);
+	const data =
+		o.det.inputType === "uint8" ? detTensorBytes(small, shape, scratch) : detTensorData(small, shape, scratch);
 	const out = await o.det.run({ [o.det.inputNames[0]!]: o.tensor(data, [1, 3, shape.dh, shape.dw]) });
 	const prob = out[o.det.outputNames[0]!]!.data;
-	return { rects: dbBoxes(prob, shape.dw, shape.dh, o.db), shape };
+	return { rects: dbBoxes(prob, shape.dw, shape.dh, o.db, scratch), shape };
 };
 
 /** Detects the lines, reads each with every recogniser, keeps the most confident reading of each line. */
@@ -692,7 +762,8 @@ export const ppocr = async (input: PpInput, o: PpOptions): Promise<PpResult> => 
 		if (performance.now() > deadline) throw new OcrTimeout();
 	};
 	const t0 = performance.now();
-	const { rects, shape } = await detect(input, o);
+	const scratch = o.scratch ?? new Scratch();
+	const { rects, shape } = await detect(input, { ...o, scratch });
 	const boxes = boxesToImage(rects, shape.sw, shape.sh, input.iw, input.ih);
 	const t1 = performance.now();
 	check();
@@ -707,8 +778,8 @@ export const ppocr = async (input: PpInput, o: PpOptions): Promise<PpResult> => 
 			const grp = order.slice(s, s + n);
 			s += n;
 			const mw = Math.max(...grp.map((g) => g.plan.w));
-			const T = new Float32Array(grp.length * 3 * REC_H * mw);
-			grp.forEach((g, k) => fillCrop(input.rgb, input.iw, input.ih, g.b, g.plan, T, k, mw));
+			const T = scratch.f32("rec", grp.length * 3 * REC_H * mw).fill(0);
+			grp.forEach((g, k) => fillCrop(input.px, input.iw, input.ih, g.b, g.plan, T, k, mw));
 			const res = await rec.session.run({
 				[rec.session.inputNames[0]!]: o.tensor(T, [grp.length, 3, REC_H, mw]),
 			});

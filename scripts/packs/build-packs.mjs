@@ -10,7 +10,8 @@
 // --deps: a folder where the pinned npm packages are installed (outside this repo):
 //         npm i tesseract-wasm@0.11.0 onnxruntime-web@1.31.1
 // --ppocr: PP-OCR ONNX models, one folder per model (inference.onnx, dict.txt), as the PaddleOCR names them,
-//          after scripts/packs/adapt-models.py (detectors take 8-bit pixels, recognisers give each step's best character).
+//          after scripts/packs/adapt-models.py (detectors take 8-bit pixels, recognisers give each step's best character,
+//          and every model's weights are in det.data or rec.data beside it, which the pack keeps under that name).
 // --tessdata: tessdata_fast language files (<lang>.traineddata).
 // --jpx: a folder with pdfjs-dist@5.6.205 installed and openjpeg-glue.mjs (pdf.js's OpenJPEG loader, cut from
 //        build/pdf.worker.mjs with `export default OpenJPEG` added): the JPEG 2000 decoder for scanned pages.
@@ -18,9 +19,12 @@
 // Files that shrink by 10% or more are stored gzipped (`<name>.gz`); the manifest says which. tesseract-wasm's
 // module is bundled (with this repo's esbuild) into a classic script, so the OCR worker can load it from its bytes;
 // in it and in onnxruntime's loader module, `import.meta.url` (a blob: URL there) is replaced by NO_URL.
+// The OCR worker changes the runtime's code when it loads it (src/files/ocr/runtime-code.ts); the build makes
+// the same changes to the runtime it packs and stops when one does not fit, so such a runtime is never packed.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 /**
@@ -28,6 +32,27 @@ import { gzipSync } from "node:zlib";
  * get their wasm as bytes). A blob: URL cannot be a base, so leaving it would break `new URL(x, base)`.
  */
 const NO_URL = "https://invalid.invalid/";
+
+/** Packed files the OCR worker changes when it loads them, and the change (runtime-code.ts) each takes. */
+const RUNTIME_CHANGES = { "ort.js": "runtimeScript", "ort-wasm.mjs": "runtimeLoader" };
+
+/** runtime-code.ts, bundled with this repo's esbuild, once. */
+let changes = null;
+const runtimeChanges = async () => {
+	if (changes) return changes;
+	const { build } = await import("esbuild");
+	const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+	const out = await build({
+		entryPoints: [join(root, "src/files/ocr/runtime-code.ts")],
+		bundle: true,
+		write: false,
+		format: "esm",
+		platform: "neutral",
+		logLevel: "silent",
+	});
+	changes = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+	return changes;
+};
 
 const NPM = { "tesseract-wasm": "0.11.0", "onnxruntime-web": "1.31.1" };
 
@@ -48,25 +73,36 @@ const INPUTS = {
 		"7838b4b2e77d6f1a739cd0de800e7f18a089328b365e6af4d416a88a94fd7fd3",
 	"npm:onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.wasm":
 		"5ab8361783822d02a57d1e97cf2514bceb451a628f2b29ae0d7b6e618201ff8f",
-	"pp:PP-OCRv6_small_det/inference.onnx": "37d5e8acaf455c61e1dec70809e8c21ef5ede9dea6743085be158261ba7d91c7",
-	"pp:PP-OCRv6_small_rec/inference.onnx": "7f5e6e1e1914cd592c705c069781ee0b5534dddc2a002797f8a966f2ffaf9329",
+	"pp:PP-OCRv6_small_det/inference.onnx": "6d44491ee7615fb0090ec985e2f1da98b6393dbf478497ce67b075872556259e",
+	"pp:PP-OCRv6_small_det/det.data": "27fe01331e63d3e651427c4465a84ffc87f40a8c5c4b997a8d78a503e9474ff0",
+	"pp:PP-OCRv6_small_rec/inference.onnx": "30f51af7ffa076281e1a9e2244868b2b439330e1ecc995fe9c8f790f9013591b",
+	"pp:PP-OCRv6_small_rec/rec.data": "808342dcb9bc40f6e270a72283e3a3782de1bb3a3a2473e3d59b997945a43c32",
 	"pp:PP-OCRv6_small_rec/dict.txt": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
-	"pp:PP-OCRv6_tiny_det/inference.onnx": "088a14cbd461ad12d45a33c26320339732082a068987bdfe2b34fdd05b0c59d5",
-	"pp:PP-OCRv5_mobile_det/inference.onnx": "b1a24eb7f74fee1f69b61db0fbf1f51d3a92a14527e8f7db1dd975dc7e88390c",
-	"pp:arabic_PP-OCRv5_mobile_rec/inference.onnx": "7739746addb067337b9adef71bc3f94cb54336368c677d39e5ddcd80c2162dcd",
+	"pp:PP-OCRv6_tiny_det/inference.onnx": "3d8bf81e1a64c66a29b7c5d36b1ae3700bf5e99037ec9785c5da40c5f5782b5f",
+	"pp:PP-OCRv6_tiny_det/det.data": "2d10204b798fd284d0a5027387564ebf68635b7f0b27ba3805e1ac55de665bb7",
+	"pp:PP-OCRv5_mobile_det/inference.onnx": "77569a93c0a5cffe016ac5523db5a713d812f659a933bdefdb0feb55c1512719",
+	"pp:PP-OCRv5_mobile_det/det.data": "16354bbfe11d12ef314ea89ed7d1c534a00dd584a1af59a14f4673817c97fc60",
+	"pp:arabic_PP-OCRv5_mobile_rec/inference.onnx": "3229adb12445e077e1834fbb1b05758ade9d832476ee6fc9e62f84a91f31892a",
+	"pp:arabic_PP-OCRv5_mobile_rec/rec.data": "06efb0e971714c67dbbb1b16682dd076de9c3f65c0d11d1440e7c10e5a47578d",
 	"pp:arabic_PP-OCRv5_mobile_rec/dict.txt": "7f92f7dbb9b75a4787a83bfb4f6d14a8ab515525130c9d40a9036f61cf6999e9",
 	"pp:devanagari_PP-OCRv5_mobile_rec/inference.onnx":
-		"42e8768768eff788e6ebc8b12b809fd7f805a4d8feee9fdb2332f51909625be2",
+		"b9d409aa4e861a93fc0a168f1b779bcd6ac6f49899ce647fe202b5e072491594",
+	"pp:devanagari_PP-OCRv5_mobile_rec/rec.data": "130f98a8c32f7d4235959cfc1114159e520582fa5e6a2e5aff12ae57226ca21f",
 	"pp:devanagari_PP-OCRv5_mobile_rec/dict.txt": "09c7440bfc5477e5c41052304b6b185aff8c4a5e8b2b4c23c1c706f6fe1ee9fc",
-	"pp:eslav_PP-OCRv5_mobile_rec/inference.onnx": "ce9024dbe87e87f9c20156d6e5280078d3d4cf88dc9623f1c1e76bd4479700a1",
+	"pp:eslav_PP-OCRv5_mobile_rec/inference.onnx": "0c761d1d643f4ba9a39faa5baa784c47c1f059a6cf2173479b950042d1289c9f",
+	"pp:eslav_PP-OCRv5_mobile_rec/rec.data": "274fd686c794d6413aab53ad7e59b452b2dd7b69877f4542d735f4fdfccc528c",
 	"pp:eslav_PP-OCRv5_mobile_rec/dict.txt": "3e95f1581557162870cacdba5af91a4c6be2890710d395b0c3c7578e7ee5e6eb",
-	"pp:el_PP-OCRv5_mobile_rec/inference.onnx": "baae7a00d8ef569a8981fe4d3dfd07ce0fb111459dd1830d8f8493d0e24b0f13",
+	"pp:el_PP-OCRv5_mobile_rec/inference.onnx": "40ed767c283d8bbe0dcfe94482e084e90902374fbd011cf4d728056488f9a3e4",
+	"pp:el_PP-OCRv5_mobile_rec/rec.data": "6b2c83f8f7f43b49e880b247198070bfe63ea32908a9ba7e9dbd0b02dcffc663",
 	"pp:el_PP-OCRv5_mobile_rec/dict.txt": "31defc62c0c3ad3674a82da6192226a2ba98ef4ff014a7045cb88d59f9c3de31",
-	"pp:ta_PP-OCRv5_mobile_rec/inference.onnx": "c6c7bcd63167d186709aa83217ce8479731344abcd523f912c54191892502e0c",
+	"pp:ta_PP-OCRv5_mobile_rec/inference.onnx": "d21503190f68dcaec12b072c1c573a7e80029b354bebd73a2ae741a8a44ac1d4",
+	"pp:ta_PP-OCRv5_mobile_rec/rec.data": "b79728d6b82e9cd3081652cc615bd4c7cc00034a4043f934fec85821d1fd8f4f",
 	"pp:ta_PP-OCRv5_mobile_rec/dict.txt": "85b541352ae18dc6ba6d47152d8bf8adff6b0266e605d2eef2990c1bf466117b",
-	"pp:th_PP-OCRv5_mobile_rec/inference.onnx": "87f18a19bbfc558cb6e6c5814da687075d8727ee686c9efdc2664d9ec2982674",
+	"pp:th_PP-OCRv5_mobile_rec/inference.onnx": "390e155719db238d3b0689c99542fa150102ae5fde9d82c5c25eaceb4148b8ef",
+	"pp:th_PP-OCRv5_mobile_rec/rec.data": "38f8f4428fc1ac3dd0f784cac8d54693d5bed62ef41eb16a872701a95120421e",
 	"pp:th_PP-OCRv5_mobile_rec/dict.txt": "57f5406f94bb6688fb7077f7be65f08bbd71cecf48c01ea26c522cb5c4836b7a",
-	"pp:korean_PP-OCRv5_mobile_rec/inference.onnx": "0cbc34f055f8a0d103b8d0d39cd65c1f0755f48c408dbfc412188b8527918988",
+	"pp:korean_PP-OCRv5_mobile_rec/inference.onnx": "1b53b3f26b74f96b0d428808035aae39e21bccb5ed66bcbcab21c2f89b5c0a8e",
+	"pp:korean_PP-OCRv5_mobile_rec/rec.data": "003c2863520ba4a8a8b226b1b444ac6c60094570a5882cb00a75e09269f6a19b",
 	"pp:korean_PP-OCRv5_mobile_rec/dict.txt": "a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7",
 };
 
@@ -150,19 +186,24 @@ const packs = () => {
 				"ort-wasm.mjs": "nourl:npm:onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.mjs",
 				"ort-wasm.wasm": "npm:onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.wasm",
 				"det.onnx": "pp:PP-OCRv6_small_det/inference.onnx",
+				"det.data": "pp:PP-OCRv6_small_det/det.data",
 				"rec.onnx": "pp:PP-OCRv6_small_rec/inference.onnx",
+				"rec.data": "pp:PP-OCRv6_small_rec/rec.data",
 				"dict.txt": "pp:PP-OCRv6_small_rec/dict.txt",
 			},
 		},
 		checker: {
 			about: "Is there text in this picture: the PP-OCR v6-tiny detector",
 			sources: [LICENCES.ppocr],
-			files: { "det.onnx": "pp:PP-OCRv6_tiny_det/inference.onnx" },
+			files: { "det.onnx": "pp:PP-OCRv6_tiny_det/inference.onnx", "det.data": "pp:PP-OCRv6_tiny_det/det.data" },
 		},
 		"photo-det5": {
 			about: "The PP-OCR v5-mobile detector, shared by the script packs",
 			sources: [LICENCES.ppocr],
-			files: { "det.onnx": "pp:PP-OCRv5_mobile_det/inference.onnx" },
+			files: {
+				"det.onnx": "pp:PP-OCRv5_mobile_det/inference.onnx",
+				"det.data": "pp:PP-OCRv5_mobile_det/det.data",
+			},
 		},
 	};
 	for (const [script, name] of Object.entries(PP5))
@@ -171,6 +212,7 @@ const packs = () => {
 			sources: [LICENCES.ppocr],
 			files: {
 				"rec.onnx": `pp:${name}_PP-OCRv5_mobile_rec/inference.onnx`,
+				"rec.data": `pp:${name}_PP-OCRv5_mobile_rec/rec.data`,
 				"dict.txt": `pp:${name}_PP-OCRv5_mobile_rec/dict.txt`,
 			},
 		};
@@ -261,6 +303,15 @@ for (const id of ids) {
 	const files = [];
 	for (const [name, input] of Object.entries(def.files)) {
 		const raw = await read(input);
+		if (RUNTIME_CHANGES[name]) {
+			const change = (await runtimeChanges())[RUNTIME_CHANGES[name]];
+			if (typeof change !== "function") throw new Error(`runtime-code.ts has no ${RUNTIME_CHANGES[name]}`);
+			try {
+				change(raw.toString("utf8"));
+			} catch (e) {
+				throw new Error(`${id}/${name}: the OCR worker's changes to the runtime do not fit it (${e.message})`);
+			}
+		}
 		const gz = gzipSync(raw, { level: 9 });
 		const zipped = gz.length <= raw.length * 0.9;
 		const stored = zipped ? gz : raw;

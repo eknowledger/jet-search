@@ -124,13 +124,22 @@ export const installPacks = async (
 	return todo;
 };
 
-/** A stored pack's bytes, unchecked (the OCR worker checks them before it runs anything). */
-export const readPack = async (host: PackHost, id: string, pins: Pins = PACK_PINS): Promise<PackBytes> => {
+/**
+ * A stored pack's bytes, unchecked (the OCR worker checks them before it runs anything): its manifest and
+ * every file, or only the files `names` (a model the worker reads again).
+ */
+export const readPack = async (
+	host: PackHost,
+	id: string,
+	pins: Pins = PACK_PINS,
+	names?: readonly string[],
+): Promise<PackBytes> => {
 	const manifest = await host.read(`${id}/manifest.json`);
 	if (!manifest) throw new PackError("missing", `the ${id} pack is not installed`);
 	const m = await checkManifest(id, manifest, pins);
 	const files: Record<string, ArrayBuffer> = {};
 	for (const f of m.files) {
+		if (names && !names.includes(f.name)) continue;
 		const b = await host.read(`${id}/${f.path}`);
 		if (!b) throw new PackError("missing", `${id}/${f.path} is missing`);
 		files[f.path] = b;

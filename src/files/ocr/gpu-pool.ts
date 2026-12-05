@@ -6,15 +6,22 @@
  * run is done with them (about 7% slower on a large photo).
  */
 
+import { replaceOnce } from "./runtime-patch";
+
 /** The largest buffer the pool keeps, in bytes. */
 export const GPU_POOL_MAX = 256 * 1024;
 
 /** The runtime's table of the sizes it keeps and how many of each, found by its first entries. */
 const TABLE = /(\w+=new Map\(\[)(\[64,250\],\[128,200\],[\d,[\]]*\])(\]\))/;
 
-/** The runtime's code with the pool's large sizes taken out of its table; any other code as it is. */
+/** The runtime's code with the pool's large sizes taken out of its table. Throws on any other code. */
 export const capGpuPool = (src: string): string =>
-	src.replace(TABLE, (_all, head: string, list: string, tail: string) => {
-		const kept = [...list.matchAll(/\[(\d+),(\d+)\]/g)].filter((m) => Number(m[1]) <= GPU_POOL_MAX);
-		return head + kept.map((m) => m[0]).join(",") + tail;
-	});
+	replaceOnce(
+		src,
+		TABLE,
+		(_all, head = "", list = "", tail = "") => {
+			const kept = [...list.matchAll(/\[(\d+),(\d+)\]/g)].filter((m) => Number(m[1]) <= GPU_POOL_MAX);
+			return head + kept.map((m) => m[0]).join(",") + tail;
+		},
+		"OCR runtime",
+	);

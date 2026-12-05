@@ -136,6 +136,17 @@ describe("OCR packs", () => {
 		expect(new TextDecoder().decode(files.get("b.txt"))).toBe("beta");
 	});
 
+	it("opens only the files asked for, and checks only those", async () => {
+		const p = makePack("t", { "a.txt": "alpha", "b.txt": "beta" });
+		// b's bytes are wrong: never read when only a is asked for
+		const stored = { "a.txt": ab(p.stored["a.txt"]!), "b.txt": ab(enc("betA")) };
+		const files = await openPack("t", { manifest: ab(p.manifest), files: stored }, { t: p.pin }, ["a.txt"]);
+		expect([...files.keys()]).toEqual(["a.txt"]);
+		await expect(
+			openPack("t", { manifest: ab(p.manifest), files: stored }, { t: p.pin }, ["b.txt"]),
+		).rejects.toMatchObject({ code: "bad-file" });
+	});
+
 	it("never opens a stored file whose bytes changed", async () => {
 		const p = makePack("t", { "a.txt": "alpha" });
 		const tampered = enc("alphA");
@@ -176,6 +187,15 @@ describe("installing OCR packs", () => {
 		expect(gets.length).toBe(n);
 		const read = await readPack(host, "photo", pins);
 		expect((await openPack("photo", read, pins)).size).toBe(2);
+		// a model read again: its manifest and only its files are read from disk
+		const before = new Set(disk.keys());
+		const reads: string[] = [];
+		const counting = { ...host, read: (p: string) => (reads.push(p), host.read(p)) };
+		const one = await readPack(counting, "photo", pins, ["det.onnx"]);
+		expect(reads).toEqual(["photo/manifest.json", "photo/det.onnx.gz"]);
+		expect(Object.keys(one.files)).toEqual(["det.onnx.gz"]);
+		expect([...(await openPack("photo", one, pins, ["det.onnx"])).keys()]).toEqual(["det.onnx"]);
+		expect(new Set(disk.keys())).toEqual(before);
 	});
 
 	it("refuses a file whose hash differs and keeps nothing of its pack", async () => {

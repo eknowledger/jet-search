@@ -38,7 +38,13 @@ const job = {
 	timeMs: 60_000,
 } as unknown as Parameters<OcrClient["run"]>[0];
 
-const client = (): OcrClient => new OcrClient({ load: async () => ({}), cacheName: null, source: "" });
+const client = (): OcrClient =>
+	new OcrClient({
+		load: async () => ({}),
+		loadFiles: async () => ({ manifest: new ArrayBuffer(0), files: {} }),
+		cacheName: null,
+		source: "",
+	});
 
 beforeEach(() => {
 	FakeWorker.made = [];
@@ -81,6 +87,103 @@ describe("OcrClient", () => {
 		}
 		expect(c.running).toBe(true);
 		expect(FakeWorker.made).toHaveLength(1);
+	});
+
+	describe("a worker that asks for a model's files again while it reads a picture", () => {
+		type Answer = Extract<OcrRequest, { op: "files" }>;
+		/** A worker that needs a model again (to open it on the CPU) and answers the picture with what it got. */
+		const asking = (o: { throwsOnce?: boolean } = {}) => {
+			const answers: Answer[] = [];
+			let throws = o.throwsOnce ?? false;
+			class AskingWorker extends FakeWorker {
+				private job = 0;
+				override postMessage(req: OcrRequest, transfer?: unknown[]): void {
+					if (req.op === "job") {
+						this.job = req.job.id;
+						const need = { op: "need", id: 7, pack: "photo", names: ["rec.onnx", "rec.data"] };
+						queueMicrotask(() => this.onmessage?.({ data: need }));
+					} else if (req.op === "files") {
+						if (throws && transfer?.length) {
+							throws = false;
+							throw new Error("could not be cloned");
+						}
+						answers.push(req);
+						const text = req.pack ? Object.keys(req.pack.files).join("+") : `failed: ${req.message}`;
+						const outcome = { ok: true, text, conf: 0.9, engine: "fake", ms: 1 };
+						queueMicrotask(() => this.onmessage?.({ data: { op: "done", id: this.job, outcome } }));
+					} else super.postMessage(req);
+				}
+			}
+			vi.stubGlobal("Worker", AskingWorker);
+			return answers;
+		};
+		const files = (names: readonly string[]) => ({
+			manifest: new ArrayBuffer(2),
+			files: Object.fromEntries(names.map((n) => [n, new ArrayBuffer(4)])),
+		});
+
+		it("reads only those files of the pack, and hands them over", async () => {
+			const answers = asking();
+			const asked: string[] = [];
+			const c = new OcrClient({
+				load: async () => ({}),
+				loadFiles: async (pack, names) => {
+					asked.push(`${pack}:${names.join("+")}`);
+					return files(names);
+				},
+				cacheName: null,
+				source: "",
+			});
+			const out = await c.run(job);
+			expect(out.ok && out.text).toBe("rec.onnx+rec.data");
+			expect(asked).toEqual(["photo:rec.onnx+rec.data"]);
+			expect(answers.map((a) => a.id)).toEqual([7]);
+		});
+
+		it("tells the worker why, when the files cannot be read", async () => {
+			asking();
+			const c = new OcrClient({
+				load: async () => ({}),
+				loadFiles: async () => {
+					throw new Error("the photo pack is not installed");
+				},
+				cacheName: null,
+				source: "",
+			});
+			const out = await c.run(job);
+			expect(out.ok && out.text).toBe("failed: the photo pack is not installed");
+		});
+
+		it("tells the worker why, when the files cannot be handed over", async () => {
+			asking({ throwsOnce: true });
+			const c = new OcrClient({
+				load: async () => ({}),
+				loadFiles: async (_pack, names) => files(names),
+				cacheName: null,
+				source: "",
+			});
+			const out = await c.run(job);
+			expect(out.ok && out.text).toBe("failed: could not be cloned");
+		});
+
+		it("hands nothing to a worker that stopped meanwhile", async () => {
+			const answers = asking();
+			let release = (): void => undefined;
+			const c = new OcrClient({
+				load: async () => ({}),
+				loadFiles: (_pack, names) => new Promise((resolve) => (release = () => resolve(files(names)))),
+				cacheName: null,
+				source: "",
+				graceMs: 0,
+			});
+			const out = c.run({ ...job, timeMs: 10 });
+			await vi.advanceTimersByTimeAsync(20);
+			expect((await out).ok).toBe(false);
+			expect(c.running).toBe(false);
+			release();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(answers).toEqual([]);
+		});
 	});
 
 	it("stops the worker a WebGPU check started, once nothing else asks", async () => {
