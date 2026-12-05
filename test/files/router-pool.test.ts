@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { FetchLike } from "../../src/files/pool/bytes";
+import { readCost } from "../../src/files/pool/estimate";
 import { inProcessWorker } from "../../src/files/pool/local";
 import { ExtractionPool, type PoolWorkerLike } from "../../src/files/pool/pool";
 import { defaultRegistry } from "../../src/files/readers/registry";
@@ -54,7 +55,7 @@ class Vault {
 }
 
 /** A pool of in-process workers; a `.boom` job makes its worker die (as an out-of-memory would). */
-const pool = (v: Vault, size = 3, over: { graceMs?: number; bigBytes?: number } = {}) => {
+const pool = (v: Vault, size = 3, over: { graceMs?: number; budget?: number } = {}) => {
 	const rs = readers();
 	const spawn = (): PoolWorkerLike => {
 		const w = inProcessWorker(rs, v.fetch);
@@ -358,31 +359,37 @@ describe("router with the extraction pool", () => {
 		expect(r.stats().indexed).toBe(6);
 	});
 
-	it("hands the pool small files beside a big one, never two big ones at once", async () => {
+	it("hands the pool files within its memory budget, by what each read costs, filling the workers with cheap ones", async () => {
 		const v = new Vault();
 		for (let i = 0; i < 6; i++) v.put(`F/small ${i}.txt`, `kiosk note ${i}`);
-		// Newer, so first in the queue.
-		for (let i = 0; i < 3; i++) v.put(`F/big ${i}.txt`, `amber studio ledger ${i} `.repeat(20));
-		const p = pool(v, 3, { bigBytes: 100 });
+		// Newer, so first in the queue; each costs more than half the budget below.
+		for (let i = 0; i < 3; i++) v.put(`F/big ${i}.txt`, `amber studio ledger ${i} `.repeat(14_000));
+		const big = readCost("txt", v.item("F/big 0.txt").size);
+		const small = readCost("txt", v.item("F/small 0.txt").size);
+		const budget = big + small * 1.5;
+		const p = pool(v, 3, { budget });
 		const handed: number[] = [];
-		const seen: Array<{ big: number; small: number }> = [];
+		const seen: Array<{ big: number; small: number; cost: number }> = [];
 		const extract = p.extract.bind(p);
 		p.extract = async (job, opts) => {
-			handed.push(job.size);
-			const big = handed.filter((s) => s >= 100).length;
-			seen.push({ big, small: handed.length - big });
+			handed.push(job.cost ?? 0);
+			const bigs = handed.filter((c) => c === big).length;
+			seen.push({ big: bigs, small: handed.length - bigs, cost: handed.reduce((a, c) => a + c, 0) });
 			try {
 				return await extract(job, opts);
 			} finally {
-				handed.splice(handed.indexOf(job.size), 1);
+				handed.splice(handed.indexOf(job.cost ?? 0), 1);
 			}
 		};
 		const r = await router(v, memoryDocStore(), { pool: p });
 		await r.diff(v.items(), true);
 		await r.idle();
 		expect(r.stats()).toMatchObject({ files: 9, indexed: 9 });
+		expect(Math.max(...seen.map((s) => s.cost))).toBeLessThanOrEqual(budget);
 		expect(Math.max(...seen.map((s) => s.big))).toBe(1);
-		expect(seen.some((s) => s.big === 1 && s.small === 2)).toBe(true);
+		expect(seen.some((s) => s.big === 1 && s.small === 1)).toBe(true);
+		// Cheap files alone go three at a time.
+		expect(seen.some((s) => s.small === 3)).toBe(true);
 	});
 
 	it("an excerpt reads only the chunk that holds its page, and says page n of m", async () => {

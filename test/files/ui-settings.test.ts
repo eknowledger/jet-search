@@ -257,4 +257,13 @@ describe("the estimate", () => {
 		expect(spanText([360, 1020])).toBe("6 to 17 minutes");
 		expect(spanText([30, 80])).toBe("30 to 80 seconds");
 	});
+
+	it("times large spreadsheets by the memory their reads take: Fast no quicker than Balanced", () => {
+		const sheets = Array.from({ length: 200 }, (_, i) => ({ path: `S/${i}.xlsx`, size: 12e6, mtime: 1 }));
+		const e = estimateOf(sheets, s);
+		expect(e.seconds.fast[0]).toBeCloseTo(e.seconds.balanced[0], 5);
+		const pdfs = Array.from({ length: 2000 }, (_, i) => ({ path: `P/${i}.pdf`, size: 1e6, mtime: 1 }));
+		const p = estimateOf(pdfs, s);
+		expect(p.seconds.fast[0]).toBeLessThan(p.seconds.balanced[0]);
+	});
 });

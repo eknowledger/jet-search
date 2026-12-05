@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { limitsFor, MB, RETRY_TIME_MS, sizeLimit } from "../../src/files/pool/budget";
 import { ByteReadError, type FetchLike, readRange, readWhole } from "../../src/files/pool/bytes";
 import { rangeSource } from "../../src/files/pool/source";
+import { READ_BUDGET } from "../../src/files/pool/estimate";
 import { clampResult, runJob } from "../../src/files/pool/extract";
 import { inProcessWorker } from "../../src/files/pool/local";
 import { ExtractionPool, poolSize, type PoolWorkerLike, type Timers } from "../../src/files/pool/pool";
@@ -330,29 +331,95 @@ describe("extraction pool", () => {
 		p.stop();
 	});
 
-	it("reads one big file at a time at any size, and small files beside it as many as it has workers", async () => {
-		const c = clock();
+	/** Workers that hold every job until the test lets it finish (by its cost), in the order they started. */
+	const holding = () => {
 		const held = new Map<number, () => void>();
 		const order: number[] = [];
 		const f = workers((j, say) => {
-			order.push(j.size);
-			held.set(j.size, () => done(j, say));
+			order.push(j.cost ?? 0);
+			held.set(j.cost ?? 0, () => done(j, say));
 		});
-		const p = new ExtractionPool({ spawn: f.spawn, size: 3, timers: c.t, now: c.now, bigBytes: 100 });
-		expect(p.bigBytes).toBe(100);
-		const started = (): number[] => [...order];
-		const all = [p.extract(spec(500)), p.extract(spec(600)), p.extract(spec(10)), p.extract(spec(20))];
-		// The second big file waits; the small ones behind it pass it.
-		expect(started()).toEqual([500, 10, 20]);
+		return { f, order, finish: (cost: number) => held.get(cost)?.() };
+	};
+	const costing = (cost: number): Omit<ExtractJob, "id"> => ({ ...spec(), cost });
+
+	it("reads files side by side while their costs fit its budget, and cheaper ones pass one that waits", async () => {
+		const c = clock();
+		const h = holding();
+		const p = new ExtractionPool({ spawn: h.f.spawn, size: 3, timers: c.t, now: c.now, budget: 100 });
+		expect(p.budget).toBe(100);
+		const all = [p.extract(costing(60)), p.extract(costing(50)), p.extract(costing(10)), p.extract(costing(20))];
+		// 60 + 50 is over the budget: the 50 waits; the small ones behind it pass it.
+		expect(h.order).toEqual([60, 10, 20]);
 		expect(p.stats()).toMatchObject({ running: 3, waiting: 1 });
-		held.get(10)?.();
+		h.finish(10);
 		await all[2];
-		expect(started()).toEqual([500, 10, 20]);
-		held.get(500)?.();
+		expect(h.order).toEqual([60, 10, 20]);
+		h.finish(60);
 		await all[0];
-		expect(started()).toEqual([500, 10, 20, 600]);
-		held.get(20)?.();
-		held.get(600)?.();
+		expect(h.order).toEqual([60, 10, 20, 50]);
+		h.finish(20);
+		h.finish(50);
+		expect((await Promise.all(all)).every((o) => o.ok)).toBe(true);
+		p.stop();
+	});
+
+	it("reads a file that costs more than its budget, alone", async () => {
+		const c = clock();
+		const h = holding();
+		const p = new ExtractionPool({ spawn: h.f.spawn, size: 2, timers: c.t, now: c.now, budget: 100 });
+		const a = p.extract(costing(10));
+		const big = p.extract(costing(300));
+		expect(h.order).toEqual([10]);
+		h.finish(10);
+		await a;
+		expect(h.order).toEqual([10, 300]);
+		h.finish(300);
+		expect(await big).toMatchObject({ ok: true });
+		p.stop();
+	});
+
+	it("lets nothing pass a crash suspect that waits, not even files that fit", async () => {
+		const c = clock();
+		const h = holding();
+		const p = new ExtractionPool({ spawn: h.f.spawn, size: 3, timers: c.t, now: c.now, budget: 100 });
+		const a = p.extract(costing(80));
+		const blocked = p.extract(costing(70));
+		const suspect = p.extract(costing(1), { solo: true });
+		const small = p.extract(costing(2));
+		expect(h.order).toEqual([80]);
+		h.finish(80);
+		await a;
+		// The costly one first, then the suspect alone, then the rest.
+		expect(h.order).toEqual([80, 70]);
+		h.finish(70);
+		await blocked;
+		expect(h.order).toEqual([80, 70, 1]);
+		h.finish(1);
+		await suspect;
+		expect(h.order).toEqual([80, 70, 1, 2]);
+		h.finish(2);
+		await small;
+		p.stop();
+	});
+
+	it("reads one file at a time while held, whatever their costs", async () => {
+		const c = clock();
+		const h = holding();
+		const p = new ExtractionPool({ spawn: h.f.spawn, size: 3, timers: c.t, now: c.now, budget: 100 });
+		p.hold(150);
+		const all = [p.extract(costing(90)), p.extract(costing(5)), p.extract(costing(6))];
+		await flush();
+		expect(h.order).toEqual([90]);
+		h.finish(90);
+		await all[0];
+		await flush();
+		expect(h.order).toEqual([90, 5]);
+		c.advance(160);
+		await flush();
+		expect(h.order).toEqual([90, 5, 6]);
+		h.finish(5);
+		h.finish(6);
 		expect((await Promise.all(all)).every((o) => o.ok)).toBe(true);
 		p.stop();
 	});
@@ -440,9 +507,9 @@ describe("extraction pool", () => {
 		p.stop();
 	});
 
-	it("counts files from 4 MB as big by default", () => {
+	it("has the reads' budget by default", () => {
 		const p = new ExtractionPool({ spawn: workers(() => {}).spawn });
-		expect(p.bigBytes).toBe(4 * MB);
+		expect(p.budget).toBe(READ_BUDGET);
 		p.stop();
 	});
 

@@ -20,6 +20,8 @@ export type ExtractJob = {
 	bytes?: ArrayBuffer;
 	/** The older formats are on: Word, Excel and PowerPoint files also read the legacy documents embedded in them. */
 	legacy?: boolean;
+	/** What reading it takes in its worker, bytes (the router prices it): reads run side by side within a budget. */
+	cost?: number;
 };
 
 export type ExtractOutcome =

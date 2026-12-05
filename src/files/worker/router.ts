@@ -5,7 +5,7 @@ import { DocEngine } from "../engine/engine";
 import { type DocFileInput, DocSegment, UnitKind } from "../engine/segment";
 import { docInput, docInputSteps } from "../engine/input";
 import { FALLBACK_MAX_BYTES, limitsFor, sizeLimit } from "../pool/budget";
-import { calibrate, type Estimate, estimateWork, readMs } from "../pool/estimate";
+import { calibrate, type Estimate, estimateWork, readCost, readMs } from "../pool/estimate";
 import { inProcessWorker } from "../pool/local";
 import { ExtractionPool, type Extractor } from "../pool/pool";
 import type { ExtractOutcome } from "../pool/protocol";
@@ -23,6 +23,7 @@ import type {
 	OcrTodo,
 	SkippedFile,
 } from "./protocol";
+import { ReadQueue } from "./queue";
 import type { Commit, DocStore, FileRow, Manifest } from "./store";
 import { wordsFor } from "../meaning/question";
 import { isQuestion } from "../../meaning/question";
@@ -208,7 +209,7 @@ export class DocRouter {
 	private batchTerms = 0;
 	/** Paths seen by the diff in progress. */
 	private seen: Set<string> | null = null;
-	private queue: number[] | null = null;
+	private queue: ReadQueue | null = null;
 	private opened: Promise<void> | null = null;
 	private chain: Promise<unknown> = Promise.resolve();
 	private working: Promise<void> | null = null;
@@ -219,8 +220,8 @@ export class DocRouter {
 	private readonly inflight = new Set<Promise<void>>();
 	/** A crash suspect is being read: nothing else starts. */
 	private soloRunning = false;
-	/** Big files (the pool's `bigBytes` and more) handed to the pool: it reads one at a time. */
-	private bigInflight = 0;
+	/** What the reads handed to the pool cost together (see `readCost`): no more than the pool's budget. */
+	private inflightCost = 0;
 	/** Rows whose in-flight marker was cleared in memory: written with the next marker (or commit). */
 	private cleared: FileRow[] = [];
 	/** No new file starts before this (a query came). */
@@ -626,26 +627,24 @@ export class DocRouter {
 		return this.kick();
 	}
 
-	/** The next file to read; with `smallOnly`, big files are passed over (and kept in their place). */
-	private next(smallOnly = false): FileRow | null {
+	/** The next file to read whose cost `fits` (any by default), with its cost; files that do not fit keep their place. */
+	private next(fits: (cost: number) => boolean = () => true): { row: FileRow; cost: number } | null {
 		if (!this.queue) {
 			const q = [...this.rows.values()].filter((r) => r.state === "queued" && this.urls.has(r.path));
 			// Newest and smallest first: small files in one band, then by time.
 			q.sort((a, b) => (a.size > 1e6 ? 1 : 0) - (b.size > 1e6 ? 1 : 0) || b.mtime - a.mtime || a.size - b.size);
-			this.queue = q.map((r) => r.id).reverse();
+			this.queue = new ReadQueue(
+				q.map((r) => ({ id: r.id, cost: readCost(extOf(r.path), r.size) })),
+				// Files that fit beside any others: a worker's share of the budget.
+				this.pool.budget / this.pool.size,
+			);
 		}
-		// The next in order is at the end.
-		for (let i = this.queue.length - 1; i >= 0; i--) {
-			const row = this.rows.get(this.queue[i] as number);
-			if (!row || row.state !== "queued" || !this.urls.has(row.path)) {
-				this.queue.splice(i, 1);
-				continue;
-			}
-			if (smallOnly && row.size >= this.pool.bigBytes) continue;
-			this.queue.splice(i, 1);
-			return row;
-		}
-		return null;
+		const live = (id: number): boolean => {
+			const row = this.rows.get(id);
+			return !!row && row.state === "queued" && this.urls.has(row.path);
+		};
+		const e = this.queue.take(fits, live);
+		return e ? { row: this.rows.get(e.id) as FileRow, cost: e.cost } : null;
 	}
 
 	private async work(): Promise<void> {
@@ -680,28 +679,30 @@ export class DocRouter {
 	}
 
 	/**
-	 * Hand files to the pool, up to `most` at once; a crash suspect only alone. While a big file is read,
-	 * small ones are handed beside it: a second big one would only wait in the pool, taking a small one's turn.
+	 * Hand files to the pool, up to `most` at once and within its memory budget (one file alone always goes);
+	 * a crash suspect only alone. A file that does not fit what is left is passed for the next that does: in
+	 * the pool it would only wait, taking another's turn.
 	 */
 	private fill(most: number): void {
+		const fits = (cost: number): boolean => !this.inflight.size || this.inflightCost + cost <= this.pool.budget;
 		while (!this.stopped && !this.soloRunning && this.inflight.size < most) {
-			const row = this.next(this.bigInflight > 0);
-			if (!row) return;
+			const next = this.next(fits);
+			if (!next) return;
+			const { row, cost } = next;
 			if (row.solo && this.inflight.size) {
 				// After the others finish.
-				this.queue?.push(row.id);
+				this.queue?.putBack({ id: row.id, cost });
 				return;
 			}
 			const solo = !!row.solo;
 			if (solo) this.soloRunning = true;
-			const big = row.size >= this.pool.bigBytes;
-			if (big) this.bigInflight++;
-			const p: Promise<void> = this.dispatch(row)
+			this.inflightCost += cost;
+			const p: Promise<void> = this.dispatch(row, cost)
 				.catch(() => undefined)
 				.finally(() => {
 					this.inflight.delete(p);
 					if (solo) this.soloRunning = false;
-					if (big) this.bigInflight--;
+					this.inflightCost -= cost;
 				});
 			this.inflight.add(p);
 			if (solo) return;
@@ -709,7 +710,7 @@ export class DocRouter {
 	}
 
 	/** Read one file through the pool: the in-flight marker first, then the read, then its result. */
-	private async dispatch(row: FileRow): Promise<void> {
+	private async dispatch(row: FileRow, cost: number): Promise<void> {
 		const ext = extOf(row.path);
 		const reader = this.d.registry.forFile(ext);
 		// A read would download it: it waits for sync, as a file that changed while it was read.
@@ -758,6 +759,7 @@ export class DocRouter {
 				limits: this.d.limits,
 			}),
 			...(start.legacy ? { legacy: true } : {}),
+			cost,
 		};
 		let outcome: ExtractOutcome;
 		try {

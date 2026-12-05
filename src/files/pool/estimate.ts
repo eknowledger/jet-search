@@ -7,7 +7,9 @@ import { DEFAULT_MAX_FILE_BYTES, MB } from "./budget";
  *
  * Time = per file + per MB, by family (two per-file terms, below and above 1 MB: a table fitted on big
  * files prices thousands of tiny ones wrongly). Reading runs on the pool's workers; indexing on the doc
- * worker alone, at the same time, so the wall time is the longer of the two. The table's typical error is
+ * worker alone, at the same time, so the wall time is the longer of the two; and the reads side by side
+ * stay within a memory budget (`READ_BUDGET`, each priced by `readCost`), so a vault of large files reads
+ * fewer at once than the pool has workers. The table's typical error is
  * about 16% and its 90th percentile about 62%, so the time is shown as a range: x0.6 to x1.6 of the
  * central value before the start, narrowing as the work goes (x0.7 to x1.3 at half way). A measured speed
  * on this computer replaces the table's only when it differs by more than x1.5 (a small sample is noisier
@@ -24,6 +26,8 @@ type Rate = {
 	perMB: number;
 	/** Text out per byte in (for the index's size and the indexing time). */
 	text: number;
+	/** What one read takes in its worker, MB: per file, per MB of the file, at most. */
+	mem: { base: number; perMB: number; max: number };
 };
 
 /**
@@ -31,13 +35,33 @@ type Rate = {
  * slides and ebooks 18.5 MB/s and 301 files/s; spreadsheets 12.2 MB/s and 76 files/s; text 308 MB/s.
  * Text per byte: PDFs about 3% (5,000 PDFs of 10.2 GB held about 310 MB of text); Office and sheets are
  * assumptions (zipped XML), text files are all text.
+ *
+ * Memory: the most one read added to its worker's heap, by size band, on the 1,174 files of a test vault
+ * (90th percentile): PDFs 34 MB below 1 MB, 52 MB at 2 to 4 MB, 68 MB from 8 MB (read by ranges, so no more
+ * for a larger file; 60 MB for one of 195 MB); spreadsheets 16 MB below 1 MB, 60 MB at 2 to 4 MB, 112 MB at
+ * 4 to 8 MB (and less above: reading stops at the output cap); Word 5 MB below 1 MB, 22 MB at 1 to 2 MB, 47 MB
+ * for one of 20 MB; pictures and text about three times their size.
  */
 export const RATES: Readonly<Record<RateClass, Rate>> = {
-	pdf: { small: 3.2, big: 20, perMB: 21.7, text: 0.03 },
-	office: { small: 3.3, big: 10, perMB: 54, text: 0.25 },
-	sheet: { small: 13, big: 30, perMB: 82, text: 0.3 },
-	text: { small: 0.3, big: 1, perMB: 3.2, text: 1 },
+	pdf: { small: 3.2, big: 20, perMB: 21.7, text: 0.03, mem: { base: 30, perMB: 5, max: 70 } },
+	office: { small: 3.3, big: 10, perMB: 54, text: 0.25, mem: { base: 5, perMB: 8, max: 60 } },
+	sheet: { small: 13, big: 30, perMB: 82, text: 0.3, mem: { base: 10, perMB: 15, max: 110 } },
+	text: { small: 0.3, big: 1, perMB: 3.2, text: 1, mem: { base: 1, perMB: 3, max: 150 } },
 };
+
+/**
+ * What the reads running at once may take, by their costs (`readCost`): three of the largest PDFs, or two
+ * of the largest spreadsheets. A read that costs more than is left waits; smaller ones pass it.
+ */
+export const READ_BUDGET = 220 * MB;
+/** Reads running side by side under the budget go this much slower each (as two or three workers do). */
+const PARALLEL_EFFICIENCY = 0.85;
+
+/**
+ * The least wall time of reads within the budget, from each read's time times its cost, summed (in any unit
+ * of time times bytes): however many workers, no more than the budget is read at once.
+ */
+export const memoryTime = (timeTimesCost: number): number => timeTimesCost / (READ_BUDGET * PARALLEL_EFFICIENCY);
 
 /** Reading bytes from disk (worker fetch: 2.3 GB/s). */
 const DISK_MS_PER_MB = 0.43;
@@ -94,6 +118,12 @@ export const readMs = (ext: string, size: number): number => {
 	const r = RATES[rateClass(ext)];
 	const mb = size / MB;
 	return (size < MB ? r.small : r.big) + mb * (r.perMB + DISK_MS_PER_MB);
+};
+
+/** What reading a file of this kind and size takes in its worker, in bytes (see `RATES` and `READ_BUDGET`). */
+export const readCost = (ext: string, size: number): number => {
+	const m = RATES[rateClass(ext)].mem;
+	return Math.min(m.max, m.base + (size / MB) * m.perMB) * MB;
 };
 
 /** The speeds the window offers: workers and how much of the time they work. */
@@ -166,6 +196,8 @@ export const estimateWork = (items: readonly EstimateItem[], o: EstimateOptions 
 	let files = 0;
 	let bytes = 0;
 	let read = 0;
+	/** Each read's time by its memory, summed (ms x bytes). */
+	let held = 0;
 	let text = 0;
 	for (const it of items) {
 		if (it.size > limit) {
@@ -184,16 +216,20 @@ export const estimateWork = (items: readonly EstimateItem[], o: EstimateOptions 
 		e.bytes += it.size;
 		files++;
 		bytes += it.size;
-		read += readMs(ext, it.size);
+		const ms = readMs(ext, it.size);
+		read += ms;
+		held += ms * readCost(ext, it.size);
 		text += it.size * RATES[k].text;
 	}
 	read *= cal;
+	// The reads' memory over their time, against the budget: what the workers can do side by side at most.
+	const byMemory = memoryTime(held * cal);
 	const index = (text / MB) * INDEX_MS_PER_TEXT_MB;
 	const [lo, hi] = rangeFactors(o.done);
 	const time = {} as Record<Speed, TimeRange>;
 	for (const s of ["gently", "balanced", "fast"] as const) {
 		// Gently also indexes half the time; the faster speeds index on the doc worker as reads go.
-		const mid = s === "gently" ? Math.max(read, index) * 2 : Math.max(read * SPEED_FACTOR[s], index);
+		const mid = s === "gently" ? Math.max(read, index) * 2 : Math.max(read * SPEED_FACTOR[s], byMemory, index);
 		time[s] = { low: roundMs(mid * lo), mid: roundMs(mid), high: roundMs(mid * hi) };
 	}
 	const disk = text * DISK_PER_TEXT;

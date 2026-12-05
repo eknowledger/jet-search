@@ -2,7 +2,16 @@ import { App, TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 import { JetFiles } from "../../src/files/files";
 import { MB } from "../../src/files/pool/budget";
-import { calibrate, estimateWork, rangeFactors, rateClass, readMs, roundMs } from "../../src/files/pool/estimate";
+import {
+	calibrate,
+	estimateWork,
+	rangeFactors,
+	rateClass,
+	READ_BUDGET,
+	readCost,
+	readMs,
+	roundMs,
+} from "../../src/files/pool/estimate";
 
 const GB = 1024 * MB;
 
@@ -55,6 +64,33 @@ describe("the estimate before Files reads a vault", () => {
 		expect(e.cpu.read / 60_000).toBeLessThan(7);
 		expect(e.disk.mid / MB).toBeGreaterThan(150);
 		expect(e.disk.mid / MB).toBeLessThan(260);
+	});
+
+	it("prices the memory of a read by family and size, capped where the readers stop growing", () => {
+		// PDFs from 8 MB are read by ranges: what they take no longer grows with their size.
+		expect(readCost("pdf", 200 * MB)).toBe(readCost("pdf", 9 * MB));
+		expect(readCost("pdf", 100_000)).toBeLessThan(readCost("pdf", 4 * MB));
+		// Spreadsheets take the most for their size, up to where reading stops at the output cap.
+		expect(readCost("xlsx", 3 * MB)).toBeGreaterThan(readCost("pdf", 3 * MB));
+		expect(readCost("xlsx", 15 * MB)).toBe(readCost("xlsx", 40 * MB));
+		expect(readCost("docx", 2 * MB)).toBeLessThan(readCost("xlsx", 2 * MB));
+		expect(readCost("txt", 1000)).toBeLessThan(2 * MB);
+		// Three of the largest PDFs fit at once; two of the largest spreadsheets do too, not three.
+		expect(3 * readCost("pdf", 50 * MB)).toBeLessThanOrEqual(READ_BUDGET);
+		expect(2 * readCost("xlsx", 50 * MB)).toBeLessThanOrEqual(READ_BUDGET);
+		expect(3 * readCost("xlsx", 50 * MB)).toBeGreaterThan(READ_BUDGET);
+	});
+
+	it("times a vault of large spreadsheets by the memory their reads take, not by the workers alone", () => {
+		const items = Array.from({ length: 300 }, (_, i) => ({ path: `S/${i}.xlsx`, size: 12 * MB }));
+		const e = estimateWork(items);
+		// Two at a time fit the budget: Fast is no quicker than Balanced.
+		const two = e.cpu.read / 2;
+		expect(e.time.fast.mid).toBeGreaterThanOrEqual(roundMs(two) * 0.95);
+		expect(e.time.fast.mid).toBe(e.time.balanced.mid);
+		// Small PDFs fit three at a time: Fast stays quicker.
+		const pdfs = estimateWork(Array.from({ length: 3000 }, (_, i) => ({ path: `P/${i}.pdf`, size: MB })));
+		expect(pdfs.time.fast.mid).toBeLessThan(pdfs.time.balanced.mid);
 	});
 
 	it("prices many tiny files by their count, not by a big file's overhead", () => {

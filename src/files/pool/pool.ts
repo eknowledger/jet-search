@@ -1,3 +1,4 @@
+import { READ_BUDGET } from "./estimate";
 import type { ExtractJob, ExtractOutcome, PoolMessage, PoolRequest, ReaderInfo } from "./protocol";
 
 /**
@@ -12,9 +13,9 @@ import type { ExtractJob, ExtractOutcome, PoolMessage, PoolRequest, ReaderInfo }
  * window is quiet for `ms`, then as many as the pool has workers. Reads are off this thread, so a build
  * never waits for typing to stop.
  *
- * One big file at a time: a file of `bigBytes` or more waits while another big one is read, whatever the
- * pool's size, and small files waiting behind it pass it. What reading a file takes grows with its size,
- * so two big files at once is where a build's memory peaks.
+ * Within a memory budget: each job carries what reading it takes (its `cost`, priced by the router), and
+ * jobs run side by side while their costs fit the `budget`, whatever the pool's size; a job that does not
+ * fit waits (alone it always runs) and cheaper ones behind it pass it.
  *
  * A worker with nothing to read for `idleMs` is stopped, and the next file starts one again: an idle
  * worker holds what its last files took until its heap is next collected, which may be long after (in
@@ -33,8 +34,8 @@ export type PoolWorkerLike = {
 export type Extractor = {
 	/** Files read at once, at most. */
 	readonly size: number;
-	/** Files of this size and more are big: only one is read at a time. */
-	readonly bigBytes: number;
+	/** What the jobs running at once may cost together, bytes (one job alone may cost more). */
+	readonly budget: number;
 	/** The readers the workers have (from the first worker's hello). */
 	readers(): Promise<ReaderInfo[]>;
 	/** Read one file. A `solo` job runs alone: nothing else is read while it runs (a crash suspect). */
@@ -79,19 +80,11 @@ export type PoolOptions = {
 	recycleAfter?: number;
 	/** A file larger than this retires its worker after it. */
 	recycleBytes?: number;
-	/** Files of this size and more are read one at a time. */
-	bigBytes?: number;
+	/** What the jobs running at once may cost together (default `READ_BUDGET`). */
+	budget?: number;
 	/** A worker with nothing to read for this long is stopped. */
 	idleMs?: number;
 };
-
-/**
- * Files of this size and more are read one at a time. Measured on the 1,174 files of a test vault (PDFs,
- * Word, Excel, pictures), what one read added to its worker's memory: median 39 MB and 90th percentile
- * 72 MB below 4 MB; 45 and 125 MB from 4 to 8 MB; 61 and 245 MB from 8 to 16 MB (spreadsheets the most,
- * about 25 times their size). Files from 4 MB were 5% of the files and a third of the reading time.
- */
-export const BIG_FILE_BYTES = 4 * 1024 * 1024;
 
 /**
  * A worker with nothing to read for this long is stopped. Measured in node on the same vault: after a
@@ -122,10 +115,10 @@ const MAX_START_FAILURES = 3;
 
 export class ExtractionPool implements Extractor {
 	readonly size: number;
-	readonly bigBytes: number;
+	readonly budget: number;
 	private readonly slots: Slot[] = [];
 	private readonly waiting: Waiting[] = [];
-	private readonly o: Required<Omit<PoolOptions, "spawn" | "size" | "bigBytes">> & Pick<PoolOptions, "spawn">;
+	private readonly o: Required<Omit<PoolOptions, "spawn" | "size" | "budget">> & Pick<PoolOptions, "spawn">;
 	private nextId = 1;
 	private holdUntil = 0;
 	private holdTimer: unknown = null;
@@ -141,7 +134,7 @@ export class ExtractionPool implements Extractor {
 
 	constructor(o: PoolOptions) {
 		this.size = Math.max(1, Math.min(3, o.size ?? 1));
-		this.bigBytes = o.bigBytes ?? BIG_FILE_BYTES;
+		this.budget = o.budget ?? READ_BUDGET;
 		const g = self as unknown as {
 			setTimeout(fn: () => void, ms: number): unknown;
 			clearTimeout(h: unknown): void;
@@ -300,14 +293,16 @@ export class ExtractionPool implements Extractor {
 
 	/**
 	 * The first waiting job that may start beside the running ones, or -1: a solo job only when nothing
-	 * runs (nothing passes it), a big file only when no other big file runs (small files pass it).
+	 * runs (nothing passes it), another only when its cost fits what the running ones leave of the budget
+	 * (cheaper ones behind it pass it).
 	 */
 	private startable(busy: readonly Slot[]): number {
-		const bigRunning = busy.some((s) => s.job && s.job.job.size >= this.bigBytes);
+		let used = 0;
+		for (const s of busy) used += s.job?.job.cost ?? 0;
 		for (let i = 0; i < this.waiting.length; i++) {
 			const w = this.waiting[i] as Waiting;
 			if (w.solo) return busy.length ? -1 : i;
-			if (bigRunning && w.job.size >= this.bigBytes) continue;
+			if (busy.length && used + (w.job.cost ?? 0) > this.budget) continue;
 			return i;
 		}
 		return -1;

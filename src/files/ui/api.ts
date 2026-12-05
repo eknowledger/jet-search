@@ -10,6 +10,7 @@ import type { JetSettings } from "../../data";
 import type { JetFiles } from "../files";
 import type { FileRow } from "../worker/store";
 import type { DocExcerpt, DocQueryReply, DocStats } from "../worker/protocol";
+import { memoryTime, readCost } from "../pool/estimate";
 import { extOf, kindOf } from "./kinds";
 import { FAMILIES, type FamilyId, familyOf, wantedExt } from "./families";
 import type { IndexPhase } from "./layout";
@@ -185,6 +186,8 @@ export const estimateOf = (
 	const by = new Map<FamilyId, FamilyCount>();
 	let images = 0;
 	let secs = 0;
+	/** Each read's time by its memory, summed. */
+	let held = 0;
 	let changedFiles = 0;
 	let changedSecs = 0;
 	const max = s.filesMaxMB > 0 ? s.filesMaxMB * 1024 * 1024 : Number.POSITIVE_INFINITY;
@@ -205,6 +208,7 @@ export const estimateOf = (
 		by.set(id, c);
 		const t = f.size / RATE[id] + 0.01;
 		secs += t;
+		held += t * readCost(ext, f.size);
 		const at = readAt.get(f.path);
 		if (at === undefined || at < f.mtime) {
 			changedFiles++;
@@ -229,7 +233,9 @@ export const estimateOf = (
 	add("Text and data", ["text", "canvas", "mail"]);
 	const n = rows.reduce((a, x) => a + x.files, 0);
 	const bytes = rows.reduce((a, x) => a + x.bytes, 0);
-	const at = (sp: Speed): [number, number] => range(secs / SPEEDUP[sp]);
+	// However many workers, the reads side by side stay within their memory budget.
+	const at = (sp: Speed): [number, number] =>
+		range(sp === "gently" ? secs : Math.max(secs / SPEEDUP[sp], memoryTime(held)));
 	return {
 		files: n,
 		bytes,
