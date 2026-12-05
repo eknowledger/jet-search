@@ -121,7 +121,7 @@ export const typoMatches = (
 		if (pruned) {
 			// No term with this prefix can match: jump past all of them (keeping fuzzy-prefix hits found above).
 			if (prefixHit >= 0 && !same) out.push({ index: i, edits: prefixHit, prefix: true });
-			const skipTo = terms.lowerBound(`${terms.term(i).slice(0, r)}\uffff`, i + 1, to);
+			const skipTo = terms.after(i, r, i + 1, to);
 			if (prefixHit >= 0)
 				for (let k = i + 1; k < skipTo && out.length < limit; k++)
 					out.push({ index: k, edits: prefixHit, prefix: true });

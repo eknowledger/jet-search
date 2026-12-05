@@ -16,6 +16,11 @@ export type SortedTerms = {
 	lowerBound(key: string, lo?: number, hi?: number): number;
 	/** The first code units of term `t` copied into `out`, as many as it holds; returns the term's length. */
 	units(t: number, out: Uint16Array): number;
+	/**
+	 * The first position in [lo, hi) not below term `t`'s first `n` code units and U+FFFF: past the terms
+	 * that start with those units (the typo walk's skip), without making the key a string.
+	 */
+	after(t: number, n: number, lo: number, hi: number): number;
 };
 
 /** An index's terms with how many entries hold each, and the terms ending with a word. */
@@ -70,6 +75,10 @@ export class StringTerms implements SortedTerms {
 
 	lowerBound(key: string, lo = 0, hi = this.list.length): number {
 		return lowerBound(this.list, key, lo, hi);
+	}
+
+	after(t: number, n: number, lo: number, hi: number): number {
+		return lowerBound(this.list, `${(this.list[t] as string).slice(0, n)}\uffff`, lo, hi);
 	}
 
 	units(t: number, out: Uint16Array): number {

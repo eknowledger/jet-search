@@ -170,6 +170,8 @@ export class TermDict implements TermTable {
 	private countBlock = -1;
 	private readonly dfs = new Uint32Array(BLOCK);
 	private readonly posts = new Float64Array(BLOCK + 1);
+	/** The key a lookup compares with, as code units. */
+	private key = new Uint16Array(64);
 
 	constructor(
 		readonly size: number,
@@ -272,20 +274,35 @@ export class TermDict implements TermTable {
 	}
 
 	lowerBound(key: string, lo = 0, hi = this.size): number {
+		const n = key.length;
+		if (n > this.key.length) this.key = new Uint16Array(n * 2);
+		for (let i = 0; i < n; i++) this.key[i] = key.charCodeAt(i);
+		return this.findKey(n, lo, hi);
+	}
+
+	after(t: number, n: number, lo: number, hi: number): number {
+		if (n + 1 > this.key.length) this.key = new Uint16Array((n + 1) * 2);
+		this.units(t, this.key);
+		this.key[n] = 0xffff;
+		return this.findKey(n + 1, lo, hi);
+	}
+
+	/** `lowerBound` of the key held in the first `n` units of `key`. */
+	private findKey(n: number, lo: number, hi: number): number {
 		if (lo >= hi) return lo;
 		// The first block starting inside (lo, hi) whose first term is not below the key...
 		let a = Math.floor(lo / BLOCK) + 1;
 		let b = Math.ceil(hi / BLOCK);
 		while (a < b) {
 			const mid = (a + b) >>> 1;
-			if (this.compareHead(mid, key) < 0) a = mid + 1;
+			if (this.compareHead(mid, n) < 0) a = mid + 1;
 			else b = mid;
 		}
 		// ...so the answer is in the terms before it, back to the block before it or to `lo`.
 		const end = Math.min(hi, a * BLOCK);
 		for (let t = Math.max(lo, (a - 1) * BLOCK); t < end; t++) {
 			this.loadText(t);
-			if (this.compareAt(t & IN_BLOCK, key) >= 0) return t;
+			if (this.compareAt(t & IN_BLOCK, n) >= 0) return t;
 		}
 		return end;
 	}
@@ -344,16 +361,17 @@ export class TermDict implements TermTable {
 	}
 
 	/**
-	 * Block `k`'s first term against `key`, read from the bytes (its length, then each code unit as
-	 * `Bytes.units` wrote it): below 0 when it sorts first. With locals: a lookup reads 17 of them.
+	 * Block `k`'s first term against the key's first `m` units, read from the bytes (its length, then each
+	 * code unit as `Bytes.units` wrote it): below 0 when it sorts first. With locals: a lookup reads 17.
 	 */
-	private compareHead(k: number, key: string): number {
+	private compareHead(k: number, m: number): number {
+		const key = this.key;
 		const x = this.text;
 		let p = this.blocks[k * ROW] as number;
 		let b = x[p++] as number;
 		let len = b & 0x7f;
 		for (let sh = 7; b & 0x80; sh += 7) len |= ((b = x[p++] as number) & 0x7f) << sh;
-		const n = Math.min(len, key.length);
+		const n = Math.min(len, m);
 		for (let i = 0; i < n; i++) {
 			const v = x[p++] as number;
 			let u = v;
@@ -361,23 +379,24 @@ export class TermDict implements TermTable {
 				const w = x[p++] as number;
 				u = ((v & 0x0f) << 12) | ((w & 0x3f) << 6) | ((x[p++] as number) & 0x3f);
 			} else if (v >= 0x80) u = ((v & 0x1f) << 6) | ((x[p++] as number) & 0x3f);
-			const d = u - key.charCodeAt(i);
+			const d = u - (key[i] as number);
 			if (d) return d;
 		}
-		return len - key.length;
+		return len - m;
 	}
 
-	/** The `j`th term of the decoded block against `key`. */
-	private compareAt(j: number, key: string): number {
+	/** The `j`th term of the decoded block against the key's first `m` units. */
+	private compareAt(j: number, m: number): number {
 		const from = this.starts[j] as number;
 		const len = (this.starts[j + 1] as number) - from;
-		const n = Math.min(len, key.length);
+		const n = Math.min(len, m);
 		const c = this.codes;
+		const key = this.key;
 		for (let i = 0; i < n; i++) {
-			const d = (c[from + i] as number) - key.charCodeAt(i);
+			const d = (c[from + i] as number) - (key[i] as number);
 			if (d) return d;
 		}
-		return len - key.length;
+		return len - m;
 	}
 
 	/** Decode the block holding term `t` into `codes` up to that term, unless it is there. */

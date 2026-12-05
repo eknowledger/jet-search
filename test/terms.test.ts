@@ -51,6 +51,14 @@ describe("string terms", () => {
 			expect(list.slice(from, to)).toEqual(list.filter((t) => t.startsWith(p) && !t.startsWith(`${p}￿`)));
 		}
 	});
+
+	it("skips past the terms starting with a term's first code units", () => {
+		for (let t = 0; t < list.length; t += 3) {
+			const n = t % ((list[t] as string).length + 1);
+			const key = `${(list[t] as string).slice(0, n)}￿`;
+			expect(terms.after(t, n, t + 1, list.length)).toBe(terms.lowerBound(key, t + 1));
+		}
+	});
 });
 
 describe("term array", () => {

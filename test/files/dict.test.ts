@@ -83,6 +83,15 @@ describe("term dictionary", () => {
 			expect(prefixRange(dict, p)).toEqual(prefixRange(strings, p));
 	});
 
+	it("skips past the terms starting as one does, as a sorted string list", () => {
+		for (let k = 0; k < 2000; k++) {
+			const t = Math.floor(r() * list.length);
+			const n = Math.floor(r() * ((list[t] as string).length + 1));
+			const hi = Math.min(list.length, t + 1 + Math.floor(r() * 200));
+			expect(dict.after(t, n, t + 1, hi)).toBe(strings.after(t, n, t + 1, hi));
+		}
+	});
+
 	it("finds the same typos as a sorted string list", () => {
 		for (let k = 0; k < 200; k++) {
 			const w = word(r, 10);
