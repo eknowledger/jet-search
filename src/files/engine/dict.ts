@@ -189,7 +189,7 @@ export type PackedEndings = { endings: Uint8Array; heads: Uint32Array };
  */
 export const packEndings = function* (
 	reversed: UnitKeys,
-	positions: ArrayLike<number>,
+	positions: Uint32Array,
 	order: Int32Array,
 	size: number,
 	chunk: number,
@@ -198,15 +198,22 @@ export const packEndings = function* (
 	const n = order.length;
 	const endings = new Uint8Array(n * width);
 	const heads = new U32(256);
+	const { units, starts } = reversed;
+	let head = -1;
 	for (let i = 0; i < n;) {
 		for (const end = Math.min(n, i + cheap(chunk)); i < end; i++) {
 			const k = order[i] as number;
 			const t = positions[k] as number;
-			for (let b = 0; b < width; b++) endings[i * width + b] = (t >>> (8 * b)) & 0xff;
-			const unit = reversed.units[reversed.starts[k] as number] as number;
-			if (!heads.n || heads.a[heads.n - 2] !== unit) {
+			const at = i * width;
+			endings[at] = t & 0xff;
+			endings[at + 1] = (t >>> 8) & 0xff;
+			endings[at + 2] = (t >>> 16) & 0xff;
+			if (width === 4) endings[at + 3] = t >>> 24;
+			const unit = units[starts[k] as number] as number;
+			if (unit !== head) {
 				heads.push(unit);
 				heads.push(i);
+				head = unit;
 			}
 		}
 		if (i < n) yield;

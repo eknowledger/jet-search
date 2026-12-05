@@ -40,20 +40,17 @@ export type TermTable = SortedTerms & {
  * reversal of terms goes through here. A lone surrogate never reaches an index (the analyzer keeps
  * letters and digits), so the reversal is one to one on terms.
  */
-export const reverseUnits = (
-	src: ArrayLike<number>,
-	from: number,
-	to: number,
-	out: Uint16Array,
-	at: number,
-): number => {
+export const reverseUnits = (src: Uint16Array, from: number, to: number, out: Uint16Array, at: number): number => {
 	let k = at;
 	for (let i = to - 1; i >= from; i--) {
 		const c = src[i] as number;
-		const h = i > from ? (src[i - 1] as number) : 0;
-		if (c >= 0xdc00 && c < 0xe000 && h >= 0xd800 && h < 0xdc00) {
-			out[k++] = h;
-			i--;
+		// A low surrogate after a high one: the pair, in its order.
+		if (c >= 0xdc00 && c < 0xe000 && i > from) {
+			const h = src[i - 1] as number;
+			if (h >= 0xd800 && h < 0xdc00) {
+				out[k++] = h;
+				i--;
+			}
 		}
 		out[k++] = c;
 	}

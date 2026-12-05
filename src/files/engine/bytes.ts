@@ -47,9 +47,17 @@ export class Bytes {
 		this.length = n;
 	}
 
+	/** Bytes `src[from, to)`: a short run byte by byte (a view to copy from costs more than it). */
 	copy(src: Uint8Array, from: number, to: number): void {
 		if (to <= from) return;
 		if (this.length + (to - from) > this.buf.length) this.grow(this.length + (to - from));
+		if (to - from < 64) {
+			const b = this.buf;
+			let n = this.length;
+			for (let i = from; i < to; i++) b[n++] = src[i] as number;
+			this.length = n;
+			return;
+		}
 		this.buf.set(src.subarray(from, to), this.length);
 		this.length += to - from;
 	}

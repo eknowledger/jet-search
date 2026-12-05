@@ -146,9 +146,11 @@ export class TermUnion {
 		const top = this.top;
 		if (top) {
 			// The holders move on.
-			if (this.holders.some((i) => ((cs[i] as DictCursor).t + 1) % BLOCK === 0)) {
+			let blockEnds = false;
+			for (const i of this.holders) blockEnds ||= ((cs[i] as DictCursor).t + 1) % BLOCK === 0;
+			if (blockEnds) {
 				if (top.length > this.last.length) this.last = new Uint16Array(top.length * 2);
-				this.last.set(top.units.subarray(0, top.length));
+				for (let k = 0; k < top.length; k++) this.last[k] = top.units[k] as number;
 				this.lastLength = top.length;
 			}
 			for (const i of this.holders) {
