@@ -445,6 +445,64 @@ describe("router with the extraction pool", () => {
 		expect(costs[1]).toBeGreaterThan(costs[0]!);
 	});
 
+	it("prices the files still queued as whole reads once the main thread read one the worker could not fetch", async () => {
+		const costs: number[] = [];
+		const p: Extractor = {
+			size: 1,
+			budget: READ_BUDGET,
+			readers: () => Promise.resolve([{ id: "pdf", version: 4, exts: ["pdf"] }]),
+			extract: (job) => {
+				// The first file: neither its ranges nor its whole fetch work in the worker; given its bytes, it reads.
+				if (!job.bytes) costs.push(job.cost ?? 0);
+				if (costs.length === 1 && !job.bytes)
+					return Promise.resolve({
+						ok: false,
+						reason: "unreadable",
+						message: "status 0",
+						ms: 1,
+						fetchFailed: true,
+					});
+				return Promise.resolve({
+					ok: true,
+					result: {
+						kind: "pdf",
+						meta: {},
+						flags: [],
+						units: [{ n: 1, label: "page 1", text: "walnut ledger" }],
+					},
+					ms: 1,
+					readMs: 0,
+				});
+			},
+			hold: () => {},
+			stats: () => ({
+				workers: 0,
+				running: 0,
+				waiting: 0,
+				done: 0,
+				kills: 0,
+				crashes: 0,
+				recycled: 0,
+				idleStops: 0,
+				progress: [],
+			}),
+			stop: () => {},
+		};
+		const items = [45, 45].map((mb, i) => ({
+			path: `Big/${i}.pdf`,
+			size: mb * MB,
+			mtime: i,
+			url: `vault://Big/${i}.pdf`,
+		}));
+		const r = await router(new Vault(), memoryDocStore(), {
+			pool: p,
+			readBinary: () => Promise.resolve(new ArrayBuffer(8)),
+		});
+		await r.diff(items, true);
+		await r.idle();
+		expect(costs).toEqual([readCost("pdf", 45 * MB, true), readCost("pdf", 45 * MB, false)]);
+	});
+
 	it("an excerpt reads only the chunk that holds its page, and says page n of m", async () => {
 		const v = new Vault().put(
 			"Docs/book.txt",

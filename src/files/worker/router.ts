@@ -811,16 +811,22 @@ export class DocRouter {
 			return this.pool.extract({ ...job, bytes: b }, { solo });
 		}
 		const o = await this.pool.extract(job, { solo });
-		if (o.rangesFailed && this.rangesWork) {
-			// The worker read it whole: the files still queued are priced again, as whole reads.
-			this.rangesWork = false;
-			this.queue = null;
-		}
+		// The worker read it whole after failed ranges: ranges are refused here.
+		if (o.rangesFailed) this.rangesRefused();
 		if (o.ok || !o.fetchFailed || !this.d.readBinary || job.size > FALLBACK_MAX_BYTES) return o;
 		const readBinary = this.d.readBinary;
 		const b = await given(() => readBinary(path));
 		if (!(b instanceof ArrayBuffer)) return b;
+		// The main thread read a file the worker could fetch neither by ranges nor whole: ranges do not work here.
+		if (readsByRanges(job.ext, job.size)) this.rangesRefused();
 		return this.pool.extract({ ...job, bytes: b }, { solo });
+	}
+
+	/** Ranges do not work here: the files still queued are priced again, as whole reads. */
+	private rangesRefused(): void {
+		if (!this.rangesWork) return;
+		this.rangesWork = false;
+		this.queue = null;
 	}
 
 	/** What the pool said about a file: into the batch, back to the queue, or left out with its reason. */
