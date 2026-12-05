@@ -1,7 +1,8 @@
 /**
  * Text added in order and joined into flat pieces as it goes, for readers that build millions of small strings
  * into one: a string grown by `+=` is a tree of as many nodes, each holding on to its parts, and a part cut from
- * the XML being read keeps that whole stretch of XML alive with it. Joined, the parts are copied out and let go.
+ * the XML being read keeps that whole stretch of XML alive with it. Joined, two parts or more are copied into a
+ * new string and let go; a text of one part only is that part as it came.
  */
 
 /** Strings gathered before they are joined into one flat piece. */
