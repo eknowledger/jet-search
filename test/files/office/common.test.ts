@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { unescapeOffice } from "../../../src/files/readers/common/parts";
 import { randomBytes } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
@@ -32,6 +32,37 @@ describe("inflate", () => {
 });
 
 describe("zip: an entry that says it is small", () => {
+	/** Whether an entry of `kb` random kilobytes listed as 100 bytes reads, and the longest read it made. */
+	const lying = async (kb: number): Promise<{ code: string; longest: number }> => {
+		const bytes = makeZip({ "a.bin": new Uint8Array(randomBytes(kb << 10)) }, { lieSize: 100 });
+		let longest = 0;
+		const z = await openZip({
+			size: bytes.length,
+			read: (off, len) => {
+				longest = Math.max(longest, len);
+				return Promise.resolve(bytes.subarray(off, Math.min(bytes.length, off + len)));
+			},
+		});
+		return { code: await zipCode(z.bytes(z.get("a.bin")!)), longest };
+	};
+
+	it("caps its output at twice its listed size however many bytes it stores", async () => {
+		const [a, b] = [await lying(200), await lying(300)];
+		expect(a.code).toBe("limit");
+		expect(b.code).toBe("limit");
+	});
+
+	it("reads its stored bytes in chunks without a decompression stream too", async () => {
+		vi.stubGlobal("DecompressionStream", undefined);
+		try {
+			const r = await lying(600);
+			expect(r.code).toBe("limit");
+			expect(r.longest).toBeLessThanOrEqual(256 << 10);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("reads a large compressed entry in chunks even when its listed size is tiny", async () => {
 		// 2 MB that does not compress, listed as 100 bytes.
 		const noise = new Uint8Array(randomBytes(2 << 20));

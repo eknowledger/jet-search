@@ -222,7 +222,13 @@ export const openZip = async (src: ZipSource, limits: Partial<ZipLimits> = {}): 
 	const stream = async function* (en: ZipEntry, opts: StreamOptions = {}): AsyncGenerator<Uint8Array> {
 		if (en.encrypted) throw new ZipError("encrypted entry", "encrypted");
 		if (en.method !== 0 && en.method !== 8) throw new ZipError("unsupported method " + String(en.method), "method");
-		const maxOut = Math.min(opts.maxOut ?? L.maxEntryOut, L.maxEntryOut);
+		// A small entry may not expand past twice its listed size (64 KB at least), however many bytes it stores.
+		const listedSmall = en.usize <= L.syncBelow;
+		const maxOut = Math.min(
+			opts.maxOut ?? L.maxEntryOut,
+			L.maxEntryOut,
+			listedSmall ? Math.max(1 << 16, en.usize * 2) : Infinity,
+		);
 		if (en.method === 8 && en.csize > 0 && en.usize / en.csize > L.maxRatio && en.usize > 1 << 20)
 			throw new ZipError("ratio too high " + en.name, "limit");
 		const start = await dataStart(en);
@@ -254,15 +260,17 @@ export const openZip = async (src: ZipSource, limits: Partial<ZipLimits> = {}): 
 			}
 			return;
 		}
-		// A small entry is inflated at once, unless its stored bytes are many (a listed size that lies): those are read
-		// in chunks, as a large entry is.
-		const small = en.usize <= L.syncBelow && en.csize <= L.chunk;
+		// A small entry is inflated at once, unless its stored bytes are many (a listed size that lies): those are
+		// inflated as they are read, as a large entry is.
+		const small = listedSmall && en.csize <= L.chunk;
 		if (small || typeof DecompressionStream === "undefined") {
-			// a small entry (or an old WebView): one synchronous inflate; a small entry may not expand past twice its declared size
-			const comp = await src.read(start, en.csize);
+			// a small entry (or an old WebView): one synchronous inflate, of its stored bytes read in chunks
+			const parts: Uint8Array[] = [];
+			for await (const b of raw()) parts.push(b);
+			const comp = parts.length === 1 ? (parts[0] as Uint8Array) : concatBytes(parts);
 			let o: Uint8Array;
 			try {
-				o = inflateRaw(comp, Math.min(maxOut, Math.max(1 << 16, en.usize * 2)), en.usize);
+				o = inflateRaw(comp, maxOut, en.usize);
 			} catch (err) {
 				if (err instanceof InflateLimitError) throw new ZipError("entry output limit " + en.name, "limit");
 				throw new ZipError("inflate failed " + en.name + ": " + errMessage(err), "corrupt");
@@ -343,6 +351,19 @@ export const openZip = async (src: ZipSource, limits: Partial<ZipLimits> = {}): 
 		totalOut: () => totalOut,
 		limits: L,
 	};
+};
+
+/** One buffer of all the parts, in order. */
+const concatBytes = (parts: readonly Uint8Array[]): Uint8Array => {
+	let n = 0;
+	for (const p of parts) n += p.length;
+	const out = new Uint8Array(n);
+	let at = 0;
+	for (const p of parts) {
+		out.set(p, at);
+		at += p.length;
+	}
+	return out;
 };
 
 /** The text encoding of an XML part, from its byte-order mark or its declaration; UTF-8 otherwise. */
