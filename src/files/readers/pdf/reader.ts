@@ -57,8 +57,9 @@ const sniff = (head: Uint8Array): boolean => {
 };
 
 /**
- * Reads a PDF from bytes in memory or from a ranged source. With a source, only the objects the text needs are read
- * (never the images), so a large scan costs little memory.
+ * Reads a PDF from bytes in memory or from a ranged source. With a source, the file is read in small ranges around
+ * the objects the text needs (which take in parts of its pictures too), about once at most and never whole, so a
+ * large scan costs little memory.
  */
 export const readPdf = (src: Uint8Array | ByteSource, ctx: ReadContext): FileReadResult => {
 	const size = src instanceof Uint8Array ? src.length : src.size;
@@ -138,7 +139,7 @@ export const pdfReader: FileReader = {
 	exts: ["pdf"],
 	sniff,
 	read: (bytes, ctx) => readPdf(bytes, ctx),
-	// A large file is read by ranges: the pool never holds it whole, and its pictures are never fetched.
+	// A large file is read by ranges: the pool never holds it whole, and fetches it about once at most.
 	readSource: (src, ctx) => readPdf(src, ctx),
 };
 

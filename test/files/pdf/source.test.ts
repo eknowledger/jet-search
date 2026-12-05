@@ -88,7 +88,7 @@ describe("pdf reader: reading by ranges", () => {
 		}
 	});
 
-	it("fetches a file of pages and pictures about once, not twice", () => {
+	it("fetches less of a file of pages and pictures than the file holds", () => {
 		const bytes = illustrated(40, 240_000);
 		let fetched = 0;
 		const src = rangeSource(
@@ -102,7 +102,7 @@ describe("pdf reader: reading by ranges", () => {
 		);
 		const r = readPdf(src, ctx());
 		expect(r.units).toHaveLength(40);
-		expect(fetched).toBeLessThan(bytes.length * 1.1);
+		expect(fetched).toBeLessThan(bytes.length * 0.75);
 	});
 
 	it("gives the same pages as reading from memory, with tiny windows and scan chunks", () => {

@@ -1,6 +1,6 @@
 /**
- * Random access to the bytes of a file, so a large PDF (a scan of hundreds of megabytes) is read by ranges: only the
- * objects the text needs are read, never the images.
+ * Random access to the bytes of a file, so a large PDF (a scan of hundreds of megabytes) is read by ranges around the
+ * objects the text needs, never held whole.
  */
 export type ByteSource = {
 	/** Length of the file in bytes. */
