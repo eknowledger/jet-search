@@ -180,18 +180,21 @@ const lastChar = (term: string): string => {
 };
 
 /**
- * Whether a lookup by ending (`TermTable.endingWith`) can find `term`: one ending in a Chinese, Japanese or
- * Korean character (the pairs a character typed alone finds, each counted), a Thai-script term long enough
- * to end with a word after letters of its own, or one long enough to join two words of a compounding
- * language. Every other term ending with a word is passed over, so a table may keep only these.
+ * Whether a lookup by ending (`TermTable.endingWith`) can find the term `units[from, to)`: one ending in a
+ * Chinese, Japanese or Korean character (the pairs a character typed alone finds, each counted), a
+ * Thai-script term long enough to end with a word after letters of its own, or one long enough to join two
+ * words of a compounding language. Every other term ending with a word is passed over, so a table may keep
+ * only these.
  */
-export const endingMatters = (term: string): boolean => {
-	const n = term.length;
+export const endingMatters = (units: Uint16Array, from: number, to: number): boolean => {
+	const n = to - from;
 	if (n >= COMPOUND_WORD + COMPOUND_REST) return true;
 	// Thai, Lao, Khmer, Burmese, Chinese, Japanese and Korean letters are all past U+0E00, most terms' are not.
 	let past = false;
-	for (let i = 0; i < n && !past; i++) past = term.charCodeAt(i) >= 0x0e00;
+	for (let i = from; i < to && !past; i++) past = (units[i] as number) >= 0x0e00;
 	if (!past) return false;
+	// A short term of those scripts: read as a string.
+	const term = String.fromCharCode.apply(null, units.subarray(from, to) as unknown as number[]);
 	return (n >= SEGMENTED_WORD + SEGMENTED_HEAD && segmented(term)) || cjkChar(lastChar(term));
 };
 

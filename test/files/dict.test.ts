@@ -54,7 +54,7 @@ const dictOf = (
 	const postings = postingsOf(df, r);
 	const w = new DictWriter();
 	list.forEach((t, i) => w.add(t, df[i] as number, postings.lengths[i] as number));
-	const dict = new TermDict(list.length, w.finish(run(endingSteps(list, unitKeys(list), 1000))), postings.bytes);
+	const dict = new TermDict(list.length, w.finish(run(endingSteps(unitKeys(list), 1000))), postings.bytes);
 	return { dict, lengths: postings.lengths };
 };
 
@@ -129,12 +129,13 @@ describe("term dictionary", () => {
 	});
 
 	it("keeps the terms a lookup by ending can find, in the order of their reversed spelling", () => {
-		const kept = list.filter(endingMatters);
+		const matters = (t: string): boolean => endingMatters(unitKeys([t]).units, 0, t.length);
+		const kept = list.filter(matters);
 		expect(kept.length).toBeGreaterThan(500);
 		expect(kept.length).toBeLessThan(list.length);
 		for (const w of ["a", "中", "的", "\u{20000}", "ไ", "aก", "\u{1f600}", "sz", "e"]) {
 			const all = [...strings.endingWith(w)];
-			expect([...dict.endingWith(w)]).toEqual(all.filter((t) => endingMatters(list[t] as string)));
+			expect([...dict.endingWith(w)]).toEqual(all.filter((t) => matters(list[t] as string)));
 		}
 		expect(dict.endingCount).toBe(kept.length);
 		const order = Array.from({ length: dict.endingCount }, (_, i) => reverse(list[dict.ending(i)] as string));

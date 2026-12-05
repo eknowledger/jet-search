@@ -1,6 +1,5 @@
 import { DictWriter, endingSteps } from "./dict";
-import { type Tables, write } from "./segment";
-import { unitKeys } from "./steps";
+import { LAYOUT_VERSION, type Tables, write } from "./segment";
 
 /**
  * Segments of the previous layout (2) rewritten in the current one, from their own bytes: the postings,
@@ -38,9 +37,6 @@ const OLD = {
 } as const;
 /** Stats in layout 2, as now: body, meta and file length sums and counts. */
 const STATS = 6;
-/** Terms put in the dictionary per step. */
-const TERM_STEP = 20_000;
-
 /** The layout a segment's buffer is written in (0: not a files segment). */
 export const segmentVersion = (buf: ArrayBuffer): number => {
 	if (buf.byteLength < HEAD_WORDS * 4) return 0;
@@ -51,7 +47,43 @@ export const segmentVersion = (buf: ArrayBuffer): number => {
 /** Whether a segment is in the previous layout, which `upgradeSteps` rewrites. */
 export const upgradable = (buf: ArrayBuffer): boolean => segmentVersion(buf) === OLD_VERSION;
 
-/** A layout 2 segment in the current layout, in steps of about `chunk` terms or comparisons. */
+/** Whether a segment is in the current layout. */
+export const current = (buf: ArrayBuffer): boolean => segmentVersion(buf) === LAYOUT_VERSION;
+
+/**
+ * The UTF-8 bytes `b` from `at` decoded into code units `out[from, to)`, as `TextDecoder` decodes the
+ * text `TextEncoder` wrote. Returns where the bytes read end; throws when they do not make those units.
+ */
+const decodeUnits = (b: Uint8Array, at: number, out: Uint16Array, from: number, to: number): number => {
+	let p = at;
+	let k = from;
+	while (k < to) {
+		const x = b[p++] as number;
+		if (x < 0x80) out[k++] = x;
+		else if (x < 0xe0) out[k++] = ((x & 0x1f) << 6) | ((b[p++] as number) & 0x3f);
+		else if (x < 0xf0) {
+			out[k++] = ((x & 0x0f) << 12) | (((b[p] as number) & 0x3f) << 6) | ((b[p + 1] as number) & 0x3f);
+			p += 2;
+		} else {
+			const c =
+				(((x & 0x07) << 18) |
+					(((b[p] as number) & 0x3f) << 12) |
+					(((b[p + 1] as number) & 0x3f) << 6) |
+					((b[p + 2] as number) & 0x3f)) -
+				0x10000;
+			p += 3;
+			out[k++] = 0xd800 | (c >> 10);
+			out[k++] = 0xdc00 | (c & 0x3ff);
+		}
+	}
+	if (k !== to || p > b.length) throw new Error("a files index term cut short");
+	return p;
+};
+
+/**
+ * A layout 2 segment in the current layout, in steps of about `chunk` code units or comparisons. Its
+ * terms are decoded straight into code units, held once.
+ */
 export const upgradeSteps = function* (buf: ArrayBuffer, chunk = 50_000): Generator<void, ArrayBuffer> {
 	if (!upgradable(buf)) throw new Error("not a Jet files index of the previous layout");
 	const head = new Uint32Array(buf, 0, HEAD_WORDS);
@@ -59,20 +91,35 @@ export const upgradeSteps = function* (buf: ArrayBuffer, chunk = 50_000): Genera
 	const U = head[3] as number;
 	const T = head[4] as number;
 	const o = (i: number): number => head[7 + i] as number;
+	// Term t is code units `units[offsets[t], offsets[t + 1])`.
 	const offsets = new Uint32Array(buf, o(OLD.termOffsets), T + 1);
 	const df = new Uint32Array(buf, o(OLD.df), T);
 	const postingOff = new Uint32Array(buf, o(OLD.postingOff), T + 1);
-	const all = new TextDecoder().decode(new Uint8Array(buf, o(OLD.termBytes), head[6]));
-	yield;
-	const terms: string[] = [];
+	const text = new Uint8Array(buf, o(OLD.termBytes), head[6]);
+	const units = new Uint16Array(offsets[T] as number);
 	const dict = new DictWriter();
+	let p = 0;
+	let work = 0;
 	for (let t = 0; t < T; t++) {
-		const term = all.slice(offsets[t], offsets[t + 1]);
-		terms.push(term);
-		dict.add(term, df[t] as number, (postingOff[t + 1] as number) - (postingOff[t] as number));
-		if (t % TERM_STEP === TERM_STEP - 1) yield;
+		const from = offsets[t] as number;
+		const to = offsets[t + 1] as number;
+		p = decodeUnits(text, p, units, from, to);
+		dict.addUnits(
+			units,
+			from,
+			to - from,
+			df[t] as number,
+			(postingOff[t + 1] as number) - (postingOff[t] as number),
+		);
+		work += to - from + 1;
+		if (work >= chunk) {
+			work = 0;
+			yield;
+		}
 	}
-	const endings = yield* endingSteps(terms, unitKeys(terms), chunk);
+	if (p !== text.length) throw new Error("a files index with more term bytes than terms");
+	const keys = { units, starts: offsets.subarray(0, T), ends: offsets.subarray(1) };
+	const endings = yield* endingSteps(keys, chunk);
 	const tables: Tables = {
 		dict: dict.finish(endings),
 		terms: T,

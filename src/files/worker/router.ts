@@ -4,7 +4,7 @@ import { cutExcerpt, hasPhrase } from "../../excerpt/excerpt";
 import { DocEngine } from "../engine/engine";
 import { type DocFileInput, DocSegment, UnitKind } from "../engine/segment";
 import { docInput, docInputSteps } from "../engine/input";
-import { upgradable, upgradeSteps } from "../engine/upgrade";
+import { current, upgradable, upgradeSteps } from "../engine/upgrade";
 import { type KeyedList, keysOf, unionKeys } from "../engine/steps";
 import { FALLBACK_MAX_BYTES, limitsFor, sizeLimit } from "../pool/budget";
 import { calibrate, type Estimate, estimateWork, readMs } from "../pool/estimate";
@@ -331,12 +331,19 @@ export class DocRouter {
 
 	private async load(): Promise<void> {
 		const o = await this.d.store.open();
-		if (o.manifest && o.manifest.version === UPGRADABLE_VERSION && (await this.upgrade(o))) {
-			// Rewritten in this layout from its own bytes: nothing is read again.
-		} else if (o.manifest && o.manifest.version !== DOC_INDEX_VERSION) {
-			// Another layout: start again (the files are read again).
-			await this.d.store.clear();
-			return;
+		if (o.manifest && o.manifest.version !== DOC_INDEX_VERSION) {
+			// Rewritten in this layout from its own bytes, nothing read again. Another layout, or one that
+			// cannot be rewritten (a segment cut short, no room to store it): start again, the files read again.
+			const kept =
+				o.manifest.version === UPGRADABLE_VERSION &&
+				(await this.upgrade(o).then(
+					() => true,
+					() => false,
+				));
+			if (!kept) {
+				await this.d.store.clear();
+				return;
+			}
 		}
 		let nextFile = o.manifest?.nextFile ?? 1;
 		let nextSegment = o.manifest?.nextSegment ?? 1;
@@ -400,29 +407,31 @@ export class DocRouter {
 	}
 
 	/**
-	 * An index of the version before this one: its segments rewritten in this layout and stored with the
-	 * new version in one commit, in steps. Its files, text and OCR results stay as they are. False when a
-	 * segment is not of that layout (the index is then started again).
+	 * An index of the version before this one: its segments rewritten in this layout, in steps. Each is
+	 * stored as soon as it is rewritten, under the old version, so only one segment's old and new bytes are
+	 * held at once and a window closed halfway carries on from there; the new version is stored last. Its
+	 * files, text and OCR results stay as they are. Throws when a segment is in neither layout or cannot be
+	 * read or stored (the index is then started again).
 	 */
-	private async upgrade(o: Opened): Promise<boolean> {
+	private async upgrade(o: Opened): Promise<void> {
 		const manifest = o.manifest as Manifest;
 		const live = manifest.segments.filter((id) => o.segments.has(id));
-		if (!live.every((id) => upgradable(o.segments.get(id) as ArrayBuffer))) return false;
-		const put: Array<[number, ArrayBuffer]> = [];
-		for (const id of live) {
+		const old = live.filter((id) => !current(o.segments.get(id) as ArrayBuffer));
+		if (!old.every((id) => upgradable(o.segments.get(id) as ArrayBuffer)))
+			throw new Error("a files index segment of another layout");
+		for (const id of old) {
 			const g = upgradeSteps(o.segments.get(id) as ArrayBuffer, this.d.chunk);
 			let step = g.next();
 			while (!step.done) {
 				await this.pace();
 				step = g.next();
 			}
-			put.push([id, step.value]);
+			o.segments.set(id, step.value);
+			// A window that is not the writer searches the rewritten index and leaves storing it to the writer.
+			if (this.d.writer) await this.d.store.commit({ manifest, putSegments: [[id, step.value]] });
 		}
 		manifest.version = DOC_INDEX_VERSION;
-		// A window that is not the writer searches the rewritten index and leaves storing it to the writer.
-		if (this.d.writer) await this.d.store.commit({ manifest, putSegments: put });
-		for (const [id, buf] of put) o.segments.set(id, buf);
-		return true;
+		if (this.d.writer) await this.d.store.commit({ manifest });
 	}
 
 	private liveIds(): number[] {

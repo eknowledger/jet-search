@@ -49,7 +49,7 @@ export type DocFileInput = {
 
 const MAGIC = 0x31434f44; // "DOC1"
 /** 3: the term dictionary in blocks, read from the bytes, with the terms a lookup by ending finds. */
-const VERSION = 3;
+export const LAYOUT_VERSION = 3;
 const HEADER_WORDS = 32;
 /**
  * Header words before the section offsets: magic, version, files, units, terms, postings bytes, text
@@ -135,7 +135,7 @@ export const write = (t: Tables): ArrayBuffer => {
 	const head = new Uint32Array(buf, 0, HEADER_WORDS);
 	head.set([
 		MAGIC,
-		VERSION,
+		LAYOUT_VERSION,
 		t.fileId.length,
 		t.unitLen.length,
 		t.terms,
@@ -302,11 +302,9 @@ export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_
 	yield;
 	const w = new Bytes(P * 2 + 64);
 	const dict = new DictWriter();
-	const terms: string[] = [];
 	work = 0;
 	for (let k = 0; k < T; k++) {
 		const id = order[k] as number;
-		terms.push(names[id] as string);
 		const from = w.length;
 		let prev = -1;
 		for (let j = start[k] as number, end = start[k + 1] as number; j < end; j++) {
@@ -327,7 +325,7 @@ export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_
 		starts: Uint32Array.from(order, (i) => keys.starts[i] as number),
 		ends: Uint32Array.from(order, (i) => keys.ends[i] as number),
 	};
-	const endings = yield* endingSteps(terms, sorted, chunk);
+	const endings = yield* endingSteps(sorted, chunk);
 	return write({ dict: dict.finish(endings), terms: T, postings: w.view(), ...fileTables(files) });
 };
 
@@ -360,7 +358,8 @@ export class DocSegment {
 
 	constructor(readonly buffer: ArrayBuffer) {
 		const head = new Uint32Array(buffer, 0, HEADER_WORDS);
-		if (head[0] !== MAGIC || head[1] !== VERSION) throw new Error("not a Jet files index (or another version)");
+		if (head[0] !== MAGIC || head[1] !== LAYOUT_VERSION)
+			throw new Error("not a Jet files index (or another version)");
 		const F = head[2] as number;
 		const U = head[3] as number;
 		const T = head[4] as number;

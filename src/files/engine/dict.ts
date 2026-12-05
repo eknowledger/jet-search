@@ -177,17 +177,14 @@ export class DictWriter {
 const PICK_STEP = 20_000;
 
 /**
- * Of sorted `terms` (as strings, and as code units in `keys`), the positions a lookup by ending can find,
- * sorted by reversed spelling, in steps of about `chunk` units looked at.
+ * Of sorted terms (as code units in `keys`), the positions a lookup by ending can find, sorted by reversed
+ * spelling, in steps of about `chunk` units looked at.
  */
-export const endingSteps = function* (
-	terms: readonly string[],
-	keys: UnitKeys,
-	chunk: number,
-): Generator<void, Uint32Array> {
+export const endingSteps = function* (keys: UnitKeys, chunk: number): Generator<void, Uint32Array> {
+	const { units, starts, ends } = keys;
 	const ids: number[] = [];
-	for (let t = 0; t < terms.length; t++) {
-		if (endingMatters(terms[t] as string)) ids.push(t);
+	for (let t = 0; t < starts.length; t++) {
+		if (endingMatters(units, starts[t] as number, ends[t] as number)) ids.push(t);
 		if (t % PICK_STEP === PICK_STEP - 1) yield;
 	}
 	const order = yield* sortedOrder(reversedKeys(keys, ids), chunk);

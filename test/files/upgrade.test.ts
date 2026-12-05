@@ -113,6 +113,95 @@ describe("a files index of the previous version", () => {
 		expect(store.segments).toEqual(stored);
 	});
 
+	/** A router opening `store`, counting the files it reads. */
+	const reopen = (store: ReturnType<typeof memoryDocStore>, fetch: (url: string) => Promise<Uint8Array>) => {
+		const reads = { n: 0 };
+		const r = new DocRouter({
+			store,
+			registry: defaultRegistry(),
+			fetch: (url) => {
+				reads.n++;
+				return fetch(url);
+			},
+			yieldNow: () => Promise.resolve(),
+			chunk: 100,
+		});
+		return { r, reads };
+	};
+
+	it("is stored a segment at a time, the version last, and carries on from where a closed window left it", async () => {
+		const { store, fetch, before } = await indexed();
+		const answers = search(before);
+		const segments = new Map(store.segments);
+		expect(segments.size).toBeGreaterThan(1);
+		for (const [id, buf] of segments) store.segments.set(id, asLayout2(buf));
+		(store.manifest as { version: number }).version = DOC_INDEX_VERSION - 1;
+		const commits: Array<[number, number]> = [];
+		const commit = store.commit.bind(store);
+		store.commit = (c) => {
+			commits.push([c.putSegments?.length ?? 0, c.manifest.version]);
+			return commit(c);
+		};
+		await reopen(store, fetch).r.open();
+		const old = DOC_INDEX_VERSION - 1;
+		expect(commits).toEqual([...Array.from(segments.keys(), () => [1, old]), [0, DOC_INDEX_VERSION]]);
+		// Closed after the first segment was stored: that one is kept, the others rewritten.
+		const [first, ...rest] = [...segments.keys()];
+		const kept = store.segments.get(first as number);
+		for (const id of rest) store.segments.set(id, asLayout2(segments.get(id) as ArrayBuffer));
+		(store.manifest as { version: number }).version = old;
+		commits.length = 0;
+		const { r, reads } = reopen(store, fetch);
+		await r.open();
+		await r.diff(items(), true);
+		await r.idle();
+		expect(commits.slice(0, rest.length + 1)).toEqual([...rest.map(() => [1, old]), [0, DOC_INDEX_VERSION]]);
+		expect(reads.n).toBe(0);
+		expect(search(r)).toEqual(answers);
+		expect(store.segments.get(first as number)).toBe(kept);
+		for (const [id, buf] of segments) expect(bytes(store.segments.get(id) as ArrayBuffer)).toEqual(bytes(buf));
+	});
+
+	it("is started again when a segment is cut short, and searches as before once read again", async () => {
+		const { store, fetch, before } = await indexed();
+		const answers = search(before);
+		for (const [id, buf] of store.segments) store.segments.set(id, asLayout2(buf));
+		const [id, buf] = [...store.segments][0] as [number, ArrayBuffer];
+		store.segments.set(id, buf.slice(0, buf.byteLength >> 1));
+		(store.manifest as { version: number }).version = DOC_INDEX_VERSION - 1;
+		const { r, reads } = reopen(store, fetch);
+		await r.open();
+		expect(store.segments.size).toBe(0);
+		expect(store.files.size).toBe(0);
+		await r.diff(items(), true);
+		await r.idle();
+		expect(reads.n).toBe(vault.size);
+		expect(search(r)).toEqual(answers);
+		expect(store.manifest?.version).toBe(DOC_INDEX_VERSION);
+	});
+
+	it("is started again when storing it fails, and searches as before once read again", async () => {
+		const { store, fetch, before } = await indexed();
+		const answers = search(before);
+		for (const [id, buf] of store.segments) store.segments.set(id, asLayout2(buf));
+		(store.manifest as { version: number }).version = DOC_INDEX_VERSION - 1;
+		const commit = store.commit.bind(store);
+		let fail = true;
+		store.commit = (c) => {
+			if (!fail) return commit(c);
+			fail = false;
+			return Promise.reject(new DOMException("The quota has been exceeded.", "QuotaExceededError"));
+		};
+		const { r, reads } = reopen(store, fetch);
+		await r.open();
+		expect(store.segments.size).toBe(0);
+		expect(store.files.size).toBe(0);
+		await r.diff(items(), true);
+		await r.idle();
+		expect(reads.n).toBe(vault.size);
+		expect(search(r)).toEqual(answers);
+	});
+
 	it("is started again when it is older still", async () => {
 		const { store, fetch } = await indexed();
 		(store.manifest as { version: number }).version = DOC_INDEX_VERSION - 2;
