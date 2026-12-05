@@ -1,4 +1,4 @@
-import { READ_BUDGET } from "./estimate";
+import { READ_BUDGET } from "./budget";
 import type { ExtractJob, ExtractOutcome, PoolMessage, PoolRequest, ReaderInfo } from "./protocol";
 
 /**

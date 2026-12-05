@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { FetchLike } from "../../src/files/pool/bytes";
-import { readCost } from "../../src/files/pool/estimate";
+import { readCost } from "../../src/files/pool/budget";
 import { inProcessWorker } from "../../src/files/pool/local";
 import { ExtractionPool, type PoolWorkerLike } from "../../src/files/pool/pool";
 import { defaultRegistry } from "../../src/files/readers/registry";

@@ -1,4 +1,4 @@
-import { DEFAULT_MAX_FILE_BYTES, MB } from "./budget";
+import { DEFAULT_MAX_FILE_BYTES, MB, rateClass, type RateClass, READ_BUDGET, readCost } from "./budget";
 
 /**
  * The estimate before Files reads a vault (the confirm screen) and of the work left (progress): files
@@ -16,9 +16,6 @@ import { DEFAULT_MAX_FILE_BYTES, MB } from "./budget";
  * than the table when the table is right).
  */
 
-/** Families that read at one speed. */
-export type RateClass = "pdf" | "office" | "sheet" | "text";
-
 type Rate = {
 	/** Per file below 1 MB, per file from 1 MB, per MB (ms, one thread). */
 	small: number;
@@ -26,8 +23,6 @@ type Rate = {
 	perMB: number;
 	/** Text out per byte in (for the index's size and the indexing time). */
 	text: number;
-	/** What one read takes in its worker, MB: per file, per MB of the file, at most. */
-	mem: { base: number; perMB: number; max: number };
 };
 
 /**
@@ -35,26 +30,14 @@ type Rate = {
  * slides and ebooks 18.5 MB/s and 301 files/s; spreadsheets 12.2 MB/s and 76 files/s; text 308 MB/s.
  * Text per byte: PDFs about 3% (5,000 PDFs of 10.2 GB held about 310 MB of text); Office and sheets are
  * assumptions (zipped XML), text files are all text.
- *
- * Memory: the most one read added to its worker's heap, by size band, on the 1,174 files of a test vault
- * (90th percentile): PDFs 34 MB below 1 MB, 52 MB at 2 to 4 MB, 68 MB from 8 MB (read by ranges, so no more
- * for a larger file; 60 MB for one of 195 MB); spreadsheets 16 MB below 1 MB, 60 MB at 2 to 4 MB, 112 MB at
- * 4 to 8 MB (and less above: reading stops at the output cap); Word 5 MB below 1 MB, 22 MB at 1 to 2 MB, 47 MB
- * for one of 20 MB; pictures and text about three times their size. Generated legacy Excel and OpenDocument
- * sheets take less than spreadsheets (43 MB for 6.5 MB, 36 MB for 8.4 MB), OpenDocument text what Word does.
  */
 export const RATES: Readonly<Record<RateClass, Rate>> = {
-	pdf: { small: 3.2, big: 20, perMB: 21.7, text: 0.03, mem: { base: 30, perMB: 5, max: 70 } },
-	office: { small: 3.3, big: 10, perMB: 54, text: 0.25, mem: { base: 5, perMB: 8, max: 60 } },
-	sheet: { small: 13, big: 30, perMB: 82, text: 0.3, mem: { base: 10, perMB: 15, max: 110 } },
-	text: { small: 0.3, big: 1, perMB: 3.2, text: 1, mem: { base: 1, perMB: 3, max: 150 } },
+	pdf: { small: 3.2, big: 20, perMB: 21.7, text: 0.03 },
+	office: { small: 3.3, big: 10, perMB: 54, text: 0.25 },
+	sheet: { small: 13, big: 30, perMB: 82, text: 0.3 },
+	text: { small: 0.3, big: 1, perMB: 3.2, text: 1 },
 };
 
-/**
- * What the reads running at once may take, by their costs (`readCost`): three of the largest PDFs, or two
- * of the largest spreadsheets. A read that costs more than is left waits; smaller ones pass it.
- */
-export const READ_BUDGET = 220 * MB;
 /** Reads running side by side under the budget go this much slower each (as two or three workers do). */
 const PARALLEL_EFFICIENCY = 0.85;
 
@@ -71,65 +54,11 @@ export const INDEX_MS_PER_TEXT_MB = 120;
 /** Index (26% of the text) plus the deflated text store (39%). */
 const DISK_PER_TEXT = 0.65;
 
-const SHEETS = new Set(["xlsx", "xlsm", "xltx", "ods", "fods", "xls", "numbers"]);
-/** OpenDocument files of one XML file, not zipped. */
-const FLAT_XML = new Set(["fodt", "fods", "fodp"]);
-const OFFICE = new Set([
-	"docx",
-	"docm",
-	"dotx",
-	"pptx",
-	"pptm",
-	"ppsx",
-	"potx",
-	"odt",
-	"odp",
-	"fodt",
-	"fodp",
-	"epub",
-	"fb2",
-	"rtf",
-	"html",
-	"htm",
-	"xhtml",
-	"eml",
-	"mbox",
-	"srt",
-	"vtt",
-	"ipynb",
-	"bib",
-	"tex",
-	"doc",
-	"ppt",
-	"msg",
-	"mobi",
-	"azw3",
-	"pages",
-	"key",
-]);
-
-export const rateClass = (ext: string): RateClass => {
-	const e = ext.toLowerCase();
-	if (e === "pdf") return "pdf";
-	if (SHEETS.has(e)) return "sheet";
-	if (OFFICE.has(e)) return "office";
-	return "text";
-};
-
 /** One thread's time to read a file of this kind and size (the table, before any calibration). */
 export const readMs = (ext: string, size: number): number => {
 	const r = RATES[rateClass(ext)];
 	const mb = size / MB;
 	return (size < MB ? r.small : r.big) + mb * (r.perMB + DISK_MS_PER_MB);
-};
-
-/** What reading a file of this kind and size takes in its worker, in bytes (see `RATES` and `READ_BUDGET`). */
-export const readCost = (ext: string, size: number): number => {
-	const e = ext.toLowerCase();
-	// A flat OpenDocument file is one XML text, decoded whole: it takes what a text file does (measured: 142 MB
-	// for a flat spreadsheet of 72 MB, 86 MB for a flat document of 24 MB).
-	const m = RATES[FLAT_XML.has(e) ? "text" : rateClass(e)].mem;
-	return Math.min(m.max, m.base + (size / MB) * m.perMB) * MB;
 };
 
 /** The speeds the window offers: workers and how much of the time they work. */

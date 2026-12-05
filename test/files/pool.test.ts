@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { limitsFor, MB, RETRY_TIME_MS, sizeLimit } from "../../src/files/pool/budget";
 import { ByteReadError, type FetchLike, readRange, readWhole } from "../../src/files/pool/bytes";
 import { rangeSource } from "../../src/files/pool/source";
-import { READ_BUDGET } from "../../src/files/pool/estimate";
+import { READ_BUDGET } from "../../src/files/pool/budget";
 import { clampResult, runJob } from "../../src/files/pool/extract";
 import { inProcessWorker } from "../../src/files/pool/local";
 import { ExtractionPool, poolSize, type PoolWorkerLike, type Timers } from "../../src/files/pool/pool";
