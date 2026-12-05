@@ -614,6 +614,63 @@ describe("byte sources for readers that read parts of a file", () => {
 		expect(seen).toEqual(["source 5000 4", "read 100"]);
 	});
 
+	it("reads the file whole when its byte source fails before any byte came, once", async () => {
+		const seen: string[] = [];
+		const big = bytesOf(5000);
+		let tries = 0;
+		const deps = {
+			readers: [sourceReader(seen)],
+			fetch: handler({ big }),
+			source: (_u: string, size: number) =>
+				rangeSource(
+					() => {
+						tries++;
+						throw new ByteReadError("unreadable", "ranges refused");
+					},
+					"big",
+					size,
+				),
+			sourceMinBytes: 1000,
+		};
+		const o = await runJob(job({ url: "big", size: big.length, reader: "src", ext: "src" }), deps);
+		expect(o.ok && o.result.units[0]?.text).toBe("whole");
+		expect(seen).toEqual(["read 5000"]);
+		expect(tries).toBe(1);
+	});
+
+	it("does not read the file again when its byte source fails after bytes came (the file changed)", async () => {
+		const seen: string[] = [];
+		const big = bytesOf(5000);
+		let reads = 0;
+		const deps = {
+			readers: [
+				{
+					...sourceReader(seen),
+					readSource: (s: { read(o: number, n: number): Uint8Array }) => {
+						s.read(0, 4);
+						s.read(4000, 4);
+						return { kind: "src", meta: {}, flags: [], units: [] };
+					},
+				},
+			],
+			fetch: handler({ big }),
+			source: (_u: string, size: number, onRead: (n: number) => void) =>
+				rangeSource(
+					(_url, off, len) => {
+						if (reads++) throw new ByteReadError("changing", "shorter");
+						return big.slice(off, off + len);
+					},
+					"big",
+					size,
+					{ onRead, block: 1024 },
+				),
+			sourceMinBytes: 1000,
+		};
+		const o = await runJob(job({ url: "big", size: big.length, reader: "src", ext: "src" }), deps);
+		expect(o).toMatchObject({ ok: false, reason: "changing" });
+		expect(seen).toEqual([]);
+	});
+
 	it("reports a source read that fails as the file's problem, not the reader's", async () => {
 		const deps = {
 			readers: [sourceReader([])],

@@ -66,58 +66,83 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 	const reader = deps.readers.find((r) => r.id === job.reader);
 	if (!reader) return miss("no-reader", job.reader);
 	if (job.size > job.limits.maxInputBytes) return miss("over-size", `${job.size} bytes`);
-	const viaSource =
-		!job.bytes && !!reader.readSource && !!deps.source && job.size >= (deps.sourceMinBytes ?? SOURCE_MIN_BYTES);
-	let bytes: Uint8Array | null = null;
-	let src: ByteSource | null = null;
+	let units = 0;
 	let fetched = 0;
-	try {
-		if (viaSource && deps.source) {
+	/** The reader run on bytes or a source, its result checked and cut to the limits; `readMs`: the bytes' fetch. */
+	const run = async (
+		read: (ctx: ReadContext) => FileReadResult | Promise<FileReadResult>,
+		readMs: number,
+	): Promise<ExtractOutcome> => {
+		const ctx: ReadContext = {
+			limits: job.limits,
+			deadline: now() + job.limits.timeMs,
+			ext: job.ext,
+			onUnit: () => {
+				units++;
+				deps.beat?.(units, fetched);
+			},
+		};
+		try {
+			const r = await read(ctx);
+			if (!r || !Array.isArray(r.units)) return miss("reader-bug", "no units");
+			return {
+				ok: true,
+				result: clampResult(r, job.limits.maxUnits, job.limits.maxOutputChars),
+				ms: now() - t0,
+				readMs,
+			};
+		} catch (e) {
+			if (e instanceof ReadError) return miss(reasonOfReadError(e.code), e.message);
+			// A byte source read that failed while the reader ran: the file, not the reader.
+			if (e instanceof ByteReadError)
+				return miss(e.code, e.message, e.code === "unreadable" && fetched === 0 ? { fetchFailed: true } : {});
+			// A RangeError from a runaway recursion, a TypeError from bad input: the reader's fault.
+			return miss("reader-bug", e instanceof Error ? e.name : "throw");
+		}
+	};
+	const readSource = reader.readSource?.bind(reader);
+	if (!job.bytes && readSource && deps.source && job.size >= (deps.sourceMinBytes ?? SOURCE_MIN_BYTES)) {
+		// By ranges; a source that fails before its first byte (ranges refused here) leaves the file to a whole read.
+		let failed = false;
+		let src: ByteSource | null = null;
+		try {
 			src = deps.source(job.url, job.size, (b) => {
 				fetched = b;
 				deps.beat?.(units, b);
 			});
-		} else {
-			bytes = job.bytes
-				? new Uint8Array(job.bytes)
-				: await readWhole(deps.fetch, job.url, job.size, { onProgress: (b) => deps.beat?.(0, b) });
+		} catch {
+			failed = true;
 		}
+		if (src) {
+			const from = src;
+			const watched: ByteSource = {
+				size: from.size,
+				read: (offset, length) => {
+					try {
+						return from.read(offset, length);
+					} catch (e) {
+						failed = true;
+						throw e;
+					}
+				},
+			};
+			const o = await run((ctx) => readSource(watched, ctx), 0);
+			if (!failed || fetched > 0) return o;
+			units = 0;
+		}
+	}
+	let bytes: Uint8Array;
+	try {
+		bytes = job.bytes
+			? new Uint8Array(job.bytes)
+			: await readWhole(deps.fetch, job.url, job.size, { onProgress: (b) => deps.beat?.(0, b) });
 	} catch (e) {
 		if (e instanceof ByteReadError)
 			return miss(e.code, e.message, e.code === "unreadable" ? { fetchFailed: true } : {});
 		return miss("unreadable", e instanceof Error ? e.message : "read failed", { fetchFailed: true });
 	}
-	if (bytes && bytes.length !== job.size) return miss("changing", `${bytes.length} bytes, listed ${job.size}`);
-	if (bytes && bytes.length > job.limits.maxInputBytes) return miss("over-size", `${bytes.length} bytes`);
-	const readMs = now() - t0;
-	let units = 0;
-	const ctx: ReadContext = {
-		limits: job.limits,
-		deadline: now() + job.limits.timeMs,
-		ext: job.ext,
-		onUnit: () => {
-			units++;
-			deps.beat?.(units, bytes ? bytes.length : fetched);
-		},
-	};
-	try {
-		const r =
-			src && reader.readSource
-				? await reader.readSource(src, ctx)
-				: await reader.read(bytes ?? new Uint8Array(0), ctx);
-		if (!r || !Array.isArray(r.units)) return miss("reader-bug", "no units");
-		return {
-			ok: true,
-			result: clampResult(r, job.limits.maxUnits, job.limits.maxOutputChars),
-			ms: now() - t0,
-			readMs,
-		};
-	} catch (e) {
-		if (e instanceof ReadError) return miss(reasonOfReadError(e.code), e.message);
-		// A byte source read that failed while the reader ran: the file, not the reader.
-		if (e instanceof ByteReadError)
-			return miss(e.code, e.message, e.code === "unreadable" && fetched === 0 ? { fetchFailed: true } : {});
-		// A RangeError from a runaway recursion, a TypeError from bad input: the reader's fault.
-		return miss("reader-bug", e instanceof Error ? e.name : "throw");
-	}
+	if (bytes.length !== job.size) return miss("changing", `${bytes.length} bytes, listed ${job.size}`);
+	if (bytes.length > job.limits.maxInputBytes) return miss("over-size", `${bytes.length} bytes`);
+	fetched = bytes.length;
+	return run((ctx) => reader.read(bytes, ctx), now() - t0);
 };
