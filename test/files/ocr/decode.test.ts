@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resample } from "../../../src/files/ocr/downscale";
+import { resample } from "../../../src/files/ocr/resample";
 import { makeDecoder } from "../../../src/files/ocr/image";
 
 /** A bitmap of RGBA pixels, which says when it is closed. */

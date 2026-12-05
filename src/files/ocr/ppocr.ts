@@ -716,8 +716,8 @@ export type PpInput = {
 	iw: number;
 	ih: number;
 	/**
-	 * The image at sw x sh: the caller resizes (in the worker, the decoder with Jet's own filter, downscale.ts). The detector
-	 * only reads it.
+	 * The image at sw x sh: the caller resizes (in the worker, the decoder with Jet's own filter, resample.ts).
+	 * The detector only reads it.
 	 */
 	scaled: (sw: number, sh: number) => Promise<Pixels>;
 };

@@ -1,5 +1,5 @@
 import { type Decode, type Decoded, type Orientation, orientPixels, type PictureImage, swapsSides } from "./core";
-import { Resampler, type Target } from "./downscale";
+import { Resampler, type Target } from "./resample";
 import { imageSize, pageSize } from "./headers";
 import { JPX_MAX_FULL_PIXELS, jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
 import { Scratch } from "./ppocr";
@@ -8,7 +8,7 @@ import { tiffGray } from "./tiff";
 
 /**
  * Decoding pictures in the OCR worker, with the browser's own decoders (JPEG, PNG, GIF, BMP, WebP), at their
- * own size; every scaling is Jet's own (downscale.ts), never the browser's resize, which filled Chromium's
+ * own size; every scaling is Jet's own (resample.ts), never the browser's resize, which filled Chromium's
  * discardable memory. The size is read from the file's own header first (headers.ts): a picture over the
  * pixel cap is scaled down after decoding, and one over DECODE_MAX_PIXELS is refused before any decoding.
  */

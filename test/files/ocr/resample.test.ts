@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Resampler, resample } from "../../../src/files/ocr/downscale";
+import { Resampler, resample } from "../../../src/files/ocr/resample";
 
 /** Deterministic noise bytes. */
 const noise = (n: number, seed: number): Uint8ClampedArray => {
