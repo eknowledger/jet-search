@@ -330,6 +330,39 @@ describe("extraction pool", () => {
 		p.stop();
 	});
 
+	it("reads one big file at a time at any size, and small files beside it as many as it has workers", async () => {
+		const c = clock();
+		const held = new Map<number, () => void>();
+		const order: number[] = [];
+		const f = workers((j, say) => {
+			order.push(j.size);
+			held.set(j.size, () => done(j, say));
+		});
+		const p = new ExtractionPool({ spawn: f.spawn, size: 3, timers: c.t, now: c.now, bigBytes: 100 });
+		expect(p.bigBytes).toBe(100);
+		const started = (): number[] => [...order];
+		const all = [p.extract(spec(500)), p.extract(spec(600)), p.extract(spec(10)), p.extract(spec(20))];
+		// The second big file waits; the small ones behind it pass it.
+		expect(started()).toEqual([500, 10, 20]);
+		expect(p.stats()).toMatchObject({ running: 3, waiting: 1 });
+		held.get(10)?.();
+		await all[2];
+		expect(started()).toEqual([500, 10, 20]);
+		held.get(500)?.();
+		await all[0];
+		expect(started()).toEqual([500, 10, 20, 600]);
+		held.get(20)?.();
+		held.get(600)?.();
+		expect((await Promise.all(all)).every((o) => o.ok)).toBe(true);
+		p.stop();
+	});
+
+	it("counts files from 4 MB as big by default", () => {
+		const p = new ExtractionPool({ spawn: workers(() => {}).spawn });
+		expect(p.bigBytes).toBe(4 * MB);
+		p.stop();
+	});
+
 	it("stops a worker that runs past the time budget, reports a timeout and starts a new one", async () => {
 		const c = clock();
 		const f = workers((j, say) => {

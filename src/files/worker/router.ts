@@ -219,6 +219,8 @@ export class DocRouter {
 	private readonly inflight = new Set<Promise<void>>();
 	/** A crash suspect is being read: nothing else starts. */
 	private soloRunning = false;
+	/** Big files (the pool's `bigBytes` and more) handed to the pool: it reads one at a time. */
+	private bigInflight = 0;
 	/** Rows whose in-flight marker was cleared in memory: written with the next marker (or commit). */
 	private cleared: FileRow[] = [];
 	/** No new file starts before this (a query came). */
@@ -624,16 +626,24 @@ export class DocRouter {
 		return this.kick();
 	}
 
-	private next(): FileRow | null {
+	/** The next file to read; with `smallOnly`, big files are passed over (and kept in their place). */
+	private next(smallOnly = false): FileRow | null {
 		if (!this.queue) {
 			const q = [...this.rows.values()].filter((r) => r.state === "queued" && this.urls.has(r.path));
 			// Newest and smallest first: small files in one band, then by time.
 			q.sort((a, b) => (a.size > 1e6 ? 1 : 0) - (b.size > 1e6 ? 1 : 0) || b.mtime - a.mtime || a.size - b.size);
 			this.queue = q.map((r) => r.id).reverse();
 		}
-		while (this.queue.length) {
-			const row = this.rows.get(this.queue.pop() as number);
-			if (row && row.state === "queued" && this.urls.has(row.path)) return row;
+		// The next in order is at the end.
+		for (let i = this.queue.length - 1; i >= 0; i--) {
+			const row = this.rows.get(this.queue[i] as number);
+			if (!row || row.state !== "queued" || !this.urls.has(row.path)) {
+				this.queue.splice(i, 1);
+				continue;
+			}
+			if (smallOnly && row.size >= this.pool.bigBytes) continue;
+			this.queue.splice(i, 1);
+			return row;
 		}
 		return null;
 	}
@@ -669,10 +679,13 @@ export class DocRouter {
 		}
 	}
 
-	/** Hand files to the pool, up to `most` at once; a crash suspect only alone. */
+	/**
+	 * Hand files to the pool, up to `most` at once; a crash suspect only alone. While a big file is read,
+	 * small ones are handed beside it: a second big one would only wait in the pool, taking a small one's turn.
+	 */
 	private fill(most: number): void {
 		while (!this.stopped && !this.soloRunning && this.inflight.size < most) {
-			const row = this.next();
+			const row = this.next(this.bigInflight > 0);
 			if (!row) return;
 			if (row.solo && this.inflight.size) {
 				// After the others finish.
@@ -681,11 +694,14 @@ export class DocRouter {
 			}
 			const solo = !!row.solo;
 			if (solo) this.soloRunning = true;
+			const big = row.size >= this.pool.bigBytes;
+			if (big) this.bigInflight++;
 			const p: Promise<void> = this.dispatch(row)
 				.catch(() => undefined)
 				.finally(() => {
 					this.inflight.delete(p);
 					if (solo) this.soloRunning = false;
+					if (big) this.bigInflight--;
 				});
 			this.inflight.add(p);
 			if (solo) return;

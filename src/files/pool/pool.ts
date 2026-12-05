@@ -11,6 +11,10 @@ import type { ExtractJob, ExtractOutcome, PoolMessage, PoolRequest, ReaderInfo }
  * Slower while typing: after `hold(ms)` (a query is the signal), one file is read at a time until the
  * window is quiet for `ms`, then as many as the pool has workers. Reads are off this thread, so a build
  * never waits for typing to stop.
+ *
+ * One big file at a time: a file of `bigBytes` or more waits while another big one is read, whatever the
+ * pool's size, and small files waiting behind it pass it. What reading a file takes grows with its size,
+ * so two big files at once is where a build's memory peaks.
  */
 
 /** What the pool needs of a worker (a real `Worker`, or an in-process stand-in). */
@@ -25,6 +29,8 @@ export type PoolWorkerLike = {
 export type Extractor = {
 	/** Files read at once, at most. */
 	readonly size: number;
+	/** Files of this size and more are big: only one is read at a time. */
+	readonly bigBytes: number;
 	/** The readers the workers have (from the first worker's hello). */
 	readers(): Promise<ReaderInfo[]>;
 	/** Read one file. A `solo` job runs alone: nothing else is read while it runs (a crash suspect). */
@@ -67,7 +73,17 @@ export type PoolOptions = {
 	recycleAfter?: number;
 	/** A file larger than this retires its worker after it. */
 	recycleBytes?: number;
+	/** Files of this size and more are read one at a time. */
+	bigBytes?: number;
 };
+
+/**
+ * Files of this size and more are read one at a time. Measured on the 1,174 files of a test vault (PDFs,
+ * Word, Excel, pictures), what one read added to its worker's memory: median 39 MB and 90th percentile
+ * 72 MB below 4 MB; 45 and 125 MB from 4 to 8 MB; 61 and 245 MB from 8 to 16 MB (spreadsheets the most,
+ * about 25 times their size). Files from 4 MB were 5% of the files and a third of the reading time.
+ */
+export const BIG_FILE_BYTES = 4 * 1024 * 1024;
 
 /** Workers for this machine: a quarter of its cores, 1 to 3. */
 export const poolSize = (cores: number | undefined): number => Math.max(1, Math.min(3, Math.floor((cores ?? 4) / 4)));
@@ -91,9 +107,10 @@ const MAX_START_FAILURES = 3;
 
 export class ExtractionPool implements Extractor {
 	readonly size: number;
+	readonly bigBytes: number;
 	private readonly slots: Slot[] = [];
 	private readonly waiting: Waiting[] = [];
-	private readonly o: Required<Omit<PoolOptions, "spawn" | "size">> & Pick<PoolOptions, "spawn">;
+	private readonly o: Required<Omit<PoolOptions, "spawn" | "size" | "bigBytes">> & Pick<PoolOptions, "spawn">;
 	private nextId = 1;
 	private holdUntil = 0;
 	private holdTimer: unknown = null;
@@ -108,6 +125,7 @@ export class ExtractionPool implements Extractor {
 
 	constructor(o: PoolOptions) {
 		this.size = Math.max(1, Math.min(3, o.size ?? 1));
+		this.bigBytes = o.bigBytes ?? BIG_FILE_BYTES;
 		const g = self as unknown as {
 			setTimeout(fn: () => void, ms: number): unknown;
 			clearTimeout(h: unknown): void;
@@ -217,19 +235,35 @@ export class ExtractionPool implements Extractor {
 				);
 		}
 		while (this.waiting.length) {
-			const next = this.waiting[0] as Waiting;
 			const busy = this.slots.filter((s) => s.job);
 			if (held && busy.length) return;
-			if (busy.length && (next.solo || busy.some((s) => s.job?.solo))) return;
+			if (busy.some((s) => s.job?.solo)) return;
+			const i = this.startable(busy);
+			if (i < 0) return;
 			let slot = this.slots.find((s) => !s.job);
 			if (!slot) {
 				if (this.slots.length >= this.size) return;
 				slot = this.spawn();
 			}
-			this.waiting.shift();
+			const [next] = this.waiting.splice(i, 1) as [Waiting];
 			this.start(slot, next);
 			if (next.solo) return;
 		}
+	}
+
+	/**
+	 * The first waiting job that may start beside the running ones, or -1: a solo job only when nothing
+	 * runs (nothing passes it), a big file only when no other big file runs (small files pass it).
+	 */
+	private startable(busy: readonly Slot[]): number {
+		const bigRunning = busy.some((s) => s.job && s.job.job.size >= this.bigBytes);
+		for (let i = 0; i < this.waiting.length; i++) {
+			const w = this.waiting[i] as Waiting;
+			if (w.solo) return busy.length ? -1 : i;
+			if (bigRunning && w.job.size >= this.bigBytes) continue;
+			return i;
+		}
+		return -1;
 	}
 
 	private start(slot: Slot, w: Waiting): void {

@@ -54,7 +54,7 @@ class Vault {
 }
 
 /** A pool of in-process workers; a `.boom` job makes its worker die (as an out-of-memory would). */
-const pool = (v: Vault, size = 3, over: { graceMs?: number } = {}) => {
+const pool = (v: Vault, size = 3, over: { graceMs?: number; bigBytes?: number } = {}) => {
 	const rs = readers();
 	const spawn = (): PoolWorkerLike => {
 		const w = inProcessWorker(rs, v.fetch);
@@ -356,6 +356,33 @@ describe("router with the extraction pool", () => {
 		await r.idle();
 		expect(performance.now() - t).toBeLessThan(5_000);
 		expect(r.stats().indexed).toBe(6);
+	});
+
+	it("hands the pool small files beside a big one, never two big ones at once", async () => {
+		const v = new Vault();
+		for (let i = 0; i < 6; i++) v.put(`F/small ${i}.txt`, `kiosk note ${i}`);
+		// Newer, so first in the queue.
+		for (let i = 0; i < 3; i++) v.put(`F/big ${i}.txt`, `amber studio ledger ${i} `.repeat(20));
+		const p = pool(v, 3, { bigBytes: 100 });
+		const handed: number[] = [];
+		const seen: Array<{ big: number; small: number }> = [];
+		const extract = p.extract.bind(p);
+		p.extract = async (job, opts) => {
+			handed.push(job.size);
+			const big = handed.filter((s) => s >= 100).length;
+			seen.push({ big, small: handed.length - big });
+			try {
+				return await extract(job, opts);
+			} finally {
+				handed.splice(handed.indexOf(job.size), 1);
+			}
+		};
+		const r = await router(v, memoryDocStore(), { pool: p });
+		await r.diff(v.items(), true);
+		await r.idle();
+		expect(r.stats()).toMatchObject({ files: 9, indexed: 9 });
+		expect(Math.max(...seen.map((s) => s.big))).toBe(1);
+		expect(seen.some((s) => s.big === 1 && s.small === 2)).toBe(true);
 	});
 
 	it("an excerpt reads only the chunk that holds its page, and says page n of m", async () => {
