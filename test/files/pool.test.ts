@@ -858,7 +858,7 @@ describe("byte sources for readers that read parts of a file", () => {
 		expect(o.ok && o.result.units[0]?.text).toBe("whole");
 	});
 
-	it("keeps a byte source's own error from its start, and reports any other error of it as the reader's", async () => {
+	it("keeps a byte source's own error from its start, and reports anything else it throws as a failed read", async () => {
 		const deps = { readers: [sourceReader([])], fetch: handler({}), sourceMinBytes: 1000 };
 		const gone = await runJob(job({ url: "big", size: 5000, reader: "src", ext: "src" }), {
 			...deps,
@@ -878,7 +878,8 @@ describe("byte sources for readers that read parts of a file", () => {
 					size,
 				),
 		});
-		expect(odd).toMatchObject({ ok: false, reason: "reader-bug", message: "TypeError" });
+		// Nothing came, and nothing could be fetched whole either: the file's read failed, not its reader.
+		expect(odd).toMatchObject({ ok: false, reason: "unreadable", message: "TypeError", fetchFailed: true });
 	});
 
 	it("reads the file whole when its reader got over a failed range with nothing fetched", async () => {

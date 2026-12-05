@@ -136,9 +136,13 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 					try {
 						return from.read(offset, length);
 					} catch (e) {
-						// Anything else is not the file's: it reaches the reader, and is reported as its fault.
-						if (e instanceof ByteReadError) fail(e);
-						throw e;
+						// Whatever the pool's own source throws is a failed read of the file, not the reader's fault.
+						const err =
+							e instanceof ByteReadError
+								? e
+								: new ByteReadError("unreadable", e instanceof Error ? e.name : "read failed");
+						fail(err);
+						throw err;
 					}
 				},
 			};
