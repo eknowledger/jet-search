@@ -163,10 +163,11 @@ export class Ocr {
 		this.client ??= new OcrClient({
 			cacheName: `jet-search-ocr-${this.vaultId}`,
 			fixedShapes: false,
-			// Only the packs this vault's languages read with: others installed stay on disk.
-			load: async () => {
+			// Only the packs this vault's languages read with (or those the worker asks for again): others
+			// installed stay on disk.
+			load: async (ids) => {
 				const out: Record<string, PackBytes> = {};
-				const need = new Set(packsFor(this.plan(this.langs)));
+				const need = new Set(ids ?? packsFor(this.plan(this.langs)));
 				for (const id of await this.installed()) if (need.has(id)) out[id] = await readPack(this.host, id);
 				return out;
 			},

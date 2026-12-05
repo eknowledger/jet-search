@@ -83,6 +83,41 @@ describe("OcrClient", () => {
 		expect(FakeWorker.made).toHaveLength(1);
 	});
 
+	it("reads packs again for a worker that asks for them while it reads a picture", async () => {
+		/** A worker that let go of a model and needs it again (to open it on the CPU) before it answers. */
+		const given: Array<Record<string, unknown>> = [];
+		class AskingWorker extends FakeWorker {
+			private job = 0;
+			override postMessage(req: OcrRequest): void {
+				if (req.op === "job") {
+					this.job = req.job.id;
+					queueMicrotask(() => this.onmessage?.({ data: { op: "need", id: 7, packs: ["photo"] } }));
+				} else if (req.op === "packs") {
+					given.push(req.packs);
+					const outcome = { ok: true, text: `photo ${req.id}`, conf: 0.9, engine: "fake", ms: 1 };
+					queueMicrotask(() => this.onmessage?.({ data: { op: "done", id: this.job, outcome } }));
+				} else super.postMessage(req);
+			}
+		}
+		vi.stubGlobal("Worker", AskingWorker);
+		const asked: Array<readonly string[] | undefined> = [];
+		const c = new OcrClient({
+			load: async (ids) => {
+				asked.push(ids);
+				return ids
+					? { photo: { manifest: new ArrayBuffer(2), files: { "rec.onnx": new ArrayBuffer(4) } } }
+					: {};
+			},
+			cacheName: null,
+			source: "",
+		});
+		const out = await c.run(job);
+		expect(out.ok && out.text).toBe("photo 7");
+		// every pack when the worker starts, then the one it asked for
+		expect(asked).toEqual([undefined, ["photo"]]);
+		expect(Object.keys(given[0] ?? {})).toEqual(["photo"]);
+	});
+
 	it("stops the worker a WebGPU check started, once nothing else asks", async () => {
 		const c = client();
 		expect((await c.probe()).webgpu).toBe(true);

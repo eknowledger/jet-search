@@ -136,6 +136,17 @@ describe("OCR packs", () => {
 		expect(new TextDecoder().decode(files.get("b.txt"))).toBe("beta");
 	});
 
+	it("opens only the files asked for, and checks only those", async () => {
+		const p = makePack("t", { "a.txt": "alpha", "b.txt": "beta" });
+		// b's bytes are wrong: never read when only a is asked for
+		const stored = { "a.txt": ab(p.stored["a.txt"]!), "b.txt": ab(enc("betA")) };
+		const files = await openPack("t", { manifest: ab(p.manifest), files: stored }, { t: p.pin }, ["a.txt"]);
+		expect([...files.keys()]).toEqual(["a.txt"]);
+		await expect(
+			openPack("t", { manifest: ab(p.manifest), files: stored }, { t: p.pin }, ["b.txt"]),
+		).rejects.toMatchObject({ code: "bad-file" });
+	});
+
 	it("never opens a stored file whose bytes changed", async () => {
 		const p = makePack("t", { "a.txt": "alpha" });
 		const tampered = enc("alphA");

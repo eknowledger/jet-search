@@ -80,10 +80,17 @@ export type OcrRequest =
 			webgpu?: boolean;
 	  }
 	| { op: "job"; job: OcrJob }
-	| { op: "probe" };
+	| { op: "probe" }
+	/** The answer to a `need`: the packs read again (none, with why, when they could not be read). */
+	| { op: "packs"; id: number; packs: Record<string, PackBytes>; message?: string };
 
 export type OcrMessage =
 	| { op: "ready"; caps: OcrCaps; ms: number }
 	| { op: "probe"; webgpu: boolean; gpu?: string }
 	| { op: "done"; id: number; outcome: OcrOutcome }
-	| { op: "error"; message: string };
+	| { op: "error"; message: string }
+	/**
+	 * The worker asks for packs' bytes again while it reads a picture: it lets go of a model once its session
+	 * is open, and needs it again to open it once more (on the CPU, after the GPU failed).
+	 */
+	| { op: "need"; id: number; packs: string[] };

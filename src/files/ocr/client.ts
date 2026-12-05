@@ -15,8 +15,11 @@ const timers = self as unknown as { setTimeout(fn: () => void, ms: number): numb
  * gigabytes (most of them on the GPU), and opening them again takes well under a second.
  */
 export type OcrClientOptions = {
-	/** The installed packs' bytes, read again whenever a worker starts. */
-	load: () => Promise<Record<string, PackBytes>>;
+	/**
+	 * The installed packs' bytes, read again whenever a worker starts; only the packs `ids` when given (a
+	 * worker asking again for packs it let go of).
+	 */
+	load: (ids?: readonly string[]) => Promise<Record<string, PackBytes>>;
 	/** The IndexedDB name for the result cache; null: no cache. */
 	cacheName: string | null;
 	/**
@@ -39,6 +42,10 @@ const INIT_MS = 120_000;
 const RELEASE_MS = 30_000;
 
 type Waiter = { resolve: (m: OcrMessage) => void; reject: (e: Error) => void };
+
+/** The packs' buffers, handed to the worker (not copied). */
+const buffers = (packs: Record<string, PackBytes>): ArrayBuffer[] =>
+	Object.values(packs).flatMap((p) => [p.manifest, ...Object.values(p.files)]);
 
 export class OcrClient implements OcrRunner {
 	private worker: Worker | null = null;
@@ -64,8 +71,6 @@ export class OcrClient implements OcrRunner {
 		if (this.ready) return this.ready;
 		const ready = (async () => {
 			const packs = await this.o.load();
-			const transfer: ArrayBuffer[] = [];
-			for (const p of Object.values(packs)) transfer.push(p.manifest, ...Object.values(p.files));
 			const m = await this.send(
 				{
 					op: "init",
@@ -74,7 +79,7 @@ export class OcrClient implements OcrRunner {
 					fixedShapes: this.o.fixedShapes,
 					webgpu: this.o.webgpu,
 				},
-				transfer,
+				buffers(packs),
 				INIT_MS,
 			);
 			if (m.op !== "ready") throw new Error("the OCR worker did not start");
@@ -173,6 +178,8 @@ export class OcrClient implements OcrRunner {
 		this.url = URL.createObjectURL(new Blob([this.o.source ?? code()], { type: "text/javascript" }));
 		const worker = new Worker(this.url, { name: "jet-search-ocr" });
 		worker.onmessage = (e: MessageEvent<OcrMessage>) => {
+			// packs asked for again are answered on the side: the picture being read waits for them
+			if (e.data.op === "need") return void this.reload(worker, e.data);
 			const w = this.waiting;
 			this.waiting = null;
 			w?.resolve(e.data);
@@ -185,6 +192,18 @@ export class OcrClient implements OcrRunner {
 		};
 		this.worker = worker;
 		return worker;
+	}
+
+	/** Reads the packs a worker asks for again and hands them over (unless that worker stopped meanwhile). */
+	private async reload(worker: Worker, need: Extract<OcrMessage, { op: "need" }>): Promise<void> {
+		let reply: OcrRequest;
+		try {
+			const packs = await this.o.load(need.packs);
+			reply = { op: "packs", id: need.id, packs };
+		} catch (e) {
+			reply = { op: "packs", id: need.id, packs: {}, message: e instanceof Error ? e.message : String(e) };
+		}
+		if (this.worker === worker) worker.postMessage(reply, buffers(reply.packs));
 	}
 
 	/** One request, one reply; kills the worker when the reply is later than `timeoutMs`. */
