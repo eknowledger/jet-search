@@ -18,8 +18,10 @@ import { type Order, sortedOrder } from "./steps";
  * decoded, so terms read in order cost a block each 16 terms.
  */
 
-/** Terms per block: a lookup reads one whole; 32 saves 2% of the dictionary and doubles that read. */
-export const BLOCK = 16;
+/** Terms per block (a power of two): a lookup reads one; 32 saves 2% of the dictionary and doubles that read. */
+const BLOCK_BITS = 4;
+export const BLOCK = 1 << BLOCK_BITS;
+const IN_BLOCK = BLOCK - 1;
 /** Numbers per row of `blocks`: text offset, counts offset, postings offset. */
 const ROW = 3;
 
@@ -172,7 +174,7 @@ export class TermDict implements TermTable {
 
 	term(t: number): string {
 		this.loadText(t);
-		const j = t % BLOCK;
+		const j = t & IN_BLOCK;
 		const from = this.starts[j] as number;
 		const to = this.starts[j + 1] as number;
 		let s = "";
@@ -184,27 +186,28 @@ export class TermDict implements TermTable {
 
 	units(t: number, out: Uint16Array): number {
 		this.loadText(t);
-		const j = t % BLOCK;
+		const j = t & IN_BLOCK;
 		const from = this.starts[j] as number;
 		const len = (this.starts[j + 1] as number) - from;
-		out.set(this.codes.subarray(from, from + Math.min(len, out.length)));
+		const c = this.codes;
+		for (let i = 0, n = Math.min(len, out.length); i < n; i++) out[i] = c[from + i] as number;
 		return len;
 	}
 
 	df(t: number): number {
-		this.loadCounts(t);
-		return this.dfs[t % BLOCK] as number;
+		if (t >>> BLOCK_BITS !== this.countBlock) this.loadCounts(t >>> BLOCK_BITS);
+		return this.dfs[t & IN_BLOCK] as number;
 	}
 
 	/** Where term `t`'s postings start, and end. */
 	postingStart(t: number): number {
-		this.loadCounts(t);
-		return this.posts[t % BLOCK] as number;
+		if (t >>> BLOCK_BITS !== this.countBlock) this.loadCounts(t >>> BLOCK_BITS);
+		return this.posts[t & IN_BLOCK] as number;
 	}
 
 	postingEnd(t: number): number {
-		this.loadCounts(t);
-		return this.posts[(t % BLOCK) + 1] as number;
+		if (t >>> BLOCK_BITS !== this.countBlock) this.loadCounts(t >>> BLOCK_BITS);
+		return this.posts[(t & IN_BLOCK) + 1] as number;
 	}
 
 	lowerBound(key: string, lo = 0, hi = this.size): number {
@@ -221,7 +224,7 @@ export class TermDict implements TermTable {
 		const end = Math.min(hi, a * BLOCK);
 		for (let t = Math.max(lo, (a - 1) * BLOCK); t < end; t++) {
 			this.loadText(t);
-			if (this.compareAt(t % BLOCK, key) >= 0) return t;
+			if (this.compareAt(t & IN_BLOCK, key) >= 0) return t;
 		}
 		return end;
 	}
@@ -249,7 +252,7 @@ export class TermDict implements TermTable {
 	 */
 	private endingOrder(t: number, key: string): number {
 		this.loadText(t);
-		const j = t % BLOCK;
+		const j = t & IN_BLOCK;
 		const from = this.starts[j] as number;
 		const c = this.codes;
 		let i = (this.starts[j + 1] as number) - 1;
@@ -286,23 +289,25 @@ export class TermDict implements TermTable {
 		return v >>> 0;
 	}
 
-	/** One code unit, as `Bytes.unit` wrote it. */
-	private unit(): number {
-		const x = this.text;
-		const b = x[this.pos++] as number;
-		if (b < 0x80) return b;
-		if (b < 0xe0) return ((b & 0x1f) << 6) | ((x[this.pos++] as number) & 0x3f);
-		const c = x[this.pos++] as number;
-		return ((b & 0x0f) << 12) | ((c & 0x3f) << 6) | ((x[this.pos++] as number) & 0x3f);
-	}
-
-	/** Block `k`'s first term against `key`, read from the bytes: below 0 when it sorts first. */
+	/**
+	 * Block `k`'s first term against `key`, read from the bytes (its length, then each code unit as
+	 * `Bytes.unit` wrote it): below 0 when it sorts first. With locals: a lookup reads 17 of them.
+	 */
 	private compareHead(k: number, key: string): number {
-		this.pos = this.blocks[k * ROW] as number;
-		const len = this.varint(this.text);
+		const x = this.text;
+		let p = this.blocks[k * ROW] as number;
+		let b = x[p++] as number;
+		let len = b & 0x7f;
+		for (let sh = 7; b & 0x80; sh += 7) len |= ((b = x[p++] as number) & 0x7f) << sh;
 		const n = Math.min(len, key.length);
 		for (let i = 0; i < n; i++) {
-			const d = this.unit() - key.charCodeAt(i);
+			const v = x[p++] as number;
+			let u = v;
+			if (v >= 0xe0) {
+				const w = x[p++] as number;
+				u = ((v & 0x0f) << 12) | ((w & 0x3f) << 6) | ((x[p++] as number) & 0x3f);
+			} else if (v >= 0x80) u = ((v & 0x1f) << 6) | ((x[p++] as number) & 0x3f);
+			const d = u - key.charCodeAt(i);
 			if (d) return d;
 		}
 		return len - key.length;
@@ -323,8 +328,8 @@ export class TermDict implements TermTable {
 
 	/** Decode the block holding term `t` into `codes` up to that term, unless it is there. */
 	private loadText(t: number): void {
-		const k = Math.floor(t / BLOCK);
-		const j = t % BLOCK;
+		const k = t >>> BLOCK_BITS;
+		const j = t & IN_BLOCK;
 		if (k !== this.textBlock) {
 			this.textBlock = k;
 			this.decoded = 0;
@@ -374,10 +379,8 @@ export class TermDict implements TermTable {
 		this.codes = next;
 	}
 
-	/** Decode the counts of the block holding term `t`, unless they are there. */
-	private loadCounts(t: number): void {
-		const k = Math.floor(t / BLOCK);
-		if (k === this.countBlock) return;
+	/** Decode the counts of block `k`. */
+	private loadCounts(k: number): void {
 		this.pos = this.blocks[k * ROW + 1] as number;
 		this.posts[0] = this.blocks[k * ROW + 2] as number;
 		const n = Math.min(BLOCK, this.size - k * BLOCK);
