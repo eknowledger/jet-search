@@ -18,8 +18,8 @@ export type Target = { w: number; h: number; out: Uint8Array | Uint8ClampedArray
 
 /** Something that takes a picture's rows in order (RGBA, four bytes a pixel). */
 type Rows = { push(px: Uint32Array, base: number): void };
-/** Something that takes rows of block sums: three a pixel, each times k its mean. */
-type Sums = { sums(sum: Float32Array, k: number): void };
+/** Something that takes rows of block sums: three a pixel, each the sum of n source pixels. */
+type Sums = { sums(sum: Float32Array, n: number): void };
 
 /** A pixel's four bytes read as one number put R in its low byte only on a little-endian machine. */
 const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
@@ -71,7 +71,7 @@ class Blocks implements Rows {
 			sum[o + 1]! += g;
 			sum[o + 2]! += b;
 		}
-		if (j % fy === fy - 1) this.next.sums(sum, 1 / (fx * fy));
+		if (j % fy === fy - 1) this.next.sums(sum, fx * fy);
 	}
 }
 
@@ -94,7 +94,7 @@ class MoreBlocks implements Sums {
 		this.sum = new Float32Array(this.w * 3);
 	}
 
-	sums(src: Float32Array, k: number): void {
+	sums(src: Float32Array, n: number): void {
 		const { w, fx, fy, sum } = this;
 		const j = this.row++;
 		if (j >= this.h * fy) return;
@@ -112,15 +112,15 @@ class MoreBlocks implements Sums {
 			sum[o + 1]! += g;
 			sum[o + 2]! += b;
 		}
-		if (j % fy === fy - 1) this.next.sums(sum, k / (fx * fy));
+		if (j % fy === fy - 1) this.next.sums(sum, n * fx * fy);
 	}
 }
 
 /** Rows of sums handed to several stages alike. */
 class Fan implements Sums {
 	constructor(private readonly to: Sums[]) {}
-	sums(sum: Float32Array, k: number): void {
-		for (const t of this.to) t.sums(sum, k);
+	sums(sum: Float32Array, n: number): void {
+		for (const t of this.to) t.sums(sum, n);
 	}
 }
 
@@ -227,9 +227,11 @@ class Cubic implements Rows, Sums {
 		this.added();
 	}
 
-	sums(sum: Float32Array, scale: number): void {
+	sums(sum: Float32Array, n: number): void {
 		const { index, weight } = this.cols;
 		const across = this.ring[this.row % TAPS]!;
+		// the mean's 1 / n made here, from the whole count: shared or not, the same number
+		const scale = 1 / n;
 		for (let x = 0, o = 0, q = 0; x < this.w; x++, o += 3, q += TAPS) {
 			const p0 = index[q]! * 3;
 			const p1 = index[q + 1]! * 3;
@@ -290,8 +292,9 @@ class Copy implements Rows, Sums {
 		this.out.set(new Uint8Array(px.buffer, px.byteOffset + base * 4, this.w * 4), this.row++ * this.w * 4);
 	}
 
-	sums(sum: Float32Array, k: number): void {
+	sums(sum: Float32Array, n: number): void {
 		const out = this.out;
+		const k = 1 / n;
 		for (let x = 0, o = this.row++ * this.w * 4, i = 0; x < this.w; x++, o += 4, i += 3) {
 			out[o] = byte(sum[i]! * k);
 			out[o + 1] = byte(sum[i + 1]! * k);

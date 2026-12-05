@@ -12,6 +12,7 @@ const noise = (n: number, seed: number): Uint8ClampedArray => {
 	return out;
 };
 const picture = (w: number, h: number, seed: number) => ({ data: noise(w * h * 4, seed), width: w, height: h });
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 
 /** Mitchell-Netravali, B = C = 1/3, from its definition. */
 const cubic = (x: number): number => {
@@ -116,36 +117,65 @@ describe("the OCR scaler", () => {
 		expect(out).toEqual(whole);
 	});
 
+	/** Each size made in one pass with the others, against each made alone (rows fed 7 at a time). */
+	const together = (src: ReturnType<typeof picture>, sizes: ReadonlyArray<readonly [number, number]>): void => {
+		const { width: iw, height: ih } = src;
+		const targets = sizes.map(([w, h]) => ({ w, h, out: new Uint8ClampedArray(w * h * 4) }));
+		const s = new Resampler(iw, ih, targets);
+		for (let y = 0; y < ih; y += 7) {
+			const rows = Math.min(7, ih - y);
+			s.push(src.data.subarray(y * iw * 4, (y + rows) * iw * 4), rows);
+		}
+		for (const t of targets) expect(t.out).toEqual(resample(src, t.w, t.h));
+	};
+
 	it("makes several sizes in one pass, their shared block sums giving each the pixels it has alone", () => {
-		for (const [iw, ih, sizes] of [
-			// factors 6 and 3: the coarser blocks from the finer ones' sums
-			[
-				120,
-				90,
-				[
-					[20, 15],
-					[40, 30],
-					[55, 41],
-				],
-			],
-			// factors 3 and 2: nothing shared
-			[
-				60,
-				45,
-				[
-					[20, 15],
-					[30, 22],
-				],
-			],
-		] as const) {
-			const src = picture(iw, ih, 11);
-			const targets = sizes.map(([w, h]) => ({ w, h, out: new Uint8ClampedArray(w * h * 4) }));
-			const s = new Resampler(iw, ih, targets);
-			for (let y = 0; y < ih; y += 7) {
-				const rows = Math.min(7, ih - y);
-				s.push(src.data.subarray(y * iw * 4, (y + rows) * iw * 4), rows);
-			}
-			for (const t of targets) expect(t.out).toEqual(resample(src, t.w, t.h));
+		// factors 6 and 3: the coarser blocks made from the finer ones' sums
+		together(picture(120, 90, 11), [
+			[20, 15],
+			[40, 30],
+		]);
+		// factors 18, 9 and 3, all three from the blocks of 3
+		together(picture(360, 180, 12), [
+			[20, 10],
+			[40, 20],
+			[120, 60],
+		]);
+		// factors 18 and 90 across: a block of 90 made of five blocks of 18
+		together(picture(1800, 20, 13), [
+			[100, 2],
+			[20, 2],
+		]);
+		// factors 3 and 2: nothing shared
+		together(picture(60, 45, 14), [
+			[20, 15],
+			[30, 22],
+		]);
+	});
+
+	it("gives each shared size exactly its own pixels, whatever the sizes and factors", () => {
+		let seed = 987654;
+		const rnd = (n: number): number => {
+			seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+			return (seed >>> 8) % n;
+		};
+		let shared = 0;
+		while (shared < 300) {
+			const iw = 2 + rnd(120);
+			const ih = 2 + rnd(120);
+			const sizes = Array.from({ length: 2 + rnd(2) }, (): [number, number] => {
+				const g = 1 + rnd(4);
+				return [
+					Math.max(1, Math.floor(iw / (g * (1 + rnd(3)) + rnd(100) / 100))),
+					Math.max(1, Math.floor(ih / (g * (1 + rnd(3)) + rnd(100) / 100))),
+				];
+			});
+			const unique = [...new Map(sizes.map((s) => [s.join("x"), s])).values()];
+			const g = (pick: (s: [number, number]) => number, n: number): number =>
+				unique.map((s) => Math.max(1, Math.floor(n / pick(s)))).reduce((a, b) => (b ? gcd(b, a % b) : a));
+			if (g((s) => s[0], iw) * g((s) => s[1], ih) === 1) continue;
+			shared++;
+			together(picture(iw, ih, shared), unique);
 		}
 	});
 
