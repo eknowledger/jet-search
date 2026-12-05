@@ -53,6 +53,23 @@ const sample = (): Vault =>
 		.put("src/client.ts", "export const nebulaClient = () => 1;\n");
 
 describe("doc router: what the window asks", () => {
+	it("counts each word of a script once for the languages, whichever segments hold it", async () => {
+		const greek = Array.from(
+			{ length: 45 },
+			(_, i) => `${"αβγδεζηθικ"[i % 10]}${"λμνξοπρτυφ"[Math.floor(i / 10)]}ω`,
+		);
+		const v = new Vault().put("Docs/a.txt", `walnut ${greek.slice(0, 30).join(" ")}`);
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		v.put("Docs/b.txt", `kiosk ${greek.slice(15).join(" ")}`);
+		await r.changed(v.items());
+		await r.idle();
+		const inner = r as unknown as { engine: { segments: unknown[] } };
+		expect(inner.engine.segments.length).toBe(2);
+		expect(r.langs()).toEqual([{ tag: "el", words: 45 }]);
+	});
+
 	it("keeps no segment merged away: a long build holds only the segments it searches", async () => {
 		const v = new Vault();
 		for (let i = 0; i < 40; i++) v.put(`Docs/f${i}.txt`, `walnut ${i}`);

@@ -124,6 +124,11 @@ export const unionKeys = function* (lists: readonly KeyedList[]): Generator<[str
 	}
 };
 
+/** Just the keys of `unionKeys`, each once in order. */
+export const keysOf = function* (union: Iterable<[string, unknown]>): Generator<string> {
+	for (const [key] of union) yield key;
+};
+
 /** Run steps to the end. */
 export const run = <T>(g: Generator<void, T>): T => {
 	for (;;) {

@@ -24,6 +24,9 @@ const SCRIPTS: ReadonlyArray<[tag: string, re: RegExp]> = [
 const PERSIAN = /[پچژگ]/u;
 const UKRAINIAN = /[іїєґ]/u;
 
+/** Words sorting before this (Latin letters, digits, punctuation) are none of the scripts told apart. */
+export const FIRST_SCRIPT_LETTER = "\u0370";
+
 /** A script counts once this many different words are written in it. */
 export const MIN_WORDS = 20;
 
@@ -35,9 +38,8 @@ export const langsOfWords = (words: Iterable<string>): FoundLang[] => {
 	let fa = 0;
 	let uk = 0;
 	for (const w of words) {
-		const c = w.charCodeAt(0);
 		// Latin letters, digits and punctuation: most words of most vaults, skipped at once.
-		if (c < 0x370) continue;
+		if (w < FIRST_SCRIPT_LETTER) continue;
 		const s = SCRIPTS.find(([, re]) => re.test(w))?.[0];
 		if (!s) continue;
 		n.set(s, (n.get(s) ?? 0) + 1);

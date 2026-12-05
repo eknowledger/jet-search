@@ -5,6 +5,7 @@ import { DocEngine } from "../engine/engine";
 import { type DocFileInput, DocSegment, UnitKind } from "../engine/segment";
 import { docInput, docInputSteps } from "../engine/input";
 import { upgradable, upgradeSteps } from "../engine/upgrade";
+import { type KeyedList, keysOf, unionKeys } from "../engine/steps";
 import { FALLBACK_MAX_BYTES, limitsFor, sizeLimit } from "../pool/budget";
 import { calibrate, type Estimate, estimateWork, readMs } from "../pool/estimate";
 import { inProcessWorker } from "../pool/local";
@@ -27,7 +28,7 @@ import type {
 import type { Commit, DocStore, FileRow, Manifest, Opened } from "./store";
 import { wordsFor } from "../meaning/question";
 import { isQuestion } from "../../meaning/question";
-import { type FoundLang, langsOfWords } from "../ocr/detect";
+import { FIRST_SCRIPT_LETTER, type FoundLang, langsOfWords } from "../ocr/detect";
 import { MeaningRoute } from "../meaning/route";
 import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackText } from "./textstore";
 
@@ -898,9 +899,13 @@ export class DocRouter {
 	/** The languages the indexed words are written in (scripts only); worked out again after a commit. */
 	langs(): FoundLang[] {
 		if (this.langsSeen && this.langsSeen.at === this.commits) return this.langsSeen.langs;
-		const words = new Set<string>();
-		for (const s of this.engine.segments) for (let t = 0; t < s.termCount; t++) words.add(s.table.term(t));
-		const langs = langsOfWords(words);
+		// Each segment's terms from the first letter of another script on, walked together: each word once,
+		// one at a time (a Set of them all held every term of the index as a string).
+		const lists: KeyedList[] = this.engine.segments.map((s) => {
+			const from = s.table.lowerBound(FIRST_SCRIPT_LETTER);
+			return { size: s.termCount - from, key: (i) => s.table.term(from + i) };
+		});
+		const langs = langsOfWords(keysOf(unionKeys(lists)));
 		this.langsSeen = { at: this.commits, langs };
 		return langs;
 	}
