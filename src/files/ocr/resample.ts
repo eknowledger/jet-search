@@ -5,8 +5,8 @@
  *
  * Close to the route Chromium's high-quality resize takes, which read as well (its mip levels halve, and it
  * treats edges otherwise): first an exact area average by a whole factor on each axis, down to within 2x of
- * the target (plain block sums; the source pixels past the last whole block, fewer than a factor at the right
- * and bottom edges, are left out), then a Mitchell-Netravali cubic (B = C = 1/3) over that smaller picture, a
+ * the target (plain block sums; the source pixels no whole block fills, fewer than a factor, are left out at
+ * the right and bottom edges, or at the left and top ones by `Edges`), then a Mitchell-Netravali cubic (B = C = 1/3) over that smaller picture, a
  * little sharper than an average alone. Several sizes can be made
  * in one pass: their block sums are shared as far as their factors share a divisor (the checker's 640 px copy
  * from the 1280 px one's sums), which gives the same pixels as making each alone. Rows come in order and may
@@ -39,8 +39,9 @@ const byte = (v: number): number => (v <= 0 ? 0 : v >= 254.5 ? 255 : (v + 0.5) |
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 
 /**
- * Block sums by whole factors fx x fy of the picture's rows (the first stage). Source pixels past the last
- * whole block (fewer than a factor, at the right and bottom edges) are left out. The sums are whole numbers,
+ * Block sums by whole factors fx x fy of the picture's rows (the first stage). Source pixels no whole block
+ * fills (fewer than a factor) are left out, at the right and bottom, or at the left and top by `Edges`. The
+ * sums are whole numbers,
  * exact in 32-bit floats (at most 255 x the block's pixels).
  */
 class Blocks implements Rows {

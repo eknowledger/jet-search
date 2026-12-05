@@ -190,6 +190,30 @@ describe("the OCR scaler", () => {
 		expect([...out].filter((_, i) => i % 4 !== 3)).toEqual([...src.data].filter((_, i) => i % 4 !== 3));
 	});
 
+	it("leaves out the same pixels when the shared second stage has a remainder of its own", () => {
+		// 39 wide: 13 blocks of 3, then 6 blocks of 2 of those (one left over), for factors 3 and 6
+		const src = picture(39, 20, 31);
+		together(src, [
+			[12, 9],
+			[6, 4],
+		]);
+		for (const edges of [
+			{ left: true, top: true },
+			{ left: true, top: false },
+		]) {
+			const targets = [
+				{ w: 12, h: 9, out: new Uint8ClampedArray(12 * 9 * 4) },
+				{ w: 6, h: 4, out: new Uint8ClampedArray(6 * 4 * 4) },
+			];
+			new Resampler(39, 20, targets, edges).push(src.data, 20);
+			for (const t of targets) {
+				const alone = new Uint8ClampedArray(t.w * t.h * 4);
+				new Resampler(39, 20, [{ ...t, out: alone }], edges).push(src.data, 20);
+				expect(t.out).toEqual(alone);
+			}
+		}
+	});
+
 	it("leaves out the pixels no block fills at the left and top when asked, alone or shared", () => {
 		// 38 x 31 in blocks of 3 and of 6: 2 columns and 1 row left out either way
 		const src = picture(38, 31, 21);

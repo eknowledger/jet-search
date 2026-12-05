@@ -254,7 +254,7 @@ describe("decoding a picture for OCR", () => {
 		d.close();
 	});
 
-	it("gives a turned page the very same copies before and after it is read, in all eight placements", async () => {
+	it("gives a turned page the same copies before and after it is read, in all eight placements", async () => {
 		// 41 x 603: neither side a whole number of blocks, so the left-out edges must match
 		const gray = Uint8Array.from({ length: 41 * 603 }, (_, i) => (i * 97 + (i >> 5) * 13) % 256);
 		for (const matrix of [
@@ -279,15 +279,23 @@ describe("decoding a picture for OCR", () => {
 				});
 				const early = await decode(page, 1e6, Infinity);
 				const s = sizeOf(early);
-				const before = [...(await early.scaled(s.w, s.h))];
+				// a size and the next, made in one pass from the bitmap
+				const next = { w: Math.floor(early.width / 2.2), h: Math.floor(early.height / 2.2) };
+				const before = [...(await early.scaled(s.w, s.h, next))];
+				const beforeNext = [...(await early.scaled(next.w, next.h))];
 				early.close();
 				const late = await decode(page, 1e6, Infinity);
 				late.rgba();
 				const after = [...(await late.scaled(s.w, s.h))];
+				const afterNext = [...(await late.scaled(next.w, next.h))];
 				late.close();
-				const worst = before.reduce((m, v, i) => Math.max(m, Math.abs(v - after[i]!)), 0);
-				// the same pixels, whichever way the page was read
-				expect(worst, `${matrix} ${rotate}`).toBe(0);
+				const worst = (a: number[], b: number[]): number =>
+					a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i]!)), 0);
+				// the same pixels for flips and half turns; within a level for quarter turns (the cubic's axes
+				// are summed in the other order)
+				const allowed = rotate % 180 ? 1 : 0;
+				expect(worst(before, after), `${matrix} ${rotate}`).toBeLessThanOrEqual(allowed);
+				expect(worst(beforeNext, afterNext), `${matrix} ${rotate} next`).toBeLessThanOrEqual(allowed);
 			}
 	});
 

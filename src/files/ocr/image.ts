@@ -125,7 +125,9 @@ const scaleBitmap = (bmp: ImageBitmap, targets: readonly Target[], edges?: Edges
  * larger) only when that is asked (PP-OCR's lines, Tesseract), the bitmap then closed. Its scaled copies are
  * made into `scratch`, the size asked and the one it says comes next in one pass, both kept until another
  * size is asked (each is read before then): from that RGBA once it is read, else from the bitmap in bands
- * (the checker's, on a picture it may find no text in).
+ * (the checker's, on a picture it may find no text in). For a page that is turned, the two ways give
+ * identical copies for flips and half turns, and copies within one level for quarter turns (the cubic sums
+ * the two axes in the other order, in 32-bit floats).
  */
 const decoded = (bmp: ImageBitmap, maxPixels: number, scratch: Scratch, turn: Orientation | null = null): Decoded => {
 	// the bitmap's size scaled to the cap, and the picture's once turned upright

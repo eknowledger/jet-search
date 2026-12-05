@@ -86,10 +86,12 @@ export const orientPixels = <T extends Uint8Array | Uint8ClampedArray>(
 
 /**
  * A w x h RGBA picture flipped or turned half by `o` where it is, without a second array: each of these moves
- * is its own undoing, so pixels are swapped in pairs. Quarter turns change the size and need `orientPixels`.
+ * is its own undoing, so pixels are swapped in pairs, four bytes at once (the bytes must start at a multiple
+ * of 4, as every array the decoder makes does). Quarter turns change the size and need `orientPixels`.
  */
 export const orientInPlace = (data: Uint8Array | Uint8ClampedArray, w: number, h: number, o: Orientation): void => {
 	if (swapsSides(o)) throw new Error("a quarter turn cannot be made in place");
+	if (data.byteOffset % 4) throw new Error("the pixels to turn do not start at a multiple of 4 bytes");
 	const [a, , , d] = o;
 	const px = new Uint32Array(data.buffer, data.byteOffset, w * h);
 	for (let y = 0; y < h; y++)
