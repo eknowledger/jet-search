@@ -275,12 +275,12 @@ export class WorkerLanes implements Lanes {
 	 * for all sessions, emptied whenever one has opened.
 	 */
 	private session(pack: string, name: string, gpu: boolean): Promise<Session> {
-		const device: Device = gpu && this.webgpu ? "gpu" : "cpu";
+		const device: Device = this.onGpu(gpu) ? "gpu" : "cpu";
 		const key = (d: Device): string => `${d}:${pack}/${name}`;
 		const known = this.sessions.get(key(device));
 		if (known) return known;
 		const s: Promise<Session> = this.opening.then(async () => {
-			const opened = await this.open(pack, name, device);
+			const opened = await this.open(pack, name, device, () => this.sessions.get(key("cpu")));
 			if (opened.device !== device) {
 				this.sessions.delete(key(device));
 				this.sessions.set(key(opened.device), s);
@@ -296,11 +296,17 @@ export class WorkerLanes implements Lanes {
 	}
 
 	/**
-	 * Opens a model on `device`, or on the CPU when WebGPU fails to open it (then WebGPU is off). Its weights
-	 * are beside it in the pack (`det.onnx`, `det.data`), as external data: on the GPU the runtime uploads
-	 * them from those bytes, not through its wasm memory, which never shrinks.
+	 * Opens a model on `device`, or on the CPU when WebGPU fails to open it (then WebGPU is off): as `onCpu`,
+	 * the model's CPU session, when it has one already. Its weights are beside it in the pack (`det.onnx`,
+	 * `det.data`), as external data: on the GPU the runtime uploads them from those bytes, not through its
+	 * wasm memory, which never shrinks.
 	 */
-	private async open(pack: string, name: string, device: Device): Promise<{ session: Session; device: Device }> {
+	private async open(
+		pack: string,
+		name: string,
+		device: Device,
+		onCpu: () => Promise<Session> | undefined,
+	): Promise<{ session: Session; device: Device }> {
 		const ort = await this.runtime();
 		// the model's bytes are held only while it opens: the session has its own copy
 		const weights = name.replace(/\.onnx$/, ".data");
@@ -324,6 +330,8 @@ export class WorkerLanes implements Lanes {
 					this.gpuError = e instanceof Error ? e.message : String(e);
 					console.warn("Jet Search: WebGPU did not open for OCR, using the CPU", e);
 					this.webgpu = false;
+					const known = onCpu();
+					if (known) return { session: await known, device: "cpu" };
 				}
 			try {
 				const session = await ort.InferenceSession.create(model, { ...base, executionProviders: ["wasm"] });
@@ -349,7 +357,7 @@ export class WorkerLanes implements Lanes {
 	}
 
 	private async recogniser(m: RecModel, gpu: boolean): Promise<Recogniser> {
-		const key = `${gpu && this.webgpu ? "gpu" : "cpu"}:${m}`;
+		const key = `${this.onGpu(gpu) ? "gpu" : "cpu"}:${m}`;
 		let r = this.recs.get(key);
 		if (!r) {
 			const pack = m === "v6" ? "photo" : `photo-${m}`;
@@ -367,10 +375,19 @@ export class WorkerLanes implements Lanes {
 	 * Runs on the GPU when WebGPU is on; a picture whose GPU run fails (a kernel that does not fit, a lost
 	 * device) is read again on the CPU. After GPU_FAILS such pictures the worker stays on the CPU.
 	 */
+	/**
+	 * Whether a run asked on the GPU has its sessions there: not once WebGPU failed to open one (they then
+	 * opened on the CPU).
+	 */
+	private onGpu(gpu: boolean): boolean {
+		return gpu && this.webgpu;
+	}
+
 	private async onDevice<T>(run: (gpu: boolean) => Promise<T>): Promise<{ out: T; gpu: boolean }> {
 		if (this.webgpu)
 			try {
-				return { out: await run(true), gpu: true };
+				const out = await run(true);
+				return { out, gpu: this.onGpu(true) };
 			} catch (e) {
 				if (e instanceof OcrTimeout) throw e;
 				this.gpuError = e instanceof Error ? e.message : String(e);
@@ -417,7 +434,7 @@ export class WorkerLanes implements Lanes {
 							det,
 							db: DB_GATE,
 							limit,
-							fixed: this.o.fixedShapes && gpu,
+							fixed: this.o.fixedShapes && this.onGpu(gpu),
 							deadline,
 							scratch: this.scratch,
 						})
@@ -442,7 +459,7 @@ export class WorkerLanes implements Lanes {
 				db: r.det === "v6" ? DB_V6 : DB_V5,
 				rec,
 				limit: r.limit,
-				fixed: this.o.fixedShapes && gpu,
+				fixed: this.o.fixedShapes && this.onGpu(gpu),
 				deadline,
 				scratch: this.scratch,
 			});

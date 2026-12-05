@@ -208,6 +208,22 @@ describe("the OCR lanes", () => {
 		expect(t.reloads).toEqual([]);
 	});
 
+	it("say a picture whose models fell back to the CPU was read on the CPU", async () => {
+		const t = lanes({ webgpu: true, gpuOpens: false });
+		expect((await t.l.ppocr(picture(), route(), Infinity)).engine).toBe("ppocr:v6");
+	});
+
+	it("keep the model's CPU session it has when WebGPU fails to open it, not open a second one", async () => {
+		const t = lanes({ webgpu: true, gpuOpens: false });
+		t.l.webgpu = false;
+		await t.l.gate(picture(), Infinity);
+		t.l.webgpu = true;
+		await t.l.gate(picture(), Infinity);
+		expect(t.created.map((c) => `${c.model}@${c.ep}`)).toEqual(["checker det@wasm", "checker det@webgpu"]);
+		await t.l.gate(picture(), Infinity);
+		expect(t.created).toHaveLength(2);
+	});
+
 	it("read a picture whose GPU run failed again on the CPU, its models read again once", async () => {
 		const t = lanes({ webgpu: true, gpuRuns: false });
 		const r = await t.l.ppocr(picture(), route(), Infinity);
