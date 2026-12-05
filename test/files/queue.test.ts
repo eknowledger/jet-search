@@ -69,6 +69,15 @@ describe("the queue of files to read", () => {
 		expect(passes.size).toBe(0);
 	});
 
+	it("keeps the counts of the files it holds only", () => {
+		const passes = new Map([
+			[1, 3],
+			[99, 5],
+		]);
+		new ReadQueue([{ id: 1, cost: 90 }], 50, passes);
+		expect([...passes]).toEqual([[1, 3]]);
+	});
+
 	it("lets nothing pass a crash suspect that does not fit", () => {
 		const q = new ReadQueue(
 			[

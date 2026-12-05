@@ -1547,6 +1547,8 @@ export class DocRouter {
 			this.names.clear();
 			this.batch = [];
 			this.queue = null;
+			// File numbers start again: no count may stay with one.
+			this.passes.clear();
 			this.engine.load({ segments: [], dead: [] });
 			this.commits++;
 			this.segIds.clear();

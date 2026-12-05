@@ -28,6 +28,9 @@ export class ReadQueue {
 		private readonly passes = new Map<number, number>(),
 	) {
 		files.forEach((f, order) => this.line(f).push({ ...f, order }));
+		// The counts of files no longer waiting go.
+		const waiting = new Set(files.map((f) => f.id));
+		for (const id of passes.keys()) if (!waiting.has(id)) passes.delete(id);
 		this.light.reverse();
 		this.heavy.reverse();
 	}
