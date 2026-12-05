@@ -820,6 +820,67 @@ describe("byte sources for readers that read parts of a file", () => {
 		expect(deadlines).toEqual([1000 + budget, 1000 + budget]);
 	});
 
+	it("judges a source failure by whether bytes had come when it failed, not after", async () => {
+		// The first range is refused; the reader carries on and later ranges work: still a failure before any byte.
+		const reader: FileReader = {
+			...sourceReader([]),
+			readSource: (s) => {
+				try {
+					s.read(0, 4);
+				} catch {
+					// carries on without the first bytes
+				}
+				s.read(4000, 4);
+				return { kind: "src", meta: {}, flags: [], units: [{ n: 1, label: "1", text: "ranged" }] };
+			},
+		};
+		const big = bytesOf(5000);
+		let first = true;
+		const o = await runJob(job({ url: "big", size: big.length, reader: "src", ext: "src" }), {
+			readers: [reader],
+			fetch: handler({ big }),
+			source: (_u, size, onRead) =>
+				rangeSource(
+					(_x, off, len) => {
+						if (first) {
+							first = false;
+							throw new ByteReadError("unreadable", "ranges refused");
+						}
+						return big.slice(off, off + len);
+					},
+					"big",
+					size,
+					{ onRead, block: 1024 },
+				),
+			sourceMinBytes: 1000,
+		});
+		expect(o).toMatchObject({ ok: true, rangesFailed: true });
+		expect(o.ok && o.result.units[0]?.text).toBe("whole");
+	});
+
+	it("keeps a byte source's own error from its start, and reports any other error of it as the reader's", async () => {
+		const deps = { readers: [sourceReader([])], fetch: handler({}), sourceMinBytes: 1000 };
+		const gone = await runJob(job({ url: "big", size: 5000, reader: "src", ext: "src" }), {
+			...deps,
+			source: () => {
+				throw new ByteReadError("changing", "shorter than listed");
+			},
+		});
+		expect(gone).toMatchObject({ ok: false, reason: "changing", message: "shorter than listed" });
+		const odd = await runJob(job({ url: "big", size: 5000, reader: "src", ext: "src" }), {
+			...deps,
+			source: (_u: string, size: number) =>
+				rangeSource(
+					() => {
+						throw new TypeError("not a range");
+					},
+					"big",
+					size,
+				),
+		});
+		expect(odd).toMatchObject({ ok: false, reason: "reader-bug", message: "TypeError" });
+	});
+
 	it("reads the file whole when its reader got over a failed range with nothing fetched", async () => {
 		const reader: FileReader = {
 			...sourceReader([]),

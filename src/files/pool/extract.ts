@@ -95,9 +95,6 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 			};
 		} catch (e) {
 			if (e instanceof ReadError) return miss(reasonOfReadError(e.code), e.message);
-			// A byte source read that failed while the reader ran: the file, not the reader.
-			if (e instanceof ByteReadError)
-				return miss(e.code, e.message, e.code === "unreadable" && fetched === 0 ? { fetchFailed: true } : {});
 			// A RangeError from a runaway recursion, a TypeError from bad input: the reader's fault.
 			return miss("reader-bug", e instanceof Error ? e.name : "throw");
 		}
@@ -109,9 +106,15 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 		// By ranges. A source read that fails is the file's error, whatever the reader made of it: after bytes
 		// came, the file changed or went; before, ranges may be refused here, and a file small enough to hold
 		// is read whole instead, within what is left of the job's time (the watchdog counts from its start).
-		let failure: ByteReadError | null = null;
+		/** The source's first failure, and whether bytes had come before it. */
+		const failed: { error: ByteReadError | null; afterBytes: boolean } = { error: null, afterBytes: false };
+		const fail = (e: ByteReadError): void => {
+			if (failed.error) return;
+			failed.error = e;
+			failed.afterBytes = fetched > 0;
+		};
 		const sourceMiss = (e: ByteReadError): ExtractOutcome =>
-			miss(e.code, e.message, e.code === "unreadable" && fetched === 0 ? { fetchFailed: true } : {});
+			miss(e.code, e.message, e.code === "unreadable" && !failed.afterBytes ? { fetchFailed: true } : {});
 		let src: ByteSource | null = null;
 		try {
 			src = deps.source(job.url, job.size, (b) => {
@@ -119,7 +122,11 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 				deps.beat?.(units, b);
 			});
 		} catch (e) {
-			failure = new ByteReadError("unreadable", e instanceof Error ? e.message : "no byte source");
+			fail(
+				e instanceof ByteReadError
+					? e
+					: new ByteReadError("unreadable", e instanceof Error ? e.message : "no byte source"),
+			);
 		}
 		if (src) {
 			const from = src;
@@ -129,17 +136,18 @@ export const runJob = async (job: ExtractJob, deps: ExtractDeps): Promise<Extrac
 					try {
 						return from.read(offset, length);
 					} catch (e) {
-						failure ??= e instanceof ByteReadError ? e : new ByteReadError("unreadable", "read failed");
+						// Anything else is not the file's: it reaches the reader, and is reported as its fault.
+						if (e instanceof ByteReadError) fail(e);
 						throw e;
 					}
 				},
 			};
 			const o = await run((ctx) => readSource(watched, ctx), 0);
-			if (!failure) return o;
-			if (fetched > 0) return sourceMiss(failure);
+			if (!failed.error) return o;
+			if (failed.afterBytes) return sourceMiss(failed.error);
 			units = 0;
 		}
-		ranged = sourceMiss(failure as ByteReadError);
+		ranged = sourceMiss(failed.error ?? new ByteReadError("unreadable", "no byte source"));
 		if (job.size > FALLBACK_MAX_BYTES) return ranged;
 	}
 	let bytes: Uint8Array;
