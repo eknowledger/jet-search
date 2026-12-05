@@ -78,6 +78,8 @@ const S = {
 	dictDfOver: 19,
 	endingHeads: 20,
 } as const;
+if (HEAD + 2 * Object.keys(S).length > HEADER_WORDS)
+	throw new Error("the files segment header has no room for its sections");
 /** Stats: body (and OCR) unit length sum and count, meta unit length sum and count, file length sum and count. */
 export const STATS = 6;
 
