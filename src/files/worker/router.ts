@@ -4,6 +4,7 @@ import { cutExcerpt, hasPhrase } from "../../excerpt/excerpt";
 import { DocEngine } from "../engine/engine";
 import { type DocFileInput, DocSegment, UnitKind } from "../engine/segment";
 import { docInput, docInputSteps } from "../engine/input";
+import { upgradable, upgradeSteps } from "../engine/upgrade";
 import { FALLBACK_MAX_BYTES, limitsFor, sizeLimit } from "../pool/budget";
 import { calibrate, type Estimate, estimateWork, readMs } from "../pool/estimate";
 import { inProcessWorker } from "../pool/local";
@@ -23,7 +24,7 @@ import type {
 	OcrTodo,
 	SkippedFile,
 } from "./protocol";
-import type { Commit, DocStore, FileRow, Manifest } from "./store";
+import type { Commit, DocStore, FileRow, Manifest, Opened } from "./store";
 import { wordsFor } from "../meaning/question";
 import { isQuestion } from "../../meaning/question";
 import { type FoundLang, langsOfWords } from "../ocr/detect";
@@ -46,7 +47,8 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
  */
 
 /**
- * Bump when the index layout or what goes into it changes: an older index is cleared and rebuilt.
+ * Bump when the index layout or what goes into it changes: an older index is cleared and rebuilt (one whose
+ * segments only changed layout is rewritten at open, see `UPGRADABLE_VERSION`).
  * 2: the words as notes now index them (digits of every script as 0 to 9, a hamza before و on a و seat, the
  * Arabic article only on a plain alef, Hebrew abbreviations and prefixes, Persian
  * words joined by a zero-width non-joiner also in parts, ä ö ü also as ae oe ue, traditional Chinese as
@@ -59,6 +61,8 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
  * 7: the terms in blocks read from the bytes (not decoded at open), and the terms found by their ending.
  */
 export const DOC_INDEX_VERSION = 7;
+/** An index of this version is rewritten in this one at open (its segments' layout), not read again. */
+const UPGRADABLE_VERSION = 6;
 /** Rows recorded per step of a catch-up or a change: 2,000 at once held a query for about 20 ms. */
 const UPSERT_STEP = 250;
 
@@ -316,7 +320,9 @@ export class DocRouter {
 
 	private async load(): Promise<void> {
 		const o = await this.d.store.open();
-		if (o.manifest && o.manifest.version !== DOC_INDEX_VERSION) {
+		if (o.manifest && o.manifest.version === UPGRADABLE_VERSION && (await this.upgrade(o))) {
+			// Rewritten in this layout from its own bytes: nothing is read again.
+		} else if (o.manifest && o.manifest.version !== DOC_INDEX_VERSION) {
 			// Another layout: start again (the files are read again).
 			await this.d.store.clear();
 			return;
@@ -380,6 +386,32 @@ export class DocRouter {
 			if (!this.engine.has(r.id) && r.state !== "indexed") this.names.set(r.id, docInput(statOf(r), null));
 		await this.d.store.putFiles(fixed);
 		await this.d.store.deleteSegments(o.orphans);
+	}
+
+	/**
+	 * An index of the version before this one: its segments rewritten in this layout and stored with the
+	 * new version in one commit, in steps. Its files, text and OCR results stay as they are. False when a
+	 * segment is not of that layout (the index is then started again).
+	 */
+	private async upgrade(o: Opened): Promise<boolean> {
+		const manifest = o.manifest as Manifest;
+		const live = manifest.segments.filter((id) => o.segments.has(id));
+		if (!live.every((id) => upgradable(o.segments.get(id) as ArrayBuffer))) return false;
+		const put: Array<[number, ArrayBuffer]> = [];
+		for (const id of live) {
+			const g = upgradeSteps(o.segments.get(id) as ArrayBuffer, this.d.chunk);
+			let step = g.next();
+			while (!step.done) {
+				await this.pace();
+				step = g.next();
+			}
+			put.push([id, step.value]);
+		}
+		manifest.version = DOC_INDEX_VERSION;
+		// A window that is not the writer searches the rewritten index and leaves storing it to the writer.
+		if (this.d.writer) await this.d.store.commit({ manifest, putSegments: put });
+		for (const [id, buf] of put) o.segments.set(id, buf);
+		return true;
 	}
 
 	private liveIds(): number[] {
