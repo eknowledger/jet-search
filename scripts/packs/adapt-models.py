@@ -104,7 +104,7 @@ def constants_to_initializers(m: onnx.ModelProto) -> None:
     kept = []
     for n in g.node:
         value = n.attribute[0] if n.op_type == "Constant" and len(n.attribute) == 1 else None
-        if value is not None and value.name == "value" and value.t.ByteSize() >= EXTERNAL_FROM:
+        if value is not None and value.name == "value" and numpy_helper.to_array(value.t).nbytes >= EXTERNAL_FROM:
             t = onnx.TensorProto()
             t.CopyFrom(value.t)
             t.name = n.output[0]
