@@ -3,7 +3,7 @@ import { ByteReadError } from "./bytes";
 
 /**
  * A synchronous byte source over a file the extraction worker has not read: ranged requests to the
- * file's resource URL, in blocks of 256 KB kept in a small cache, so a reader that walks a large file
+ * file's resource URL, in blocks of 64 KB kept in a small cache, so a reader that walks a large file
  * (a PDF's objects) holds only what it touches. Measured in the lab Obsidian's worker: a synchronous
  * XMLHttpRequest with a `Range` header is honoured (status 200, no Content-Range), about 0.3 ms a read
  * on a 192 MB file, and the renderer's memory does not grow. Every reply is checked by its length; a
@@ -29,7 +29,11 @@ export const xhrRange: RangeRead = (url, offset, length) => {
 	return new Uint8Array(x.response as ArrayBuffer);
 };
 
-export const BLOCK_BYTES = 256 * 1024;
+/**
+ * Measured on PDFs of 8 to 200 MB: blocks of 256 KB fetched up to twice the file (each small object pulled in
+ * the pictures around it); 64 KB blocks fetch it about once, in about twice as many reads, with the same time.
+ */
+export const BLOCK_BYTES = 64 * 1024;
 const CACHED_BLOCKS = 32;
 
 export type SourceOptions = {

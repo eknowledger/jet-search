@@ -138,6 +138,8 @@ export const pdfReader: FileReader = {
 	exts: ["pdf"],
 	sniff,
 	read: (bytes, ctx) => readPdf(bytes, ctx),
+	// A large file is read by ranges: the pool never holds it whole, and its pictures are never fetched.
+	readSource: (src, ctx) => readPdf(src, ctx),
 };
 
 const readMeta = (info: PdfObj, doc: { get(o: PdfObj): PdfObj; trailer: PdfDict | null }): FileMeta => {

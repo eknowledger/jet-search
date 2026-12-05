@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { rangeSource } from "../../../src/files/pool/source";
 import { extractPages } from "../../../src/files/readers/pdf/extract";
-import { readPdf } from "../../../src/files/readers/pdf/reader";
+import { pdfReader, readPdf } from "../../../src/files/readers/pdf/reader";
 import type { ByteSource } from "../../../src/files/readers/pdf/source";
-import { DEFAULT_LIMITS } from "../../../src/files/readers/types";
-import { lines, makePdf, textPdf } from "./make-pdf";
+import { DEFAULT_LIMITS, type FileReadResult, type ReadContext } from "../../../src/files/readers/types";
+import { lines, makePdf, type Obj, textPdf } from "./make-pdf";
 
 /** A ranged source over bytes that copies every read (as a file would) and counts what it read. */
 const counting = (b: Uint8Array): ByteSource & { read_: number } => {
@@ -49,7 +50,61 @@ const samples = (): Record<string, Uint8Array> => ({
 	}),
 });
 
+const ctx = (): ReadContext => ({ limits: DEFAULT_LIMITS, deadline: performance.now() + 10_000, ext: "pdf" });
+
+/** Pages of text, each followed by a picture of `image` bytes that the text never needs (a scanned book's layout). */
+const illustrated = (pages: number, image: number): Uint8Array => {
+	const kids = Array.from({ length: pages }, (_, i) => `${10 + 3 * i} 0 R`).join(" ");
+	const objects: Record<number, Obj> = {
+		1: "<< /Type /Catalog /Pages 2 0 R >>",
+		2: `<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`,
+		6: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+	};
+	const picture = new Uint8Array(image).map((_, i) => (i * 131) & 255);
+	for (let i = 0; i < pages; i++) {
+		// Words of its own on every page (a line repeated with only its number changing is a running header).
+		const own = `${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`;
+		objects[10 + 3 * i] =
+			`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> /XObject << /Im1 ${12 + 3 * i} 0 R >> >> /Contents ${11 + 3 * i} 0 R >>`;
+		objects[11 + 3 * i] = {
+			dict: "",
+			data: `q 300 0 0 200 150 50 cm /Im1 Do Q ${lines(`walnut atlas ${own}`, `field notes ${own}`)}`,
+		};
+		objects[12 + 3 * i] = {
+			dict: "/Type /XObject /Subtype /Image /Width 500 /Height 400 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode",
+			data: picture,
+		};
+	}
+	return makePdf({ objects });
+};
+
 describe("pdf reader: reading by ranges", () => {
+	it("reads from a byte source, so the pool never holds a large file whole, with the same result", () => {
+		expect(pdfReader.readSource).toBeTypeOf("function");
+		for (const [name, bytes] of Object.entries({ ...samples(), illustrated: illustrated(6, 50_000) })) {
+			const mem = pdfReader.read(bytes, ctx()) as FileReadResult;
+			const ranged = pdfReader.readSource?.(counting(bytes), ctx()) as FileReadResult;
+			expect(ranged, name).toEqual(mem);
+		}
+	});
+
+	it("fetches a file of pages and pictures about once, not twice", () => {
+		const bytes = illustrated(40, 240_000);
+		let fetched = 0;
+		const src = rangeSource(
+			(_url, off, len) => {
+				const b = bytes.slice(off, Math.min(bytes.length, off + len));
+				fetched += b.length;
+				return b;
+			},
+			"u",
+			bytes.length,
+		);
+		const r = readPdf(src, ctx());
+		expect(r.units).toHaveLength(40);
+		expect(fetched).toBeLessThan(bytes.length * 1.1);
+	});
+
 	it("gives the same pages as reading from memory, with tiny windows and scan chunks", () => {
 		for (const [name, bytes] of Object.entries(samples())) {
 			const mem = extractPages(bytes).pages.map((p) => p.text);

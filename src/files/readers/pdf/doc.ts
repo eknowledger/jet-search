@@ -187,7 +187,10 @@ const DEFAULTS: DocOptions = {
 	maxTotalDecoded: Infinity,
 	maxDocCMapEntries: 8e6,
 	maxDocWidths: 8e6,
-	rangeWindow: 1 << 18,
+	// Measured on PDFs of 8 to 200 MB read by ranges: windows of 256 KB fetched up to twice the file (a page's
+	// window ran on into the pictures after it, once for the page tree and again for the page); 16 KB windows
+	// fetch it about once, with the same time.
+	rangeWindow: 1 << 14,
 	rangeChunk: 1 << 22,
 };
 
