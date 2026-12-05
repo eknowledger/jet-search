@@ -196,6 +196,47 @@ class Scratch {
 	}
 }
 
+/**
+ * A term a word expands to, across segments: what it counts (the best of its expansions, as `Expansion`:
+ * a language's word form, gate `m`, counts `w` in files of that language, `w0` elsewhere), the units
+ * holding it in all of them, where it is in each, and its spelling.
+ */
+type TermGroup = {
+	w: number;
+	e: number;
+	m: number;
+	w0: number;
+	df: number;
+	at: Array<[number, number]>;
+	term: string;
+};
+
+/** Each segment's expansions of a word (`own[p]`) as terms by spelling, in the order first met. */
+const bySpelling = (own: readonly Expansion[][], parts: readonly Part[]): Map<string, TermGroup> => {
+	const byTerm = new Map<string, TermGroup>();
+	own.forEach((exps, p) => {
+		const terms = (parts[p] as Part).seg.table;
+		for (const x of exps) {
+			const term = x.term ?? terms.term(x.t);
+			const df = terms.df(x.t);
+			const cur = byTerm.get(term);
+			if (!cur) byTerm.set(term, { w: x.w, e: x.e, m: x.m, w0: x.w0, df, at: [[p, x.t]], term });
+			else {
+				cur.at.push([p, x.t]);
+				cur.df += df;
+				if (x.w0 > cur.w0) cur.w0 = x.w0;
+				if (x.w > cur.w) {
+					cur.w = x.w;
+					cur.e = x.e;
+					cur.m = x.m;
+				} else if (x.w === cur.w && cur.m) cur.m = x.m ? cur.m | x.m : 0;
+				if (cur.m && cur.w0 >= cur.w) cur.m = 0;
+			}
+		}
+	});
+	return byTerm;
+};
+
 /** A segment with its tombstones (files deleted or replaced since it was built). */
 type Part = { seg: DocSegment; dead: Uint8Array; deadFiles: number; deadUnits: number; scratch: Scratch | null };
 
@@ -425,47 +466,21 @@ export class DocEngine {
 			const word = q.words[i] as string;
 			const lim = wordLimits(q, word, limits);
 			let own = parts.map((p) => expand(p.seg.table, word, isLast(i), this.config, false, lim));
+			let byTerm = bySpelling(own, parts);
 			let held = 0;
-			own.forEach((exps, p) => {
-				for (const x of exps) held += (parts[p] as Part).seg.table.df(x.t);
-			});
+			for (const x of byTerm.values()) held += x.df;
 			// Near spellings only for a word the index does not hold as typed: "γάτα" does not bring in "γάλα".
 			const asTyped = own.some((exps) => exps.some((x) => x.w >= EXACT_MIN && x.e === 0));
-			if (held < TYPOS_BELOW && !asTyped)
+			if (held < TYPOS_BELOW && !asTyped) {
 				own = parts.map((p) => expand(p.seg.table, word, isLast(i), this.config, true, lim));
-			// The word's terms across segments, by spelling: one idf per term for every segment.
-			// A language's word form (gate `m`) counts `w` in files of that language, `w0` elsewhere (see `Expansion`).
-			const byTerm = new Map<
-				string,
-				{ w: number; e: number; m: number; w0: number; at: Array<[number, number]> }
-			>();
-			own.forEach((exps: Expansion[], p) => {
-				const terms = (parts[p] as Part).seg.table;
-				for (const x of exps) {
-					const term = x.term ?? terms.term(x.t);
-					const cur = byTerm.get(term);
-					if (!cur) byTerm.set(term, { w: x.w, e: x.e, m: x.m, w0: x.w0, at: [[p, x.t]] });
-					else {
-						cur.at.push([p, x.t]);
-						if (x.w0 > cur.w0) cur.w0 = x.w0;
-						if (x.w > cur.w) {
-							cur.w = x.w;
-							cur.e = x.e;
-							cur.m = x.m;
-						} else if (x.w === cur.w && cur.m) cur.m = x.m ? cur.m | x.m : 0;
-						if (cur.m && cur.w0 >= cur.w) cur.m = 0;
-					}
-				}
-			});
+				byTerm = bySpelling(own, parts);
+			}
 			// A typo candidate held by one unit in the whole index is noise (OCR makes such words), not a word,
 			// unless it is all there is: a rare word typed one letter off ("Railcrad") still finds its file.
-			let lone: [string, { w: number; e: number; m: number; w0: number; at: Array<[number, number]> }] | null =
-				null;
+			let lone: [string, TermGroup] | null = null;
 			for (const [term, x] of byTerm) {
 				if (x.e === 0) continue;
-				let df = 0;
-				for (const [p, t] of x.at) df += (parts[p] as Part).seg.table.df(t);
-				if (df >= TYPO_MIN_DF) continue;
+				if (x.df >= TYPO_MIN_DF) continue;
 				byTerm.delete(term);
 				if (!lone || x.e < lone[1].e || (x.e === lone[1].e && x.w > lone[1].w)) lone = [term, x];
 			}
@@ -474,9 +489,8 @@ export class DocEngine {
 			const single = byTerm.size === 1;
 			let pageMax = 0;
 			let fileMax = 0;
-			for (const [term, x] of byTerm) {
-				let dfU = 0;
-				for (const [p, t] of x.at) dfU += (parts[p] as Part).seg.table.df(t);
+			for (const x of byTerm.values()) {
+				const dfU = x.df;
 				const idfU = Math.log(1 + (NU - dfU + 0.5) / (dfU + 0.5));
 				const E = ++this.e;
 				const wIdf = x.w * idfU;
@@ -536,7 +550,7 @@ export class DocEngine {
 					}
 				}
 				if (!filesWith) continue;
-				matchedTerms.add(term);
+				matchedTerms.add(x.term);
 				const idfF = Math.log(1 + (NF - filesWith + 0.5) / (filesWith + 0.5));
 				pageMax = Math.max(pageMax, x.w * idfU);
 				fileMax = Math.max(fileMax, x.w * idfF);

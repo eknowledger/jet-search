@@ -301,6 +301,9 @@ export const markTerms = (
 	return [...out];
 };
 
+/** A term's first code units, read to learn its length. */
+const firstUnits = new Uint16Array(2);
+
 /** The index terms a typed word matches, with how much each counts; typos only when asked. */
 export const expand = (
 	seg: TermTable,
@@ -388,9 +391,8 @@ export const expand = (
 		let k = 0;
 		for (const t of seg.endingWith(word)) {
 			if (k++ >= PREFIX_LIMIT) break;
-			if (t === exact) continue;
-			const pair = seg.term(t);
-			if (pair.length === 2) put(t, EXACT, 0, 0, pair);
+			// Its length first: a string only for a pair (read here once, not again where it is counted).
+			if (t !== exact && seg.units(t, firstUnits) === 2) put(t, EXACT, 0, 0, seg.term(t));
 		}
 	}
 	const budget = !typos || noTypos(word) || /\p{N}/u.test(word) ? 0 : typoBudget(word);
