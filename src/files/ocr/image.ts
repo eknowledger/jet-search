@@ -1,48 +1,52 @@
 import { type Decode, type Decoded, lastScaled } from "./core";
+import { BoxScaler, boxScale } from "./downscale";
 import { imageSize, pageSize } from "./headers";
 import { JPX_MAX_FULL_PIXELS, jpxGray, type OpenJpegModule, rawGray, upright } from "./pageimage";
+import { Scratch } from "./ppocr";
 import type { OcrImage } from "./protocol";
 import { tiffGray } from "./tiff";
 
 /**
- * Decoding pictures in the OCR worker, with the browser's own decoders (JPEG, PNG, GIF, BMP, WebP) and scaler.
- * The size is read from the file's own header first (headers.ts): a picture over the pixel cap is scaled down
- * after decoding, and one over DECODE_MAX_PIXELS is refused before any decoding.
+ * Decoding pictures in the OCR worker, with the browser's own decoders (JPEG, PNG, GIF, BMP, WebP), at their
+ * own size; every scaling is Jet's own (downscale.ts), never the browser's resize, which filled Chromium's
+ * discardable memory. The size is read from the file's own header first (headers.ts): a picture over the
+ * pixel cap is scaled down after decoding, and one over DECODE_MAX_PIXELS is refused before any decoding.
  */
 
 /**
- * The largest picture decoded at all, by its header's size: the browser decodes at full size before it scales,
+ * The largest picture decoded at all, by its header's size: it is decoded at full size before it is scaled,
  * so this bounds the memory of one decode (40 M pixels: 160 MB as RGBA).
  */
 export const DECODE_MAX_PIXELS = 40_000_000;
 
 /**
- * The size a page image is decoded at and scaled to: from its header, checked against the PDF's size and the
- * decode cap. Throws on any mismatch or excess; nothing has been decoded yet.
+ * Rows of a picture over the pixel cap read from its bitmap at a time, as it is scaled down: its full RGBA is
+ * never in memory beside the scaled one (256 rows of a 40 MP photo: about 8 MB).
  */
-export const pagePlan = (
-	img: Extract<OcrImage, { type: "page" }>,
-	maxPixels: number,
-): { size: { width: number; height: number }; w: number; h: number } => {
+const BAND_ROWS = 256;
+
+/**
+ * A page image's size, from its header, checked against the PDF's size and the decode cap. Throws on any
+ * mismatch or excess; nothing has been decoded yet.
+ */
+export const pagePlan = (img: Extract<OcrImage, { type: "page" }>): { width: number; height: number } => {
 	const size = pageSize(img.kind, new Uint8Array(img.bytes), { width: img.width, height: img.height });
 	// JPEG and raw rows are decoded in full; JPEG 2000 is decoded reduced, under a larger cap on its full size
 	const cap = img.kind === "jpx" ? JPX_MAX_FULL_PIXELS : DECODE_MAX_PIXELS;
 	if (size.width * size.height > cap) throw new Error("the page image is too large");
-	return { size, ...fit(size.width, size.height, maxPixels) };
+	return size;
 };
 
-/** The same for an image file: its header's size, the decode cap, the size it is scaled to. */
-export const filePlan = (
-	bytes: Uint8Array,
-	maxPixels: number,
-): { size: { width: number; height: number }; w: number; h: number } => {
+/** The same for an image file: its header's size, checked against the decode cap. */
+export const filePlan = (bytes: Uint8Array): { width: number; height: number } => {
 	const size = imageSize(bytes);
 	if (!size) throw new Error("not an image format Jet can read (JPEG, PNG, GIF, BMP or WebP)");
 	if (size.width * size.height > DECODE_MAX_PIXELS) throw new Error("the picture is too large");
-	return { size, ...fit(size.width, size.height, maxPixels) };
+	return size;
 };
 
-const fit = (w: number, h: number, max: number): { w: number; h: number } => {
+/** The size a w x h picture is scaled down to, to have at most `max` pixels (its own when it has). */
+export const fitted = (w: number, h: number, max: number): { w: number; h: number } => {
 	if (w * h <= max) return { w, h };
 	const s = Math.sqrt(max / (w * h));
 	return { w: Math.max(1, Math.floor(w * s)), h: Math.max(1, Math.floor(h * s)) };
@@ -81,24 +85,56 @@ const pixelsOf = (bmp: ImageBitmap): ImageData => {
 	return data;
 };
 
-const decoded = (bmp: ImageBitmap): Decoded => {
+/**
+ * A bitmap's pixels scaled down to w x h, drawn on white a band of rows at a time and scaled as they come, so
+ * its full RGBA is never in memory.
+ */
+const scaledPixelsOf = (bmp: ImageBitmap, w: number, h: number): ImageData => {
+	const out = new Uint8ClampedArray(w * h * 4);
+	const scaler = new BoxScaler(bmp.width, bmp.height, w, h, out);
+	const band = Math.min(BAND_ROWS, bmp.height);
+	const c = new OffscreenCanvas(bmp.width, band);
+	const ctx = c.getContext("2d", { willReadFrequently: true });
+	if (!ctx) throw new Error("no 2D canvas in the OCR worker");
+	ctx.fillStyle = "#fff";
+	for (let y = 0; y < bmp.height; y += band) {
+		const rows = Math.min(band, bmp.height - y);
+		ctx.fillRect(0, 0, bmp.width, band);
+		ctx.drawImage(bmp, 0, -y);
+		scaler.push(ctx.getImageData(0, 0, bmp.width, rows).data, rows);
+	}
+	c.width = 0;
+	c.height = 0;
+	return new ImageData(out, w, h);
+};
+
+/**
+ * A decoded picture: its bitmap at its own size, read as RGBA at most `maxPixels` large (scaled down when
+ * larger) the first time it is asked, the bitmap then closed. Its scaled copies are made from that RGBA into
+ * `scratch`, one at a time: each is read before the next is asked.
+ */
+const decoded = (bmp: ImageBitmap, maxPixels: number, scratch: Scratch): Decoded => {
+	const { w, h } = fitted(bmp.width, bmp.height, maxPixels);
 	let rgba: ImageData | null = null;
+	let open: ImageBitmap | null = bmp;
+	const full = (): ImageData => {
+		if (rgba) return rgba;
+		if (!open) throw new Error("the picture was closed");
+		rgba = w === open.width && h === open.height ? pixelsOf(open) : scaledPixelsOf(open, w, h);
+		open.close();
+		open = null;
+		return rgba;
+	};
 	// the last size asked is kept: the checker's second look and the detector share it
-	const scaler = lastScaled(async (w, h) => {
-		const s = await createImageBitmap(bmp, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
-		try {
-			return pixelsOf(s).data;
-		} finally {
-			s.close();
-		}
-	});
+	const scaler = lastScaled(async (sw, sh) => boxScale(full(), sw, sh, scratch.u8("scaled", sw * sh * 4)));
 	return {
-		width: bmp.width,
-		height: bmp.height,
-		rgba: () => (rgba ??= pixelsOf(bmp)),
-		scaled: (w, h) => scaler.scaled(w, h),
+		width: w,
+		height: h,
+		rgba: full,
+		scaled: (sw, sh) => scaler.scaled(sw, sh),
 		close: () => {
-			bmp.close();
+			open?.close();
+			open = null;
 			rgba = null;
 			scaler.forget();
 		},
@@ -131,58 +167,39 @@ const turned = async (bmp: ImageBitmap, matrix: readonly number[], rotate: numbe
 };
 
 /** The decoder, with the JPEG 2000 module when the scan pack has it (loaded on the first JPEG 2000 page). */
-export const makeDecoder =
-	(jpx: () => Promise<OpenJpegModule | null>): Decode =>
-	async (img, maxPixels, deadline) => {
+export const makeDecoder = (jpx: () => Promise<OpenJpegModule | null>): Decode => {
+	/** The scaled copies of every picture this decoder makes, one at a time, in the same arrays. */
+	const scratch = new Scratch();
+	return async (img, maxPixels, deadline) => {
 		if (img.type === "page") {
 			const bytes = new Uint8Array(img.bytes);
-			const { size, w, h } = pagePlan(img, maxPixels);
-			const resize = w === size.width ? {} : { resizeWidth: w, resizeHeight: h, resizeQuality: "high" as const };
+			const size = pagePlan(img);
 			let bmp: ImageBitmap;
-			if (img.kind === "jpeg")
-				bmp = await createImageBitmap(new Blob([bytes]), { imageOrientation: "none", ...resize });
+			if (img.kind === "jpeg") bmp = await createImageBitmap(new Blob([bytes]), { imageOrientation: "none" });
 			else if (img.kind === "raw") {
 				const gray = rawGray(bytes, size.width, size.height, img.bpc ?? 8);
-				bmp = await createImageBitmap(grayImage(gray, size.width, size.height), resize);
+				bmp = await createImageBitmap(grayImage(gray, size.width, size.height));
 			} else {
 				const mod = await jpx();
 				if (!mod) throw new Error("JPEG 2000 pages need the scan pack's decoder");
 				const j = jpxGray(mod, bytes, maxPixels, img.channels === 4, { width: img.width, height: img.height });
 				bmp = await createImageBitmap(grayImage(j.gray, j.width, j.height));
 			}
-			return decoded(await turned(bmp, img.matrix, img.rotate));
+			return decoded(await turned(bmp, img.matrix, img.rotate), maxPixels, scratch);
 		}
 		if (img.type === "tiff") {
 			const t = tiffGray(new Uint8Array(img.bytes), img.page, { maxPixels: DECODE_MAX_PIXELS, deadline });
-			const { w, h } = fit(t.width, t.height, maxPixels);
-			const data = grayImage(t.gray, t.width, t.height);
-			return decoded(
-				w === t.width
-					? await createImageBitmap(data)
-					: await createImageBitmap(data, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" }),
-			);
+			return decoded(await createImageBitmap(grayImage(t.gray, t.width, t.height)), maxPixels, scratch);
 		}
 		if (img.type === "pixels") {
 			if (img.width * img.height > DECODE_MAX_PIXELS) throw new Error("the picture is too large");
 			const data = new ImageData(toRgba(img), img.width, img.height);
-			const { w, h } = fit(img.width, img.height, maxPixels);
-			const bmp =
-				w === img.width
-					? await createImageBitmap(data)
-					: await createImageBitmap(data, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
-			return decoded(bmp);
+			return decoded(await createImageBitmap(data), maxPixels, scratch);
 		}
 		const bytes = new Uint8Array(img.bytes);
-		const { size, w, h } = filePlan(bytes, maxPixels);
-		const blob = new Blob([bytes]);
-		const bmp =
-			w === size.width && h === size.height
-				? await createImageBitmap(blob, { imageOrientation: "from-image" })
-				: await createImageBitmap(blob, {
-						imageOrientation: "from-image",
-						resizeWidth: w,
-						resizeHeight: h,
-						resizeQuality: "high",
-					});
-		return decoded(bmp);
+		filePlan(bytes);
+		// upright by its EXIF orientation, so its size may be its header's turned
+		const bmp = await createImageBitmap(new Blob([bytes]), { imageOrientation: "from-image" });
+		return decoded(bmp, maxPixels, scratch);
 	};
+};

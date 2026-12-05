@@ -19,8 +19,11 @@ export type Decoded = {
 	width: number;
 	height: number;
 	rgba(): { data: Uint8ClampedArray; width: number; height: number };
-	/** The picture at w x h, RGBA, with the browser's scaler. Readers must not change it (it may be shared). */
-	scaled(w: number, h: number): Promise<Uint8ClampedArray>;
+	/**
+	 * The picture at w x h, RGBA. Readers must not change it, and read it before they ask for another size:
+	 * the decoder makes every picture's copies in the same arrays.
+	 */
+	scaled(w: number, h: number): Promise<Uint8Array | Uint8ClampedArray>;
 	close(): void;
 };
 

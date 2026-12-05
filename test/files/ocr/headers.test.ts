@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { imageSize, jpegSize, jpxSize, pageSize } from "../../../src/files/ocr/headers";
-import { DECODE_MAX_PIXELS, filePlan, pagePlan } from "../../../src/files/ocr/image";
+import { DECODE_MAX_PIXELS, filePlan, fitted, pagePlan } from "../../../src/files/ocr/image";
 import { jpxGray, type OpenJpegModule } from "../../../src/files/ocr/pageimage";
 import type { OcrImage } from "../../../src/files/ocr/protocol";
 
@@ -137,19 +137,21 @@ describe("JPEG headers", () => {
 	it("refuses a page JPEG whose header is far larger than the size the PDF declares", () => {
 		const bomb = jpeg(60000, 60000);
 		expect(() => pageSize("jpeg", bomb, { width: 100, height: 100 })).toThrow(/disagrees/);
-		expect(() => pagePlan(page("jpeg", bomb, 100, 100), 25e6)).toThrow(/disagrees/);
-		expect(() => pagePlan(page("jpeg", new Uint8Array([1, 2, 3]), 100, 100), 25e6)).toThrow(/cannot be read/);
+		expect(() => pagePlan(page("jpeg", bomb, 100, 100))).toThrow(/disagrees/);
+		expect(() => pagePlan(page("jpeg", new Uint8Array([1, 2, 3]), 100, 100))).toThrow(/cannot be read/);
 	});
 
-	it("refuses a page or a file over the decode cap even when the sizes agree, and plans the scale-down below it", () => {
-		expect(() => pagePlan(page("jpeg", jpeg(8000, 8000), 8000, 8000), 25e6)).toThrow(/too large/);
-		expect(() => filePlan(jpeg(60000, 60000), 25e6)).toThrow(/too large/);
+	it("refuses a page or a file over the decode cap even when the sizes agree, and scales down below it", () => {
+		expect(() => pagePlan(page("jpeg", jpeg(8000, 8000), 8000, 8000))).toThrow(/too large/);
+		expect(() => filePlan(jpeg(60000, 60000))).toThrow(/too large/);
 		expect(DECODE_MAX_PIXELS).toBeLessThan(8000 * 8000);
-		const p = pagePlan(page("jpeg", jpeg(6000, 6000), 6000, 6000), 25e6);
-		expect(p.size).toMatchObject({ width: 6000, height: 6000 });
-		expect(p.w * p.h).toBeLessThanOrEqual(25e6);
-		expect(filePlan(jpeg(1000, 800), 25e6)).toEqual({ size: { width: 1000, height: 800 }, w: 1000, h: 800 });
-		expect(() => filePlan(new Uint8Array([0x49, 0x49, 0x2a, 0]), 25e6)).toThrow(/not an image format/);
+		expect(pagePlan(page("jpeg", jpeg(6000, 6000), 6000, 6000))).toMatchObject({ width: 6000, height: 6000 });
+		const f = fitted(6000, 6000, 25e6);
+		expect(f.w * f.h).toBeLessThanOrEqual(25e6);
+		expect(f.w).toBe(f.h);
+		expect(fitted(1000, 800, 25e6)).toEqual({ w: 1000, h: 800 });
+		expect(filePlan(jpeg(1000, 800))).toEqual({ width: 1000, height: 800 });
+		expect(() => filePlan(new Uint8Array([0x49, 0x49, 0x2a, 0]))).toThrow(/not an image format/);
 	});
 
 	it("checks the PNG chunk name and the WebP start code", () => {
@@ -225,7 +227,7 @@ describe("JPEG 2000 headers", () => {
 
 	it("keeps an absolute cap on a JPEG 2000 page's full size, and counts components in the decode memory", () => {
 		const huge = page("jpx", new Uint8Array(codestream(20000, 20000)), 20000, 20000);
-		expect(() => pagePlan(huge, 25e6)).toThrow(/too large/);
+		expect(() => pagePlan(huge)).toThrow(/too large/);
 		let mallocs = 0;
 		let reduce = -1;
 		const mod: OpenJpegModule = {
