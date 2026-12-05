@@ -305,6 +305,7 @@ for (const id of ids) {
 		const raw = await read(input);
 		if (RUNTIME_CHANGES[name]) {
 			const change = (await runtimeChanges())[RUNTIME_CHANGES[name]];
+			if (typeof change !== "function") throw new Error(`runtime-code.ts has no ${RUNTIME_CHANGES[name]}`);
 			try {
 				change(raw.toString("utf8"));
 			} catch (e) {
