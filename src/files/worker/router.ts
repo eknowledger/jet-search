@@ -222,6 +222,8 @@ export class DocRouter {
 	private soloRunning = false;
 	/** What the reads handed to the pool cost together (see `readCost`): no more than the pool's budget. */
 	private inflightCost = 0;
+	/** How many files passed each queued file that did not fit (see `ReadQueue`), across rebuilds of the queue. */
+	private readonly passes = new Map<number, number>();
 	/** Ranged reads work here; once they failed, every file is priced as read whole. */
 	private rangesWork = true;
 	/** Rows whose in-flight marker was cleared in memory: written with the next marker (or commit). */
@@ -645,6 +647,7 @@ export class DocRouter {
 				}),
 				// Files that fit beside any others: a worker's share of the budget.
 				this.pool.budget / this.pool.size,
+				this.passes,
 			);
 		}
 		const live = (id: number): boolean => {

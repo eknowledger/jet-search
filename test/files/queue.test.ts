@@ -55,6 +55,20 @@ describe("the queue of files to read", () => {
 		expect(q.take(room30, all)).toEqual({ id: MAX_PASSES + 1, cost: 10 });
 	});
 
+	it("counts the passes on across a queue built again", () => {
+		const files = [{ id: 0, cost: 90 }, ...Array.from({ length: 20 }, (_, i) => ({ id: i + 1, cost: 10 }))];
+		const passes = new Map<number, number>();
+		const room30 = (cost: number) => cost <= 30;
+		const first = new ReadQueue(files, 50, passes);
+		for (let i = 0; i < 3; i++) expect(first.take(room30, all)).not.toBeNull();
+		// Built again from the files still waiting: three more passes, then nothing until the costly one fits.
+		const again = new ReadQueue([files[0]!, ...files.slice(4)], 50, passes);
+		for (let i = 0; i < MAX_PASSES - 3; i++) expect(again.take(room30, all)).not.toBeNull();
+		expect(again.take(room30, all)).toBeNull();
+		expect(again.take(all, all)).toEqual({ id: 0, cost: 90 });
+		expect(passes.size).toBe(0);
+	});
+
 	it("lets nothing pass a crash suspect that does not fit", () => {
 		const q = new ReadQueue(
 			[
