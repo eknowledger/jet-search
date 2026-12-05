@@ -7,6 +7,7 @@ import { DOC_INDEX_VERSION, DocRouter } from "../../src/files/worker/router";
 import { memoryDocStore } from "../../src/files/worker/store";
 import { corpus } from "./corpus";
 import { asLayout2 } from "./layout2";
+import { fixtureFiles, LAYOUT2_FIXTURE } from "./layout2-fixture";
 
 const bytes = (b: ArrayBuffer): Uint8Array => new Uint8Array(b);
 
@@ -26,6 +27,13 @@ describe("files segments of the previous layout", () => {
 			expect(steps).toBeGreaterThan(10);
 			expect(bytes(r.value)).toEqual(bytes(now));
 		}
+	});
+
+	it("are read as the version before wrote them, which the tests' writer of that layout matches", () => {
+		const fixture = Uint8Array.from(atob(LAYOUT2_FIXTURE), (c) => c.charCodeAt(0)).buffer;
+		const now = buildDocSegment(fixtureFiles);
+		expect(bytes(run(upgradeSteps(fixture)))).toEqual(bytes(now));
+		expect(bytes(asLayout2(now))).toEqual(bytes(fixture));
 	});
 
 	it("are told apart from anything else", () => {
