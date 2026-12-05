@@ -63,13 +63,10 @@ export const FAMILY_OF_READER: Readonly<Record<string, RateClass>> = {
 	),
 };
 /**
- * The spreadsheets of readers that also read other kinds, by extension: the OpenDocument reader's (an "s" for
- * sheet: ods, ots, fods) and iWork's Numbers. A test holds them to those readers' own lists.
+ * The spreadsheets of readers that also read other kinds, by extension: the OpenDocument reader's and iWork's
+ * Numbers. A test holds each to the readers' own lists.
  */
-export const SHEET_EXTS: ReadonlySet<string> = new Set([
-	...(READER_CATALOG.find((r) => r.id === "odf")?.exts ?? []).filter((e) => /^f?o[dt]s$/.test(e)),
-	"numbers",
-]);
+export const SHEET_EXTS: ReadonlySet<string> = new Set(["ods", "ots", "fods", "numbers"]);
 /** Every extension the readers take, with its family. */
 const FAMILY = new Map<string, RateClass>(
 	READER_CATALOG.flatMap((r) =>
