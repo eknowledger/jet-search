@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reverse } from "../../src/engine/terms";
-import { reversedKeys, run, sortedOrder, unitKeys } from "../../src/files/engine/steps";
+import { reversedKeySteps, run, sortedOrder, unitKeySteps, unitKeys } from "../../src/files/engine/steps";
 
 /** A seeded random generator (mulberry32), so failures repeat. */
 const rng = (seed: number) => () => {
@@ -49,10 +49,10 @@ describe("sorting by code units", () => {
 
 	it("reverses keys as reversed strings, and sorts them as those", () => {
 		const list = words(4, 5000, 8);
-		const keys = reversedKeys(
-			unitKeys(list),
-			Array.from(list, (_, i) => i),
-		);
+		const ids = Array.from(list, (_, i) => i);
+		const keys = run(reversedKeySteps(unitKeys(list), ids, 1000));
+		expect(run(reversedKeySteps(unitKeys(list), ids, 7))).toEqual(keys);
+		expect(run(unitKeySteps(list, 7))).toEqual(unitKeys(list));
 		list.forEach((w, i) => {
 			const got = String.fromCharCode(...keys.units.subarray(keys.starts[i], keys.ends[i]));
 			expect(got).toBe(reverse(w));

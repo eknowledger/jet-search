@@ -3,7 +3,7 @@ import { reverse, reverseUnits, type TermTable } from "../../engine/terms";
 import { Bytes, readUnit, U32, unitBytes } from "./bytes";
 import { DictCursor } from "./cursor";
 import { skipPosting } from "./postings";
-import { reversedKeys, sortedOrder, type UnitKeys } from "./steps";
+import { cheap, reversedKeySteps, sortedOrder, type UnitKeys } from "./steps";
 
 /**
  * The files index's term dictionary, read from its bytes as terms are touched: nothing is decoded when a
@@ -156,25 +156,19 @@ export class DictWriter {
 		this.size++;
 	}
 
-	/** The sections, with the endings (term positions sorted by their reversed spelling). */
-	finish(endings: Uint32Array): DictSections {
+	/** The sections, with the endings as `packEndings` wrote them. */
+	finish(endings: Uint8Array): DictSections {
 		// A last row: where everything ends.
 		this.blocks.push(this.text.length);
 		this.blocks.push(this.counts.length);
 		this.blocks.push(this.posting);
-		const width = endingWidth(this.size);
-		const packed = new Uint8Array(endings.length * width);
-		for (let i = 0; i < endings.length; i++) {
-			const t = endings[i] as number;
-			for (let b = 0; b < width; b++) packed[i * width + b] = (t >>> (8 * b)) & 0xff;
-		}
 		return {
 			text: this.text.view(),
 			dfs: this.dfs.view(),
 			dfOver: this.dfOver.view(),
 			counts: this.counts.view(),
 			blocks: this.blocks.view(),
-			endings: packed,
+			endings,
 		};
 	}
 }
@@ -183,18 +177,54 @@ export class DictWriter {
 const PICK_STEP = 20_000;
 
 /**
- * Of sorted terms (as code units in `keys`), the positions a lookup by ending can find, sorted by reversed
- * spelling, in steps of about `chunk` units looked at.
+ * Term positions `positions[order[k]]` for each k, as a dictionary of `size` terms stores its endings,
+ * in steps.
  */
-export const endingSteps = function* (keys: UnitKeys, chunk: number): Generator<void, Uint32Array> {
+export const packEndings = function* (
+	positions: ArrayLike<number>,
+	order: Int32Array,
+	size: number,
+	chunk: number,
+): Generator<void, Uint8Array> {
+	const width = endingWidth(size);
+	const n = order.length;
+	const packed = new Uint8Array(n * width);
+	for (let i = 0; i < n;) {
+		for (const end = Math.min(n, i + cheap(chunk)); i < end; i++) {
+			const t = positions[order[i] as number] as number;
+			for (let b = 0; b < width; b++) packed[i * width + b] = (t >>> (8 * b)) & 0xff;
+		}
+		if (i < n) yield;
+	}
+	return packed;
+};
+
+/**
+ * The endings of a dictionary of the terms in `keys`, in dictionary order through `order` (term k is key
+ * `order[k]`; none: the keys are in that order), packed: the positions a lookup by ending can find,
+ * sorted by reversed spelling, in steps of about `chunk` units looked at.
+ */
+export const endingSteps = function* (
+	keys: UnitKeys,
+	order: Int32Array | null,
+	chunk: number,
+): Generator<void, Uint8Array> {
 	const { units, starts, ends } = keys;
-	const ids: number[] = [];
-	for (let t = 0; t < starts.length; t++) {
-		if (endingMatters(units, starts[t] as number, ends[t] as number)) ids.push(t);
+	const T = starts.length;
+	// The endings' positions in the dictionary, and their keys.
+	const positions = new U32(1 << 12);
+	const ids = new U32(1 << 12);
+	for (let t = 0; t < T; t++) {
+		const id = order ? (order[t] as number) : t;
+		if (endingMatters(units, starts[id] as number, ends[id] as number)) {
+			positions.push(t);
+			ids.push(id);
+		}
 		if (t % PICK_STEP === PICK_STEP - 1) yield;
 	}
-	const order = yield* sortedOrder(reversedKeys(keys, ids), chunk);
-	return Uint32Array.from(order, (i) => ids[i] as number);
+	const reversed = yield* reversedKeySteps(keys, ids.view(), chunk);
+	const sorted = yield* sortedOrder(reversed, chunk);
+	return yield* packEndings(positions.view(), sorted, T, chunk);
 };
 
 /** A term dictionary over its stored sections. */

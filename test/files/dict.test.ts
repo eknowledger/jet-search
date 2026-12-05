@@ -54,7 +54,7 @@ const dictOf = (
 	const postings = postingsOf(df, r);
 	const w = new DictWriter();
 	list.forEach((t, i) => w.add(t, df[i] as number, postings.lengths[i] as number));
-	const dict = new TermDict(list.length, w.finish(run(endingSteps(unitKeys(list), 1000))), postings.bytes);
+	const dict = new TermDict(list.length, w.finish(run(endingSteps(unitKeys(list), null, 1000))), postings.bytes);
 	return { dict, lengths: postings.lengths };
 };
 

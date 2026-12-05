@@ -1,5 +1,5 @@
 import { DictWriter, endingSteps } from "./dict";
-import { LAYOUT_VERSION, MAGIC, STATS, type Tables, write } from "./segment";
+import { LAYOUT_VERSION, MAGIC, STATS, type Tables, writeSteps } from "./segment";
 
 /**
  * Segments of the previous layout (2) rewritten in the current one, from their own bytes: the postings,
@@ -120,7 +120,7 @@ export const upgradeSteps = function* (buf: ArrayBuffer, chunk = 50_000): Genera
 	}
 	if (p !== text.length) throw new Error("a files index with more term bytes than terms");
 	const keys = { units, starts: offsets.subarray(0, T), ends: offsets.subarray(1) };
-	const endings = yield* endingSteps(keys, chunk);
+	const endings = yield* endingSteps(keys, null, chunk);
 	const tables: Tables = {
 		dict: dict.finish(endings),
 		terms: T,
@@ -139,5 +139,5 @@ export const upgradeSteps = function* (buf: ArrayBuffer, chunk = 50_000): Genera
 		stats: new Float64Array(buf, o(OLD.stats), STATS),
 		fileLangs: new Uint32Array(buf, o(OLD.fileLangs), F),
 	};
-	return write(tables);
+	return yield* writeSteps(tables, chunk);
 };

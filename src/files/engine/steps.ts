@@ -1,42 +1,74 @@
 import { reverseUnits } from "../../engine/terms";
 /** Work the files index does in steps (a bounded piece per `next()`), so a worker answers queries between them. Pure. */
 
+/** Items per step of a loop cheap per item (a copy, a count, a sum): several chunks of them. */
+export const cheap = (chunk: number): number => 4 * chunk;
+
 /** Keys as code units: key `i` is `units[starts[i], ends[i])`. */
 export type UnitKeys = { readonly units: Uint16Array; readonly starts: Uint32Array; readonly ends: Uint32Array };
 
-/** Strings as `UnitKeys`. */
-export const unitKeys = (strings: readonly string[]): UnitKeys => {
-	let size = 0;
-	for (const s of strings) size += s.length;
-	const units = new Uint16Array(size);
+/** Strings as `UnitKeys`, in steps of about `chunk` code units copied. */
+export const unitKeySteps = function* (strings: readonly string[], chunk: number): Generator<void, UnitKeys> {
 	const starts = new Uint32Array(strings.length);
 	const ends = new Uint32Array(strings.length);
+	let size = 0;
+	for (let i = 0; i < strings.length;) {
+		for (const end = Math.min(strings.length, i + cheap(chunk)); i < end; i++)
+			size += (strings[i] as string).length;
+		if (i < strings.length) yield;
+	}
+	const units = new Uint16Array(size);
 	let k = 0;
+	let work = 0;
 	for (let i = 0; i < strings.length; i++) {
 		const s = strings[i] as string;
 		starts[i] = k;
 		for (let j = 0; j < s.length; j++) units[k++] = s.charCodeAt(j);
 		ends[i] = k;
+		work += s.length + 1;
+		if (work >= chunk) {
+			work = 0;
+			yield;
+		}
 	}
 	return { units, starts, ends };
 };
 
-/** Keys `ids` of `keys`, each reversed by code point (as `reverse` does), as `UnitKeys` of their own. */
-export const reversedKeys = (keys: UnitKeys, ids: ArrayLike<number>): UnitKeys => {
+/** Strings as `UnitKeys`, at once. */
+export const unitKeys = (strings: readonly string[]): UnitKeys => run(unitKeySteps(strings, Number.MAX_SAFE_INTEGER));
+
+/**
+ * Keys `ids` of `keys`, each reversed by code point (as `reverse` does), as `UnitKeys` of their own, in
+ * steps of about `chunk` code units.
+ */
+export const reversedKeySteps = function* (
+	keys: UnitKeys,
+	ids: ArrayLike<number>,
+	chunk: number,
+): Generator<void, UnitKeys> {
 	const { units, starts, ends } = keys;
 	let size = 0;
-	for (let i = 0; i < ids.length; i++)
-		size += (ends[ids[i] as number] as number) - (starts[ids[i] as number] as number);
+	for (let i = 0; i < ids.length;) {
+		for (const end = Math.min(ids.length, i + cheap(chunk)); i < end; i++)
+			size += (ends[ids[i] as number] as number) - (starts[ids[i] as number] as number);
+		if (i < ids.length) yield;
+	}
 	const out = new Uint16Array(size);
 	const from = new Uint32Array(ids.length);
 	const to = new Uint32Array(ids.length);
 	let k = 0;
+	let work = 0;
 	for (let i = 0; i < ids.length; i++) {
 		const id = ids[i] as number;
 		const first = starts[id] as number;
 		from[i] = k;
 		k = reverseUnits(units, first, ends[id] as number, out, k);
 		to[i] = k;
+		work += k - (from[i] as number) + 1;
+		if (work >= chunk) {
+			work = 0;
+			yield;
+		}
 	}
 	return { units: out, starts: from, ends: to };
 };
@@ -69,7 +101,10 @@ export const sortedOrder = function* (keys: UnitKeys, chunk: number): Generator<
 	const n = keys.starts.length;
 	const { units, starts, ends } = keys;
 	const order = new Int32Array(n);
-	for (let i = 0; i < n; i++) order[i] = i;
+	for (let i = 0; i < n;) {
+		for (const end = Math.min(n, i + cheap(chunk)); i < end; i++) order[i] = i;
+		if (i < n) yield;
+	}
 	const tmp = new Int32Array(n);
 	// Each key's unit at the place a group is split on, then its group there.
 	const here = new Int32Array(n);
@@ -131,11 +166,14 @@ export const sortedOrder = function* (keys: UnitKeys, chunk: number): Generator<
 		const shift = byte ? 8 : 0;
 		const top = ended === hi - lo ? 0 : ((max - base) >> shift) + 1;
 		count.fill(0, 0, top + 2);
-		for (let i = lo; i < hi; i++) {
-			const u = here[i] as number;
-			const d = u === 0x10000 ? 0 : ((u - base) >> shift) + 1;
-			here[i] = d;
-			count[d + 1] = (count[d + 1] as number) + 1;
+		for (let i = lo; i < hi;) {
+			for (const end = Math.min(hi, i + cheap(chunk)); i < end; i++) {
+				const u = here[i] as number;
+				const d = u === 0x10000 ? 0 : ((u - base) >> shift) + 1;
+				here[i] = d;
+				count[d + 1] = (count[d + 1] as number) + 1;
+			}
+			if (i < hi) yield;
 		}
 		for (let d = 1; d <= top + 1; d++) count[d] = (count[d] as number) + (count[d - 1] as number);
 		for (let i = lo; i < hi;) {
@@ -150,7 +188,12 @@ export const sortedOrder = function* (keys: UnitKeys, chunk: number): Generator<
 				yield;
 			}
 		}
-		for (let i = lo; i < hi; i++) order[i] = tmp[i] as number;
+		for (let i = lo; i < hi;) {
+			const end = Math.min(hi, i + 8 * chunk);
+			order.set(tmp.subarray(i, end), i);
+			i = end;
+			if (i < hi) yield;
+		}
 		// `count[d]` is now where group d ends; group 0 (keys ended) is one key at most. A group split on
 		// the high byte is split again at the same unit; one split on the unit, at the next.
 		for (let d = 1, from = count[0] as number; d <= top; d++) {
