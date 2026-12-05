@@ -137,33 +137,36 @@ describe("a files index of the previous version", () => {
 		return { r, reads };
 	};
 
-	it("is stored a segment at a time, the version last, and carries on from where a closed window left it", async () => {
+	it("is stored a segment at a time, marked as under way, and carries on from where a closed window left it", async () => {
 		const { store, fetch, before } = await indexed();
 		const answers = search(before);
 		const segments = new Map(store.segments);
 		expect(segments.size).toBeGreaterThan(1);
 		for (const [id, buf] of segments) store.segments.set(id, asLayout2(buf));
 		(store.manifest as { version: number }).version = DOC_INDEX_VERSION - 1;
-		const commits: Array<[number, number]> = [];
+		// Each commit: segments stored, the version, and whether the upgrade is marked under way. The version
+		// is this one from the first commit, so an older plugin opening a store left halfway starts it again.
+		const commits: Array<[number, number, boolean]> = [];
 		const commit = store.commit.bind(store);
 		store.commit = (c) => {
-			commits.push([c.putSegments?.length ?? 0, c.manifest.version]);
+			commits.push([c.putSegments?.length ?? 0, c.manifest.version, c.manifest.upgrading === true]);
 			return commit(c);
 		};
 		await reopen(store, fetch).r.open();
-		const old = DOC_INDEX_VERSION - 1;
-		expect(commits).toEqual([...Array.from(segments.keys(), () => [1, old]), [0, DOC_INDEX_VERSION]]);
+		const now = DOC_INDEX_VERSION;
+		expect(commits).toEqual([...Array.from(segments.keys(), () => [1, now, true]), [0, now, false]]);
+		expect(store.manifest?.upgrading).toBeUndefined();
 		// Closed after the first segment was stored: that one is kept, the others rewritten.
 		const [first, ...rest] = [...segments.keys()];
 		const kept = store.segments.get(first as number);
 		for (const id of rest) store.segments.set(id, asLayout2(segments.get(id) as ArrayBuffer));
-		(store.manifest as { version: number }).version = old;
+		(store.manifest as { upgrading?: boolean }).upgrading = true;
 		commits.length = 0;
 		const { r, reads } = reopen(store, fetch);
 		await r.open();
 		await r.diff(items(), true);
 		await r.idle();
-		expect(commits.slice(0, rest.length + 1)).toEqual([...rest.map(() => [1, old]), [0, DOC_INDEX_VERSION]]);
+		expect(commits.slice(0, rest.length + 1)).toEqual([...rest.map(() => [1, now, true]), [0, now, false]]);
 		expect(reads.n).toBe(0);
 		expect(search(r)).toEqual(answers);
 		expect(store.segments.get(first as number)).toBe(kept);

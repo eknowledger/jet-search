@@ -67,6 +67,11 @@ export type Manifest = {
 	nextSegment: number;
 	/** When this index last changed (ms since 1970), for the settings' "Updated". */
 	updatedAt?: number;
+	/**
+	 * Its segments are being rewritten in this version's layout from the one before: some may still be in
+	 * that one. Stored with this version, so an older plugin starts the index again rather than misreading it.
+	 */
+	upgrading?: boolean;
 };
 
 /** One commit: everything in it is written together or not at all. */

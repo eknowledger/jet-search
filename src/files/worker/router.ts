@@ -340,11 +340,13 @@ export class DocRouter {
 
 	private async load(): Promise<void> {
 		const o = await this.d.store.open();
-		if (o.manifest && o.manifest.version !== DOC_INDEX_VERSION) {
-			// Rewritten in this layout from its own bytes, nothing read again. Another layout, or one that
-			// cannot be rewritten (a segment cut short, no room to store it): start again, the files read again.
+		if (o.manifest && (o.manifest.version !== DOC_INDEX_VERSION || o.manifest.upgrading)) {
+			// Rewritten in this layout from its own bytes (or on from where a closed window left that), nothing
+			// read again. Another layout, or one that cannot be rewritten (a segment cut short, no room to store
+			// it): start again, the files read again.
+			const upgradable = o.manifest.version === UPGRADABLE_VERSION || o.manifest.version === DOC_INDEX_VERSION;
 			const kept =
-				o.manifest.version === UPGRADABLE_VERSION &&
+				upgradable &&
 				(await this.upgrade(o).then(
 					() => true,
 					() => false,
@@ -417,10 +419,11 @@ export class DocRouter {
 
 	/**
 	 * An index of the version before this one: its segments rewritten in this layout, in steps. Each is
-	 * stored as soon as it is rewritten, under the old version, so only one segment's old and new bytes are
-	 * held at once and a window closed halfway carries on from there; the new version is stored last. Its
-	 * files, text and OCR results stay as they are. Throws when a segment is in neither layout or cannot be
-	 * read or stored (the index is then started again).
+	 * stored as soon as it is rewritten, marked as an upgrade under way (`upgrading`, with this version, so
+	 * an older plugin starts it again), so a window closed halfway carries on from there; the mark goes
+	 * last. Each old segment's bytes are let go as its rewrite replaces them (the store opened them all).
+	 * Its files, text and OCR results stay as they are. Throws when a segment is in neither layout or
+	 * cannot be read or stored (the index is then started again).
 	 */
 	private async upgrade(o: Opened): Promise<void> {
 		const manifest = o.manifest as Manifest;
@@ -428,6 +431,8 @@ export class DocRouter {
 		const old = live.filter((id) => !current(o.segments.get(id) as ArrayBuffer));
 		if (!old.every((id) => upgradable(o.segments.get(id) as ArrayBuffer)))
 			throw new Error("a files index segment of another layout");
+		manifest.version = DOC_INDEX_VERSION;
+		manifest.upgrading = true;
 		for (const id of old) {
 			const g = upgradeSteps(o.segments.get(id) as ArrayBuffer, this.d.chunk);
 			let step = g.next();
@@ -439,7 +444,7 @@ export class DocRouter {
 			// A window that is not the writer searches the rewritten index and leaves storing it to the writer.
 			if (this.d.writer) await this.d.store.commit({ manifest, putSegments: [[id, step.value]] });
 		}
-		manifest.version = DOC_INDEX_VERSION;
+		delete manifest.upgrading;
 		if (this.d.writer) await this.d.store.commit({ manifest });
 	}
 
