@@ -40,14 +40,15 @@ type TessEngine = {
 };
 type TessLib = { createOCREngine(o: { wasmBinary: Uint8Array }): Promise<TessEngine> };
 
-type OrtSessionOptions = {
+export type OrtSessionOptions = {
 	executionProviders: string[];
 	graphOptimizationLevel: string;
 	logSeverityLevel?: number;
 	/** The model's weights, by the file name the model gives them. */
 	externalData?: Array<{ path: string; data: Uint8Array }>;
 };
-type Ort = {
+/** What the OCR lanes use of onnxruntime-web. */
+export type Ort = {
 	env: {
 		wasm: { numThreads: number; proxy: boolean; wasmPaths?: unknown; wasmBinary?: ArrayBufferLike | Uint8Array };
 		logLevel?: string;
@@ -60,24 +61,52 @@ type OpenJpegFactory = (o: {
 	instantiateWasm: (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance) => void) => object;
 	warn: () => void;
 }) => Promise<OpenJpegModule>;
-type Scope = {
-	importScripts(...urls: string[]): void;
-	ort?: Ort;
-	tesseractWasm?: TessLib;
-	OpenJPEGModule?: { default: OpenJpegFactory };
+
+/**
+ * Where the engines' code runs: the OCR worker's own scope (`workerScope`). Running a pack's script sets
+ * the engine it holds on the scope.
+ */
+export type EngineScope = {
+	/** Runs a classic script from its bytes. */
+	run(code: Uint8Array): void;
+	/** A URL to import a module from (the runtime's wasm loader), until it is revoked. */
+	moduleUrl(code: Uint8Array): string;
+	revoke(url: string): void;
+	readonly ort?: Ort;
+	readonly tesseractWasm?: TessLib;
+	readonly OpenJPEGModule?: { default: OpenJpegFactory };
 };
 
-const blobUrl = (bytes: Uint8Array, type: string): string =>
-	URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+const blobUrl = (bytes: Uint8Array): string =>
+	URL.createObjectURL(new Blob([bytes as BlobPart], { type: "text/javascript" }));
 
-/** Runs a classic script from its bytes; its blob goes as soon as it ran. */
-const importScript = (scope: Scope, code: Uint8Array): void => {
-	const url = blobUrl(code, "text/javascript");
-	try {
-		scope.importScripts(url);
-	} finally {
-		URL.revokeObjectURL(url);
-	}
+/** The worker's scope: scripts from blobs of their checked bytes, each blob gone as soon as it ran. */
+export const workerScope = (): EngineScope => {
+	const scope = self as unknown as { importScripts(...urls: string[]): void } & Omit<
+		EngineScope,
+		"run" | "moduleUrl" | "revoke"
+	>;
+	return {
+		run: (code) => {
+			const url = blobUrl(code);
+			try {
+				scope.importScripts(url);
+			} finally {
+				URL.revokeObjectURL(url);
+			}
+		},
+		moduleUrl: blobUrl,
+		revoke: (url) => URL.revokeObjectURL(url),
+		get ort() {
+			return scope.ort;
+		},
+		get tesseractWasm() {
+			return scope.tesseractWasm;
+		},
+		get OpenJPEGModule() {
+			return scope.OpenJPEGModule;
+		},
+	};
 };
 
 /** A session says what its input takes: a detector may take 8-bit planes (and normalise them itself). */
@@ -111,12 +140,14 @@ export class WorkerLanes implements Lanes {
 	webgpu: boolean;
 	/** Why WebGPU did not open, when it did not. */
 	gpuError: string | null = null;
-	private readonly urls: string[] = [];
+	/** The runtime's wasm loader, until the runtime has imported it (at its first session). */
+	private loaderUrl: string | null = null;
 
 	constructor(
 		packs: OpenPacks,
 		private readonly o: LaneOptions,
 		reload: Reload,
+		private readonly scope: EngineScope,
 	) {
 		this.webgpu = o.webgpu;
 		this.files = new PackFiles(packs, reload);
@@ -132,10 +163,10 @@ export class WorkerLanes implements Lanes {
 		if (this.tess?.lang === lang) return this.tess.engine;
 		this.tessLib ??= this.files.take("scan", "tesseract.js").then(([code]) => {
 			// a classic script (the pack builder bundles tesseract-wasm so) that sets self.tesseractWasm
-			const scope = self as unknown as Scope;
-			importScript(scope, code);
-			if (!scope.tesseractWasm) throw new Error("the Tesseract engine did not load");
-			return scope.tesseractWasm;
+			this.scope.run(code);
+			const lib = this.scope.tesseractWasm;
+			if (!lib) throw new Error("the Tesseract engine did not load");
+			return lib;
 		});
 		const lib = await this.tessLib;
 		const model =
@@ -185,14 +216,18 @@ export class WorkerLanes implements Lanes {
 	jpx(): Promise<OpenJpegModule | null> {
 		this.openJpeg ??= (async () => {
 			if (!this.files.hasFile("scan", "openjpeg.js") || !this.files.hasFile("scan", "openjpeg.wasm")) return null;
-			const scope = self as unknown as Scope;
-			const [code, wasm] = await this.files.take("scan", "openjpeg.js", "openjpeg.wasm");
-			importScript(scope, code);
-			const factory = scope.OpenJPEGModule?.default;
+			const [code, binary] = await this.files.take("scan", "openjpeg.js", "openjpeg.wasm");
+			this.scope.run(code);
+			const factory = this.scope.OpenJPEGModule?.default;
 			if (!factory) throw new Error("the JPEG 2000 decoder did not load");
+			// the module keeps this function: the binary's bytes go once instantiated
+			let wasm: Uint8Array | null = binary;
 			return factory({
 				instantiateWasm: (imports, done) => {
-					void WebAssembly.instantiate(wasm as BufferSource, imports).then((r) => done(r.instance));
+					const bytes = wasm;
+					wasm = null;
+					if (!bytes) throw new Error("the JPEG 2000 decoder was instantiated twice");
+					void WebAssembly.instantiate(bytes as BufferSource, imports).then((r) => done(r.instance));
 					return {};
 				},
 				warn: () => undefined,
@@ -206,20 +241,21 @@ export class WorkerLanes implements Lanes {
 
 	private runtime(): Promise<Ort> {
 		this.ort ??= (async () => {
-			const scope = self as unknown as Scope;
 			// The runtime as checked, with its GPU buffer pool kept to small buffers (gpu-pool.ts), its reduce
 			// shaders keyed by the sizes they reduce over (reduce-key.ts), and its wasm backend and loader
 			// letting go of the wasm binary once instantiated (wasm-binary.ts).
 			const [code, loader, binary] = await this.files.take("photo", "ort.js", "ort-wasm.mjs", "ort-wasm.wasm");
 			const text = (b: Uint8Array): string => new TextDecoder().decode(b);
-			importScript(scope, new TextEncoder().encode(dropRuntimeBinary(keyReduceShaders(capGpuPool(text(code))))));
-			const ort = scope.ort;
+			const bytes = (s: string): Uint8Array => new TextEncoder().encode(s);
+			const runtimeCode = dropRuntimeBinary(keyReduceShaders(capGpuPool(text(code))));
+			const loaderCode = dropLoaderBinary(text(loader));
+			this.scope.run(bytes(runtimeCode));
+			const ort = this.scope.ort;
 			if (!ort) throw new Error("the OCR runtime did not load");
-			const glue = blobUrl(new TextEncoder().encode(dropLoaderBinary(text(loader))), "text/javascript");
-			this.urls.push(glue);
+			this.loaderUrl = this.scope.moduleUrl(bytes(loaderCode));
 			ort.env.wasm.numThreads = 1;
 			ort.env.wasm.proxy = false;
-			ort.env.wasm.wasmPaths = { mjs: glue };
+			ort.env.wasm.wasmPaths = { mjs: this.loaderUrl };
 			ort.env.wasm.wasmBinary = binary;
 			ort.env.logLevel = "error";
 			this.loadedOrt = ort;
@@ -243,11 +279,13 @@ export class WorkerLanes implements Lanes {
 				const ort = await this.runtime();
 				// the model's bytes are held only while it opens: the session has its own copy
 				const weights = name.replace(/\.onnx$/, ".data");
-				const [model, data] = await this.files.take(pack, name, weights);
+				const [model, data] = this.files.hasFile(pack, weights)
+					? await this.files.take(pack, name, weights)
+					: await this.files.take(pack, name);
 				const base = {
 					graphOptimizationLevel: "all",
 					logSeverityLevel: 3,
-					externalData: [{ path: weights, data }],
+					...(data ? { externalData: [{ path: weights, data }] } : {}),
 				};
 				try {
 					if (gpu)
@@ -271,8 +309,7 @@ export class WorkerLanes implements Lanes {
 						});
 					}
 				} finally {
-					// the runtime compiled its binary when it opened its first session (or never will): it goes
-					ort.env.wasm.wasmBinary = undefined;
+					this.runtimeStarted(ort);
 				}
 			});
 			this.opening = s.catch(() => undefined);
@@ -280,6 +317,17 @@ export class WorkerLanes implements Lanes {
 			this.sessions.set(key, s);
 		}
 		return s;
+	}
+
+	/**
+	 * The runtime compiled its binary and imported its loader when it opened its first session (or never
+	 * will): both go, once.
+	 */
+	private runtimeStarted(ort: Ort): void {
+		if (!this.loaderUrl) return;
+		ort.env.wasm.wasmBinary = undefined;
+		this.scope.revoke(this.loaderUrl);
+		this.loaderUrl = null;
 	}
 
 	private async recogniser(m: RecModel, gpu: boolean): Promise<Recogniser> {
@@ -384,6 +432,7 @@ export class WorkerLanes implements Lanes {
 	close(): void {
 		this.tess?.engine.destroy();
 		this.tess = null;
-		for (const u of this.urls) URL.revokeObjectURL(u);
+		if (this.loaderUrl) this.scope.revoke(this.loaderUrl);
+		this.loaderUrl = null;
 	}
 }

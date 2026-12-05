@@ -7,7 +7,7 @@
 import { IdbOcrCache } from "./cache";
 import { OcrCore } from "./core";
 import { makeDecoder } from "./image";
-import { WorkerLanes } from "./lanes";
+import { WorkerLanes, workerScope } from "./lanes";
 import { openPack, type PackBytes } from "./packs";
 import type { OpenPacks } from "./pack-files";
 import { PACK_PINS } from "./pins";
@@ -98,7 +98,7 @@ const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> 
 	}
 	const gpu = req.webgpu === false ? { webgpu: false } : await probeGpu();
 	lanes?.close();
-	lanes = new WorkerLanes(open, { webgpu: gpu.webgpu, fixedShapes: req.fixedShapes ?? false }, reload);
+	lanes = new WorkerLanes(open, { webgpu: gpu.webgpu, fixedShapes: req.fixedShapes ?? false }, reload, workerScope());
 	const l = lanes;
 	core = new OcrCore(
 		l,
