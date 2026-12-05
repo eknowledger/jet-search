@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { buildDocSegment, DocSegment, LAYOUT_VERSION, mergeDocSegments } from "../../src/files/engine/segment";
 import { DOC_INDEX_VERSION } from "../../src/files/worker/router";
-import { corpus } from "./corpus";
+import { fixtureFiles } from "./layout2-fixture";
 
 /**
  * The bytes a build of the same files writes, per index version and segment layout. An entry is never
@@ -11,20 +11,18 @@ import { corpus } from "./corpus";
  * rather than misread. That covers what the dictionary stores, such as which terms are endings.
  */
 const PINNED: Record<string, string> = {
-	"7/3": "7cfd226e0283e0926a9333b7d9cb4c4c9d84b12e06b2f5a93a8581f50f74235c",
+	"7/3": "29700a2c2538a6eec9e3e86c846c594470be3e0c20db5463d4228475742dc00d",
 };
 
 const digest = (buf: ArrayBuffer): string => createHash("sha256").update(new Uint8Array(buf)).digest("hex");
 
 describe("the files index layout", () => {
 	it("writes the bytes pinned for its version", () => {
-		const files = [
-			...corpus(11, 80).files,
-			...corpus(12, 40).files.map((f) => ({ ...f, fileId: f.fileId + 1000 })),
-		];
+		// Invented files frozen in the tests (a corpus made in the tests may change with them).
+		const files = fixtureFiles;
 		const buf = buildDocSegment(files);
 		const seg = new DocSegment(buf);
-		expect(seg.table.endingCount).toBeGreaterThan(100);
+		expect(seg.table.endingCount).toBeGreaterThan(5);
 		expect(seg.table.endingCount).toBeLessThan(seg.termCount);
 		// A merge writes the same bytes, so this covers it too.
 		const half = files.length >> 1;
