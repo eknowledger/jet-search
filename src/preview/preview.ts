@@ -2,7 +2,7 @@ import { type App, Component, loadPdfJs, MarkdownRenderer, setIcon, type TFile }
 import { answerSpans } from "../answers/answers";
 import { findHits } from "../excerpt/excerpt";
 import { crumb, shortLabel, titleOf } from "../modal/format";
-import { FilePicture, freeCanvases, type PdfJsLib } from "./file-picture";
+import { FilePicture, freePictures, type PdfJsLib } from "./file-picture";
 import { sectionAround } from "./section";
 import { warned } from "../diag/diag";
 
@@ -16,6 +16,9 @@ const setFull = (el: HTMLElement, text: string, full = text): void => {
 
 /** A PDF's page is drawn this long after its text shows: arrowing through results opens no PDF. */
 const PICTURE_REST_MS = 150;
+
+/** What tells one PDF from another for the preview: its path and when it last changed. */
+const pdfKey = (file: TFile): string => `${file.path}:${file.stat.mtime}`;
 
 /** Properties shown under the title, in this order when present. */
 const PROPS = ["type", "status", "project", "area", "created", "date", "tags"];
@@ -102,6 +105,7 @@ export class Preview {
 		const token = ++this.token;
 		this.path = file.path;
 		this.stopPicture();
+		this.picture.keep(null);
 		this.unload();
 		const head = this.headEl;
 		setFull(
@@ -116,11 +120,11 @@ export class Preview {
 		const fm = this.app.metadataCache.getFileCache(file)?.frontmatterPosition;
 		const bodyStart = fm ? Math.min(text.length, fm.end.offset) : 0;
 		const { from, to } = sectionAround(text, bodyStart, offset);
-		this.bodyEl.empty();
 		this.comp = new Component();
 		this.comp.load();
 		// Rendered off the page, then swapped in: Obsidian reads styles as it renders, and each read on the
-		// page would lay it out again (a dropped frame or more per note).
+		// page would lay it out again (a dropped frame or more per note). The note before stays until then,
+		// its pictures too: a picture in both is still loaded when the next note asks for it.
 		const fresh = createDiv({ cls: "jet-pin markdown-rendered" });
 		try {
 			await MarkdownRenderer.render(this.app, text.slice(from, to), fresh, file.path, this.comp);
@@ -130,8 +134,7 @@ export class Preview {
 			fresh.createEl("pre", { cls: "jet-plain", text: text.slice(from, to) });
 		}
 		if (token !== this.token) return;
-		this.bodyEl.replaceWith(fresh);
-		this.bodyEl = fresh;
+		this.replaceBody(fresh);
 		this.mark(terms);
 		if (answer) this.outline(answer.line, answer.question);
 	}
@@ -222,6 +225,7 @@ export class Preview {
 	): void {
 		this.token++;
 		this.path = file.path;
+		this.stopPicture();
 		this.unload();
 		const head = this.headEl;
 		const name = file.path.split("/").pop() ?? file.path;
@@ -246,6 +250,9 @@ export class Preview {
 		const pages = f.units.filter((u) => u.n > 0);
 		const token = this.token;
 		const draw = (n: number): void => {
+			// A PDF's page drawn above the text: its first when only the name matched.
+			const shown = n > 0 ? n : 1;
+			this.picture.keep(f.kind === "pdf" ? { key: pdfKey(file), n: shown } : null);
 			const fresh = createDiv({ cls: "jet-pin" });
 			const at = pages.findIndex((u) => u.n === n);
 			if (pages.length) {
@@ -263,11 +270,11 @@ export class Preview {
 					c.addEventListener("click", () => draw(u.n));
 				}
 			}
-			// The file itself: a PDF's page (its first when only the name matched), an image as the picture.
+			// The file itself: a PDF's page, an image as the picture.
 			if (f.kind === "pdf" || f.kind === "image") {
 				const pic = fresh.createDiv({ cls: `fx-pv-pic is-${f.kind}` });
 				if (f.kind === "image") this.picture.image(this.app.vault.getResourcePath(file), pic);
-				else this.pagePicture(file, f, n > 0 ? n : 1, pic, () => this.token === token && this.bodyEl === fresh);
+				else this.pagePicture(file, f, shown, pic, () => this.token === token && this.bodyEl === fresh);
 			}
 			const u = pages[at];
 			if (!u) {
@@ -308,8 +315,7 @@ export class Preview {
 						.catch(() => undefined);
 				} else if (!u.text) box.appendText("This page has no text in the index.");
 			}
-			this.bodyEl.replaceWith(fresh);
-			this.bodyEl = fresh;
+			this.replaceBody(fresh);
 			this.ticksEl.empty();
 			const label = u ? u.label || `page ${u.n}` : "";
 			const hit = u ? ` · hit ${at + 1} of ${pages.length}` : page === 0 ? "name only" : "";
@@ -334,7 +340,7 @@ export class Preview {
 				.pdf(
 					{
 						url: this.app.vault.getResourcePath(file),
-						key: `${file.path}:${file.stat.mtime}`,
+						key: pdfKey(file),
 						size: f.size ?? file.stat.size,
 						n,
 						terms: f.terms ?? [],
@@ -360,7 +366,7 @@ export class Preview {
 		this.token++;
 		this.path = null;
 		this.unload();
-		this.bodyEl.empty();
+		this.emptyBody();
 		this.ticksEl.empty();
 		this.countEl.setText("");
 		this.countEl.removeAttribute("title");
@@ -394,12 +400,24 @@ export class Preview {
 	}
 
 	private unload(): void {
-		// what was drawn goes with it, now rather than at the next garbage collection
-		freeCanvases(this.bodyEl);
 		this.comp?.unload();
 		this.comp = null;
 		this.marks = [];
 		this.cur = 0;
+	}
+
+	/** Put `fresh` in the body's place; the pictures drawn in the old one go with it. */
+	private replaceBody(fresh: HTMLElement): void {
+		const old = this.bodyEl;
+		old.replaceWith(fresh);
+		this.bodyEl = fresh;
+		freePictures(old);
+	}
+
+	/** Empty the body; the pictures drawn in it go with it, now rather than at the next garbage collection. */
+	private emptyBody(): void {
+		freePictures(this.bodyEl);
+		this.bodyEl.empty();
 	}
 
 	private props(file: TFile): void {
