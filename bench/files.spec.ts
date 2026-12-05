@@ -1,8 +1,8 @@
 /**
  * The files engine at scale: build in batches, merge (all, and four small segments as the worker merges
- * them), size, query speed by class, ranking parity with
- * the notes engine and known-item finds. Pages are cut from a token stream as long PDFs are: files of
- * a log-normal page count (mean 25), pages of about 420 tokens.
+ * them), size, query speed by class, ranking parity with the notes engine and known-item finds. Pages are
+ * cut from a token stream as long PDFs are: files of a log-normal page count (mean 25), pages of about 420
+ * tokens.
  *   node scripts/bench.mjs files [tokens] [--verify] [--parity] [--out file.json] [--save index] [--index index]
  * With JET_FILES_CORPUS set to a folder holding tokens.u32 (term ids), vocab.txt (one term per line)
  * and sources.json ([[start, end], ...] per source text), the text is real; without it, invented words
@@ -215,7 +215,8 @@ s = now();
 engine.query(q([vocab[corpus.tokens[0] as number] as string]));
 result.firstQueryMs = Math.round(now() - s);
 
-// Query classes. Each query is timed 5 times: its own cost is the best run; all runs also count.
+// Query classes. Every class's queries run once untimed first (else the first class timed pays for the
+// engine's warm-up), then each query is timed 5 times: its own cost is the best run; all runs also count.
 const r = rng(7);
 // The terms as strings, to pick queries from (the engine reads them from the bytes).
 const terms = Array.from({ length: seg.termCount }, (_, t) => seg.table.term(t));
@@ -269,11 +270,12 @@ const classes: Record<string, () => Query> = {
 };
 const speed: Record<string, { p50: number; p95: number; allP95: number }> = {};
 let worst = 0;
-for (const [name, make] of Object.entries(classes)) {
+const sets = Object.entries(classes).map(([name, make]) => [name, Array.from({ length: N }, make)] as const);
+for (const [, queries] of sets) for (const query of queries) engine.query(query, { limit: 50 });
+for (const [name, queries] of sets) {
 	const best: number[] = [];
 	const all: number[] = [];
-	for (let k = 0; k < N; k++) {
-		const query = make();
+	for (const query of queries) {
 		let b = Infinity;
 		for (let rep = 0; rep < 5; rep++) {
 			const a = now();
