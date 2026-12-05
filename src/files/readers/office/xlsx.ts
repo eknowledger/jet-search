@@ -7,6 +7,7 @@
 
 import { CapError, guard, isCap, newDoc, type DocUnit } from "../common/doc";
 import { coreProps, extraProps, officeDocument, readRels, scanEntry } from "../common/parts";
+import { SheetText } from "../common/sheet";
 import { attr } from "../common/xml";
 import type { Zip } from "../common/zip";
 import type { FileReader, FileReadResult, ReadContext } from "../types";
@@ -103,10 +104,7 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 		const rel = sh.rid === undefined ? undefined : rels.get(sh.rid);
 		const part = rel ? zip.get(rel.target) : undefined;
 		if (!part) continue;
-		let text = "";
-		let offs: number[] = [];
-		let rows: number[] = [];
-		let cols: number[] = [];
+		const cells = new SheetText();
 		let r = 0;
 		let c = 0;
 		let t = "";
@@ -116,41 +114,16 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 		let inT = false;
 		let v = "";
 		let isT = "";
-		let lastRow = -1;
 		let trunc = false;
-		let plain: { off: number[]; text: string[] } = { off: [], text: [] };
-		const flush = (last: boolean): void => {
-			const u: DocUnit = {
-				ref: sh.name ?? "",
-				hidden: sh.state !== "visible",
-				text,
-				anchors: { off: Uint32Array.from(offs), row: Uint32Array.from(rows), col: Uint16Array.from(cols) },
-				truncated: trunc && last,
-			};
-			if (plain.off.length) u.plain = plain;
-			doc.units.push(u);
-			text = "";
-			offs = [];
-			rows = [];
-			cols = [];
-			plain = { off: [], text: [] };
-			lastRow = -1;
-		};
-		const emit = (val: string): void => {
-			if (!val) return;
+		const plain: { off: number[]; text: string[] } = { off: [], text: [] };
+		/** Adds a cell with text; its offset, or -1 for an empty one. */
+		const emit = (val: string): number => {
+			if (!val) return -1;
 			if (totalCells++ > maxCells) {
 				trunc = true;
 				throw new CapError("cells");
 			}
-			if (lastRow === r) text += "\t";
-			else {
-				if (lastRow >= 0) text += "\n";
-				lastRow = r;
-			}
-			offs.push(text.length);
-			rows.push(r);
-			cols.push(c);
-			text += val;
+			return cells.add(r, c, val);
 		};
 		try {
 			await scanEntry(zip, part, {
@@ -222,10 +195,9 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 									}
 								}
 							}
-							const at = offs.length;
-							emit(val);
-							if (alt && offs.length > at) {
-								plain.off.push(offs[offs.length - 1]!);
+							const at = emit(val);
+							if (alt && at >= 0) {
+								plain.off.push(at);
 								plain.text.push(alt);
 							}
 							break;
@@ -241,7 +213,16 @@ export const xlsxFromZip = async (zip: Zip, ctx: ReadContext): Promise<FileReadR
 			if (!isCap(e)) throw e;
 			doc.truncated = true;
 		}
-		if (text) flush(true);
+		if (cells.length) {
+			const u: DocUnit = {
+				ref: sh.name ?? "",
+				hidden: sh.state !== "visible",
+				...cells.take(),
+				truncated: trunc,
+			};
+			if (plain.off.length) u.plain = plain;
+			doc.units.push(u);
+		}
 		if (trunc) doc.truncated = true;
 	}
 	// notes, threaded comments, drawing text boxes, chart text
