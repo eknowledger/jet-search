@@ -13,30 +13,59 @@ const noise = (n: number, seed: number): Uint8ClampedArray => {
 };
 const picture = (w: number, h: number, seed: number) => ({ data: noise(w * h * 4, seed), width: w, height: h });
 
-/** Each output pixel's channels as the area average of what it covers, by brute force over every source pixel. */
+/** Mitchell-Netravali, B = C = 1/3, from its definition. */
+const cubic = (x: number): number => {
+	const [B, C] = [1 / 3, 1 / 3];
+	const t = Math.abs(x);
+	if (t < 1) return ((12 - 9 * B - 6 * C) * t ** 3 + (-18 + 12 * B + 6 * C) * t ** 2 + (6 - 2 * B)) / 6;
+	if (t < 2)
+		return ((-B - 6 * C) * t ** 3 + (6 * B + 30 * C) * t ** 2 + (-12 * B - 48 * C) * t + (8 * B + 24 * C)) / 6;
+	return 0;
+};
+
+/**
+ * The scale by brute force: the mean of each whole fx x fy block (fx the largest whole factor not past the
+ * target), unrounded; then each output pixel the sum over every block pixel, weighed by the cubic at its
+ * distance from the centre (in block pixels), the weights normalised.
+ */
 const reference = (src: ReturnType<typeof picture>, w: number, h: number): number[] => {
 	const { data, width: iw, height: ih } = src;
+	const fx = Math.max(1, Math.floor(iw / w));
+	const fy = Math.max(1, Math.floor(ih / h));
+	const mw = Math.floor(iw / fx);
+	const mh = Math.floor(ih / fy);
+	const mid: number[] = [];
+	for (let y = 0; y < mh; y++)
+		for (let x = 0; x < mw; x++)
+			for (let k = 0; k < 3; k++) {
+				let s = 0;
+				for (let j = 0; j < fy; j++)
+					for (let i = 0; i < fx; i++) s += data[((y * fy + j) * iw + x * fx + i) * 4 + k]!;
+				mid.push(s / (fx * fy));
+			}
+	if (mw === w && mh === h) return mid.flatMap((v, i) => (i % 3 === 2 ? [Math.round(v), 255] : [Math.round(v)]));
+	const weigh = (o: number, n: number, m: number, i: number): number => {
+		const s = n / m;
+		return cubic(i + 0.5 - (o + 0.5) * s);
+	};
 	const out: number[] = [];
 	for (let y = 0; y < h; y++)
 		for (let x = 0; x < w; x++) {
-			const [x0, x1, y0, y1] = [(x * iw) / w, ((x + 1) * iw) / w, (y * ih) / h, ((y + 1) * ih) / h];
 			const sum = [0, 0, 0];
-			let area = 0;
-			for (let j = 0; j < ih; j++)
-				for (let i = 0; i < iw; i++) {
-					const c =
-						Math.max(0, Math.min(i + 1, x1) - Math.max(i, x0)) *
-						Math.max(0, Math.min(j + 1, y1) - Math.max(j, y0));
+			let total = 0;
+			for (let j = 0; j < mh; j++)
+				for (let i = 0; i < mw; i++) {
+					const c = weigh(x, mw, w, i) * weigh(y, mh, h, j);
 					if (!c) continue;
-					area += c;
-					for (let k = 0; k < 3; k++) sum[k]! += c * data[(j * iw + i) * 4 + k]!;
+					total += c;
+					for (let k = 0; k < 3; k++) sum[k]! += c * mid[(j * mw + i) * 3 + k]!;
 				}
-			out.push(...sum.map((s) => s / area), 255);
+			out.push(...sum.map((s) => Math.min(255, Math.max(0, s / total))), 255);
 		}
 	return out;
 };
 
-describe("the box downscale", () => {
+describe("the OCR scaler", () => {
 	it("gives each pixel the exact mean of its block at whole ratios, opaque", () => {
 		const src = picture(12, 9, 1);
 		const out = resample(src, 4, 3);
@@ -51,17 +80,18 @@ describe("the box downscale", () => {
 		expect([...out].filter((_, i) => i % 4 === 3).every((a) => a === 255)).toBe(true);
 	});
 
-	it("weighs each source pixel by how much of it a pixel covers at any other ratio, growing too", () => {
+	it("averages blocks down to within 2x, then weighs the rest by the Mitchell cubic, growing too", () => {
 		for (const [iw, ih, w, h] of [
 			[17, 13, 5, 4],
 			[10, 10, 7, 3],
 			[31, 7, 30, 6],
+			[40, 30, 13, 9],
 			[5, 4, 7, 9],
 		] as const) {
 			const src = picture(iw, ih, iw * ih);
 			const ref = reference(src, w, h);
 			const out = resample(src, w, h);
-			for (let i = 0; i < ref.length; i++) expect(Math.abs(out[i]! - ref[i]!)).toBeLessThanOrEqual(1);
+			for (let i = 0; i < ref.length; i++) expect(Math.abs(out[i]! - ref[i]!)).toBeLessThanOrEqual(0.5 + 1e-6);
 		}
 	});
 
