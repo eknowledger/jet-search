@@ -10,9 +10,7 @@ import { READER_CATALOG } from "../readers/catalog";
 import { drainOrder } from "./drain";
 import type { DocAnswer, DocAsk, DocAskAnswer, DocConfig, DocEnvelope, DocRequest } from "./protocol";
 import { catalogOf, DocRouter } from "./router";
-import { opfsDir } from "./opfs";
-import { postingFiles, withoutPostingFiles, withPostingFiles } from "./postings-files";
-import { type DocStore, idbDocStore, memoryDocStore } from "./store";
+import { vaultStore } from "./vault-store";
 
 type Scope = {
 	onmessage: ((e: MessageEvent<DocEnvelope>) => void) | null;
@@ -36,21 +34,6 @@ const writerLock = (name: string): Promise<boolean> => {
 			return lock ? new Promise<void>(() => {}) : undefined;
 		});
 	});
-};
-
-/**
- * The vault's index store: IndexedDB, with the postings in files where they can be read synchronously
- * (else in IndexedDB too, read whole at open, and an index kept in files is not opened); in memory where
- * there is no IndexedDB.
- */
-const storeFor = async (vaultId: string): Promise<DocStore> => {
-	if (typeof indexedDB === "undefined") return memoryDocStore();
-	const dir = await opfsDir(vaultId);
-	// Its database taken by a newer version: this worker can write no more, and the main thread ends it.
-	const store = idbDocStore(vaultId, indexedDB, () =>
-		scope.postMessage({ event: "ended", reason: "Jet Search: a newer version of the plugin took the files index" }),
-	);
-	return dir ? withPostingFiles(store, postingFiles(dir)) : withoutPostingFiles(store);
 };
 
 let router: DocRouter | null = null;
@@ -112,8 +95,18 @@ const open = (vaultId: string, poolCode: string | undefined, config: DocConfig =
 			spawn: spawner(poolCode),
 			size: config.workers ?? poolSize(navigator.hardwareConcurrency),
 		});
+		const store = await vaultStore(vaultId, {
+			idb: typeof indexedDB === "undefined" ? undefined : indexedDB,
+			lastResort: config.lastResort === true,
+			// Its database taken by a newer version: this worker can write no more, and the main thread ends it.
+			onTaken: () =>
+				scope.postMessage({
+					event: "ended",
+					reason: "Jet Search: a newer version of the plugin took the files index",
+				}),
+		});
 		const r = new DocRouter({
-			store: await storeFor(vaultId),
+			store,
 			// Known without an extraction worker: none starts before a file is to be read.
 			registry: catalogOf(READER_CATALOG),
 			pool,

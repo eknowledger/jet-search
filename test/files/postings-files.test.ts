@@ -472,6 +472,25 @@ describe("a files index with its postings in files", () => {
 		expect(answers.some((a) => a !== "[]")).toBe(true);
 	});
 
+	it("opens there as a last resort, its segments kept in files left out and their files read again", async () => {
+		const t = setup();
+		const answers = search(await t.index(t.router()));
+		const rows = t.db.files.size;
+		// A window that only reads leaves it to the writer: nothing is removed.
+		const segments = [...t.db.segments.keys()];
+		const reader = t.router({ writer: false }, withoutPostingFiles(t.db, { lastResort: true }));
+		await reader.open();
+		expect([...t.db.segments.keys()]).toEqual(segments);
+		reader.stop();
+		t.reads.n = 0;
+		const r = await t.index(t.router({}, withoutPostingFiles(t.db, { lastResort: true })));
+		expect(t.reads.n).toBe(vault.size);
+		expect(t.db.files.size).toBe(rows);
+		// Kept in the database now, as this window can keep them.
+		expect([...t.db.postings.keys()].sort()).toEqual([...(t.db.manifest?.segments ?? [])].sort());
+		expect(search(r)).toEqual(answers);
+	});
+
 	it("removes them when the index is cleared, and numbers segments on from before", async () => {
 		const t = setup();
 		const r = await t.index(t.router());

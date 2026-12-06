@@ -95,6 +95,11 @@ export type DocConfig = {
 	stemming?: StemLanguage[];
 	/** The window can tell a file stored online only: ask before each read (macOS). */
 	onlineOnly?: boolean;
+	/**
+	 * The index failed to open again and again: open it without postings files, the postings kept in
+	 * IndexedDB, and the segments whose postings are in files left out and their files read again.
+	 */
+	lastResort?: boolean;
 };
 
 /** OCR's text for some pages of a file (or a picture's unit 1), and the pages it has done (text found or not). */

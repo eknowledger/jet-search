@@ -34,7 +34,9 @@ const SYNC_CHECKS_MS = [60_000, 600_000, 3_600_000];
 /**
  * When an index that did not open is tried again: 5 seconds after the first failure (a database held by
  * an older plugin is let go as its window reloads), 30 seconds after the second, then every 2 minutes,
- * so an index that keeps failing never starts a worker at each keystroke or vault event.
+ * so an index that keeps failing never starts a worker at each keystroke or vault event. The tries after
+ * the longest wait are a last resort: without postings files, whose failure may never pass in this window
+ * (a lasting storage error), at the cost of reading again the files of the segments kept in them.
  */
 const OPEN_RETRY_MS = [5_000, 30_000, 120_000];
 
@@ -151,8 +153,14 @@ export class JetFiles {
 		if (this.opened) return this.opened;
 		// The last open failed: until its wait is over, a use fails as it did, and no worker starts.
 		if (this.openError && Date.now() < this.retryAt) return Promise.reject(this.openError);
-		const config = this.blockStat ? { ...this.config(), onlineOnly: true } : this.config();
+		const lastResort = this.openFailures >= OPEN_RETRY_MS.length;
+		const config = {
+			...this.config(),
+			...(this.blockStat ? { onlineOnly: true } : {}),
+			...(lastResort ? { lastResort: true } : {}),
+		};
 		const opened = this.client.open(this.vaultId, config).then(async (s) => {
+			if (lastResort) noted("files.open-last-resort", this.openError);
 			this.openFailures = 0;
 			this.retryAt = 0;
 			this.openError = null;

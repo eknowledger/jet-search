@@ -106,9 +106,10 @@ describe("the files handle the window uses", () => {
 const onStandIn = (opens: Array<"opens" | "fails">) => {
 	const files = new JetFiles(new App() as never, "vault-1", () => []);
 	const client = files.client as unknown as Record<string, unknown>;
-	const seen = { opens: 0, stops: 0, catchUps: 0, running: false };
+	const seen = { opens: 0, stops: 0, catchUps: 0, running: false, configs: [] as DocConfig[] };
 	Object.defineProperty(client, "running", { get: () => seen.running });
-	client.open = () => {
+	client.open = (_: string, config: DocConfig) => {
+		seen.configs.push(config);
 		if (!seen.running) {
 			seen.running = true;
 			files.client.onStart?.();
@@ -187,6 +188,24 @@ describe("an index that did not open", () => {
 		await vi.advanceTimersByTimeAsync(5_000);
 		expect(await answers(files.skipped())).toBe(true);
 		expect(seen.opens).toBe(5);
+	});
+
+	it("opens as a last resort, without postings files, once its wait is the longest, notes it, then opens as before", async () => {
+		const { files, seen } = onStandIn(["fails", "fails", "fails", "opens", "opens"]);
+		for (const wait of [5_000, 30_000, 120_000]) {
+			await answers(files.skipped());
+			await vi.advanceTimersByTimeAsync(wait);
+		}
+		expect(await answers(files.skipped())).toBe(true);
+		expect(seen.configs.map((c) => c.lastResort === true)).toEqual([false, false, false, true]);
+		expect(diag.problems).toEqual([
+			expect.objectContaining({ code: "files.open", count: 3 }),
+			expect.objectContaining({ code: "files.open-last-resort", level: "warn" }),
+		]);
+		// The next worker opens as before.
+		files.client.stop();
+		expect(await answers(files.skipped())).toBe(true);
+		expect(seen.configs[4]?.lastResort).toBeUndefined();
 	});
 
 	it("counts a worker that crashed while it opened as a failed open", async () => {
