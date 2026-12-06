@@ -219,7 +219,7 @@ describe("OcrClient", () => {
 			return { c, loads };
 		};
 
-		it("is asked once, first: its answer picks the packs read and goes to the worker, which asks for none again", async () => {
+		it("is asked once, first: its answer picks the packs read and goes to the worker with them", async () => {
 			const got = checking();
 			const { c, loads } = loading();
 			await c.run(job);

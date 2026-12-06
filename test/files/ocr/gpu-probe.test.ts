@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Gpu, probeGpu } from "../../../src/files/ocr/gpu-probe";
+import { findGpu, type Gpu, NO_GPU, probeGpu } from "../../../src/files/ocr/gpu-probe";
 
 const adapter = (features: string[], info?: { vendor?: string; architecture?: string; description?: string }) => ({
 	info,
@@ -33,5 +33,15 @@ describe("probeGpu", () => {
 
 	it("takes an adapter that lists no features as one without shader-f16", async () => {
 		expect(await probeGpu({ requestAdapter: async () => ({}) })).toEqual({ webgpu: true, f16: false });
+	});
+});
+
+describe("findGpu", () => {
+	it("gives the adapter it checked beside its answer, and none where it found none", async () => {
+		const a = adapter(["shader-f16"]);
+		expect(await findGpu(gpuWith(a))).toEqual({ probe: { webgpu: true, f16: true }, adapter: a });
+		expect(await findGpu(gpuWith(null))).toEqual({ probe: NO_GPU, adapter: null });
+		expect(await findGpu(gpuWith(new Error("no GPU process")))).toEqual({ probe: NO_GPU, adapter: null });
+		expect(await findGpu(undefined)).toEqual({ probe: NO_GPU, adapter: null });
 	});
 });

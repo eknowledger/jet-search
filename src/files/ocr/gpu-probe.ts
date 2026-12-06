@@ -10,27 +10,35 @@ export type GpuProbe = {
 
 export const NO_GPU: GpuProbe = { webgpu: false, f16: false };
 
-type Adapter = {
+/** A WebGPU adapter, as far as the probe reads it (the browser's `GPUAdapter`). */
+export type GpuAdapter = {
 	info?: { vendor?: string; architecture?: string; description?: string };
 	features?: { has(feature: string): boolean };
 };
 /** What the probe uses of `navigator.gpu`. */
-export type Gpu = { requestAdapter(): Promise<Adapter | null> };
+export type Gpu = { requestAdapter(): Promise<GpuAdapter | null> };
 
-/** This scope's WebGPU (a worker's or the window's: the same browser's), as the probe finds it. */
-export const probeHere = (): Promise<GpuProbe> =>
-	probeGpu((globalThis.navigator as (Navigator & { gpu?: Gpu }) | undefined)?.gpu);
+/** This scope's WebGPU (a worker's or the window's: the same browser's). */
+export const gpuHere = (): Gpu | undefined => (globalThis.navigator as (Navigator & { gpu?: Gpu }) | undefined)?.gpu;
+
+/** This scope's WebGPU, as the probe finds it. */
+export const probeHere = (): Promise<GpuProbe> => probeGpu(gpuHere());
 
 /** Whether a WebGPU adapter opens here, its name, and whether it has `shader-f16`. */
-export const probeGpu = async (gpu: Gpu | undefined): Promise<GpuProbe> => {
-	if (!gpu) return NO_GPU;
+export const probeGpu = async (gpu: Gpu | undefined): Promise<GpuProbe> => (await findGpu(gpu)).probe;
+
+/** The probe's answer and the adapter it read it from (none where it found none). */
+export const findGpu = async (gpu: Gpu | undefined): Promise<{ probe: GpuProbe; adapter: GpuAdapter | null }> => {
+	const none = { probe: NO_GPU, adapter: null };
+	if (!gpu) return none;
 	try {
 		const a = await gpu.requestAdapter();
-		if (!a) return NO_GPU;
+		if (!a) return none;
 		const i = a.info;
 		const name = [i?.vendor, i?.architecture, i?.description].filter(Boolean).join(" ");
-		return { webgpu: true, ...(name ? { gpu: name } : {}), f16: a.features?.has("shader-f16") ?? false };
+		const f16 = a.features?.has("shader-f16") ?? false;
+		return { probe: { webgpu: true, ...(name ? { gpu: name } : {}), f16 }, adapter: a };
 	} catch {
-		return NO_GPU;
+		return none;
 	}
 };

@@ -1,5 +1,6 @@
 import type { Decoded, LaneResult, Lanes } from "./core";
 import type { RecModel } from "./langs";
+import type { GpuAdapter } from "./gpu-probe";
 import { inSet, type PackSet } from "./packs";
 import type { OpenJpegModule } from "./pageimage";
 import {
@@ -52,6 +53,8 @@ export type OrtSessionOptions = {
 export type Ort = {
 	env: {
 		wasm: { numThreads: number; proxy: boolean; wasmPaths?: unknown; wasmBinary?: ArrayBufferLike | Uint8Array };
+		/** The adapter WebGPU sessions run on (`env.webgpu.adapter`). */
+		webgpu: { adapter?: unknown };
 		logLevel?: string;
 	};
 	Tensor: new (type: "float32" | "uint8", data: Float32Array | Uint8Array, dims: number[]) => unknown;
@@ -134,6 +137,8 @@ export type LaneOptions = {
 	/** The set the PP-OCR packs are of: the lanes name them by their full-precision ids. */
 	set: PackSet;
 	fixedShapes: boolean;
+	/** The adapter the worker's check found (null: the runtime asks for its own). */
+	adapter: GpuAdapter | null;
 };
 
 export class WorkerLanes implements Lanes {
@@ -289,6 +294,10 @@ export class WorkerLanes implements Lanes {
 			ort.env.wasm.wasmPaths = { mjs: this.loaderUrl };
 			ort.env.wasm.wasmBinary = binary;
 			ort.env.logLevel = "error";
+			// The adapter checked, before any session: onnxruntime-web 1.31.1 reads `env.webgpu.adapter` once, as
+			// its WebGPU backend starts at the first WebGPU session, asks `navigator.gpu` for one only when it is
+			// unset, and makes it read-only then.
+			if (this.o.adapter) ort.env.webgpu.adapter = this.o.adapter;
 			this.loadedOrt = ort;
 			return ort;
 		})();

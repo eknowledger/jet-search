@@ -77,8 +77,8 @@ export class OcrClient implements OcrRunner {
 	open(): Promise<OcrCaps> {
 		if (this.ready) return this.ready;
 		const ready = (async () => {
-			// One WebGPU check per worker, its first request: it picks the packs read, and the worker runs with its
-			// answer (no adapter asked for again). It fails the open only past the open's own time.
+			// One WebGPU check per worker, its first request: it picks the packs read, and the worker runs them on the
+			// adapter it checked. It fails the open only past the open's own time.
 			const gpu = this.o.webgpu === false ? NO_GPU : await this.check();
 			const { packs, set } = await this.o.load(gpu);
 			const m = await this.send(

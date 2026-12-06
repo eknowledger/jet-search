@@ -6,7 +6,7 @@
  */
 import { IdbOcrCache } from "./cache";
 import { OcrCore } from "./core";
-import { probeHere } from "./gpu-probe";
+import { gpuHere } from "./gpu-probe";
 import { makeDecoder } from "./image";
 import { type WorkerLanes, workerScope } from "./lanes";
 import { openPack } from "./packs";
@@ -15,7 +15,7 @@ import { PACK_PINS } from "./pins";
 import { pdfPages } from "./pdfpage";
 import { rangeSource, xhrRange } from "../pool/source";
 import type { OcrCaps, OcrMessage, OcrRequest } from "./protocol";
-import { openLanes } from "./worker-open";
+import { openLanes, WorkerGpu } from "./worker-open";
 
 type Scope = {
 	onmessage: ((e: MessageEvent<OcrRequest>) => void) | null;
@@ -45,6 +45,7 @@ const hiddenNode = hideNode();
 let core: OcrCore | null = null;
 let lanes: WorkerLanes | null = null;
 let queue: Promise<void> = Promise.resolve();
+const gpu = new WorkerGpu();
 
 /** Some of a pack's files, read again by the client and checked as at the start. */
 const asks = new PackAsks(
@@ -53,7 +54,7 @@ const asks = new PackAsks(
 );
 
 const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> => {
-	const opened = await openLanes(req, asks.reload, workerScope());
+	const opened = await openLanes(req, asks.reload, workerScope(), gpu.take());
 	lanes?.close();
 	lanes = opened.lanes;
 	const l = lanes;
@@ -76,7 +77,7 @@ scope.onmessage = (e) => {
 	queue = queue.then(async () => {
 		try {
 			if (req.op === "probe") {
-				scope.postMessage({ op: "probe", ...(await probeHere()) });
+				scope.postMessage({ op: "probe", ...(await gpu.check(gpuHere())) });
 			} else if (req.op === "init") {
 				const t = performance.now();
 				const caps = await init(req);

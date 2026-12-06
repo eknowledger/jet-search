@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Decoded } from "../../../src/files/ocr/core";
+import type { GpuAdapter } from "../../../src/files/ocr/gpu-probe";
 import { type EngineScope, type Ort, type OrtSessionOptions, WorkerLanes } from "../../../src/files/ocr/lanes";
 import type { OpenPacks } from "../../../src/files/ocr/pack-files";
 import { inSet, type PackSet } from "../../../src/files/ocr/packs";
@@ -38,7 +39,7 @@ const packs = (o: { runtime?: string; set?: PackSet } = {}): OpenPacks => {
 	]);
 };
 
-type Created = { model: string; ep: string; weights?: string; binary?: string };
+type Created = { model: string; ep: string; weights?: string; binary?: string; adapter?: unknown };
 
 /** A runtime that opens sessions of stand-in models, says what it was asked, and fails where told. */
 const fakeRuntime = (o: { gpuOpens?: boolean; gpuRuns?: boolean } = {}) => {
@@ -46,7 +47,7 @@ const fakeRuntime = (o: { gpuOpens?: boolean; gpuRuns?: boolean } = {}) => {
 	let open = 0;
 	let most = 0;
 	const ort: Ort = {
-		env: { wasm: { numThreads: 4, proxy: true } },
+		env: { wasm: { numThreads: 4, proxy: true }, webgpu: {} },
 		Tensor: class {
 			constructor(
 				readonly type: string,
@@ -67,6 +68,7 @@ const fakeRuntime = (o: { gpuOpens?: boolean; gpuRuns?: boolean } = {}) => {
 					ep,
 					weights: so.externalData?.map((e) => `${e.path}=${dec(e.data)}`).join(),
 					binary: bin ? dec(bin as Uint8Array) : undefined,
+					adapter: ort.env.webgpu.adapter,
 				});
 				if (ep === "webgpu" && o.gpuOpens === false) throw new Error("no adapter");
 				const rec = dec(model).includes("rec");
@@ -133,6 +135,7 @@ const lanes = (
 		gpuOpens?: boolean;
 		gpuRuns?: boolean;
 		runtime?: string;
+		adapter?: GpuAdapter;
 	} = {},
 ) => {
 	const rt = fakeRuntime(o);
@@ -141,7 +144,13 @@ const lanes = (
 	const fresh = packs(o);
 	const l = new WorkerLanes(
 		packs(o),
-		{ webgpu: o.webgpu ?? false, f16: o.f16 ?? false, set: o.set ?? "f32", fixedShapes: false },
+		{
+			webgpu: o.webgpu ?? false,
+			f16: o.f16 ?? false,
+			set: o.set ?? "f32",
+			fixedShapes: false,
+			adapter: o.adapter ?? null,
+		},
 		async (id, names) => {
 			reloads.push(`${id}:${names.join("+")}`);
 			return new Map([...fresh.get(id)!].filter(([n]) => names.includes(n)));
@@ -266,6 +275,20 @@ describe("the OCR lanes", () => {
 			"photo rec@wasm",
 			"det5@wasm",
 		]);
+	});
+
+	it("open their WebGPU sessions on the adapter the worker's check found, given before the first one", async () => {
+		const adapter: GpuAdapter = { features: new Set(["shader-f16"]) };
+		const t = lanes({ webgpu: true, f16: true, set: "f16", adapter });
+		await t.l.ppocr(picture(), route(), Infinity);
+		expect(t.created.map((c) => [c.ep, c.adapter])).toEqual([
+			["webgpu", adapter],
+			["webgpu", adapter],
+		]);
+		// without one, the runtime asks for its own
+		const own = lanes({ webgpu: true });
+		await own.l.ppocr(picture(), route(), Infinity);
+		expect(own.created.map((c) => c.adapter)).toEqual([undefined, undefined]);
 	});
 
 	it("run the full-precision packs on WebGPU with or without shader-f16", async () => {
