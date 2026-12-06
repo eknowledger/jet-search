@@ -14,7 +14,8 @@ import type { Commit, DocStore, Opened } from "./store";
  * rewritten from an earlier layout keeps its id but named no file before. A commit that removes segments
  * is on disk before their files are removed. A file still open (in this window until a merge lets go of
  * it, or in another window reading the index) cannot be removed: it is tried again at the next removal
- * and the next open. A file that is there but cannot be opened is never taken for a missing one.
+ * and the next open. A file held by a handle that writes it is never taken for a missing one (the index
+ * is not opened while it stays held); one that is there but cannot be read is left out as one cut short.
  */
 
 /** A file opened to read: its size, and reads at a position. */
@@ -41,8 +42,8 @@ export type PostingFiles = {
 	/** Write segment `id`'s postings with `check`, flushed before it resolves; `pace` gives queries turns. */
 	write(id: number, postings: PostingSource, check: number, pace: () => Promise<void>): Promise<void>;
 	/**
-	 * Segment `id`'s postings read from its file: null when it is missing or not these postings (thrown
-	 * when it cannot be opened).
+	 * Segment `id`'s postings read from its file: null when it is missing, cannot be read or is not these
+	 * postings (thrown while a handle that writes it holds it).
 	 */
 	open(id: number, byteLength: number, check: number): Promise<PostingSource | null>;
 	/** The segments with a file. */
@@ -58,6 +59,9 @@ const TRAILER = 16;
 const MARK = 0x3150444a; // "JDP1"
 /** Bytes written at once: 1 MB copies in well under a millisecond, so queries get their turns between. */
 const WRITE_BYTES = 1 << 20;
+
+/** A file refused because a handle that writes it holds it (the one refusal tried again). */
+const heldError = (e: unknown): boolean => e instanceof DOMException && e.name === "NoModificationAllowedError";
 
 const nameOf = (id: number): string => `${id}.postings`;
 const idOf = (name: string): number | null => {
@@ -124,7 +128,15 @@ export const postingFiles = (dir: FileDir, buffer = new ReadBuffer()): PostingFi
 			}
 		},
 		async open(id, byteLength, check) {
-			const file = await dir.open(nameOf(id));
+			let file: ReadFile | null;
+			try {
+				file = await dir.open(nameOf(id));
+			} catch (e) {
+				// Held by a handle that writes it: thrown, its segment kept. Any other refusal (damaged storage)
+				// is a file that cannot be read: as one cut short, its segment's files are read again.
+				if (heldError(e)) throw e;
+				return null;
+			}
 			if (!file) return null;
 			const t = new Uint8Array(TRAILER);
 			let ok: boolean;
@@ -133,9 +145,8 @@ export const postingFiles = (dir: FileDir, buffer = new ReadBuffer()): PostingFi
 					file.size === byteLength + TRAILER &&
 					file.read(t, byteLength) === TRAILER &&
 					t.join() === trailer(byteLength, check).join();
-			} catch (e) {
-				file.close();
-				throw e;
+			} catch {
+				ok = false;
 			}
 			if (ok) return filePostings(file, byteLength, buffer);
 			file.close();
@@ -156,10 +167,14 @@ const versionOf = (o: Opened): string => `${o.manifest?.updatedAt ?? 0}:${o.mani
 
 /**
  * Times a window opens the index when a postings file is missing, before it does without it (it opens
- * again only while the index changes), or cannot be opened, before it gives up.
+ * again only while the index changes), or is held by a handle that writes it, before it gives up.
  */
 const OPEN_TRIES = 3;
-/** Wait before opening again when a file could not be opened (held a moment by a handle that writes it). */
+/**
+ * Wait before opening again when a handle that writes a file holds it. The writer closes each file before
+ * the commit that names it, so no window opening the index should meet one; the tries only guard against
+ * a handle elsewhere, and the index is not opened while the file stays held, its segment never dropped.
+ */
 const BUSY_WAIT_MS = 100;
 
 /** The worker's timers (it has no window). */
@@ -190,8 +205,8 @@ const wantedOf = (buffer: ArrayBuffer): { byteLength: number; check: number } | 
  */
 export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore => {
 	/**
-	 * Postings of each current segment opened from its file; false when one is missing (thrown when one
-	 * cannot be opened).
+	 * Postings of each current segment opened from its file; false when one is missing or cannot be read
+	 * (thrown while one is held by a handle that writes it).
 	 */
 	const attach = async (o: Opened): Promise<boolean> => {
 		let all = true;
@@ -217,13 +232,14 @@ export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore
 				try {
 					all = await attach(o);
 				} catch (e) {
-					// A file there that cannot be opened is not a missing one: its segment is never dropped for
-					// it. It is tried again, and then the index is not opened.
+					// A file held by a handle that writes it is not a missing one: its segment is never dropped
+					// for it. It is tried again, and then the index is not opened.
 					closeAll(o);
-					if (tries >= OPEN_TRIES)
-						throw new Error("Jet Search: a files index postings file cannot be opened", { cause: e });
-					await wait(BUSY_WAIT_MS);
-					continue;
+					if (heldError(e) && tries < OPEN_TRIES) {
+						await wait(BUSY_WAIT_MS);
+						continue;
+					}
+					throw new Error("Jet Search: a files index postings file cannot be opened", { cause: e });
 				}
 				// A file missing: the index may have changed under this window as it opened (another window's
 				// merge removes its parts' files after its commit), so it is opened again; not when it opened

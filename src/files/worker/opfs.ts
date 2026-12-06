@@ -125,8 +125,8 @@ export const opfsDir = async (vaultId: string): Promise<FileDir | null> => {
 				}
 				return { size, read: (into, at) => h.read(into, { at }), close: () => h.close() };
 			} catch (e) {
-				// Missing: none. Held by a handle that writes it, or any other failure, is not a missing file:
-				// it is thrown, so its segment is never dropped for it.
+				// Missing: none. Any other refusal is thrown: held by a handle that writes it (tried again, its
+				// segment kept) or not readable (its segment read again), as the postings files tell apart.
 				if (notFound(e)) return null;
 				throw e;
 			}

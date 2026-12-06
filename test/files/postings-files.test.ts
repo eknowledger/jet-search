@@ -48,7 +48,7 @@ describe("postings files", () => {
 		expect(postingsCheck(DocSegment.of(buildDocSegment(corpus(9, 20).files)).buffer)).toBe(check);
 	});
 
-	it("let go of a file whose trailer cannot be read", async () => {
+	it("are none, and let go of, when their trailer cannot be read", async () => {
 		const dir = memoryDir();
 		const files = postingFiles(dir);
 		await files.write(3, memoryPostings(bytes), check, pace);
@@ -65,7 +65,7 @@ describe("postings files", () => {
 				}
 			);
 		};
-		await expect(files.open(3, bytes.length, check)).rejects.toThrow(/gone/);
+		expect(await files.open(3, bytes.length, check)).toBeNull();
 		expect(dir.held("3.postings")).toBe(false);
 	});
 
@@ -525,7 +525,7 @@ describe("a files index with its postings in the origin's private file system", 
 		return { fs, t, store, answers, live, name: `${live[0]}.postings` };
 	};
 
-	it("never drops a segment whose file is there but cannot be opened: it tries again, then does not open", async () => {
+	it("never drops a segment whose file a handle that writes it holds: it tries again, then does not open", async () => {
 		const { fs, t, store, answers, live, name } = await built();
 		const file = fs.file("jet-docs/vault", name);
 		if (!file) throw new Error("no file");
@@ -542,6 +542,34 @@ describe("a files index with its postings in the origin's private file system", 
 		const again = await t.index(t.router({}, store()));
 		expect(t.reads.n).toBe(0);
 		expect(search(again)).toEqual(answers);
+	});
+
+	it("leaves out a segment whose file is there but cannot be read, with no wait, and reads its files again", async () => {
+		const { fs, t, answers, live } = await built();
+		const dir = (await opfsDir("vault")) as FileDir;
+		const filesIn = (id: number): number => sectionsOf(t.db.segments.get(id) as ArrayBuffer).files;
+		const lost = live.reduce((a, b) => (filesIn(b) > filesIn(a) ? b : a));
+		const name = `${lost}.postings`;
+		// Damaged storage: the file is refused, or its trailer cannot be read.
+		const damaged: FileDir = {
+			...dir,
+			open: (n) => (n === name ? Promise.reject(new DOMException("damaged", "NotReadableError")) : dir.open(n)),
+		};
+		const opens = { n: 0 };
+		const open = t.db.open.bind(t.db);
+		t.db.open = () => (opens.n++, open());
+		t.reads.n = 0;
+		const r = await t.index(t.router({}, withPostingFiles(t.db, postingFiles(damaged))));
+		// Opened once more, as for a file missing (the index may have changed under it), not tried till it fails.
+		expect(opens.n).toBe(2);
+		expect(t.reads.n).toBeGreaterThan(0);
+		expect(search(r)).toEqual(answers);
+		expect(t.db.manifest?.segments).not.toContain(lost);
+		r.stop();
+		fs.fail.add("read");
+		const all = await withPostingFiles(t.db, postingFiles(dir)).open();
+		expect([...all.segments.values()].every((s) => s.postings === null)).toBe(true);
+		expect(fs.counts.closed).toBe(fs.counts.opened);
 	});
 
 	it("opens a file let go of between two tries, nothing read again", async () => {
