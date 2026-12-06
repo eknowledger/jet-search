@@ -1,5 +1,6 @@
 // Read from main.js only when OCR starts its worker.
 import code from "lazy-worker:./ocr-worker";
+import { type GpuProbe, NO_GPU } from "./gpu-probe";
 import type { PackBytes } from "./packs";
 import type { OcrCaps, OcrJob, OcrMessage, OcrOutcome, OcrRequest } from "./protocol";
 import type { OcrRunner } from "./queue";
@@ -133,11 +134,11 @@ export class OcrClient implements OcrRunner {
 		}
 	}
 
-	/** Whether WebGPU opens in a worker here (a worker of its own, without packs). */
-	async probe(): Promise<{ webgpu: boolean; gpu?: string }> {
-		if (this.caps) return { webgpu: this.caps.webgpu, gpu: this.caps.gpu };
+	/** Whether WebGPU opens in a worker here, and with `shader-f16` (a worker of its own, without packs). */
+	async probe(): Promise<GpuProbe> {
+		if (this.caps) return { webgpu: this.caps.webgpu, gpu: this.caps.gpu, f16: this.caps.f16 };
 		const m = await this.held(() => this.send({ op: "probe" }, [], 10_000));
-		return m.op === "probe" ? { webgpu: m.webgpu, gpu: m.gpu } : { webgpu: false };
+		return m.op === "probe" ? { webgpu: m.webgpu, gpu: m.gpu, f16: m.f16 } : NO_GPU;
 	}
 
 	/** Runs `fn` with the worker held; after the last one, the worker stops once `releaseMs` passed idle. */

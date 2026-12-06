@@ -6,6 +6,7 @@
  */
 import { IdbOcrCache } from "./cache";
 import { OcrCore } from "./core";
+import { type Gpu, NO_GPU, probeGpu } from "./gpu-probe";
 import { makeDecoder } from "./image";
 import { WorkerLanes, workerScope } from "./lanes";
 import { openPack } from "./packs";
@@ -40,24 +41,8 @@ export const hideNode = (): string[] => {
 };
 const hiddenNode = hideNode();
 
-type Gpu = {
-	requestAdapter(): Promise<{ info?: { vendor?: string; architecture?: string; description?: string } } | null>;
-};
-
-/** Whether a WebGPU adapter opens here, and its name. */
-const probeGpu = async (): Promise<{ webgpu: boolean; gpu?: string }> => {
-	const gpu = (navigator as Navigator & { gpu?: Gpu }).gpu;
-	if (!gpu) return { webgpu: false };
-	try {
-		const a = await gpu.requestAdapter();
-		if (!a) return { webgpu: false };
-		const i = a.info;
-		const name = [i?.vendor, i?.architecture, i?.description].filter(Boolean).join(" ");
-		return { webgpu: true, gpu: name || undefined };
-	} catch {
-		return { webgpu: false };
-	}
-};
+/** This worker's WebGPU, as the probe finds it. */
+const probe = () => probeGpu((navigator as Navigator & { gpu?: Gpu }).gpu);
 
 let core: OcrCore | null = null;
 let lanes: WorkerLanes | null = null;
@@ -79,7 +64,7 @@ const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> 
 			refused.push({ id, message: e instanceof Error ? e.message : String(e) });
 		}
 	}
-	const gpu = req.webgpu === false ? { webgpu: false } : await probeGpu();
+	const gpu = req.webgpu === false ? NO_GPU : await probe();
 	lanes?.close();
 	lanes = new WorkerLanes(
 		open,
@@ -96,7 +81,7 @@ const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> 
 		// Scanned PDF pages: read here by ranges, never on the main thread.
 		pdfPages((url, size) => rangeSource(xhrRange, url, size)),
 	);
-	return { webgpu: gpu.webgpu, gpu: gpu.gpu, packs: [...open.keys()], refused, hiddenNode };
+	return { webgpu: gpu.webgpu, gpu: gpu.gpu, f16: gpu.f16, packs: [...open.keys()], refused, hiddenNode };
 };
 
 scope.onmessage = (e) => {
@@ -107,7 +92,7 @@ scope.onmessage = (e) => {
 	queue = queue.then(async () => {
 		try {
 			if (req.op === "probe") {
-				scope.postMessage({ op: "probe", ...(await probeGpu()) });
+				scope.postMessage({ op: "probe", ...(await probe()) });
 			} else if (req.op === "init") {
 				const t = performance.now();
 				const caps = await init(req);

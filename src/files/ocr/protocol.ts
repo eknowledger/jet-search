@@ -1,3 +1,4 @@
+import type { GpuProbe } from "./gpu-probe";
 import type { PackBytes } from "./packs";
 import type { NoRoute, OcrSource, Route } from "./route";
 
@@ -63,6 +64,8 @@ export type OcrCaps = {
 	webgpu: boolean;
 	/** The GPU, when the browser names it. */
 	gpu?: string;
+	/** The adapter has `shader-f16`. */
+	f16: boolean;
 	/** Packs the worker opened (all checked). */
 	packs: string[];
 	/** Packs it refused, with the reason. */
@@ -86,7 +89,7 @@ export type OcrRequest =
 
 export type OcrMessage =
 	| { op: "ready"; caps: OcrCaps; ms: number }
-	| { op: "probe"; webgpu: boolean; gpu?: string }
+	| ({ op: "probe" } & GpuProbe)
 	| { op: "done"; id: number; outcome: OcrOutcome }
 	| { op: "error"; message: string }
 	/**

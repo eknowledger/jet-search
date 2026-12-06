@@ -16,9 +16,9 @@ class FakeWorker {
 	postMessage(req: OcrRequest): void {
 		const reply =
 			req.op === "init"
-				? { op: "ready", caps: { webgpu: true, packs: [], refused: [], hiddenNode: [] }, ms: 1 }
+				? { op: "ready", caps: { webgpu: true, f16: false, packs: [], refused: [], hiddenNode: [] }, ms: 1 }
 				: req.op === "probe"
-					? { op: "probe", webgpu: true }
+					? { op: "probe", webgpu: true, gpu: "acme", f16: true }
 					: {
 							op: "done",
 							id: req.job.id,
@@ -184,6 +184,10 @@ describe("OcrClient", () => {
 			await vi.advanceTimersByTimeAsync(1);
 			expect(answers).toEqual([]);
 		});
+	});
+
+	it("says what the WebGPU check found: the adapter, its name, and shader-f16", async () => {
+		expect(await client().probe()).toEqual({ webgpu: true, gpu: "acme", f16: true });
 	});
 
 	it("stops the worker a WebGPU check started, once nothing else asks", async () => {
