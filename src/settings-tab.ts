@@ -37,11 +37,13 @@ import { fail } from "./diag/diag";
 import { TRACE_MINUTES, trace } from "./diag/trace";
 import { FILES_MAX_MB } from "./data";
 import { FAMILIES, type FamilyId, PILLS, parseExts, shortExts, TEXT_EXTS } from "./files/ui/families";
-import { ASK_MS, limitText, sizeText, spanText, within } from "./files/ui/api";
+import { ASK_MS, GPU_ASK_MS, limitText, sizeText, spanText, within } from "./files/ui/api";
 import { BuildConfirm, FAST_CORES, OcrConfirm, OcrLangs } from "./files/ui/confirms";
 import { ocrSignature } from "./files/ocr/cache";
 import { langPlan } from "./files/ocr/langs";
+import { type GpuProbe, probeHere } from "./files/ocr/gpu-probe";
 import { ocrOffer } from "./files/ocr/offer";
+import { offerSet } from "./files/ocr/pack-set";
 import { IMAGE_EXTENSIONS } from "./files/readers/exts";
 import { excluder } from "./index/gather";
 import { FilePick } from "./files/ui/file-pick";
@@ -1382,14 +1384,13 @@ export class JetSettingTab extends PluginSettingTab {
 		const images = this.app.vault
 			.getFiles()
 			.filter((f) => IMAGE_EXTENSIONS.has(f.extension.toLowerCase()) && !left(f.path)).length;
-		// This window's WebGPU (the OCR worker's is the same browser's); no worker is started for the confirm.
-		const webgpu = typeof navigator !== "undefined" && "gpu" in navigator;
 		const offer = async () => {
 			const sig = ocrSignature(langPlan(s.filesOcrLangs));
 			const todo = files?.client.running ? await within(files.ocrTodo(sig), ASK_MS, []) : [];
 			const pages = todo.filter((t) => !t.image).reduce((a, t) => a + t.pages.length, 0);
-			const installed = await ocr.installed().catch(() => new Set<string>());
-			return ocrOffer({ pages, images }, s.filesOcrLangs, { installed, webgpu });
+			const [installed, gpu] = await Promise.all([ocr.installed().catch(() => new Set<string>()), this.gpu()]);
+			const webgpu = gpu ? gpu.webgpu : typeof navigator !== "undefined" && "gpu" in navigator;
+			return ocrOffer({ pages, images }, s.filesOcrLangs, { installed, webgpu, set: offerSet(installed, gpu) });
 		};
 		new OcrConfirm(this.app, {
 			offer,
@@ -1413,26 +1414,39 @@ export class JetSettingTab extends PluginSettingTab {
 		const files = this.owner.files;
 		// The languages the indexed words are written in, from the running worker only (never waited for long).
 		const found = files?.client.running ? within(files.langs(), ASK_MS, []) : Promise.resolve([]);
-		void Promise.all([this.owner.ocr.installed().catch(() => new Set<string>()), found.catch(() => [])]).then(
-			([installed, found]) =>
-				new OcrLangs(this.app, {
-					chosen: s.filesOcrLangs,
-					installed,
-					found,
-					save: (langs) => {
-						s.filesOcrLangs = ["en", ...langs.filter((l) => l !== "en")];
-						this.owner.save();
-						if (done) return done();
-						// On already: what the new languages need is downloaded after the confirm.
-						const need = ocrOffer({ pages: 0, images: 0 }, s.filesOcrLangs, { installed });
-						if (need.packs.length) this.confirmOcr();
-						else {
-							this.owner.stopOcr();
-							this.owner.startOcr();
-						}
-					},
-				}).open(),
-		);
+		void Promise.all([
+			this.owner.ocr.installed().catch(() => new Set<string>()),
+			found.catch(() => []),
+			this.gpu(),
+		]).then(([installed, found, gpu]) => {
+			const set = offerSet(installed, gpu);
+			new OcrLangs(this.app, {
+				chosen: s.filesOcrLangs,
+				installed,
+				set,
+				found,
+				save: (langs) => {
+					s.filesOcrLangs = ["en", ...langs.filter((l) => l !== "en")];
+					this.owner.save();
+					if (done) return done();
+					// On already: what the new languages need is downloaded after the confirm.
+					const need = ocrOffer({ pages: 0, images: 0 }, s.filesOcrLangs, { installed, set });
+					if (need.packs.length) this.confirmOcr();
+					else {
+						this.owner.stopOcr();
+						this.owner.startOcr();
+					}
+				},
+			}).open();
+		});
+	}
+
+	/**
+	 * This window's WebGPU, checked as the OCR worker checks its own (the same browser's), so no worker starts
+	 * for a confirm: it picks the set of PP-OCR packs offered. Null: no answer in time.
+	 */
+	private gpu(): Promise<GpuProbe | null> {
+		return within(probeHere(), GPU_ASK_MS, null);
 	}
 
 	// ── Index ──────────────────────────────────────────────────────────────────

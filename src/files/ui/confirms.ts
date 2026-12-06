@@ -7,6 +7,7 @@ import { type App, Modal, setIcon } from "obsidian";
 import type { FoundLang } from "../ocr/detect";
 import { knownLang, LANG_TAGS, langInfo } from "../ocr/langs";
 import { LANG_NAMES, mbText, type OcrOffer, ocrOffer } from "../ocr/offer";
+import { inSet, type PackSet } from "../ocr/packs";
 import { PACK_PINS } from "../ocr/pins";
 import { aboutText, type Estimate, sizeText, type Speed, spanText } from "./api";
 
@@ -309,6 +310,8 @@ export class OcrConfirm extends Modal {
 export type OcrLangsIo = {
 	chosen: readonly string[];
 	installed: ReadonlySet<string>;
+	/** The set of PP-OCR packs offered: a script's download is its pack in that set. */
+	set: PackSet;
 	/** Languages the vault's text is written in (scripts only, most words first): listed first. */
 	found?: readonly FoundLang[];
 	save(langs: string[]): void;
@@ -349,7 +352,7 @@ export class OcrLangs extends Modal {
 		const ck = r.createSpan({ cls: `fx-ck${locked ? " is-lock" : ""}` });
 		const nm = r.createSpan({ cls: "nm", text: LANG_NAMES[tag] ?? tag });
 		const scan = info.tess && info.tess !== "eng" ? this.packBytes(`scan-${info.tess}`) : 0;
-		const photo = info.rec && info.rec !== "v6" ? this.packBytes(`photo-${info.rec}`) : 0;
+		const photo = info.rec && info.rec !== "v6" ? this.packBytes(inSet(`photo-${info.rec}`, this.io.set)) : 0;
 		const notes: string[] = [];
 		if (found) notes.push(`${found.words.toLocaleString()} words in the vault`);
 		if (locked) notes.push("included · photos use the image download");
@@ -390,7 +393,7 @@ export class OcrLangs extends Modal {
 	private summary(): void {
 		if (!this.sum) return;
 		const chosen = this.chosen();
-		const o = ocrOffer({ pages: 1, images: 1 }, chosen, { installed: this.io.installed });
+		const o = ocrOffer({ pages: 1, images: 1 }, chosen, { installed: this.io.installed, set: this.io.set });
 		const names = chosen.map((t) => LANG_NAMES[t] ?? t);
 		const text = `${names.length > 4 ? `${names.slice(0, 4).join(", ")} and ${names.length - 4} more` : names.join(", ")} · ${o.download ? `${mbText(o.download)} to download` : "nothing to download"}`;
 		this.sum.setText(text);

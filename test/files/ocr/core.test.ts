@@ -323,6 +323,14 @@ describe("the OCR estimate", () => {
 		expect(e.seconds[1]).toBeCloseTo(100 * SPEED.tess[1] + 10 * (SPEED.ppGpu * 1.6 + SPEED.gate), 6);
 	});
 
+	it("counts the half-precision packs' download for the half-precision set", () => {
+		const e = estimateOcr({ pages: 1, images: 1 }, langPlan(["en"]), { webgpu: true, set: "f16" });
+		expect(e.packs.sort()).toEqual(["checker-f16", "photo-f16", "scan"]);
+		expect(e.downloadBytes).toBe(
+			PACK_PINS.scan!.bytes + PACK_PINS["photo-f16"]!.bytes + PACK_PINS["checker-f16"]!.bytes,
+		);
+	});
+
 	it("is slower without WebGPU and covers both when not known", () => {
 		const plan = langPlan(["en"]);
 		const gpu = estimateOcr({ pages: 0, images: 100 }, plan, { webgpu: true }).seconds;

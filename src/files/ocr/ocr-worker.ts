@@ -6,7 +6,7 @@
  */
 import { IdbOcrCache } from "./cache";
 import { OcrCore } from "./core";
-import { type Gpu, NO_GPU, probeGpu } from "./gpu-probe";
+import { NO_GPU, probeHere } from "./gpu-probe";
 import { makeDecoder } from "./image";
 import { WorkerLanes, workerScope } from "./lanes";
 import { openPack } from "./packs";
@@ -41,9 +41,6 @@ export const hideNode = (): string[] => {
 };
 const hiddenNode = hideNode();
 
-/** This worker's WebGPU, as the probe finds it. */
-const probe = () => probeGpu((navigator as Navigator & { gpu?: Gpu }).gpu);
-
 let core: OcrCore | null = null;
 let lanes: WorkerLanes | null = null;
 let queue: Promise<void> = Promise.resolve();
@@ -64,7 +61,7 @@ const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> 
 			refused.push({ id, message: e instanceof Error ? e.message : String(e) });
 		}
 	}
-	const gpu = req.webgpu === false ? NO_GPU : await probe();
+	const gpu = req.webgpu === false ? NO_GPU : await probeHere();
 	lanes?.close();
 	lanes = new WorkerLanes(
 		open,
@@ -92,7 +89,7 @@ scope.onmessage = (e) => {
 	queue = queue.then(async () => {
 		try {
 			if (req.op === "probe") {
-				scope.postMessage({ op: "probe", ...(await probe()) });
+				scope.postMessage({ op: "probe", ...(await probeHere()) });
 			} else if (req.op === "init") {
 				const t = performance.now();
 				const caps = await init(req);

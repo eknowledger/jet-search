@@ -14,7 +14,7 @@ import {
 	removePacks,
 } from "./install";
 import { DEFAULT_LANGS, type LangPlan, langPlan } from "./langs";
-import { packsToOpen } from "./pack-set";
+import { offerSet, packsToOpen } from "./pack-set";
 import { PACK_BASE, type PackBytes } from "./packs";
 import { PACK_PINS } from "./pins";
 import type { OcrOutcome } from "./protocol";
@@ -110,16 +110,17 @@ export class Ocr {
 	}
 
 	/**
-	 * The confirm's numbers: pages and images, the packs to download and their size, and the time as a
-	 * range. Probes WebGPU in the OCR worker the first time (no packs needed for that).
+	 * The confirm's numbers: pages and images, the packs to download (of the set offered here) and their
+	 * size, and the time as a range. Probes WebGPU in the OCR worker the first time (no packs needed for that).
 	 */
 	async estimate(counts: OcrCounts, langs: readonly string[] = DEFAULT_LANGS): Promise<OcrEstimate> {
 		const installed = await this.installed();
-		const webgpu = await this.worker()
-			.probe()
-			.then((p) => p.webgpu)
-			.catch(() => null);
-		return estimateOcr(counts, this.plan(langs), { installed, webgpu });
+		const gpu = await this.gpu();
+		return estimateOcr(counts, this.plan(langs), {
+			installed,
+			webgpu: gpu?.webgpu ?? null,
+			set: offerSet(installed, gpu),
+		});
 	}
 
 	/** Downloads and keeps the packs (after the user confirmed); the packs installed now. */

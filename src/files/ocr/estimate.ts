@@ -1,5 +1,5 @@
 import type { LangPlan } from "./langs";
-import { downloadBytes } from "./packs";
+import { downloadBytes, type PackSet } from "./packs";
 import { route, routePacks } from "./route";
 
 /**
@@ -52,9 +52,16 @@ const perItem = (lane: "tesseract" | "ppocr", gate: boolean, webgpu: boolean | n
 export const estimateOcr = (
 	counts: OcrCounts,
 	plan: LangPlan,
-	opts: { installed?: ReadonlySet<string>; webgpu?: boolean | null; workers?: number } = {},
+	opts: {
+		installed?: ReadonlySet<string>;
+		webgpu?: boolean | null;
+		/** The set of PP-OCR packs to download (pack-set.ts `offerSet`); full precision by default. */
+		set?: PackSet;
+		workers?: number;
+	} = {},
 ): OcrEstimate => {
 	const webgpu = opts.webgpu ?? null;
+	const set = opts.set ?? "f32";
 	const workers = Math.max(1, opts.workers ?? 1);
 	const want = new Set<string>();
 	let lo = 0;
@@ -63,7 +70,7 @@ export const estimateOcr = (
 		if (!n) return;
 		const r = route(source, plan);
 		if (r.lane === "skip") return;
-		for (const p of routePacks(r, "f32")) want.add(p);
+		for (const p of routePacks(r, set)) want.add(p);
 		const [a, b] = perItem(r.lane, r.lane === "ppocr" && r.gate, webgpu);
 		// Tesseract runs one engine per worker; PP-OCR does not gain from more workers (one GPU, one CPU thread each)
 		const k = r.lane === "tesseract" ? workers : 1;

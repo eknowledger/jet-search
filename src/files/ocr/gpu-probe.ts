@@ -17,6 +17,10 @@ type Adapter = {
 /** What the probe uses of `navigator.gpu`. */
 export type Gpu = { requestAdapter(): Promise<Adapter | null> };
 
+/** This scope's WebGPU (a worker's or the window's: the same browser's), as the probe finds it. */
+export const probeHere = (): Promise<GpuProbe> =>
+	probeGpu((globalThis.navigator as (Navigator & { gpu?: Gpu }) | undefined)?.gpu);
+
 /** Whether a WebGPU adapter opens here, its name, and whether it has `shader-f16`. */
 export const probeGpu = async (gpu: Gpu | undefined): Promise<GpuProbe> => {
 	if (!gpu) return NO_GPU;

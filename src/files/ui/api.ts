@@ -313,6 +313,12 @@ export type ApiDeps = {
 /** How long a confirm waits for the worker's counts before it opens with what it has. */
 export const ASK_MS = 300;
 
+/**
+ * How long the scan and image confirm waits for this window's WebGPU check (an adapter and its features)
+ * before it offers the full-precision packs. A bound, not a measured time.
+ */
+export const GPU_ASK_MS = 1000;
+
 const EMPTY: IndexState = { phase: "ready", files: 0, done: 0, waiting: 0, bytes: 0, skipped: 0, updatedAt: null };
 
 /** The files index as the window sees it, over today's doc worker. */

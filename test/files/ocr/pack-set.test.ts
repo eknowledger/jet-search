@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GpuProbe } from "../../../src/files/ocr/gpu-probe";
 import { langPlan } from "../../../src/files/ocr/langs";
-import { packsToOpen, runSet } from "../../../src/files/ocr/pack-set";
+import { offerSet, packsToOpen, runSet } from "../../../src/files/ocr/pack-set";
 
 const F32 = new Set(["scan", "photo", "checker"]);
 const F16 = new Set(["scan", "photo-f16", "checker-f16"]);
@@ -53,5 +53,27 @@ describe("the packs the OCR worker opens", () => {
 
 	it("are the full-precision ones there are while neither set is installed whole", () => {
 		expect(packsToOpen(new Set(["scan", "photo"]), en, withF16)).toEqual({ set: "f32", ids: ["scan", "photo"] });
+	});
+});
+
+describe("the set of PP-OCR packs offered for download", () => {
+	it("is half precision where WebGPU has shader-f16, full precision otherwise, with nothing installed", () => {
+		expect(offerSet(NONE, withF16)).toBe("f16");
+		expect(offerSet(NONE, withoutF16)).toBe("f32");
+		expect(offerSet(NONE, noWebGpu)).toBe("f32");
+		// the check did not answer: the set every machine runs on its GPU
+		expect(offerSet(NONE, null)).toBe("f32");
+	});
+
+	it("adds to the full-precision set where it is installed, shader-f16 or not", () => {
+		expect(offerSet(F32, withF16)).toBe("f32");
+		expect(offerSet(F32, withoutF16)).toBe("f32");
+	});
+
+	it("adds to the half-precision set where WebGPU runs it; else offers full precision", () => {
+		expect(offerSet(F16, withF16)).toBe("f16");
+		expect(offerSet(F16, withoutF16)).toBe("f32");
+		expect(offerSet(BOTH, withF16)).toBe("f16");
+		expect(offerSet(BOTH, withoutF16)).toBe("f32");
 	});
 });

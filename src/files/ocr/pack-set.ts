@@ -1,10 +1,10 @@
 import type { GpuProbe } from "./gpu-probe";
 import type { LangPlan } from "./langs";
-import type { PackSet } from "./packs";
+import { inSet, type PackSet } from "./packs";
 import { packsFor, route, routePacks } from "./route";
 
 /**
- * Which set of PP-OCR packs a machine reads with (packs.ts says what the sets are).
+ * Which set of PP-OCR packs a machine reads with, and which it is offered (packs.ts says what the sets are).
  * Half precision runs on WebGPU only where the GPU has `shader-f16`: elsewhere its sessions open, but every
  * shader is invalid and runs read no text, without an error. On the CPU it reads as it should, only slower.
  */
@@ -43,4 +43,14 @@ export const packsToOpen = (
 ): { set: PackSet; ids: string[] } => {
 	const set = runSet(installed, plan, gpu) ?? "f32";
 	return { set, ids: packsFor(plan, set).filter((id) => installed.has(id)) };
+};
+
+/**
+ * The set to download packs of. Where WebGPU runs half precision: half precision, unless only full precision
+ * is installed (its runtime pack), which a new language then adds to. Elsewhere full precision, also when half
+ * precision is installed (a vault synced from another machine), which is read on the CPU meanwhile.
+ */
+export const offerSet = (installed: ReadonlySet<string>, gpu: GpuProbe | null): PackSet => {
+	if (runsF16(gpu)) return installed.has("photo") && !installed.has(inSet("photo", "f16")) ? "f32" : "f16";
+	return "f32";
 };
