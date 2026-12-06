@@ -21,7 +21,6 @@ export class WorkerGpu {
 	 * The check left pending then does no harm: without WebGPU the lanes never open a WebGPU session.
 	 */
 	async check(gpu: Gpu | undefined, ms: number): Promise<GpuProbe> {
-		this.adapter = null;
 		let timer = 0;
 		const late = new Promise<null>((resolve) => (timer = timers.setTimeout(() => resolve(null), ms)));
 		const found = await Promise.race([findGpu(gpu), late]);
