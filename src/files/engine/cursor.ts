@@ -1,6 +1,6 @@
 import { readUnit, unitBytes } from "./bytes";
 import { BLOCK, type DictSections, DF_BYTE, header, IN_BLOCK, readHeader, ROW } from "./dict";
-import { skipPosting } from "./postings";
+import type { PostingSource } from "./source";
 
 /**
  * A merge's readers of its parts' dictionaries: each part read in order by a cursor of its own, with its
@@ -28,7 +28,7 @@ export class DictCursor {
 	constructor(
 		private readonly s: DictSections,
 		readonly size: number,
-		private readonly postings: Uint8Array,
+		private readonly postings: Pick<PostingSource, "skip">,
 	) {}
 
 	/** The dictionary's term bytes (`textFrom`, `textTo` are in them). */
@@ -70,7 +70,7 @@ export class DictCursor {
 		}
 		this.df = df;
 		this.postingStart = this.postingEnd;
-		if (df === 1) this.postingEnd = skipPosting(this.postings, this.postingStart);
+		if (df === 1) this.postingEnd = this.postings.skip(this.postingStart);
 		else {
 			const c = this.s.counts;
 			let q = this.count;

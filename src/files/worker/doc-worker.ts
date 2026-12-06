@@ -5,49 +5,37 @@
  * (a Web Lock); another only reads it. Files are read by the extraction pool, nested workers started
  * from the source the main thread sends at open; this worker holds no reader code.
  */
-import { ExtractionPool, type PoolWorkerLike, poolSize } from "../pool/pool";
-import { READER_CATALOG } from "../readers/catalog";
+import type { PoolWorkerLike } from "../pool/pool";
 import { drainOrder } from "./drain";
+import { indexOpener } from "./index-open";
 import type { DocAnswer, DocAsk, DocAskAnswer, DocConfig, DocEnvelope, DocRequest } from "./protocol";
-import { catalogOf, DocRouter } from "./router";
-import { idbDocStore, memoryDocStore } from "./store";
+import type { DocRouter } from "./router";
+import { timers } from "./timers";
+import { vaultStore } from "./vault-store";
+import type { Locks } from "./writer-lock";
 
 type Scope = {
 	onmessage: ((e: MessageEvent<DocEnvelope>) => void) | null;
 	postMessage(msg: DocAnswer, transfer?: Transferable[]): void;
-	setTimeout(fn: () => void, ms: number): number;
 };
 const scope = self as unknown as Scope;
 
-type Locks = {
-	request(name: string, opts: { ifAvailable: boolean }, fn: (lock: unknown) => Promise<void> | void): Promise<void>;
-};
-
-/** Whether this window may write the vault's files index: it holds the lock until the worker ends. */
-const writerLock = (name: string): Promise<boolean> => {
-	const locks = (navigator as unknown as { locks?: Locks }).locks;
-	if (!locks) return Promise.resolve(true);
-	return new Promise((resolve) => {
-		void locks.request(name, { ifAvailable: true }, (lock) => {
-			resolve(!!lock);
-			// Held for the worker's life.
-			return lock ? new Promise<void>(() => {}) : undefined;
-		});
-	});
-};
+/** This worker cannot go on as it is: the main thread ends it, and the next use starts another. */
+const ended = (reason: string): void => scope.postMessage({ event: "ended", reason });
 
 let router: DocRouter | null = null;
-let opening: Promise<DocRouter> | null = null;
 
 /** Progress news at most this often while the index changes; the last state always goes out. */
 const PROGRESS_MS = 400;
-let progressTimer: number | null = null;
+/** Whether progress news is already set to go out. */
+let progressDue = false;
 let progressAt = 0;
 const progress = (): void => {
-	if (progressTimer !== null) return;
+	if (progressDue) return;
+	progressDue = true;
 	const wait = Math.max(0, progressAt + PROGRESS_MS - performance.now());
-	progressTimer = scope.setTimeout(() => {
-		progressTimer = null;
+	timers().setTimeout(() => {
+		progressDue = false;
 		progressAt = performance.now();
 		if (router) scope.postMessage({ event: "progress", stats: router.stats() });
 	}, wait);
@@ -81,33 +69,20 @@ const spawner = (code: string): (() => PoolWorkerLike) => {
 	return () => new Worker(url, { name: "jet-search-extract" }) as unknown as PoolWorkerLike;
 };
 
-const open = (vaultId: string, poolCode: string | undefined, config: DocConfig = {}): Promise<DocRouter> =>
-	(opening ??= (async () => {
-		if (!poolCode || typeof Worker === "undefined")
-			throw new Error("Jet Search: extraction workers cannot start here");
-		const writer = await writerLock(`jet-docs/${vaultId}`);
-		const pool = new ExtractionPool({
-			spawn: spawner(poolCode),
-			size: config.workers ?? poolSize(navigator.hardwareConcurrency),
-		});
-		const r = new DocRouter({
-			store: typeof indexedDB === "undefined" ? memoryDocStore() : idbDocStore(vaultId),
-			// Known without an extraction worker: none starts before a file is to be read.
-			registry: catalogOf(READER_CATALOG),
-			pool,
-			readBinary: readOnMain,
-			...(config.onlineOnly ? { onlineOnly: onlineOnMain } : {}),
-			writer,
-			...(config.maxFileBytes !== undefined ? { maxFileBytes: config.maxFileBytes } : {}),
-			...(config.legacy ? { legacy: true } : {}),
-			...(config.never ? { never: config.never } : {}),
-			onProgress: progress,
-		});
-		if (config.stemming) r.engine.configure({ stemming: config.stemming });
-		await r.open();
-		router = r;
-		return r;
-	})());
+/** The index opened, once per worker (see `indexOpener`); its router kept for every other request. */
+const opener = indexOpener({
+	locks: (navigator as unknown as { locks?: Locks }).locks,
+	spawner: typeof Worker === "undefined" ? null : spawner,
+	cores: navigator.hardwareConcurrency,
+	store: (vaultId, opts) =>
+		vaultStore(vaultId, { idb: typeof indexedDB === "undefined" ? undefined : indexedDB, ...opts }),
+	readBinary: readOnMain,
+	onlineOnly: onlineOnMain,
+	onProgress: progress,
+	ended,
+});
+const open = async (vaultId: string, poolCode: string | undefined, config?: DocConfig): Promise<DocRouter> =>
+	(router = await opener(vaultId, poolCode, config));
 
 const handle = async (req: DocRequest): Promise<unknown> => {
 	if (req.op === "docs:open") return (await open(req.vaultId, req.poolCode, req.config)).stats();
@@ -193,7 +168,7 @@ const drain = (): void => {
 			scope.postMessage({ id, result: { seq: req.seq, hits: [], terms: [], ms: 0, stale: true } });
 	for (const { id, req } of now) answer(id, handle(req));
 	// A timer set now fires before any drain a later message sets, so the order of writes is kept.
-	if (later.length) scope.setTimeout(() => later.forEach(({ id, req }) => answer(id, handle(req))), 0);
+	if (later.length) timers().setTimeout(() => later.forEach(({ id, req }) => answer(id, handle(req))), 0);
 };
 
 scope.onmessage = (e) => {
@@ -204,5 +179,5 @@ scope.onmessage = (e) => {
 	queue.push(m);
 	if (scheduled) return;
 	scheduled = true;
-	scope.setTimeout(drain, 0);
+	timers().setTimeout(drain, 0);
 };

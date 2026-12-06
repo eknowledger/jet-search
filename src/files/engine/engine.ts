@@ -18,6 +18,7 @@ import {
 	mergeSteps,
 	UnitKind,
 } from "./segment";
+import type { PostingSource } from "./source";
 
 /**
  * The files engine: segments of units (pages and meta units) with tombstones by file, searched with
@@ -252,8 +253,8 @@ const better = (a: Candidate, b: Candidate): boolean =>
 	a.matched !== b.matched ? a.matched > b.matched : a.score > b.score;
 const scoreOnly = (a: Candidate, b: Candidate): boolean => a.score > b.score;
 
-/** The state to save: each segment's buffer and the ids of its dead files. */
-export type DocEngineState = { segments: ArrayBuffer[]; dead: number[][] };
+/** The state to save: each segment's buffer and postings, and the ids of its dead files. */
+export type DocEngineState = { segments: Array<{ head: ArrayBuffer; postings: PostingSource }>; dead: number[][] };
 
 export class DocEngine {
 	private config: DocEngineConfig = { stemming: [] };
@@ -299,9 +300,9 @@ export class DocEngine {
 	/** `add` in steps: queries may run between them and see the files once it returns. */
 	*addSteps(files: readonly DocFileInput[], chunk?: number): Generator<void, void> {
 		if (!files.length) return;
-		const buf = yield* buildSteps(files, chunk);
+		const bytes = yield* buildSteps(files, chunk);
 		for (const f of files) this.delete(f.fileId);
-		this.addPart(new DocSegment(buf));
+		this.addPart(DocSegment.of(bytes));
 	}
 
 	delete(fileId: number): void {
@@ -332,8 +333,7 @@ export class DocEngine {
 		if (chosen.length === 1 && !(chosen[0] as Part).deadFiles) return;
 		if (!chosen.length) return;
 		const inputs: DocMergePart[] = chosen.map((p) => ({ seg: p.seg, dead: p.dead.slice() }));
-		const buf = yield* mergeSteps(inputs, chunk);
-		const seg = new DocSegment(buf);
+		const seg = DocSegment.of(yield* mergeSteps(inputs, chunk));
 		// Swap in: files of the merged parts move to the new segment; any that died meanwhile stay dead.
 		const keep = this.parts.filter((p) => !chosen.includes(p));
 		const order = this.parts.filter((p) => keep.includes(p) || p === chosen[0]);
@@ -355,7 +355,7 @@ export class DocEngine {
 
 	save(): DocEngineState {
 		return {
-			segments: this.parts.map((p) => p.seg.buffer),
+			segments: this.parts.map((p) => ({ head: p.seg.buffer, postings: p.seg.postings })),
 			dead: this.parts.map((p) => {
 				const out: number[] = [];
 				for (let f = 0; f < p.seg.fileCount; f++) if (p.dead[f]) out.push(p.seg.fileId[f] as number);
@@ -369,8 +369,8 @@ export class DocEngine {
 		this.ids.clear();
 		// The saved dead lists say which copy of a file is live, whatever the order: a merge puts its new
 		// segment in its first part's place, which can be before an older segment holding the file's dead copy.
-		state.segments.forEach((buf, i) => {
-			const part = this.newPart(new DocSegment(buf));
+		state.segments.forEach(({ head, postings }, i) => {
+			const part = this.newPart(new DocSegment(head, postings));
 			this.parts.push(part);
 			const dead = new Set(state.dead[i] ?? []);
 			for (let f = 0; f < part.seg.fileCount; f++) {
@@ -387,12 +387,14 @@ export class DocEngine {
 	}
 
 	/**
-	 * Let go of each segment's query scratch (about 26 bytes a unit, 80 a file) until the next query, which
-	 * makes it again: for an index left alone a while, when all of it takes `minBytes` or more.
+	 * Let go of each segment's query scratch (about 26 bytes a unit, 80 a file) and what reading its postings
+	 * holds until the next query, which makes them again: for an index left alone a while.
 	 */
-	rest(minBytes = 0): void {
-		if (this.scratchBytes < minBytes) return;
-		for (const p of this.parts) p.scratch = null;
+	rest(): void {
+		for (const p of this.parts) {
+			p.scratch = null;
+			p.seg.postings.rest();
+		}
 	}
 
 	/** Bytes of query scratch held now. */
@@ -500,9 +502,11 @@ export class DocEngine {
 				for (const [p, t] of x.at) {
 					const { seg, dead } = parts[p] as Part;
 					const s = (parts[p] as Part).scratch as Scratch;
-					const post = seg.postings;
-					let pos = seg.table.postingStart(t);
-					const end = seg.table.postingEnd(t);
+					const from = seg.table.postingStart(t);
+					const to = seg.table.postingEnd(t);
+					let pos = seg.postings.read(from, to);
+					const post = seg.postings.bytes;
+					const end = pos + to - from;
 					let u = -1;
 					while (pos < end) {
 						// A posting as `readPosting` reads it (see `postings.ts`), with locals: this loop runs for every

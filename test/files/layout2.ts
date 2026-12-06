@@ -1,4 +1,5 @@
-import { DocSegment, MAGIC } from "../../src/files/engine/segment";
+import { type DocSegment, MAGIC } from "../../src/files/engine/segment";
+import { readView } from "../../src/files/engine/source";
 import { OLD, OLD_HEAD, OLD_HEADER_WORDS, OLD_VERSION } from "../../src/files/engine/upgrade";
 
 /**
@@ -7,8 +8,7 @@ import { OLD, OLD_HEAD, OLD_HEADER_WORDS, OLD_VERSION } from "../../src/files/en
  * offsets), the terms as one UTF-8 string with code-unit offsets, df and posting offsets per term, then
  * the postings, units and files as the current layout keeps them.
  */
-export const asLayout2 = (buf: ArrayBuffer): ArrayBuffer => {
-	const seg = new DocSegment(buf);
+export const asLayout2 = (seg: DocSegment): ArrayBuffer => {
 	const T = seg.termCount;
 	const terms = Array.from({ length: T }, (_, t) => seg.table.term(t));
 	const offsets = new Uint32Array(T + 1);
@@ -23,7 +23,7 @@ export const asLayout2 = (buf: ArrayBuffer): ArrayBuffer => {
 	sections[OLD.termBytes] = text;
 	sections[OLD.df] = df;
 	sections[OLD.postingOff] = postingOff;
-	sections[OLD.postings] = seg.postings;
+	sections[OLD.postings] = readView(seg.postings, 0, seg.postings.byteLength);
 	sections[OLD.unitLen] = seg.unitLen;
 	sections[OLD.unitFile] = seg.unitFile;
 	sections[OLD.unitNo] = seg.unitNo;

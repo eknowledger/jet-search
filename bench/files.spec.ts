@@ -19,8 +19,10 @@ import {
 	type DocFileInput,
 	DocSegment,
 	mergeDocSegments,
+	type SegmentBytes,
 	UnitKind,
 } from "../src/files/engine/segment";
+import { loadIndex, saveIndex } from "./saved-index";
 
 const args = process.argv.slice(2);
 const target = Number(args.find((a) => /^\d+$/.test(a)) ?? 10_000_000);
@@ -139,6 +141,9 @@ const fileInput = (f: number): DocFileInput => {
 	return { fileId: f, kind: 1, mtime: f, size: 1000, count: starts.length - 1, units: list };
 };
 
+/** Whether two byte arrays hold the same bytes. */
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+
 const at = (f: string): string | undefined => {
 	const i = args.indexOf(f);
 	return i >= 0 ? args[i + 1] : undefined;
@@ -151,7 +156,7 @@ const result: Record<string, unknown> = {
 	corpus: corpusDir ? "corpus" : "synthetic",
 };
 gc();
-const segs: ArrayBuffer[] = [];
+const segs: SegmentBytes[] = [];
 let batch: DocFileInput[] = [];
 let batchTokens = 0;
 let buildMs = 0;
@@ -170,18 +175,16 @@ for (let f = 0; f < files.length && !at("--index"); f++) {
 gc();
 let s = now();
 const saved = at("--index");
-const merged = saved
-	? new Uint8Array(readFileSync(saved)).buffer
-	: mergeDocSegments(segs.map((b) => ({ seg: new DocSegment(b), dead: null })));
+const merged = saved ? loadIndex(saved) : mergeDocSegments(segs.map((b) => ({ seg: DocSegment.of(b), dead: null })));
 const mergeMs = now() - s;
 // The merge the worker does most: its small segments, four at a time.
 gc();
 s = now();
-if (segs.length >= 4) mergeDocSegments(segs.slice(0, 4).map((b) => ({ seg: new DocSegment(b), dead: null })));
+if (segs.length >= 4) mergeDocSegments(segs.slice(0, 4).map((b) => ({ seg: DocSegment.of(b), dead: null })));
 const merge4Ms = segs.length >= 4 ? now() - s : 0;
 const saveTo = at("--save");
-if (saveTo) writeFileSync(saveTo, new Uint8Array(merged));
-const seg = new DocSegment(merged);
+if (saveTo) saveIndex(saveTo, merged);
+const seg = DocSegment.of(merged);
 result.build = {
 	segments: segs.length,
 	buildMs: Math.round(buildMs),
@@ -189,7 +192,7 @@ result.build = {
 	merge4Ms: Math.round(merge4Ms),
 };
 result.size = {
-	MiB: mib(merged.byteLength),
+	MiB: mib(merged.head.byteLength + merged.postings.byteLength),
 	postingsMiB: mib(seg.postings.byteLength),
 	terms: seg.termCount,
 	units: seg.unitCount,
@@ -200,16 +203,15 @@ if (flag("--verify")) {
 	gc();
 	s = now();
 	const whole = buildDocSegment(Array.from({ length: files.length }, (_, f) => fileInput(f)));
-	const a = new Uint8Array(whole);
-	const b = new Uint8Array(merged);
-	let same = a.length === b.length;
-	for (let i = 0; same && i < a.length; i++) if (a[i] !== b[i]) same = false;
+	const same =
+		sameBytes(new Uint8Array(whole.head), new Uint8Array(merged.head)) &&
+		sameBytes(whole.postings, merged.postings);
 	result.verify = { mergeIdenticalToBuild: same, wholeBuildMs: Math.round(now() - s) };
 	console.log("verify", result.verify);
 }
 
 const engine = new DocEngine();
-engine.load({ segments: [merged], dead: [[]] });
+engine.load({ segments: [{ head: seg.buffer, postings: seg.postings }], dead: [[]] });
 const q = (words: string[], lastIsPrefix = false): Query => ({ words, excluded: [], phrases: [], lastIsPrefix });
 s = now();
 engine.query(q([vocab[corpus.tokens[0] as number] as string]));
@@ -381,7 +383,7 @@ if (flag("--parity")) {
 }
 
 result.gates = {
-	sizeUnder70MiB: mib(merged.byteLength) <= 70,
+	sizeUnder70MiB: (result.size as { MiB: number }).MiB <= 70,
 	p95Under10ms: worst < 10,
 	...(result.verify
 		? { mergeIdenticalToBuild: (result.verify as { mergeIdenticalToBuild: boolean }).mergeIdenticalToBuild }

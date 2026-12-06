@@ -95,6 +95,12 @@ export type DocConfig = {
 	stemming?: StemLanguage[];
 	/** The window can tell a file stored online only: ask before each read (macOS). */
 	onlineOnly?: boolean;
+	/**
+	 * The index failed to open again and again: a failure of its postings files is taken for files
+	 * missing, those segments left out and their files read again (files that work are used as ever).
+	 * Only where the worker writes: a window that only reads fails and is tried again.
+	 */
+	lastResort?: boolean;
 };
 
 /** OCR's text for some pages of a file (or a picture's unit 1), and the pages it has done (text found or not). */
@@ -202,8 +208,11 @@ export type DocEnvelope = { id: number; req: DocRequest } | DocAskAnswer;
 /** Doc worker to main thread: an answer, an ask of its own, or news of the index (progress, pause, a commit). */
 export type DocAnswer = { id: number; result?: unknown; error?: string } | DocAsk | DocEvent;
 
-/** Sent when the index's state moves on (at most a few times a second, and once when the work stops). */
-export type DocEvent = { event: "progress"; stats: DocStats };
+/**
+ * Sent when the index's state moves on (at most a few times a second, and once when the work stops), or
+ * when the worker cannot go on (its database taken by a newer version): the main thread then ends it.
+ */
+export type DocEvent = { event: "progress"; stats: DocStats } | { event: "ended"; reason: string };
 
 /**
  * The doc worker asks the main thread to read a file it could not fetch (below 50 MB), or, before a read,

@@ -7,7 +7,10 @@ import { K1 } from "../../src/engine/segment";
 import { ALL_LANGUAGES, languageBit } from "../../src/engine/language";
 import { type DocHit, type DocHitUnit, DocEngine } from "../../src/files/engine/engine";
 import { dehyphenate, docInput, MAX_FILE_TERMS } from "../../src/files/engine/input";
+import { filePostings, memoryPostings, ReadBuffer, readView } from "../../src/files/engine/source";
+import { bytes } from "./segment-bytes";
 import { corpus } from "./corpus";
+import { countingFile } from "./postings-file";
 import {
 	buildDocSegment,
 	buildSteps,
@@ -65,7 +68,6 @@ const input = (id: number, pages: readonly string[], name = `file${id}`, kind = 
 		},
 	);
 
-const bytes = (b: ArrayBuffer): Uint8Array => new Uint8Array(b);
 /** A segment's terms, in order. */
 const termsOf = (seg: DocSegment): string[] => Array.from({ length: seg.termCount }, (_, t) => seg.table.term(t));
 
@@ -96,7 +98,7 @@ describe("files segment", () => {
 				units: [{ n: 1, kind: UnitKind.body, terms: ["beta"] }],
 			},
 		];
-		const seg = new DocSegment(buildDocSegment(files));
+		const seg = DocSegment.of(buildDocSegment(files));
 		expect([seg.fileCount, seg.unitCount]).toEqual([2, 4]);
 		expect(termsOf(seg)).toEqual(["alpha", "beta", "gamma", "guide", "lantern"]);
 		expect(termsOf(seg).map((_, t) => seg.table.df(t))).toEqual([1, 2, 1, 1, 1]);
@@ -119,7 +121,9 @@ describe("files segment", () => {
 		expect([...seg.fileMtime]).toEqual([1234.5, 1]);
 		expect([...seg.fileLen]).toEqual([305, 1]);
 		expect([...seg.stats]).toEqual([304, 3, 2, 1, 306, 2]);
-		expect(() => new DocSegment(new ArrayBuffer(256))).toThrow(/not a Jet files index/);
+		expect(() => new DocSegment(new ArrayBuffer(256), memoryPostings(new Uint8Array(0)))).toThrow(
+			/not a Jet files index/,
+		);
 	});
 
 	it("is the same when built in small steps", () => {
@@ -154,7 +158,7 @@ describe("files segment", () => {
 		let y = once.next();
 		while (!y.done) y = once.next();
 		expect(bytes(x.value)).toEqual(bytes(y.value));
-		expect(termsOf(new DocSegment(x.value))).toEqual([...terms].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+		expect(termsOf(DocSegment.of(x.value))).toEqual([...terms].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
 	});
 });
 
@@ -165,7 +169,7 @@ describe("files merge", () => {
 			const cuts = [0, 7, 8, 25, 40];
 			const parts = cuts
 				.slice(1)
-				.map((c, i) => ({ seg: new DocSegment(buildDocSegment(files.slice(cuts[i], c))), dead: null }));
+				.map((c, i) => ({ seg: DocSegment.of(buildDocSegment(files.slice(cuts[i], c))), dead: null }));
 			expect(bytes(mergeDocSegments(parts))).toEqual(bytes(buildDocSegment(files)));
 		}
 	});
@@ -175,7 +179,7 @@ describe("files merge", () => {
 		for (const k of [1, 2, 3, 5, 6, 12]) {
 			const per = Math.ceil(c.files.length / k);
 			const parts = Array.from({ length: k }, (_, i) => ({
-				seg: new DocSegment(buildDocSegment(c.files.slice(i * per, (i + 1) * per))),
+				seg: DocSegment.of(buildDocSegment(c.files.slice(i * per, (i + 1) * per))),
 				dead: null,
 			}));
 			expect(bytes(mergeDocSegments(parts))).toEqual(bytes(buildDocSegment(c.files)));
@@ -195,18 +199,18 @@ describe("files merge", () => {
 			const deadB = Uint8Array.from(b, () => (r() < 0.3 ? 1 : 0));
 			const live = [...a.filter((_, i) => !deadA[i]), ...b.filter((_, i) => !deadB[i])];
 			const merged = mergeDocSegments([
-				{ seg: new DocSegment(buildDocSegment(a)), dead: deadA },
-				{ seg: new DocSegment(buildDocSegment(b)), dead: deadB },
+				{ seg: DocSegment.of(buildDocSegment(a)), dead: deadA },
+				{ seg: DocSegment.of(buildDocSegment(b)), dead: deadB },
 			]);
 			expect(bytes(merged)).toEqual(bytes(buildDocSegment(live)));
-			expect(termsOf(new DocSegment(merged))).not.toContain("uniqueword");
+			expect(termsOf(DocSegment.of(merged))).not.toContain("uniqueword");
 		}
 	});
 
 	it("gives the same bytes in small steps", () => {
 		const files = randomFiles(21, 20).map((f) => input(f.id, f.pages));
 		const parts = [files.slice(0, 10), files.slice(10)].map((x) => ({
-			seg: new DocSegment(buildDocSegment(x)),
+			seg: DocSegment.of(buildDocSegment(x)),
 			dead: null,
 		}));
 		const g = mergeSteps(parts, 20);
@@ -227,7 +231,7 @@ describe("files languages", () => {
 
 	it("keeps each file's languages from its pages, not its name, through a merge", () => {
 		const files = [input(1, [FR, FR], "Thursday meeting notes"), input(2, [EN]), input(3, ["Walnut kiosk"])];
-		const seg = new DocSegment(buildDocSegment(files));
+		const seg = DocSegment.of(buildDocSegment(files));
 		const fr = languageBit("fr");
 		const en = languageBit("en");
 		expect([seg.fileLangs[0]! & (fr | en), seg.fileLangs[1]! & (fr | en), seg.fileLangs[2]]).toEqual([
@@ -235,7 +239,7 @@ describe("files languages", () => {
 			en,
 			ALL_LANGUAGES,
 		]);
-		const merged = new DocSegment(mergeDocSegments([{ seg, dead: Uint8Array.of(1, 0, 0) }]));
+		const merged = DocSegment.of(mergeDocSegments([{ seg, dead: Uint8Array.of(1, 0, 0) }]));
 		expect([...merged.fileLangs]).toEqual([seg.fileLangs[1], seg.fileLangs[2]]);
 	});
 
@@ -427,8 +431,8 @@ describe("files engine updates", () => {
 			}
 		return out;
 	})();
-	const answers = (e: DocEngine): string[] =>
-		queries.map((q) =>
+	const answers = (e: DocEngine, of: readonly string[] = queries): string[] =>
+		of.map((q) =>
 			JSON.stringify(
 				search(e, q, { limit: 10 }).map((h) => [h.fileId, h.units.map((u) => u.n), h.score.toFixed(4)]),
 			),
@@ -442,13 +446,86 @@ describe("files engine updates", () => {
 		const before = answers(e);
 		const units = e.segments.reduce((n, s) => n + s.unitCount, 0);
 		expect(e.scratchBytes).toBeGreaterThan(units * 26);
-		// Only when it takes that much.
-		const bytes = e.scratchBytes;
-		e.rest(bytes + 1);
-		expect(e.scratchBytes).toBe(bytes);
-		e.rest(bytes);
+		e.rest();
 		expect(e.scratchBytes).toBe(0);
 		expect(answers(e)).toEqual(before);
+	});
+
+	it("answers the same and merges to the same bytes with its postings read from files, reading only what it needs", () => {
+		const mem = new DocEngine();
+		for (let i = 0; i < files.length; i += 10) mem.add(files.slice(i, i + 10));
+		const before = answers(mem);
+		const onFiles = new DocEngine();
+		onFiles.load(mem.save());
+		const buffer = new ReadBuffer();
+		const opened = onFiles.segments.map((seg) => {
+			const bytes = readView(seg.postings, 0, seg.postings.byteLength).slice();
+			const file = countingFile(bytes);
+			seg.usePostings(filePostings(file, bytes.length, buffer));
+			return { file, bytes: bytes.length };
+		});
+		expect(answers(onFiles)).toEqual(before);
+		// A word no file holds reads nothing.
+		const read = (): number => opened.reduce((n, f) => n + f.file.bytesRead, 0);
+		const from = read();
+		expect(search(onFiles, "zqxjv")).toEqual([]);
+		expect(read()).toBe(from);
+		onFiles.rest();
+		expect(buffer.byteLength).toBe(0);
+		expect(answers(onFiles)).toEqual(before);
+		// A merge reads its parts in order from the files, and writes what one from memory writes.
+		mem.merge(true);
+		onFiles.merge(true);
+		const [a, b] = [mem.segments[0], onFiles.segments[0]] as [DocSegment, DocSegment];
+		expect(bytes({ head: b.buffer, postings: b.postings })).toEqual(
+			bytes({ head: a.buffer, postings: a.postings }),
+		);
+		expect(answers(onFiles)).toEqual(before);
+	});
+
+	it("merges parts read from files to the bytes a merge in memory writes, with queries between its steps", () => {
+		const mem = new DocEngine();
+		for (let i = 0; i < files.length; i += 6) mem.add(files.slice(i, i + 6));
+		const before = answers(mem);
+		const onFiles = new DocEngine();
+		onFiles.load(mem.save());
+		const buffer = new ReadBuffer();
+		for (const seg of onFiles.segments) {
+			const bytes = readView(seg.postings, 0, seg.postings.byteLength).slice();
+			seg.usePostings(filePostings(countingFile(bytes), bytes.length, buffer));
+		}
+		mem.merge(true);
+		// Each query between the steps reads lists into the buffer the parts share, and skips postings.
+		const g = onFiles.mergeSteps(true, 20);
+		let steps = 0;
+		for (let step = g.next(); !step.done; step = g.next()) {
+			const k = steps++ % queries.length;
+			expect(answers(onFiles, [queries[k] as string])).toEqual([before[k]]);
+		}
+		expect(steps).toBeGreaterThan(10);
+		const [a, b] = [mem.segments[0], onFiles.segments[0]] as [DocSegment, DocSegment];
+		expect(onFiles.segments).toHaveLength(1);
+		expect(bytes({ head: b.buffer, postings: b.postings })).toEqual(
+			bytes({ head: a.buffer, postings: a.postings }),
+		);
+		expect(answers(onFiles)).toEqual(before);
+	});
+
+	it("reads a rare word's list and a few kilobytes around it from a file, not the file", () => {
+		const { files: many } = corpus(11, 400);
+		const e = new DocEngine();
+		e.add(many);
+		const seg = e.segments[0] as DocSegment;
+		const bytes = readView(seg.postings, 0, seg.postings.byteLength).slice();
+		const file = countingFile(bytes);
+		seg.usePostings(filePostings(file, bytes.length, new ReadBuffer()));
+		// A word one file holds once.
+		let t = 0;
+		while (seg.table.df(t) !== 1 || !/^[a-z]{6,}$/.test(seg.table.term(t))) t++;
+		expect(search(e, `${seg.table.term(t)} `).length).toBeGreaterThan(0);
+		expect(file.bytesRead).toBeGreaterThan(0);
+		expect(file.bytesRead).toBeLessThanOrEqual(seg.table.postingEnd(t) - seg.table.postingStart(t) + 2 * 4096);
+		expect(bytes.length).toBeGreaterThan(10 * file.bytesRead);
 	});
 
 	it("answers the same after batches are merged, and after a save and load", () => {

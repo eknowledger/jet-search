@@ -1,9 +1,10 @@
 import { hebrewAbbreviations, runPhrases } from "../../engine/analyzer";
 import { parseQuery } from "../../engine/query";
 import { cutExcerpt, hasPhrase } from "../../excerpt/excerpt";
-import { DocEngine } from "../engine/engine";
+import { DocEngine, type DocEngineState } from "../engine/engine";
 import { type DocFileInput, DocSegment, UnitKind } from "../engine/segment";
 import { docInput, docInputSteps } from "../engine/input";
+import { memoryPostings } from "../engine/source";
 import { current, upgradable, upgradeSteps } from "../engine/upgrade";
 import { type KeyedList, keysOf, unionKeys } from "../engine/steps";
 import { FALLBACK_MAX_BYTES, limitsFor, readCost, readsByRanges, sizeLimit } from "../pool/budget";
@@ -26,12 +27,13 @@ import type {
 	SkippedFile,
 } from "./protocol";
 import { ReadQueue } from "./queue";
-import type { Commit, DocStore, FileRow, Manifest, Opened } from "./store";
+import type { Commit, DocStore, FileRow, Manifest, Opened, SegmentRecord, StoredSegment } from "./store";
 import { wordsFor } from "../meaning/question";
 import { isQuestion } from "../../meaning/question";
 import { FIRST_SCRIPT_LETTER, type FoundLang, LanguageCount } from "../ocr/detect";
 import { MeaningRoute } from "../meaning/route";
 import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackText } from "./textstore";
+import { timers, wait } from "./timers";
 
 /**
  * The doc worker's logic, without the Worker object (tests drive it directly): the files table and
@@ -61,21 +63,17 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
  * 5: an Office or EPUB file's author, publisher and description in the properties unit too.
  * 6: each file's languages, for word forms.
  * 7: the terms in blocks read from the bytes (not decoded at open), and the terms found by their ending.
+ * 8: the postings kept apart from the segments' buffers, in files of their own where there can be such.
  */
-export const DOC_INDEX_VERSION = 7;
-/** An index of this version is rewritten in this one at open (its segments' layout), not read again. */
-const UPGRADABLE_VERSION = 6;
+export const DOC_INDEX_VERSION = 8;
+/** An index of these versions is rewritten in this one at open (its segments' layout), not read again. */
+const UPGRADABLE_VERSIONS: readonly number[] = [6, 7];
 /**
- * After this long without a query the engine lets go of its query scratch, when it takes `REST_BYTES` or
- * more; the next query makes it again.
+ * After this long without a query the engine lets go of its query scratch; the next query makes it again.
+ * That costs the first query after a pause about 1 ms at 65,000 pages (1.8 MB of scratch), 5 ms at a
+ * million (26 MB) and 14 ms at 3 million (78 MB): little beside the memory an index left alone keeps.
  */
 export const REST_MS = 60_000;
-/**
- * Scratch this big is let go when the engine rests: 16 MB, about 600,000 pages. Making it again costs
- * the next query about 1.3 ms at 300,000 pages (8 MB), 5 ms at a million (26 MB) and 14 ms at 3 million
- * (78 MB); at 65,000 pages (1.8 MB) it would cost 1 to 3 ms to save next to nothing.
- */
-export const REST_BYTES = 16 * 1024 * 1024;
 /** Rows recorded per step of a catch-up or a change: 2,000 at once held a query for about 20 ms. */
 const UPSERT_STEP = 250;
 
@@ -155,11 +153,7 @@ export type DocRouterDeps = {
 	writer?: boolean;
 	/** Call `fn` in about `ms` (the engine's scratch is let go once queries stop). */
 	later?: (fn: () => void, ms: number) => void;
-	/** Query scratch let go when the engine rests: this big or bigger (see `REST_BYTES`). */
-	restBytes?: number;
 };
-
-type Timers = { setTimeout(fn: () => void, ms: number): unknown };
 
 type Parsed = {
 	row: FileRow;
@@ -214,6 +208,9 @@ const partReason = (r: FileReadResult): SkipReason | undefined => {
 	if (r.flags.includes("truncated")) return "over-text";
 	return undefined;
 };
+
+/** A segment to store, as the engine holds it. */
+const recordOf = (seg: DocSegment): SegmentRecord => ({ head: seg.buffer, postings: seg.postings });
 
 const statOf = (row: FileRow) => ({ fileId: row.id, path: row.path, kind: row.kind, mtime: row.mtime, size: row.size });
 
@@ -277,7 +274,7 @@ export class DocRouter {
 	constructor(deps: DocRouterDeps) {
 		this.d = {
 			// A macrotask, so messages waiting in the worker are handled first (a worker has no window).
-			yieldNow: () => new Promise((r) => (self as unknown as Timers).setTimeout(r, 0)),
+			yieldNow: () => wait(0),
 			now: () => performance.now(),
 			limits: {},
 			budgetMs: 2,
@@ -287,8 +284,7 @@ export class DocRouter {
 			batchTerms: BATCH_TERMS,
 			chunk: 20_000,
 			writer: true,
-			later: (fn, ms) => (self as unknown as Timers).setTimeout(fn, ms),
-			restBytes: REST_BYTES,
+			later: (fn, ms) => timers().setTimeout(fn, ms),
 			...deps,
 		};
 		this.neverPaths = new Set(deps.never ?? []);
@@ -347,35 +343,40 @@ export class DocRouter {
 
 	private async load(): Promise<void> {
 		const o = await this.d.store.open();
+		// Segment ids go on from every id stored: a postings file removed may still be open in another window.
+		let nextSegment = o.manifest?.nextSegment ?? 1;
+		for (const k of [...o.segments.keys(), ...o.orphans]) nextSegment = Math.max(nextSegment, k + 1);
 		if (o.manifest && (o.manifest.version !== DOC_INDEX_VERSION || o.manifest.upgrading)) {
 			// Rewritten in this layout from its own bytes (or on from where a closed window left that), nothing
 			// read again. Another layout, or one that cannot be rewritten (a segment cut short, no room to store
 			// it): start again, the files read again.
-			const upgradable = o.manifest.version === UPGRADABLE_VERSION || o.manifest.version === DOC_INDEX_VERSION;
+			const upgradable =
+				UPGRADABLE_VERSIONS.includes(o.manifest.version) || o.manifest.version === DOC_INDEX_VERSION;
 			const kept =
 				upgradable &&
 				(await this.upgrade(o).then(
 					() => true,
 					() => false,
 				));
-			if (!kept) {
-				await this.d.store.clear();
-				return;
-			}
+			if (!kept) return this.startAgain(o, nextSegment);
 		}
 		let nextFile = o.manifest?.nextFile ?? 1;
-		let nextSegment = o.manifest?.nextSegment ?? 1;
 		for (const r of o.files) nextFile = Math.max(nextFile, r.id + 1);
-		for (const k of [...o.segments.keys(), ...o.orphans]) nextSegment = Math.max(nextSegment, k + 1);
 		this.manifest = { ...(o.manifest ?? this.manifest), nextFile, nextSegment };
 		this.updatedAt = o.manifest?.updatedAt ?? null;
-		const segments: ArrayBuffer[] = [];
+		const segments: DocEngineState["segments"] = [];
 		const dead: number[][] = [];
 		const ids: number[] = [];
 		(o.manifest?.segments ?? []).forEach((id, i) => {
-			const buf = o.segments.get(id);
-			if (!buf) return;
-			segments.push(buf);
+			const stored = o.segments.get(id);
+			if (!stored) return;
+			// Postings missing (or not this segment's): it is left out, as one whose buffer is missing, and
+			// its files read again.
+			if (!stored.postings) {
+				o.orphans.push(id);
+				return;
+			}
+			segments.push({ head: stored.buffer, postings: stored.postings });
 			dead.push(o.manifest?.dead[i] ?? []);
 			ids.push(id);
 		});
@@ -383,10 +384,7 @@ export class DocRouter {
 			this.engine.load({ segments, dead });
 		} catch {
 			// A segment that cannot be read (cut short, or not a files segment): start again, the files read again.
-			await this.d.store.clear();
-			this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment: 1 };
-			this.updatedAt = null;
-			return;
+			return this.startAgain(o, nextSegment);
 		}
 		this.commits++;
 		this.engine.segments.forEach((s, i) => this.segIds.set(s, ids[i] as number));
@@ -433,31 +431,47 @@ export class DocRouter {
 	}
 
 	/**
-	 * An index of the version before this one: its segments rewritten in this layout, in steps. Each is
-	 * stored as soon as it is rewritten, marked as an upgrade under way (`upgrading`, with this version, so
-	 * an older plugin starts it again), so a window closed halfway carries on from there; the mark goes
-	 * last. Each old segment's bytes are let go as its rewrite replaces them (the store opened them all).
-	 * Its files, text and OCR results stay as they are. Throws when a segment is in neither layout or
-	 * cannot be read or stored (the index is then started again).
+	 * The index opened as `o` dropped, to be read again from the files; segment ids go on from `nextSegment`.
+	 * Only the writer clears what is stored: a window that only reads searches nothing until its worker
+	 * starts again and opens what the writer has stored since.
+	 */
+	private async startAgain(o: Opened, nextSegment: number): Promise<void> {
+		for (const s of o.segments.values()) s.postings?.close();
+		this.engine.load({ segments: [], dead: [] });
+		if (this.d.writer) await this.d.store.clear();
+		this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment };
+		this.updatedAt = null;
+	}
+
+	/**
+	 * An index of an earlier version: its segments rewritten in this layout, in steps. Each is stored as
+	 * soon as it is rewritten, marked as an upgrade under way (`upgrading`, with this version, so an older
+	 * plugin starts it again), so a window closed halfway carries on from there; the mark goes last. Each
+	 * old segment's bytes are let go as its rewrite replaces them (the store opened them all), its postings
+	 * then read from where they are stored. Its files, text and OCR results stay as they are. Throws when
+	 * a segment is in no layout it knows or cannot be read or stored (the index is then started again).
 	 */
 	private async upgrade(o: Opened): Promise<void> {
 		const manifest = o.manifest as Manifest;
 		const live = manifest.segments.filter((id) => o.segments.has(id));
-		const old = live.filter((id) => !current(o.segments.get(id) as ArrayBuffer));
-		if (!old.every((id) => upgradable(o.segments.get(id) as ArrayBuffer)))
-			throw new Error("a files index segment of another layout");
+		const bufferOf = (id: number): ArrayBuffer => (o.segments.get(id) as StoredSegment).buffer;
+		const old = live.filter((id) => !current(bufferOf(id)));
+		if (!old.every((id) => upgradable(bufferOf(id)))) throw new Error("a files index segment of another layout");
 		manifest.version = DOC_INDEX_VERSION;
 		manifest.upgrading = true;
 		for (const id of old) {
-			const g = upgradeSteps(o.segments.get(id) as ArrayBuffer, this.d.chunk);
+			const g = upgradeSteps(bufferOf(id), this.d.chunk);
 			let step = g.next();
 			while (!step.done) {
 				await this.pace();
 				step = g.next();
 			}
-			o.segments.set(id, step.value);
+			const record = { head: step.value.head, postings: memoryPostings(step.value.postings) };
 			// A window that is not the writer searches the rewritten index and leaves storing it to the writer.
-			if (this.d.writer) await this.d.store.commit({ manifest, putSegments: [[id, step.value]] });
+			const moved = this.d.writer
+				? await this.d.store.commit({ manifest, putSegments: [[id, record]] }, () => this.pace())
+				: null;
+			o.segments.set(id, { buffer: record.head, postings: moved?.get(id) ?? record.postings });
 		}
 		delete manifest.upgrading;
 		if (this.d.writer) await this.d.store.commit({ manifest });
@@ -670,13 +684,28 @@ export class DocRouter {
 
 	private storedSegments = new Set<number>();
 
+	/**
+	 * Commit `c` with the manifest for the engine as it is; its new segments then read their postings from
+	 * where they are stored. Nothing is committed once the window let go of its index (stopped): the
+	 * engine is empty then, and its manifest would name no segment. The work stops as a killed window's
+	 * does, and the next open recovers it.
+	 */
 	private async commit(c: Omit<Commit, "manifest">): Promise<void> {
+		if (this.stopped) return;
 		const stored = new Set(this.storedSegments);
 		for (const [id] of c.putSegments ?? []) stored.add(id);
 		for (const id of c.deleteSegments ?? []) stored.delete(id);
 		const updatedAt = Date.now();
 		const manifest = { ...this.manifestFor(stored), updatedAt };
-		await this.d.store.commit({ ...c, manifest });
+		const moved = new Map(await this.d.store.commit({ ...c, manifest }, () => this.pace()));
+		for (const [seg, id] of this.segIds) {
+			const source = moved.get(id);
+			if (!source) continue;
+			seg.usePostings(source);
+			moved.delete(id);
+		}
+		// Sources no segment here takes (the index let go of while it was written): their files closed.
+		for (const source of moved.values()) source.close();
 		this.storedSegments = stored;
 		this.manifest = manifest;
 		this.updatedAt = updatedAt;
@@ -696,9 +725,20 @@ export class DocRouter {
 		}));
 	}
 
-	/** Stop working (the worker goes to sleep, or a test kills it); a later kick does not restart it. */
+	/**
+	 * Stop working (the worker goes to sleep, or a test kills it); a later kick does not restart it. The
+	 * index it holds is let go, its postings files closed, and nothing more is committed.
+	 */
 	stop(): void {
 		this.stopped = true;
+		this.letGo();
+	}
+
+	/** Lets go of the index this window holds, its postings files closed (so they can be removed). */
+	private letGo(): void {
+		for (const s of this.engine.segments) s.postings.close();
+		this.engine.load({ segments: [], dead: [] });
+		this.segIds.clear();
 	}
 
 	/** Resolves when no job is left. */
@@ -1162,7 +1202,7 @@ export class DocRouter {
 			}
 		}
 		for (const n of names) if (!this.rows.has(n.fileId)) this.engine.delete(n.fileId);
-		await this.commit({ putSegments: [[segId, seg.buffer]], putFiles, dropText, putText });
+		await this.commit({ putSegments: [[segId, recordOf(seg)]], putFiles, dropText, putText });
 		await this.pruneSegments();
 		// Read while the older formats were switched: read again with the setting as it is now.
 		const stale = this.requeueStale(putFiles);
@@ -1180,10 +1220,17 @@ export class DocRouter {
 		if (gone.length) await this.commit({ deleteSegments: gone });
 	}
 
-	/** Lets go of the segments merged away: each holds its whole buffer, and a long build makes hundreds. */
+	/**
+	 * Lets go of the segments merged away: each holds its whole buffer, and a long build makes hundreds; and
+	 * of their postings files, which can then be removed.
+	 */
 	private forgetSegments(): void {
 		const live = new Set(this.engine.segments);
-		for (const s of this.segIds.keys()) if (!live.has(s)) this.segIds.delete(s);
+		for (const s of this.segIds.keys())
+			if (!live.has(s)) {
+				s.postings.close();
+				this.segIds.delete(s);
+			}
 	}
 
 	private async mergeNow(): Promise<void> {
@@ -1191,11 +1238,11 @@ export class DocRouter {
 		const g = this.engine.mergeSteps(false, this.d.chunk);
 		while (!g.next().done) await this.pace();
 		const fresh = this.engine.segments.filter((s) => !before.has(s));
-		const put: Array<[number, ArrayBuffer]> = [];
+		const put: Array<[number, SegmentRecord]> = [];
 		for (const s of fresh) {
 			const id = this.manifest.nextSegment++;
 			this.segIds.set(s, id);
-			put.push([id, s.buffer]);
+			put.push([id, recordOf(s)]);
 		}
 		const live = new Set(this.engine.segments.map((s) => this.segIds.get(s)));
 		this.forgetSegments();
@@ -1271,7 +1318,7 @@ export class DocRouter {
 				return;
 			}
 			this.restDue = false;
-			this.engine.rest(this.d.restBytes);
+			this.engine.rest();
 		};
 		this.d.later(check, REST_MS);
 	}
@@ -1394,7 +1441,7 @@ export class DocRouter {
 			failed: 0,
 			skipped: 0,
 			segments: this.engine.segments.length,
-			bytes: this.engine.segments.reduce((a, x) => a + x.buffer.byteLength, 0),
+			bytes: this.engine.segments.reduce((a, x) => a + x.buffer.byteLength + x.postings.byteLength, 0),
 			writer: this.d.writer,
 			pool: this.pool.stats(),
 			paused: this.paused,
@@ -1659,6 +1706,8 @@ export class DocRouter {
 
 	clear(): Promise<void> {
 		return this.locked(async () => {
+			const { nextSegment } = this.manifest;
+			this.letGo();
 			await this.d.store.clear();
 			this.rows.clear();
 			this.byPath.clear();
@@ -1667,11 +1716,10 @@ export class DocRouter {
 			this.queue = null;
 			// File numbers start again: no count may stay with one.
 			this.passes.clear();
-			this.engine.load({ segments: [], dead: [] });
 			this.commits++;
-			this.segIds.clear();
 			this.storedSegments.clear();
-			this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment: 1 };
+			// Segment ids go on: a postings file removed may still be open in another window.
+			this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment };
 			await this.meaning.cleared();
 		});
 	}
