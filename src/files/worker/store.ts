@@ -17,6 +17,7 @@
 
 import { memoryPostings, type PostingSource, readView } from "../engine/source";
 import type { VectorRecord } from "../meaning/plane";
+import { timers } from "./timers";
 
 /** What a file is in the job table. */
 export type FileState = "queued" | "reading" | "indexed" | "failed" | "skipped";
@@ -171,16 +172,12 @@ const ON_DISK: IDBTransactionOptions = { durability: "strict" };
  */
 export const BLOCKED_MS = 10_000;
 
-/** The worker's timers (it has no window). */
-type Timers = { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(h: unknown): void };
-
 /**
  * The database `name`, its stores made or added. A newer version opening it elsewhere makes this
  * connection close at once (`gone` is told), so it never blocks that one.
  */
 const openDb = (factory: IDBFactory, name: string, gone: () => void): Promise<IDBDatabase> =>
 	new Promise((resolve, reject) => {
-		const timers = self as unknown as Timers;
 		const r = factory.open(name, DB_VERSION);
 		let timer: unknown = null;
 		let given = false;
@@ -191,13 +188,13 @@ const openDb = (factory: IDBFactory, name: string, gone: () => void): Promise<ID
 				if (!d.objectStoreNames.contains(s)) d.createObjectStore(s);
 		};
 		r.onblocked = () => {
-			timer ??= timers.setTimeout(() => {
+			timer ??= timers().setTimeout(() => {
 				given = true;
 				reject(new Error("Jet Search: the files index is held open by an older version of the plugin"));
 			}, BLOCKED_MS);
 		};
 		r.onsuccess = () => {
-			if (timer !== null) timers.clearTimeout(timer);
+			if (timer !== null) timers().clearTimeout(timer);
 			const d = r.result;
 			// Opened after this open gave up waiting: let go, and opened again at the next use.
 			if (given) return d.close();
@@ -208,7 +205,7 @@ const openDb = (factory: IDBFactory, name: string, gone: () => void): Promise<ID
 			resolve(d);
 		};
 		r.onerror = () => {
-			if (timer !== null) timers.clearTimeout(timer);
+			if (timer !== null) timers().clearTimeout(timer);
 			reject(r.error ?? new Error("IndexedDB request failed"));
 		};
 	});

@@ -2,6 +2,7 @@ import { sectionsOf } from "../engine/segment";
 import { filePostings, type PostingFile, type PostingSource, ReadBuffer, readView } from "../engine/source";
 import { current } from "../engine/upgrade";
 import type { Commit, DocStore, Opened } from "./store";
+import { wait } from "./timers";
 
 /**
  * Segments' postings as files, one per segment, so a query reads the few lists it needs and the rest of
@@ -176,11 +177,6 @@ const OPEN_TRIES = 3;
  * a handle elsewhere, and the index is not opened while the file stays held, its segment never dropped.
  */
 const BUSY_WAIT_MS = 100;
-
-/** The worker's timers (it has no window). */
-type Timers = { setTimeout(fn: () => void, ms: number): unknown };
-const wait = (ms: number): Promise<void> =>
-	new Promise((resolve) => (self as unknown as Timers).setTimeout(resolve, ms));
 
 /** Every segment's postings opened there let go of (an open read again, or given up). */
 const closeAll = (o: Opened): void => {

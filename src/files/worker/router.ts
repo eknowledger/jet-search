@@ -33,6 +33,7 @@ import { isQuestion } from "../../meaning/question";
 import { FIRST_SCRIPT_LETTER, type FoundLang, LanguageCount } from "../ocr/detect";
 import { MeaningRoute } from "../meaning/route";
 import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackText } from "./textstore";
+import { timers, wait } from "./timers";
 
 /**
  * The doc worker's logic, without the Worker object (tests drive it directly): the files table and
@@ -154,8 +155,6 @@ export type DocRouterDeps = {
 	later?: (fn: () => void, ms: number) => void;
 };
 
-type Timers = { setTimeout(fn: () => void, ms: number): unknown };
-
 type Parsed = {
 	row: FileRow;
 	input: DocFileInput;
@@ -275,7 +274,7 @@ export class DocRouter {
 	constructor(deps: DocRouterDeps) {
 		this.d = {
 			// A macrotask, so messages waiting in the worker are handled first (a worker has no window).
-			yieldNow: () => new Promise((r) => (self as unknown as Timers).setTimeout(r, 0)),
+			yieldNow: () => wait(0),
 			now: () => performance.now(),
 			limits: {},
 			budgetMs: 2,
@@ -285,7 +284,7 @@ export class DocRouter {
 			batchTerms: BATCH_TERMS,
 			chunk: 20_000,
 			writer: true,
-			later: (fn, ms) => (self as unknown as Timers).setTimeout(fn, ms),
+			later: (fn, ms) => timers().setTimeout(fn, ms),
 			...deps,
 		};
 		this.neverPaths = new Set(deps.never ?? []);
