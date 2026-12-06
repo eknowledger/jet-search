@@ -273,3 +273,24 @@ export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore
 		},
 	};
 };
+
+/**
+ * `store` in a window that cannot read postings files (no such file system, or its files cannot be
+ * shared). An index whose segments keep their postings in files is not opened there (the open fails, and
+ * is tried again): taken for one whose postings are all missing, the writer would drop every segment and
+ * read every file again. A segment of this layout stored with none in the database has them in a file.
+ */
+export const withoutPostingFiles = (store: DocStore): DocStore => ({
+	...store,
+	async open() {
+		const o = await store.open();
+		for (const s of o.segments.values())
+			if (!s.postings && wantedOf(s.buffer)) {
+				closeAll(o);
+				throw new Error(
+					"Jet Search: the files index keeps its postings in files, which this window cannot read",
+				);
+			}
+		return o;
+	},
+});

@@ -3,7 +3,13 @@ import { buildDocSegment, DocSegment, sectionsOf } from "../../src/files/engine/
 import { memoryPostings, readView } from "../../src/files/engine/source";
 import { defaultRegistry } from "../../src/files/readers/registry";
 import { opfsDir } from "../../src/files/worker/opfs";
-import { type FileDir, postingFiles, postingsCheck, withPostingFiles } from "../../src/files/worker/postings-files";
+import {
+	type FileDir,
+	postingFiles,
+	postingsCheck,
+	withoutPostingFiles,
+	withPostingFiles,
+} from "../../src/files/worker/postings-files";
 import { DOC_INDEX_VERSION, DocRouter, type DocRouterDeps } from "../../src/files/worker/router";
 import { type DocStore, memoryDocStore } from "../../src/files/worker/store";
 import { corpus } from "./corpus";
@@ -445,6 +451,24 @@ describe("a files index with its postings in files", () => {
 		await t.router().open();
 		expect(t.onDisk()).toEqual([]);
 		expect(t.db.segments.size).toBe(0);
+	});
+
+	it("is not opened in a window that cannot read files, which would drop every segment and read every file again", async () => {
+		const t = setup();
+		(await t.index(t.router())).stop();
+		const files = t.onDisk();
+		const segments = [...t.db.segments.keys()];
+		t.reads.n = 0;
+		await expect(t.router({}, withoutPostingFiles(t.db)).open()).rejects.toThrow(/postings in files/);
+		expect(t.onDisk()).toEqual(files);
+		expect([...t.db.segments.keys()]).toEqual(segments);
+		expect(t.reads.n).toBe(0);
+		// An index kept whole in the database opens there as before.
+		const inDb = setup();
+		await inDb.index(inDb.router({}, inDb.db));
+		const answers = search(await inDb.index(inDb.router({}, withoutPostingFiles(inDb.db))));
+		expect(answers).toEqual(search(await inDb.index(inDb.router({}, inDb.db))));
+		expect(answers.some((a) => a !== "[]")).toBe(true);
 	});
 
 	it("removes them when the index is cleared, and numbers segments on from before", async () => {
