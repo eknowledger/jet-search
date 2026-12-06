@@ -4,14 +4,18 @@
 // The plugin pins each manifest's SHA-256 in its source (src/files/ocr/pins.ts, written by --pins), so
 // it checks the manifest, then every file against the manifest, before it runs anything.
 //
-//   node scripts/packs/build-packs.mjs --deps <dir with node_modules> --ppocr <dir> --tessdata <dir> --jpx <dir> --out <dir>
-//        [--pins src/files/ocr/pins.ts] [--only scan,photo,...]
+//   node scripts/packs/build-packs.mjs --deps <dir with node_modules> --ppocr <dir> --ppocr-f16 <dir> --tessdata <dir>
+//        --jpx <dir> --out <dir> [--pins src/files/ocr/pins.ts] [--only scan,photo,...]
+//   node scripts/packs/build-packs.mjs --list    (each pack's files and their inputs, as JSON; nothing is read)
 //
 // --deps: a folder where the pinned npm packages are installed (outside this repo):
 //         npm i tesseract-wasm@0.11.0 onnxruntime-web@1.31.1
 // --ppocr: PP-OCR ONNX models, one folder per model (inference.onnx, dict.txt), as the PaddleOCR names them,
 //          after scripts/packs/adapt-models.py (detectors take 8-bit pixels, recognisers give each step's best character,
 //          and every model's weights are in det.data or rec.data beside it, which the pack keeps under that name).
+// --ppocr-f16: the same models in half precision (adapt-models.py --out-f16), for the `-f16` packs: each PP-OCR
+//          pack again, with the same files and the same runtime, its models in float16. The plugin runs them on
+//          WebGPU only where the GPU has shader-f16.
 // --tessdata: tessdata_fast language files (<lang>.traineddata).
 // --jpx: a folder with pdfjs-dist@5.6.205 installed and openjpeg-glue.mjs (pdf.js's OpenJPEG loader, cut from
 //        build/pdf.worker.mjs with `export default OpenJPEG` added): the JPEG 2000 decoder for scanned pages.
@@ -104,6 +108,28 @@ const INPUTS = {
 	"pp:korean_PP-OCRv5_mobile_rec/inference.onnx": "1b53b3f26b74f96b0d428808035aae39e21bccb5ed66bcbcab21c2f89b5c0a8e",
 	"pp:korean_PP-OCRv5_mobile_rec/rec.data": "003c2863520ba4a8a8b226b1b444ac6c60094570a5882cb00a75e09269f6a19b",
 	"pp:korean_PP-OCRv5_mobile_rec/dict.txt": "a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7",
+	"pp16:PP-OCRv5_mobile_det/det.data": "f7d0c15fcc29e6736a8978e8eef4d982d71a1df0ee9dbaf9a7c50bef321ab8d9",
+	"pp16:PP-OCRv5_mobile_det/inference.onnx": "28521ecf87bd13fc0e101cf54c4962433dfb1c8df6b82bae4d0cf4d0333a80ef",
+	"pp16:PP-OCRv6_small_det/det.data": "e438841376005a4e55ac4939bc843c6f5905ad4256e39712dbdddb25f6e44166",
+	"pp16:PP-OCRv6_small_det/inference.onnx": "a16c10585aa5904d1cc98db67c4bedef3d886b1d4dc49efa1a62d81326d40e25",
+	"pp16:PP-OCRv6_small_rec/inference.onnx": "80afc610702eb09ce3fccd136210779fb5cd01b0bb8e3e038876fed7c79a46e9",
+	"pp16:PP-OCRv6_small_rec/rec.data": "42e997acd0ee51803805b7de3b833df82acefac98cea243cc3af57a15938bee5",
+	"pp16:PP-OCRv6_tiny_det/det.data": "8616037cbec262bee6b2b4336c10387e33476e80075e9446010981560aaa1dce",
+	"pp16:PP-OCRv6_tiny_det/inference.onnx": "676231dbde7a34ea5a901c9fcd842aee5f07ae6d3014897df627c3f9a3509522",
+	"pp16:arabic_PP-OCRv5_mobile_rec/inference.onnx": "1aba20b2d908f1f0deccedab19b035d9922c01a439ccd2fcf8a4eb584ab4d47d",
+	"pp16:arabic_PP-OCRv5_mobile_rec/rec.data": "6a4530d0d825538bc55d5cbc9394dd38abf3ef14c2996293350d45951caca132",
+	"pp16:devanagari_PP-OCRv5_mobile_rec/inference.onnx": "3c071f8d2087e845fb4643b94ae6a31a660c2b6c4c62f7d82bdd11b59b8cb312",
+	"pp16:devanagari_PP-OCRv5_mobile_rec/rec.data": "e6f85e0ac208215849ab95aa30cf654ccda030801e530308f848858307ae6498",
+	"pp16:el_PP-OCRv5_mobile_rec/inference.onnx": "6f3345b34247656436c948149c6df7fe6cac3ba77ac16c0074d5a7274caca2a8",
+	"pp16:el_PP-OCRv5_mobile_rec/rec.data": "aa3a67af606b2923099e84165a777dc9bf643af1a3959447a5d2ab436b15c680",
+	"pp16:eslav_PP-OCRv5_mobile_rec/inference.onnx": "4d7c8eb8094b0eadf76138f07c97976ea8af339d7d73534844aa680cd584539c",
+	"pp16:eslav_PP-OCRv5_mobile_rec/rec.data": "48532180c8cf0503f50eae745cffb2c8450a912caa19c4ef02ec218ee8167834",
+	"pp16:korean_PP-OCRv5_mobile_rec/inference.onnx": "59777772490d6fbf3122b48e89bd23549e6fb2b4a290e3b422eb52877b85d64a",
+	"pp16:korean_PP-OCRv5_mobile_rec/rec.data": "75a693a599fd58ff05a6962146b5e351bd2564b53267ed213dc595a0c2d59141",
+	"pp16:ta_PP-OCRv5_mobile_rec/inference.onnx": "cd80f757b6089009766d4fcde45d008c98090665d1146131ee73565cc4cdc688",
+	"pp16:ta_PP-OCRv5_mobile_rec/rec.data": "3c03f5fc05e6172fa316d88a089bf3683e909989ebd0fef8ee164655e6ec8f3a",
+	"pp16:th_PP-OCRv5_mobile_rec/inference.onnx": "74da5c4d871b67bd01beb11e331ed81a39924d74f193ed1fe61e1be1d996cf34",
+	"pp16:th_PP-OCRv5_mobile_rec/rec.data": "ed301a3f31f7e49a78ed8f9e50216d9e1cbcd205c8a64895d45214eb4084c405",
 };
 
 /** tessdata_fast languages with a pack of their own (English is in the scan pack). Chinese, Japanese and Korean scans go to PP-OCR. */
@@ -158,6 +184,9 @@ const LICENCES = {
 	ppocr: "PaddleOCR PP-OCR models (Apache-2.0)",
 	openjpeg: "OpenJPEG (BSD-2-Clause) as built by pdf.js 5.6.205 (Mozilla wrapper, BSD-style)",
 };
+
+/** A model or its weights: what the half-precision packs take from --ppocr-f16. */
+const MODEL_FILE = /\.(onnx|data)$/;
 
 /** The packs: id -> files (name in the pack -> input), and what they hold. */
 const packs = () => {
@@ -216,6 +245,20 @@ const packs = () => {
 				"dict.txt": `pp:${name}_PP-OCRv5_mobile_rec/dict.txt`,
 			},
 		};
+	// The half-precision set: every PP-OCR pack again as `<id>-f16`, its models (and their weights) in float16.
+	for (const id of Object.keys(out).filter((id) => id !== "scan")) {
+		const def = out[id];
+		out[`${id}-f16`] = {
+			...def,
+			about: `${def.about}, in half precision (float16), for GPUs with shader-f16`,
+			files: Object.fromEntries(
+				Object.entries(def.files).map(([name, input]) => [
+					name,
+					MODEL_FILE.test(name) ? input.replace(/^pp:/, "pp16:") : input,
+				]),
+			),
+		};
+	}
 	for (const lang of Object.keys(TESS)) {
 		if (lang === "eng") continue;
 		out[`scan-${lang}`] = {
@@ -229,12 +272,18 @@ const packs = () => {
 
 // ---- arguments
 const argv = process.argv.slice(2);
+if (argv.includes("--list")) {
+	const list = Object.fromEntries(Object.entries(packs()).map(([id, p]) => [id, { about: p.about, files: p.files }]));
+	console.log(JSON.stringify(list, null, "\t"));
+	process.exit(0);
+}
 const arg = (name) => {
 	const i = argv.indexOf(`--${name}`);
 	return i < 0 ? undefined : argv[i + 1];
 };
 const deps = arg("deps");
 const ppDir = arg("ppocr");
+const pp16Dir = arg("ppocr-f16");
 const tessDir = arg("tessdata");
 const outDir = arg("out");
 const jpxDir = arg("jpx");
@@ -242,7 +291,7 @@ const pinsFile = arg("pins");
 const only = arg("only")?.split(",");
 if (!deps || !ppDir || !tessDir || !outDir) {
 	console.error(
-		"usage: build-packs.mjs --deps <dir> --ppocr <dir> --tessdata <dir> --jpx <dir> --out <dir> [--pins file] [--only a,b]",
+		"usage: build-packs.mjs --deps <dir> --ppocr <dir> --ppocr-f16 <dir> --tessdata <dir> --jpx <dir> --out <dir> [--pins file] [--only a,b]",
 	);
 	process.exit(2);
 }
@@ -281,6 +330,10 @@ const read = async (input) => {
 		pin = INPUTS[input];
 	} else if (kind === "pp") {
 		file = join(ppDir, rest);
+		pin = INPUTS[input];
+	} else if (kind === "pp16") {
+		if (!pp16Dir) throw new Error("--ppocr-f16 is needed for the half-precision packs");
+		file = join(pp16Dir, rest);
 		pin = INPUTS[input];
 	} else {
 		file = join(tessDir, `${rest}.traineddata`);
