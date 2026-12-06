@@ -46,6 +46,12 @@ let core: OcrCore | null = null;
 let lanes: WorkerLanes | null = null;
 let queue: Promise<void> = Promise.resolve();
 const gpu = new WorkerGpu();
+/**
+ * The most the WebGPU check waits for an adapter; past it, PP-OCR reads on the CPU. A first `requestAdapter` right
+ * after Obsidian starts took 1 to 3 ms on macOS; one with no answer in 10 s (a GPU process that hangs) would
+ * otherwise hold every picture until the client gives up on the open.
+ */
+const GPU_CHECK_MS = 10_000;
 
 /** Some of a pack's files, read again by the client and checked as at the start. */
 const asks = new PackAsks(
@@ -77,7 +83,7 @@ scope.onmessage = (e) => {
 	queue = queue.then(async () => {
 		try {
 			if (req.op === "probe") {
-				scope.postMessage({ op: "probe", ...(await gpu.check(gpuHere())) });
+				scope.postMessage({ op: "probe", ...(await gpu.check(gpuHere(), GPU_CHECK_MS)) });
 			} else if (req.op === "init") {
 				const t = performance.now();
 				const caps = await init(req);

@@ -48,12 +48,30 @@ describe("the OCR worker's start", () => {
 	it("hands the adapter its check found to the lanes once, so the runtime runs on the adapter checked", async () => {
 		const adapter = { features: new Set(["shader-f16"]) };
 		const gpu = new WorkerGpu();
-		expect(await gpu.check({ requestAdapter: async () => adapter })).toEqual({ webgpu: true, f16: true });
+		expect(await gpu.check({ requestAdapter: async () => adapter }, 10_000)).toEqual({ webgpu: true, f16: true });
 		expect(gpu.take()).toBe(adapter);
 		// an adapter makes one device: lanes opened again ask the runtime for their own
 		expect(gpu.take()).toBeNull();
-		expect(await gpu.check({ requestAdapter: async () => null })).toEqual(noWebGpu);
+		expect(await gpu.check({ requestAdapter: async () => null }, 10_000)).toEqual(noWebGpu);
 		expect(gpu.take()).toBeNull();
+	});
+
+	it("answers no WebGPU when the check takes longer than its bound, and keeps no adapter that comes later", async () => {
+		vi.useFakeTimers();
+		try {
+			const adapter = { features: new Set(["shader-f16"]) };
+			const late = {
+				requestAdapter: () => new Promise<typeof adapter>((r) => setTimeout(() => r(adapter), 20_000)),
+			};
+			const gpu = new WorkerGpu();
+			const answer = gpu.check(late, 10_000);
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(await answer).toEqual(noWebGpu);
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(gpu.take()).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("opens only the packs that pass their check, and says why one was refused", async () => {

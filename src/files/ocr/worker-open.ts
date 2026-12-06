@@ -1,8 +1,11 @@
-import { findGpu, type Gpu, type GpuAdapter, type GpuProbe } from "./gpu-probe";
+import { findGpu, type Gpu, type GpuAdapter, type GpuProbe, NO_GPU } from "./gpu-probe";
 import { type EngineScope, WorkerLanes } from "./lanes";
 import { openPack } from "./packs";
 import type { OpenPacks, Reload } from "./pack-files";
 import type { OcrCaps, OcrRequest } from "./protocol";
+
+/** The OCR worker's timers. */
+const timers = self as unknown as { setTimeout(fn: () => void, ms: number): number; clearTimeout(h: number): void };
 
 /**
  * The OCR worker's WebGPU check, the client's first request, and the adapter it found, kept until the lanes are
@@ -13,11 +16,18 @@ import type { OcrCaps, OcrRequest } from "./protocol";
 export class WorkerGpu {
 	private adapter: GpuAdapter | null = null;
 
-	/** What WebGPU opens here, the adapter found kept for the lanes. */
-	async check(gpu: Gpu | undefined): Promise<GpuProbe> {
-		const found = await findGpu(gpu);
-		this.adapter = found.adapter;
-		return found.probe;
+	/**
+	 * What WebGPU opens here, the adapter found kept for the lanes; no WebGPU when no answer comes within `ms`.
+	 * The check left pending then does no harm: without WebGPU the lanes never open a WebGPU session.
+	 */
+	async check(gpu: Gpu | undefined, ms: number): Promise<GpuProbe> {
+		this.adapter = null;
+		let timer = 0;
+		const late = new Promise<null>((resolve) => (timer = timers.setTimeout(() => resolve(null), ms)));
+		const found = await Promise.race([findGpu(gpu), late]);
+		timers.clearTimeout(timer);
+		this.adapter = found?.adapter ?? null;
+		return found?.probe ?? NO_GPU;
 	}
 
 	/** The adapter the last check found, once. */

@@ -40,8 +40,8 @@ export type OcrClientOptions = {
 };
 
 /**
- * Each step of opening a worker: its WebGPU check (a first adapter can take seconds), then opening the packs
- * (checking about 40 MB) and starting the engines' code.
+ * Each step of opening a worker: its WebGPU check (which the worker gives up on after 10 s; this bounds a worker
+ * that does not answer), then opening the packs (checking about 40 MB) and starting the engines' code.
  */
 const INIT_MS = 120_000;
 /** The worker is stopped after this long with nothing to read. */
