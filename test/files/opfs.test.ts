@@ -83,6 +83,17 @@ describe("postings files in the origin's private file system", () => {
 		expect(fs.names("jet-docs/vault")).toEqual([]);
 	});
 
+	it("throw when the folder cannot be had, so the open is tried again rather than files turned off", async () => {
+		vi.stubGlobal(
+			"navigator",
+			Object.assign(Object.create(navigator) as object, {
+				storage: { getDirectory: () => Promise.reject(new DOMException("storage failed", "UnknownError")) },
+			}),
+		);
+		vi.stubGlobal("FileSystemSyncAccessHandle", class {});
+		await expect(opfsDir("vault")).rejects.toThrow(/storage failed/);
+	});
+
 	it("close the handle when a file cannot be emptied or sized", async () => {
 		const fs = fakeOpfs();
 		const dir = await opened(fs);

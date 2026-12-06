@@ -74,19 +74,14 @@ const sweepChecks = async (dir: DirHandle): Promise<void> => {
 /**
  * The vault's folder, or null where there are no synchronous file reads (no such file system, not a
  * worker) or several windows cannot read one file at once: the postings then stay in IndexedDB. Throws
- * when the check cannot be made (the open fails, and is tried again): a file system whose files can be
- * shared is never taken for one whose cannot.
+ * when the folder cannot be had or the check cannot be made (the open fails, and is tried again): a file
+ * system whose files can be shared is never taken for one whose cannot.
  */
 export const opfsDir = async (vaultId: string): Promise<FileDir | null> => {
 	if (typeof navigator.storage?.getDirectory !== "function" || !("FileSystemSyncAccessHandle" in self)) return null;
-	let dir: DirHandle;
-	try {
-		const top = (await navigator.storage.getDirectory()) as unknown as DirHandle;
-		const root = await top.getDirectoryHandle(DB_PREFIX, { create: true });
-		dir = await root.getDirectoryHandle(encodeURIComponent(vaultId), { create: true });
-	} catch {
-		return null;
-	}
+	const top = (await navigator.storage.getDirectory()) as unknown as DirHandle;
+	const root = await top.getDirectoryHandle(DB_PREFIX, { create: true });
+	const dir = await root.getDirectoryHandle(encodeURIComponent(vaultId), { create: true });
 	const shared = await sharedReads(dir);
 	await sweepChecks(dir).catch(() => undefined);
 	if (!shared) return null;
