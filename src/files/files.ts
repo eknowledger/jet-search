@@ -1,4 +1,5 @@
 import { type App, type PaneType, Platform, type TAbstractFile, TFile } from "obsidian";
+import { fail } from "../diag/diag";
 import { excluder } from "../index/gather";
 import { DocFeeder, wanted } from "./discovery/feeder";
 import { type BlockStat, onlineOnly } from "./discovery/online";
@@ -30,10 +31,21 @@ export type FilesMeaningSource = { id: string; long: boolean; read: () => Promis
 /** When files waiting for sync are looked at again: after 1 minute, 10 minutes and an hour, then each hour. */
 const SYNC_CHECKS_MS = [60_000, 600_000, 3_600_000];
 
+/**
+ * When an index that did not open is tried again: 5 seconds after the first failure (a database held by
+ * an older plugin is let go as its window reloads), 30 seconds after the second, then every 2 minutes,
+ * so an index that keeps failing never starts a worker at each keystroke or vault event.
+ */
+const OPEN_RETRY_MS = [5_000, 30_000, 120_000];
+
 export class JetFiles {
 	readonly client = new DocClient();
 	readonly feeder: DocFeeder;
 	private opened: Promise<unknown> | null = null;
+	/** Opens that failed in a row, when the next may start, and why the last one failed. */
+	private openFailures = 0;
+	private retryAt = 0;
+	private openError: Error | null = null;
 	private caughtUp: Promise<void> | null = null;
 	/** Settings the worker follows, read at each open ("Skip files larger than"); the settings tab sets it. */
 	config: () => DocConfig = () => ({});
@@ -108,8 +120,8 @@ export class JetFiles {
 			this.caughtUp = null;
 			this.meaningSent = "";
 		};
+		// The worker is stopped: the next use opens a new one (`ready`); an open it was in fails and is counted.
 		this.client.onCrash = () => {
-			this.opened = null;
 			this.caughtUp = null;
 		};
 	}
@@ -136,12 +148,40 @@ export class JetFiles {
 			this.opened = null;
 			this.caughtUp = null;
 		}
+		if (this.opened) return this.opened;
+		// The last open failed: until its wait is over, a use fails as it did, and no worker starts.
+		if (this.openError && Date.now() < this.retryAt) return Promise.reject(this.openError);
 		const config = this.blockStat ? { ...this.config(), onlineOnly: true } : this.config();
-		return (this.opened ??= this.client.open(this.vaultId, config).then(async (s) => {
+		const opened = this.client.open(this.vaultId, config).then(async (s) => {
+			this.openFailures = 0;
+			this.retryAt = 0;
+			this.openError = null;
 			await this.syncMeaning().catch(() => undefined);
 			this.onOpened?.();
 			return s;
-		}));
+		});
+		this.opened = opened;
+		opened.catch((e: unknown) => {
+			// Recorded at each try only: a use during the wait fails without one.
+			if (this.openFailed(opened, e)) fail("files.open", "Jet Search: the files index did not open", e);
+		});
+		return opened;
+	}
+
+	/**
+	 * The index did not open. Its worker is ended, which lets go of all it held (the writer's lock, the
+	 * extraction workers, the database and the postings files), and the next use after the wait opens the
+	 * index in a new worker. Not when Files was turned off meanwhile (`stop`): false then.
+	 */
+	private openFailed(opened: Promise<unknown>, e: unknown): boolean {
+		if (this.opened !== opened) return false;
+		this.opened = null;
+		this.caughtUp = null;
+		this.client.stop();
+		this.openError = e instanceof Error ? e : new Error(String(e));
+		this.retryAt = Date.now() + (OPEN_RETRY_MS[Math.min(this.openFailures, OPEN_RETRY_MS.length - 1)] as number);
+		this.openFailures++;
+		return true;
 	}
 
 	/**

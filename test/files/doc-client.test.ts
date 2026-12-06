@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DocClient } from "../../src/files/worker/doc-client";
 
 describe("the files worker's asks of the window", () => {
@@ -18,6 +18,46 @@ describe("the files worker's asks of the window", () => {
 		expect(posted).toEqual([
 			{ answer: 7, online: false },
 			{ answer: 8, online: true },
+		]);
+	});
+});
+
+describe("the files worker's life", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("ends a stopped worker for good, and the next call starts a new one that opens again", async () => {
+		const workers: Array<{ posted: unknown[]; ended: boolean }> = [];
+		class StandIn {
+			onmessage: ((e: { data: unknown }) => void) | null = null;
+			onerror: unknown = null;
+			readonly seen = { posted: [] as unknown[], ended: false };
+			constructor() {
+				workers.push(this.seen);
+			}
+			postMessage(m: { id: number }): void {
+				this.seen.posted.push(m);
+				// The index does not open in this one.
+				queueMicrotask(() =>
+					this.onmessage?.({ data: { id: m.id, error: "Jet Search: the files index did not open" } }),
+				);
+			}
+			terminate(): void {
+				this.seen.ended = true;
+			}
+		}
+		vi.stubGlobal("Worker", StandIn);
+		vi.stubGlobal("URL", { createObjectURL: () => "blob:files", revokeObjectURL: () => undefined });
+		const c = new DocClient();
+		let starts = 0;
+		c.onStart = () => starts++;
+		await expect(c.open("vault-1")).rejects.toThrow("did not open");
+		c.stop();
+		expect(c.running).toBe(false);
+		await expect(c.open("vault-1")).rejects.toThrow("did not open");
+		expect(starts).toBe(2);
+		expect(workers.map((w) => [w.ended, w.posted.length])).toEqual([
+			[true, 1],
+			[false, 1],
 		]);
 	});
 });

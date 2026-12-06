@@ -1,5 +1,6 @@
 import { App } from "obsidian";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { diag } from "../../src/diag/diag";
 import { JetFiles } from "../../src/files/files";
 import type { DocConfig } from "../../src/files/worker/protocol";
 
@@ -95,5 +96,129 @@ describe("the files handle the window uses", () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+});
+
+/**
+ * A files handle on a stand-in worker: each open answers with the next of `opens` (its last again once
+ * they run out); the worker starts at an open, as the client's does, and ends when the client stops it.
+ */
+const onStandIn = (opens: Array<"opens" | "fails">) => {
+	const files = new JetFiles(new App() as never, "vault-1", () => []);
+	const client = files.client as unknown as Record<string, unknown>;
+	const seen = { opens: 0, stops: 0, catchUps: 0, running: false };
+	Object.defineProperty(client, "running", { get: () => seen.running });
+	client.open = () => {
+		if (!seen.running) {
+			seen.running = true;
+			files.client.onStart?.();
+		}
+		const outcome = opens[Math.min(seen.opens++, opens.length - 1)];
+		return outcome === "opens"
+			? Promise.resolve({})
+			: Promise.reject(new Error("Jet Search: the files index is held open by an older version of the plugin"));
+	};
+	client.stop = () => {
+		seen.running = false;
+		seen.stops++;
+	};
+	client.skipped = () => Promise.resolve([]);
+	client.query = () => Promise.resolve(null);
+	(files.feeder as unknown as { catchUp: () => Promise<void> }).catchUp = () => (seen.catchUps++, Promise.resolve());
+	return { files, seen };
+};
+
+/** Whether a use of the files index answered (true) or failed (false). */
+const answers = (p: Promise<unknown>): Promise<boolean> =>
+	p.then(
+		() => true,
+		() => false,
+	);
+
+describe("an index that did not open", () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+		diag.reset();
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	it("ends its worker and says so, and a later use opens it in a new worker and catches up", async () => {
+		const { files, seen } = onStandIn(["fails", "opens"]);
+		expect(await answers(files.search("walnut"))).toBe(false);
+		expect(seen).toMatchObject({ opens: 1, stops: 1, running: false, catchUps: 0 });
+		expect(diag.problems).toEqual([expect.objectContaining({ code: "files.open", level: "error", count: 1 })]);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(await answers(files.search("walnut"))).toBe(true);
+		await Promise.resolve();
+		expect(seen).toMatchObject({ opens: 2, stops: 1, running: true, catchUps: 1 });
+	});
+
+	it("is tried again 5 seconds, 30 seconds, then every 2 minutes after each failure, never on each use between", async () => {
+		const { files, seen } = onStandIn(["fails"]);
+		const triedAt: number[] = [];
+		const start = Date.now();
+		// A use each second for ten minutes, as typing or vault events would.
+		for (let s = 0; s < 600; s++) {
+			const before = seen.opens;
+			await answers(files.skipped());
+			if (seen.opens > before) triedAt.push((Date.now() - start) / 1000);
+			await vi.advanceTimersByTimeAsync(1_000);
+		}
+		expect(triedAt).toEqual([0, 5, 35, 155, 275, 395, 515]);
+		expect(seen.stops).toBe(triedAt.length);
+		expect(diag.problems).toEqual([expect.objectContaining({ code: "files.open", count: triedAt.length })]);
+	});
+
+	it("waits from the start again once it has opened", async () => {
+		const { files, seen } = onStandIn(["fails", "fails", "opens", "fails", "opens"]);
+		await answers(files.skipped());
+		await vi.advanceTimersByTimeAsync(5_000);
+		await answers(files.skipped());
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(await answers(files.skipped())).toBe(true);
+		// The worker goes away (it crashed or slept), and the next one cannot open: 5 seconds again, not 2 minutes.
+		files.client.stop();
+		await answers(files.skipped());
+		expect(seen.opens).toBe(4);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(await answers(files.skipped())).toBe(true);
+		expect(seen.opens).toBe(5);
+	});
+
+	it("counts a worker that crashed while it opened as a failed open", async () => {
+		const { files, seen } = onStandIn(["opens"]);
+		const client = files.client as unknown as Record<string, unknown>;
+		let crash = (): void => undefined;
+		// The open never answers: the worker fails first (the client stops it, then says so).
+		client.open = () => {
+			seen.running = true;
+			seen.opens++;
+			return new Promise((_, reject) => {
+				crash = () => {
+					seen.running = false;
+					reject(new Error("Jet Search: the files worker stopped"));
+					files.client.onCrash?.("worker error");
+				};
+			});
+		};
+		const use = answers(files.skipped());
+		crash();
+		expect(await use).toBe(false);
+		await answers(files.skipped());
+		expect(seen.opens).toBe(1);
+		expect(diag.problems).toEqual([expect.objectContaining({ code: "files.open" })]);
+	});
+
+	it("is not counted as a failure when Files was turned off while it opened", async () => {
+		const { files, seen } = onStandIn(["fails"]);
+		const use = answers(files.skipped());
+		files.stop();
+		await use;
+		expect(seen.stops).toBe(1);
+		expect(diag.problems).toEqual([]);
 	});
 });

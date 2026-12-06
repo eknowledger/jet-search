@@ -94,6 +94,11 @@ const spawner = (code: string): (() => PoolWorkerLike) => {
 	return () => new Worker(url, { name: "jet-search-extract" }) as unknown as PoolWorkerLike;
 };
 
+/**
+ * The index opened, once per worker. A failed open is this worker's end: the main thread ends it, which
+ * lets go of the writer's lock, the extraction workers, the database and the postings files' handles,
+ * and opens the index again in a new worker.
+ */
 const open = (vaultId: string, poolCode: string | undefined, config: DocConfig = {}): Promise<DocRouter> =>
 	(opening ??= (async () => {
 		if (!poolCode || typeof Worker === "undefined")
