@@ -184,6 +184,31 @@ describe("a files index with its postings in files", () => {
 		}
 	});
 
+	it("leaves out a segment cut short in the database and reads its files again, the others kept", async () => {
+		const t = setup();
+		const first = await t.index(t.router());
+		const path = "Docs/hazelnut.txt";
+		t.change(new Map([...vault, [path, enc("The hazelnut grove beside the walnut orchard.")]]));
+		await first.changed(t.items().filter((i) => i.path === path));
+		await first.idle();
+		const answers = search(first);
+		first.stop();
+		const manifest = t.db.manifest as { segments: number[] };
+		const small = manifest.segments.find(
+			(id) => sectionsOf(t.db.segments.get(id) as ArrayBuffer).files === 1,
+		) as number;
+		const buf = t.db.segments.get(small) as ArrayBuffer;
+		t.db.segments.set(small, buf.slice(0, buf.byteLength >> 1));
+		t.reads.n = 0;
+		const r = t.router();
+		await r.open();
+		await r.diff(t.items(), true);
+		await r.idle();
+		expect(t.reads.n).toBe(1);
+		expect(search(r)).toEqual(answers);
+		expect(t.onDisk()).toEqual([...(t.db.manifest?.segments ?? [])].sort((a, b) => a - b));
+	});
+
 	it("keeps answering in a second window while the writer merges, and removes the merged files once it lets go", async () => {
 		const t = setup();
 		const writer = await t.index(t.router({ batchFiles: 1 }));

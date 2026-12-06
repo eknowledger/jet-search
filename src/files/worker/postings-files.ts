@@ -161,11 +161,21 @@ const closeAll = (o: Opened): void => {
 	for (const s of o.segments.values()) s.postings?.close();
 };
 
+/** What segment `buffer`'s postings file must hold: null for a buffer of an earlier layout, or one that cannot be read. */
+const wantedOf = (buffer: ArrayBuffer): { byteLength: number; check: number } | null => {
+	try {
+		return current(buffer) ? { byteLength: sectionsOf(buffer).postingBytes, check: postingsCheck(buffer) } : null;
+	} catch {
+		// Cut short, or not a files segment.
+		return null;
+	}
+};
+
 /**
  * `store` with its segments' postings in `files`: each commit's written and flushed before it, those of
  * the segments it removes removed after it; read from their files at open, a file missing or not its
- * segment's given as no postings (the segment is then left out and its files read again). Files no
- * live segment names are orphans, which the writer removes.
+ * segment's, or a segment whose buffer cannot be read, given as no postings (the segment is then left
+ * out and its files read again). Files no live segment names are orphans, which the writer removes.
  */
 export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore => {
 	/**
@@ -175,8 +185,12 @@ export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore
 	const attach = async (o: Opened): Promise<boolean> => {
 		let all = true;
 		for (const [id, s] of o.segments) {
-			if (s.postings || !current(s.buffer)) continue;
-			s.postings = await files.open(id, sectionsOf(s.buffer).postingBytes, postingsCheck(s.buffer));
+			if (s.postings) continue;
+			// A buffer of an earlier layout holds its postings (it is rewritten at open); one that cannot be
+			// read has none, and is left out.
+			const want = wantedOf(s.buffer);
+			if (!want) continue;
+			s.postings = await files.open(id, want.byteLength, want.check);
 			all &&= !!s.postings;
 		}
 		return all;
