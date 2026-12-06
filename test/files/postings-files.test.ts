@@ -476,12 +476,6 @@ describe("a files index with its postings in files", () => {
 		const t = setup();
 		const answers = search(await t.index(t.router()));
 		const rows = t.db.files.size;
-		// A window that only reads leaves it to the writer: nothing is removed.
-		const segments = [...t.db.segments.keys()];
-		const reader = t.router({ writer: false }, withoutPostingFiles(t.db, { lastResort: true }));
-		await reader.open();
-		expect([...t.db.segments.keys()]).toEqual(segments);
-		reader.stop();
 		t.reads.n = 0;
 		const r = await t.index(t.router({}, withoutPostingFiles(t.db, { lastResort: true })));
 		expect(t.reads.n).toBe(vault.size);

@@ -97,7 +97,8 @@ export type DocConfig = {
 	onlineOnly?: boolean;
 	/**
 	 * The index failed to open again and again: open it without postings files, the postings kept in
-	 * IndexedDB, and the segments whose postings are in files left out and their files read again.
+	 * IndexedDB, and the segments whose postings are in files left out and their files read again. Only
+	 * where the worker writes: a window that only reads fails and is tried again.
 	 */
 	lastResort?: boolean;
 };

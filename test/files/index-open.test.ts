@@ -72,6 +72,14 @@ describe("the doc worker's open of its index", () => {
 		(await w.open("vault", "code")).stop();
 	});
 
+	it("opens as a last resort only where it writes: a window that only reads fails and is tried again", async () => {
+		const writes = world();
+		(await writes.open("vault", "code", { lastResort: true })).stop();
+		const reads = world({ locks: heldElsewhere().locks });
+		(await reads.open("vault", "code", { lastResort: true })).stop();
+		expect([...writes.stores, ...reads.stores]).toEqual([{ lastResort: true }, { lastResort: false }]);
+	});
+
 	it("opens once per worker", async () => {
 		const w = world();
 		const first = w.open("vault", "code");

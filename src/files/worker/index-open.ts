@@ -56,7 +56,9 @@ export const indexOpener = (world: OpenWorld) => {
 				size: config.workers ?? poolSize(world.cores),
 			});
 			const store = await world.store(vaultId, {
-				lastResort: config.lastResort === true,
+				// Only where it writes: the writer reads again the files of the segments it leaves out; a window
+				// that only reads, opened so, would search without them and never try their postings again.
+				lastResort: writer && config.lastResort === true,
 				// Its database taken by a newer version: this worker can write no more.
 				onTaken: () => world.ended("Jet Search: a newer version of the plugin took the files index"),
 			});
