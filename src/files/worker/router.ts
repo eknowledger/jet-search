@@ -683,9 +683,12 @@ export class DocRouter {
 
 	/**
 	 * Commit `c` with the manifest for the engine as it is; its new segments then read their postings from
-	 * where they are stored.
+	 * where they are stored. Nothing is committed once the window let go of its index (stopped): the
+	 * engine is empty then, and its manifest would name no segment. The work stops as a killed window's
+	 * does, and the next open recovers it.
 	 */
 	private async commit(c: Omit<Commit, "manifest">): Promise<void> {
+		if (this.stopped) return;
 		const stored = new Set(this.storedSegments);
 		for (const [id] of c.putSegments ?? []) stored.add(id);
 		for (const id of c.deleteSegments ?? []) stored.delete(id);
@@ -721,7 +724,7 @@ export class DocRouter {
 
 	/**
 	 * Stop working (the worker goes to sleep, or a test kills it); a later kick does not restart it. The
-	 * index it holds is let go, its postings files closed.
+	 * index it holds is let go, its postings files closed, and nothing more is committed.
 	 */
 	stop(): void {
 		this.stopped = true;

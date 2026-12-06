@@ -284,6 +284,32 @@ describe("a files index with its postings in files", () => {
 		for (const id of put) expect(t.dir.held(`${id}.postings`)).toBe(false);
 	});
 
+	it("commits nothing once the window let go of its index, so the stored index keeps its segments", async () => {
+		const t = setup();
+		const r = await t.index(t.router());
+		const path = "Docs/pine.txt";
+		t.change(new Map([...vault, [path, enc("Pine cone count for the orchard.")]]));
+		const answers = search(await t.index(t.router({}, memoryDocStore())));
+		const commit = t.db.commit.bind(t.db);
+		let stopped = false;
+		t.db.commit = (c) => {
+			if (!stopped && c.putSegments?.length) {
+				stopped = true;
+				r.stop();
+			}
+			return commit(c);
+		};
+		await r.changed(t.items().filter((i) => i.path === path));
+		for (let i = 0; i < 20; i++) await new Promise((res) => setTimeout(res, 0));
+		expect(stopped).toBe(true);
+		t.db.commit = commit;
+		t.reads.n = 0;
+		const again = await t.index(t.router());
+		expect(t.reads.n).toBeLessThanOrEqual(1);
+		expect(search(again)).toEqual(answers);
+		expect(again.query("pine").hits.map((h) => h.path)).toEqual([path]);
+	});
+
 	/** Opens of the database, the first `stale` of them as a window opening as the writer changes it: a segment named whose file is gone. */
 	const staleOpens = (db: ReturnType<typeof memoryDocStore>, stale: number) => {
 		const open = db.open.bind(db);
