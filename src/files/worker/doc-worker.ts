@@ -5,14 +5,14 @@
  * (a Web Lock); another only reads it. Files are read by the extraction pool, nested workers started
  * from the source the main thread sends at open; this worker holds no reader code.
  */
-import { ExtractionPool, type PoolWorkerLike, poolSize } from "../pool/pool";
-import { READER_CATALOG } from "../readers/catalog";
+import type { PoolWorkerLike } from "../pool/pool";
 import { drainOrder } from "./drain";
+import { indexOpener } from "./index-open";
 import type { DocAnswer, DocAsk, DocAskAnswer, DocConfig, DocEnvelope, DocRequest } from "./protocol";
-import { catalogOf, DocRouter } from "./router";
+import type { DocRouter } from "./router";
 import { timers } from "./timers";
 import { vaultStore } from "./vault-store";
-import { type Locks, writerLock } from "./writer-lock";
+import type { Locks } from "./writer-lock";
 
 type Scope = {
 	onmessage: ((e: MessageEvent<DocEnvelope>) => void) | null;
@@ -24,7 +24,6 @@ const scope = self as unknown as Scope;
 const ended = (reason: string): void => scope.postMessage({ event: "ended", reason });
 
 let router: DocRouter | null = null;
-let opening: Promise<DocRouter> | null = null;
 
 /** Progress news at most this often while the index changes; the last state always goes out. */
 const PROGRESS_MS = 400;
@@ -70,54 +69,20 @@ const spawner = (code: string): (() => PoolWorkerLike) => {
 	return () => new Worker(url, { name: "jet-search-extract" }) as unknown as PoolWorkerLike;
 };
 
-/**
- * The index opened, once per worker. A failed open is this worker's end: the main thread ends it, which
- * lets go of the writer's lock, the extraction workers, the database and the postings files' handles,
- * and opens the index again in a new worker.
- */
-const open = (vaultId: string, poolCode: string | undefined, config: DocConfig = {}): Promise<DocRouter> =>
-	(opening ??= (async () => {
-		if (!poolCode || typeof Worker === "undefined")
-			throw new Error("Jet Search: extraction workers cannot start here");
-		const writer = await writerLock(
-			(navigator as unknown as { locks?: Locks }).locks,
-			`jet-docs/${vaultId}`,
-			// This window may write now: once open, this worker ends and the next one writes (an open that
-			// fails ends it anyway).
-			() =>
-				void opening?.then(
-					() => ended("Jet Search: this window now writes the files index"),
-					() => undefined,
-				),
-		);
-		const pool = new ExtractionPool({
-			spawn: spawner(poolCode),
-			size: config.workers ?? poolSize(navigator.hardwareConcurrency),
-		});
-		const store = await vaultStore(vaultId, {
-			idb: typeof indexedDB === "undefined" ? undefined : indexedDB,
-			lastResort: config.lastResort === true,
-			// Its database taken by a newer version: this worker can write no more.
-			onTaken: () => ended("Jet Search: a newer version of the plugin took the files index"),
-		});
-		const r = new DocRouter({
-			store,
-			// Known without an extraction worker: none starts before a file is to be read.
-			registry: catalogOf(READER_CATALOG),
-			pool,
-			readBinary: readOnMain,
-			...(config.onlineOnly ? { onlineOnly: onlineOnMain } : {}),
-			writer,
-			...(config.maxFileBytes !== undefined ? { maxFileBytes: config.maxFileBytes } : {}),
-			...(config.legacy ? { legacy: true } : {}),
-			...(config.never ? { never: config.never } : {}),
-			onProgress: progress,
-		});
-		if (config.stemming) r.engine.configure({ stemming: config.stemming });
-		await r.open();
-		router = r;
-		return r;
-	})());
+/** The index opened, once per worker (see `indexOpener`); its router kept for every other request. */
+const opener = indexOpener({
+	locks: (navigator as unknown as { locks?: Locks }).locks,
+	spawner: typeof Worker === "undefined" ? null : spawner,
+	cores: navigator.hardwareConcurrency,
+	store: (vaultId, opts) =>
+		vaultStore(vaultId, { idb: typeof indexedDB === "undefined" ? undefined : indexedDB, ...opts }),
+	readBinary: readOnMain,
+	onlineOnly: onlineOnMain,
+	onProgress: progress,
+	ended,
+});
+const open = async (vaultId: string, poolCode: string | undefined, config?: DocConfig): Promise<DocRouter> =>
+	(router = await opener(vaultId, poolCode, config));
 
 const handle = async (req: DocRequest): Promise<unknown> => {
 	if (req.op === "docs:open") return (await open(req.vaultId, req.poolCode, req.config)).stats();

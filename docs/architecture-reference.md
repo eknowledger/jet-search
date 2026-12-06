@@ -208,9 +208,9 @@ jet-search/
 │   │   ├── files.ts                JetFiles, the plugin's handle: opens the doc worker, catch-up, search, settings
 │   │   ├── open.ts                 open a file at a hit's page
 │   │   ├── discovery/              feeder.ts (paths and stat, the 1.5 s wait, the catch-up), online.ts (online-only files)
-│   │   ├── worker/                 the doc worker: doc-worker.ts (queue), writer-lock.ts (Web Lock), drain.ts, router.ts,
-│   │   │                           protocol.ts, doc-client.ts, store.ts (IndexedDB jet-docs), vault-store.ts (which store),
-│   │   │                           textstore.ts (page text, deflated),
+│   │   ├── worker/                 the doc worker: doc-worker.ts (queue), index-open.ts (its open), writer-lock.ts (Web Lock),
+│   │   │                           drain.ts, router.ts, protocol.ts, doc-client.ts, store.ts (IndexedDB jet-docs),
+│   │   │                           vault-store.ts (which store), textstore.ts (page text, deflated),
 │   │   │                           pack85.ts and unpack.ts (how a worker's code travels in main.js)
 │   │   ├── pool/                   the extraction pool: pool.ts (watchdog), extract-worker.ts, extract.ts (one job),
 │   │   │                           bytes.ts and source.ts (fetching bytes), budget.ts, reasons.ts, estimate.ts
@@ -1875,7 +1875,7 @@ Files searches the vault's other files beside the notes. It is behind one settin
 | Files feeder | `files/discovery/feeder.ts` | main | `DocFeeder`. Reads nothing: records paths from vault events, sends them once still, and lists the vault for the catch-up. |
 | Online-only check | `files/discovery/online.ts` | main, asked by the doc worker | On macOS desktop, a file whose size is above 0 and whose blocks on disk are 0 is an iCloud Drive placeholder. |
 | Doc client | `files/worker/doc-client.ts` | main | `DocClient`: starts the doc worker from its packed source, sends the extraction worker's source with `docs:open`, keeps `seq` for queries, answers the worker's asks, hears its progress. |
-| Doc worker | `files/worker/doc-worker.ts`, `writer-lock.ts`, `vault-store.ts`, `drain.ts` | doc worker | The Worker's own side: takes the Web Lock, picks the store, builds the pool and the router, and orders what arrives (`drainOrder`). |
+| Doc worker | `files/worker/doc-worker.ts`, `index-open.ts`, `writer-lock.ts`, `vault-store.ts`, `drain.ts` | doc worker | The Worker's own side: its open (`indexOpener`, which tests drive with stand-in locks and stores) takes the Web Lock, picks the store and builds the pool and the router; it orders what arrives (`drainOrder`). |
 | Doc router | `files/worker/router.ts` | doc worker | `DocRouter`: the job table, the batches and commits, merges, recovery, Rebuild, Pause, Never index, excerpts, the phrase check, the skipped list, OCR's to-do list and its commits. |
 | Extraction pool | `files/pool/pool.ts`, `extract-worker.ts`, `extract.ts` | doc worker, nested workers | One to three workers, one file each, a watchdog outside them. |
 | Readers | `files/readers/` | extraction worker | Pure functions from bytes to units. |
@@ -1947,7 +1947,7 @@ The pool knows no format and the readers know no pool: a job names a reader, and
 
 #### The doc worker and its router
 
-The doc worker's own side (`doc-worker.ts`) does three things before the router sees a message:
+The doc worker's own side (`doc-worker.ts`, its open in `index-open.ts`) does three things before the router sees a message:
 
 1. **The writer lock.** At open it asks for the Web Lock `jet-docs/<vault>` with `ifAvailable` (`writer-lock.ts`). The window that gets it holds it for the worker's life and writes; any other window's doc worker opens the same database read-only (`writer: false`): it answers queries and writes nothing. That one asks for the lock again and waits its turn, so it is not a reader for good when the writer ends (its window closed, a reload or Files turned off and on while the old worker was still ending): once it holds the lock and its index is open, it posts `ended`, the window ends it, and the window's next worker gets the lock and writes. Without `navigator.locks` it writes.
 2. **Queries first.** Messages that arrived together are drained in one turn (`drainOrder`): every query a newer one replaces is answered `stale` unrun, the newest query is handled now, and everything else follows in a later turn in the order it came. A query also calls `router.hold()` the moment it arrives.
