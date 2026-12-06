@@ -10,13 +10,13 @@ import { READER_CATALOG } from "../readers/catalog";
 import { drainOrder } from "./drain";
 import type { DocAnswer, DocAsk, DocAskAnswer, DocConfig, DocEnvelope, DocRequest } from "./protocol";
 import { catalogOf, DocRouter } from "./router";
+import { timers } from "./timers";
 import { vaultStore } from "./vault-store";
 import { type Locks, writerLock } from "./writer-lock";
 
 type Scope = {
 	onmessage: ((e: MessageEvent<DocEnvelope>) => void) | null;
 	postMessage(msg: DocAnswer, transfer?: Transferable[]): void;
-	setTimeout(fn: () => void, ms: number): number;
 };
 const scope = self as unknown as Scope;
 
@@ -28,13 +28,15 @@ let opening: Promise<DocRouter> | null = null;
 
 /** Progress news at most this often while the index changes; the last state always goes out. */
 const PROGRESS_MS = 400;
-let progressTimer: number | null = null;
+/** Whether progress news is already set to go out. */
+let progressDue = false;
 let progressAt = 0;
 const progress = (): void => {
-	if (progressTimer !== null) return;
+	if (progressDue) return;
+	progressDue = true;
 	const wait = Math.max(0, progressAt + PROGRESS_MS - performance.now());
-	progressTimer = scope.setTimeout(() => {
-		progressTimer = null;
+	timers().setTimeout(() => {
+		progressDue = false;
 		progressAt = performance.now();
 		if (router) scope.postMessage({ event: "progress", stats: router.stats() });
 	}, wait);
@@ -201,7 +203,7 @@ const drain = (): void => {
 			scope.postMessage({ id, result: { seq: req.seq, hits: [], terms: [], ms: 0, stale: true } });
 	for (const { id, req } of now) answer(id, handle(req));
 	// A timer set now fires before any drain a later message sets, so the order of writes is kept.
-	if (later.length) scope.setTimeout(() => later.forEach(({ id, req }) => answer(id, handle(req))), 0);
+	if (later.length) timers().setTimeout(() => later.forEach(({ id, req }) => answer(id, handle(req))), 0);
 };
 
 scope.onmessage = (e) => {
@@ -212,5 +214,5 @@ scope.onmessage = (e) => {
 	queue.push(m);
 	if (scheduled) return;
 	scheduled = true;
-	scope.setTimeout(drain, 0);
+	timers().setTimeout(drain, 0);
 };
