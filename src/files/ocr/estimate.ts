@@ -63,7 +63,7 @@ export const estimateOcr = (
 		if (!n) return;
 		const r = route(source, plan);
 		if (r.lane === "skip") return;
-		for (const p of routePacks(r)) want.add(p);
+		for (const p of routePacks(r, "f32")) want.add(p);
 		const [a, b] = perItem(r.lane, r.lane === "ppocr" && r.gate, webgpu);
 		// Tesseract runs one engine per worker; PP-OCR does not gain from more workers (one GPU, one CPU thread each)
 		const k = r.lane === "tesseract" ? workers : 1;

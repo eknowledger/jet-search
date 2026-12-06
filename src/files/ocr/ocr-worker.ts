@@ -68,7 +68,7 @@ const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> 
 	lanes?.close();
 	lanes = new WorkerLanes(
 		open,
-		{ webgpu: gpu.webgpu, fixedShapes: req.fixedShapes ?? false },
+		{ webgpu: gpu.webgpu, f16: gpu.f16, set: req.set, fixedShapes: req.fixedShapes ?? false },
 		asks.reload,
 		workerScope(),
 	);
@@ -81,7 +81,7 @@ const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> 
 		// Scanned PDF pages: read here by ranges, never on the main thread.
 		pdfPages((url, size) => rangeSource(xhrRange, url, size)),
 	);
-	return { webgpu: gpu.webgpu, gpu: gpu.gpu, f16: gpu.f16, packs: [...open.keys()], refused, hiddenNode };
+	return { webgpu: l.onWebGpu, gpu: gpu.gpu, f16: gpu.f16, packs: [...open.keys()], refused, hiddenNode };
 };
 
 scope.onmessage = (e) => {

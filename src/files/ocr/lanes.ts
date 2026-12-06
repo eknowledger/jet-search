@@ -1,5 +1,6 @@
 import type { Decoded, LaneResult, Lanes } from "./core";
 import type { RecModel } from "./langs";
+import { inSet, type PackSet } from "./packs";
 import type { OpenJpegModule } from "./pageimage";
 import {
 	DB_GATE,
@@ -125,7 +126,15 @@ const TESS_BIG_PIXELS = 12_000_000;
 /** Where a session runs. */
 type Device = "gpu" | "cpu";
 
-export type LaneOptions = { webgpu: boolean; fixedShapes: boolean };
+export type LaneOptions = {
+	/** A WebGPU adapter opens here. */
+	webgpu: boolean;
+	/** It has `shader-f16`. */
+	f16: boolean;
+	/** The set the PP-OCR packs are of: the lanes name them by their full-precision ids. */
+	set: PackSet;
+	fixedShapes: boolean;
+};
 
 export class WorkerLanes implements Lanes {
 	private tessLib: Promise<TessLib> | null = null;
@@ -143,6 +152,11 @@ export class WorkerLanes implements Lanes {
 	webgpu: boolean;
 	/** Why WebGPU did not open, when it did not. */
 	gpuError: string | null = null;
+	/**
+	 * Whether WebGPU may run these packs at all: not the half-precision ones without `shader-f16`, whose
+	 * sessions open there but read no text, without an error (on the CPU they read as they should).
+	 */
+	private readonly gpuReadsSet: boolean;
 	/** The runtime's wasm loader, until the runtime has imported it (at its first session). */
 	private loaderUrl: string | null = null;
 
@@ -153,11 +167,22 @@ export class WorkerLanes implements Lanes {
 		private readonly scope: EngineScope,
 	) {
 		this.webgpu = o.webgpu;
+		this.gpuReadsSet = o.set === "f32" || o.f16;
 		this.files = new PackFiles(packs, reload);
 	}
 
+	/** A PP-OCR pack's id in the set opened, from its full-precision id; a scan pack's as it is. */
+	private pack(id: string): string {
+		return inSet(id, this.o.set);
+	}
+
 	has(pack: string): boolean {
-		return this.files.has(pack);
+		return this.files.has(this.pack(pack));
+	}
+
+	/** Whether PP-OCR runs on WebGPU now. */
+	get onWebGpu(): boolean {
+		return this.onGpu(true);
 	}
 
 	// ---- Tesseract
@@ -245,7 +270,12 @@ export class WorkerLanes implements Lanes {
 	private runtime(): Promise<Ort> {
 		this.ort ??= (async () => {
 			// The runtime as checked, with Jet's changes (runtime-code.ts).
-			const [code, loader, binary] = await this.files.take("photo", "ort.js", "ort-wasm.mjs", "ort-wasm.wasm");
+			const [code, loader, binary] = await this.files.take(
+				this.pack("photo"),
+				"ort.js",
+				"ort-wasm.mjs",
+				"ort-wasm.wasm",
+			);
 			const text = (b: Uint8Array): string => new TextDecoder().decode(b);
 			const bytes = (s: string): Uint8Array => new TextEncoder().encode(s);
 			const runtimeCode = runtimeScript(text(code));
@@ -361,7 +391,7 @@ export class WorkerLanes implements Lanes {
 		const key = `${this.onGpu(gpu) ? "gpu" : "cpu"}:${m}`;
 		let r = this.recs.get(key);
 		if (!r) {
-			const pack = m === "v6" ? "photo" : `photo-${m}`;
+			const pack = this.pack(m === "v6" ? "photo" : `photo-${m}`);
 			r = this.session(pack, "rec.onnx", gpu).then((session) => ({
 				session,
 				dict: parseDict(new TextDecoder().decode(this.files.keep(pack, "dict.txt"))),
@@ -377,7 +407,7 @@ export class WorkerLanes implements Lanes {
 	 * opened on the CPU).
 	 */
 	private onGpu(gpu: boolean): boolean {
-		return gpu && this.webgpu;
+		return gpu && this.webgpu && this.gpuReadsSet;
 	}
 
 	/**
@@ -386,7 +416,7 @@ export class WorkerLanes implements Lanes {
 	 * sessions fell back to the CPU as they opened (even only its recogniser's, mid-run) says the CPU.
 	 */
 	private async onDevice<T>(run: (gpu: boolean) => Promise<T>): Promise<{ out: T; gpu: boolean }> {
-		if (this.webgpu)
+		if (this.onGpu(true))
 			try {
 				const out = await run(true);
 				return { out, gpu: this.onGpu(true) };
@@ -432,7 +462,7 @@ export class WorkerLanes implements Lanes {
 		const next = large ? { w: second.sw, h: second.sh } : undefined;
 		const small = this.input(img, img.width <= GATE_LIMIT && img.height <= GATE_LIMIT, next);
 		const { out } = await this.onDevice(async (gpu) => {
-			const det = await this.session("checker", "det.onnx", gpu);
+			const det = await this.session(this.pack("checker"), "det.onnx", gpu);
 			const at = async (limit: number): Promise<boolean> =>
 				gateSaysText(
 					(
@@ -457,7 +487,7 @@ export class WorkerLanes implements Lanes {
 	async ppocr(img: Decoded, r: PpRoute, deadline: number): Promise<LaneResult> {
 		const input = this.input(img);
 		const { out, gpu } = await this.onDevice(async (gpu) => {
-			const det = await this.session(r.det === "v6" ? "photo" : "photo-det5", "det.onnx", gpu);
+			const det = await this.session(this.pack(r.det === "v6" ? "photo" : "photo-det5"), "det.onnx", gpu);
 			const rec: Recogniser[] = [];
 			for (const m of r.rec) rec.push(await this.recogniser(m, gpu));
 			return ppocr(input, {

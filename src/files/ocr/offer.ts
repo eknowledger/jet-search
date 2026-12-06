@@ -87,8 +87,8 @@ export const ocrOffer = (
 ): OcrOffer => {
 	const installed = o.installed ?? new Set<string>();
 	const plan = langPlan(langs);
-	const scanPacks = withRequires(routePacks(route("pdf-page", plan)));
-	const photoPacks = withRequires(routePacks(route("image", plan)));
+	const scanPacks = withRequires(routePacks(route("pdf-page", plan), "f32"));
+	const photoPacks = withRequires(routePacks(route("image", plan), "f32"));
 	const all = [...new Set([...scanPacks, ...photoPacks])];
 	const packs = all.filter((p) => !installed.has(p));
 	const extra = scanPacks

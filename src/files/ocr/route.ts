@@ -1,4 +1,5 @@
 import { CJK, langInfo, type LangPlan, type RecModel, type Script } from "./langs";
+import { inSet, type PackSet } from "./packs";
 
 /**
  * Which engine reads what. Scanned PDF pages go to Tesseract, except when the vault's main script is
@@ -96,22 +97,22 @@ export const route = (source: OcrSource, plan: LangPlan): Route | NoRoute => {
 	return r;
 };
 
-/** The packs a lane needs. */
-export const lanePacks = (r: TessRoute | PpRoute): string[] => {
+/** The packs a lane needs, its PP-OCR packs from `set`. */
+export const lanePacks = (r: TessRoute | PpRoute, set: PackSet): string[] => {
 	if (r.lane === "tesseract") return ["scan", ...r.langs.filter((l) => l !== "eng").map((l) => `scan-${l}`)];
 	const out = ["photo"];
 	if (r.gate) out.push("checker");
 	if (r.det === "v5") out.push("photo-det5");
 	for (const m of r.rec) if (m !== "v6") out.push(`photo-${m}`);
-	return out;
+	return out.map((p) => inSet(p, set));
 };
 
-/** The packs needed for a route, the fallback lane included. */
-export const routePacks = (r: Route | NoRoute): string[] => {
+/** The packs needed for a route, the fallback lane included, its PP-OCR packs from `set`. */
+export const routePacks = (r: Route | NoRoute, set: PackSet): string[] => {
 	if (r.lane === "skip") return [];
-	const out = new Set(lanePacks(r));
-	if (r.fallback) for (const p of lanePacks(r.fallback)) out.add(p);
-	if (r.also) for (const p of lanePacks(r.also)) out.add(p);
+	const out = new Set(lanePacks(r, set));
+	if (r.fallback) for (const p of lanePacks(r.fallback, set)) out.add(p);
+	if (r.also) for (const p of lanePacks(r.also, set)) out.add(p);
 	return [...out];
 };
 
@@ -119,8 +120,8 @@ export const routePacks = (r: Route | NoRoute): string[] => {
  * The packs the OCR worker opens for a vault: what its pages and pictures are read with, and the scan pack
  * (its JPEG 2000 decoder serves every scanned page). Packs installed for other languages stay on disk.
  */
-export const packsFor = (plan: LangPlan): string[] => [
-	...new Set(["scan", ...routePacks(route("pdf-page", plan)), ...routePacks(route("image", plan))]),
+export const packsFor = (plan: LangPlan, set: PackSet): string[] => [
+	...new Set(["scan", ...routePacks(route("pdf-page", plan), set), ...routePacks(route("image", plan), set)]),
 ];
 
 /** A short, stable name of a route's engines and models: part of the cache key. */

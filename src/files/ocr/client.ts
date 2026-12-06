@@ -1,7 +1,7 @@
 // Read from main.js only when OCR starts its worker.
 import code from "lazy-worker:./ocr-worker";
 import { type GpuProbe, NO_GPU } from "./gpu-probe";
-import type { PackBytes } from "./packs";
+import type { PackBytes, PackSet } from "./packs";
 import type { OcrCaps, OcrJob, OcrMessage, OcrOutcome, OcrRequest } from "./protocol";
 import type { OcrRunner } from "./queue";
 
@@ -16,8 +16,8 @@ const timers = self as unknown as { setTimeout(fn: () => void, ms: number): numb
  * gigabytes (most of them on the GPU), and opening them again takes well under a second.
  */
 export type OcrClientOptions = {
-	/** The installed packs' bytes, read again whenever a worker starts. */
-	load: () => Promise<Record<string, PackBytes>>;
+	/** The installed packs' bytes and the set their PP-OCR packs are of, read again whenever a worker starts. */
+	load: () => Promise<{ packs: Record<string, PackBytes>; set: PackSet }>;
 	/** A pack's manifest and some of its files, which a worker asks for again (a model it let go of). */
 	loadFiles: (pack: string, names: readonly string[]) => Promise<PackBytes>;
 	/** The IndexedDB name for the result cache; null: no cache. */
@@ -71,11 +71,12 @@ export class OcrClient implements OcrRunner {
 	open(): Promise<OcrCaps> {
 		if (this.ready) return this.ready;
 		const ready = (async () => {
-			const packs = await this.o.load();
+			const { packs, set } = await this.o.load();
 			const m = await this.send(
 				{
 					op: "init",
 					packs,
+					set,
 					cacheName: this.o.cacheName,
 					fixedShapes: this.o.fixedShapes,
 					webgpu: this.o.webgpu,

@@ -1,5 +1,5 @@
 import type { GpuProbe } from "./gpu-probe";
-import type { PackBytes } from "./packs";
+import type { PackBytes, PackSet } from "./packs";
 import type { NoRoute, OcrSource, Route } from "./route";
 
 /** Messages between the OCR client and the OCR worker. */
@@ -60,7 +60,7 @@ export type OcrOutcome =
 
 /** What the worker can do, once its packs are open. */
 export type OcrCaps = {
-	/** A WebGPU adapter was found and PP-OCR runs on it. */
+	/** A WebGPU adapter was found and PP-OCR runs on it (not the half-precision packs without shader-f16). */
 	webgpu: boolean;
 	/** The GPU, when the browser names it. */
 	gpu?: string;
@@ -78,6 +78,8 @@ export type OcrRequest =
 	| {
 			op: "init";
 			packs: Record<string, PackBytes>;
+			/** The set the PP-OCR packs are of. */
+			set: PackSet;
 			cacheName: string | null;
 			fixedShapes?: boolean;
 			webgpu?: boolean;

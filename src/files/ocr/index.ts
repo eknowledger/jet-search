@@ -3,6 +3,7 @@ import type { FileUnit } from "../readers/types";
 import { OCR_KEEP_CONF } from "./cache";
 import { OcrClient } from "./client";
 import { estimateOcr, type OcrCounts, type OcrEstimate } from "./estimate";
+import type { GpuProbe } from "./gpu-probe";
 import {
 	installedPacks,
 	installPacks,
@@ -13,11 +14,11 @@ import {
 	removePacks,
 } from "./install";
 import { DEFAULT_LANGS, type LangPlan, langPlan } from "./langs";
+import { packsToOpen } from "./pack-set";
 import { PACK_BASE, type PackBytes } from "./packs";
 import { PACK_PINS } from "./pins";
 import type { OcrOutcome } from "./protocol";
 import { type Idle, type OcrItem, type OcrProgress, OcrQueue } from "./queue";
-import { packsFor } from "./route";
 
 /**
  * OCR for Files, behind one switch ("Search text in scans and images"): what the pool and the window call.
@@ -160,16 +161,23 @@ export class Ocr {
 		this.client = null;
 	}
 
+	/** What the OCR worker finds of WebGPU (null: the check failed). */
+	private gpu(): Promise<GpuProbe | null> {
+		return this.worker()
+			.probe()
+			.catch(() => null);
+	}
+
 	private worker(): OcrClient {
 		this.client ??= new OcrClient({
 			cacheName: `jet-search-ocr-${this.vaultId}`,
 			fixedShapes: false,
-			// Only the packs this vault's languages read with: others installed stay on disk.
+			// Only the packs this vault's languages read with, of the set this machine reads with.
 			load: async () => {
-				const out: Record<string, PackBytes> = {};
-				const need = new Set(packsFor(this.plan(this.langs)));
-				for (const id of await this.installed()) if (need.has(id)) out[id] = await readPack(this.host, id);
-				return out;
+				const open = packsToOpen(await this.installed(), this.plan(this.langs), await this.gpu());
+				const packs: Record<string, PackBytes> = {};
+				for (const id of open.ids) packs[id] = await readPack(this.host, id);
+				return { packs, set: open.set };
 			},
 			loadFiles: (pack, names) => readPack(this.host, pack, PACK_PINS, names),
 		});

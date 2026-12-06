@@ -40,7 +40,7 @@ const job = {
 
 const client = (): OcrClient =>
 	new OcrClient({
-		load: async () => ({}),
+		load: async () => ({ packs: {}, set: "f32" as const }),
 		loadFiles: async () => ({ manifest: new ArrayBuffer(0), files: {} }),
 		cacheName: null,
 		source: "",
@@ -126,7 +126,7 @@ describe("OcrClient", () => {
 			const answers = asking();
 			const asked: string[] = [];
 			const c = new OcrClient({
-				load: async () => ({}),
+				load: async () => ({ packs: {}, set: "f32" as const }),
 				loadFiles: async (pack, names) => {
 					asked.push(`${pack}:${names.join("+")}`);
 					return files(names);
@@ -143,7 +143,7 @@ describe("OcrClient", () => {
 		it("tells the worker why, when the files cannot be read", async () => {
 			asking();
 			const c = new OcrClient({
-				load: async () => ({}),
+				load: async () => ({ packs: {}, set: "f32" as const }),
 				loadFiles: async () => {
 					throw new Error("the photo pack is not installed");
 				},
@@ -157,7 +157,7 @@ describe("OcrClient", () => {
 		it("tells the worker why, when the files cannot be handed over", async () => {
 			asking({ throwsOnce: true });
 			const c = new OcrClient({
-				load: async () => ({}),
+				load: async () => ({ packs: {}, set: "f32" as const }),
 				loadFiles: async (_pack, names) => files(names),
 				cacheName: null,
 				source: "",
@@ -170,7 +170,7 @@ describe("OcrClient", () => {
 			const answers = asking();
 			let release = (): void => undefined;
 			const c = new OcrClient({
-				load: async () => ({}),
+				load: async () => ({ packs: {}, set: "f32" as const }),
 				loadFiles: (_pack, names) => new Promise((resolve) => (release = () => resolve(files(names)))),
 				cacheName: null,
 				source: "",
