@@ -63,6 +63,32 @@ describe("postings files", () => {
 		expect(dir.held("3.postings")).toBe(false);
 	});
 
+	it("are removed when their commit fails, written whole or in part, and the stored index stays as it was", async () => {
+		const db = memoryDocStore();
+		const dir = memoryDir();
+		const store = withPostingFiles(db, postingFiles(dir));
+		const manifest = { version: DOC_INDEX_VERSION, segments: [7], dead: [[]], nextFile: 1, nextSegment: 8 };
+		await store.commit({ manifest, putSegments: [[7, { head: seg.buffer, postings: seg.postings }]] });
+		const commit = db.commit.bind(db);
+		const next = { ...manifest, segments: [7, 8, 9], dead: [[], [], []], nextSegment: 10 };
+		const put = (): Array<[number, { head: ArrayBuffer; postings: typeof seg.postings }]> => [
+			[8, { head: seg.buffer, postings: seg.postings }],
+			[9, { head: seg.buffer, postings: seg.postings }],
+		];
+		// The database refuses it once its files are written.
+		db.commit = () => Promise.reject(new DOMException("The quota has been exceeded.", "QuotaExceededError"));
+		await expect(store.commit({ manifest: next, putSegments: put() })).rejects.toThrow(/quota/);
+		expect([...dir.files.keys()]).toEqual(["7.postings"]);
+		// A file cannot be written: the one written before it goes too.
+		db.commit = commit;
+		const create = dir.create.bind(dir);
+		dir.create = (name) => (name === "9.postings" ? Promise.reject(new Error("no room")) : create(name));
+		await expect(store.commit({ manifest: next, putSegments: put() })).rejects.toThrow(/no room/);
+		expect([...dir.files.keys()]).toEqual(["7.postings"]);
+		expect(db.manifest?.segments).toEqual([7]);
+		expect([...db.segments.keys()]).toEqual([7]);
+	});
+
 	it("are removed once nothing holds them, at the next removal", async () => {
 		const dir = memoryDir();
 		const files = postingFiles(dir);
@@ -356,6 +382,32 @@ describe("a files index with its postings in files", () => {
 		const r = await t.index(t.router());
 		expect(opens).toBe(2);
 		expect(search(r)).toEqual(answers);
+	});
+
+	it("moves an index of version 7 killed between a file flushed and its commit, nothing read again", async () => {
+		const t = setup();
+		const inMemory = t.router({}, t.db);
+		await t.index(inMemory);
+		const answers = search(inMemory);
+		inMemory.stop();
+		for (const [id, head] of t.db.segments) {
+			t.db.segments.set(id, asLayout3(DocSegment.of({ head, postings: t.db.postings.get(id) as Uint8Array })));
+			t.db.postings.delete(id);
+		}
+		(t.db.manifest as { version: number }).version = 7;
+		// The first segment's file is written and flushed, and the window is killed before its commit lands
+		// (its commits never do).
+		const dying = withPostingFiles({ ...t.db, commit: () => new Promise(() => {}) }, postingFiles(t.dir));
+		void t.router({ chunk: 100 }, dying).open();
+		const flushed = () => t.dir.log.some((l) => l.startsWith("flush"));
+		for (let i = 0; i < 10_000 && !flushed(); i++) await Promise.resolve();
+		expect(flushed()).toBe(true);
+		t.dir.kill();
+		t.reads.n = 0;
+		const r = await t.index(t.router({ chunk: 100 }));
+		expect(t.reads.n).toBe(0);
+		expect(search(r)).toEqual(answers);
+		expect(t.onDisk()).toEqual([...(t.db.manifest?.segments ?? [])].sort((a, b) => a - b));
 	});
 
 	it("removes files no segment names at open, in the writer only", async () => {
