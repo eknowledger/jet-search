@@ -26,13 +26,15 @@ type DirHandle = {
 };
 
 const notFound = (e: unknown): boolean => e instanceof DOMException && e.name === "NotFoundError";
+/** Refused because another handle holds the file. */
+const held = (e: unknown): boolean => e instanceof DOMException && e.name === "NoModificationAllowedError";
 
 /**
  * Files opened only to check how the file system shares files, each check its own (named as no segment's
  * is): two windows checking at once never remove each other's file as it is opened.
  */
 const CHECK_PREFIX = "read-check-";
-/** Checks made when another window removes this one's file as it opens it (it sweeps leftovers). */
+/** Checks made when another window removes this one's file, or holds it, as it opens it (it sweeps leftovers). */
 const CHECK_TRIES = 3;
 
 /**
@@ -48,8 +50,9 @@ const sharedReads = async (dir: DirHandle): Promise<boolean> => {
 		try {
 			first = await file.createSyncAccessHandle({ mode: "read-only" });
 		} catch (e) {
-			// Removed by another window's sweep before it was open: checked again with another file.
-			if (notFound(e) && tries < CHECK_TRIES) continue;
+			// Removed by another window's sweep before it was open, or held by it as it removes it: checked
+			// again with another file (one left held is swept later).
+			if ((notFound(e) || held(e)) && tries < CHECK_TRIES) continue;
 			throw e;
 		}
 		try {

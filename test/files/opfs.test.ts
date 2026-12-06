@@ -94,6 +94,22 @@ describe("postings files in the origin's private file system", () => {
 		await expect(opfsDir("vault")).rejects.toThrow(/storage failed/);
 	});
 
+	it("check again when another window's sweep holds this one's file as it opens it", async () => {
+		const fs = fakeOpfs();
+		fs.install();
+		let tries = 0;
+		fs.hooks.beforeHandle = (name) => {
+			// The other window's sweep removes the file and holds it meanwhile.
+			if (tries++ > 0) return Promise.resolve();
+			const file = fs.file("jet-docs/vault", name);
+			if (file) file.writer = true;
+			return Promise.resolve();
+		};
+		const dir = await opfsDir("vault");
+		expect(dir).not.toBeNull();
+		expect(tries).toBe(3);
+	});
+
 	it("close the handle when a file cannot be emptied or sized", async () => {
 		const fs = fakeOpfs();
 		const dir = await opened(fs);
