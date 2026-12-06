@@ -1374,6 +1374,9 @@ export class JetSettingTab extends PluginSettingTab {
 		});
 	}
 
+	/** This window's WebGPU check, once asked (`gpuCheck`). */
+	private gpuAsked: Promise<GpuProbe> | null = null;
+
 	/** Scan and image search: its confirm, with what was found and what is downloaded. */
 	private confirmOcr(): void {
 		const s = this.owner.data.settings;
@@ -1385,10 +1388,12 @@ export class JetSettingTab extends PluginSettingTab {
 			.getFiles()
 			.filter((f) => IMAGE_EXTENSIONS.has(f.extension.toLowerCase()) && !left(f.path)).length;
 		const offer = async () => {
+			// Asked beside the counts, not after them: the confirm waits for the longer of the two only.
+			const check = this.gpu();
 			const sig = ocrSignature(langPlan(s.filesOcrLangs));
 			const todo = files?.client.running ? await within(files.ocrTodo(sig), ASK_MS, []) : [];
 			const pages = todo.filter((t) => !t.image).reduce((a, t) => a + t.pages.length, 0);
-			const [installed, gpu] = await Promise.all([ocr.installed().catch(() => new Set<string>()), this.gpu()]);
+			const [installed, gpu] = await Promise.all([ocr.installed().catch(() => new Set<string>()), check]);
 			const webgpu = gpu ? gpu.webgpu : typeof navigator !== "undefined" && "gpu" in navigator;
 			return ocrOffer({ pages, images }, s.filesOcrLangs, { installed, webgpu, set: offerSet(installed, gpu) });
 		};
@@ -1446,7 +1451,15 @@ export class JetSettingTab extends PluginSettingTab {
 	 * for a confirm: it picks the set of PP-OCR packs offered. Null: no answer in time.
 	 */
 	private gpu(): Promise<GpuProbe | null> {
-		return within(probeHere(), GPU_ASK_MS, null);
+		return within(this.gpuCheck(), GPU_ASK_MS, null);
+	}
+
+	/**
+	 * The check, made at the first confirm (never at start) and kept for the window's life: an answer that comes
+	 * after a confirm stopped waiting serves the next one, so a slow first answer does not keep full precision.
+	 */
+	private gpuCheck(): Promise<GpuProbe> {
+		return (this.gpuAsked ??= probeHere());
 	}
 
 	// ── Index ──────────────────────────────────────────────────────────────────

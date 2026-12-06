@@ -314,8 +314,10 @@ export type ApiDeps = {
 export const ASK_MS = 300;
 
 /**
- * How long the scan and image confirm waits for this window's WebGPU check (an adapter and its features)
- * before it offers the full-precision packs. A bound, not a measured time.
+ * The most the scan and image confirm waits for this window's WebGPU check (an adapter and its features),
+ * beside the worker's counts; without an answer it offers the set of the runtime installed (full precision when
+ * none is). It bounds the wait over the check's cold time in Obsidian: a first `requestAdapter` there took
+ * 250 ms at most. A later answer is kept for the next confirm.
  */
 export const GPU_ASK_MS = 1000;
 

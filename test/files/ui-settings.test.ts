@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
 import { buttonNamed, goTo, rowNamed, tabOf, textsOf } from "../settings-ui";
 import JetSearchPlugin from "../../src/main";
-import { ASK_MS, estimateOf, spanText } from "../../src/files/ui/api";
+import { ASK_MS, estimateOf, GPU_ASK_MS, spanText } from "../../src/files/ui/api";
 import { normalizeData } from "../../src/data";
 
 const manifest = { id: "jet-search", name: "Jet Search", version: "0.0.1" };
@@ -322,6 +322,52 @@ describe("the languages of scan and image search, with scan and image search on"
 		expect(document.querySelector(".modal-title")?.textContent).toBe("Search text in scans and images?");
 		expect(plugin.data.settings.filesOcrLangs).toEqual(["en", "el"]);
 		expect(calls).toEqual([]);
+		plugin.onunload();
+	});
+});
+
+describe("this window's WebGPU check, for the scan and image confirm", () => {
+	const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+	/** This window's WebGPU, whose adapter comes when `answer` is called; how many times it was asked. */
+	const slowGpu = () => {
+		let answer = (_features: string[]): void => undefined;
+		const asked = { n: 0 };
+		const adapter = new Promise<{ features: Set<string> }>((r) => (answer = (f) => r({ features: new Set(f) })));
+		const requestAdapter = () => {
+			asked.n++;
+			return adapter;
+		};
+		Object.defineProperty(navigator, "gpu", { value: { requestAdapter }, configurable: true });
+		return { answer: (f: string[]) => answer(f), asked };
+	};
+
+	afterEach(() => {
+		document.body.replaceChildren();
+		vi.unstubAllGlobals();
+		delete (navigator as { gpu?: unknown }).gpu;
+	});
+
+	const confirm = async (tab: Awaited<ReturnType<typeof make>>["tab"]): Promise<void> => {
+		goTo(tab, "files").querySelector<HTMLElement>('[data-key="filesOcr"]')?.click();
+	};
+
+	it("is asked at once, beside the worker's counts, and only once: a late first answer serves the next confirm", async () => {
+		const gpu = slowGpu();
+		const { plugin, tab } = await make();
+		plugin.data.settings.files = true;
+		plugin.setFiles(true);
+		await confirm(tab);
+		await wait(0);
+		expect(gpu.asked.n).toBe(1);
+		// No answer in time: the confirm opens with the full-precision set (nothing installed).
+		await wait(GPU_ASK_MS + 50);
+		expect(buttonNamed(document, /Download 37\.7 MB and start/)).not.toBeNull();
+		buttonNamed(document, "Cancel")?.click();
+		gpu.answer(["shader-f16"]);
+		await confirm(tab);
+		await wait(ASK_MS + 50);
+		expect(buttonNamed(document, /Download 23\.6 MB and start/)).not.toBeNull();
+		expect(gpu.asked.n).toBe(1);
 		plugin.onunload();
 	});
 });
