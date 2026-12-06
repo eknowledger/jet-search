@@ -111,6 +111,14 @@ class HalfDetector(unittest.TestCase):
         self.assertEqual(big.data_type, TensorProto.FLOAT16)
         self.assertEqual(float(numpy_helper.to_array(big)[0]), LARGE)
 
+    def test_resizes_in_float16(self) -> None:
+        typed = onnx.shape_inference.infer_shapes(self.half)
+        types = {v.name: v.type.tensor_type.elem_type for v in typed.graph.value_info}
+        resize = next(n for n in typed.graph.node if n.op_type == "Resize")
+        self.assertEqual(types[resize.input[0]], TensorProto.FLOAT16)
+        self.assertEqual(types[resize.output[0]], TensorProto.FLOAT16)
+        self.assertNotEqual(producer(typed, resize.input[0]).op_type, "Cast")
+
     def test_keeps_resizes_scales_float32(self) -> None:
         resize = next(n for n in self.half.graph.node if n.op_type == "Resize")
         for name in resize.input[1:3]:
