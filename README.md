@@ -233,7 +233,7 @@ Names match on a separate, smaller index: 0.035 ms at 1,000 notes, 0.26 ms at 10
 - **No telemetry, no ads, no accounts, no payments.** Jet is free and open source.
 - **Network.** Jet works fully offline. It downloads only when you ask, and asks first:
   - turning on **Search by meaning** downloads its model (about 31 MB, once) from Hugging Face (`minishlab/potion-base-8M`, a pinned revision). To avoid the network, choose **Use files...** in the settings and give Jet the two model files yourself.
-  - turning on **Search text in scans and images** downloads the OCR engines, models and the language files you choose (about 38 MB for English) from [jet-search-packs](https://github.com/eknowledger/jet-search-packs).
+  - turning on **Search text in scans and images** downloads the OCR engines, models and the language files you choose (about 24 MB for English, 38 MB where the GPU cannot compute in half precision) from [jet-search-packs](https://github.com/eknowledger/jet-search-packs).
 
   Every downloaded file is checked against a SHA-256 in Jet's code. Your notes and files are never sent anywhere.
 - **Reporting.** Jet makes no request when you report a problem. *Open on GitHub* only opens your browser at a new issue page with the form filled in, and you press Submit. The report holds no note names or search text unless you tick them.
