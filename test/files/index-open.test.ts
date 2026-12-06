@@ -6,6 +6,11 @@ import type { Locks } from "../../src/files/worker/writer-lock";
 
 /** A macrotask: every promise settled by now has run its callbacks. */
 const turn = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+/** Two: a timer those callbacks set has fired too. */
+const turns = async (): Promise<void> => {
+	await turn();
+	await turn();
+};
 
 /**
  * Web Locks where another window holds the writer's lock: this one only reads, and its wait for the lock
@@ -48,9 +53,23 @@ describe("the doc worker's open of its index", () => {
 		const r = await w.open("vault", "code");
 		expect(w.told).toEqual([]);
 		lock.letGo();
-		await turn();
+		await turns();
 		expect(w.told).toEqual(["ended"]);
 		r.stop();
+	});
+
+	it("ends a worker granted the lock as it opens only once the open's answer has gone out", async () => {
+		const lock = heldElsewhere();
+		const w = world({ locks: lock.locks });
+		// Answered as the doc worker answers a request: the router kept, then its stats posted.
+		const open = async () => await w.open("vault", "code");
+		const handle = async () => (await open()).stats();
+		const answered = handle().then(() => w.told.push("answer"));
+		lock.letGo();
+		await answered;
+		await turns();
+		expect(w.told).toEqual(["answer", "ended"]);
+		(await w.open("vault", "code")).stop();
 	});
 
 	it("opens once per worker", async () => {

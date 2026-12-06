@@ -3,6 +3,7 @@ import { READER_CATALOG } from "../readers/catalog";
 import type { DocConfig } from "./protocol";
 import { catalogOf, DocRouter } from "./router";
 import type { DocStore } from "./store";
+import { timers } from "./timers";
 import { type Locks, writerLock } from "./writer-lock";
 
 /** What the doc worker gives the open of its index. */
@@ -38,10 +39,15 @@ export const indexOpener = (world: OpenWorld) => {
 				world.locks,
 				`jet-docs/${vaultId}`,
 				// This window may write now: once open, this worker ends and the next one writes (an open that
-				// fails ends it anyway).
+				// fails ends it anyway). A turn later, so the open's answer goes out first: ended before it, the
+				// open would be taken for a failed one.
 				() =>
 					void opening?.then(
-						() => world.ended("Jet Search: this window now writes the files index"),
+						() =>
+							timers().setTimeout(
+								() => world.ended("Jet Search: this window now writes the files index"),
+								0,
+							),
 						() => undefined,
 					),
 			);
