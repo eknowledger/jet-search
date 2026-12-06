@@ -6,11 +6,12 @@
  *   node scripts/bench.mjs files-worker [files] [--index index.bin] [--out file.json]
  * `--index` loads a saved files index first (bench/files.spec.ts --save), so queries run on a large index.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { DocSegment } from "../src/files/engine/segment";
 import { defaultRegistry } from "../src/files/readers/registry";
-import { DocRouter } from "../src/files/worker/router";
+import { DOC_INDEX_VERSION, DocRouter } from "../src/files/worker/router";
 import { memoryDocStore } from "../src/files/worker/store";
+import { loadIndex } from "./saved-index";
 
 const args = process.argv.slice(2);
 const at = (f: string): string | undefined => {
@@ -60,11 +61,12 @@ for (let i = 0; i < count; i++) {
 const store = memoryDocStore();
 const saved = at("--index");
 if (saved) {
-	const buf = new Uint8Array(readFileSync(saved)).buffer;
-	store.segments.set(1, buf);
-	store.manifest = { version: 1, segments: [1], dead: [[]], nextFile: 10_000_000, nextSegment: 2 };
+	const index = loadIndex(saved);
+	store.segments.set(1, index.head);
+	store.postings.set(1, index.postings);
+	store.manifest = { version: DOC_INDEX_VERSION, segments: [1], dead: [[]], nextFile: 10_000_000, nextSegment: 2 };
 	// Rows for the loaded files, as a real index has (else they count as orphans and are dropped).
-	const seg = new DocSegment(buf);
+	const seg = DocSegment.of(index);
 	for (let f = 0; f < seg.fileCount; f++) {
 		const id = seg.fileId[f] as number;
 		store.files.set(id, {

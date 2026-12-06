@@ -3,7 +3,8 @@
  * the vault and apart from the notes index, so a notes rebuild never touches it.
  *
  *   files      one row per file: path, stat, state, reason, attempts, signature (the durable job table)
- *   segments   the index segments, by id
+ *   segments   the index segments' buffers, by id
+ *   postings   their postings, by id (kept apart from the buffers, see `DocSegment`)
  *   manifest   the live segments in order, their dead files, the next ids, the index version
  *   text       each file's unit text, deflated, in chunks keyed `fileId:chunk` (excerpts, rebuilds)
  *   vectors    block vectors by meaning, one record per group of files (only while it is on)
@@ -13,6 +14,7 @@
  * open.
  */
 
+import { memoryPostings, type PostingSource, readView } from "../engine/source";
 import type { VectorRecord } from "../meaning/plane";
 
 /** What a file is in the job table. */
@@ -74,10 +76,19 @@ export type Manifest = {
 	upgrading?: boolean;
 };
 
+/** A segment to store: its buffer, and its postings as they are read now. */
+export type SegmentRecord = { head: ArrayBuffer; postings: PostingSource };
+
+/**
+ * A segment as stored: its buffer, and its postings (none for a buffer of an earlier layout, which held
+ * them, or when they are missing).
+ */
+export type StoredSegment = { buffer: ArrayBuffer; postings: PostingSource | null };
+
 /** One commit: everything in it is written together or not at all. */
 export type Commit = {
 	manifest: Manifest;
-	putSegments?: Array<[number, ArrayBuffer]>;
+	putSegments?: Array<[number, SegmentRecord]>;
 	deleteSegments?: number[];
 	putFiles?: FileRow[];
 	deleteFiles?: number[];
@@ -89,7 +100,7 @@ export type Commit = {
 export type Opened = {
 	manifest: Manifest | null;
 	files: FileRow[];
-	segments: Map<number, ArrayBuffer>;
+	segments: Map<number, StoredSegment>;
 	orphans: number[];
 };
 
@@ -126,9 +137,15 @@ const done = (t: IDBTransaction): Promise<void> =>
 		t.onabort = () => reject(t.error ?? new Error("IndexedDB transaction aborted"));
 	});
 
-const STORES = ["files", "segments", "manifest", "text", "vectors"] as const;
-/** 2: the `vectors` store. */
-const DB_VERSION = 2;
+const STORES = ["files", "segments", "postings", "manifest", "text", "vectors"] as const;
+/** 2: the `vectors` store. 3: the `postings` store. */
+const DB_VERSION = 3;
+
+/** Postings as one ArrayBuffer of their own, to store: their source's bytes, copied only when they share one. */
+const postingsBuffer = (source: PostingSource): ArrayBuffer => {
+	const v = readView(source, 0, source.byteLength);
+	return v.byteOffset === 0 && v.byteLength === v.buffer.byteLength ? (v.buffer as ArrayBuffer) : v.slice().buffer;
+};
 
 /** The key range of one file's text chunks (`12:0`, `12:1`… but not `120:0`). */
 const textRange = (fileId: number): IDBKeyRange => IDBKeyRange.bound(`${fileId}:`, `${fileId}:￿`);
@@ -145,7 +162,7 @@ export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): D
 			r.onupgradeneeded = () => {
 				const d = r.result;
 				if (!d.objectStoreNames.contains("files")) d.createObjectStore("files", { keyPath: "id" });
-				for (const s of ["segments", "manifest", "text", "vectors"])
+				for (const s of ["segments", "postings", "manifest", "text", "vectors"])
 					if (!d.objectStoreNames.contains(s)) d.createObjectStore(s);
 			};
 			return request(r);
@@ -160,20 +177,30 @@ export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): D
 			const files = await request(t.objectStore("files").getAll() as IDBRequest<FileRow[]>);
 			const keys = (await request(t.objectStore("segments").getAllKeys())) as number[];
 			const live = new Set(manifest?.segments ?? []);
-			const segments = new Map<number, ArrayBuffer>();
-			for (const k of keys)
-				if (live.has(k))
-					segments.set(k, await request(t.objectStore("segments").get(k) as IDBRequest<ArrayBuffer>));
+			const segments = new Map<number, StoredSegment>();
+			for (const k of keys) {
+				if (!live.has(k)) continue;
+				const buffer = await request(t.objectStore("segments").get(k) as IDBRequest<ArrayBuffer>);
+				const postings = await request(t.objectStore("postings").get(k) as IDBRequest<ArrayBuffer | undefined>);
+				segments.set(k, { buffer, postings: postings ? memoryPostings(new Uint8Array(postings)) : null });
+			}
 			return { manifest, files, segments, orphans: keys.filter((k) => !live.has(k)) };
 		},
 		async commit(c) {
 			const d = await get();
 			const t = d.transaction([...STORES], "readwrite");
 			const seg = t.objectStore("segments");
+			const post = t.objectStore("postings");
 			const files = t.objectStore("files");
 			const text = t.objectStore("text");
-			for (const [id, buf] of c.putSegments ?? []) seg.put(buf, id);
-			for (const id of c.deleteSegments ?? []) seg.delete(id);
+			for (const [id, { head, postings }] of c.putSegments ?? []) {
+				seg.put(head, id);
+				post.put(postingsBuffer(postings), id);
+			}
+			for (const id of c.deleteSegments ?? []) {
+				seg.delete(id);
+				post.delete(id);
+			}
 			for (const row of c.putFiles ?? []) files.put(row);
 			for (const id of c.deleteFiles ?? []) files.delete(id);
 			for (const id of c.dropText ?? []) text.delete(textRange(id));
@@ -191,8 +218,11 @@ export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): D
 		async deleteSegments(ids) {
 			if (!ids.length) return;
 			const d = await get();
-			const t = d.transaction("segments", "readwrite");
-			for (const id of ids) t.objectStore("segments").delete(id);
+			const t = d.transaction(["segments", "postings"], "readwrite");
+			for (const id of ids) {
+				t.objectStore("segments").delete(id);
+				t.objectStore("postings").delete(id);
+			}
 			await done(t);
 		},
 		async readText(fileId) {
@@ -253,6 +283,7 @@ export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): D
 export const memoryDocStore = (): DocStore & {
 	files: Map<number, FileRow>;
 	segments: Map<number, ArrayBuffer>;
+	postings: Map<number, Uint8Array>;
 	text: Map<string, Uint8Array>;
 	vectors: Map<number, VectorRecord>;
 	manifest: Manifest | null;
@@ -261,13 +292,18 @@ export const memoryDocStore = (): DocStore & {
 		kind: "memory",
 		files: new Map<number, FileRow>(),
 		segments: new Map<number, ArrayBuffer>(),
+		postings: new Map<number, Uint8Array>(),
 		text: new Map<string, Uint8Array>(),
 		vectors: new Map<number, VectorRecord>(),
 		manifest: null as Manifest | null,
 		open() {
 			const live = new Set(m.manifest?.segments ?? []);
-			const segments = new Map<number, ArrayBuffer>();
-			for (const [k, v] of m.segments) if (live.has(k)) segments.set(k, v);
+			const segments = new Map<number, StoredSegment>();
+			for (const [k, buffer] of m.segments) {
+				if (!live.has(k)) continue;
+				const postings = m.postings.get(k);
+				segments.set(k, { buffer, postings: postings ? memoryPostings(postings) : null });
+			}
 			return Promise.resolve({
 				manifest: m.manifest ? structuredClone(m.manifest) : null,
 				files: [...m.files.values()].map((r) => ({ ...r })),
@@ -276,8 +312,14 @@ export const memoryDocStore = (): DocStore & {
 			});
 		},
 		commit(c: Commit) {
-			for (const [id, buf] of c.putSegments ?? []) m.segments.set(id, buf);
-			for (const id of c.deleteSegments ?? []) m.segments.delete(id);
+			for (const [id, { head, postings }] of c.putSegments ?? []) {
+				m.segments.set(id, head);
+				m.postings.set(id, readView(postings, 0, postings.byteLength));
+			}
+			for (const id of c.deleteSegments ?? []) {
+				m.segments.delete(id);
+				m.postings.delete(id);
+			}
 			for (const r of c.putFiles ?? []) m.files.set(r.id, { ...r });
 			for (const id of c.deleteFiles ?? []) m.files.delete(id);
 			for (const id of c.dropText ?? [])
@@ -291,7 +333,10 @@ export const memoryDocStore = (): DocStore & {
 			return Promise.resolve();
 		},
 		deleteSegments(ids: number[]) {
-			for (const id of ids) m.segments.delete(id);
+			for (const id of ids) {
+				m.segments.delete(id);
+				m.postings.delete(id);
+			}
 			return Promise.resolve();
 		},
 		readText(fileId: number) {
@@ -320,6 +365,7 @@ export const memoryDocStore = (): DocStore & {
 		clear() {
 			m.files.clear();
 			m.segments.clear();
+			m.postings.clear();
 			m.text.clear();
 			m.vectors.clear();
 			m.manifest = null;

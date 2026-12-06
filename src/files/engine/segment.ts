@@ -14,7 +14,9 @@ import { cheap, run, sortedOrder, unitKeySteps } from "./steps";
  * ids, never paths: a rename touches only the files table. Pure: runs in the worker and in tests.
  *
  * One ArrayBuffer of sections at 8-byte-aligned offsets, each one's offset and byte length recorded in
- * the header (as the notes index), so each is read as it was written:
+ * the header (as the notes index), so each is read as it was written; the postings are kept apart from
+ * it (their byte length in the header, offset 0): in a file of their own, read a list at a time, or in
+ * memory where there are no such files.
  *
  *   dict       the terms (sorted by UTF-16 code unit) in blocks, front-coded, with each one's df (units
  *              holding it) and postings length, and the terms a lookup by ending finds (see `dict.ts`)
@@ -50,8 +52,11 @@ export type DocFileInput = {
 };
 
 export const MAGIC = 0x31434f44; // "DOC1"
-/** 3: the term dictionary in blocks, read from the bytes, with the terms a lookup by ending finds. */
-export const LAYOUT_VERSION = 3;
+/**
+ * 3: the term dictionary in blocks, read from the bytes, with the terms a lookup by ending finds.
+ * 4: the postings kept apart from the buffer, their bytes as layout 3 wrote them.
+ */
+export const LAYOUT_VERSION = 4;
 const HEADER_WORDS = 48;
 /** Header words before each section's offset and byte length: magic, version, files, units, terms. */
 const HEAD = 5;
@@ -104,8 +109,11 @@ export type Tables = {
 	fileLangs: Uint32Array;
 };
 
+/** A segment as written: its buffer, and its postings, kept apart from it. */
+export type SegmentBytes = { head: ArrayBuffer; postings: Uint8Array };
+
 /** The segment written from `t`, in steps of about `chunk` times 16 bytes copied (64 KB at least). */
-export const writeSteps = function* (t: Tables, chunk: number): Generator<void, ArrayBuffer> {
+export const writeSteps = function* (t: Tables, chunk: number): Generator<void, SegmentBytes> {
 	const sections: ArrayBufferView[] = [];
 	sections[S.dictText] = t.dict.text;
 	sections[S.dictCounts] = t.dict.counts;
@@ -130,11 +138,15 @@ export const writeSteps = function* (t: Tables, chunk: number): Generator<void, 
 	sections[S.endingHeads] = t.dict.heads;
 	let size = HEADER_WORDS * 4;
 	const offsets: number[] = [];
-	for (const s of sections) {
+	sections.forEach((s, i) => {
+		if (i === S.postings) {
+			offsets.push(0);
+			return;
+		}
 		size = (size + 7) & ~7;
 		offsets.push(size);
 		size += s.byteLength;
-	}
+	});
 	const buf = new ArrayBuffer((size + 7) & ~7);
 	const head = new Uint32Array(buf, 0, HEADER_WORDS);
 	head.set([MAGIC, LAYOUT_VERSION, t.fileId.length, t.unitLen.length, t.terms]);
@@ -143,17 +155,64 @@ export const writeSteps = function* (t: Tables, chunk: number): Generator<void, 
 		head[HEAD + 2 * i + 1] = s.byteLength;
 	});
 	const bytes = new Uint8Array(buf);
+	// The postings in a buffer of their own, exactly their size: kept or stored as they are.
+	const postings = new Uint8Array(t.postings.byteLength);
 	// 64 KB at least: copied in microseconds.
 	const slice = Math.max(1 << 16, 16 * chunk);
 	for (let i = 0; i < sections.length; i++) {
 		const s = sections[i] as ArrayBufferView;
 		const from = new Uint8Array(s.buffer, s.byteOffset, s.byteLength);
+		const [to, base] = i === S.postings ? [postings, 0] : [bytes, offsets[i] as number];
 		for (let at = 0; at < from.length; at += slice) {
-			bytes.set(from.subarray(at, Math.min(from.length, at + slice)), (offsets[i] as number) + at);
+			to.set(from.subarray(at, Math.min(from.length, at + slice)), base + at);
 			yield;
 		}
 	}
-	return buf;
+	return { head: buf, postings };
+};
+
+/** A buffer in this header's shape (layouts 3 and 4) as views of its sections; layout 3 holds its postings. */
+export const sectionsOf = (buffer: ArrayBuffer) => {
+	const head = new Uint32Array(buffer, 0, HEADER_WORDS);
+	const at = (i: number): number => head[HEAD + 2 * i] as number;
+	const bytes = (i: number): number => head[HEAD + 2 * i + 1] as number;
+	const u8 = (i: number): Uint8Array => new Uint8Array(buffer, at(i), bytes(i));
+	const u32 = (i: number): Uint32Array => new Uint32Array(buffer, at(i), bytes(i) / 4);
+	const f64 = (i: number): Float64Array => new Float64Array(buffer, at(i), bytes(i) / 8);
+	return {
+		version: head[1] as number,
+		files: head[2] as number,
+		units: head[3] as number,
+		terms: head[4] as number,
+		/** Bytes the postings take, and the section layout 3 kept them in. */
+		postingBytes: bytes(S.postings),
+		postings: (): Uint8Array => u8(S.postings),
+		tables: (): Omit<Tables, "postings"> => ({
+			dict: {
+				text: u8(S.dictText),
+				dfs: u8(S.dictDfs),
+				dfOver: u32(S.dictDfOver),
+				counts: u8(S.dictCounts),
+				blocks: u32(S.dictBlocks),
+				endings: u8(S.endings),
+				heads: u32(S.endingHeads),
+			},
+			terms: head[4] as number,
+			unitLen: u32(S.unitLen),
+			unitFile: u32(S.unitFile),
+			unitNo: u32(S.unitNo),
+			unitKind: u8(S.unitKind),
+			fileFirst: u32(S.fileFirst),
+			fileId: u32(S.fileId),
+			fileKind: u8(S.fileKind),
+			fileMtime: f64(S.fileMtime),
+			fileSize: f64(S.fileSize),
+			fileCount: u32(S.fileCount),
+			fileLen: u32(S.fileLen),
+			stats: f64(S.stats),
+			fileLangs: u32(S.fileLangs),
+		}),
+	};
 };
 
 /** Words of a file's pages read to tell its languages, at most: a long book's first pages tell them. */
@@ -238,9 +297,9 @@ const fileTableSteps = function* (files: readonly DocFileInput[], chunk: number)
 /**
  * Build a segment from files, in steps: each `next()` does a bounded piece of work (about `chunk`
  * postings or terms), so a worker can answer queries between steps. The generator's return value is
- * the segment's buffer. `buildDocSegment` runs it to the end.
+ * the segment's bytes. `buildDocSegment` runs it to the end.
  */
-export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_000): Generator<void, ArrayBuffer> {
+export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_000): Generator<void, SegmentBytes> {
 	const ids = new Map<string, number>();
 	const names: string[] = [];
 	let counts = new Uint32Array(1024);
@@ -345,11 +404,11 @@ export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_
 };
 
 /** Build a segment from files at once. */
-export const buildDocSegment = (files: readonly DocFileInput[]): ArrayBuffer => run(buildSteps(files));
+export const buildDocSegment = (files: readonly DocFileInput[]): SegmentBytes => run(buildSteps(files));
 
 /**
  * A segment read from its buffer: typed-array views, its terms read from the bytes as they are touched,
- * and its postings read through a source (its own bytes at first; a file once stored in one).
+ * and its postings read through a source (in memory as written; from a file once stored in one).
  */
 export class DocSegment {
 	readonly fileCount: number;
@@ -374,47 +433,41 @@ export class DocSegment {
 	/** Per file: the languages with word forms its pages can be in, a bit each (see `languageBit`). */
 	readonly fileLangs: Uint32Array;
 
-	constructor(readonly buffer: ArrayBuffer) {
-		const head = new Uint32Array(buffer, 0, HEADER_WORDS);
-		if (head[0] !== MAGIC || head[1] !== LAYOUT_VERSION)
+	/** Over its buffer, and its postings as `source` reads them (as many bytes as the buffer says). */
+	constructor(
+		readonly buffer: ArrayBuffer,
+		source: PostingSource,
+	) {
+		if (buffer.byteLength < HEADER_WORDS * 4 || new Uint32Array(buffer, 0, 1)[0] !== MAGIC)
 			throw new Error("not a Jet files index (or another version)");
-		this.fileCount = head[2] as number;
-		this.unitCount = head[3] as number;
-		this.termCount = head[4] as number;
-		// Section `i` as it was written: from its offset, its byte length in elements of the view.
-		const at = (i: number): number => head[HEAD + 2 * i] as number;
-		const bytes = (i: number): number => head[HEAD + 2 * i + 1] as number;
-		const u8 = (i: number): Uint8Array => new Uint8Array(buffer, at(i), bytes(i));
-		const u32 = (i: number): Uint32Array => new Uint32Array(buffer, at(i), bytes(i) / 4);
-		const f64 = (i: number): Float64Array => new Float64Array(buffer, at(i), bytes(i) / 8);
-		this.source = memoryPostings(u8(S.postings));
-		this.table = new TermDict(
-			this.termCount,
-			{
-				text: u8(S.dictText),
-				dfs: u8(S.dictDfs),
-				dfOver: u32(S.dictDfOver),
-				counts: u8(S.dictCounts),
-				blocks: u32(S.dictBlocks),
-				endings: u8(S.endings),
-				heads: u32(S.endingHeads),
-			},
-			// Through the source it reads from now, whichever that is.
-			{ skip: (pos) => this.source.skip(pos) },
-		);
-		this.unitLen = u32(S.unitLen);
-		this.unitFile = u32(S.unitFile);
-		this.unitNo = u32(S.unitNo);
-		this.unitKind = u8(S.unitKind);
-		this.fileFirst = u32(S.fileFirst);
-		this.fileId = u32(S.fileId);
-		this.fileKind = u8(S.fileKind);
-		this.fileMtime = f64(S.fileMtime);
-		this.fileSize = f64(S.fileSize);
-		this.pages = u32(S.fileCount);
-		this.fileLen = u32(S.fileLen);
-		this.stats = f64(S.stats);
-		this.fileLangs = u32(S.fileLangs);
+		const s = sectionsOf(buffer);
+		if (s.version !== LAYOUT_VERSION) throw new Error("not a Jet files index (or another version)");
+		if (source.byteLength !== s.postingBytes) throw new Error("not this files segment's postings");
+		this.fileCount = s.files;
+		this.unitCount = s.units;
+		this.termCount = s.terms;
+		this.source = source;
+		const t = s.tables();
+		// Through the source it reads from now, whichever that is.
+		this.table = new TermDict(this.termCount, t.dict, { skip: (pos) => this.source.skip(pos) });
+		this.unitLen = t.unitLen;
+		this.unitFile = t.unitFile;
+		this.unitNo = t.unitNo;
+		this.unitKind = t.unitKind;
+		this.fileFirst = t.fileFirst;
+		this.fileId = t.fileId;
+		this.fileKind = t.fileKind;
+		this.fileMtime = t.fileMtime;
+		this.fileSize = t.fileSize;
+		this.pages = t.fileCount;
+		this.fileLen = t.fileLen;
+		this.stats = t.stats;
+		this.fileLangs = t.fileLangs;
+	}
+
+	/** A segment as written, its postings read in memory. */
+	static of(bytes: SegmentBytes): DocSegment {
+		return new DocSegment(bytes.head, memoryPostings(bytes.postings));
 	}
 
 	/** Where its postings are read from. */
@@ -451,7 +504,7 @@ export type DocMergePart = { seg: DocSegment; dead: Uint8Array | null };
  * dead files has the lists that need it re-encoded without them. The result is identical to a build
  * of the same live files.
  */
-export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_000): Generator<void, ArrayBuffer> {
+export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_000): Generator<void, SegmentBytes> {
 	let work = 0;
 	// New unit numbers per part (-1: a dead file's unit), and the live files' tables.
 	const remap: Int32Array[] = [];
@@ -645,4 +698,4 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 };
 
 /** Merge segments at once. */
-export const mergeDocSegments = (parts: readonly DocMergePart[]): ArrayBuffer => run(mergeSteps(parts));
+export const mergeDocSegments = (parts: readonly DocMergePart[]): SegmentBytes => run(mergeSteps(parts));

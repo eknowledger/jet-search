@@ -1,9 +1,10 @@
 import { hebrewAbbreviations, runPhrases } from "../../engine/analyzer";
 import { parseQuery } from "../../engine/query";
 import { cutExcerpt, hasPhrase } from "../../excerpt/excerpt";
-import { DocEngine } from "../engine/engine";
+import { DocEngine, type DocEngineState } from "../engine/engine";
 import { type DocFileInput, DocSegment, UnitKind } from "../engine/segment";
 import { docInput, docInputSteps } from "../engine/input";
+import { memoryPostings } from "../engine/source";
 import { current, upgradable, upgradeSteps } from "../engine/upgrade";
 import { type KeyedList, keysOf, unionKeys } from "../engine/steps";
 import { FALLBACK_MAX_BYTES, limitsFor, readCost, readsByRanges, sizeLimit } from "../pool/budget";
@@ -26,7 +27,7 @@ import type {
 	SkippedFile,
 } from "./protocol";
 import { ReadQueue } from "./queue";
-import type { Commit, DocStore, FileRow, Manifest, Opened } from "./store";
+import type { Commit, DocStore, FileRow, Manifest, Opened, SegmentRecord, StoredSegment } from "./store";
 import { wordsFor } from "../meaning/question";
 import { isQuestion } from "../../meaning/question";
 import { FIRST_SCRIPT_LETTER, type FoundLang, LanguageCount } from "../ocr/detect";
@@ -61,10 +62,11 @@ import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackTex
  * 5: an Office or EPUB file's author, publisher and description in the properties unit too.
  * 6: each file's languages, for word forms.
  * 7: the terms in blocks read from the bytes (not decoded at open), and the terms found by their ending.
+ * 8: the postings kept apart from the segments' buffers, in files of their own where there can be such.
  */
-export const DOC_INDEX_VERSION = 7;
-/** An index of this version is rewritten in this one at open (its segments' layout), not read again. */
-const UPGRADABLE_VERSION = 6;
+export const DOC_INDEX_VERSION = 8;
+/** An index of these versions is rewritten in this one at open (its segments' layout), not read again. */
+const UPGRADABLE_VERSIONS: readonly number[] = [6, 7];
 /**
  * After this long without a query the engine lets go of its query scratch; the next query makes it again.
  * That costs the first query after a pause about 1 ms at 65,000 pages (1.8 MB of scratch), 5 ms at a
@@ -208,6 +210,9 @@ const partReason = (r: FileReadResult): SkipReason | undefined => {
 	return undefined;
 };
 
+/** A segment to store, as the engine holds it. */
+const recordOf = (seg: DocSegment): SegmentRecord => ({ head: seg.buffer, postings: seg.postings });
+
 const statOf = (row: FileRow) => ({ fileId: row.id, path: row.path, kind: row.kind, mtime: row.mtime, size: row.size });
 
 export class DocRouter {
@@ -343,7 +348,8 @@ export class DocRouter {
 			// Rewritten in this layout from its own bytes (or on from where a closed window left that), nothing
 			// read again. Another layout, or one that cannot be rewritten (a segment cut short, no room to store
 			// it): start again, the files read again.
-			const upgradable = o.manifest.version === UPGRADABLE_VERSION || o.manifest.version === DOC_INDEX_VERSION;
+			const upgradable =
+				UPGRADABLE_VERSIONS.includes(o.manifest.version) || o.manifest.version === DOC_INDEX_VERSION;
 			const kept =
 				upgradable &&
 				(await this.upgrade(o).then(
@@ -361,13 +367,19 @@ export class DocRouter {
 		for (const k of [...o.segments.keys(), ...o.orphans]) nextSegment = Math.max(nextSegment, k + 1);
 		this.manifest = { ...(o.manifest ?? this.manifest), nextFile, nextSegment };
 		this.updatedAt = o.manifest?.updatedAt ?? null;
-		const segments: ArrayBuffer[] = [];
+		const segments: DocEngineState["segments"] = [];
 		const dead: number[][] = [];
 		const ids: number[] = [];
 		(o.manifest?.segments ?? []).forEach((id, i) => {
-			const buf = o.segments.get(id);
-			if (!buf) return;
-			segments.push(buf);
+			const stored = o.segments.get(id);
+			if (!stored) return;
+			// Postings missing (or not this segment's): it is left out, as one whose buffer is missing, and
+			// its files read again.
+			if (!stored.postings) {
+				o.orphans.push(id);
+				return;
+			}
+			segments.push({ head: stored.buffer, postings: stored.postings });
 			dead.push(o.manifest?.dead[i] ?? []);
 			ids.push(id);
 		});
@@ -435,21 +447,22 @@ export class DocRouter {
 	private async upgrade(o: Opened): Promise<void> {
 		const manifest = o.manifest as Manifest;
 		const live = manifest.segments.filter((id) => o.segments.has(id));
-		const old = live.filter((id) => !current(o.segments.get(id) as ArrayBuffer));
-		if (!old.every((id) => upgradable(o.segments.get(id) as ArrayBuffer)))
-			throw new Error("a files index segment of another layout");
+		const bufferOf = (id: number): ArrayBuffer => (o.segments.get(id) as StoredSegment).buffer;
+		const old = live.filter((id) => !current(bufferOf(id)));
+		if (!old.every((id) => upgradable(bufferOf(id)))) throw new Error("a files index segment of another layout");
 		manifest.version = DOC_INDEX_VERSION;
 		manifest.upgrading = true;
 		for (const id of old) {
-			const g = upgradeSteps(o.segments.get(id) as ArrayBuffer, this.d.chunk);
+			const g = upgradeSteps(bufferOf(id), this.d.chunk);
 			let step = g.next();
 			while (!step.done) {
 				await this.pace();
 				step = g.next();
 			}
-			o.segments.set(id, step.value);
+			const record = { head: step.value.head, postings: memoryPostings(step.value.postings) };
+			o.segments.set(id, { buffer: record.head, postings: record.postings });
 			// A window that is not the writer searches the rewritten index and leaves storing it to the writer.
-			if (this.d.writer) await this.d.store.commit({ manifest, putSegments: [[id, step.value]] });
+			if (this.d.writer) await this.d.store.commit({ manifest, putSegments: [[id, record]] });
 		}
 		delete manifest.upgrading;
 		if (this.d.writer) await this.d.store.commit({ manifest });
@@ -1154,7 +1167,7 @@ export class DocRouter {
 			}
 		}
 		for (const n of names) if (!this.rows.has(n.fileId)) this.engine.delete(n.fileId);
-		await this.commit({ putSegments: [[segId, seg.buffer]], putFiles, dropText, putText });
+		await this.commit({ putSegments: [[segId, recordOf(seg)]], putFiles, dropText, putText });
 		await this.pruneSegments();
 		// Read while the older formats were switched: read again with the setting as it is now.
 		const stale = this.requeueStale(putFiles);
@@ -1183,11 +1196,11 @@ export class DocRouter {
 		const g = this.engine.mergeSteps(false, this.d.chunk);
 		while (!g.next().done) await this.pace();
 		const fresh = this.engine.segments.filter((s) => !before.has(s));
-		const put: Array<[number, ArrayBuffer]> = [];
+		const put: Array<[number, SegmentRecord]> = [];
 		for (const s of fresh) {
 			const id = this.manifest.nextSegment++;
 			this.segIds.set(s, id);
-			put.push([id, s.buffer]);
+			put.push([id, recordOf(s)]);
 		}
 		const live = new Set(this.engine.segments.map((s) => this.segIds.get(s)));
 		this.forgetSegments();
@@ -1386,7 +1399,7 @@ export class DocRouter {
 			failed: 0,
 			skipped: 0,
 			segments: this.engine.segments.length,
-			bytes: this.engine.segments.reduce((a, x) => a + x.buffer.byteLength, 0),
+			bytes: this.engine.segments.reduce((a, x) => a + x.buffer.byteLength + x.postings.byteLength, 0),
 			writer: this.d.writer,
 			pool: this.pool.stats(),
 			paused: this.paused,

@@ -1,18 +1,22 @@
 import { DictWriter, endingSteps } from "./dict";
-import { LAYOUT_VERSION, MAGIC, STATS, type Tables, writeSteps } from "./segment";
+import { LAYOUT_VERSION, MAGIC, type SegmentBytes, STATS, sectionsOf, type Tables, writeSteps } from "./segment";
 
 /**
- * Segments of the previous layout (2) rewritten in the current one, from their own bytes: the postings,
- * units and files are copied as they are, the terms are put in the dictionary. Nothing is read again,
- * so text and OCR results stay. Pure.
+ * Segments of the earlier layouts rewritten in the current one, from their own bytes: the postings,
+ * units and files are copied as they are. Nothing is read again, so text and OCR results stay. Pure.
  *
- * Layout 2, as it was written: a header of 32 words (magic, version, files, units, terms, postings bytes,
- * term bytes, then the 18 section offsets), the terms as one UTF-8 string with code-unit offsets, df and
- * posting offsets per term, then the sections the current layout keeps (its stats as now: body, meta and
- * file length sums and counts).
+ * Layout 2 (index version 6), as it was written: a header of 32 words (magic, version, files, units,
+ * terms, postings bytes, term bytes, then the 18 section offsets), the terms as one UTF-8 string with
+ * code-unit offsets, df and posting offsets per term, then the sections the current layout keeps (its
+ * stats as now: body, meta and file length sums and counts). Its terms are put in the dictionary.
+ *
+ * Layout 3 (index version 7): the current header and sections, the postings among them. They are moved
+ * out of the buffer, their bytes as they are.
  */
 
 export const OLD_VERSION = 2;
+/** The layout before this one: the current sections, the postings among them. */
+export const POSTINGS_INSIDE = 3;
 export const OLD_HEADER_WORDS = 32;
 /** Header words before layout 2's section offsets. */
 export const OLD_HEAD = 7;
@@ -45,8 +49,11 @@ export const segmentVersion = (buf: ArrayBuffer): number => {
 	return head[0] === MAGIC ? (head[1] as number) : 0;
 };
 
-/** Whether a segment is in the previous layout, which `upgradeSteps` rewrites. */
-export const upgradable = (buf: ArrayBuffer): boolean => segmentVersion(buf) === OLD_VERSION;
+/** Whether a segment is in an earlier layout, which `upgradeSteps` rewrites. */
+export const upgradable = (buf: ArrayBuffer): boolean => {
+	const v = segmentVersion(buf);
+	return v === OLD_VERSION || v === POSTINGS_INSIDE;
+};
 
 /** Whether a segment is in the current layout. */
 export const current = (buf: ArrayBuffer): boolean => segmentVersion(buf) === LAYOUT_VERSION;
@@ -83,12 +90,18 @@ const decodeUnits = (b: Uint8Array, at: number, out: Uint16Array, from: number, 
 	return p;
 };
 
-/**
- * A layout 2 segment in the current layout, in steps of about `chunk` code units or comparisons. Its
- * terms are decoded straight into code units, held once.
- */
-export const upgradeSteps = function* (buf: ArrayBuffer, chunk = 50_000): Generator<void, ArrayBuffer> {
-	if (!upgradable(buf)) throw new Error("not a Jet files index of the previous layout");
+/** A segment of an earlier layout in the current one, in steps of about `chunk` code units or bytes. */
+export const upgradeSteps = function* (buf: ArrayBuffer, chunk = 50_000): Generator<void, SegmentBytes> {
+	if (!upgradable(buf)) throw new Error("not a Jet files index of an earlier layout");
+	if (segmentVersion(buf) === POSTINGS_INSIDE) {
+		const s = sectionsOf(buf);
+		return yield* writeSteps({ ...s.tables(), postings: s.postings() }, chunk);
+	}
+	return yield* fromLayout2(buf, chunk);
+};
+
+/** A layout 2 segment in the current layout: its terms decoded straight into code units, held once. */
+const fromLayout2 = function* (buf: ArrayBuffer, chunk: number): Generator<void, SegmentBytes> {
 	const head = new Uint32Array(buf, 0, OLD_HEADER_WORDS);
 	const F = head[2] as number;
 	const U = head[3] as number;

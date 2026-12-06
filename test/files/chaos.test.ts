@@ -156,8 +156,8 @@ const check = async (factory: IDBFactory, v: Vault): Promise<void> => {
 	// Each file once in the index: no live copy twice, none missing.
 	const state = r.engine.save();
 	const live = new Map<number, number>();
-	state.segments.forEach((buf, i) => {
-		const seg = new DocSegment(buf);
+	state.segments.forEach(({ head, postings }, i) => {
+		const seg = new DocSegment(head, postings);
 		const dead = new Set(state.dead[i]);
 		for (let f = 0; f < seg.fileCount; f++) {
 			const id = seg.fileId[f] as number;

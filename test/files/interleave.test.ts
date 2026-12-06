@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseQuery } from "../../src/engine/query";
-import { DocEngine } from "../../src/files/engine/engine";
+import { DocEngine, type DocEngineState } from "../../src/files/engine/engine";
 import {
 	buildDocSegment,
 	type DocFileInput,
@@ -12,14 +12,16 @@ import {
 import { defaultRegistry } from "../../src/files/readers/registry";
 import { DocRouter } from "../../src/files/worker/router";
 import { memoryDocStore } from "../../src/files/worker/store";
+import { bytes } from "./segment-bytes";
 import { corpus, rng } from "./corpus";
+
+type Stored = DocEngineState["segments"][number];
 
 /**
  * Work that gives way between its steps (a merge, the languages walk) while queries read the same
  * segments: what it writes is what it writes alone.
  */
 
-const bytes = (b: ArrayBuffer): Uint8Array => new Uint8Array(b);
 const file = (fileId: number, terms: string[]): DocFileInput => ({
 	fileId,
 	kind: 1,
@@ -42,8 +44,8 @@ const readAround = (seg: DocSegment, r: () => number): void => {
 
 describe("a merge between queries", () => {
 	it("writes the bytes it writes alone when its parts are read between every step", () => {
-		const a = new DocSegment(buildDocSegment([file(1, ["a00", "b00", "c00", "d00"])]));
-		const b = new DocSegment(
+		const a = DocSegment.of(buildDocSegment([file(1, ["a00", "b00", "c00", "d00"])]));
+		const b = DocSegment.of(
 			buildDocSegment([
 				file(
 					2,
@@ -66,9 +68,8 @@ describe("a merge between queries", () => {
 		const c = corpus(41, 200);
 		for (const k of [2, 3, 4, 5]) {
 			const per = Math.ceil(c.files.length / k);
-			const segs = Array.from(
-				{ length: k },
-				(_, i) => new DocSegment(buildDocSegment(c.files.slice(i * per, (i + 1) * per))),
+			const segs = Array.from({ length: k }, (_, i) =>
+				DocSegment.of(buildDocSegment(c.files.slice(i * per, (i + 1) * per))),
 			);
 			const parts = (): DocMergePart[] =>
 				segs.map((seg, i) => ({
@@ -97,9 +98,9 @@ describe("a merge between queries", () => {
 		const g = busy.mergeSteps(true, 3);
 		const words = c.lex.latin.slice(0, 50);
 		for (let n = 0; !g.next().done; n++) busy.query(parseQuery(words[n % words.length] as string), { limit: 5 });
-		const [x] = busy.save().segments;
-		const [y] = alone.save().segments;
-		expect(bytes(x as ArrayBuffer)).toEqual(bytes(y as ArrayBuffer));
+		const [x] = busy.save().segments as [Stored];
+		const [y] = alone.save().segments as [Stored];
+		expect(bytes(x)).toEqual(bytes(y));
 	});
 });
 

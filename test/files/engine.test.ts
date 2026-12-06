@@ -7,7 +7,8 @@ import { K1 } from "../../src/engine/segment";
 import { ALL_LANGUAGES, languageBit } from "../../src/engine/language";
 import { type DocHit, type DocHitUnit, DocEngine } from "../../src/files/engine/engine";
 import { dehyphenate, docInput, MAX_FILE_TERMS } from "../../src/files/engine/input";
-import { filePostings, ReadBuffer, readView } from "../../src/files/engine/source";
+import { filePostings, memoryPostings, ReadBuffer, readView } from "../../src/files/engine/source";
+import { bytes } from "./segment-bytes";
 import { corpus } from "./corpus";
 import { countingFile } from "./postings-file";
 import {
@@ -67,7 +68,6 @@ const input = (id: number, pages: readonly string[], name = `file${id}`, kind = 
 		},
 	);
 
-const bytes = (b: ArrayBuffer): Uint8Array => new Uint8Array(b);
 /** A segment's terms, in order. */
 const termsOf = (seg: DocSegment): string[] => Array.from({ length: seg.termCount }, (_, t) => seg.table.term(t));
 
@@ -98,7 +98,7 @@ describe("files segment", () => {
 				units: [{ n: 1, kind: UnitKind.body, terms: ["beta"] }],
 			},
 		];
-		const seg = new DocSegment(buildDocSegment(files));
+		const seg = DocSegment.of(buildDocSegment(files));
 		expect([seg.fileCount, seg.unitCount]).toEqual([2, 4]);
 		expect(termsOf(seg)).toEqual(["alpha", "beta", "gamma", "guide", "lantern"]);
 		expect(termsOf(seg).map((_, t) => seg.table.df(t))).toEqual([1, 2, 1, 1, 1]);
@@ -121,7 +121,9 @@ describe("files segment", () => {
 		expect([...seg.fileMtime]).toEqual([1234.5, 1]);
 		expect([...seg.fileLen]).toEqual([305, 1]);
 		expect([...seg.stats]).toEqual([304, 3, 2, 1, 306, 2]);
-		expect(() => new DocSegment(new ArrayBuffer(256))).toThrow(/not a Jet files index/);
+		expect(() => new DocSegment(new ArrayBuffer(256), memoryPostings(new Uint8Array(0)))).toThrow(
+			/not a Jet files index/,
+		);
 	});
 
 	it("is the same when built in small steps", () => {
@@ -156,7 +158,7 @@ describe("files segment", () => {
 		let y = once.next();
 		while (!y.done) y = once.next();
 		expect(bytes(x.value)).toEqual(bytes(y.value));
-		expect(termsOf(new DocSegment(x.value))).toEqual([...terms].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+		expect(termsOf(DocSegment.of(x.value))).toEqual([...terms].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
 	});
 });
 
@@ -167,7 +169,7 @@ describe("files merge", () => {
 			const cuts = [0, 7, 8, 25, 40];
 			const parts = cuts
 				.slice(1)
-				.map((c, i) => ({ seg: new DocSegment(buildDocSegment(files.slice(cuts[i], c))), dead: null }));
+				.map((c, i) => ({ seg: DocSegment.of(buildDocSegment(files.slice(cuts[i], c))), dead: null }));
 			expect(bytes(mergeDocSegments(parts))).toEqual(bytes(buildDocSegment(files)));
 		}
 	});
@@ -177,7 +179,7 @@ describe("files merge", () => {
 		for (const k of [1, 2, 3, 5, 6, 12]) {
 			const per = Math.ceil(c.files.length / k);
 			const parts = Array.from({ length: k }, (_, i) => ({
-				seg: new DocSegment(buildDocSegment(c.files.slice(i * per, (i + 1) * per))),
+				seg: DocSegment.of(buildDocSegment(c.files.slice(i * per, (i + 1) * per))),
 				dead: null,
 			}));
 			expect(bytes(mergeDocSegments(parts))).toEqual(bytes(buildDocSegment(c.files)));
@@ -197,18 +199,18 @@ describe("files merge", () => {
 			const deadB = Uint8Array.from(b, () => (r() < 0.3 ? 1 : 0));
 			const live = [...a.filter((_, i) => !deadA[i]), ...b.filter((_, i) => !deadB[i])];
 			const merged = mergeDocSegments([
-				{ seg: new DocSegment(buildDocSegment(a)), dead: deadA },
-				{ seg: new DocSegment(buildDocSegment(b)), dead: deadB },
+				{ seg: DocSegment.of(buildDocSegment(a)), dead: deadA },
+				{ seg: DocSegment.of(buildDocSegment(b)), dead: deadB },
 			]);
 			expect(bytes(merged)).toEqual(bytes(buildDocSegment(live)));
-			expect(termsOf(new DocSegment(merged))).not.toContain("uniqueword");
+			expect(termsOf(DocSegment.of(merged))).not.toContain("uniqueword");
 		}
 	});
 
 	it("gives the same bytes in small steps", () => {
 		const files = randomFiles(21, 20).map((f) => input(f.id, f.pages));
 		const parts = [files.slice(0, 10), files.slice(10)].map((x) => ({
-			seg: new DocSegment(buildDocSegment(x)),
+			seg: DocSegment.of(buildDocSegment(x)),
 			dead: null,
 		}));
 		const g = mergeSteps(parts, 20);
@@ -229,7 +231,7 @@ describe("files languages", () => {
 
 	it("keeps each file's languages from its pages, not its name, through a merge", () => {
 		const files = [input(1, [FR, FR], "Thursday meeting notes"), input(2, [EN]), input(3, ["Walnut kiosk"])];
-		const seg = new DocSegment(buildDocSegment(files));
+		const seg = DocSegment.of(buildDocSegment(files));
 		const fr = languageBit("fr");
 		const en = languageBit("en");
 		expect([seg.fileLangs[0]! & (fr | en), seg.fileLangs[1]! & (fr | en), seg.fileLangs[2]]).toEqual([
@@ -237,7 +239,7 @@ describe("files languages", () => {
 			en,
 			ALL_LANGUAGES,
 		]);
-		const merged = new DocSegment(mergeDocSegments([{ seg, dead: Uint8Array.of(1, 0, 0) }]));
+		const merged = DocSegment.of(mergeDocSegments([{ seg, dead: Uint8Array.of(1, 0, 0) }]));
 		expect([...merged.fileLangs]).toEqual([seg.fileLangs[1], seg.fileLangs[2]]);
 	});
 
@@ -484,7 +486,9 @@ describe("files engine updates", () => {
 		mem.merge(true);
 		onFiles.merge(true);
 		const [a, b] = [mem.segments[0], onFiles.segments[0]] as [DocSegment, DocSegment];
-		expect(new Uint8Array(b.buffer)).toEqual(new Uint8Array(a.buffer));
+		expect(bytes({ head: b.buffer, postings: b.postings })).toEqual(
+			bytes({ head: a.buffer, postings: a.postings }),
+		);
 		expect(answers(onFiles)).toEqual(before);
 	});
 
