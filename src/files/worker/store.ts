@@ -165,20 +165,65 @@ export const DB_PREFIX = "jet-docs";
  */
 const ON_DISK: IDBTransactionOptions = { durability: "strict" };
 
+/**
+ * How long an open waits while a connection of an older version holds the database (that window's doc
+ * worker closes it as its plugin unloads, as in a reload) before it says so.
+ */
+export const BLOCKED_MS = 10_000;
+
+/** The worker's timers (it has no window). */
+type Timers = { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(h: unknown): void };
+
+/**
+ * The database `name`, its stores made or added. A newer version opening it elsewhere makes this
+ * connection close at once (`gone` is told), so it never blocks that one.
+ */
+const openDb = (factory: IDBFactory, name: string, gone: () => void): Promise<IDBDatabase> =>
+	new Promise((resolve, reject) => {
+		const timers = self as unknown as Timers;
+		const r = factory.open(name, DB_VERSION);
+		let timer: unknown = null;
+		let given = false;
+		r.onupgradeneeded = () => {
+			const d = r.result;
+			if (!d.objectStoreNames.contains("files")) d.createObjectStore("files", { keyPath: "id" });
+			for (const s of ["segments", "postings", "manifest", "text", "vectors"])
+				if (!d.objectStoreNames.contains(s)) d.createObjectStore(s);
+		};
+		r.onblocked = () => {
+			timer ??= timers.setTimeout(() => {
+				given = true;
+				reject(new Error("Jet Search: the files index is held open by an older version of the plugin"));
+			}, BLOCKED_MS);
+		};
+		r.onsuccess = () => {
+			if (timer !== null) timers.clearTimeout(timer);
+			const d = r.result;
+			// Opened after this open gave up waiting: let go, and opened again at the next use.
+			if (given) return d.close();
+			d.onversionchange = () => {
+				d.close();
+				gone();
+			};
+			resolve(d);
+		};
+		r.onerror = () => {
+			if (timer !== null) timers.clearTimeout(timer);
+			reject(r.error ?? new Error("IndexedDB request failed"));
+		};
+	});
+
 export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): DocStore => {
 	const name = `${DB_PREFIX}/${vaultId}`;
 	let db: Promise<IDBDatabase> | null = null;
+	const forget = (): void => {
+		db = null;
+	};
 	const get = (): Promise<IDBDatabase> =>
-		(db ??= (() => {
-			const r = factory.open(name, DB_VERSION);
-			r.onupgradeneeded = () => {
-				const d = r.result;
-				if (!d.objectStoreNames.contains("files")) d.createObjectStore("files", { keyPath: "id" });
-				for (const s of ["segments", "postings", "manifest", "text", "vectors"])
-					if (!d.objectStoreNames.contains(s)) d.createObjectStore(s);
-			};
-			return request(r);
-		})());
+		(db ??= openDb(factory, name, forget).catch((e: unknown) => {
+			forget();
+			throw e;
+		}));
 	return {
 		kind: "indexeddb",
 		async open() {
