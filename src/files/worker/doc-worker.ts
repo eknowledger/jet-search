@@ -11,6 +11,7 @@ import { drainOrder } from "./drain";
 import type { DocAnswer, DocAsk, DocAskAnswer, DocConfig, DocEnvelope, DocRequest } from "./protocol";
 import { catalogOf, DocRouter } from "./router";
 import { vaultStore } from "./vault-store";
+import { type Locks, writerLock } from "./writer-lock";
 
 type Scope = {
 	onmessage: ((e: MessageEvent<DocEnvelope>) => void) | null;
@@ -19,22 +20,8 @@ type Scope = {
 };
 const scope = self as unknown as Scope;
 
-type Locks = {
-	request(name: string, opts: { ifAvailable: boolean }, fn: (lock: unknown) => Promise<void> | void): Promise<void>;
-};
-
-/** Whether this window may write the vault's files index: it holds the lock until the worker ends. */
-const writerLock = (name: string): Promise<boolean> => {
-	const locks = (navigator as unknown as { locks?: Locks }).locks;
-	if (!locks) return Promise.resolve(true);
-	return new Promise((resolve) => {
-		void locks.request(name, { ifAvailable: true }, (lock) => {
-			resolve(!!lock);
-			// Held for the worker's life.
-			return lock ? new Promise<void>(() => {}) : undefined;
-		});
-	});
-};
+/** This worker cannot go on as it is: the main thread ends it, and the next use starts another. */
+const ended = (reason: string): void => scope.postMessage({ event: "ended", reason });
 
 let router: DocRouter | null = null;
 let opening: Promise<DocRouter> | null = null;
@@ -90,7 +77,17 @@ const open = (vaultId: string, poolCode: string | undefined, config: DocConfig =
 	(opening ??= (async () => {
 		if (!poolCode || typeof Worker === "undefined")
 			throw new Error("Jet Search: extraction workers cannot start here");
-		const writer = await writerLock(`jet-docs/${vaultId}`);
+		const writer = await writerLock(
+			(navigator as unknown as { locks?: Locks }).locks,
+			`jet-docs/${vaultId}`,
+			// This window may write now: once open, this worker ends and the next one writes (an open that
+			// fails ends it anyway).
+			() =>
+				void opening?.then(
+					() => ended("Jet Search: this window now writes the files index"),
+					() => undefined,
+				),
+		);
 		const pool = new ExtractionPool({
 			spawn: spawner(poolCode),
 			size: config.workers ?? poolSize(navigator.hardwareConcurrency),
@@ -98,12 +95,8 @@ const open = (vaultId: string, poolCode: string | undefined, config: DocConfig =
 		const store = await vaultStore(vaultId, {
 			idb: typeof indexedDB === "undefined" ? undefined : indexedDB,
 			lastResort: config.lastResort === true,
-			// Its database taken by a newer version: this worker can write no more, and the main thread ends it.
-			onTaken: () =>
-				scope.postMessage({
-					event: "ended",
-					reason: "Jet Search: a newer version of the plugin took the files index",
-				}),
+			// Its database taken by a newer version: this worker can write no more.
+			onTaken: () => ended("Jet Search: a newer version of the plugin took the files index"),
 		});
 		const r = new DocRouter({
 			store,
