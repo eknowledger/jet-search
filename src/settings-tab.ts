@@ -43,7 +43,7 @@ import { ocrSignature } from "./files/ocr/cache";
 import { langPlan } from "./files/ocr/langs";
 import { type GpuProbe, probeHere } from "./files/ocr/gpu-probe";
 import { ocrOffer } from "./files/ocr/offer";
-import { offerSet } from "./files/ocr/pack-set";
+import { offerSet, runSet } from "./files/ocr/pack-set";
 import { IMAGE_EXTENSIONS } from "./files/readers/exts";
 import { excluder } from "./index/gather";
 import { FilePick } from "./files/ui/file-pick";
@@ -1429,9 +1429,9 @@ export class JetSettingTab extends PluginSettingTab {
 					s.filesOcrLangs = ["en", ...langs.filter((l) => l !== "en")];
 					this.owner.save();
 					if (done) return done();
-					// On already: what the new languages need is downloaded after the confirm.
-					const need = ocrOffer({ pages: 0, images: 0 }, s.filesOcrLangs, { installed, set });
-					if (need.packs.length) this.confirmOcr();
+					// On already: what the new languages need is downloaded after the confirm, only when no set
+					// installed reads them (the worker reads with either: none is downloaded for one it would rather have).
+					if (runSet(installed, langPlan(s.filesOcrLangs), null) === null) this.confirmOcr();
 					else {
 						this.owner.stopOcr();
 						this.owner.startOcr();

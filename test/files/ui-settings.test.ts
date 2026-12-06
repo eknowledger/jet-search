@@ -267,3 +267,61 @@ describe("the estimate", () => {
 		expect(p.seconds.fast[0]).toBeLessThan(p.seconds.balanced[0]);
 	});
 });
+
+describe("the languages of scan and image search, with scan and image search on", () => {
+	/** The packs English reads with, of the half-precision set. */
+	const F16_EN = ["scan", "photo-f16", "checker-f16"];
+	const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+	/** This window's WebGPU: an adapter with these features. */
+	const gpuWith = (features: string[]): void => {
+		const adapter = { features: new Set(features) };
+		Object.defineProperty(navigator, "gpu", { value: { requestAdapter: async () => adapter }, configurable: true });
+	};
+
+	afterEach(() => {
+		document.body.replaceChildren();
+		vi.unstubAllGlobals();
+		delete (navigator as { gpu?: unknown }).gpu;
+	});
+
+	const on = async (installed: readonly string[]) => {
+		const made = await make();
+		const { plugin } = made;
+		plugin.data.settings.files = true;
+		plugin.data.settings.filesOcr = true;
+		plugin.setFiles(true);
+		plugin.ocr.installed = async () => new Set(installed);
+		const calls: string[] = [];
+		plugin.stopOcr = () => void calls.push("stop");
+		plugin.startOcr = () => void calls.push("start");
+		return { ...made, calls };
+	};
+
+	it("saved with nothing to download (half precision installed, no shader-f16): OCR starts again, nothing offered", async () => {
+		gpuWith([]);
+		const { plugin, tab, calls } = await on(F16_EN);
+		buttonNamed(goTo(tab, "files"), "Languages…")?.click();
+		// The dialog waits a moment for the languages the index found (this stand-in worker never answers).
+		await wait(ASK_MS + 50);
+		expect(document.querySelector(".modal-title")?.textContent).toBe("Languages for scans and images");
+		buttonNamed(document, "Use these")?.click();
+		await wait(0);
+		expect(document.querySelector(".modal-title")).toBeNull();
+		expect(calls).toEqual(["stop", "start"]);
+		plugin.onunload();
+	});
+
+	it("saved with a language no installed set reads: the confirm offers its download, OCR runs on meanwhile", async () => {
+		gpuWith([]);
+		const { plugin, tab, calls } = await on(F16_EN);
+		buttonNamed(goTo(tab, "files"), "Languages…")?.click();
+		await wait(ASK_MS + 50);
+		[...document.querySelectorAll<HTMLElement>(".fx-lr")].find((r) => r.textContent?.startsWith("Greek"))?.click();
+		buttonNamed(document, "Use these")?.click();
+		await wait(0);
+		expect(document.querySelector(".modal-title")?.textContent).toBe("Search text in scans and images?");
+		expect(plugin.data.settings.filesOcrLangs).toEqual(["en", "el"]);
+		expect(calls).toEqual([]);
+		plugin.onunload();
+	});
+});
