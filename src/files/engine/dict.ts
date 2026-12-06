@@ -2,7 +2,7 @@ import { endingMatters } from "../../engine/expand";
 import { reverse, reverseUnits, type TermTable } from "../../engine/terms";
 import { Bytes, readUnit, U32, unitBytes } from "./bytes";
 import { DictCursor } from "./cursor";
-import { skipPosting } from "./postings";
+import type { PostingSource } from "./source";
 import { cheap, reversedKeySteps, sortedOrder, type UnitKeys } from "./steps";
 
 /**
@@ -306,7 +306,7 @@ export class TermDict implements TermTable {
 	private readonly posts = new Uint32Array(BLOCK + 1);
 	private readonly dfs: Uint8Array;
 	private readonly dfOver: Uint32Array;
-	private readonly postings: Uint8Array;
+	private readonly postings: Pick<PostingSource, "skip">;
 	/** Bytes per stored ending. */
 	private readonly width: number;
 	/** How many endings are stored. */
@@ -320,7 +320,7 @@ export class TermDict implements TermTable {
 	constructor(
 		readonly size: number,
 		private readonly s: DictSections,
-		postings: Uint8Array,
+		postings: Pick<PostingSource, "skip">,
 	) {
 		this.text = s.text;
 		this.dfs = s.dfs;
@@ -342,9 +342,9 @@ export class TermDict implements TermTable {
 		return new TermDict(this.size, this.s, this.postings);
 	}
 
-	/** A cursor reading every term in order, of its own: for a merge. */
-	cursor(): DictCursor {
-		return new DictCursor(this.s, this.size, this.postings);
+	/** A cursor reading every term in order, of its own, its postings through `postings` (in order too): for a merge. */
+	cursor(postings: Pick<PostingSource, "skip">): DictCursor {
+		return new DictCursor(this.s, this.size, postings);
 	}
 
 	/** Bytes the dictionary takes in its segment. */
@@ -596,7 +596,7 @@ export class TermDict implements TermTable {
 		let p = this.countPos;
 		let at = posts[this.countsDecoded] as number;
 		for (let j = this.countsDecoded, last = t & IN_BLOCK; j <= last; j++) {
-			if (dfs[first + j] === 1) at = skipPosting(q, at);
+			if (dfs[first + j] === 1) at = q.skip(at);
 			else {
 				let b = x[p++] as number;
 				let len = b & 0x7f;

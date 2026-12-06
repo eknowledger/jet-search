@@ -1,4 +1,5 @@
 import { DocSegment, MAGIC } from "../../src/files/engine/segment";
+import { readView } from "../../src/files/engine/source";
 import { OLD, OLD_HEAD, OLD_HEADER_WORDS, OLD_VERSION } from "../../src/files/engine/upgrade";
 
 /**
@@ -23,7 +24,7 @@ export const asLayout2 = (buf: ArrayBuffer): ArrayBuffer => {
 	sections[OLD.termBytes] = text;
 	sections[OLD.df] = df;
 	sections[OLD.postingOff] = postingOff;
-	sections[OLD.postings] = seg.postings;
+	sections[OLD.postings] = readView(seg.postings, 0, seg.postings.byteLength);
 	sections[OLD.unitLen] = seg.unitLen;
 	sections[OLD.unitFile] = seg.unitFile;
 	sections[OLD.unitNo] = seg.unitNo;

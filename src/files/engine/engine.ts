@@ -387,11 +387,14 @@ export class DocEngine {
 	}
 
 	/**
-	 * Let go of each segment's query scratch (about 26 bytes a unit, 80 a file) until the next query, which
-	 * makes it again: for an index left alone a while.
+	 * Let go of each segment's query scratch (about 26 bytes a unit, 80 a file) and what reading its postings
+	 * holds until the next query, which makes them again: for an index left alone a while.
 	 */
 	rest(): void {
-		for (const p of this.parts) p.scratch = null;
+		for (const p of this.parts) {
+			p.scratch = null;
+			p.seg.postings.rest();
+		}
 	}
 
 	/** Bytes of query scratch held now. */
@@ -499,9 +502,11 @@ export class DocEngine {
 				for (const [p, t] of x.at) {
 					const { seg, dead } = parts[p] as Part;
 					const s = (parts[p] as Part).scratch as Scratch;
-					const post = seg.postings;
-					let pos = seg.table.postingStart(t);
-					const end = seg.table.postingEnd(t);
+					const from = seg.table.postingStart(t);
+					const to = seg.table.postingEnd(t);
+					let pos = seg.postings.read(from, to);
+					const post = seg.postings.bytes;
+					const end = pos + to - from;
 					let u = -1;
 					while (pos < end) {
 						// A posting as `readPosting` reads it (see `postings.ts`), with locals: this loop runs for every

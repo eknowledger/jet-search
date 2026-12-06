@@ -4,6 +4,7 @@ import { reverse, TermArray } from "../../src/engine/terms";
 import { prefixRange, typoMatches } from "../../src/engine/typos";
 import { Bytes } from "../../src/files/engine/bytes";
 import { BLOCK, DictWriter, endingSteps, TermDict } from "../../src/files/engine/dict";
+import { memoryPostings } from "../../src/files/engine/source";
 import { run } from "../../src/files/engine/steps";
 import { addTerm, unitKeys } from "./keys";
 
@@ -51,12 +52,16 @@ const dictOf = (
 	list: readonly string[],
 	df: Uint32Array,
 	r: () => number,
-): { dict: TermDict; lengths: Uint32Array } => {
+): { dict: TermDict; lengths: Uint32Array; postings: Uint8Array } => {
 	const postings = postingsOf(df, r);
 	const w = new DictWriter();
 	list.forEach((t, i) => addTerm(w, t, df[i] as number, postings.lengths[i] as number));
-	const dict = new TermDict(list.length, w.finish(run(endingSteps(unitKeys(list), null, 1000))), postings.bytes);
-	return { dict, lengths: postings.lengths };
+	const dict = new TermDict(
+		list.length,
+		w.finish(run(endingSteps(unitKeys(list), null, 1000))),
+		memoryPostings(postings.bytes),
+	);
+	return { dict, lengths: postings.lengths, postings: postings.bytes };
 };
 
 const r = rng(17);
@@ -71,14 +76,14 @@ const list = [
 const df = Uint32Array.from(list, () =>
 	r() < 0.6 ? 1 : r() < 0.9 ? 2 + Math.floor(r() * 250) : 255 + Math.floor(r() * 9000),
 );
-const { dict, lengths } = dictOf(list, df, r);
+const { dict, lengths, postings } = dictOf(list, df, r);
 const strings = new TermArray(list, df);
 
 describe("term dictionary", () => {
 	it("takes its terms from code units or from a merge's cursor, never both", () => {
 		const w = new DictWriter();
 		addTerm(w, "amber", 1, 1);
-		const c = dict.cursor();
+		const c = dict.cursor(memoryPostings(postings));
 		c.next();
 		expect(() => w.addFrom(c, 0, 1, 1)).toThrow(/not both/);
 	});

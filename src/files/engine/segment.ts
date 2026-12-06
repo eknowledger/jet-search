@@ -4,6 +4,7 @@ import { EndingRun } from "./endings";
 import { type DictCursor, TermUnion } from "./cursor";
 import { type DictSections, DictWriter, endingSteps, TermDict } from "./dict";
 import { firstValue, lastUnit, type PostingAt, readPosting, writePosting } from "./postings";
+import { memoryPostings, type PostingSource } from "./source";
 import { cheap, run, sortedOrder, unitKeySteps } from "./steps";
 
 /**
@@ -346,14 +347,17 @@ export const buildSteps = function* (files: readonly DocFileInput[], chunk = 50_
 /** Build a segment from files at once. */
 export const buildDocSegment = (files: readonly DocFileInput[]): ArrayBuffer => run(buildSteps(files));
 
-/** A segment read from its buffer: typed-array views, and its terms read from the bytes as they are touched. */
+/**
+ * A segment read from its buffer: typed-array views, its terms read from the bytes as they are touched,
+ * and its postings read through a source (its own bytes at first; a file once stored in one).
+ */
 export class DocSegment {
 	readonly fileCount: number;
 	readonly unitCount: number;
 	readonly termCount: number;
 	/** The terms, their counts and where their postings are. */
 	readonly table: TermDict;
-	readonly postings: Uint8Array;
+	private source: PostingSource;
 	readonly unitLen: Uint32Array;
 	readonly unitFile: Uint32Array;
 	readonly unitNo: Uint32Array;
@@ -383,7 +387,7 @@ export class DocSegment {
 		const u8 = (i: number): Uint8Array => new Uint8Array(buffer, at(i), bytes(i));
 		const u32 = (i: number): Uint32Array => new Uint32Array(buffer, at(i), bytes(i) / 4);
 		const f64 = (i: number): Float64Array => new Float64Array(buffer, at(i), bytes(i) / 8);
-		this.postings = u8(S.postings);
+		this.source = memoryPostings(u8(S.postings));
 		this.table = new TermDict(
 			this.termCount,
 			{
@@ -395,7 +399,8 @@ export class DocSegment {
 				endings: u8(S.endings),
 				heads: u32(S.endingHeads),
 			},
-			this.postings,
+			// Through the source it reads from now, whichever that is.
+			{ skip: (pos) => this.source.skip(pos) },
 		);
 		this.unitLen = u32(S.unitLen);
 		this.unitFile = u32(S.unitFile);
@@ -412,12 +417,26 @@ export class DocSegment {
 		this.fileLangs = u32(S.fileLangs);
 	}
 
+	/** Where its postings are read from. */
+	get postings(): PostingSource {
+		return this.source;
+	}
+
+	/** Read its postings from `source` from now on (the same bytes, kept elsewhere). */
+	usePostings(source: PostingSource): void {
+		if (source.byteLength !== this.source.byteLength) throw new Error("not this files segment's postings");
+		this.source = source;
+	}
+
 	/** Call `fn(unit, tf)` for each posting of term `t`. */
 	forPostings(t: number, fn: (unit: number, tf: number) => void): void {
-		const at: PostingAt = { pos: this.table.postingStart(t), unit: -1, tf: 0 };
-		const end = this.table.postingEnd(t);
+		const from = this.table.postingStart(t);
+		const to = this.table.postingEnd(t);
+		const at: PostingAt = { pos: this.source.read(from, to), unit: -1, tf: 0 };
+		const p = this.source.bytes;
+		const end = at.pos + to - from;
 		while (at.pos < end) {
-			readPosting(this.postings, at);
+			readPosting(p, at);
 			fn(at.unit, at.tf);
 		}
 	}
@@ -523,9 +542,10 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 		endingAt.push(at);
 	}
 	const endings = new EndingRun(parts.reduce((n, { seg }) => n + seg.table.endingCount, 0));
-	// Each part read by a cursor of its own: queries between steps read the segments through their own
-	// readers and move nothing here.
-	const cursors = parts.map(({ seg }) => seg.table.cursor());
+	// Each part read by a cursor of its own, its postings in order by a reader of its own: queries between
+	// steps read the segments through their own readers and move nothing here.
+	const readers = parts.map(({ seg }) => seg.postings.inOrder());
+	const cursors = parts.map(({ seg }, i) => seg.table.cursor(readers[i] as PostingSource));
 	const union = new TermUnion(cursors);
 	const at = { pos: 0, value: 0 };
 	// The fewest units shared along the terms left out since the last written: what the next shares with it.
@@ -540,22 +560,24 @@ export const mergeSteps = function* (parts: readonly DocMergePart[], chunk = 50_
 			const i = held[k] as number;
 			const c = cursors[i] as DictCursor;
 			const m = remap[i] as Int32Array;
-			const p = (parts[i] as DocMergePart).seg.postings;
-			const end = c.postingEnd;
-			work += end - c.postingStart;
+			const reader = readers[i] as PostingSource;
+			const from = reader.read(c.postingStart, c.postingEnd);
+			const p = reader.bytes;
+			const end = from + c.postingEnd - c.postingStart;
+			work += end - from;
 			if (clean[i]) {
 				// Byte copy: the first value carries the gap from the previous part's last unit.
-				at.pos = c.postingStart;
+				at.pos = from;
 				firstValue(p, at);
 				const first = m[at.value >>> 1] as number;
 				w.varint((first - prev - 1) * 2 + (at.value & 1));
 				w.copy(p, at.pos, end);
 				df += c.df;
 				// Where the list ends, for the gap to the next part's list: none for the last part holding the term.
-				if (k + 1 < held.length) prev = m[lastUnit(p, c.postingStart, end)] as number;
+				if (k + 1 < held.length) prev = m[lastUnit(p, from, end)] as number;
 				continue;
 			}
-			const r = { pos: c.postingStart, unit: -1, tf: 0 };
+			const r = { pos: from, unit: -1, tf: 0 };
 			while (r.pos < end) {
 				readPosting(p, r);
 				const n = m[r.unit] as number;

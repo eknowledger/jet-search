@@ -7,7 +7,9 @@ import { K1 } from "../../src/engine/segment";
 import { ALL_LANGUAGES, languageBit } from "../../src/engine/language";
 import { type DocHit, type DocHitUnit, DocEngine } from "../../src/files/engine/engine";
 import { dehyphenate, docInput, MAX_FILE_TERMS } from "../../src/files/engine/input";
+import { filePostings, ReadBuffer, readView } from "../../src/files/engine/source";
 import { corpus } from "./corpus";
+import { countingFile } from "./postings-file";
 import {
 	buildDocSegment,
 	buildSteps,
@@ -445,6 +447,45 @@ describe("files engine updates", () => {
 		e.rest();
 		expect(e.scratchBytes).toBe(0);
 		expect(answers(e)).toEqual(before);
+	});
+
+	it("answers the same and merges to the same bytes with its postings read from files, reading only what it needs", () => {
+		const mem = new DocEngine();
+		for (let i = 0; i < files.length; i += 10) mem.add(files.slice(i, i + 10));
+		const before = answers(mem);
+		const onFiles = new DocEngine();
+		onFiles.load(mem.save());
+		const buffer = new ReadBuffer();
+		const opened = onFiles.segments.map((seg) => {
+			const bytes = readView(seg.postings, 0, seg.postings.byteLength).slice();
+			const file = countingFile(bytes);
+			seg.usePostings(filePostings(file, bytes.length, buffer));
+			return { file, bytes: bytes.length };
+		});
+		expect(answers(onFiles)).toEqual(before);
+		// A word no file holds reads nothing; one file's own word, its list (and a few bytes around it).
+		const read = (): number => opened.reduce((n, f) => n + f.file.bytesRead, 0);
+		let from = read();
+		expect(search(onFiles, "zqxjv")).toEqual([]);
+		expect(read()).toBe(from);
+		const own = onFiles.segments.findIndex((seg) => seg.table.lowerBound("file104") < seg.termCount);
+		const seg = onFiles.segments[own] as DocSegment;
+		const t = seg.table.lowerBound("file104");
+		expect(seg.table.term(t)).toBe("file104");
+		from = read();
+		expect(ids(onFiles, "file104")).toEqual([104]);
+		expect(read() - from).toBeGreaterThan(0);
+		expect(read() - from).toBeLessThanOrEqual(seg.table.postingEnd(t) - seg.table.postingStart(t) + 256);
+		expect(read() - from).toBeLessThan(opened.reduce((n, f) => n + f.bytes, 0) / 4);
+		onFiles.rest();
+		expect(buffer.byteLength).toBe(0);
+		expect(answers(onFiles)).toEqual(before);
+		// A merge reads its parts in order from the files, and writes what one from memory writes.
+		mem.merge(true);
+		onFiles.merge(true);
+		const [a, b] = [mem.segments[0], onFiles.segments[0]] as [DocSegment, DocSegment];
+		expect(new Uint8Array(b.buffer)).toEqual(new Uint8Array(a.buffer));
+		expect(answers(onFiles)).toEqual(before);
 	});
 
 	it("answers the same after batches are merged, and after a save and load", () => {
