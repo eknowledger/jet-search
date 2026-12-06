@@ -316,8 +316,9 @@ export const ASK_MS = 300;
 /**
  * The most the scan and image confirm waits for this window's WebGPU check (an adapter and its features),
  * beside the worker's counts; without an answer it offers the set of the runtime installed (full precision when
- * none is). It bounds the wait over the check's cold time in Obsidian: a first `requestAdapter` there took
- * 250 ms at most. A later answer is kept for the next confirm.
+ * none is). A first `requestAdapter` right after Obsidian starts took 1 to 3 ms on macOS (five cold starts);
+ * the bound leaves room for slower first answers elsewhere, as a discrete GPU waking up. A later answer is
+ * kept for the next confirm.
  */
 export const GPU_ASK_MS = 1000;
 
