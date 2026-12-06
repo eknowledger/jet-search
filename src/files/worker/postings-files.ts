@@ -149,9 +149,12 @@ export const postingFiles = (dir: FileDir, buffer = new ReadBuffer()): PostingFi
 	};
 };
 
+/** What tells one stored index from the next: when it changed, and its segments. */
+const versionOf = (o: Opened): string => `${o.manifest?.updatedAt ?? 0}:${o.manifest?.segments.join(",") ?? ""}`;
+
 /**
- * Times a window opens the index when a postings file is missing, before it does without it, or cannot
- * be opened, before it gives up.
+ * Times a window opens the index when a postings file is missing, before it does without it (it opens
+ * again only while the index changes), or cannot be opened, before it gives up.
  */
 const OPEN_TRIES = 3;
 /** Wait before opening again when a file could not be opened (held a moment by a handle that writes it). */
@@ -204,6 +207,8 @@ export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore
 	return {
 		...store,
 		async open() {
+			/** The index as the last open with a file missing found it. */
+			let missedIn: string | null = null;
 			for (let tries = 1; ; tries++) {
 				const o = await store.open();
 				let all: boolean;
@@ -219,8 +224,10 @@ export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore
 					continue;
 				}
 				// A file missing: the index may have changed under this window as it opened (another window's
-				// merge removes its parts' files after its commit), so it is opened again.
-				if (!all && tries < OPEN_TRIES) {
+				// merge removes its parts' files after its commit), so it is opened again; not when it opened
+				// as it did the last time (the file is gone).
+				if (!all && tries < OPEN_TRIES && versionOf(o) !== missedIn) {
+					missedIn = versionOf(o);
 					closeAll(o);
 					continue;
 				}

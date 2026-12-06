@@ -284,6 +284,54 @@ describe("a files index with its postings in files", () => {
 		for (const id of put) expect(t.dir.held(`${id}.postings`)).toBe(false);
 	});
 
+	/** Opens of the database, the first `stale` of them as a window opening as the writer changes it: a segment named whose file is gone. */
+	const staleOpens = (db: ReturnType<typeof memoryDocStore>, stale: number) => {
+		const open = db.open.bind(db);
+		const opens = { n: 0 };
+		db.open = async () => {
+			const o = await open();
+			if (opens.n++ < stale && o.manifest) {
+				const ghost = 900 + opens.n;
+				const [first] = o.manifest.segments;
+				o.manifest.segments = [ghost, ...o.manifest.segments];
+				o.manifest.dead = [[], ...o.manifest.dead];
+				o.manifest.updatedAt = opens.n;
+				o.segments.set(ghost, { ...(o.segments.get(first as number) as never) });
+			}
+			return o;
+		};
+		return opens;
+	};
+
+	it("opens again in a second window while the index it opened has changed under it, and sees every segment", async () => {
+		const t = setup();
+		const answers = search(await t.index(t.router()));
+		const opens = staleOpens(t.db, 2);
+		const reader = t.router({ writer: false });
+		await reader.open();
+		expect(opens.n).toBe(3);
+		expect(search(reader)).toEqual(answers);
+	});
+
+	it("opens once more, not twice, when a file is gone and the index has not changed", async () => {
+		const t = setup();
+		const answers = search(await t.index(t.router()));
+		const open = t.db.open.bind(t.db);
+		let opens = 0;
+		t.db.open = () => {
+			opens++;
+			return open();
+		};
+		const name = `${t.db.manifest?.segments[0]}.postings`;
+		t.dir.files.delete(name);
+		await t.router({ writer: false }).open();
+		expect(opens).toBe(2);
+		opens = 0;
+		const r = await t.index(t.router());
+		expect(opens).toBe(2);
+		expect(search(r)).toEqual(answers);
+	});
+
 	it("removes files no segment names at open, in the writer only", async () => {
 		const t = setup();
 		const r = await t.index(t.router());
