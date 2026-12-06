@@ -19,5 +19,21 @@ export const WASM_LOADER =
 export const WASM_BACKEND =
 	"let o=r.wasmPaths,u=o?.wasm,l=u?.href??u,c=r.wasmBinary,[d,p]=await hg(s,i,n>1,!!c||!!l),h=!1,f=[];f.push(new Promise((m,y)=>{let g={numThreads:n};if(c)g.wasmBinary=c,g.locateFile=b=>b;p(g).then(b=>{Vi=!1,ol=!0,rl=b,m(),d&&URL.revokeObjectURL(d)},b=>{Vi=!1,mg=!0,y(b)})}))";
 
+/** How the GPU data manager writes a tensor to the GPU (a method of its class). */
+export const GPU_UPLOAD =
+	'upload(e,n){let t=n.buffer,o=n.byteOffset,i=n.byteLength,a=cl(i),s=this.storageCache.get(e);if(!s)throw new Error("gpu data for uploading does not exist");if(Number(s.originalSize)!==i)throw new Error(`inconsistent data size. gpu data size=${s.originalSize}, data size=${i}`);if(a===i&&o%4===0)this.backend.device.queue.writeBuffer(s.gpuData.buffer,0,t,o,i);else{let u=new Uint8Array(a);u.set(n),this.backend.device.queue.writeBuffer(s.gpuData.buffer,0,u,0,a)}de("verbose",()=>`[WebGPU] GpuDataManager.upload(id=${e})`)}';
+
+/** How it reads a GPU buffer back (`cl` rounds a size up to 16 bytes). */
+export const GPU_DOWNLOAD =
+	"pl=async(r,e,n,t)=>{let o=cl(n),i=r.device.createBuffer({size:o,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});try{let a=r.getCommandEncoder();r.endComputePass(),a.copyBufferToBuffer(e,0,i,0,o),r.flush(),await i.mapAsync(GPUMapMode.READ);let s=i.getMappedRange();if(t){let u=t();return u.set(new Uint8Array(s,0,n)),u}else return new Uint8Array(s.slice(0,n))}finally{i.destroy()}}";
+
+/** The WebGPU backend's start: how many dispatches it records before it submits them. */
+export const GPU_BACKEND =
+	"this.commandEncoder=null;this.computePassEncoder=null;this.maxDispatchNumber=16;this.pendingDispatchNumber=0;";
+
+/** The end of a dispatch: the commands are submitted once that many are recorded. */
+export const GPU_DISPATCH =
+	'this.backend.pendingDispatchNumber++,(this.backend.pendingDispatchNumber>=this.backend.maxDispatchNumber||this.backend.queryType==="at-passes")&&this.backend.endComputePass(),this.backend.pendingDispatchNumber>=this.backend.maxDispatchNumber&&this.backend.flush()';
+
 /** A runtime script with every part Jet changes. */
-export const RUNTIME_SCRIPT = `${POOL_TABLE};${REDUCE_PROGRAM};${WASM_BACKEND}`;
+export const RUNTIME_SCRIPT = `${POOL_TABLE};${REDUCE_PROGRAM};${WASM_BACKEND};x={${GPU_UPLOAD}};${GPU_DOWNLOAD};${GPU_BACKEND};${GPU_DISPATCH}`;
