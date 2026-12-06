@@ -27,7 +27,33 @@ type DirHandle = {
 
 const notFound = (e: unknown): boolean => e instanceof DOMException && e.name === "NotFoundError";
 
-/** The vault's folder, or null where there are no synchronous file reads (no such file system, not a worker). */
+/** A file opened only to check how the file system shares files, removed after (named as no segment's is). */
+const CHECK_FILE = "read-check";
+
+/**
+ * Whether two read-only handles can be open on one file at once, as windows reading the index together
+ * need: not where `mode` is ignored (a read-only handle then holds its file alone) or where a file has one
+ * handle at a time (WebKit).
+ */
+const sharedReads = async (dir: DirHandle): Promise<boolean> => {
+	const file = await dir.getFileHandle(CHECK_FILE, { create: true });
+	const first = await file.createSyncAccessHandle({ mode: "read-only" });
+	try {
+		(await file.createSyncAccessHandle({ mode: "read-only" })).close();
+		return true;
+	} catch {
+		return false;
+	} finally {
+		first.close();
+		// Another window checking at the same time may hold it: the last one removes it.
+		await dir.removeEntry(CHECK_FILE).catch(() => undefined);
+	}
+};
+
+/**
+ * The vault's folder, or null where there are no synchronous file reads (no such file system, not a
+ * worker) or several windows cannot read one file at once: the postings then stay in IndexedDB.
+ */
 export const opfsDir = async (vaultId: string): Promise<FileDir | null> => {
 	if (typeof navigator.storage?.getDirectory !== "function" || !("FileSystemSyncAccessHandle" in self)) return null;
 	let dir: DirHandle;
@@ -35,6 +61,7 @@ export const opfsDir = async (vaultId: string): Promise<FileDir | null> => {
 		const top = (await navigator.storage.getDirectory()) as unknown as DirHandle;
 		const root = await top.getDirectoryHandle(DB_PREFIX, { create: true });
 		dir = await root.getDirectoryHandle(encodeURIComponent(vaultId), { create: true });
+		if (!(await sharedReads(dir))) return null;
 	} catch {
 		return null;
 	}

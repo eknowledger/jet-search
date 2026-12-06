@@ -27,4 +27,18 @@ describe("postings files in the origin's private file system", () => {
 		r?.close();
 		expect(fs.counts.closed).toBe(fs.counts.opened);
 	});
+
+	it("are used only where two read-only handles can be open on one file at once, and leave no file of the check", async () => {
+		const shared = fakeOpfs();
+		await opened(shared);
+		expect(shared.names("jet-docs/vault")).toEqual([]);
+		expect(shared.counts.closed).toBe(shared.counts.opened);
+		vi.unstubAllGlobals();
+		// A browser that ignores read-only, or gives a file one handle at a time: no files (IndexedDB instead).
+		const alone = fakeOpfs({ shared: false });
+		alone.install();
+		expect(await opfsDir("vault")).toBeNull();
+		expect(alone.names("jet-docs/vault")).toEqual([]);
+		expect(alone.counts.closed).toBe(alone.counts.opened);
+	});
 });
