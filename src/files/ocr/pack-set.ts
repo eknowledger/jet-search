@@ -47,10 +47,15 @@ export const packsToOpen = (
 
 /**
  * The set to download packs of. Where WebGPU runs half precision: half precision, unless only full precision
- * is installed (its runtime pack), which a new language then adds to. Elsewhere full precision, also when half
- * precision is installed (a vault synced from another machine), which is read on the CPU meanwhile.
+ * is installed (its runtime pack), which a new language then adds to. Where it does not: full precision, also
+ * when half precision is installed (a vault synced from another machine), which is read on the CPU meanwhile.
+ * With no answer from the check, nothing is known of the GPU: the set of the runtime installed, half precision
+ * only when it alone is, so no other set is downloaded on a guess.
  */
 export const offerSet = (installed: ReadonlySet<string>, gpu: GpuProbe | null): PackSet => {
-	if (runsF16(gpu)) return installed.has("photo") && !installed.has(inSet("photo", "f16")) ? "f32" : "f16";
+	const f32Only = installed.has("photo") && !installed.has(inSet("photo", "f16"));
+	const f16Only = installed.has(inSet("photo", "f16")) && !installed.has("photo");
+	if (gpu === null) return f16Only ? "f16" : "f32";
+	if (runsF16(gpu)) return f32Only ? "f32" : "f16";
 	return "f32";
 };

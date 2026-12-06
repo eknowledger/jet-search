@@ -76,4 +76,11 @@ describe("the set of PP-OCR packs offered for download", () => {
 		expect(offerSet(BOTH, withF16)).toBe("f16");
 		expect(offerSet(BOTH, withoutF16)).toBe("f32");
 	});
+
+	it("follows the runtime installed when the check did not answer: no answer is not a GPU without shader-f16", () => {
+		expect(offerSet(F16, null)).toBe("f16");
+		expect(offerSet(new Set([...F16, "photo-greek-f16"]), null)).toBe("f16");
+		expect(offerSet(F32, null)).toBe("f32");
+		expect(offerSet(BOTH, null)).toBe("f32");
+	});
 });
