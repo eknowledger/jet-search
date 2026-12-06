@@ -120,6 +120,38 @@ describe("the confirm of scan and image search", () => {
 		expect(sizeOf("f16")).toBe(mbText(bytes("photo-korean-f16")));
 	});
 
+	it("the languages dialog sizes each language again from the set the WebGPU check answers with, while open", async () => {
+		let answer = (_set: "f32" | "f16"): void => undefined;
+		const m = new OcrLangs(new App() as never, {
+			chosen: ["en", "el"],
+			installed: new Set(["scan", "photo", "checker"]),
+			set: "f32",
+			later: new Promise((r) => (answer = r)),
+			save: () => undefined,
+		});
+		m.open();
+		const row = (name: string) =>
+			[...document.querySelectorAll<HTMLElement>(".fx-lr")].find(
+				(r) => r.querySelector(".nm")?.firstChild?.textContent === name,
+			);
+		const sum = () => document.querySelector(".fx-lsum")?.textContent;
+		// Greek: its scans' size, and what its photos add, of each set.
+		expect(row("Greek")?.querySelector(".sz")?.textContent).toBe(mbText(bytes("scan-ell")));
+		expect(row("Greek")?.querySelector("i")?.textContent).toBe(`photos add ${mbText(bytes("photo-greek"))}`);
+		expect(row("Korean")?.querySelector(".sz")?.textContent).toBe(mbText(bytes("photo-korean")));
+		expect(sum()).toBe(`English, Greek · ${mbText(bytes("scan-ell", "photo-greek", "photo-det5"))} to download`);
+		answer("f16");
+		await settle();
+		expect(row("Greek")?.querySelector(".sz")?.textContent).toBe(mbText(bytes("scan-ell")));
+		expect(row("Greek")?.querySelector("i")?.textContent).toBe(`photos add ${mbText(bytes("photo-greek-f16"))}`);
+		expect(row("Korean")?.querySelector(".sz")?.textContent).toBe(mbText(bytes("photo-korean-f16")));
+		// The half-precision set's runtime and checker are not installed: they are part of its download.
+		expect(sum()).toBe(
+			`English, Greek · ${mbText(bytes("scan-ell", "photo-f16", "checker-f16", "photo-greek-f16", "photo-det5-f16"))} to download`,
+		);
+		m.close();
+	});
+
 	it("the languages dialog lists the vault's own languages first, keeps its place on a click and works with keys", () => {
 		let saved: string[] = [];
 		const m = new OcrLangs(new App() as never, {
