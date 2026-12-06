@@ -433,7 +433,8 @@ export class DocRouter {
 
 	/**
 	 * The index opened as `o` dropped, to be read again from the files; segment ids go on from `nextSegment`.
-	 * Only the writer clears what is stored: another window searches nothing until the writer has.
+	 * Only the writer clears what is stored: a window that only reads searches nothing until its worker
+	 * starts again and opens what the writer has stored since.
 	 */
 	private async startAgain(o: Opened, nextSegment: number): Promise<void> {
 		for (const s of o.segments.values()) s.postings?.close();
