@@ -626,6 +626,38 @@ describe("a files index with its postings in the origin's private file system", 
 		expect(search(again)).toEqual(answers);
 	});
 
+	it("opens as a last resort when every file and the folder's list are refused, those segments left out and their files read again", async () => {
+		const { t, answers, live } = await built();
+		const dir = (await opfsDir("vault")) as FileDir;
+		const refuse = () => Promise.reject(new DOMException("broken", "UnknownError"));
+		const refused: FileDir = { ...dir, open: refuse, names: refuse };
+		t.reads.n = 0;
+		const r = await t.index(t.router({}, withPostingFiles(t.db, postingFiles(refused), { lastResort: true })));
+		expect(t.reads.n).toBe(vault.size);
+		expect(t.db.manifest?.segments.some((id) => live.includes(id))).toBe(false);
+		expect(search(r)).toEqual(answers);
+	});
+
+	it("opens as a last resort when a file stays held by a handle that writes it, its segment left out after its tries", async () => {
+		const { fs, t, store, answers, live } = await built();
+		const filesIn = (id: number): number => sectionsOf(t.db.segments.get(id) as ArrayBuffer).files;
+		const lost = live.reduce((a, b) => (filesIn(b) > filesIn(a) ? b : a));
+		const file = fs.file("jet-docs/vault", `${lost}.postings`);
+		if (!file) throw new Error("no file");
+		file.writer = true;
+		await expect(t.router({}, store()).open()).rejects.toThrow(/cannot be opened/);
+		const opens = { n: 0 };
+		const open = t.db.open.bind(t.db);
+		t.db.open = () => (opens.n++, open());
+		t.reads.n = 0;
+		const dir = (await opfsDir("vault")) as FileDir;
+		const r = await t.index(t.router({}, withPostingFiles(t.db, postingFiles(dir), { lastResort: true })));
+		expect(opens.n).toBe(3);
+		expect(t.reads.n).toBeGreaterThan(0);
+		expect(t.db.manifest?.segments).not.toContain(lost);
+		expect(search(r)).toEqual(answers);
+	});
+
 	it("opens a file let go of between two tries, nothing read again", async () => {
 		const { fs, t, store, answers, name } = await built();
 		const file = fs.file("jet-docs/vault", name);

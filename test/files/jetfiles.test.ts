@@ -190,7 +190,7 @@ describe("an index that did not open", () => {
 		expect(seen.opens).toBe(5);
 	});
 
-	it("opens as a last resort, without postings files, once its wait is the longest, notes it, then opens as before", async () => {
+	it("opens as a last resort once its wait is the longest, notes it, then opens as before", async () => {
 		const { files, seen } = onStandIn(["fails", "fails", "fails", "opens", "opens"]);
 		for (const wait of [5_000, 30_000, 120_000]) {
 			await answers(files.skipped());

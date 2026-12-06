@@ -18,7 +18,8 @@ import { wait } from "./timers";
  * and the next open. A file held by a handle that writes it is never taken for a missing one (the index
  * is not opened while it stays held); one that is there but cannot be read is left out as one cut short,
  * unless none of the files opened (a failure of the storage that may pass: the index is not opened, and
- * is tried again).
+ * is tried again). Such failures fail the open until the writer's last resort, which takes them for
+ * files missing.
  */
 
 /** A file opened to read: its size, and reads at a position. */
@@ -213,18 +214,25 @@ const wantedOf = (buffer: ArrayBuffer): { byteLength: number; check: number } | 
  * the segments it removes removed after it; read from their files at open, a file missing, not its
  * segment's or that cannot be read (while some others open), or a segment whose buffer cannot be read,
  * given as no postings (the segment is then left out and its files read again). Files no live segment
- * names are orphans, which the writer removes.
+ * names are orphans, which the writer removes. Any other failure of the files fails the open, except as
+ * the writer's last resort (`lastResort`): the segments whose files failed are then left out as well, as
+ * for files missing, and a folder that cannot be listed has no orphans.
  */
-export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore => {
+export const withPostingFiles = (
+	store: DocStore,
+	files: PostingFiles,
+	{ lastResort = false }: { lastResort?: boolean } = {},
+): DocStore => {
 	/**
-	 * Postings of each current segment opened from its file; false when one is missing or cannot be read.
-	 * Thrown while one is held by a handle that writes it, and when one could not be read and none opened:
-	 * a failure that refuses every file at once is not taken for damaged files, whose segments would be
-	 * dropped (nor is it when one of them is missing too).
+	 * Postings of each current segment opened from its file: `all` false when one is missing or failed.
+	 * `failure`, what fails the open: a file held by a handle that writes it, or one that cannot be read
+	 * when none opened (a failure that refuses every file at once is not taken for damaged files, whose
+	 * segments would be dropped, nor is it when one of them is missing too).
 	 */
-	const attach = async (o: Opened): Promise<boolean> => {
+	const attach = async (o: Opened): Promise<{ all: boolean; failure: unknown }> => {
 		let all = true;
 		let opened = 0;
+		let held: unknown = null;
 		let unreadable: UnreadableFile | null = null;
 		for (const [id, s] of o.segments) {
 			if (s.postings) continue;
@@ -235,15 +243,14 @@ export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore
 			try {
 				s.postings = await files.open(id, want.byteLength, want.check);
 			} catch (e) {
-				if (!(e instanceof UnreadableFile)) throw e;
-				unreadable ??= e;
+				if (e instanceof UnreadableFile) unreadable ??= e;
+				else held ??= e;
 				s.postings = null;
 			}
 			if (s.postings) opened++;
 			else all = false;
 		}
-		if (unreadable && opened === 0) throw unreadable;
-		return all;
+		return { all, failure: held ?? (opened === 0 ? unreadable : null) };
 	};
 	return {
 		...store,
@@ -252,18 +259,17 @@ export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore
 			let missedIn: string | null = null;
 			for (let tries = 1; ; tries++) {
 				const o = await store.open();
-				let all: boolean;
-				try {
-					all = await attach(o);
-				} catch (e) {
-					// A file held by a handle that writes it is not a missing one: its segment is never dropped
-					// for it. It is tried again, and then the index is not opened.
+				const { all, failure } = await attach(o);
+				// A file held by a handle that writes it is not a missing one: it is tried again, and then the
+				// index is not opened, its segment never dropped for it but at the last resort.
+				const again = failure !== null && heldError(failure) && tries < OPEN_TRIES;
+				if (failure !== null && (again || !lastResort)) {
 					closeAll(o);
-					if (heldError(e) && tries < OPEN_TRIES) {
+					if (again) {
 						await wait(BUSY_WAIT_MS);
 						continue;
 					}
-					throw new Error("Jet Search: a files index postings file cannot be opened", { cause: e });
+					throw new Error("Jet Search: a files index postings file cannot be opened", { cause: failure });
 				}
 				// A file missing: the index may have changed under this window as it opened (another window's
 				// merge removes its parts' files after its commit), so it is opened again; not when it opened
@@ -275,13 +281,11 @@ export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore
 				}
 				const live = new Set(o.manifest?.segments ?? []);
 				const known = new Set([...o.segments.keys(), ...o.orphans]);
-				let ids: number[];
-				try {
-					ids = await files.ids();
-				} catch (e) {
+				const ids = await files.ids().catch((e: unknown) => {
+					if (lastResort) return [];
 					closeAll(o);
 					throw e;
-				}
+				});
 				for (const id of ids) if (!live.has(id) && !known.has(id)) o.orphans.push(id);
 				return o;
 			}
@@ -318,11 +322,11 @@ export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore
 
 /**
  * `store` in a window that cannot read postings files (no such file system, or its files cannot be
- * shared), or that does without them as a last resort. An index whose segments keep their postings in
- * files is not opened there (the open fails, and is tried again): taken for one whose postings are all
- * missing, the writer would drop every segment and read every file again. As a last resort it is opened
- * so: those segments are left out, as for a postings file missing, and their files read again. A segment
- * of this layout stored with none in the database has them in a file.
+ * shared), or whose folder for them cannot be had at the writer's last resort. An index whose segments
+ * keep their postings in files is not opened there (the open fails, and is tried again): taken for one
+ * whose postings are all missing, the writer would drop every segment and read every file again. As the
+ * last resort it is opened so: those segments are left out, as for files missing, and their files read
+ * again. A segment of this layout stored with none in the database has them in a file.
  */
 export const withoutPostingFiles = (store: DocStore, { lastResort = false } = {}): DocStore => ({
 	...store,

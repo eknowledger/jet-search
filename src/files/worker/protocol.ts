@@ -96,9 +96,9 @@ export type DocConfig = {
 	/** The window can tell a file stored online only: ask before each read (macOS). */
 	onlineOnly?: boolean;
 	/**
-	 * The index failed to open again and again: open it without postings files, the postings kept in
-	 * IndexedDB, and the segments whose postings are in files left out and their files read again. Only
-	 * where the worker writes: a window that only reads fails and is tried again.
+	 * The index failed to open again and again: a failure of its postings files is taken for files
+	 * missing, those segments left out and their files read again (files that work are used as ever).
+	 * Only where the worker writes: a window that only reads fails and is tried again.
 	 */
 	lastResort?: boolean;
 };
