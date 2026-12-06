@@ -605,6 +605,27 @@ describe("a files index with its postings in the origin's private file system", 
 		expect(search(again)).toEqual(answers);
 	});
 
+	it("does not open, dropping nothing, when every file but one missing is refused", async () => {
+		const { t, store, answers, live, name } = await built();
+		expect(live.length).toBeGreaterThan(1);
+		const dir = (await opfsDir("vault")) as FileDir;
+		// One file is gone; the others are refused by a failure that passes, not taken for damaged files.
+		const refused: FileDir = {
+			...dir,
+			open: (n) =>
+				n === name ? Promise.resolve(null) : Promise.reject(new DOMException("busy", "UnknownError")),
+		};
+		t.reads.n = 0;
+		await expect(t.router({}, withPostingFiles(t.db, postingFiles(refused))).open()).rejects.toThrow(
+			/cannot be opened/,
+		);
+		expect(t.db.manifest?.segments).toEqual(live);
+		expect(t.reads.n).toBe(0);
+		const again = await t.index(t.router({}, store()));
+		expect(t.reads.n).toBe(0);
+		expect(search(again)).toEqual(answers);
+	});
+
 	it("opens a file let go of between two tries, nothing read again", async () => {
 		const { fs, t, store, answers, name } = await built();
 		const file = fs.file("jet-docs/vault", name);

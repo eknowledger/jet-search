@@ -17,8 +17,8 @@ import { wait } from "./timers";
  * it, or in another window reading the index) cannot be removed: it is tried again at the next removal
  * and the next open. A file held by a handle that writes it is never taken for a missing one (the index
  * is not opened while it stays held); one that is there but cannot be read is left out as one cut short,
- * unless none of the files tried could be read (a failure of the storage that may pass: the index is not
- * opened, and is tried again).
+ * unless none of the files opened (a failure of the storage that may pass: the index is not opened, and
+ * is tried again).
  */
 
 /** A file opened to read: its size, and reads at a position. */
@@ -211,38 +211,38 @@ const wantedOf = (buffer: ArrayBuffer): { byteLength: number; check: number } | 
 /**
  * `store` with its segments' postings in `files`: each commit's written and flushed before it, those of
  * the segments it removes removed after it; read from their files at open, a file missing, not its
- * segment's or that cannot be read (while some others can), or a segment whose buffer cannot be read,
+ * segment's or that cannot be read (while some others open), or a segment whose buffer cannot be read,
  * given as no postings (the segment is then left out and its files read again). Files no live segment
  * names are orphans, which the writer removes.
  */
 export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore => {
 	/**
 	 * Postings of each current segment opened from its file; false when one is missing or cannot be read.
-	 * Thrown while one is held by a handle that writes it, and when none of those tried could be read: a
-	 * failure that refuses every file at once is not taken for damaged files, whose segments would be dropped.
+	 * Thrown while one is held by a handle that writes it, and when one could not be read and none opened:
+	 * a failure that refuses every file at once is not taken for damaged files, whose segments would be
+	 * dropped (nor is it when one of them is missing too).
 	 */
 	const attach = async (o: Opened): Promise<boolean> => {
 		let all = true;
-		let tried = 0;
-		const unreadable: UnreadableFile[] = [];
+		let opened = 0;
+		let unreadable: UnreadableFile | null = null;
 		for (const [id, s] of o.segments) {
 			if (s.postings) continue;
 			// A buffer of an earlier layout holds its postings (it is rewritten at open); one that cannot be
 			// read has none, and is left out.
 			const want = wantedOf(s.buffer);
 			if (!want) continue;
-			tried++;
 			try {
 				s.postings = await files.open(id, want.byteLength, want.check);
 			} catch (e) {
 				if (!(e instanceof UnreadableFile)) throw e;
-				unreadable.push(e);
+				unreadable ??= e;
 				s.postings = null;
 			}
-			all &&= !!s.postings;
+			if (s.postings) opened++;
+			else all = false;
 		}
-		const [first] = unreadable;
-		if (first && unreadable.length === tried) throw first;
+		if (unreadable && opened === 0) throw unreadable;
 		return all;
 	};
 	return {
