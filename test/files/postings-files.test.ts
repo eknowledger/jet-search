@@ -1,0 +1,263 @@
+import { describe, expect, it } from "vitest";
+import { buildDocSegment, DocSegment, sectionsOf } from "../../src/files/engine/segment";
+import { memoryPostings, readView } from "../../src/files/engine/source";
+import { defaultRegistry } from "../../src/files/readers/registry";
+import { postingFiles, postingsCheck, withPostingFiles } from "../../src/files/worker/postings-files";
+import { DOC_INDEX_VERSION, DocRouter, type DocRouterDeps } from "../../src/files/worker/router";
+import { type DocStore, memoryDocStore } from "../../src/files/worker/store";
+import { corpus } from "./corpus";
+import { asLayout3 } from "./layout3";
+import { memoryDir } from "./postings-file";
+
+const pace = (): Promise<void> => Promise.resolve();
+
+describe("postings files", () => {
+	const seg = DocSegment.of(buildDocSegment(corpus(9, 20).files));
+	const check = postingsCheck(seg.buffer);
+	const bytes = readView(seg.postings, 0, seg.postings.byteLength);
+
+	it("are read as written, and not as another segment's, nor cut short", async () => {
+		const dir = memoryDir();
+		const files = postingFiles(dir);
+		await files.write(3, memoryPostings(bytes), check, pace);
+		expect(await files.ids()).toEqual([3]);
+		const src = await files.open(3, bytes.length, check);
+		expect(src && readView(src, 0, bytes.length)).toEqual(bytes);
+		expect(await files.open(3, bytes.length, check + 1)).toBeNull();
+		expect(await files.open(3, bytes.length - 1, check)).toBeNull();
+		expect(await files.open(4, bytes.length, check)).toBeNull();
+		const file = dir.files.get("3.postings") as Uint8Array;
+		dir.files.set("3.postings", file.subarray(0, file.length - 1));
+		expect(await files.open(3, bytes.length, check)).toBeNull();
+		// Only the handle still in use stays open.
+		src?.close();
+		expect(dir.held("3.postings")).toBe(false);
+	});
+
+	it("tell segments apart by their buffers", () => {
+		const other = DocSegment.of(buildDocSegment(corpus(10, 20).files));
+		expect(postingsCheck(other.buffer)).not.toBe(check);
+		expect(postingsCheck(DocSegment.of(buildDocSegment(corpus(9, 20).files)).buffer)).toBe(check);
+	});
+
+	it("are removed once nothing holds them, at the next removal", async () => {
+		const dir = memoryDir();
+		const files = postingFiles(dir);
+		for (const id of [1, 2]) await files.write(id, memoryPostings(bytes), check, pace);
+		const held = await files.open(1, bytes.length, check);
+		await files.remove([1, 2]);
+		expect(await files.ids()).toEqual([1]);
+		held?.close();
+		await files.remove([]);
+		expect(await files.ids()).toEqual([]);
+		await files.write(5, memoryPostings(bytes), check, pace);
+		await files.clear();
+		expect(await files.ids()).toEqual([]);
+	});
+});
+
+const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
+const vault = new Map<string, Uint8Array>([
+	["Docs/walnut.txt", enc("The walnut orchard ledger for the kiosk, read by the kiosk keeper.")],
+	["Docs/cobalt.md.txt", enc("Cobalt budget for Amber Studio, the second quarter.")],
+	["Notes/moonbridge.csv", enc("name,city\nHazel,Atlas\nNebula,Moonbridge\n")],
+	["Docs/东京.txt", enc("东京都的地图和京都的地图")],
+]);
+const itemsOf = (files: ReadonlyMap<string, Uint8Array>) =>
+	[...files].map(([path, b], i) => ({ path, size: b.length, mtime: 1000 + i, url: `vault://${path}` }));
+const queries = ["walnut kiosk", "amber", "hazel", "的", "地图", "orch", "moonbridge"];
+const search = (r: DocRouter): string[] => queries.map((q) => JSON.stringify(r.query(q).hits));
+
+/** A vault's index kept in memory, its postings in a folder of files; each router reads files from `files`. */
+const setup = () => {
+	const db = memoryDocStore();
+	const dir = memoryDir();
+	let files = new Map(vault);
+	const reads = { n: 0 };
+	const router = (over: Partial<DocRouterDeps> = {}, store: DocStore = withPostingFiles(db, postingFiles(dir))) =>
+		new DocRouter({
+			store,
+			registry: defaultRegistry(),
+			fetch: (url) => {
+				reads.n++;
+				return Promise.resolve((files.get(url.slice("vault://".length)) as Uint8Array).slice());
+			},
+			yieldNow: () => Promise.resolve(),
+			...over,
+		});
+	const index = async (r: DocRouter): Promise<DocRouter> => {
+		await r.diff(itemsOf(files), true);
+		await r.idle();
+		return r;
+	};
+	const change = (next: Map<string, Uint8Array>) => {
+		files = next;
+	};
+	/** The postings files there, by segment id. */
+	const onDisk = (): number[] => [...dir.files.keys()].map((n) => Number(n.split(".")[0])).sort((a, b) => a - b);
+	return { db, dir, router, index, change, reads, onDisk, items: () => itemsOf(files) };
+};
+
+describe("a files index with its postings in files", () => {
+	it("keeps them in a file per live segment, none in the database, and answers as one kept in memory", async () => {
+		const inMemory = new DocRouter({
+			store: memoryDocStore(),
+			registry: defaultRegistry(),
+			fetch: (url) => Promise.resolve((vault.get(url.slice("vault://".length)) as Uint8Array).slice()),
+			yieldNow: () => Promise.resolve(),
+		});
+		await inMemory.diff(itemsOf(vault), true);
+		await inMemory.idle();
+		const t = setup();
+		const r = await t.index(t.router());
+		expect(search(r)).toEqual(search(inMemory));
+		expect(t.db.postings.size).toBe(0);
+		expect(t.onDisk()).toEqual([...(t.db.manifest?.segments ?? [])].sort((a, b) => a - b));
+		// Read from the files: a query reads its lists there.
+		const before = t.dir.reads;
+		r.query("walnut");
+		expect(t.dir.reads).toBeGreaterThan(before);
+		// A new window reads them from the files, and the same answers come.
+		r.stop();
+		const again = t.router();
+		await again.open();
+		expect(search(again)).toEqual(search(inMemory));
+		expect(t.reads.n).toBe(vault.size);
+	});
+
+	it("writes and flushes a segment's file before the commit that names it, and removes merged ones after", async () => {
+		const t = setup();
+		const commit = t.db.commit.bind(t.db);
+		t.db.commit = (c) => {
+			t.dir.log.push(`commit ${(c.putSegments ?? []).map(([id]) => id).join(",")}`);
+			return commit(c);
+		};
+		await t.index(t.router());
+		const steps = t.dir.log;
+		for (const [i, step] of steps.entries()) {
+			const put = /^commit (.+)/.exec(step)?.[1];
+			if (!put) continue;
+			for (const id of put.split(",")) {
+				const flushed = steps.indexOf(`flush ${id}.postings`);
+				expect(flushed, step).toBeGreaterThanOrEqual(0);
+				expect(flushed).toBeLessThan(i);
+			}
+		}
+		for (const [i, step] of steps.entries()) {
+			const gone = /^remove (\d+)/.exec(step)?.[1];
+			if (!gone) continue;
+			// The commit that dropped it came before.
+			const last = steps.slice(0, i).findLastIndex((s) => s.startsWith("commit"));
+			expect(last).toBeGreaterThanOrEqual(0);
+		}
+		expect(steps.some((s) => s.startsWith("remove"))).toBe(true);
+	});
+
+	it("leaves out a segment whose file is missing or cut short and reads its files again, the others kept", async () => {
+		const t = setup();
+		const first = await t.index(t.router());
+		const path = "Docs/hazelnut.txt";
+		t.change(new Map([...vault, [path, enc("The hazelnut grove beside the walnut orchard.")]]));
+		await first.changed(t.items().filter((i) => i.path === path));
+		await first.idle();
+		const answers = search(first);
+		first.stop();
+		for (const cut of [true, false]) {
+			const manifest = t.db.manifest as { segments: number[] };
+			const small = manifest.segments.find((id) => sectionsOf(t.db.segments.get(id) as ArrayBuffer).files === 1);
+			const name = `${small}.postings`;
+			const bytes = t.dir.files.get(name) as Uint8Array;
+			if (cut) t.dir.files.set(name, bytes.subarray(0, bytes.length - 3));
+			else t.dir.files.delete(name);
+			t.reads.n = 0;
+			const r = t.router();
+			await r.open();
+			await r.diff(t.items(), true);
+			await r.idle();
+			expect(t.reads.n).toBe(1);
+			expect(search(r)).toEqual(answers);
+			expect(t.onDisk()).toEqual([...(t.db.manifest?.segments ?? [])].sort((a, b) => a - b));
+			r.stop();
+		}
+	});
+
+	it("keeps answering in a second window while the writer merges, and removes the merged files once it lets go", async () => {
+		const t = setup();
+		const writer = await t.index(t.router({ batchFiles: 1 }));
+		const answers = search(writer);
+		const reader = t.router({ writer: false });
+		await reader.open();
+		const held = t.onDisk();
+		// New files and a change: the writer merges, and cannot remove the files the reader holds.
+		const next = new Map(vault);
+		for (let i = 0; i < 6; i++) next.set(`Docs/pine${i}.txt`, enc(`Pine cone count ${i} for the orchard.`));
+		next.set("Docs/cobalt.md.txt", enc("Cobalt budget for Amber Studio, the third quarter."));
+		t.change(next);
+		await writer.diff(t.items(), true);
+		await writer.idle();
+		const live = [...(t.db.manifest?.segments ?? [])];
+		expect(live.some((id) => held.includes(id))).toBe(false);
+		expect(t.onDisk()).toEqual(expect.arrayContaining(held));
+		expect(search(reader)).toEqual(answers);
+		expect(writer.query("pine").hits.length).toBe(6);
+		// The reader closes: its files go at the writer's next removal.
+		reader.stop();
+		next.set("Docs/pine0.txt", enc("Pine needles."));
+		await writer.changed(t.items().filter((i) => i.path === "Docs/pine0.txt"));
+		await writer.idle();
+		expect(t.onDisk()).toEqual([...(t.db.manifest?.segments ?? [])].sort((a, b) => a - b));
+	});
+
+	it("removes files no segment names at open, in the writer only", async () => {
+		const t = setup();
+		const r = await t.index(t.router());
+		r.stop();
+		const stray = Math.max(...t.onDisk()) + 10;
+		t.dir.files.set(`${stray}.postings`, new Uint8Array(32));
+		const reader = t.router({ writer: false });
+		await reader.open();
+		expect(t.onDisk()).toContain(stray);
+		reader.stop();
+		const writer = t.router();
+		await writer.open();
+		expect(t.onDisk()).not.toContain(stray);
+		// Ids go on past it: no file is written over.
+		await writer.changed([{ path: "Docs/new.txt", size: 3, mtime: 5, url: "vault://Docs/walnut.txt" }]);
+		await writer.idle();
+		expect(Math.max(...(t.db.manifest?.segments ?? []))).toBeGreaterThan(stray);
+	});
+
+	it("removes them when the index is cleared, and numbers segments on from before", async () => {
+		const t = setup();
+		const r = await t.index(t.router());
+		const before = Math.max(...(t.db.manifest?.segments ?? []));
+		await r.clear();
+		expect(t.onDisk()).toEqual([]);
+		await t.index(r);
+		expect(Math.min(...(t.db.manifest?.segments ?? []))).toBeGreaterThan(before);
+	});
+
+	it("moves an index of version 7 into files at open, nothing read again", async () => {
+		const t = setup();
+		const inMemory = t.router({}, t.db);
+		await t.index(inMemory);
+		const answers = search(inMemory);
+		inMemory.stop();
+		for (const [id, head] of t.db.segments) {
+			const seg = DocSegment.of({ head, postings: t.db.postings.get(id) as Uint8Array });
+			t.db.segments.set(id, asLayout3(seg));
+			t.db.postings.delete(id);
+		}
+		(t.db.manifest as { version: number }).version = 7;
+		t.reads.n = 0;
+		const r = t.router({ chunk: 100 });
+		await r.open();
+		await r.diff(t.items(), true);
+		await r.idle();
+		expect(t.reads.n).toBe(0);
+		expect(t.db.manifest?.version).toBe(DOC_INDEX_VERSION);
+		expect(t.db.postings.size).toBe(0);
+		expect(t.onDisk()).toEqual([...(t.db.manifest?.segments ?? [])].sort((a, b) => a - b));
+		expect(search(r)).toEqual(answers);
+	});
+});

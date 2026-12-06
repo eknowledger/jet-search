@@ -4,14 +4,15 @@
  *
  *   files      one row per file: path, stat, state, reason, attempts, signature (the durable job table)
  *   segments   the index segments' buffers, by id
- *   postings   their postings, by id (kept apart from the buffers, see `DocSegment`)
+ *   postings   their postings, by id, where there are no postings files (see `postings-files.ts`)
  *   manifest   the live segments in order, their dead files, the next ids, the index version
  *   text       each file's unit text, deflated, in chunks keyed `fileId:chunk` (excerpts, rebuilds)
  *   vectors    block vectors by meaning, one record per group of files (only while it is on)
  *
  * A commit writes its segment, the manifest, the file rows and their text in one transaction: a crash
- * leaves the old state or the new one, never a mix. Segments the manifest does not name are removed at
- * open.
+ * leaves the old state or the new one, never a mix. With postings files, a commit's segments' files are
+ * written and flushed first, and those of the segments it removes are removed after. Segments (and
+ * postings files) the manifest does not name are removed at open.
  */
 
 import { memoryPostings, type PostingSource, readView } from "../engine/source";
@@ -76,8 +77,8 @@ export type Manifest = {
 	upgrading?: boolean;
 };
 
-/** A segment to store: its buffer, and its postings as they are read now. */
-export type SegmentRecord = { head: ArrayBuffer; postings: PostingSource };
+/** A segment to store: its buffer, and its postings as they are read now (none: kept in files instead). */
+export type SegmentRecord = { head: ArrayBuffer; postings?: PostingSource };
 
 /**
  * A segment as stored: its buffer, and its postings (none for a buffer of an earlier layout, which held
@@ -107,7 +108,11 @@ export type Opened = {
 export type DocStore = {
 	kind: string;
 	open(): Promise<Opened>;
-	commit(c: Commit): Promise<void>;
+	/**
+	 * Write a commit; `pace` gives queries turns while postings files are written. Resolves to the postings
+	 * of its segments read from where they are now stored, when that is not memory (a file each).
+	 */
+	commit(c: Commit, pace?: () => Promise<void>): Promise<ReadonlyMap<number, PostingSource>>;
 	/** File rows alone (a state change: reading, failed). */
 	putFiles(rows: FileRow[]): Promise<void>;
 	deleteSegments(ids: number[]): Promise<void>;
@@ -195,7 +200,7 @@ export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): D
 			const text = t.objectStore("text");
 			for (const [id, { head, postings }] of c.putSegments ?? []) {
 				seg.put(head, id);
-				post.put(postingsBuffer(postings), id);
+				if (postings) post.put(postingsBuffer(postings), id);
 			}
 			for (const id of c.deleteSegments ?? []) {
 				seg.delete(id);
@@ -207,6 +212,7 @@ export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): D
 			for (const [k, v] of c.putText ?? []) text.put(v, k);
 			t.objectStore("manifest").put(c.manifest, "manifest");
 			await done(t);
+			return new Map();
 		},
 		async putFiles(rows) {
 			if (!rows.length) return;
@@ -314,7 +320,7 @@ export const memoryDocStore = (): DocStore & {
 		commit(c: Commit) {
 			for (const [id, { head, postings }] of c.putSegments ?? []) {
 				m.segments.set(id, head);
-				m.postings.set(id, readView(postings, 0, postings.byteLength));
+				if (postings) m.postings.set(id, readView(postings, 0, postings.byteLength));
 			}
 			for (const id of c.deleteSegments ?? []) {
 				m.segments.delete(id);
@@ -326,7 +332,7 @@ export const memoryDocStore = (): DocStore & {
 				for (const k of m.text.keys()) if (k.startsWith(`${id}:`)) m.text.delete(k);
 			for (const [k, v] of c.putText ?? []) m.text.set(k, v);
 			m.manifest = structuredClone(c.manifest);
-			return Promise.resolve();
+			return Promise.resolve(new Map<number, PostingSource>());
 		},
 		putFiles(rows: FileRow[]) {
 			for (const r of rows) m.files.set(r.id, { ...r });

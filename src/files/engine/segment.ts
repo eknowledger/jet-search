@@ -180,6 +180,8 @@ export const sectionsOf = (buffer: ArrayBuffer) => {
 	const u32 = (i: number): Uint32Array => new Uint32Array(buffer, at(i), bytes(i) / 4);
 	const f64 = (i: number): Float64Array => new Float64Array(buffer, at(i), bytes(i) / 8);
 	return {
+		/** The header's words: counts, and each section's offset and byte length. */
+		header: head,
 		version: head[1] as number,
 		files: head[2] as number,
 		units: head[3] as number,

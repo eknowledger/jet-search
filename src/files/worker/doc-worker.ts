@@ -10,7 +10,9 @@ import { READER_CATALOG } from "../readers/catalog";
 import { drainOrder } from "./drain";
 import type { DocAnswer, DocAsk, DocAskAnswer, DocConfig, DocEnvelope, DocRequest } from "./protocol";
 import { catalogOf, DocRouter } from "./router";
-import { idbDocStore, memoryDocStore } from "./store";
+import { opfsDir } from "./opfs";
+import { postingFiles, withPostingFiles } from "./postings-files";
+import { type DocStore, idbDocStore, memoryDocStore } from "./store";
 
 type Scope = {
 	onmessage: ((e: MessageEvent<DocEnvelope>) => void) | null;
@@ -34,6 +36,17 @@ const writerLock = (name: string): Promise<boolean> => {
 			return lock ? new Promise<void>(() => {}) : undefined;
 		});
 	});
+};
+
+/**
+ * The vault's index store: IndexedDB, with the postings in files where they can be read synchronously
+ * (else in IndexedDB too, read whole at open); in memory where there is no IndexedDB.
+ */
+const storeFor = async (vaultId: string): Promise<DocStore> => {
+	if (typeof indexedDB === "undefined") return memoryDocStore();
+	const dir = await opfsDir(vaultId);
+	const store = idbDocStore(vaultId);
+	return dir ? withPostingFiles(store, postingFiles(dir)) : store;
 };
 
 let router: DocRouter | null = null;
@@ -91,7 +104,7 @@ const open = (vaultId: string, poolCode: string | undefined, config: DocConfig =
 			size: config.workers ?? poolSize(navigator.hardwareConcurrency),
 		});
 		const r = new DocRouter({
-			store: typeof indexedDB === "undefined" ? memoryDocStore() : idbDocStore(vaultId),
+			store: await storeFor(vaultId),
 			// Known without an extraction worker: none starts before a file is to be read.
 			registry: catalogOf(READER_CATALOG),
 			pool,

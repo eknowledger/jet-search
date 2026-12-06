@@ -1,0 +1,208 @@
+import { sectionsOf } from "../engine/segment";
+import { filePostings, type PostingFile, type PostingSource, ReadBuffer, readView } from "../engine/source";
+import { current } from "../engine/upgrade";
+import type { Commit, DocStore, Opened } from "./store";
+
+/**
+ * Segments' postings as files, one per segment, so a query reads the few lists it needs and the rest of
+ * the index alone stays in memory. A file is the postings, then a trailer: a mark, their byte length and
+ * a check of the segment's buffer, so a file cut short, or another segment's, is never read as its own.
+ *
+ * The writer writes and flushes a segment's file before the commit that names it: a crash leaves a file
+ * no commit names (removed at the next open), never a commit naming a missing or partial file. A segment
+ * id is never used twice, so no file is written over. A file still open (in this window until a merge
+ * lets go of it, or in another window reading the index) cannot be removed: it is tried again at the
+ * next removal and the next open.
+ */
+
+/** A file opened to read: its size, and reads at a position. */
+export type ReadFile = PostingFile & { readonly size: number };
+
+/** A new file being written: bytes at positions, then flushed to disk and closed. */
+export type WriteFile = { write(bytes: Uint8Array, at: number): void; flush(): void; close(): void };
+
+/** The folder the files are kept in, as the origin's private file system gives one. */
+export type FileDir = {
+	names(): Promise<string[]>;
+	/** A file to write, empty (one of that name emptied). */
+	create(name: string): Promise<WriteFile>;
+	/** A file to read, null when there is none; several may read one file at once. */
+	open(name: string): Promise<ReadFile | null>;
+	/** Remove a file (none there is fine): false while it is open, here or in another window. */
+	remove(name: string): Promise<boolean>;
+};
+
+export type PostingFiles = {
+	/** Write segment `id`'s postings with `check`, flushed before it resolves; `pace` gives queries turns. */
+	write(id: number, postings: PostingSource, check: number, pace: () => Promise<void>): Promise<void>;
+	/** Segment `id`'s postings read from its file: null when it is missing or not these postings. */
+	open(id: number, byteLength: number, check: number): Promise<PostingSource | null>;
+	/** The segments with a file. */
+	ids(): Promise<number[]>;
+	/** Remove the files of these segments (and any left from before); those still open stay till later. */
+	remove(ids: readonly number[]): Promise<void>;
+	/** Remove every file (those still open stay till later). */
+	clear(): Promise<void>;
+};
+
+/** The trailer: a mark, the postings' byte length, the check, and a word kept zero. */
+const TRAILER = 16;
+const MARK = 0x3150444a; // "JDP1"
+/** Bytes written at once: 1 MB copies in well under a millisecond, so queries get their turns between. */
+const WRITE_BYTES = 1 << 20;
+
+const nameOf = (id: number): string => `${id}.postings`;
+const idOf = (name: string): number | null => {
+	const m = /^(\d+)\.postings$/.exec(name);
+	return m ? Number(m[1]) : null;
+};
+
+/**
+ * A check of a segment's buffer, which its postings file carries: FNV-1a over its header (counts and
+ * every section's length) and its dictionary's blocks (where each block's postings start).
+ */
+export const postingsCheck = (head: ArrayBuffer): number => {
+	const s = sectionsOf(head);
+	const words = [s.header, s.tables().dict.blocks];
+	let h = 0x811c9dc5;
+	for (const w of words)
+		for (let i = 0; i < w.length; i++) {
+			h ^= w[i] as number;
+			h = Math.imul(h, 0x01000193);
+		}
+	return h >>> 0;
+};
+
+const trailer = (byteLength: number, check: number): Uint8Array => {
+	const t = new Uint8Array(TRAILER);
+	const v = new DataView(t.buffer);
+	v.setUint32(0, MARK, true);
+	v.setUint32(4, byteLength, true);
+	v.setUint32(8, check, true);
+	return t;
+};
+
+/** Postings files in `dir`, read into one buffer for them all. */
+export const postingFiles = (dir: FileDir, buffer = new ReadBuffer()): PostingFiles => {
+	const ids = async (): Promise<number[]> => {
+		const out: number[] = [];
+		for (const name of await dir.names()) {
+			const id = idOf(name);
+			if (id !== null) out.push(id);
+		}
+		return out;
+	};
+	/** Files that could not be removed yet (still open somewhere). */
+	const later = new Set<number>();
+	const removeAll = async (ids: Iterable<number>): Promise<void> => {
+		for (const id of ids) {
+			if (await dir.remove(nameOf(id))) later.delete(id);
+			else later.add(id);
+		}
+	};
+	return {
+		async write(id, postings, check, pace) {
+			const file = await dir.create(nameOf(id));
+			try {
+				const n = postings.byteLength;
+				for (let at = 0; at < n; at += WRITE_BYTES) {
+					file.write(readView(postings, at, Math.min(n, at + WRITE_BYTES)), at);
+					await pace();
+				}
+				file.write(trailer(n, check), n);
+				file.flush();
+			} finally {
+				file.close();
+			}
+		},
+		async open(id, byteLength, check) {
+			const file = await dir.open(nameOf(id));
+			if (!file) return null;
+			const t = new Uint8Array(TRAILER);
+			const ok =
+				file.size === byteLength + TRAILER &&
+				file.read(t, byteLength) === TRAILER &&
+				t.join() === trailer(byteLength, check).join();
+			if (ok) return filePostings(file, byteLength, buffer);
+			file.close();
+			return null;
+		},
+		ids,
+		async remove(gone) {
+			await removeAll(new Set([...later, ...gone]));
+		},
+		async clear() {
+			await removeAll(await ids());
+		},
+	};
+};
+
+/** Times a window opens the index when a postings file is missing, before it does without it. */
+const OPEN_TRIES = 3;
+
+/** Every segment's postings opened there let go of (an open read again, or given up). */
+const closeAll = (o: Opened): void => {
+	for (const s of o.segments.values()) s.postings?.close();
+};
+
+/**
+ * `store` with its segments' postings in `files`: each commit's written and flushed before it, those of
+ * the segments it removes removed after it; read from their files at open, a file missing or not its
+ * segment's given as no postings (the segment is then left out and its files read again). Files no
+ * live segment names are orphans, which the writer removes.
+ */
+export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore => {
+	/** Postings of each current segment opened from its file; false when one is missing. */
+	const attach = async (o: Opened): Promise<boolean> => {
+		let all = true;
+		for (const [id, s] of o.segments) {
+			if (s.postings || !current(s.buffer)) continue;
+			s.postings = await files.open(id, sectionsOf(s.buffer).postingBytes, postingsCheck(s.buffer));
+			all &&= !!s.postings;
+		}
+		return all;
+	};
+	return {
+		...store,
+		async open() {
+			for (let tries = 1; ; tries++) {
+				const o = await store.open();
+				// A file missing: the index may have changed under this window as it opened (another window's
+				// merge removes its parts' files after its commit), so it is opened again.
+				if (!(await attach(o)) && tries < OPEN_TRIES) {
+					closeAll(o);
+					continue;
+				}
+				const live = new Set(o.manifest?.segments ?? []);
+				const known = new Set([...o.segments.keys(), ...o.orphans]);
+				for (const id of await files.ids()) if (!live.has(id) && !known.has(id)) o.orphans.push(id);
+				return o;
+			}
+		},
+		async commit(c: Commit, pace = () => Promise.resolve()) {
+			const puts = (c.putSegments ?? []).map(([id, s]) => ({ id, ...s, check: postingsCheck(s.head) }));
+			try {
+				for (const p of puts) if (p.postings) await files.write(p.id, p.postings, p.check, pace);
+				await store.commit({ ...c, putSegments: puts.map((p) => [p.id, { head: p.head }]) });
+			} catch (e) {
+				await files.remove(puts.map((p) => p.id));
+				throw e;
+			}
+			await files.remove(c.deleteSegments ?? []);
+			const opened = new Map<number, PostingSource>();
+			for (const p of puts) {
+				const src = p.postings && (await files.open(p.id, p.postings.byteLength, p.check));
+				if (src) opened.set(p.id, src);
+			}
+			return opened;
+		},
+		async deleteSegments(ids) {
+			await store.deleteSegments(ids);
+			await files.remove(ids);
+		},
+		async clear() {
+			await store.clear();
+			await files.clear();
+		},
+	};
+};

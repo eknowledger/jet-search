@@ -344,6 +344,9 @@ export class DocRouter {
 
 	private async load(): Promise<void> {
 		const o = await this.d.store.open();
+		// Segment ids go on from every id stored: a postings file removed may still be open in another window.
+		let nextSegment = o.manifest?.nextSegment ?? 1;
+		for (const k of [...o.segments.keys(), ...o.orphans]) nextSegment = Math.max(nextSegment, k + 1);
 		if (o.manifest && (o.manifest.version !== DOC_INDEX_VERSION || o.manifest.upgrading)) {
 			// Rewritten in this layout from its own bytes (or on from where a closed window left that), nothing
 			// read again. Another layout, or one that cannot be rewritten (a segment cut short, no room to store
@@ -356,15 +359,10 @@ export class DocRouter {
 					() => true,
 					() => false,
 				));
-			if (!kept) {
-				await this.d.store.clear();
-				return;
-			}
+			if (!kept) return this.startAgain(o, nextSegment);
 		}
 		let nextFile = o.manifest?.nextFile ?? 1;
-		let nextSegment = o.manifest?.nextSegment ?? 1;
 		for (const r of o.files) nextFile = Math.max(nextFile, r.id + 1);
-		for (const k of [...o.segments.keys(), ...o.orphans]) nextSegment = Math.max(nextSegment, k + 1);
 		this.manifest = { ...(o.manifest ?? this.manifest), nextFile, nextSegment };
 		this.updatedAt = o.manifest?.updatedAt ?? null;
 		const segments: DocEngineState["segments"] = [];
@@ -387,10 +385,7 @@ export class DocRouter {
 			this.engine.load({ segments, dead });
 		} catch {
 			// A segment that cannot be read (cut short, or not a files segment): start again, the files read again.
-			await this.d.store.clear();
-			this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment: 1 };
-			this.updatedAt = null;
-			return;
+			return this.startAgain(o, nextSegment);
 		}
 		this.commits++;
 		this.engine.segments.forEach((s, i) => this.segIds.set(s, ids[i] as number));
@@ -436,13 +431,22 @@ export class DocRouter {
 		await this.d.store.deleteSegments(o.orphans);
 	}
 
+	/** The index opened as `o` dropped, to be read again from the files; segment ids go on from `nextSegment`. */
+	private async startAgain(o: Opened, nextSegment: number): Promise<void> {
+		for (const s of o.segments.values()) s.postings?.close();
+		this.engine.load({ segments: [], dead: [] });
+		await this.d.store.clear();
+		this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment };
+		this.updatedAt = null;
+	}
+
 	/**
-	 * An index of the version before this one: its segments rewritten in this layout, in steps. Each is
-	 * stored as soon as it is rewritten, marked as an upgrade under way (`upgrading`, with this version, so
-	 * an older plugin starts it again), so a window closed halfway carries on from there; the mark goes
-	 * last. Each old segment's bytes are let go as its rewrite replaces them (the store opened them all).
-	 * Its files, text and OCR results stay as they are. Throws when a segment is in neither layout or
-	 * cannot be read or stored (the index is then started again).
+	 * An index of an earlier version: its segments rewritten in this layout, in steps. Each is stored as
+	 * soon as it is rewritten, marked as an upgrade under way (`upgrading`, with this version, so an older
+	 * plugin starts it again), so a window closed halfway carries on from there; the mark goes last. Each
+	 * old segment's bytes are let go as its rewrite replaces them (the store opened them all), its postings
+	 * then read from where they are stored. Its files, text and OCR results stay as they are. Throws when
+	 * a segment is in no layout it knows or cannot be read or stored (the index is then started again).
 	 */
 	private async upgrade(o: Opened): Promise<void> {
 		const manifest = o.manifest as Manifest;
@@ -460,9 +464,11 @@ export class DocRouter {
 				step = g.next();
 			}
 			const record = { head: step.value.head, postings: memoryPostings(step.value.postings) };
-			o.segments.set(id, { buffer: record.head, postings: record.postings });
 			// A window that is not the writer searches the rewritten index and leaves storing it to the writer.
-			if (this.d.writer) await this.d.store.commit({ manifest, putSegments: [[id, record]] });
+			const moved = this.d.writer
+				? await this.d.store.commit({ manifest, putSegments: [[id, record]] }, () => this.pace())
+				: null;
+			o.segments.set(id, { buffer: record.head, postings: moved?.get(id) ?? record.postings });
 		}
 		delete manifest.upgrading;
 		if (this.d.writer) await this.d.store.commit({ manifest });
@@ -675,13 +681,21 @@ export class DocRouter {
 
 	private storedSegments = new Set<number>();
 
+	/**
+	 * Commit `c` with the manifest for the engine as it is; its new segments then read their postings from
+	 * where they are stored.
+	 */
 	private async commit(c: Omit<Commit, "manifest">): Promise<void> {
 		const stored = new Set(this.storedSegments);
 		for (const [id] of c.putSegments ?? []) stored.add(id);
 		for (const id of c.deleteSegments ?? []) stored.delete(id);
 		const updatedAt = Date.now();
 		const manifest = { ...this.manifestFor(stored), updatedAt };
-		await this.d.store.commit({ ...c, manifest });
+		const moved = await this.d.store.commit({ ...c, manifest }, () => this.pace());
+		for (const [seg, id] of this.segIds) {
+			const source = moved.get(id);
+			if (source) seg.usePostings(source);
+		}
 		this.storedSegments = stored;
 		this.manifest = manifest;
 		this.updatedAt = updatedAt;
@@ -701,9 +715,20 @@ export class DocRouter {
 		}));
 	}
 
-	/** Stop working (the worker goes to sleep, or a test kills it); a later kick does not restart it. */
+	/**
+	 * Stop working (the worker goes to sleep, or a test kills it); a later kick does not restart it. The
+	 * index it holds is let go, its postings files closed.
+	 */
 	stop(): void {
 		this.stopped = true;
+		this.letGo();
+	}
+
+	/** Lets go of the index this window holds, its postings files closed (so they can be removed). */
+	private letGo(): void {
+		for (const s of this.engine.segments) s.postings.close();
+		this.engine.load({ segments: [], dead: [] });
+		this.segIds.clear();
 	}
 
 	/** Resolves when no job is left. */
@@ -1185,10 +1210,17 @@ export class DocRouter {
 		if (gone.length) await this.commit({ deleteSegments: gone });
 	}
 
-	/** Lets go of the segments merged away: each holds its whole buffer, and a long build makes hundreds. */
+	/**
+	 * Lets go of the segments merged away: each holds its whole buffer, and a long build makes hundreds; and
+	 * of their postings files, which can then be removed.
+	 */
 	private forgetSegments(): void {
 		const live = new Set(this.engine.segments);
-		for (const s of this.segIds.keys()) if (!live.has(s)) this.segIds.delete(s);
+		for (const s of this.segIds.keys())
+			if (!live.has(s)) {
+				s.postings.close();
+				this.segIds.delete(s);
+			}
 	}
 
 	private async mergeNow(): Promise<void> {
@@ -1664,6 +1696,8 @@ export class DocRouter {
 
 	clear(): Promise<void> {
 		return this.locked(async () => {
+			const { nextSegment } = this.manifest;
+			this.letGo();
 			await this.d.store.clear();
 			this.rows.clear();
 			this.byPath.clear();
@@ -1672,11 +1706,10 @@ export class DocRouter {
 			this.queue = null;
 			// File numbers start again: no count may stay with one.
 			this.passes.clear();
-			this.engine.load({ segments: [], dead: [] });
 			this.commits++;
-			this.segIds.clear();
 			this.storedSegments.clear();
-			this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment: 1 };
+			// Segment ids go on: a postings file removed may still be open in another window.
+			this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment };
 			await this.meaning.cleared();
 		});
 	}
