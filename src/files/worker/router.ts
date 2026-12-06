@@ -431,11 +431,14 @@ export class DocRouter {
 		await this.d.store.deleteSegments(o.orphans);
 	}
 
-	/** The index opened as `o` dropped, to be read again from the files; segment ids go on from `nextSegment`. */
+	/**
+	 * The index opened as `o` dropped, to be read again from the files; segment ids go on from `nextSegment`.
+	 * Only the writer clears what is stored: another window searches nothing until the writer has.
+	 */
 	private async startAgain(o: Opened, nextSegment: number): Promise<void> {
 		for (const s of o.segments.values()) s.postings?.close();
 		this.engine.load({ segments: [], dead: [] });
-		await this.d.store.clear();
+		if (this.d.writer) await this.d.store.clear();
 		this.manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment };
 		this.updatedAt = null;
 	}

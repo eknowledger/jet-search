@@ -377,6 +377,24 @@ describe("a files index with its postings in files", () => {
 		expect(Math.max(...(t.db.manifest?.segments ?? []))).toBeGreaterThan(stray);
 	});
 
+	it("leaves an index it cannot read to the writer to clear: a second window clears nothing", async () => {
+		const t = setup();
+		(await t.index(t.router())).stop();
+		(t.db.manifest as { version: number }).version = 5;
+		const files = t.onDisk();
+		const segments = [...t.db.segments.keys()];
+		const reader = t.router({ writer: false });
+		await reader.open();
+		expect(reader.query("walnut").hits).toEqual([]);
+		expect(t.onDisk()).toEqual(files);
+		expect([...t.db.segments.keys()]).toEqual(segments);
+		expect(t.db.files.size).toBe(vault.size);
+		reader.stop();
+		await t.router().open();
+		expect(t.onDisk()).toEqual([]);
+		expect(t.db.segments.size).toBe(0);
+	});
+
 	it("removes them when the index is cleared, and numbers segments on from before", async () => {
 		const t = setup();
 		const r = await t.index(t.router());
