@@ -158,6 +158,13 @@ const chunkNo = (key: IDBValidKey): number => Number((key as string).split(":")[
 
 export const DB_PREFIX = "jet-docs";
 
+/**
+ * A write that removes segments the manifest named (a merge's parts, a clear) is on disk before it
+ * resolves: their postings files are removed after it, and a write lost in a crash would leave a
+ * manifest naming files that are gone.
+ */
+const ON_DISK: IDBTransactionOptions = { durability: "strict" };
+
 export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): DocStore => {
 	const name = `${DB_PREFIX}/${vaultId}`;
 	let db: Promise<IDBDatabase> | null = null;
@@ -193,7 +200,7 @@ export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): D
 		},
 		async commit(c) {
 			const d = await get();
-			const t = d.transaction([...STORES], "readwrite");
+			const t = d.transaction([...STORES], "readwrite", c.deleteSegments?.length ? ON_DISK : undefined);
 			const seg = t.objectStore("segments");
 			const post = t.objectStore("postings");
 			const files = t.objectStore("files");
@@ -274,7 +281,7 @@ export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): D
 		},
 		async clear() {
 			const d = await get();
-			const t = d.transaction([...STORES], "readwrite");
+			const t = d.transaction([...STORES], "readwrite", ON_DISK);
 			for (const s of STORES) t.objectStore(s).clear();
 			await done(t);
 		},
