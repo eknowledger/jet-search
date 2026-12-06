@@ -42,6 +42,47 @@ describe("postings files in the origin's private file system", () => {
 		expect(alone.counts.closed).toBe(alone.counts.opened);
 	});
 
+	it("are used in two windows that check at once, one done with its check before the other opens its file", async () => {
+		const fs = fakeOpfs();
+		fs.install();
+		let other: Promise<FileDir | null> | null = null;
+		fs.hooks.beforeHandle = async () => {
+			fs.hooks.beforeHandle = null;
+			// The second window checks from start to end in between.
+			other = opfsDir("vault");
+			await other;
+		};
+		expect(await opfsDir("vault")).not.toBeNull();
+		expect(await other).not.toBeNull();
+		expect(fs.names("jet-docs/vault")).toEqual([]);
+		expect(fs.counts.closed).toBe(fs.counts.opened);
+	});
+
+	it("remove the files of checks a window left behind, and check with one still held", async () => {
+		const fs = fakeOpfs();
+		const dir = await opened(fs);
+		(await dir.create("read-check-left")).close();
+		const held = await dir.create("read-check-held");
+		await opened(fs);
+		expect(fs.names("jet-docs/vault")).toEqual(["read-check-held"]);
+		held.close();
+	});
+
+	it("throw when the check cannot be made, not taken for a browser whose files cannot be shared", async () => {
+		const fs = fakeOpfs();
+		const dir = await opened(fs);
+		fs.hooks.beforeHandle = () => Promise.reject(new DOMException("damaged", "UnknownError"));
+		await expect(opfsDir("vault")).rejects.toThrow(/damaged/);
+		// Another window removed this one's file as it opened it (a check's own leftovers): checked again.
+		let tries = 0;
+		fs.hooks.beforeHandle = async (name) => {
+			if (tries++ === 0) await dir.remove(name);
+		};
+		expect(await opfsDir("vault")).not.toBeNull();
+		expect(tries).toBe(3);
+		expect(fs.names("jet-docs/vault")).toEqual([]);
+	});
+
 	it("close the handle when a file cannot be emptied or sized", async () => {
 		const fs = fakeOpfs();
 		const dir = await opened(fs);

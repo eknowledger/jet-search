@@ -5,7 +5,8 @@ import { vi } from "vitest";
  * through synchronous access handles. A read-write handle holds its file alone; read-only handles share
  * it with each other, as Chromium's do, unless `shared` is false (a browser that ignores `mode`, or gives
  * a file one handle at a time), when any handle holds its file alone. A file held open cannot be removed.
- * `fail` makes every call of a handle's method of that name throw.
+ * `fail` makes every call of a handle's method of that name throw; `beforeHandle`, when set, is waited for
+ * as a handle is asked for, before the file is looked at (another window's work in between).
  */
 export const fakeOpfs = ({ shared = true }: { shared?: boolean } = {}) => {
 	type Dir = { kind: "dir"; entries: Map<string, Dir | File> };
@@ -13,6 +14,7 @@ export const fakeOpfs = ({ shared = true }: { shared?: boolean } = {}) => {
 	const root: Dir = { kind: "dir", entries: new Map() };
 	const fail = new Set<"truncate" | "getSize" | "read">();
 	const counts = { opened: 0, closed: 0 };
+	const hooks: { beforeHandle: ((name: string) => Promise<void>) | null } = { beforeHandle: null };
 	const err = (name: string, why: string): DOMException => new DOMException(why, name);
 	const held = (f: File): boolean => f.writer || f.readers > 0;
 
@@ -73,6 +75,7 @@ export const fakeOpfs = ({ shared = true }: { shared?: boolean } = {}) => {
 			const f = e;
 			return {
 				async createSyncAccessHandle(o?: { mode?: "readwrite" | "read-only" }) {
+					await hooks.beforeHandle?.(name);
 					const readOnly = shared && o?.mode === "read-only";
 					if (f.writer || (!readOnly && held(f))) throw err("NoModificationAllowedError", `${name} is held`);
 					if (!d.entries.has(name)) throw err("NotFoundError", name);
@@ -108,6 +111,7 @@ export const fakeOpfs = ({ shared = true }: { shared?: boolean } = {}) => {
 	return {
 		fail,
 		counts,
+		hooks,
 		/** The names of the files in the folder at `path`. */
 		names: (path: string): string[] => [...(folder(path)?.entries.keys() ?? [])],
 		/** The file `name` in the folder at `path`, as the handles see it. */

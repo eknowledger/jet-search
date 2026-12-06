@@ -27,32 +27,55 @@ type DirHandle = {
 
 const notFound = (e: unknown): boolean => e instanceof DOMException && e.name === "NotFoundError";
 
-/** A file opened only to check how the file system shares files, removed after (named as no segment's is). */
-const CHECK_FILE = "read-check";
+/**
+ * Files opened only to check how the file system shares files, each check its own (named as no segment's
+ * is): two windows checking at once never remove each other's file as it is opened.
+ */
+const CHECK_PREFIX = "read-check-";
+/** Checks made when another window removes this one's file as it opens it (it sweeps leftovers). */
+const CHECK_TRIES = 3;
 
 /**
  * Whether two read-only handles can be open on one file at once, as windows reading the index together
  * need: not where `mode` is ignored (a read-only handle then holds its file alone) or where a file has one
- * handle at a time (WebKit).
+ * handle at a time (WebKit). Throws when the check cannot be made: only a second handle refused says no.
  */
 const sharedReads = async (dir: DirHandle): Promise<boolean> => {
-	const file = await dir.getFileHandle(CHECK_FILE, { create: true });
-	const first = await file.createSyncAccessHandle({ mode: "read-only" });
-	try {
-		(await file.createSyncAccessHandle({ mode: "read-only" })).close();
-		return true;
-	} catch {
-		return false;
-	} finally {
-		first.close();
-		// Another window checking at the same time may hold it: the last one removes it.
-		await dir.removeEntry(CHECK_FILE).catch(() => undefined);
+	for (let tries = 1; ; tries++) {
+		const name = `${CHECK_PREFIX}${Math.random().toString(36).slice(2)}`;
+		const file = await dir.getFileHandle(name, { create: true });
+		let first: SyncHandle;
+		try {
+			first = await file.createSyncAccessHandle({ mode: "read-only" });
+		} catch (e) {
+			// Removed by another window's sweep before it was open: checked again with another file.
+			if (notFound(e) && tries < CHECK_TRIES) continue;
+			throw e;
+		}
+		try {
+			(await file.createSyncAccessHandle({ mode: "read-only" })).close();
+			return true;
+		} catch {
+			return false;
+		} finally {
+			first.close();
+			await dir.removeEntry(name).catch(() => undefined);
+		}
 	}
+};
+
+/** Remove the files of checks a window left behind (killed during one); one still open stays. */
+const sweepChecks = async (dir: DirHandle): Promise<void> => {
+	const names: string[] = [];
+	for await (const name of dir.keys()) if (name.startsWith(CHECK_PREFIX)) names.push(name);
+	for (const name of names) await dir.removeEntry(name).catch(() => undefined);
 };
 
 /**
  * The vault's folder, or null where there are no synchronous file reads (no such file system, not a
- * worker) or several windows cannot read one file at once: the postings then stay in IndexedDB.
+ * worker) or several windows cannot read one file at once: the postings then stay in IndexedDB. Throws
+ * when the check cannot be made (the open fails, and is tried again): a file system whose files can be
+ * shared is never taken for one whose cannot.
  */
 export const opfsDir = async (vaultId: string): Promise<FileDir | null> => {
 	if (typeof navigator.storage?.getDirectory !== "function" || !("FileSystemSyncAccessHandle" in self)) return null;
@@ -61,10 +84,12 @@ export const opfsDir = async (vaultId: string): Promise<FileDir | null> => {
 		const top = (await navigator.storage.getDirectory()) as unknown as DirHandle;
 		const root = await top.getDirectoryHandle(DB_PREFIX, { create: true });
 		dir = await root.getDirectoryHandle(encodeURIComponent(vaultId), { create: true });
-		if (!(await sharedReads(dir))) return null;
 	} catch {
 		return null;
 	}
+	const shared = await sharedReads(dir);
+	await sweepChecks(dir).catch(() => undefined);
+	if (!shared) return null;
 	return {
 		async names() {
 			const out: string[] = [];
