@@ -8,7 +8,7 @@ import { type DocStore, idbDocStore, memoryDocStore } from "./store";
  * there is no IndexedDB. A failure of the files fails the open until the wait before the next one is at
  * its longest; the tries after that are the writer's last resort (`lastResort`), where it is taken for
  * files missing: the segments whose files fail are left out and their files read again, and where the
- * folder cannot be had at all, the postings go to IndexedDB. Files that work are used as ever.
+ * folder cannot be had or its check cannot be made, the postings go to IndexedDB. Files that work are used as ever.
  * `onTaken`: a newer version of the plugin took the database, so this store can write no more.
  */
 export const vaultStore = async (

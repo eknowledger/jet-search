@@ -184,7 +184,8 @@ const OPEN_TRIES = 3;
 /**
  * Wait before opening again when a handle that writes a file holds it. The writer closes each file before
  * the commit that names it, so no window opening the index should meet one; the tries only guard against
- * a handle elsewhere, and the index is not opened while the file stays held, its segment never dropped.
+ * a handle elsewhere, and the index is not opened while the file stays held, its segment never dropped
+ * for it but at the writer's last resort.
  */
 const BUSY_WAIT_MS = 100;
 
