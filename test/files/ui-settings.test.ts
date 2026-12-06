@@ -370,4 +370,22 @@ describe("this window's WebGPU check, for the scan and image confirm", () => {
 		expect(gpu.asked.n).toBe(1);
 		plugin.onunload();
 	});
+
+	it("never holds the Languages dialog: it opens at once, its sizes those of the check's answer once it comes", async () => {
+		const gpu = slowGpu();
+		const { plugin, tab } = await make();
+		plugin.data.settings.files = true;
+		plugin.data.settings.filesOcr = true;
+		plugin.setFiles(true);
+		buttonNamed(goTo(tab, "files"), "Languages…")?.click();
+		// Only the languages the index found are waited for (this stand-in worker never answers).
+		await wait(ASK_MS + 50);
+		const korean = () =>
+			[...document.querySelectorAll<HTMLElement>(".fx-lr")].find((r) => r.textContent?.startsWith("Korean"));
+		expect(korean()?.querySelector(".sz")?.textContent).toBe("8.3 MB");
+		gpu.answer(["shader-f16"]);
+		await wait(0);
+		expect(korean()?.querySelector(".sz")?.textContent).toBe("4.3 MB");
+		plugin.onunload();
+	});
 });

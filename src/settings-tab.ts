@@ -1419,31 +1419,30 @@ export class JetSettingTab extends PluginSettingTab {
 		const files = this.owner.files;
 		// The languages the indexed words are written in, from the running worker only (never waited for long).
 		const found = files?.client.running ? within(files.langs(), ASK_MS, []) : Promise.resolve([]);
-		void Promise.all([
-			this.owner.ocr.installed().catch(() => new Set<string>()),
-			found.catch(() => []),
-			this.gpu(),
-		]).then(([installed, found, gpu]) => {
-			const set = offerSet(installed, gpu);
-			new OcrLangs(this.app, {
-				chosen: s.filesOcrLangs,
-				installed,
-				set,
-				found,
-				save: (langs) => {
-					s.filesOcrLangs = ["en", ...langs.filter((l) => l !== "en")];
-					this.owner.save();
-					if (done) return done();
-					// On already: what the new languages need is downloaded after the confirm, only when no set
-					// installed reads them (the worker reads with either: none is downloaded for one it would rather have).
-					if (runSet(installed, langPlan(s.filesOcrLangs), null) === null) this.confirmOcr();
-					else {
-						this.owner.stopOcr();
-						this.owner.startOcr();
-					}
-				},
-			}).open();
-		});
+		// Never waits for the WebGPU check: its sizes are those of the set installed, then of the check's answer.
+		const check = this.gpuCheck();
+		void Promise.all([this.owner.ocr.installed().catch(() => new Set<string>()), found.catch(() => [])]).then(
+			([installed, found]) =>
+				new OcrLangs(this.app, {
+					chosen: s.filesOcrLangs,
+					installed,
+					set: offerSet(installed, null),
+					later: check.then((gpu) => offerSet(installed, gpu)),
+					found,
+					save: (langs) => {
+						s.filesOcrLangs = ["en", ...langs.filter((l) => l !== "en")];
+						this.owner.save();
+						if (done) return done();
+						// On already: what the new languages need is downloaded after the confirm, only when no set
+						// installed reads them (the worker reads with either: none is downloaded for one it would rather have).
+						if (runSet(installed, langPlan(s.filesOcrLangs), null) === null) this.confirmOcr();
+						else {
+							this.owner.stopOcr();
+							this.owner.startOcr();
+						}
+					},
+				}).open(),
+		);
 	}
 
 	/**
