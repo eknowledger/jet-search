@@ -1,18 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { Decoded } from "../../../src/files/ocr/core";
+import type { GpuAdapter } from "../../../src/files/ocr/gpu-probe";
 import { type EngineScope, type Ort, type OrtSessionOptions, WorkerLanes } from "../../../src/files/ocr/lanes";
 import type { OpenPacks } from "../../../src/files/ocr/pack-files";
+import { inSet, type PackSet } from "../../../src/files/ocr/packs";
 import type { PpRoute } from "../../../src/files/ocr/route";
 import { RUNTIME_SCRIPT, WASM_LOADER } from "./runtime-excerpts";
 
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 const dec = (b: Uint8Array): string => new TextDecoder().decode(b);
 
-/** A photo pack, the checker and a detector without a weights file, as the worker opens them. */
-const packs = (o: { runtime?: string } = {}): OpenPacks =>
-	new Map([
+/** A photo pack, the checker and a detector without a weights file, as the worker opens them, in a set. */
+const packs = (o: { runtime?: string; set?: PackSet } = {}): OpenPacks => {
+	const set = o.set ?? "f32";
+	const id = (pack: string): string => inSet(pack, set);
+	return new Map([
 		[
-			"photo",
+			id("photo"),
 			new Map([
 				["ort.js", enc(o.runtime ?? RUNTIME_SCRIPT)],
 				["ort-wasm.mjs", enc(WASM_LOADER)],
@@ -25,16 +29,17 @@ const packs = (o: { runtime?: string } = {}): OpenPacks =>
 			]),
 		],
 		[
-			"checker",
+			id("checker"),
 			new Map([
 				["det.onnx", enc("checker det")],
 				["det.data", enc("checker det weights")],
 			]),
 		],
-		["photo-det5", new Map([["det.onnx", enc("det5")]])],
+		[id("photo-det5"), new Map([["det.onnx", enc("det5")]])],
 	]);
+};
 
-type Created = { model: string; ep: string; weights?: string; binary?: string };
+type Created = { model: string; ep: string; weights?: string; binary?: string; adapter?: unknown };
 
 /** A runtime that opens sessions of stand-in models, says what it was asked, and fails where told. */
 const fakeRuntime = (o: { gpuOpens?: boolean; gpuRuns?: boolean } = {}) => {
@@ -42,7 +47,7 @@ const fakeRuntime = (o: { gpuOpens?: boolean; gpuRuns?: boolean } = {}) => {
 	let open = 0;
 	let most = 0;
 	const ort: Ort = {
-		env: { wasm: { numThreads: 4, proxy: true } },
+		env: { wasm: { numThreads: 4, proxy: true }, webgpu: {} },
 		Tensor: class {
 			constructor(
 				readonly type: string,
@@ -63,6 +68,7 @@ const fakeRuntime = (o: { gpuOpens?: boolean; gpuRuns?: boolean } = {}) => {
 					ep,
 					weights: so.externalData?.map((e) => `${e.path}=${dec(e.data)}`).join(),
 					binary: bin ? dec(bin as Uint8Array) : undefined,
+					adapter: ort.env.webgpu.adapter,
 				});
 				if (ep === "webgpu" && o.gpuOpens === false) throw new Error("no adapter");
 				const rec = dec(model).includes("rec");
@@ -121,14 +127,30 @@ const picture = (): Decoded => ({
 
 const route = (det: "v6" | "v5" = "v6"): PpRoute => ({ lane: "ppocr", gate: true, det, rec: ["v6"], limit: 1280 });
 
-const lanes = (o: { webgpu?: boolean; gpuOpens?: boolean; gpuRuns?: boolean; runtime?: string } = {}) => {
+const lanes = (
+	o: {
+		webgpu?: boolean;
+		f16?: boolean;
+		set?: PackSet;
+		gpuOpens?: boolean;
+		gpuRuns?: boolean;
+		runtime?: string;
+		adapter?: GpuAdapter;
+	} = {},
+) => {
 	const rt = fakeRuntime(o);
 	const sc = fakeScope(rt.ort);
 	const reloads: string[] = [];
 	const fresh = packs(o);
 	const l = new WorkerLanes(
 		packs(o),
-		{ webgpu: o.webgpu ?? false, fixedShapes: false },
+		{
+			webgpu: o.webgpu ?? false,
+			f16: o.f16 ?? false,
+			set: o.set ?? "f32",
+			fixedShapes: false,
+			adapter: o.adapter ?? null,
+		},
 		async (id, names) => {
 			reloads.push(`${id}:${names.join("+")}`);
 			return new Map([...fresh.get(id)!].filter(([n]) => names.includes(n)));
@@ -222,6 +244,57 @@ describe("the OCR lanes", () => {
 		expect(t.created.map((c) => `${c.model}@${c.ep}`)).toEqual(["checker det@wasm", "checker det@webgpu"]);
 		await t.l.gate(picture(), Infinity);
 		expect(t.created).toHaveLength(2);
+	});
+
+	it("run the half-precision packs on WebGPU where the GPU has shader-f16", async () => {
+		const t = lanes({ webgpu: true, f16: true, set: "f16" });
+		await t.l.gate(picture(), Infinity);
+		const r = await t.l.ppocr(picture(), route(), Infinity);
+		expect(t.created.map((c) => `${c.model}@${c.ep}`)).toEqual([
+			"checker det@webgpu",
+			"photo det@webgpu",
+			"photo rec@webgpu",
+		]);
+		expect(r.engine).toBe("ppocr:v6:gpu");
+		expect(t.l.has("checker")).toBe(true);
+		expect(t.l.onWebGpu).toBe(true);
+	});
+
+	it("never send the half-precision packs to WebGPU without shader-f16: they read on the CPU", async () => {
+		const t = lanes({ webgpu: true, f16: false, set: "f16" });
+		expect(t.l.onWebGpu).toBe(false);
+		await t.l.gate(picture(), Infinity);
+		await t.l.ppocr(picture(), route(), Infinity);
+		await t.l.ppocr(picture(), route("v5"), Infinity);
+		// not even when WebGPU is turned back on
+		t.l.webgpu = true;
+		await t.l.ppocr(picture(), route(), Infinity);
+		expect(t.created.map((c) => `${c.model}@${c.ep}`)).toEqual([
+			"checker det@wasm",
+			"photo det@wasm",
+			"photo rec@wasm",
+			"det5@wasm",
+		]);
+	});
+
+	it("open their WebGPU sessions on the adapter the worker's check found, given before the first one", async () => {
+		const adapter: GpuAdapter = { features: new Set(["shader-f16"]) };
+		const t = lanes({ webgpu: true, f16: true, set: "f16", adapter });
+		await t.l.ppocr(picture(), route(), Infinity);
+		expect(t.created.map((c) => [c.ep, c.adapter])).toEqual([
+			["webgpu", adapter],
+			["webgpu", adapter],
+		]);
+		// without one, the runtime asks for its own
+		const own = lanes({ webgpu: true });
+		await own.l.ppocr(picture(), route(), Infinity);
+		expect(own.created.map((c) => c.adapter)).toEqual([undefined, undefined]);
+	});
+
+	it("run the full-precision packs on WebGPU with or without shader-f16", async () => {
+		const t = lanes({ webgpu: true, f16: false, set: "f32" });
+		await t.l.ppocr(picture(), route(), Infinity);
+		expect(t.created.map((c) => c.ep)).toEqual(["webgpu", "webgpu"]);
 	});
 
 	it("read a picture whose GPU run failed again on the CPU, its models read again once", async () => {

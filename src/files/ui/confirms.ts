@@ -7,6 +7,7 @@ import { type App, Modal, setIcon } from "obsidian";
 import type { FoundLang } from "../ocr/detect";
 import { knownLang, LANG_TAGS, langInfo } from "../ocr/langs";
 import { LANG_NAMES, mbText, type OcrOffer, ocrOffer } from "../ocr/offer";
+import { inSet, type PackSet } from "../ocr/packs";
 import { PACK_PINS } from "../ocr/pins";
 import { aboutText, type Estimate, sizeText, type Speed, spanText } from "./api";
 
@@ -309,6 +310,10 @@ export class OcrConfirm extends Modal {
 export type OcrLangsIo = {
 	chosen: readonly string[];
 	installed: ReadonlySet<string>;
+	/** The set of PP-OCR packs offered: a script's download is its pack in that set. */
+	set: PackSet;
+	/** The set once this window's WebGPU check answers, when it has not yet: the sizes are drawn again with it. */
+	later?: Promise<PackSet>;
 	/** Languages the vault's text is written in (scripts only, most words first): listed first. */
 	found?: readonly FoundLang[];
 	save(langs: string[]): void;
@@ -318,6 +323,9 @@ export type OcrLangsIo = {
 export class OcrLangs extends Modal {
 	private pick: Set<string>;
 	private sum: HTMLElement | null = null;
+	private set: PackSet;
+	/** Each row's sizes and notes, drawn again when the set changes. */
+	private sizes: Array<() => void> = [];
 
 	constructor(
 		app: App,
@@ -325,6 +333,7 @@ export class OcrLangs extends Modal {
 	) {
 		super(app);
 		this.pick = new Set(["en", ...io.chosen]);
+		this.set = io.set;
 	}
 
 	onOpen(): void {
@@ -332,6 +341,13 @@ export class OcrLangs extends Modal {
 		this.titleEl.setText("Languages for scans and images");
 		this.contentEl.addClass("jet-mconfirm");
 		this.draw();
+		void this.io.later?.then((set) => {
+			// closed meanwhile (`sum` is drawn while it is open): nothing to draw
+			if (set === this.set || !this.sum) return;
+			this.set = set;
+			for (const draw of this.sizes) draw();
+			this.summary();
+		});
 	}
 
 	private packBytes(id: string): number {
@@ -348,17 +364,27 @@ export class OcrLangs extends Modal {
 		if (!locked) r.tabIndex = 0;
 		const ck = r.createSpan({ cls: `fx-ck${locked ? " is-lock" : ""}` });
 		const nm = r.createSpan({ cls: "nm", text: LANG_NAMES[tag] ?? tag });
-		const scan = info.tess && info.tess !== "eng" ? this.packBytes(`scan-${info.tess}`) : 0;
-		const photo = info.rec && info.rec !== "v6" ? this.packBytes(`photo-${info.rec}`) : 0;
-		const notes: string[] = [];
-		if (found) notes.push(`${found.words.toLocaleString()} words in the vault`);
-		if (locked) notes.push("included · photos use the image download");
-		else if (!info.tess && info.rec === "v6") notes.push("read by the image download");
-		else if (photo && scan) notes.push(`photos add ${mbText(photo)}`);
-		else if (!info.rec) notes.push("scanned pages only");
-		else if (info.tess === "eng") notes.push("read with English");
-		if (notes.length) nm.createEl("i", { text: notes.join(" · ") });
-		r.createSpan({ cls: "sz", text: locked || (!scan && !photo) ? "included" : mbText(scan || photo) });
+		let note: HTMLElement | null = null;
+		const sz = r.createSpan({ cls: "sz" });
+		const sizes = (): void => {
+			const scan = info.tess && info.tess !== "eng" ? this.packBytes(`scan-${info.tess}`) : 0;
+			const photo = info.rec && info.rec !== "v6" ? this.packBytes(inSet(`photo-${info.rec}`, this.set)) : 0;
+			const notes: string[] = [];
+			if (found) notes.push(`${found.words.toLocaleString()} words in the vault`);
+			if (locked) notes.push("included · photos use the image download");
+			else if (!info.tess && info.rec === "v6") notes.push("read by the image download");
+			else if (photo && scan) notes.push(`photos add ${mbText(photo)}`);
+			else if (!info.rec) notes.push("scanned pages only");
+			else if (info.tess === "eng") notes.push("read with English");
+			if (notes.length) (note ??= nm.createEl("i")).setText(notes.join(" · "));
+			else {
+				note?.remove();
+				note = null;
+			}
+			sz.setText(locked || (!scan && !photo) ? "included" : mbText(scan || photo));
+		};
+		sizes();
+		this.sizes.push(sizes);
 		const show = (): void => {
 			const on = this.pick.has(tag);
 			ck.toggleClass("is-on", on);
@@ -390,7 +416,7 @@ export class OcrLangs extends Modal {
 	private summary(): void {
 		if (!this.sum) return;
 		const chosen = this.chosen();
-		const o = ocrOffer({ pages: 1, images: 1 }, chosen, { installed: this.io.installed });
+		const o = ocrOffer({ pages: 1, images: 1 }, chosen, { installed: this.io.installed, set: this.set });
 		const names = chosen.map((t) => LANG_NAMES[t] ?? t);
 		const text = `${names.length > 4 ? `${names.slice(0, 4).join(", ")} and ${names.length - 4} more` : names.join(", ")} · ${o.download ? `${mbText(o.download)} to download` : "nothing to download"}`;
 		this.sum.setText(text);
@@ -400,6 +426,7 @@ export class OcrLangs extends Modal {
 	private draw(): void {
 		const c = this.contentEl;
 		c.empty();
+		this.sizes = [];
 		c.createEl("p", {
 			text: "Each language or script is a separate, small download. Turn on the ones your scans and photos are written in.",
 		});
@@ -447,6 +474,8 @@ export class OcrLangs extends Modal {
 	}
 
 	onClose(): void {
+		this.sum = null;
+		this.sizes = [];
 		this.contentEl.empty();
 	}
 }

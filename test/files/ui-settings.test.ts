@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
 import { buttonNamed, goTo, rowNamed, tabOf, textsOf } from "../settings-ui";
 import JetSearchPlugin from "../../src/main";
-import { ASK_MS, estimateOf, spanText } from "../../src/files/ui/api";
+import { ASK_MS, estimateOf, GPU_ASK_MS, spanText } from "../../src/files/ui/api";
 import { normalizeData } from "../../src/data";
 
 const manifest = { id: "jet-search", name: "Jet Search", version: "0.0.1" };
@@ -265,5 +265,127 @@ describe("the estimate", () => {
 		const pdfs = Array.from({ length: 2000 }, (_, i) => ({ path: `P/${i}.pdf`, size: 1e6, mtime: 1 }));
 		const p = estimateOf(pdfs, s);
 		expect(p.seconds.fast[0]).toBeLessThan(p.seconds.balanced[0]);
+	});
+});
+
+describe("the languages of scan and image search, with scan and image search on", () => {
+	/** The packs English reads with, of the half-precision set. */
+	const F16_EN = ["scan", "photo-f16", "checker-f16"];
+	const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+	/** This window's WebGPU: an adapter with these features. */
+	const gpuWith = (features: string[]): void => {
+		const adapter = { features: new Set(features) };
+		Object.defineProperty(navigator, "gpu", { value: { requestAdapter: async () => adapter }, configurable: true });
+	};
+
+	afterEach(() => {
+		document.body.replaceChildren();
+		vi.unstubAllGlobals();
+		delete (navigator as { gpu?: unknown }).gpu;
+	});
+
+	const on = async (installed: readonly string[]) => {
+		const made = await make();
+		const { plugin } = made;
+		plugin.data.settings.files = true;
+		plugin.data.settings.filesOcr = true;
+		plugin.setFiles(true);
+		plugin.ocr.installed = async () => new Set(installed);
+		const calls: string[] = [];
+		plugin.stopOcr = () => void calls.push("stop");
+		plugin.startOcr = () => void calls.push("start");
+		return { ...made, calls };
+	};
+
+	it("saved with nothing to download (half precision installed, no shader-f16): OCR starts again, nothing offered", async () => {
+		gpuWith([]);
+		const { plugin, tab, calls } = await on(F16_EN);
+		buttonNamed(goTo(tab, "files"), "Languages…")?.click();
+		// The dialog waits a moment for the languages the index found (this stand-in worker never answers).
+		await wait(ASK_MS + 50);
+		expect(document.querySelector(".modal-title")?.textContent).toBe("Languages for scans and images");
+		buttonNamed(document, "Use these")?.click();
+		await wait(0);
+		expect(document.querySelector(".modal-title")).toBeNull();
+		expect(calls).toEqual(["stop", "start"]);
+		plugin.onunload();
+	});
+
+	it("saved with a language no installed set reads: the confirm offers its download, OCR runs on meanwhile", async () => {
+		gpuWith([]);
+		const { plugin, tab, calls } = await on(F16_EN);
+		buttonNamed(goTo(tab, "files"), "Languages…")?.click();
+		await wait(ASK_MS + 50);
+		[...document.querySelectorAll<HTMLElement>(".fx-lr")].find((r) => r.textContent?.startsWith("Greek"))?.click();
+		buttonNamed(document, "Use these")?.click();
+		await wait(0);
+		expect(document.querySelector(".modal-title")?.textContent).toBe("Search text in scans and images?");
+		expect(plugin.data.settings.filesOcrLangs).toEqual(["en", "el"]);
+		expect(calls).toEqual([]);
+		plugin.onunload();
+	});
+});
+
+describe("this window's WebGPU check, for the scan and image confirm", () => {
+	const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+	/** This window's WebGPU, whose adapter comes when `answer` is called; how many times it was asked. */
+	const slowGpu = () => {
+		let answer = (_features: string[]): void => undefined;
+		const asked = { n: 0 };
+		const adapter = new Promise<{ features: Set<string> }>((r) => (answer = (f) => r({ features: new Set(f) })));
+		const requestAdapter = () => {
+			asked.n++;
+			return adapter;
+		};
+		Object.defineProperty(navigator, "gpu", { value: { requestAdapter }, configurable: true });
+		return { answer: (f: string[]) => answer(f), asked };
+	};
+
+	afterEach(() => {
+		document.body.replaceChildren();
+		vi.unstubAllGlobals();
+		delete (navigator as { gpu?: unknown }).gpu;
+	});
+
+	const confirm = async (tab: Awaited<ReturnType<typeof make>>["tab"]): Promise<void> => {
+		goTo(tab, "files").querySelector<HTMLElement>('[data-key="filesOcr"]')?.click();
+	};
+
+	it("is asked at once, beside the worker's counts, and only once: a late first answer serves the next confirm", async () => {
+		const gpu = slowGpu();
+		const { plugin, tab } = await make();
+		plugin.data.settings.files = true;
+		plugin.setFiles(true);
+		await confirm(tab);
+		await wait(0);
+		expect(gpu.asked.n).toBe(1);
+		// No answer in time: the confirm opens with the full-precision set (nothing installed).
+		await wait(GPU_ASK_MS + 50);
+		expect(buttonNamed(document, /Download 37\.7 MB and start/)).not.toBeNull();
+		buttonNamed(document, "Cancel")?.click();
+		gpu.answer(["shader-f16"]);
+		await confirm(tab);
+		await wait(ASK_MS + 50);
+		expect(buttonNamed(document, /Download 23\.6 MB and start/)).not.toBeNull();
+		expect(gpu.asked.n).toBe(1);
+		plugin.onunload();
+	});
+
+	it("never holds the Languages dialog: it opens at once, its sizes those of the check's answer once it comes", async () => {
+		const gpu = slowGpu();
+		const { plugin, tab } = await make();
+		plugin.data.settings.files = true;
+		plugin.data.settings.filesOcr = true;
+		plugin.setFiles(true);
+		buttonNamed(goTo(tab, "files"), "Languages…")?.click();
+		// Only the languages the index found are waited for (this stand-in worker never answers).
+		await wait(ASK_MS + 50);
+		const korean = () =>
+			[...document.querySelectorAll<HTMLElement>(".fx-lr")].find((r) => r.textContent?.startsWith("Korean"));
+		expect(korean()?.querySelector(".sz")?.textContent).toBe("8.3 MB");
+		gpu.answer(["shader-f16"]);
+		await wait(0);
+		expect(korean()?.querySelector(".sz")?.textContent).toBe("4.3 MB");
+		plugin.onunload();
 	});
 });

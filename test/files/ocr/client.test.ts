@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OcrClient } from "../../../src/files/ocr/client";
 import { Ocr } from "../../../src/files/ocr";
 import type { PackHost } from "../../../src/files/ocr/install";
+import type { GpuProbe } from "../../../src/files/ocr/gpu-probe";
 import type { OcrRequest } from "../../../src/files/ocr/protocol";
 
 /** A stand-in for the OCR worker: it opens at once and reads every picture as "text". */
@@ -16,9 +17,9 @@ class FakeWorker {
 	postMessage(req: OcrRequest): void {
 		const reply =
 			req.op === "init"
-				? { op: "ready", caps: { webgpu: true, packs: [], refused: [], hiddenNode: [] }, ms: 1 }
+				? { op: "ready", caps: { webgpu: true, f16: false, packs: [], refused: [], hiddenNode: [] }, ms: 1 }
 				: req.op === "probe"
-					? { op: "probe", webgpu: true }
+					? { op: "probe", webgpu: true, gpu: "acme", f16: true }
 					: {
 							op: "done",
 							id: req.job.id,
@@ -40,7 +41,7 @@ const job = {
 
 const client = (): OcrClient =>
 	new OcrClient({
-		load: async () => ({}),
+		load: async () => ({ packs: {}, set: "f32" as const }),
 		loadFiles: async () => ({ manifest: new ArrayBuffer(0), files: {} }),
 		cacheName: null,
 		source: "",
@@ -126,7 +127,7 @@ describe("OcrClient", () => {
 			const answers = asking();
 			const asked: string[] = [];
 			const c = new OcrClient({
-				load: async () => ({}),
+				load: async () => ({ packs: {}, set: "f32" as const }),
 				loadFiles: async (pack, names) => {
 					asked.push(`${pack}:${names.join("+")}`);
 					return files(names);
@@ -143,7 +144,7 @@ describe("OcrClient", () => {
 		it("tells the worker why, when the files cannot be read", async () => {
 			asking();
 			const c = new OcrClient({
-				load: async () => ({}),
+				load: async () => ({ packs: {}, set: "f32" as const }),
 				loadFiles: async () => {
 					throw new Error("the photo pack is not installed");
 				},
@@ -157,7 +158,7 @@ describe("OcrClient", () => {
 		it("tells the worker why, when the files cannot be handed over", async () => {
 			asking({ throwsOnce: true });
 			const c = new OcrClient({
-				load: async () => ({}),
+				load: async () => ({ packs: {}, set: "f32" as const }),
 				loadFiles: async (_pack, names) => files(names),
 				cacheName: null,
 				source: "",
@@ -170,7 +171,7 @@ describe("OcrClient", () => {
 			const answers = asking();
 			let release = (): void => undefined;
 			const c = new OcrClient({
-				load: async () => ({}),
+				load: async () => ({ packs: {}, set: "f32" as const }),
 				loadFiles: (_pack, names) => new Promise((resolve) => (release = () => resolve(files(names)))),
 				cacheName: null,
 				source: "",
@@ -186,11 +187,71 @@ describe("OcrClient", () => {
 		});
 	});
 
-	it("stops the worker a WebGPU check started, once nothing else asks", async () => {
-		const c = client();
-		expect((await c.probe()).webgpu).toBe(true);
-		await vi.advanceTimersByTimeAsync(31_000);
-		expect(c.running).toBe(false);
+	describe("the WebGPU check of a worker", () => {
+		/** The requests a worker got, its check answered after `checkMs`. */
+		const checking = (checkMs = 0) => {
+			const got: OcrRequest[] = [];
+			class CheckingWorker extends FakeWorker {
+				override postMessage(req: OcrRequest): void {
+					got.push(req);
+					if (req.op !== "probe") return super.postMessage(req);
+					const reply = { op: "probe", webgpu: true, gpu: "acme", f16: true };
+					const answer = () => this.onmessage?.({ data: reply });
+					if (checkMs) setTimeout(answer, checkMs);
+					else queueMicrotask(answer);
+				}
+			}
+			vi.stubGlobal("Worker", CheckingWorker);
+			return got;
+		};
+		const loading = (o: { webgpu?: boolean } = {}) => {
+			const loads: GpuProbe[] = [];
+			const c = new OcrClient({
+				load: async (gpu) => {
+					loads.push(gpu);
+					return { packs: {}, set: "f16" as const };
+				},
+				loadFiles: async () => ({ manifest: new ArrayBuffer(0), files: {} }),
+				cacheName: null,
+				source: "",
+				...o,
+			});
+			return { c, loads };
+		};
+
+		it("is asked once, first: its answer picks the packs read and goes to the worker with them", async () => {
+			const got = checking();
+			const { c, loads } = loading();
+			await c.run(job);
+			await c.run(job);
+			const gpu = { webgpu: true, gpu: "acme", f16: true };
+			expect(got.map((r) => r.op)).toEqual(["probe", "init", "job", "job"]);
+			expect(loads).toEqual([gpu]);
+			expect(got[1]).toMatchObject({ op: "init", set: "f16", gpu });
+		});
+
+		it("takes as long as it takes within the open's time: a slow one neither stops the worker nor opens it twice", async () => {
+			const got = checking(15_000);
+			const { c, loads } = loading();
+			const out = c.run(job);
+			// a second picture while the first one's worker opens
+			const next = c.run(job);
+			await vi.advanceTimersByTimeAsync(16_000);
+			expect((await out).ok).toBe(true);
+			expect((await next).ok).toBe(true);
+			expect(FakeWorker.made).toHaveLength(1);
+			expect(loads).toHaveLength(1);
+			expect(got.map((r) => r.op)).toEqual(["probe", "init", "job", "job"]);
+		});
+
+		it("is not asked with WebGPU off: the packs and the worker run without a GPU", async () => {
+			const got = checking();
+			const { c, loads } = loading({ webgpu: false });
+			await c.run(job);
+			expect(got.map((r) => r.op)).toEqual(["init", "job"]);
+			expect(loads).toEqual([{ webgpu: false, f16: false }]);
+			expect(got[0]).toMatchObject({ gpu: { webgpu: false, f16: false } });
+		});
 	});
 });
 

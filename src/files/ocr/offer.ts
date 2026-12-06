@@ -1,6 +1,6 @@
 import { estimateOcr } from "./estimate";
 import { langInfo, type LangPlan, langPlan } from "./langs";
-import { withRequires } from "./packs";
+import { inSet, type PackSet, withRequires } from "./packs";
 import { PACK_PINS } from "./pins";
 import { route, routePacks } from "./route";
 
@@ -83,12 +83,19 @@ const bytesOf = (ids: readonly string[], installed: ReadonlySet<string>): number
 export const ocrOffer = (
 	found: { pages: number; images: number },
 	langs: readonly string[],
-	o: { installed?: ReadonlySet<string>; webgpu?: boolean | null } = {},
+	o: {
+		installed?: ReadonlySet<string>;
+		webgpu?: boolean | null;
+		/** The set of PP-OCR packs offered (pack-set.ts `offerSet`); full precision by default. */
+		set?: PackSet;
+	} = {},
 ): OcrOffer => {
 	const installed = o.installed ?? new Set<string>();
 	const plan = langPlan(langs);
-	const scanPacks = withRequires(routePacks(route("pdf-page", plan)));
-	const photoPacks = withRequires(routePacks(route("image", plan)));
+	const set = o.set ?? "f32";
+	const checker = inSet("checker", set);
+	const scanPacks = withRequires(routePacks(route("pdf-page", plan), set));
+	const photoPacks = withRequires(routePacks(route("image", plan), set));
 	const all = [...new Set([...scanPacks, ...photoPacks])];
 	const packs = all.filter((p) => !installed.has(p));
 	const extra = scanPacks
@@ -98,7 +105,7 @@ export const ocrOffer = (
 			const tag = plan.langs.find((l) => langInfo(l)?.tess === tess) ?? tess;
 			return { name: LANG_NAMES[tag] ?? tag, bytes: bytesOf([p], installed) };
 		});
-	const photoOnly = photoPacks.filter((p) => p !== "checker" && !scanPacks.includes(p));
+	const photoOnly = photoPacks.filter((p) => p !== checker && !scanPacks.includes(p));
 	const webgpu = o.webgpu ?? null;
 	const gpu = estimateOcr(found, plan, { webgpu: webgpu === false ? false : true });
 	const cpu = estimateOcr(found, plan, { webgpu: false });
@@ -114,7 +121,7 @@ export const ocrOffer = (
 		photos: { bytes: bytesOf(photoOnly, installed), scripts: plan.rec.map((r) => SCRIPT_NAMES[r] ?? r).join(", ") },
 		check: {
 			bytes: bytesOf(
-				photoPacks.filter((p) => p === "checker"),
+				photoPacks.filter((p) => p === checker),
 				installed,
 			),
 		},

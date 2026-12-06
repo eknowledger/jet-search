@@ -37,11 +37,13 @@ import { fail } from "./diag/diag";
 import { TRACE_MINUTES, trace } from "./diag/trace";
 import { FILES_MAX_MB } from "./data";
 import { FAMILIES, type FamilyId, PILLS, parseExts, shortExts, TEXT_EXTS } from "./files/ui/families";
-import { ASK_MS, limitText, sizeText, spanText, within } from "./files/ui/api";
+import { ASK_MS, GPU_ASK_MS, limitText, sizeText, spanText, within } from "./files/ui/api";
 import { BuildConfirm, FAST_CORES, OcrConfirm, OcrLangs } from "./files/ui/confirms";
 import { ocrSignature } from "./files/ocr/cache";
 import { langPlan } from "./files/ocr/langs";
+import { type GpuProbe, keptIfFound, probeHere } from "./files/ocr/gpu-probe";
 import { ocrOffer } from "./files/ocr/offer";
+import { offerSet, runSet } from "./files/ocr/pack-set";
 import { IMAGE_EXTENSIONS } from "./files/readers/exts";
 import { excluder } from "./index/gather";
 import { FilePick } from "./files/ui/file-pick";
@@ -1372,6 +1374,13 @@ export class JetSettingTab extends PluginSettingTab {
 		});
 	}
 
+	/**
+	 * The check, made at the first confirm (never at start) and kept for the window's life once it found an
+	 * adapter: an answer that comes after a confirm stopped waiting serves the next one, so a slow first answer
+	 * does not keep full precision. An answer of none is asked again at the next confirm.
+	 */
+	private readonly gpuCheck = keptIfFound(probeHere);
+
 	/** Scan and image search: its confirm, with what was found and what is downloaded. */
 	private confirmOcr(): void {
 		const s = this.owner.data.settings;
@@ -1382,14 +1391,15 @@ export class JetSettingTab extends PluginSettingTab {
 		const images = this.app.vault
 			.getFiles()
 			.filter((f) => IMAGE_EXTENSIONS.has(f.extension.toLowerCase()) && !left(f.path)).length;
-		// This window's WebGPU (the OCR worker's is the same browser's); no worker is started for the confirm.
-		const webgpu = typeof navigator !== "undefined" && "gpu" in navigator;
 		const offer = async () => {
+			// Asked beside the counts, not after them: the confirm waits for the longer of the two only.
+			const check = this.gpu();
 			const sig = ocrSignature(langPlan(s.filesOcrLangs));
 			const todo = files?.client.running ? await within(files.ocrTodo(sig), ASK_MS, []) : [];
 			const pages = todo.filter((t) => !t.image).reduce((a, t) => a + t.pages.length, 0);
-			const installed = await ocr.installed().catch(() => new Set<string>());
-			return ocrOffer({ pages, images }, s.filesOcrLangs, { installed, webgpu });
+			const [installed, gpu] = await Promise.all([ocr.installed().catch(() => new Set<string>()), check]);
+			const webgpu = gpu ? gpu.webgpu : typeof navigator !== "undefined" && "gpu" in navigator;
+			return ocrOffer({ pages, images }, s.filesOcrLangs, { installed, webgpu, set: offerSet(installed, gpu) });
 		};
 		new OcrConfirm(this.app, {
 			offer,
@@ -1413,19 +1423,23 @@ export class JetSettingTab extends PluginSettingTab {
 		const files = this.owner.files;
 		// The languages the indexed words are written in, from the running worker only (never waited for long).
 		const found = files?.client.running ? within(files.langs(), ASK_MS, []) : Promise.resolve([]);
+		// Never waits for the WebGPU check: its sizes are those of the set installed, then of the check's answer.
+		const check = this.gpuCheck();
 		void Promise.all([this.owner.ocr.installed().catch(() => new Set<string>()), found.catch(() => [])]).then(
 			([installed, found]) =>
 				new OcrLangs(this.app, {
 					chosen: s.filesOcrLangs,
 					installed,
+					set: offerSet(installed, null),
+					later: check.then((gpu) => offerSet(installed, gpu)),
 					found,
 					save: (langs) => {
 						s.filesOcrLangs = ["en", ...langs.filter((l) => l !== "en")];
 						this.owner.save();
 						if (done) return done();
-						// On already: what the new languages need is downloaded after the confirm.
-						const need = ocrOffer({ pages: 0, images: 0 }, s.filesOcrLangs, { installed });
-						if (need.packs.length) this.confirmOcr();
+						// On already: what the new languages need is downloaded after the confirm, only when no set
+						// installed reads them (the worker reads with either: none is downloaded for one it would rather have).
+						if (runSet(installed, langPlan(s.filesOcrLangs), null) === null) this.confirmOcr();
 						else {
 							this.owner.stopOcr();
 							this.owner.startOcr();
@@ -1433,6 +1447,14 @@ export class JetSettingTab extends PluginSettingTab {
 					},
 				}).open(),
 		);
+	}
+
+	/**
+	 * This window's WebGPU, checked as the OCR worker checks its own (the same browser's), so no worker starts
+	 * for a confirm: it picks the set of PP-OCR packs offered. Null: no answer in time.
+	 */
+	private gpu(): Promise<GpuProbe | null> {
+		return within(this.gpuCheck(), GPU_ASK_MS, null);
 	}
 
 	// ── Index ──────────────────────────────────────────────────────────────────

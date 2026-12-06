@@ -12,6 +12,7 @@ import {
 import {
 	checkManifest,
 	downloadBytes,
+	inSet,
 	openPack,
 	PACK_BASE,
 	PackError,
@@ -84,7 +85,8 @@ const serve = (packs: Record<string, ReturnType<typeof makePack>>): Map<string, 
 
 describe("OCR packs", () => {
 	it("pins every pack the plugin knows, with its size", () => {
-		for (const id of ["scan", "photo", "checker", "photo-det5", "photo-arabic", "photo-korean", "scan-fra"]) {
+		const pp = ["photo", "checker", "photo-det5", "photo-arabic", "photo-korean"];
+		for (const id of ["scan", ...pp, ...pp.map((p) => `${p}-f16`), "scan-fra"]) {
 			expect(PACK_PINS[id]?.manifest).toMatch(/^[0-9a-f]{64}$/);
 			expect(PACK_PINS[id]!.bytes).toBeGreaterThan(100_000);
 		}
@@ -95,6 +97,24 @@ describe("OCR packs", () => {
 		expect(withRequires(["photo-arabic"])).toEqual(["photo", "photo-det5", "photo-arabic"]);
 		expect(withRequires(["scan-fra", "scan"])).toEqual(["scan", "scan-fra"]);
 		expect(() => withRequires(["nope"])).toThrow(PackError);
+	});
+
+	it("names the half-precision PP-OCR packs by their set, and the scan packs alike in both", () => {
+		expect(inSet("photo", "f32")).toBe("photo");
+		expect(["photo", "checker", "photo-det5", "photo-thai"].map((id) => inSet(id, "f16"))).toEqual([
+			"photo-f16",
+			"checker-f16",
+			"photo-det5-f16",
+			"photo-thai-f16",
+		]);
+		expect(inSet("scan", "f16")).toBe("scan");
+		expect(inSet("scan-fra", "f16")).toBe("scan-fra");
+	});
+
+	it("adds the half-precision packs a half-precision pack needs", () => {
+		expect(withRequires(["photo-arabic-f16"])).toEqual(["photo-f16", "photo-det5-f16", "photo-arabic-f16"]);
+		expect(withRequires(["checker-f16", "photo-det5-f16"])).toEqual(["photo-f16", "checker-f16", "photo-det5-f16"]);
+		expect(withRequires(["photo-f16"])).toEqual(["photo-f16"]);
 	});
 
 	it("counts the download from the pins, without what is installed", () => {

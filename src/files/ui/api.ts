@@ -313,6 +313,15 @@ export type ApiDeps = {
 /** How long a confirm waits for the worker's counts before it opens with what it has. */
 export const ASK_MS = 300;
 
+/**
+ * The most the scan and image confirm waits for this window's WebGPU check (an adapter and its features),
+ * beside the worker's counts; without an answer it offers the set of the runtime installed (full precision when
+ * none is). A first `requestAdapter` right after Obsidian starts took 1 to 3 ms on macOS (five cold starts);
+ * the bound leaves room for slower first answers elsewhere, as a discrete GPU waking up. A later answer that
+ * found an adapter is kept for the next confirm.
+ */
+export const GPU_ASK_MS = 1000;
+
 const EMPTY: IndexState = { phase: "ready", files: 0, done: 0, waiting: 0, bytes: 0, skipped: 0, updatedAt: null };
 
 /** The files index as the window sees it, over today's doc worker. */

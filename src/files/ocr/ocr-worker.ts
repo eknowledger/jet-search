@@ -6,14 +6,16 @@
  */
 import { IdbOcrCache } from "./cache";
 import { OcrCore } from "./core";
+import { gpuHere } from "./gpu-probe";
 import { makeDecoder } from "./image";
-import { WorkerLanes, workerScope } from "./lanes";
+import { type WorkerLanes, workerScope } from "./lanes";
 import { openPack } from "./packs";
-import { type OpenPacks, PackAsks } from "./pack-files";
+import { PackAsks } from "./pack-files";
 import { PACK_PINS } from "./pins";
 import { pdfPages } from "./pdfpage";
 import { rangeSource, xhrRange } from "../pool/source";
 import type { OcrCaps, OcrMessage, OcrRequest } from "./protocol";
+import { openLanes, WorkerGpu } from "./worker-open";
 
 type Scope = {
 	onmessage: ((e: MessageEvent<OcrRequest>) => void) | null;
@@ -40,28 +42,16 @@ export const hideNode = (): string[] => {
 };
 const hiddenNode = hideNode();
 
-type Gpu = {
-	requestAdapter(): Promise<{ info?: { vendor?: string; architecture?: string; description?: string } } | null>;
-};
-
-/** Whether a WebGPU adapter opens here, and its name. */
-const probeGpu = async (): Promise<{ webgpu: boolean; gpu?: string }> => {
-	const gpu = (navigator as Navigator & { gpu?: Gpu }).gpu;
-	if (!gpu) return { webgpu: false };
-	try {
-		const a = await gpu.requestAdapter();
-		if (!a) return { webgpu: false };
-		const i = a.info;
-		const name = [i?.vendor, i?.architecture, i?.description].filter(Boolean).join(" ");
-		return { webgpu: true, gpu: name || undefined };
-	} catch {
-		return { webgpu: false };
-	}
-};
-
 let core: OcrCore | null = null;
 let lanes: WorkerLanes | null = null;
 let queue: Promise<void> = Promise.resolve();
+const gpu = new WorkerGpu();
+/**
+ * The most the WebGPU check waits for an adapter; past it, PP-OCR reads on the CPU. A first `requestAdapter` right
+ * after Obsidian starts took 1 to 3 ms on macOS; one with no answer in 10 s (a GPU process that hangs) would
+ * otherwise hold every picture until the client gives up on the open.
+ */
+const GPU_CHECK_MS = 10_000;
 
 /** Some of a pack's files, read again by the client and checked as at the start. */
 const asks = new PackAsks(
@@ -70,23 +60,9 @@ const asks = new PackAsks(
 );
 
 const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> => {
-	const open: OpenPacks = new Map();
-	const refused: OcrCaps["refused"] = [];
-	for (const [id, pack] of Object.entries(req.packs)) {
-		try {
-			open.set(id, await openPack(id, pack));
-		} catch (e) {
-			refused.push({ id, message: e instanceof Error ? e.message : String(e) });
-		}
-	}
-	const gpu = req.webgpu === false ? { webgpu: false } : await probeGpu();
+	const opened = await openLanes(req, asks.reload, workerScope(), gpu.take());
 	lanes?.close();
-	lanes = new WorkerLanes(
-		open,
-		{ webgpu: gpu.webgpu, fixedShapes: req.fixedShapes ?? false },
-		asks.reload,
-		workerScope(),
-	);
+	lanes = opened.lanes;
 	const l = lanes;
 	core = new OcrCore(
 		l,
@@ -96,7 +72,7 @@ const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> 
 		// Scanned PDF pages: read here by ranges, never on the main thread.
 		pdfPages((url, size) => rangeSource(xhrRange, url, size)),
 	);
-	return { webgpu: gpu.webgpu, gpu: gpu.gpu, packs: [...open.keys()], refused, hiddenNode };
+	return { ...opened.caps, hiddenNode };
 };
 
 scope.onmessage = (e) => {
@@ -107,7 +83,7 @@ scope.onmessage = (e) => {
 	queue = queue.then(async () => {
 		try {
 			if (req.op === "probe") {
-				scope.postMessage({ op: "probe", ...(await probeGpu()) });
+				scope.postMessage({ op: "probe", ...(await gpu.check(gpuHere(), GPU_CHECK_MS)) });
 			} else if (req.op === "init") {
 				const t = performance.now();
 				const caps = await init(req);

@@ -51,13 +51,32 @@ export type Pins = Readonly<Record<string, PackPin>>;
 
 export const PACK_IDS: readonly string[] = Object.keys(PACK_PINS);
 
-/** Packs a pack needs to work: the script packs need the runtime and a detector, a language file needs the engine. */
-export const packRequires = (id: string): string[] => {
+/**
+ * The PP-OCR packs come in two sets: full precision (float32) and half precision (float16), which uses less
+ * GPU memory and is faster but runs on WebGPU only where the GPU has `shader-f16`. Each set holds the runtime
+ * and the same models; the scan packs (Tesseract) are in neither and serve both.
+ */
+export type PackSet = "f32" | "f16";
+
+/** A half-precision pack's id: the full-precision one's, and this. */
+const F16 = "-f16";
+
+const isPpPack = (id: string): boolean => id === "photo" || id === "checker" || id.startsWith("photo-");
+
+/** A PP-OCR pack's id in a set, from its full-precision id; a scan pack's id as it is. */
+export const inSet = (id: string, set: PackSet): string => (set === "f16" && isPpPack(id) ? `${id}${F16}` : id);
+
+/** Packs a full-precision or scan pack needs: the script packs need the runtime and a detector, a language file the engine. */
+const requires = (id: string): string[] => {
 	if (id.startsWith("scan-")) return ["scan"];
 	if (id === "checker" || id === "photo-det5") return ["photo"];
 	if (id.startsWith("photo-")) return ["photo", "photo-det5"];
 	return [];
 };
+
+/** Packs a pack needs to work, from its own set: a half-precision pack needs the half-precision runtime. */
+export const packRequires = (id: string): string[] =>
+	id.endsWith(F16) ? requires(id.slice(0, -F16.length)).map((r) => inSet(r, "f16")) : requires(id);
 
 /** The packs and everything they need, each once, a pack's needs before the pack. */
 export const withRequires = (ids: Iterable<string>, pins: Pins = PACK_PINS): string[] => {

@@ -4,7 +4,7 @@ import type { LangPlan } from "./langs";
 import type { OcrImage, OcrOutcome } from "./protocol";
 import { ActivityIdle, type OcrItem, type OcrProgress, type OcrQueue } from "./queue";
 import { OCR_KEEP_CONF } from "./cache";
-import { route, routePacks } from "./route";
+import { runSet } from "./pack-set";
 
 /**
  * Scan and image search at work: the pages and pictures the files index lists for OCR go to the OCR queue (in
@@ -69,14 +69,10 @@ export class OcrRun {
 		this.idle = new ActivityIdle(d.idleMs ?? 2000);
 	}
 
-	/** Starts when its packs are installed; false (and `missing`) when they are not. */
+	/** Starts when its packs are installed (either set of PP-OCR packs); false (and `missing`) when they are not. */
 	async start(): Promise<boolean> {
 		const installed = await this.d.installed();
-		const need = new Set([
-			...routePacks(route("pdf-page", this.d.plan)),
-			...routePacks(route("image", this.d.plan)),
-		]);
-		this.missing = [...need].some((p) => !installed.has(p));
+		this.missing = runSet(installed, this.d.plan, null) === null;
 		if (this.stopped) return false;
 		if (this.missing) {
 			this.changed(false);

@@ -58,6 +58,56 @@ export const PACK_PINS: Readonly<Record<string, { manifest: string; manifestByte
 		manifestBytes: 1047,
 		bytes: 8311134,
 	},
+	"photo-f16": {
+		manifest: "fbb484db0436257a8376f89b8d1775d86c0a8e3b85070c5784cc6c4df1676a22",
+		manifestBytes: 2598,
+		bytes: 19918906,
+	},
+	"checker-f16": {
+		manifest: "2721e22db10d2fe2352d4902248bed5edefe06ae429ef8d470c26da80b7e37e2",
+		manifestBytes: 818,
+		bytes: 865094,
+	},
+	"photo-det5-f16": {
+		manifest: "e8490bd7c597a6c272237001a52f89de3acf0caf0cb6db7650bba8325c26947e",
+		manifestBytes: 826,
+		bytes: 1780189,
+	},
+	"photo-arabic-f16": {
+		manifest: "ee990d60f6cafe84553becf20f0ab478d7c7a09a2cf2928c73e74744cf3851dc",
+		manifestBytes: 1103,
+		bytes: 3519914,
+	},
+	"photo-devanagari-f16": {
+		manifest: "4558ae65eb2f2309086f10d20bf255deee921a0eca6e0a3878b3871ca76a743b",
+		manifestBytes: 1109,
+		bytes: 3935055,
+	},
+	"photo-cyrillic-f16": {
+		manifest: "5888d84fdb320fa10df1a767da6bd1f68eaa7a3070319ec84dd21c590c41cadb",
+		manifestBytes: 1105,
+		bytes: 3922768,
+	},
+	"photo-greek-f16": {
+		manifest: "70e24da50e20f86ddc5704394355bd33e9edef082cf7be4e34077236a5de909b",
+		manifestBytes: 1098,
+		bytes: 3882670,
+	},
+	"photo-tamil-f16": {
+		manifest: "452dc4b79712e04b2ea55ff7ffd41674e930099024cda8426e95038a8a8b3f8d",
+		manifestBytes: 1099,
+		bytes: 3921776,
+	},
+	"photo-thai-f16": {
+		manifest: "5bf0a152b79201e1280db7319e39bab1eb15667317597a5be2adb2123e1a4b2f",
+		manifestBytes: 1097,
+		bytes: 3924425,
+	},
+	"photo-korean-f16": {
+		manifest: "fef21e1c3447af2b825e82b33e219a558744cf3c50696d1778bbd80c113eba84",
+		manifestBytes: 1105,
+		bytes: 4303374,
+	},
 	"scan-ara": {
 		manifest: "7d908088058504ab5f732b2ab40a732602dd01358d5ca6edcc0c7807f4716e8e",
 		manifestBytes: 480,

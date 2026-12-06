@@ -293,8 +293,9 @@ A spreadsheet's rows, a deck's slides, an ebook's chapters, a message's body: ea
 
 ### Text in scans and photos
 Settings → Files → *Search text in scans and images*. Jet says what it found and what it would download before it
-downloads anything: about 38 MB for English, more for other languages. *Languages…* lists the languages the vault's
-files are written in first; each is a small download. The packs come from
+downloads anything: about 24 MB for English (38 MB where the GPU cannot compute in half precision), more for other
+languages. *Languages…* lists the languages the vault's files are written in first; each is a small download.
+The packs come from
 [jet-search-packs](https://github.com/eknowledger/jet-search-packs), each file checked against a SHA-256 in Jet's code,
 and nothing is turned on until all of them are in. Then the scans and photos are read on your device, while the
 computer is idle, and can be paused. Here: Japanese and Arabic added, the download, then a scanned invoice and a

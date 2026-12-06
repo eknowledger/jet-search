@@ -1,6 +1,7 @@
 // Read from main.js only when OCR starts its worker.
 import code from "lazy-worker:./ocr-worker";
-import type { PackBytes } from "./packs";
+import { type GpuProbe, NO_GPU } from "./gpu-probe";
+import type { PackBytes, PackSet } from "./packs";
 import type { OcrCaps, OcrJob, OcrMessage, OcrOutcome, OcrRequest } from "./protocol";
 import type { OcrRunner } from "./queue";
 
@@ -15,8 +16,11 @@ const timers = self as unknown as { setTimeout(fn: () => void, ms: number): numb
  * gigabytes (most of them on the GPU), and opening them again takes well under a second.
  */
 export type OcrClientOptions = {
-	/** The installed packs' bytes, read again whenever a worker starts. */
-	load: () => Promise<Record<string, PackBytes>>;
+	/**
+	 * The installed packs' bytes and the set their PP-OCR packs are of, read again whenever a worker starts, for
+	 * what its WebGPU check found.
+	 */
+	load: (gpu: GpuProbe) => Promise<{ packs: Record<string, PackBytes>; set: PackSet }>;
 	/** A pack's manifest and some of its files, which a worker asks for again (a model it let go of). */
 	loadFiles: (pack: string, names: readonly string[]) => Promise<PackBytes>;
 	/** The IndexedDB name for the result cache; null: no cache. */
@@ -35,7 +39,10 @@ export type OcrClientOptions = {
 	source?: string;
 };
 
-/** Opening the packs (checking about 40 MB) and starting the engines' code. */
+/**
+ * Each step of opening a worker: its WebGPU check (which the worker gives up on after 10 s; this bounds a worker
+ * that does not answer), then opening the packs (checking about 40 MB) and starting the engines' code.
+ */
 const INIT_MS = 120_000;
 /** The worker is stopped after this long with nothing to read. */
 const RELEASE_MS = 30_000;
@@ -70,14 +77,18 @@ export class OcrClient implements OcrRunner {
 	open(): Promise<OcrCaps> {
 		if (this.ready) return this.ready;
 		const ready = (async () => {
-			const packs = await this.o.load();
+			// One WebGPU check per worker, its first request: it picks the packs read, and the worker runs them on the
+			// adapter it checked. It fails the open only past the open's own time.
+			const gpu = this.o.webgpu === false ? NO_GPU : await this.check();
+			const { packs, set } = await this.o.load(gpu);
 			const m = await this.send(
 				{
 					op: "init",
 					packs,
+					set,
+					gpu,
 					cacheName: this.o.cacheName,
 					fixedShapes: this.o.fixedShapes,
-					webgpu: this.o.webgpu,
 				},
 				Object.values(packs).flatMap(buffers),
 				INIT_MS,
@@ -133,11 +144,10 @@ export class OcrClient implements OcrRunner {
 		}
 	}
 
-	/** Whether WebGPU opens in a worker here (a worker of its own, without packs). */
-	async probe(): Promise<{ webgpu: boolean; gpu?: string }> {
-		if (this.caps) return { webgpu: this.caps.webgpu, gpu: this.caps.gpu };
-		const m = await this.held(() => this.send({ op: "probe" }, [], 10_000));
-		return m.op === "probe" ? { webgpu: m.webgpu, gpu: m.gpu } : { webgpu: false };
+	/** Whether WebGPU opens in the worker, and with `shader-f16`, before it has packs. */
+	private async check(): Promise<GpuProbe> {
+		const m = await this.send({ op: "probe" }, [], INIT_MS);
+		return m.op === "probe" ? { webgpu: m.webgpu, gpu: m.gpu, f16: m.f16 } : NO_GPU;
 	}
 
 	/** Runs `fn` with the worker held; after the last one, the worker stops once `releaseMs` passed idle. */

@@ -66,7 +66,7 @@ describe("OCR routing", () => {
 		expect(route("image", langPlan(["en", "ar", "el", "fr"]))).toMatchObject({
 			also: { lane: "tesseract", langs: ["ara", "ell"], minLines: 12, scripts: ["arabic", "greek"] },
 		});
-		expect(routePacks(route("image", langPlan(["en", "ar"])))).toEqual(
+		expect(routePacks(route("image", langPlan(["en", "ar"])), "f32")).toEqual(
 			expect.arrayContaining(["photo", "checker", "photo-arabic", "scan", "scan-ara"]),
 		);
 		for (const l of [["en"], ["en", "fr"], ["en", "zh"], ["ja"]])
@@ -75,10 +75,10 @@ describe("OCR routing", () => {
 	});
 
 	it("names the packs a route needs", () => {
-		expect(routePacks(route("pdf-page", langPlan(["en"])))).toEqual(["scan"]);
-		expect(routePacks(route("pdf-page", langPlan(["fr", "en"])))).toEqual(["scan", "scan-fra"]);
-		expect(routePacks(route("image", langPlan(["en"])))).toEqual(["photo", "checker"]);
-		expect(routePacks(route("image", langPlan(["ar"])))).toEqual([
+		expect(routePacks(route("pdf-page", langPlan(["en"])), "f32")).toEqual(["scan"]);
+		expect(routePacks(route("pdf-page", langPlan(["fr", "en"])), "f32")).toEqual(["scan", "scan-fra"]);
+		expect(routePacks(route("image", langPlan(["en"])), "f32")).toEqual(["photo", "checker"]);
+		expect(routePacks(route("image", langPlan(["ar"])), "f32")).toEqual([
 			"photo",
 			"checker",
 			"photo-det5",
@@ -87,8 +87,21 @@ describe("OCR routing", () => {
 			"scan",
 			"scan-ara",
 		]);
-		expect(routePacks(route("pdf-page", langPlan(["en", "ja"])))).toEqual(["scan", "photo"]);
-		expect(routePacks(route("image", langPlan(["he"])))).toEqual([]);
+		expect(routePacks(route("pdf-page", langPlan(["en", "ja"])), "f32")).toEqual(["scan", "photo"]);
+		expect(routePacks(route("image", langPlan(["he"])), "f32")).toEqual([]);
+	});
+
+	it("names the half-precision packs for the half-precision set, the scan packs as they are", () => {
+		expect(routePacks(route("image", langPlan(["ar"])), "f16")).toEqual([
+			"photo-f16",
+			"checker-f16",
+			"photo-det5-f16",
+			"photo-arabic-f16",
+			"scan",
+			"scan-ara",
+		]);
+		expect(routePacks(route("pdf-page", langPlan(["en", "ja"])), "f16")).toEqual(["scan", "photo-f16"]);
+		expect(packsFor(langPlan(["en"]), "f16").sort()).toEqual(["checker-f16", "photo-f16", "scan"]);
 	});
 
 	it("keys a route by its engines and models", () => {
@@ -101,15 +114,15 @@ describe("OCR routing", () => {
 
 describe("the packs the OCR worker opens", () => {
 	it("are the ones the vault's languages read with, not every pack installed", () => {
-		expect(packsFor(langPlan(["en"])).sort()).toEqual(["checker", "photo", "scan"]);
+		expect(packsFor(langPlan(["en"]), "f32").sort()).toEqual(["checker", "photo", "scan"]);
 		// with Latin beside it, Arabic photos use the v6 detector: the v5 one stays on disk
-		expect(packsFor(langPlan(["en", "ar"])).sort()).toEqual([
+		expect(packsFor(langPlan(["en", "ar"]), "f32").sort()).toEqual([
 			"checker",
 			"photo",
 			"photo-arabic",
 			"scan",
 			"scan-ara",
 		]);
-		expect(packsFor(langPlan(["ar"]))).toContain("photo-det5");
+		expect(packsFor(langPlan(["ar"]), "f32")).toContain("photo-det5");
 	});
 });

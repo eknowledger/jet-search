@@ -68,6 +68,15 @@ describe("OCR at work over the files index", () => {
 		expect(t.jobs).toEqual([]);
 	});
 
+	it("starts with either set of PP-OCR packs installed whole, never with the two sets' packs mixed", async () => {
+		expect(await setup({ todo: [[]], installed: new Set(["scan", "photo-f16", "checker-f16"]) }).run.start()).toBe(
+			true,
+		);
+		const mixed = setup({ todo: [[]], installed: new Set(["scan", "photo-f16", "checker"]) });
+		expect(await mixed.run.start()).toBe(false);
+		expect(mixed.run.state().missing).toBe(true);
+	});
+
 	it("reads scanned pages in the OCR worker by URL and page, pictures from their bytes, and sends the text back per file", async () => {
 		const t = setup({ todo: [[photo, scan], []] });
 		expect(await t.run.start()).toBe(true);
