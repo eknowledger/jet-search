@@ -2644,9 +2644,13 @@ table.jet-set-keys {
 }
 .jet-pv .fx-page h5 { margin: 0 0 6px; font-size: 11.5px; font-weight: 600; color: var(--text-faint); letter-spacing: 0; white-space: normal; }
 
-/* The file itself above its text: a PDF's page (its place kept at a page's shape while it is drawn), an image. */
+/* The file itself above its text: a PDF's page (its place kept at a page's shape while it is drawn), an image.
+   The marks blend onto the page inside its box: blended with what is under the box too, each mark over the
+   page's canvas had the window draw the whole search window again apart (about 11 MB of GPU memory a mark
+   on a Retina screen). The page is opaque under every mark, so they look the same. */
 .jet-pv .fx-pv-pic {
 	position: relative;
+	isolation: isolate;
 	margin: 12px 18px 0;
 	border-radius: 6px;
 	overflow: hidden;
