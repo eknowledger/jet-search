@@ -73,7 +73,12 @@ export const opfsDir = async (vaultId: string): Promise<FileDir | null> => {
 		},
 		async create(name) {
 			const h = await (await dir.getFileHandle(name, { create: true })).createSyncAccessHandle();
-			h.truncate(0);
+			try {
+				h.truncate(0);
+			} catch (e) {
+				h.close();
+				throw e;
+			}
 			return {
 				write(bytes, at) {
 					if (h.write(bytes, { at }) !== bytes.length)
@@ -86,7 +91,14 @@ export const opfsDir = async (vaultId: string): Promise<FileDir | null> => {
 		async open(name) {
 			try {
 				const h = await (await dir.getFileHandle(name)).createSyncAccessHandle({ mode: "read-only" });
-				return { size: h.getSize(), read: (into, at) => h.read(into, { at }), close: () => h.close() };
+				let size: number;
+				try {
+					size = h.getSize();
+				} catch (e) {
+					h.close();
+					throw e;
+				}
+				return { size, read: (into, at) => h.read(into, { at }), close: () => h.close() };
 			} catch (e) {
 				// Missing: none. Held by a handle that writes it, or any other failure, is not a missing file:
 				// it is thrown, so its segment is never dropped for it.

@@ -125,10 +125,16 @@ export const postingFiles = (dir: FileDir, buffer = new ReadBuffer()): PostingFi
 			const file = await dir.open(nameOf(id));
 			if (!file) return null;
 			const t = new Uint8Array(TRAILER);
-			const ok =
-				file.size === byteLength + TRAILER &&
-				file.read(t, byteLength) === TRAILER &&
-				t.join() === trailer(byteLength, check).join();
+			let ok: boolean;
+			try {
+				ok =
+					file.size === byteLength + TRAILER &&
+					file.read(t, byteLength) === TRAILER &&
+					t.join() === trailer(byteLength, check).join();
+			} catch (e) {
+				file.close();
+				throw e;
+			}
 			if (ok) return filePostings(file, byteLength, buffer);
 			file.close();
 			return null;
@@ -220,7 +226,14 @@ export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore
 				}
 				const live = new Set(o.manifest?.segments ?? []);
 				const known = new Set([...o.segments.keys(), ...o.orphans]);
-				for (const id of await files.ids()) if (!live.has(id) && !known.has(id)) o.orphans.push(id);
+				let ids: number[];
+				try {
+					ids = await files.ids();
+				} catch (e) {
+					closeAll(o);
+					throw e;
+				}
+				for (const id of ids) if (!live.has(id) && !known.has(id)) o.orphans.push(id);
 				return o;
 			}
 		},

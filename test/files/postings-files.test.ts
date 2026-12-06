@@ -42,6 +42,27 @@ describe("postings files", () => {
 		expect(postingsCheck(DocSegment.of(buildDocSegment(corpus(9, 20).files)).buffer)).toBe(check);
 	});
 
+	it("let go of a file whose trailer cannot be read", async () => {
+		const dir = memoryDir();
+		const files = postingFiles(dir);
+		await files.write(3, memoryPostings(bytes), check, pace);
+		const open = dir.open.bind(dir);
+		dir.open = async (name) => {
+			const f = await open(name);
+			return (
+				f && {
+					...f,
+					size: f.size,
+					read: () => {
+						throw new DOMException("gone", "InvalidStateError");
+					},
+				}
+			);
+		};
+		await expect(files.open(3, bytes.length, check)).rejects.toThrow(/gone/);
+		expect(dir.held("3.postings")).toBe(false);
+	});
+
 	it("are removed once nothing holds them, at the next removal", async () => {
 		const dir = memoryDir();
 		const files = postingFiles(dir);
@@ -234,6 +255,33 @@ describe("a files index with its postings in files", () => {
 		await writer.changed(t.items().filter((i) => i.path === "Docs/pine0.txt"));
 		await writer.idle();
 		expect(t.onDisk()).toEqual([...(t.db.manifest?.segments ?? [])].sort((a, b) => a - b));
+	});
+
+	it("lets go of every file it opened when the open fails after them", async () => {
+		const t = setup();
+		(await t.index(t.router())).stop();
+		const dir = { ...t.dir, names: () => Promise.reject(new Error("no list")) };
+		await expect(withPostingFiles(t.db, postingFiles(dir)).open()).rejects.toThrow(/no list/);
+		for (const id of t.onDisk()) expect(t.dir.held(`${id}.postings`)).toBe(false);
+	});
+
+	it("lets go of the files of a commit that lands after the window let go of its index", async () => {
+		const t = setup();
+		const r = t.router();
+		const commit = t.db.commit.bind(t.db);
+		const put: number[] = [];
+		t.db.commit = (c) => {
+			if (!put.length && c.putSegments?.length) {
+				put.push(...c.putSegments.map(([id]) => id));
+				r.stop();
+			}
+			return commit(c);
+		};
+		await r.diff(t.items(), true);
+		await r.idle();
+		for (let i = 0; i < 20; i++) await new Promise((res) => setTimeout(res, 0));
+		expect(put.length).toBeGreaterThan(0);
+		for (const id of put) expect(t.dir.held(`${id}.postings`)).toBe(false);
 	});
 
 	it("removes files no segment names at open, in the writer only", async () => {

@@ -691,11 +691,15 @@ export class DocRouter {
 		for (const id of c.deleteSegments ?? []) stored.delete(id);
 		const updatedAt = Date.now();
 		const manifest = { ...this.manifestFor(stored), updatedAt };
-		const moved = await this.d.store.commit({ ...c, manifest }, () => this.pace());
+		const moved = new Map(await this.d.store.commit({ ...c, manifest }, () => this.pace()));
 		for (const [seg, id] of this.segIds) {
 			const source = moved.get(id);
-			if (source) seg.usePostings(source);
+			if (!source) continue;
+			seg.usePostings(source);
+			moved.delete(id);
 		}
+		// Sources no segment here takes (the index let go of while it was written): their files closed.
+		for (const source of moved.values()) source.close();
 		this.storedSegments = stored;
 		this.manifest = manifest;
 		this.updatedAt = updatedAt;

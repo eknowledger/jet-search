@@ -41,4 +41,15 @@ describe("postings files in the origin's private file system", () => {
 		expect(alone.names("jet-docs/vault")).toEqual([]);
 		expect(alone.counts.closed).toBe(alone.counts.opened);
 	});
+
+	it("close the handle when a file cannot be emptied or sized", async () => {
+		const fs = fakeOpfs();
+		const dir = await opened(fs);
+		(await dir.create("1.postings")).close();
+		fs.fail.add("truncate");
+		await expect(dir.create("2.postings")).rejects.toThrow(/truncate/);
+		fs.fail.add("getSize");
+		await expect(dir.open("1.postings")).rejects.toThrow(/getSize/);
+		expect(fs.counts.closed).toBe(fs.counts.opened);
+	});
 });
