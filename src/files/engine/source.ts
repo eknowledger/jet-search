@@ -68,11 +68,16 @@ const NEAR_BYTES = 4096;
 const IN_ORDER_BYTES = 256 * 1024;
 /** A read buffer's first size: most lists a query reads are far smaller. */
 const READ_MIN = 16 * 1024;
+/**
+ * A read buffer grows to the longest list in steps of this, so it holds at most this much more than
+ * that list (grown to a power of two, a list a little over one would nearly double it).
+ */
+const READ_STEP = 64 * 1024;
 const EMPTY = new Uint8Array(0);
 
 /**
- * The one buffer file sources read lists into, grown to the longest list read (a power of two) and let
- * go at rest. One for all segments: a query reads one list at a time.
+ * The one buffer file sources read lists into, grown to the longest list read (in steps of 64 KB) and
+ * let go at rest. One for all segments: a query reads one list at a time.
  */
 export class ReadBuffer {
 	private buf: Uint8Array | null = null;
@@ -80,9 +85,7 @@ export class ReadBuffer {
 	/** Room for `n` bytes from the start of `bytes`, which the next `take` reuses. */
 	take(n: number): void {
 		if (this.buf && this.buf.length >= n) return;
-		let size = READ_MIN;
-		while (size < n) size *= 2;
-		this.buf = new Uint8Array(size);
+		this.buf = new Uint8Array(n <= READ_MIN ? READ_MIN : Math.ceil(n / READ_STEP) * READ_STEP);
 	}
 
 	/** The buffer (empty at rest). */

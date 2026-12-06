@@ -68,6 +68,17 @@ describe("postings read from a file", () => {
 		expect(readView(a, from, to)).toEqual(readView(mem, from, to));
 	});
 
+	it("grows the buffer to the longest list in steps of 64 KB, not to the next power of two", () => {
+		const buffer = new ReadBuffer();
+		buffer.take(150_000);
+		expect(buffer.byteLength).toBe(3 * 65_536);
+		buffer.take(100);
+		expect(buffer.byteLength).toBe(3 * 65_536);
+		buffer.rest();
+		buffer.take(100);
+		expect(buffer.byteLength).toBe(16 * 1024);
+	});
+
 	it("reads in order through a window of its own, a read per stretch of lists", () => {
 		const file = countingFile(bytes);
 		const buffer = new ReadBuffer();
