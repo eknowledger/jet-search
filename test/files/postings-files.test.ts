@@ -1,12 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildDocSegment, DocSegment, sectionsOf } from "../../src/files/engine/segment";
 import { memoryPostings, readView } from "../../src/files/engine/source";
 import { defaultRegistry } from "../../src/files/readers/registry";
-import { postingFiles, postingsCheck, withPostingFiles } from "../../src/files/worker/postings-files";
+import { opfsDir } from "../../src/files/worker/opfs";
+import { type FileDir, postingFiles, postingsCheck, withPostingFiles } from "../../src/files/worker/postings-files";
 import { DOC_INDEX_VERSION, DocRouter, type DocRouterDeps } from "../../src/files/worker/router";
 import { type DocStore, memoryDocStore } from "../../src/files/worker/store";
 import { corpus } from "./corpus";
 import { asLayout3 } from "./layout3";
+import { fakeOpfs } from "./opfs-fake";
 import { memoryDir } from "./postings-file";
 
 const pace = (): Promise<void> => Promise.resolve();
@@ -259,6 +261,63 @@ describe("a files index with its postings in files", () => {
 		expect(t.db.manifest?.version).toBe(DOC_INDEX_VERSION);
 		expect(t.db.postings.size).toBe(0);
 		expect(t.onDisk()).toEqual([...(t.db.manifest?.segments ?? [])].sort((a, b) => a - b));
+		expect(search(r)).toEqual(answers);
+	});
+});
+
+describe("a files index with its postings in the origin's private file system", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	/** An index built on the file system, its writer stopped; `store()` is the store a new window opens. */
+	const built = async () => {
+		const fs = fakeOpfs();
+		fs.install();
+		const dir = (await opfsDir("vault")) as FileDir;
+		const t = setup();
+		const store = () => withPostingFiles(t.db, postingFiles(dir));
+		const first = await t.index(t.router({}, store()));
+		const answers = search(first);
+		first.stop();
+		const live = [...(t.db.manifest?.segments ?? [])];
+		return { fs, t, store, answers, live, name: `${live[0]}.postings` };
+	};
+
+	it("never drops a segment whose file is there but cannot be opened: it tries again, then does not open", async () => {
+		const { fs, t, store, answers, live, name } = await built();
+		const file = fs.file("jet-docs/vault", name);
+		if (!file) throw new Error("no file");
+		// Held by a handle that writes it.
+		file.writer = true;
+		await expect(t.router({}, store()).open()).rejects.toThrow(/cannot be opened/);
+		expect(t.db.manifest?.segments).toEqual(live);
+		expect([...t.db.segments.keys()]).toEqual(expect.arrayContaining(live));
+		expect(fs.names("jet-docs/vault")).toContain(name);
+		expect(fs.counts.closed).toBe(fs.counts.opened);
+		// Let go: the next window opens it whole, nothing read again.
+		file.writer = false;
+		t.reads.n = 0;
+		const again = await t.index(t.router({}, store()));
+		expect(t.reads.n).toBe(0);
+		expect(search(again)).toEqual(answers);
+	});
+
+	it("opens a file let go of between two tries, nothing read again", async () => {
+		const { fs, t, store, answers, name } = await built();
+		const file = fs.file("jet-docs/vault", name);
+		if (!file) throw new Error("no file");
+		file.writer = true;
+		const open = t.db.open.bind(t.db);
+		let opens = 0;
+		t.db.open = () => {
+			if (++opens === 2) file.writer = false;
+			return open();
+		};
+		t.reads.n = 0;
+		const r = await t.index(t.router({}, store()));
+		expect(opens).toBe(2);
+		expect(t.reads.n).toBe(0);
 		expect(search(r)).toEqual(answers);
 	});
 });

@@ -25,6 +25,8 @@ type DirHandle = {
 	keys(): AsyncIterable<string>;
 };
 
+const notFound = (e: unknown): boolean => e instanceof DOMException && e.name === "NotFoundError";
+
 /** The vault's folder, or null where there are no synchronous file reads (no such file system, not a worker). */
 export const opfsDir = async (vaultId: string): Promise<FileDir | null> => {
 	if (typeof navigator.storage?.getDirectory !== "function" || !("FileSystemSyncAccessHandle" in self)) return null;
@@ -58,9 +60,11 @@ export const opfsDir = async (vaultId: string): Promise<FileDir | null> => {
 			try {
 				const h = await (await dir.getFileHandle(name)).createSyncAccessHandle({ mode: "read-only" });
 				return { size: h.getSize(), read: (into, at) => h.read(into, { at }), close: () => h.close() };
-			} catch {
-				// Missing, or not to be opened (written by the writer as this window opens): as missing.
-				return null;
+			} catch (e) {
+				// Missing: none. Held by a handle that writes it, or any other failure, is not a missing file:
+				// it is thrown, so its segment is never dropped for it.
+				if (notFound(e)) return null;
+				throw e;
 			}
 		},
 		async remove(name) {
@@ -68,7 +72,7 @@ export const opfsDir = async (vaultId: string): Promise<FileDir | null> => {
 				await dir.removeEntry(name);
 				return true;
 			} catch (e) {
-				if (e instanceof DOMException && e.name === "NotFoundError") return true;
+				if (notFound(e)) return true;
 				// Held open, here or in another window: removed later.
 				return false;
 			}

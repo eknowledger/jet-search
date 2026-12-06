@@ -26,7 +26,10 @@ export type FileDir = {
 	names(): Promise<string[]>;
 	/** A file to write, empty (one of that name emptied). */
 	create(name: string): Promise<WriteFile>;
-	/** A file to read, null when there is none; several may read one file at once. */
+	/**
+	 * A file to read, null when there is none (thrown when it is there but cannot be opened); several may
+	 * read one file at once.
+	 */
 	open(name: string): Promise<ReadFile | null>;
 	/** Remove a file (none there is fine): false while it is open, here or in another window. */
 	remove(name: string): Promise<boolean>;
@@ -35,7 +38,10 @@ export type FileDir = {
 export type PostingFiles = {
 	/** Write segment `id`'s postings with `check`, flushed before it resolves; `pace` gives queries turns. */
 	write(id: number, postings: PostingSource, check: number, pace: () => Promise<void>): Promise<void>;
-	/** Segment `id`'s postings read from its file: null when it is missing or not these postings. */
+	/**
+	 * Segment `id`'s postings read from its file: null when it is missing or not these postings (thrown
+	 * when it cannot be opened).
+	 */
 	open(id: number, byteLength: number, check: number): Promise<PostingSource | null>;
 	/** The segments with a file. */
 	ids(): Promise<number[]>;
@@ -137,8 +143,18 @@ export const postingFiles = (dir: FileDir, buffer = new ReadBuffer()): PostingFi
 	};
 };
 
-/** Times a window opens the index when a postings file is missing, before it does without it. */
+/**
+ * Times a window opens the index when a postings file is missing, before it does without it, or cannot
+ * be opened, before it gives up.
+ */
 const OPEN_TRIES = 3;
+/** Wait before opening again when a file could not be opened (held a moment by a handle that writes it). */
+const BUSY_WAIT_MS = 100;
+
+/** The worker's timers (it has no window). */
+type Timers = { setTimeout(fn: () => void, ms: number): unknown };
+const wait = (ms: number): Promise<void> =>
+	new Promise((resolve) => (self as unknown as Timers).setTimeout(resolve, ms));
 
 /** Every segment's postings opened there let go of (an open read again, or given up). */
 const closeAll = (o: Opened): void => {
@@ -152,7 +168,10 @@ const closeAll = (o: Opened): void => {
  * live segment names are orphans, which the writer removes.
  */
 export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore => {
-	/** Postings of each current segment opened from its file; false when one is missing. */
+	/**
+	 * Postings of each current segment opened from its file; false when one is missing (thrown when one
+	 * cannot be opened).
+	 */
 	const attach = async (o: Opened): Promise<boolean> => {
 		let all = true;
 		for (const [id, s] of o.segments) {
@@ -167,9 +186,21 @@ export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore
 		async open() {
 			for (let tries = 1; ; tries++) {
 				const o = await store.open();
+				let all: boolean;
+				try {
+					all = await attach(o);
+				} catch (e) {
+					// A file there that cannot be opened is not a missing one: its segment is never dropped for
+					// it. It is tried again, and then the index is not opened.
+					closeAll(o);
+					if (tries >= OPEN_TRIES)
+						throw new Error("Jet Search: a files index postings file cannot be opened", { cause: e });
+					await wait(BUSY_WAIT_MS);
+					continue;
+				}
 				// A file missing: the index may have changed under this window as it opened (another window's
 				// merge removes its parts' files after its commit), so it is opened again.
-				if (!(await attach(o)) && tries < OPEN_TRIES) {
+				if (!all && tries < OPEN_TRIES) {
 					closeAll(o);
 					continue;
 				}
