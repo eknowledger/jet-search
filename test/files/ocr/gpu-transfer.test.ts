@@ -100,14 +100,21 @@ const downloader = () => {
 	return { read: (...a: [FakeBuffer, number, (() => Uint8Array)?]) => read(backend, ...a), source, ...fake };
 };
 
-const pattern = (n: number): Uint8Array => Uint8Array.from({ length: n }, (_, i) => (i * 7 + 3) % 251);
+const pattern = (n: number): Uint8Array => {
+	const out = new Uint8Array(n);
+	for (let i = 0; i < n; i++) out[i] = (i * 7 + 3) % 251;
+	return out;
+};
+
+/** Whether two byte runs are the same, compared at once (a matcher walking megabytes item by item takes seconds). */
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => Buffer.compare(a, b) === 0;
 
 describe("the runtime's transfers between the window and the GPU", () => {
 	it("write a large tensor in pieces of at most GPU_TRANSFER_PIECE bytes, end to end", () => {
 		const n = 5 * GPU_TRANSFER_PIECE + 1000;
 		const { upload, gpu, writes } = uploader(n);
 		upload(pattern(n));
-		expect(gpu.bytes.subarray(0, n)).toEqual(pattern(n));
+		expect(sameBytes(gpu.bytes.subarray(0, n), pattern(n))).toBe(true);
 		expect(writes.map((w) => w.offset)).toEqual([0, 1, 2, 3, 4, 5].map((k) => k * GPU_TRANSFER_PIECE));
 		expect(Math.max(...writes.map((w) => w.size))).toBe(GPU_TRANSFER_PIECE);
 	});
@@ -116,7 +123,7 @@ describe("the runtime's transfers between the window and the GPU", () => {
 		const n = 2 * GPU_TRANSFER_PIECE + 3;
 		const { upload, gpu, writes } = uploader(n);
 		upload(pattern(n));
-		expect(gpu.bytes.subarray(0, n)).toEqual(pattern(n));
+		expect(sameBytes(gpu.bytes.subarray(0, n), pattern(n))).toBe(true);
 		expect(writes.reduce((s, w) => s + w.size, 0)).toBe(Math.ceil(n / 16) * 16);
 		expect(Math.max(...writes.map((w) => w.size))).toBe(GPU_TRANSFER_PIECE);
 	});
@@ -128,7 +135,7 @@ describe("the runtime's transfers between the window and the GPU", () => {
 		heap.set(pattern(n), at);
 		const { upload, gpu, writes } = uploader(n);
 		upload(heap.subarray(at, at + n));
-		expect(gpu.bytes.subarray(0, n)).toEqual(pattern(n));
+		expect(sameBytes(gpu.bytes.subarray(0, n), pattern(n))).toBe(true);
 		expect(writes.length).toBe(4);
 	});
 
@@ -142,7 +149,7 @@ describe("the runtime's transfers between the window and the GPU", () => {
 	it("read a large buffer back in pieces, one read-back buffer at a time, each destroyed", async () => {
 		const n = 3 * GPU_TRANSFER_PIECE + 40;
 		const { read, source, reads, mostAlive } = downloader();
-		expect(await read(source(pattern(n)), n)).toEqual(pattern(n));
+		expect(sameBytes(await read(source(pattern(n)), n), pattern(n))).toBe(true);
 		expect(reads.map((b) => b.size)).toEqual([GPU_TRANSFER_PIECE, GPU_TRANSFER_PIECE, GPU_TRANSFER_PIECE, 48]);
 		expect(reads.every((b) => b.destroyed)).toBe(true);
 		expect(mostAlive()).toBe(1);
@@ -155,7 +162,7 @@ describe("the runtime's transfers between the window and the GPU", () => {
 		let asked = 0;
 		const out = await read(source(pattern(n)), n, () => (asked++, target));
 		expect(out).toBe(target);
-		expect(target).toEqual(pattern(n));
+		expect(sameBytes(target, pattern(n))).toBe(true);
 		// a view of the wasm memory taken before a wait is stale once the memory grew: one per piece
 		expect(asked).toBeGreaterThanOrEqual(3);
 	});
