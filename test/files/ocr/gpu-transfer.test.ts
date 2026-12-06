@@ -121,6 +121,17 @@ describe("the runtime's transfers between the window and the GPU", () => {
 		expect(Math.max(...writes.map((w) => w.size))).toBe(GPU_TRANSFER_PIECE);
 	});
 
+	it("write a tensor that starts partway into the wasm memory from its own bytes, piece by piece", () => {
+		const n = 3 * GPU_TRANSFER_PIECE + 16;
+		const at = 4096;
+		const heap = new Uint8Array(at + n + 64).fill(0xee);
+		heap.set(pattern(n), at);
+		const { upload, gpu, writes } = uploader(n);
+		upload(heap.subarray(at, at + n));
+		expect(gpu.bytes.subarray(0, n)).toEqual(pattern(n));
+		expect(writes.length).toBe(4);
+	});
+
 	it("write a small tensor at once, as before", () => {
 		const { upload, gpu, writes } = uploader(1024);
 		upload(pattern(1024));
