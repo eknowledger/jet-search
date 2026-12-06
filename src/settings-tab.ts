@@ -41,7 +41,7 @@ import { ASK_MS, GPU_ASK_MS, limitText, sizeText, spanText, within } from "./fil
 import { BuildConfirm, FAST_CORES, OcrConfirm, OcrLangs } from "./files/ui/confirms";
 import { ocrSignature } from "./files/ocr/cache";
 import { langPlan } from "./files/ocr/langs";
-import { type GpuProbe, probeHere } from "./files/ocr/gpu-probe";
+import { type GpuProbe, keptIfFound, probeHere } from "./files/ocr/gpu-probe";
 import { ocrOffer } from "./files/ocr/offer";
 import { offerSet, runSet } from "./files/ocr/pack-set";
 import { IMAGE_EXTENSIONS } from "./files/readers/exts";
@@ -1374,8 +1374,12 @@ export class JetSettingTab extends PluginSettingTab {
 		});
 	}
 
-	/** This window's WebGPU check, once asked (`gpuCheck`). */
-	private gpuAsked: Promise<GpuProbe> | null = null;
+	/**
+	 * The check, made at the first confirm (never at start) and kept for the window's life once it found an
+	 * adapter: an answer that comes after a confirm stopped waiting serves the next one, so a slow first answer
+	 * does not keep full precision. An answer of none is asked again at the next confirm.
+	 */
+	private readonly gpuCheck = keptIfFound(probeHere);
 
 	/** Scan and image search: its confirm, with what was found and what is downloaded. */
 	private confirmOcr(): void {
@@ -1451,14 +1455,6 @@ export class JetSettingTab extends PluginSettingTab {
 	 */
 	private gpu(): Promise<GpuProbe | null> {
 		return within(this.gpuCheck(), GPU_ASK_MS, null);
-	}
-
-	/**
-	 * The check, made at the first confirm (never at start) and kept for the window's life: an answer that comes
-	 * after a confirm stopped waiting serves the next one, so a slow first answer does not keep full precision.
-	 */
-	private gpuCheck(): Promise<GpuProbe> {
-		return (this.gpuAsked ??= probeHere());
 	}
 
 	// ── Index ──────────────────────────────────────────────────────────────────

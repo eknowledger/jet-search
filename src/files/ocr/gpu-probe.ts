@@ -42,3 +42,20 @@ export const findGpu = async (gpu: Gpu | undefined): Promise<{ probe: GpuProbe; 
 		return none;
 	}
 };
+
+/**
+ * A check asked once and kept while it is under way or once it found an adapter. An answer of none is not kept:
+ * the next one asks again (a GPU process that had crashed comes back).
+ */
+export const keptIfFound = (ask: () => Promise<GpuProbe>): (() => Promise<GpuProbe>) => {
+	let kept: Promise<GpuProbe> | null = null;
+	return () => {
+		if (kept) return kept;
+		const asked = ask();
+		kept = asked;
+		void asked.then((p) => {
+			if (!p.webgpu && kept === asked) kept = null;
+		});
+		return asked;
+	};
+};

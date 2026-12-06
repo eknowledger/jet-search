@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { findGpu, type Gpu, NO_GPU, probeGpu } from "../../../src/files/ocr/gpu-probe";
+import { describe, expect, it, vi } from "vitest";
+import { findGpu, type Gpu, type GpuProbe, keptIfFound, NO_GPU, probeGpu } from "../../../src/files/ocr/gpu-probe";
 
 const adapter = (features: string[], info?: { vendor?: string; architecture?: string; description?: string }) => ({
 	info,
@@ -43,5 +43,31 @@ describe("findGpu", () => {
 		expect(await findGpu(gpuWith(null))).toEqual({ probe: NO_GPU, adapter: null });
 		expect(await findGpu(gpuWith(new Error("no GPU process")))).toEqual({ probe: NO_GPU, adapter: null });
 		expect(await findGpu(undefined)).toEqual({ probe: NO_GPU, adapter: null });
+	});
+});
+
+describe("keptIfFound", () => {
+	const found: GpuProbe = { webgpu: true, f16: true };
+
+	it("keeps an answer that found an adapter, and asks again after one that found none", async () => {
+		const answers = [NO_GPU, found, NO_GPU];
+		const ask = vi.fn(async () => answers.shift()!);
+		const check = keptIfFound(ask);
+		expect(await check()).toEqual(NO_GPU);
+		expect(await check()).toEqual(found);
+		expect(await check()).toEqual(found);
+		expect(ask).toHaveBeenCalledTimes(2);
+	});
+
+	it("shares a check still under way", async () => {
+		let answer = (_p: GpuProbe): void => undefined;
+		const ask = vi.fn(() => new Promise<GpuProbe>((r) => (answer = r)));
+		const check = keptIfFound(ask);
+		const first = check();
+		const second = check();
+		answer(found);
+		expect(await first).toEqual(found);
+		expect(await second).toEqual(found);
+		expect(ask).toHaveBeenCalledTimes(1);
 	});
 });
