@@ -80,9 +80,10 @@ export type OcrRequest =
 			packs: Record<string, PackBytes>;
 			/** The set the PP-OCR packs are of. */
 			set: PackSet;
+			/** What the worker's WebGPU check found (the client's first request): the lanes run with it. */
+			gpu: GpuProbe;
 			cacheName: string | null;
 			fixedShapes?: boolean;
-			webgpu?: boolean;
 	  }
 	| { op: "job"; job: OcrJob }
 	| { op: "probe" }

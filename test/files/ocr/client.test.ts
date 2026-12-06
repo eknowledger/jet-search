@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OcrClient } from "../../../src/files/ocr/client";
 import { Ocr } from "../../../src/files/ocr";
 import type { PackHost } from "../../../src/files/ocr/install";
+import type { GpuProbe } from "../../../src/files/ocr/gpu-probe";
 import type { OcrRequest } from "../../../src/files/ocr/protocol";
 
 /** A stand-in for the OCR worker: it opens at once and reads every picture as "text". */
@@ -186,15 +187,71 @@ describe("OcrClient", () => {
 		});
 	});
 
-	it("says what the WebGPU check found: the adapter, its name, and shader-f16", async () => {
-		expect(await client().probe()).toEqual({ webgpu: true, gpu: "acme", f16: true });
-	});
+	describe("the WebGPU check of a worker", () => {
+		/** The requests a worker got, its check answered after `checkMs`. */
+		const checking = (checkMs = 0) => {
+			const got: OcrRequest[] = [];
+			class CheckingWorker extends FakeWorker {
+				override postMessage(req: OcrRequest): void {
+					got.push(req);
+					if (req.op !== "probe") return super.postMessage(req);
+					const reply = { op: "probe", webgpu: true, gpu: "acme", f16: true };
+					const answer = () => this.onmessage?.({ data: reply });
+					if (checkMs) setTimeout(answer, checkMs);
+					else queueMicrotask(answer);
+				}
+			}
+			vi.stubGlobal("Worker", CheckingWorker);
+			return got;
+		};
+		const loading = (o: { webgpu?: boolean } = {}) => {
+			const loads: GpuProbe[] = [];
+			const c = new OcrClient({
+				load: async (gpu) => {
+					loads.push(gpu);
+					return { packs: {}, set: "f16" as const };
+				},
+				loadFiles: async () => ({ manifest: new ArrayBuffer(0), files: {} }),
+				cacheName: null,
+				source: "",
+				...o,
+			});
+			return { c, loads };
+		};
 
-	it("stops the worker a WebGPU check started, once nothing else asks", async () => {
-		const c = client();
-		expect((await c.probe()).webgpu).toBe(true);
-		await vi.advanceTimersByTimeAsync(31_000);
-		expect(c.running).toBe(false);
+		it("is asked once, first: its answer picks the packs read and goes to the worker, which asks for none again", async () => {
+			const got = checking();
+			const { c, loads } = loading();
+			await c.run(job);
+			await c.run(job);
+			const gpu = { webgpu: true, gpu: "acme", f16: true };
+			expect(got.map((r) => r.op)).toEqual(["probe", "init", "job", "job"]);
+			expect(loads).toEqual([gpu]);
+			expect(got[1]).toMatchObject({ op: "init", set: "f16", gpu });
+		});
+
+		it("takes as long as it takes within the open's time: a slow one neither stops the worker nor opens it twice", async () => {
+			const got = checking(15_000);
+			const { c, loads } = loading();
+			const out = c.run(job);
+			// a second picture while the first one's worker opens
+			const next = c.run(job);
+			await vi.advanceTimersByTimeAsync(16_000);
+			expect((await out).ok).toBe(true);
+			expect((await next).ok).toBe(true);
+			expect(FakeWorker.made).toHaveLength(1);
+			expect(loads).toHaveLength(1);
+			expect(got.map((r) => r.op)).toEqual(["probe", "init", "job", "job"]);
+		});
+
+		it("is not asked with WebGPU off: the packs and the worker run without a GPU", async () => {
+			const got = checking();
+			const { c, loads } = loading({ webgpu: false });
+			await c.run(job);
+			expect(got.map((r) => r.op)).toEqual(["init", "job"]);
+			expect(loads).toEqual([{ webgpu: false, f16: false }]);
+			expect(got[0]).toMatchObject({ gpu: { webgpu: false, f16: false } });
+		});
 	});
 });
 

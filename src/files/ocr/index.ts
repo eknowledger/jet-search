@@ -3,7 +3,6 @@ import type { FileUnit } from "../readers/types";
 import { OCR_KEEP_CONF } from "./cache";
 import { OcrClient } from "./client";
 import type { OcrEstimate } from "./estimate";
-import type { GpuProbe } from "./gpu-probe";
 import {
 	installedPacks,
 	installPacks,
@@ -147,20 +146,13 @@ export class Ocr {
 		this.client = null;
 	}
 
-	/** What the OCR worker finds of WebGPU (null: the check failed). */
-	private gpu(): Promise<GpuProbe | null> {
-		return this.worker()
-			.probe()
-			.catch(() => null);
-	}
-
 	private worker(): OcrClient {
 		this.client ??= new OcrClient({
 			cacheName: `jet-search-ocr-${this.vaultId}`,
 			fixedShapes: false,
 			// Only the packs this vault's languages read with, of the set this machine reads with.
-			load: async () => {
-				const open = packsToOpen(await this.installed(), this.plan(this.langs), await this.gpu());
+			load: async (gpu) => {
+				const open = packsToOpen(await this.installed(), this.plan(this.langs), gpu);
 				const packs: Record<string, PackBytes> = {};
 				for (const id of open.ids) packs[id] = await readPack(this.host, id);
 				return { packs, set: open.set };

@@ -1,0 +1,55 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { GpuProbe } from "../../../src/files/ocr/gpu-probe";
+import type { EngineScope } from "../../../src/files/ocr/lanes";
+import type { PackSet } from "../../../src/files/ocr/packs";
+import type { OcrRequest } from "../../../src/files/ocr/protocol";
+import { openLanes } from "../../../src/files/ocr/worker-open";
+
+/** No engine runs here: the lanes are only opened. */
+const scope: EngineScope = { run: () => undefined, moduleUrl: () => "blob:none", revoke: () => undefined };
+const reload = async () => new Map<string, Uint8Array>();
+
+const init = (set: PackSet, gpu: GpuProbe, packs: Extract<OcrRequest, { op: "init" }>["packs"] = {}) =>
+	({ op: "init", packs, set, gpu, cacheName: null }) as const;
+
+const withF16: GpuProbe = { webgpu: true, gpu: "acme", f16: true };
+const withoutF16: GpuProbe = { webgpu: true, gpu: "acme", f16: false };
+const noWebGpu: GpuProbe = { webgpu: false, f16: false };
+
+afterEach(() => {
+	delete (navigator as { gpu?: unknown }).gpu;
+});
+
+describe("the OCR worker's start", () => {
+	it("says PP-OCR does not run on WebGPU with the half-precision packs where the GPU has no shader-f16", async () => {
+		const { caps, lanes } = await openLanes(init("f16", withoutF16), reload, scope);
+		expect(caps).toEqual({ webgpu: false, gpu: "acme", f16: false, packs: [], refused: [] });
+		expect(lanes.onWebGpu).toBe(false);
+	});
+
+	it("says WebGPU where the lanes run on it: half precision with shader-f16, full precision with or without", async () => {
+		const webgpu = async (set: PackSet, gpu: GpuProbe) =>
+			(await openLanes(init(set, gpu), reload, scope)).caps.webgpu;
+		expect(await webgpu("f16", withF16)).toBe(true);
+		expect(await webgpu("f32", withoutF16)).toBe(true);
+		expect(await webgpu("f32", withF16)).toBe(true);
+		expect(await webgpu("f32", noWebGpu)).toBe(false);
+		expect(await webgpu("f16", noWebGpu)).toBe(false);
+	});
+
+	it("runs with the client's WebGPU check: it asks for no adapter of its own", async () => {
+		const requestAdapter = vi.fn(async () => null);
+		Object.defineProperty(navigator, "gpu", { value: { requestAdapter }, configurable: true });
+		const { caps } = await openLanes(init("f32", withF16), reload, scope);
+		expect(caps).toMatchObject({ webgpu: true, gpu: "acme", f16: true });
+		expect(requestAdapter).not.toHaveBeenCalled();
+	});
+
+	it("opens only the packs that pass their check, and says why one was refused", async () => {
+		const bad = { manifest: new ArrayBuffer(4), files: {} };
+		const { caps } = await openLanes(init("f32", withF16, { photo: bad }), reload, scope);
+		expect(caps.packs).toEqual([]);
+		expect(caps.refused.map((r) => r.id)).toEqual(["photo"]);
+		expect(caps.refused[0]?.message).toBeTruthy();
+	});
+});

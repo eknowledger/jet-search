@@ -6,15 +6,16 @@
  */
 import { IdbOcrCache } from "./cache";
 import { OcrCore } from "./core";
-import { NO_GPU, probeHere } from "./gpu-probe";
+import { probeHere } from "./gpu-probe";
 import { makeDecoder } from "./image";
-import { WorkerLanes, workerScope } from "./lanes";
+import { type WorkerLanes, workerScope } from "./lanes";
 import { openPack } from "./packs";
-import { type OpenPacks, PackAsks } from "./pack-files";
+import { PackAsks } from "./pack-files";
 import { PACK_PINS } from "./pins";
 import { pdfPages } from "./pdfpage";
 import { rangeSource, xhrRange } from "../pool/source";
 import type { OcrCaps, OcrMessage, OcrRequest } from "./protocol";
+import { openLanes } from "./worker-open";
 
 type Scope = {
 	onmessage: ((e: MessageEvent<OcrRequest>) => void) | null;
@@ -52,23 +53,9 @@ const asks = new PackAsks(
 );
 
 const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> => {
-	const open: OpenPacks = new Map();
-	const refused: OcrCaps["refused"] = [];
-	for (const [id, pack] of Object.entries(req.packs)) {
-		try {
-			open.set(id, await openPack(id, pack));
-		} catch (e) {
-			refused.push({ id, message: e instanceof Error ? e.message : String(e) });
-		}
-	}
-	const gpu = req.webgpu === false ? NO_GPU : await probeHere();
+	const opened = await openLanes(req, asks.reload, workerScope());
 	lanes?.close();
-	lanes = new WorkerLanes(
-		open,
-		{ webgpu: gpu.webgpu, f16: gpu.f16, set: req.set, fixedShapes: req.fixedShapes ?? false },
-		asks.reload,
-		workerScope(),
-	);
+	lanes = opened.lanes;
 	const l = lanes;
 	core = new OcrCore(
 		l,
@@ -78,7 +65,7 @@ const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> 
 		// Scanned PDF pages: read here by ranges, never on the main thread.
 		pdfPages((url, size) => rangeSource(xhrRange, url, size)),
 	);
-	return { webgpu: l.onWebGpu, gpu: gpu.gpu, f16: gpu.f16, packs: [...open.keys()], refused, hiddenNode };
+	return { ...opened.caps, hiddenNode };
 };
 
 scope.onmessage = (e) => {
