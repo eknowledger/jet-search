@@ -59,12 +59,15 @@ const itemOf = (v: Vault, path: string): DocItem => items(v).find((i) => i.path 
 
 /**
  * A store that dies at its `killAt`-th operation: before it (nothing written) or after it (written). With
- * a folder of postings files, each file created, opened or removed is an operation too, and a death drops
- * the window's open files (a file being written stays as far as it got).
+ * a folder of postings files, each file created, opened or removed, and each write to a file and its
+ * flush, is an operation too, and a death drops the window's open files (a file being written stays as
+ * far as it got, cut short).
  */
 const killable = (inner: DocStore, killAt: number, after: boolean, dir: ReturnType<typeof memoryDir> | null) => {
 	let ops = 0;
 	let dead = false;
+	/** Whether the death came at a write to a file or its flush (a file left cut short). */
+	let inWrite = false;
 	let onDeath: () => void = () => {};
 	const died = new Promise<void>(
 		(res) =>
@@ -97,14 +100,34 @@ const killable = (inner: DocStore, killAt: number, after: boolean, dir: ReturnTy
 		clear: wrap(inner.clear),
 		close: () => inner.close(),
 	};
-	const files: FileDir | null = dir && {
-		names: wrap(dir.names),
-		create: wrap(dir.create),
-		open: wrap(dir.open),
-		remove: wrap(dir.remove),
-	};
+	/** A write or flush of a file, an operation done at once (no promise). */
+	const step =
+		<A extends unknown[]>(fn: (...a: A) => void) =>
+		(...a: A): void => {
+			if (dead) return;
+			ops++;
+			if (ops === killAt) {
+				if (after) fn(...a);
+				dead = true;
+				inWrite = true;
+				onDeath();
+				return;
+			}
+			fn(...a);
+		};
+	const create = dir && wrap(dir.create);
+	const files: FileDir | null = dir &&
+		create && {
+			names: wrap(dir.names),
+			async create(name) {
+				const f = await create(name);
+				return { write: step(f.write), flush: step(f.flush), close: f.close };
+			},
+			open: wrap(dir.open),
+			remove: wrap(dir.remove),
+		};
 	const store = files ? withPostingFiles(killed, postingFiles(files)) : killed;
-	return { store, died, ops: () => ops, dead: () => dead };
+	return { store, died, ops: () => ops, dead: () => dead, inWrite: () => inWrite };
 };
 
 /** How files are read: by the router itself (one at a time), or by an extraction pool of three. */
@@ -237,6 +260,7 @@ describe.each([
 		const r = rng(2026);
 		const points: string[] = [];
 		let kills = 0;
+		let cut = 0;
 		for (let k = 0; k < 100; k++) {
 			const at = 1 + Math.floor(r() * total);
 			const after = r() < 0.5;
@@ -247,6 +271,7 @@ describe.each([
 			const ks = killable(idbDocStore("chaos", factory), at, after, dir);
 			await session(routerOn(ks.store, v, ks.dead), v, ks.died);
 			if (ks.dead()) kills++;
+			if (ks.inWrite()) cut++;
 			// Just after the crash, every segment the database names has its postings, whole.
 			await expectWhole(factory, dir);
 			// Down: the vault changes while nothing listens.
@@ -263,5 +288,7 @@ describe.each([
 		// Every point is inside a run (a run that never reached its point would prove nothing). With a pool
 		// the order of reads, and so the count of store operations, varies a little from run to run.
 		expect(kills).toBeGreaterThanOrEqual(m === "pool" ? 95 : 100);
+		// With files, some deaths leave a file cut short in the middle of its writes.
+		if (where === "files") expect(cut).toBeGreaterThan(0);
 	}, 120_000);
 });
