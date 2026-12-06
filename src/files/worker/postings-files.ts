@@ -16,7 +16,9 @@ import { wait } from "./timers";
  * is on disk before their files are removed. A file still open (in this window until a merge lets go of
  * it, or in another window reading the index) cannot be removed: it is tried again at the next removal
  * and the next open. A file held by a handle that writes it is never taken for a missing one (the index
- * is not opened while it stays held); one that is there but cannot be read is left out as one cut short.
+ * is not opened while it stays held); one that is there but cannot be read is left out as one cut short,
+ * unless none of the files tried could be read (a failure of the storage that may pass: the index is not
+ * opened, and is tried again).
  */
 
 /** A file opened to read: its size, and reads at a position. */
@@ -43,8 +45,8 @@ export type PostingFiles = {
 	/** Write segment `id`'s postings with `check`, flushed before it resolves; `pace` gives queries turns. */
 	write(id: number, postings: PostingSource, check: number, pace: () => Promise<void>): Promise<void>;
 	/**
-	 * Segment `id`'s postings read from its file: null when it is missing, cannot be read or is not these
-	 * postings (thrown while a handle that writes it holds it).
+	 * Segment `id`'s postings read from its file: null when it is missing or is not these postings. Thrown
+	 * while a handle that writes it holds it, and as `UnreadableFile` when it is there but cannot be read.
 	 */
 	open(id: number, byteLength: number, check: number): Promise<PostingSource | null>;
 	/** The segments with a file. */
@@ -63,6 +65,13 @@ const WRITE_BYTES = 1 << 20;
 
 /** A file refused because a handle that writes it holds it (the one refusal tried again). */
 const heldError = (e: unknown): boolean => e instanceof DOMException && e.name === "NoModificationAllowedError";
+
+/** A postings file that is there but cannot be read: refused for another reason, or its trailer unreadable. */
+export class UnreadableFile extends Error {
+	constructor(cause: unknown) {
+		super("Jet Search: a files index postings file cannot be read", { cause });
+	}
+}
 
 const nameOf = (id: number): string => `${id}.postings`;
 const idOf = (name: string): number | null => {
@@ -133,10 +142,9 @@ export const postingFiles = (dir: FileDir, buffer = new ReadBuffer()): PostingFi
 			try {
 				file = await dir.open(nameOf(id));
 			} catch (e) {
-				// Held by a handle that writes it: thrown, its segment kept. Any other refusal (damaged storage)
-				// is a file that cannot be read: as one cut short, its segment's files are read again.
-				if (heldError(e)) throw e;
-				return null;
+				// Held by a handle that writes it: thrown as it is, its segment kept. Any other refusal (damaged
+				// storage, or a failure that passes) is a file that cannot be read.
+				throw heldError(e) ? e : new UnreadableFile(e);
 			}
 			if (!file) return null;
 			const t = new Uint8Array(TRAILER);
@@ -146,8 +154,9 @@ export const postingFiles = (dir: FileDir, buffer = new ReadBuffer()): PostingFi
 					file.size === byteLength + TRAILER &&
 					file.read(t, byteLength) === TRAILER &&
 					t.join() === trailer(byteLength, check).join();
-			} catch {
-				ok = false;
+			} catch (e) {
+				file.close();
+				throw new UnreadableFile(e);
 			}
 			if (ok) return filePostings(file, byteLength, buffer);
 			file.close();
@@ -178,6 +187,12 @@ const OPEN_TRIES = 3;
  */
 const BUSY_WAIT_MS = 100;
 
+/** A file that cannot be read as none; any other failure thrown. */
+const keptIfUnreadable = (e: unknown): null => {
+	if (e instanceof UnreadableFile) return null;
+	throw e;
+};
+
 /** Every segment's postings opened there let go of (an open read again, or given up). */
 const closeAll = (o: Opened): void => {
 	for (const s of o.segments.values()) s.postings?.close();
@@ -195,26 +210,39 @@ const wantedOf = (buffer: ArrayBuffer): { byteLength: number; check: number } | 
 
 /**
  * `store` with its segments' postings in `files`: each commit's written and flushed before it, those of
- * the segments it removes removed after it; read from their files at open, a file missing or not its
- * segment's, or a segment whose buffer cannot be read, given as no postings (the segment is then left
- * out and its files read again). Files no live segment names are orphans, which the writer removes.
+ * the segments it removes removed after it; read from their files at open, a file missing, not its
+ * segment's or that cannot be read (while some others can), or a segment whose buffer cannot be read,
+ * given as no postings (the segment is then left out and its files read again). Files no live segment
+ * names are orphans, which the writer removes.
  */
 export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore => {
 	/**
-	 * Postings of each current segment opened from its file; false when one is missing or cannot be read
-	 * (thrown while one is held by a handle that writes it).
+	 * Postings of each current segment opened from its file; false when one is missing or cannot be read.
+	 * Thrown while one is held by a handle that writes it, and when none of those tried could be read: a
+	 * failure that refuses every file at once is not taken for damaged files, whose segments would be dropped.
 	 */
 	const attach = async (o: Opened): Promise<boolean> => {
 		let all = true;
+		let tried = 0;
+		const unreadable: UnreadableFile[] = [];
 		for (const [id, s] of o.segments) {
 			if (s.postings) continue;
 			// A buffer of an earlier layout holds its postings (it is rewritten at open); one that cannot be
 			// read has none, and is left out.
 			const want = wantedOf(s.buffer);
 			if (!want) continue;
-			s.postings = await files.open(id, want.byteLength, want.check);
+			tried++;
+			try {
+				s.postings = await files.open(id, want.byteLength, want.check);
+			} catch (e) {
+				if (!(e instanceof UnreadableFile)) throw e;
+				unreadable.push(e);
+				s.postings = null;
+			}
 			all &&= !!s.postings;
 		}
+		const [first] = unreadable;
+		if (first && unreadable.length === tried) throw first;
 		return all;
 	};
 	return {
@@ -270,7 +298,9 @@ export const withPostingFiles = (store: DocStore, files: PostingFiles): DocStore
 			await files.remove(c.deleteSegments ?? []);
 			const opened = new Map<number, PostingSource>();
 			for (const p of puts) {
-				const src = p.postings && (await files.open(p.id, p.postings.byteLength, p.check));
+				// One that cannot be read is kept in memory, as it was written.
+				const src =
+					p.postings && (await files.open(p.id, p.postings.byteLength, p.check).catch(keptIfUnreadable));
 				if (src) opened.set(p.id, src);
 			}
 			return opened;

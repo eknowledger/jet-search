@@ -7,6 +7,7 @@ import {
 	type FileDir,
 	postingFiles,
 	postingsCheck,
+	UnreadableFile,
 	withoutPostingFiles,
 	withPostingFiles,
 } from "../../src/files/worker/postings-files";
@@ -48,7 +49,7 @@ describe("postings files", () => {
 		expect(postingsCheck(DocSegment.of(buildDocSegment(corpus(9, 20).files)).buffer)).toBe(check);
 	});
 
-	it("are none, and let go of, when their trailer cannot be read", async () => {
+	it("are refused as unreadable, and let go of, when their trailer cannot be read", async () => {
 		const dir = memoryDir();
 		const files = postingFiles(dir);
 		await files.write(3, memoryPostings(bytes), check, pace);
@@ -65,7 +66,7 @@ describe("postings files", () => {
 				}
 			);
 		};
-		expect(await files.open(3, bytes.length, check)).toBeNull();
+		await expect(files.open(3, bytes.length, check)).rejects.toBeInstanceOf(UnreadableFile);
 		expect(dir.held("3.postings")).toBe(false);
 	});
 
@@ -566,10 +567,29 @@ describe("a files index with its postings in the origin's private file system", 
 		expect(search(r)).toEqual(answers);
 		expect(t.db.manifest?.segments).not.toContain(lost);
 		r.stop();
-		fs.fail.add("read");
-		const all = await withPostingFiles(t.db, postingFiles(dir)).open();
-		expect([...all.segments.values()].every((s) => s.postings === null)).toBe(true);
 		expect(fs.counts.closed).toBe(fs.counts.opened);
+	});
+
+	it("does not open, dropping nothing, when every file is refused or its trailer cannot be read", async () => {
+		const { fs, t, store, answers, live } = await built();
+		const dir = (await opfsDir("vault")) as FileDir;
+		// A failure that passes refuses every file at once: not taken for damaged files, the open is tried again.
+		const refused: FileDir = { ...dir, open: () => Promise.reject(new DOMException("busy", "UnknownError")) };
+		t.reads.n = 0;
+		await expect(t.router({}, withPostingFiles(t.db, postingFiles(refused))).open()).rejects.toThrow(
+			/cannot be opened/,
+		);
+		fs.fail.add("read");
+		await expect(t.router({}, store()).open()).rejects.toThrow(/cannot be opened/);
+		expect(t.db.manifest?.segments).toEqual(live);
+		expect([...t.db.segments.keys()]).toEqual(expect.arrayContaining(live));
+		expect(t.reads.n).toBe(0);
+		expect(fs.counts.closed).toBe(fs.counts.opened);
+		// The failure passed: the next window opens it whole, nothing read again.
+		fs.fail.delete("read");
+		const again = await t.index(t.router({}, store()));
+		expect(t.reads.n).toBe(0);
+		expect(search(again)).toEqual(answers);
 	});
 
 	it("opens a file let go of between two tries, nothing read again", async () => {
