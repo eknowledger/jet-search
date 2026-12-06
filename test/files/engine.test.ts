@@ -431,8 +431,8 @@ describe("files engine updates", () => {
 			}
 		return out;
 	})();
-	const answers = (e: DocEngine): string[] =>
-		queries.map((q) =>
+	const answers = (e: DocEngine, of: readonly string[] = queries): string[] =>
+		of.map((q) =>
 			JSON.stringify(
 				search(e, q, { limit: 10 }).map((h) => [h.fileId, h.units.map((u) => u.n), h.score.toFixed(4)]),
 			),
@@ -477,6 +477,34 @@ describe("files engine updates", () => {
 		mem.merge(true);
 		onFiles.merge(true);
 		const [a, b] = [mem.segments[0], onFiles.segments[0]] as [DocSegment, DocSegment];
+		expect(bytes({ head: b.buffer, postings: b.postings })).toEqual(
+			bytes({ head: a.buffer, postings: a.postings }),
+		);
+		expect(answers(onFiles)).toEqual(before);
+	});
+
+	it("merges parts read from files to the bytes a merge in memory writes, with queries between its steps", () => {
+		const mem = new DocEngine();
+		for (let i = 0; i < files.length; i += 6) mem.add(files.slice(i, i + 6));
+		const before = answers(mem);
+		const onFiles = new DocEngine();
+		onFiles.load(mem.save());
+		const buffer = new ReadBuffer();
+		for (const seg of onFiles.segments) {
+			const bytes = readView(seg.postings, 0, seg.postings.byteLength).slice();
+			seg.usePostings(filePostings(countingFile(bytes), bytes.length, buffer));
+		}
+		mem.merge(true);
+		// Each query between the steps reads lists into the buffer the parts share, and skips postings.
+		const g = onFiles.mergeSteps(true, 20);
+		let steps = 0;
+		for (let step = g.next(); !step.done; step = g.next()) {
+			const k = steps++ % queries.length;
+			expect(answers(onFiles, [queries[k] as string])).toEqual([before[k]]);
+		}
+		expect(steps).toBeGreaterThan(10);
+		const [a, b] = [mem.segments[0], onFiles.segments[0]] as [DocSegment, DocSegment];
+		expect(onFiles.segments).toHaveLength(1);
 		expect(bytes({ head: b.buffer, postings: b.postings })).toEqual(
 			bytes({ head: a.buffer, postings: a.postings }),
 		);
