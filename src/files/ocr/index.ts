@@ -2,7 +2,7 @@ import type { App } from "obsidian";
 import type { FileUnit } from "../readers/types";
 import { OCR_KEEP_CONF } from "./cache";
 import { OcrClient } from "./client";
-import { estimateOcr, type OcrCounts, type OcrEstimate } from "./estimate";
+import type { OcrEstimate } from "./estimate";
 import type { GpuProbe } from "./gpu-probe";
 import {
 	installedPacks,
@@ -14,7 +14,7 @@ import {
 	removePacks,
 } from "./install";
 import { DEFAULT_LANGS, type LangPlan, langPlan } from "./langs";
-import { offerSet, packsToOpen } from "./pack-set";
+import { packsToOpen } from "./pack-set";
 import { PACK_BASE, type PackBytes } from "./packs";
 import { PACK_PINS } from "./pins";
 import type { OcrOutcome } from "./protocol";
@@ -24,9 +24,8 @@ import { type Idle, type OcrItem, type OcrProgress, OcrQueue } from "./queue";
  * OCR for Files, behind one switch ("Search text in scans and images"): what the pool and the window call.
  *
  *   const ocr = new Ocr(app, pluginDir, vaultId);
- *   const e = await ocr.estimate({ pages, images }, langs);   // before anything is downloaded
- *   confirmText(e)                                            // "Found 12 scanned pages and 3 images. Download 37.5 MB?"
- *   await ocr.install(e.packs, onProgress, signal);           // after the user confirms
+ *   const o = ocrOffer({ pages, images }, langs, { installed: await ocr.installed(), set }); // before anything is downloaded
+ *   await ocr.install(o.packs, onProgress, signal);           // after the user confirms
  *   const q = ocr.queue({ langs, idle, onResult, onProgress }); q.add(items); q.start();
  *   q.pause(); q.resume(); q.progress();                     // the progress line
  *   ocrUnit(item, outcome)                                    // the FileUnit to index, or null
@@ -34,7 +33,7 @@ import { type Idle, type OcrItem, type OcrProgress, OcrQueue } from "./queue";
  * A scanned PDF page's item: `{ path, unit: page, label: "page 7", source: "pdf-page", image: async () =>
  * fromScanImage(pageImages(bytes, 7)[0]) }` (JPEG, JPEG 2000 and raw gray; the page is turned upright here).
  *
- * Nothing here runs until called; no worker starts and nothing is fetched before `estimate` or `queue`.
+ * Nothing here runs until called; no worker starts and nothing is fetched before `install` or `queue`.
  */
 
 export { ActivityIdle, OcrQueue, PICTURE_TIME_MS } from "./queue";
@@ -107,20 +106,6 @@ export class Ocr {
 
 	installed(): Promise<Set<string>> {
 		return installedPacks(this.host);
-	}
-
-	/**
-	 * The confirm's numbers: pages and images, the packs to download (of the set offered here) and their
-	 * size, and the time as a range. Probes WebGPU in the OCR worker the first time (no packs needed for that).
-	 */
-	async estimate(counts: OcrCounts, langs: readonly string[] = DEFAULT_LANGS): Promise<OcrEstimate> {
-		const installed = await this.installed();
-		const gpu = await this.gpu();
-		return estimateOcr(counts, this.plan(langs), {
-			installed,
-			webgpu: gpu?.webgpu ?? null,
-			set: offerSet(installed, gpu),
-		});
 	}
 
 	/** Downloads and keeps the packs (after the user confirmed); the packs installed now. */

@@ -13,7 +13,7 @@ import { packsFor, route, routePacks } from "./route";
 const runsF16 = (gpu: GpuProbe | null): boolean => !!gpu?.webgpu && gpu.f16;
 
 /** The packs the vault's pages and pictures are read with, in a set. */
-export const setPacks = (plan: LangPlan, set: PackSet): string[] => [
+const setPacks = (plan: LangPlan, set: PackSet): string[] => [
 	...new Set([...routePacks(route("pdf-page", plan), set), ...routePacks(route("image", plan), set)]),
 ];
 
