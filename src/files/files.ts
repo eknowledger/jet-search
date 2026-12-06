@@ -1,5 +1,5 @@
 import { type App, type PaneType, Platform, type TAbstractFile, TFile } from "obsidian";
-import { fail } from "../diag/diag";
+import { fail, noted } from "../diag/diag";
 import { excluder } from "../index/gather";
 import { DocFeeder, wanted } from "./discovery/feeder";
 import { type BlockStat, onlineOnly } from "./discovery/online";
@@ -157,7 +157,12 @@ export class JetFiles {
 			this.retryAt = 0;
 			this.openError = null;
 			await this.syncMeaning().catch(() => undefined);
-			this.onOpened?.();
+			// Only an open that failed ends the worker: a failure of the work started now is noted.
+			try {
+				this.onOpened?.();
+			} catch (e) {
+				noted("files.opened", e);
+			}
 			return s;
 		});
 		this.opened = opened;

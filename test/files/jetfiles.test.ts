@@ -213,6 +213,17 @@ describe("an index that did not open", () => {
 		expect(diag.problems).toEqual([expect.objectContaining({ code: "files.open" })]);
 	});
 
+	it("is not counted when the work started once it opened fails: that is noted, and the worker kept", async () => {
+		const { files, seen } = onStandIn(["opens"]);
+		files.onOpened = () => {
+			throw new Error("scan and image search did not start");
+		};
+		expect(await answers(files.search("walnut"))).toBe(true);
+		expect(await answers(files.skipped())).toBe(true);
+		expect(seen).toMatchObject({ opens: 1, stops: 0, running: true });
+		expect(diag.problems).toEqual([expect.objectContaining({ code: "files.opened", level: "warn" })]);
+	});
+
 	it("is not counted as a failure when Files was turned off while it opened", async () => {
 		const { files, seen } = onStandIn(["fails"]);
 		const use = answers(files.skipped());
