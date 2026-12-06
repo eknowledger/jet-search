@@ -9,10 +9,12 @@ import type { Commit, DocStore, Opened } from "./store";
  * a check of the segment's buffer, so a file cut short, or another segment's, is never read as its own.
  *
  * The writer writes and flushes a segment's file before the commit that names it: a crash leaves a file
- * no commit names (removed at the next open), never a commit naming a missing or partial file. A segment
- * id is never used twice, so no file is written over. A file still open (in this window until a merge
- * lets go of it, or in another window reading the index) cannot be removed: it is tried again at the
- * next removal and the next open.
+ * no commit names (removed at the next open), never a commit naming a missing or partial file. No file
+ * a stored segment names is written over: a new segment's id goes on past every id stored, and a segment
+ * rewritten from an earlier layout keeps its id but named no file before. A commit that removes segments
+ * is on disk before their files are removed. A file still open (in this window until a merge lets go of
+ * it, or in another window reading the index) cannot be removed: it is tried again at the next removal
+ * and the next open. A file that is there but cannot be opened is never taken for a missing one.
  */
 
 /** A file opened to read: its size, and reads at a position. */
