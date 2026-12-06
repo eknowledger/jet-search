@@ -62,6 +62,18 @@ describe("the files index store", () => {
 		(newer as IDBDatabase).close();
 	});
 
+	it("says when a newer version of the plugin took its database, so the window that cannot write any more ends", async () => {
+		const factory = new IDBFactory();
+		let closed = 0;
+		const store = idbDocStore("vault", factory, () => closed++);
+		await store.commit({ manifest: manifest([]) });
+		expect(closed).toBe(0);
+		const newer = await openAs(factory, "jet-docs/vault", 99);
+		expect(newer).not.toBe("blocked");
+		expect(closed).toBe(1);
+		(newer as IDBDatabase).close();
+	});
+
 	it("waits for an older version that holds its database, then says so, and opens once it is let go", async () => {
 		const factory = new IDBFactory();
 		const older = await openAs(factory, "jet-docs/vault", 1);

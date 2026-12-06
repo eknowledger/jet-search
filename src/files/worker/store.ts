@@ -213,14 +213,23 @@ const openDb = (factory: IDBFactory, name: string, gone: () => void): Promise<ID
 		};
 	});
 
-export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB): DocStore => {
+/**
+ * The vault's store in IndexedDB. `onClosed` is told when a newer version took the database (its
+ * connection closed): this window can write no more, and its worker should end, letting go of the
+ * writer's lock.
+ */
+export const idbDocStore = (vaultId: string, factory: IDBFactory = indexedDB, onClosed?: () => void): DocStore => {
 	const name = `${DB_PREFIX}/${vaultId}`;
 	let db: Promise<IDBDatabase> | null = null;
 	const forget = (): void => {
 		db = null;
 	};
+	const gone = (): void => {
+		forget();
+		onClosed?.();
+	};
 	const get = (): Promise<IDBDatabase> =>
-		(db ??= openDb(factory, name, forget).catch((e: unknown) => {
+		(db ??= openDb(factory, name, gone).catch((e: unknown) => {
 			forget();
 			throw e;
 		}));

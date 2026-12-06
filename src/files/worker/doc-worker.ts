@@ -46,7 +46,10 @@ const writerLock = (name: string): Promise<boolean> => {
 const storeFor = async (vaultId: string): Promise<DocStore> => {
 	if (typeof indexedDB === "undefined") return memoryDocStore();
 	const dir = await opfsDir(vaultId);
-	const store = idbDocStore(vaultId);
+	// Its database taken by a newer version: this worker can write no more, and the main thread ends it.
+	const store = idbDocStore(vaultId, indexedDB, () =>
+		scope.postMessage({ event: "ended", reason: "Jet Search: a newer version of the plugin took the files index" }),
+	);
 	return dir ? withPostingFiles(store, postingFiles(dir)) : withoutPostingFiles(store);
 };
 

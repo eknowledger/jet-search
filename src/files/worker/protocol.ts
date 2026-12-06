@@ -202,8 +202,11 @@ export type DocEnvelope = { id: number; req: DocRequest } | DocAskAnswer;
 /** Doc worker to main thread: an answer, an ask of its own, or news of the index (progress, pause, a commit). */
 export type DocAnswer = { id: number; result?: unknown; error?: string } | DocAsk | DocEvent;
 
-/** Sent when the index's state moves on (at most a few times a second, and once when the work stops). */
-export type DocEvent = { event: "progress"; stats: DocStats };
+/**
+ * Sent when the index's state moves on (at most a few times a second, and once when the work stops), or
+ * when the worker cannot go on (its database taken by a newer version): the main thread then ends it.
+ */
+export type DocEvent = { event: "progress"; stats: DocStats } | { event: "ended"; reason: string };
 
 /**
  * The doc worker asks the main thread to read a file it could not fetch (below 50 MB), or, before a read,

@@ -60,4 +60,33 @@ describe("the files worker's life", () => {
 			[false, 1],
 		]);
 	});
+
+	it("ends a worker that says it cannot go on, and the next call starts a new one", async () => {
+		const workers: StandIn[] = [];
+		class StandIn {
+			onmessage: ((e: { data: unknown }) => void) | null = null;
+			onerror: unknown = null;
+			ended = false;
+			constructor() {
+				workers.push(this);
+			}
+			postMessage(): void {}
+			terminate(): void {
+				this.ended = true;
+			}
+		}
+		vi.stubGlobal("Worker", StandIn);
+		vi.stubGlobal("URL", { createObjectURL: () => "blob:files", revokeObjectURL: () => undefined });
+		const c = new DocClient();
+		const crashes: string[] = [];
+		c.onCrash = (m) => crashes.push(m);
+		const waiting = c.stats();
+		workers[0]?.onmessage?.({ data: { event: "ended", reason: "a newer version took the database" } });
+		await expect(waiting).rejects.toThrow(/stopped/);
+		expect(workers[0]?.ended).toBe(true);
+		expect(c.running).toBe(false);
+		expect(crashes).toEqual(["a newer version took the database"]);
+		void c.stats().catch(() => undefined);
+		expect(workers.length).toBe(2);
+	});
 });

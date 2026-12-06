@@ -52,7 +52,7 @@ export class DocClient {
 	private id = 0;
 	private seq = 0;
 	private readonly pending = new Map<number, Pending>();
-	/** Called when the worker fails (it is stopped; the next call starts another). */
+	/** Called when the worker fails or cannot go on (it is stopped; the next call starts another). */
 	onCrash: ((message: string) => void) | null = null;
 	/** Called when a new worker starts (it needs opening and a catch-up). */
 	onStart: (() => void) | null = null;
@@ -187,6 +187,12 @@ export class DocClient {
 		);
 	}
 
+	/** The worker failed, or said it cannot go on: it is stopped, and the next call starts another. */
+	private crashed(message: string): void {
+		this.stop();
+		this.onCrash?.(message);
+	}
+
 	private start(): Worker {
 		if (this.worker) return this.worker;
 		this.url = URL.createObjectURL(new Blob([docSource()], { type: "text/javascript" }));
@@ -194,7 +200,7 @@ export class DocClient {
 		worker.onmessage = (e: MessageEvent<DocAnswer>) => {
 			const m = e.data;
 			if ("ask" in m) return this.ask(worker, m);
-			if ("event" in m) return this.onProgress?.(m.stats);
+			if ("event" in m) return m.event === "progress" ? this.onProgress?.(m.stats) : this.crashed(m.reason);
 			const p = this.pending.get(m.id);
 			if (!p) return;
 			this.pending.delete(m.id);
@@ -204,8 +210,7 @@ export class DocClient {
 		worker.onerror = (e) => {
 			const message = e.message || "worker error";
 			console.error("Jet Search: files worker error", message);
-			this.stop();
-			this.onCrash?.(message);
+			this.crashed(message);
 		};
 		this.worker = worker;
 		this.onStart?.();
