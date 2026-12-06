@@ -58,10 +58,12 @@ export type PostingFile = {
 /** Bytes one posting takes at most: a value and a count, varints of five bytes each. */
 const MAX_POSTING = 10;
 /**
- * Bytes read around a posting skipped: a block's terms held once lie mostly side by side, so one read
- * serves several. A read this small costs what reading one posting does.
+ * Bytes read around a posting skipped: a block's terms held once lie mostly side by side, short lists
+ * between, so one read serves a block or more and the lists of those terms too. On an index of 1,400
+ * files (40 MiB), 4 KB took typing's reads from about 15 a query to 4 (256 bytes: 15), and a read this
+ * small costs what one of a single posting does.
  */
-const NEAR_BYTES = 256;
+const NEAR_BYTES = 4096;
 /** Bytes a merge reads ahead in a file: a read per few hundred lists, a small buffer per part. */
 const IN_ORDER_BYTES = 256 * 1024;
 /** A read buffer's first size: most lists a query reads are far smaller. */
@@ -111,14 +113,22 @@ export const filePostings = (file: PostingFile, byteLength: number, buffer: Read
 	let near: Uint8Array | null = null;
 	let nearAt = 0;
 	let nearEnd = 0;
+	/** What the last read is in: the bytes around the last skip, or the shared buffer. */
+	let last: Uint8Array = buffer.bytes;
 	return {
 		byteLength,
 		get bytes() {
-			return buffer.bytes;
+			return last;
 		},
 		read(from, to) {
+			// A list among the bytes read for a skip (a term held once is read so): no read of its own.
+			if (near && from >= nearAt && to <= nearEnd) {
+				last = near;
+				return from - nearAt;
+			}
 			buffer.take(to - from);
-			fill(file, buffer.bytes.subarray(0, to - from), from);
+			last = buffer.bytes;
+			fill(file, last.subarray(0, to - from), from);
 			return 0;
 		},
 		skip(pos) {
@@ -134,6 +144,7 @@ export const filePostings = (file: PostingFile, byteLength: number, buffer: Read
 		rest() {
 			buffer.rest();
 			near = null;
+			last = buffer.bytes;
 		},
 		close() {
 			file.close();

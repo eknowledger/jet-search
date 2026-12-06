@@ -465,20 +465,11 @@ describe("files engine updates", () => {
 			return { file, bytes: bytes.length };
 		});
 		expect(answers(onFiles)).toEqual(before);
-		// A word no file holds reads nothing; one file's own word, its list (and a few bytes around it).
+		// A word no file holds reads nothing.
 		const read = (): number => opened.reduce((n, f) => n + f.file.bytesRead, 0);
-		let from = read();
+		const from = read();
 		expect(search(onFiles, "zqxjv")).toEqual([]);
 		expect(read()).toBe(from);
-		const own = onFiles.segments.findIndex((seg) => seg.table.lowerBound("file104") < seg.termCount);
-		const seg = onFiles.segments[own] as DocSegment;
-		const t = seg.table.lowerBound("file104");
-		expect(seg.table.term(t)).toBe("file104");
-		from = read();
-		expect(ids(onFiles, "file104")).toEqual([104]);
-		expect(read() - from).toBeGreaterThan(0);
-		expect(read() - from).toBeLessThanOrEqual(seg.table.postingEnd(t) - seg.table.postingStart(t) + 256);
-		expect(read() - from).toBeLessThan(opened.reduce((n, f) => n + f.bytes, 0) / 4);
 		onFiles.rest();
 		expect(buffer.byteLength).toBe(0);
 		expect(answers(onFiles)).toEqual(before);
@@ -490,6 +481,23 @@ describe("files engine updates", () => {
 			bytes({ head: a.buffer, postings: a.postings }),
 		);
 		expect(answers(onFiles)).toEqual(before);
+	});
+
+	it("reads a rare word's list and a few kilobytes around it from a file, not the file", () => {
+		const { files: many } = corpus(11, 400);
+		const e = new DocEngine();
+		e.add(many);
+		const seg = e.segments[0] as DocSegment;
+		const bytes = readView(seg.postings, 0, seg.postings.byteLength).slice();
+		const file = countingFile(bytes);
+		seg.usePostings(filePostings(file, bytes.length, new ReadBuffer()));
+		// A word one file holds once.
+		let t = 0;
+		while (seg.table.df(t) !== 1 || !/^[a-z]{6,}$/.test(seg.table.term(t))) t++;
+		expect(search(e, `${seg.table.term(t)} `).length).toBeGreaterThan(0);
+		expect(file.bytesRead).toBeGreaterThan(0);
+		expect(file.bytesRead).toBeLessThanOrEqual(seg.table.postingEnd(t) - seg.table.postingStart(t) + 2 * 4096);
+		expect(bytes.length).toBeGreaterThan(10 * file.bytesRead);
 	});
 
 	it("answers the same after batches are merged, and after a save and load", () => {

@@ -40,11 +40,14 @@ describe("postings read from a file", () => {
 		expect(src.skip(last)).toBe(bytes.length);
 	});
 
-	it("skips postings side by side from one read", () => {
+	it("skips postings side by side from one read, and reads a short list among them from it too", () => {
 		const file = countingFile(bytes);
 		const src = filePostings(file, bytes.length, new ReadBuffer());
 		let pos = starts[0] as number;
 		for (let i = 0; i < 20; i++) pos = src.skip(pos);
+		expect(file.reads).toBe(1);
+		const [from, to] = [starts[1] as number, starts[2] as number];
+		expect(readView(src, from, to)).toEqual(readView(mem, from, to));
 		expect(file.reads).toBe(1);
 	});
 

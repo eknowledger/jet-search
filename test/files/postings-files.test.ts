@@ -113,7 +113,8 @@ describe("a files index with its postings in files", () => {
 		expect(search(r)).toEqual(search(inMemory));
 		expect(t.db.postings.size).toBe(0);
 		expect(t.onDisk()).toEqual([...(t.db.manifest?.segments ?? [])].sort((a, b) => a - b));
-		// Read from the files: a query reads its lists there.
+		// Read from the files: a query reads its lists there (once the bytes kept from the last are let go).
+		r.engine.rest();
 		const before = t.dir.reads;
 		r.query("walnut");
 		expect(t.dir.reads).toBeGreaterThan(before);
