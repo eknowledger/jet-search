@@ -198,6 +198,8 @@ export class DocClient {
 		this.url = URL.createObjectURL(new Blob([docSource()], { type: "text/javascript" }));
 		const worker = new Worker(this.url, { name: "jet-search-files" });
 		worker.onmessage = (e: MessageEvent<DocAnswer>) => {
+			// A worker already ended may still have had a word on its way: it never ends the one running now.
+			if (this.worker !== worker) return;
 			const m = e.data;
 			if ("ask" in m) return this.ask(worker, m);
 			if ("event" in m) return m.event === "progress" ? this.onProgress?.(m.stats) : this.crashed(m.reason);
@@ -208,6 +210,7 @@ export class DocClient {
 			else p.resolve(m.result);
 		};
 		worker.onerror = (e) => {
+			if (this.worker !== worker) return;
 			const message = e.message || "worker error";
 			console.error("Jet Search: files worker error", message);
 			this.crashed(message);

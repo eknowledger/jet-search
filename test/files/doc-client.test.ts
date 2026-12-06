@@ -89,4 +89,38 @@ describe("the files worker's life", () => {
 		void c.stats().catch(() => undefined);
 		expect(workers.length).toBe(2);
 	});
+
+	it("does not end the worker it runs now for an ended worker's last word", async () => {
+		const workers: StandIn[] = [];
+		class StandIn {
+			onmessage: ((e: { data: unknown }) => void) | null = null;
+			onerror: ((e: { message: string }) => void) | null = null;
+			ended = false;
+			constructor() {
+				workers.push(this);
+			}
+			postMessage(): void {}
+			terminate(): void {
+				this.ended = true;
+			}
+		}
+		vi.stubGlobal("Worker", StandIn);
+		vi.stubGlobal("URL", { createObjectURL: () => "blob:files", revokeObjectURL: () => undefined });
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const c = new DocClient();
+		const crashes: string[] = [];
+		c.onCrash = (m) => crashes.push(m);
+		void c.stats().catch(() => undefined);
+		workers[0]?.onmessage?.({ data: { event: "ended", reason: "this window now writes the files index" } });
+		const waiting = c.stats();
+		// The first worker's messages and errors still on their way when it was ended.
+		workers[0]?.onmessage?.({ data: { event: "ended", reason: "a newer version took the database" } });
+		workers[0]?.onerror?.({ message: "worker error" });
+		expect(workers.map((w) => w.ended)).toEqual([true, false]);
+		expect(c.running).toBe(true);
+		expect(crashes).toEqual(["this window now writes the files index"]);
+		c.stop();
+		await expect(waiting).rejects.toThrow(/stopped/);
+		vi.restoreAllMocks();
+	});
 });
