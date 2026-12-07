@@ -60,7 +60,9 @@ const asks = new PackAsks(
 );
 
 const init = async (req: Extract<OcrRequest, { op: "init" }>): Promise<OcrCaps> => {
-	const opened = await openLanes(req, asks.reload, workerScope(), gpu.take());
+	const opened = await openLanes(req, asks.reload, workerScope(), gpu.take(), (ms) =>
+		scope.postMessage({ op: "rest", ms }),
+	);
 	lanes?.close();
 	lanes = opened.lanes;
 	const l = lanes;

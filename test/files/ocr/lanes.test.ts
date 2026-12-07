@@ -1,7 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Decoded } from "../../../src/files/ocr/core";
 import type { GpuAdapter } from "../../../src/files/ocr/gpu-probe";
-import { type EngineScope, type Ort, type OrtSessionOptions, WorkerLanes } from "../../../src/files/ocr/lanes";
+import {
+	type EngineScope,
+	GPU_SETTLE_MS,
+	type Ort,
+	type OrtSessionOptions,
+	WorkerLanes,
+} from "../../../src/files/ocr/lanes";
 import type { OpenPacks } from "../../../src/files/ocr/pack-files";
 import { inSet, type PackSet } from "../../../src/files/ocr/packs";
 import type { PpRoute } from "../../../src/files/ocr/route";
@@ -136,8 +142,11 @@ const lanes = (
 		gpuRuns?: boolean;
 		runtime?: string;
 		adapter?: GpuAdapter;
+		/** Rest after GPU sessions open and first run, as the worker does (none otherwise). */
+		settle?: boolean;
 	} = {},
 ) => {
+	const rests: number[] = [];
 	const rt = fakeRuntime(o);
 	const sc = fakeScope(rt.ort);
 	const reloads: string[] = [];
@@ -150,6 +159,8 @@ const lanes = (
 			set: o.set ?? "f32",
 			fixedShapes: false,
 			adapter: o.adapter ?? null,
+			...(o.settle ? {} : { settleMs: 0 }),
+			onRest: (ms) => rests.push(ms),
 		},
 		async (id, names) => {
 			reloads.push(`${id}:${names.join("+")}`);
@@ -157,10 +168,56 @@ const lanes = (
 		},
 		sc.scope,
 	);
-	return { l, ...rt, ...sc, reloads };
+	return { l, ...rt, ...sc, reloads, rests };
 };
 
 describe("the OCR lanes", () => {
+	it("rest after a GPU session opens and after its first run, once each, telling of each, and not on the CPU", async () => {
+		vi.useFakeTimers();
+		try {
+			const gpu = lanes({ webgpu: true, settle: true });
+			let done = false;
+			void gpu.l.gate(picture(), Infinity).then(() => (done = true));
+			// the open (1 ms) and its rest: the first run has not ended yet
+			await vi.advanceTimersByTimeAsync(GPU_SETTLE_MS);
+			expect(done).toBe(false);
+			// then the first run and its rest
+			await vi.advanceTimersByTimeAsync(GPU_SETTLE_MS + 1);
+			expect(done).toBe(true);
+			expect(gpu.rests).toEqual([GPU_SETTLE_MS, GPU_SETTLE_MS]);
+			expect(gpu.l.rested()).toBe(2 * GPU_SETTLE_MS);
+			// a second picture: no rest
+			let again = false;
+			void gpu.l.gate(picture(), Infinity).then(() => (again = true));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(again).toBe(true);
+			expect(gpu.l.rested()).toBe(2 * GPU_SETTLE_MS);
+			const cpu = lanes({ settle: true });
+			let onCpu = false;
+			void cpu.l.gate(picture(), Infinity).then(() => (onCpu = true));
+			await vi.advanceTimersByTimeAsync(2);
+			expect(onCpu).toBe(true);
+			expect(cpu.rests).toEqual([]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("read a picture whose time limit falls while they rest: the rests do not count against it", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+		try {
+			const gpu = lanes({ webgpu: true, settle: true });
+			// the detector's and the recogniser's opens, then the detector's first run (the fake finds no lines for
+			// the recogniser to read): three rests, past a limit 1 s away
+			const read = gpu.l.ppocr(picture(), route(), performance.now() + 1000);
+			await vi.advanceTimersByTimeAsync(3 * GPU_SETTLE_MS + 10);
+			await expect(read).resolves.toMatchObject({ engine: "ppocr:v6:gpu" });
+			expect(gpu.rests).toHaveLength(3);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("load the runtime once, changed, and open each model once with its weights beside it, one at a time", async () => {
 		const t = lanes();
 		await Promise.all([t.l.gate(picture(), Infinity), t.l.ppocr(picture(), route(), Infinity)]);

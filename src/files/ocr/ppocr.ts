@@ -732,8 +732,8 @@ export type PpOptions = {
 	limit: number;
 	fixed?: boolean;
 	batch?: number;
-	/** `performance.now()` after which the run stops with OcrTimeout. */
-	deadline?: number;
+	/** The `performance.now()` time after which the run stops with OcrTimeout, asked at each check (the worker's rests move it on). */
+	deadline?: () => number;
 	/** Working arrays to use again (the worker keeps one for its life); fresh ones when not given. */
 	scratch?: Scratch;
 };
@@ -757,9 +757,9 @@ export const detect = async (
 
 /** Detects the lines, reads each with every recogniser, keeps the most confident reading of each line. */
 export const ppocr = async (input: PpInput, o: PpOptions): Promise<PpResult> => {
-	const deadline = o.deadline ?? Infinity;
+	const deadline = o.deadline ?? (() => Infinity);
 	const check = (): void => {
-		if (performance.now() > deadline) throw new OcrTimeout();
+		if (performance.now() > deadline()) throw new OcrTimeout();
 	};
 	const t0 = performance.now();
 	const scratch = o.scratch ?? new Scratch();

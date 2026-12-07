@@ -99,4 +99,9 @@ export type OcrMessage =
 	 * The worker asks for some of a pack's files again while it reads a picture: it lets go of a model once
 	 * its session is open, and needs it again to open it once more (on the CPU, after the GPU failed).
 	 */
-	| { op: "need"; id: number; pack: string; names: string[] };
+	| { op: "need"; id: number; pack: string; names: string[] }
+	/**
+	 * The worker rests `ms` while it reads a picture (after a GPU session opened, or after its first run): the
+	 * picture's time limit does not count it, and the client's wait for the reply moves on by as much.
+	 */
+	| { op: "rest"; ms: number };
