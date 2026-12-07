@@ -221,7 +221,7 @@ Jet's index lives in a worker, whose heap could not be read from outside, so Jet
 
 Files is new in 0.9.0 and off by default. In Obsidian, the other way to search inside such files is Omnisearch with its companion plugin Text Extractor, which reads PDFs, images and Office files for it. Obsidian Search looks inside notes and canvases only, and finds other files by their name: typed with words from inside the PDFs, Word and Excel files below, it listed nothing for any of 90 searches (the same window found the notes for words from notes).
 
-Both tools were measured on 1 December 2026 with the same harness, Mac and Obsidian as above, each in a fresh Obsidian with only its own plugins: Jet on the code of version 0.9.0, and Omnisearch 1.32.0 with Text Extractor 0.7.0 (the latest releases). One other Obsidian window was open, and idle, during these runs.
+Both tools were measured with the same harness, Mac and Obsidian as above, each in a fresh Obsidian with only its own plugins: Omnisearch 1.32.0 with Text Extractor 0.7.0 (the latest releases) on 1 December 2026, with one other Obsidian window open and idle, and Jet on the final code of version 0.9.0 on 6 December.
 
 ### What each tool reads
 
@@ -250,7 +250,7 @@ Both tools were measured on 1 December 2026 with the same harness, Mac and Obsid
 - **The build:** from the moment the tool starts reading files until every file is searchable. While it runs, 20 note searches are typed, 3 s apart, and every main-thread task over 50 ms is recorded.
 - **Found:** once every file is searchable, 80 searches each for the PDFs with text, the Word files and the Excel files, typed with real key presses. Each is 1, 2 or 3 words, in turn, from one page of one file: whole words of 4 to 24 letters in the Latin, Cyrillic or Greek alphabet, held by at most 3 files of the set and by no note. The page's text comes from neither tool: `pdftotext` (poppler 26.08) for the PDFs, the file's own XML for Word and Excel. A search is found when a file that holds all its words is among the first 10 files listed. Notes in the list are not counted, so both tools are judged on their files (Jet lists files in their own block under the notes, Omnisearch in one list with them).
 - **Not scored: the scans and the images.** No transcription of these files was at hand, and the text of a third OCR engine would favour the tool that reads like it. They count in the build time, the freezes and the memory.
-- **Runs:** Jet twice and Omnisearch three times, alternated, and Jet once more with scans and images off.
+- **Runs:** Omnisearch three times, Jet twice, and Jet twice more with scans and images off. Of Jet's runs with scans and images on, one more stopped after its build because Jet's window did not open within 5 s of the command; the cause was not found, and it did not happen in the nine runs after it.
 
 ### Found
 
@@ -270,10 +270,10 @@ Every run gave the same answers. Jet's one miss is a word that `pdftotext` itsel
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/files-build-dark.png">
-  <img alt="Bar chart of the time until every file is searchable. Jet: the text of PDFs and Office files in 1.6 minutes, scans and images too in 13.8 minutes. Omnisearch: never, its window crashed after about 5 minutes; started again, 1.3 minutes." src="assets/files-build-light.png">
+  <img alt="Bar chart of the time until every file is searchable. Jet: the text of PDFs and Office files in 1.4 minutes, scans and images too in 13.5 minutes. Omnisearch: never, its window crashed after about 5 minutes; started again, 1.3 minutes." src="assets/files-build-light.png">
 </picture>
 
-- **Jet** made the files searchable as it read them, one at a time at its default speed: the first after 0.8 s, the text of every PDF and Office file after 98 and 92 s, and the 1,579 scanned pages and images after 13.8 and 13.7 minutes. With scans and images off, the text took 112 s (one run). Notes were searchable throughout.
+- **Jet** made the files searchable as it read them, one at a time at its default speed: the first after 0.8 s, the text of every PDF and Office file after 91 and 81 s, and the 1,579 scanned pages and images after 13.6 and 13.5 minutes. With scans and images off, the text took 104 and 106 s. Notes were searchable throughout.
 - **Omnisearch's window crashed in all three of its first builds,** 299 to 306 s after it started. It reads every file before it indexes any, notes included: Text Extractor had read them all after 3.7 minutes, and the window crashed while Omnisearch added that text to its index (at least 400, 1,090 and 1,410 of 1,427 documents in). Until then, each of the 40 note searches typed in the two runs that recorded them returned nothing.
 - **Started again on the same vault,** as a person would after a crash, Omnisearch found the text Text Extractor had kept and finished in 75 and 77 s from the window's start. The figures for found, speed and memory are from these two runs.
 
@@ -281,43 +281,45 @@ Every run gave the same answers. Jet's one miss is a word that `pdftotext` itsel
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/files-speed-dark.png">
-  <img alt="Bar chart. Longest main-thread freeze while the files are read: Jet 92 ms, Omnisearch 9.9 s. Time until the results settle with the files indexed, median: Jet 14 ms, Omnisearch 220 ms; 95th percentile: Jet 22 ms, Omnisearch 376 ms." src="assets/files-speed-light.png">
+  <img alt="Bar chart. Longest main-thread freeze while the files are read: Jet 90 ms, Omnisearch 9.9 s. Time until the results settle with the files indexed, median: Jet 15 ms, Omnisearch 220 ms; 95th percentile: Jet 22 ms, Omnisearch 376 ms." src="assets/files-speed-light.png">
 </picture>
 
 | | Jet | Omnisearch with Text Extractor |
 |---|---:|---:|
-| Longest main-thread task during the build | 91 and 92 ms (one task over 50 ms) | 10.1 and 9.7 s, started again (8 tasks over 1 s, 71 and 69 s blocked in all) |
-| Note searches typed during the build, settled, median | 18 and 19 ms | nothing listed in the first builds; 954 and 691 ms started again |
-| Note searches typed during the build, slowest | 702 and 223 ms | 18.4 and 2.1 s, started again |
-| Note searches with the files indexed (30), settled, median | 18 and 19 ms | 222 ms |
-| Note searches with the files indexed, 95th percentile | 29 ms | 381 and 368 ms |
-| File searches (240), settled, median and 95th percentile | 14 and 20 ms | 220 and 376 ms |
+| Longest main-thread task during the build | 85 and 94 ms (one task over 50 ms) | 10.1 and 9.7 s, started again (8 tasks over 1 s, 71 and 69 s blocked in all) |
+| Note searches typed during the build, settled, median | 17 ms | nothing listed in the first builds; 954 and 691 ms started again |
+| Note searches typed during the build, slowest | 121 and 608 ms | 18.4 and 2.1 s, started again |
+| Note searches with the files indexed (30), settled, median | 19 and 21 ms | 222 ms |
+| Note searches with the files indexed, 95th percentile | 35 and 34 ms | 381 and 368 ms |
+| File searches (240), settled, median and 95th percentile | 14 and 19 ms | 220 and 376 ms |
 | Longest main-thread task while typing, files indexed | none over 50 ms | 1.2 s |
 
-The settled times are measured as in the notes comparison above (one key every 110 ms, until the result list stops changing). Omnisearch's 220 ms with files is about what it takes with notes alone (203 to 212 ms); four in five of its typed searches with the files indexed had a main-thread task over 50 ms (441 of 540).
+The settled times are measured as in the notes comparison above (one key every 110 ms, until the result list stops changing). The note searches right after the build vary from run to run: the runs of 1 December gave a 95th percentile of 29 ms; the evening of these runs, alternated with 60 searches each, the code of version 0.9.0 before its last memory changes gave 29 and 32 ms, and the final code 32 and 36 ms. Omnisearch's 220 ms with files is about what it takes with notes alone (203 to 212 ms); four in five of its typed searches with the files indexed had a main-thread task over 50 ms (441 of 540).
 
 ### Memory and storage
 
-Memory is the macOS footprint of Obsidian's processes, the GPU process included. Jet's figures are from a later run of the same test with the memory fixes below (its found, speed and build figures matched the runs above). After the run, its searches and a garbage collection:
+Memory is the macOS footprint of Obsidian's processes, the GPU process included. After the run, its searches and a garbage collection:
 
 | | Jet, scans and images on | Omnisearch with Text Extractor, started again |
 |---|---:|---:|
 | JavaScript heap of the window | 26 MB | 1,281 MB |
-| The window's process, with its workers | 567 MB | 1.5 GB |
-| Every Obsidian process | 854 MB | 1.6 GB |
-| Stored | a 71 MB index, outside the vault | 263 MB of text in 1,186 JSON files inside the vault, and Omnisearch's index |
+| The window's process, with its workers | 393 MB | 1.5 GB |
+| Every Obsidian process | 639 and 648 MB | 1.6 GB |
+| Stored | a 42 MB index, outside the vault | 263 MB of text in 1,186 JSON files inside the vault, and Omnisearch's index |
 
-While Jet read the scans and images, sampled every 10 s:
+While Jet read, sampled every 2 s (the two runs):
 
 | | The window's process | The GPU process |
 |---|---:|---:|
-| Photos and screenshots, median (highest) | 1.0 GB (1.2 GB) | 235 MB (408 MB) |
-| Scanned pages Tesseract read poorly, read again with PP-OCR at 1,920 px, median (highest) | 1.24 GB (1.64 GB) | 656 MB (1.3 GB) |
-| While the found searches were typed, after the last picture, median | 664 MB | 654 MB |
+| The text of the PDFs and Office files, median (highest) | 839 and 868 MB (1.1 GB) | 397 and 410 MB (607 MB) |
+| The scans and images, median (highest) | 689 and 691 MB (1.26 GB) | 167 and 170 MB (509 MB) |
+| While the found searches were typed, after the last picture, median | 559 and 578 MB | 786 and 801 MB |
+
+The GPU process holds the pages the preview draws while the found searches are typed. The code of version 0.9.0 before its last memory changes, sampled the same way the same evening, held 807 and 827 MB there, and 1,148 and 1,165 MB in the window while it read the scans and images.
 
 The OCR worker starts with the first picture and stops 30 s after the last one, and all its memory goes with it. Omnisearch had no pictures to read in these runs (Text Extractor had kept their text); its index is on the window's heap instead, 1.3 GB of it.
 
-**Before the memory fixes**, the same run ended with 3.9 and 4.0 GB in the window and 7.6 GB in every process: the OCR models stayed loaded once they had run, the runtime kept up to 4 GB of spare GPU buffers, a batch of 8 long lines took 2 GB of GPU memory, each batch of the recogniser sent back a score for each of its 18,000 characters, the files worker kept every piece of its index it had merged away, and the preview kept each drawn PDF page on the GPU until a garbage collection. With scans and images off, that build ended with 750 MB in the window; it was not run again after the fixes.
+**Before the memory fixes**, the same run ended with 3.9 and 4.0 GB in the window and 7.6 GB in every process: the OCR models stayed loaded once they had run, the runtime kept up to 4 GB of spare GPU buffers, a batch of 8 long lines took 2 GB of GPU memory, each batch of the recogniser sent back a score for each of its 18,000 characters, the files worker kept every piece of its index it had merged away, and the preview kept each drawn PDF page on the GPU until a garbage collection. With scans and images off, that build ended with 750 MB in the window; after the fixes, 519 and 523 MB, and with the last memory changes, 390 and 394 MB.
 
 ### Jet's readers against the libraries
 
@@ -376,18 +378,20 @@ The engine that searches files, in Node, on invented text of 10 million words: 9
 
 | 10 million words | Mac | Windows |
 |---|---:|---:|
-| Build, 10 batches | 1.9 s | 2.6 s |
-| Merge | 0.6 s | 1.3 s |
-| Index size | 25.6 MiB | 25.6 MiB |
-| One common word, 95th percentile | 0.66 ms | 0.70 ms |
-| Two words from one page, 95th percentile | 0.89 ms | 1.6 ms |
-| Three words from one page, 95th percentile | 0.78 ms | 1.7 ms |
-| The start of a word (3 letters), 95th percentile | 3.7 ms | 7.1 ms |
-| A word with a typo, 95th percentile | 1.2 ms | 2.7 ms |
+| Build, 10 batches | 1.7 s | 2.6 s |
+| Merge | 0.4 s | 1.3 s |
+| Index size | 17.9 MiB | 25.6 MiB |
+| One common word, 95th percentile | 0.21 ms | 0.70 ms |
+| Two words from one page, 95th percentile | 0.83 ms | 1.6 ms |
+| Three words from one page, 95th percentile | 0.82 ms | 1.7 ms |
+| The start of a word (3 letters), 95th percentile | 3.8 ms | 7.1 ms |
+| A word with a typo, 95th percentile | 1.0 ms | 2.7 ms |
 | Right file first, words from one page (300 searches) | 100% | 100% |
 | Right file in the top 3, words spread over a file (288 searches) | 99.7% | 99.7% |
 
-Inside Obsidian, reading the files takes far longer than indexing them: a PDF is parsed, an Office file unzipped. On the Mac, a test vault of 2,081 files was read in 15.8 s while typing went on, and in 35.3 s on the Windows PC. Text in scans and images is slower still: 535 scanned pages and pictures took 8.5 minutes on Windows with WebGPU, and about 11.5 minutes on the Mac. Both run while the computer is idle, one file at a time while you type. In the comparison with Omnisearch above, at the default speed (one file at a time), the text of 1,174 files took 92 to 98 s, and their 1,579 scanned pages and images about 14 minutes.
+The Mac column is the final code of version 0.9.0 (6 December, the mean of two runs), whose index keeps its dictionary front-coded; the Windows column is the code of 30 November, before that change, and was not run again.
+
+Inside Obsidian, reading the files takes far longer than indexing them: a PDF is parsed, an Office file unzipped. On the Mac, a test vault of 2,081 files was read in 15.8 s while typing went on, and in 35.3 s on the Windows PC. Text in scans and images is slower still: 535 scanned pages and pictures took 8.5 minutes on Windows with WebGPU, and about 11.5 minutes on the Mac. Both run while the computer is idle, one file at a time while you type. In the comparison with Omnisearch above, at the default speed (one file at a time), the text of 1,174 files took 81 to 91 s, and their 1,579 scanned pages and images about 13.5 minutes.
 
 ## What these numbers do not show
 
