@@ -49,6 +49,7 @@ const fakeLanes = (
 			return { text, conf: o.pp ?? 0.95, engine: `ppocr:${r.rec[0]}` };
 		},
 		has: () => true,
+		rested: () => 0,
 	};
 	return { lanes, calls };
 };
@@ -162,6 +163,7 @@ describe("the OCR worker's core", () => {
 			gate: async () => true,
 			ppocr: async () => ({ text: "", conf: 0, engine: "ppocr:v6" }),
 			has: () => true,
+			rested: () => 0,
 		};
 		const r = await new OcrCore(lanes, async () => page(), null).run(job("pdf-page", ["en"]));
 		expect(calls).toEqual(["as stored", "upright"]);
@@ -252,6 +254,7 @@ describe("the OCR worker's core", () => {
 			gate: async () => true,
 			ppocr: async () => ({ text: "", conf: 0, engine: "ppocr:v6" }),
 			has: () => true,
+			rested: () => 0,
 		};
 		const r = await new OcrCore(lanes, async () => wide(), null).run(job("pdf-page", ["en"]));
 		expect(calls).toEqual(["30x10", "30x10", "10x30"]);
@@ -285,6 +288,7 @@ describe("the OCR worker's core", () => {
 			gate: async () => true,
 			ppocr: async () => ({ text: "", conf: 0, engine: "ppocr:v6" }),
 			has: () => true,
+			rested: () => 0,
 		};
 		const b = new OcrCore(lanes, async () => page(), null, undefined, pdfPage as never);
 		for (const n of [1, 2, 3]) await b.run(pageOf(n));
@@ -311,6 +315,59 @@ describe("the OCR worker's core", () => {
 		expect(await broken.run(job("image", ["en"]))).toMatchObject({ ok: false, reason: "bad-image" });
 		expect(await core.run(job("image", ["he"]))).toMatchObject({ ok: false, reason: "no-model" });
 		expect(calls).toEqual([]);
+	});
+	it("does not count the lanes' rests against a picture's time limit, only its own time", async () => {
+		// a clock the lanes move on: the checker rests 8 s (a GPU session opening), the reading takes 3 s
+		let now = 0;
+		let rested = 0;
+		const seen: number[] = [];
+		const lanes = (restMs: number): Lanes => ({
+			...fakeLanes().lanes,
+			gate: async (_img, deadline) => {
+				seen.push(deadline);
+				now += restMs;
+				rested += restMs;
+				return true;
+			},
+			ppocr: async (_img, r, deadline) => {
+				seen.push(deadline);
+				now += 3000;
+				return { text: "photo words", conf: 0.95, engine: `ppocr:${r.rec[0]}` };
+			},
+			rested: () => rested,
+		});
+		const timed = (restMs: number) =>
+			new OcrCore(
+				lanes(restMs),
+				async () => decoded(),
+				null,
+				() => now,
+			);
+		// 8 s of rest and 3 s of reading, within a 10 s limit: read, the PP-OCR lane given the limit moved on
+		expect(await timed(8000).run(job("image", ["en"]))).toMatchObject({ ok: true, text: "photo words" });
+		expect(seen).toEqual([10_000, 18_000]);
+		// the same 11 s without a rest is over the limit
+		now = 0;
+		rested = 0;
+		const { lanes: plain } = fakeLanes();
+		const slow = new OcrCore(
+			{
+				...plain,
+				gate: async () => {
+					now += 8000;
+					return true;
+				},
+				ppocr: async (_img, _r, deadline) => {
+					now += 3000;
+					if (now > deadline) throw new OcrTimeout();
+					return { text: "photo words", conf: 0.95, engine: "ppocr:v6" };
+				},
+			},
+			async () => decoded(),
+			null,
+			() => now,
+		);
+		expect(await slow.run(job("image", ["en"]))).toMatchObject({ ok: false, reason: "timeout" });
 	});
 });
 

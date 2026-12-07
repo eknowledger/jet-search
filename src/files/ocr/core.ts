@@ -174,6 +174,8 @@ export type Lanes = {
 	ppocr(img: Decoded, r: PpRoute, deadline: number): Promise<LaneResult>;
 	/** Packs the lanes have (all checked). */
 	has(pack: string): boolean;
+	/** The time the lanes have rested so far, in ms: a picture's time limit does not count it. */
+	rested(): number;
 };
 
 /** Caps on one picture: encoded size, and pixels (bigger pictures are scaled down when decoded). */
@@ -266,6 +268,9 @@ export class OcrCore {
 		} catch (e) {
 			return { ok: false, reason: "bad-image", message: e instanceof Error ? e.message : String(e), ms: ms() };
 		}
+		// The lanes' rests (after a GPU session opens and after its first run) do not count against the limit.
+		const rested = this.lanes.rested();
+		const due = (): number => deadline + this.lanes.rested() - rested;
 		try {
 			// Turns are learnt per file: a PDF's pages, a TIFF's pages share their way up.
 			const file =
@@ -274,7 +279,7 @@ export class OcrCore {
 					: job.image.type === "tiff"
 						? `tiff:${await sha256(job.image.bytes)}`
 						: "";
-			const out = await this.read(img, r, deadline, file);
+			const out = await this.read(img, r, due, file);
 			if (this.cache)
 				await this.cache
 					.put(key, {
@@ -287,7 +292,7 @@ export class OcrCore {
 					.catch(() => undefined);
 			return { ok: true, ...out, cached: false, ms: ms() };
 		} catch (e) {
-			if (e instanceof OcrTimeout || this.now() > deadline)
+			if (e instanceof OcrTimeout || this.now() > due())
 				return {
 					ok: false,
 					reason: "timeout",
@@ -300,16 +305,21 @@ export class OcrCore {
 		}
 	}
 
-	private async lane(img: Decoded, r: TessRoute | PpRoute, deadline: number): Promise<LaneResult> {
-		return r.lane === "tesseract" ? this.lanes.tesseract(img, r, deadline) : this.lanes.ppocr(img, r, deadline);
+	private async lane(img: Decoded, r: TessRoute | PpRoute, due: () => number): Promise<LaneResult> {
+		return r.lane === "tesseract" ? this.lanes.tesseract(img, r, due()) : this.lanes.ppocr(img, r, due());
 	}
 
 	/** Per file: the turn that read its pages better, and how many poor pages no turn helped. */
 	private readonly turns = new Map<string, { turn: Turn | null; wins: number; misses: number }>();
 
-	private async read(img: Decoded, r: Route, deadline: number, file = ""): Promise<LaneResult & { noText: boolean }> {
+	private async read(
+		img: Decoded,
+		r: Route,
+		due: () => number,
+		file = "",
+	): Promise<LaneResult & { noText: boolean }> {
 		// Scanned pages only (Tesseract): a photo knows its way up (EXIF), and PP-OCR turns sideways lines itself.
-		if (r.lane !== "tesseract") return this.readAs(img, r, deadline);
+		if (r.lane !== "tesseract") return this.readAs(img, r, due);
 		const known = file ? this.turns.get(file) : undefined;
 		const learn = (turn: Turn | null): void => {
 			if (!file) return;
@@ -323,13 +333,13 @@ export class OcrCore {
 		};
 		// A file whose pages read better turned, twice: its next page is read turned first.
 		if (known?.turn && known.wins >= 2) {
-			const first = await this.lane(turnedPicture(img, known.turn), r, deadline);
+			const first = await this.lane(turnedPicture(img, known.turn), r, due);
 			if (first.conf >= TURN_BELOW) return { ...first, noText: false };
-			const plain = await this.readAs(img, r, deadline);
+			const plain = await this.readAs(img, r, due);
 			return plain.conf >= first.conf ? plain : { ...first, noText: false };
 		}
-		const best = await this.readAs(img, r, deadline);
-		if (best.noText || best.conf >= TURN_BELOW || this.now() > deadline) return best;
+		const best = await this.readAs(img, r, due);
+		if (best.noText || best.conf >= TURN_BELOW || this.now() > due()) return best;
 		// A file where turning helped none of two poor pages: its pages are read the way they are.
 		if (known && !known.turn && known.misses >= 2) return best;
 		// Read poorly: perhaps the page is upside down, or (a wide picture of a page) sideways. Read again
@@ -339,9 +349,9 @@ export class OcrCore {
 		let out = best;
 		let won: Turn | null = null;
 		for (const t of turns) {
-			if (this.now() > deadline) break;
+			if (this.now() > due()) break;
 			try {
-				const r2 = await this.lane(turnedPicture(img, t), r, deadline);
+				const r2 = await this.lane(turnedPicture(img, t), r, due);
 				if (r2.conf >= out.conf + TURN_GAIN) {
 					out = { ...r2, noText: false };
 					won = t;
@@ -356,19 +366,19 @@ export class OcrCore {
 		return out;
 	}
 
-	private async readAs(img: Decoded, r: Route, deadline: number): Promise<LaneResult & { noText: boolean }> {
-		if (r.lane === "ppocr" && r.gate && this.lanes.has("checker") && !(await this.lanes.gate(img, deadline)))
+	private async readAs(img: Decoded, r: Route, due: () => number): Promise<LaneResult & { noText: boolean }> {
+		if (r.lane === "ppocr" && r.gate && this.lanes.has("checker") && !(await this.lanes.gate(img, due())))
 			return { text: "", conf: 0, engine: "checker", noText: true };
-		if (this.now() > deadline) throw new OcrTimeout();
-		const first = await this.lane(img, r, deadline);
+		if (this.now() > due()) throw new OcrTimeout();
+		const first = await this.lane(img, r, due);
 		const also =
 			r.also && lineCount(first.text) >= r.also.minLines
 				? alsoLangs(first.text, r.also.langs, r.also.scripts)
 				: [];
-		if (r.also && also.length && this.now() < deadline) {
+		if (r.also && also.length && this.now() < due()) {
 			// A page in a script Tesseract reads better: it reads it too, and both texts are kept (its reading first).
 			try {
-				const t = await this.lane(img, { lane: "tesseract", langs: also }, deadline);
+				const t = await this.lane(img, { lane: "tesseract", langs: also }, due);
 				if (t.text.trim())
 					return {
 						text: `${t.text}\n\n${first.text}`,
@@ -381,9 +391,9 @@ export class OcrCore {
 			}
 			return { ...first, noText: false };
 		}
-		if (!r.fallback || first.conf >= FALLBACK_BELOW || this.now() > deadline) return { ...first, noText: false };
+		if (!r.fallback || first.conf >= FALLBACK_BELOW || this.now() > due()) return { ...first, noText: false };
 		try {
-			const second = await this.lane(img, r.fallback, deadline);
+			const second = await this.lane(img, r.fallback, due);
 			return { ...(second.conf > first.conf ? second : first), noText: false };
 		} catch (e) {
 			if (e instanceof OcrTimeout) return { ...first, noText: false };

@@ -47,7 +47,12 @@ const INIT_MS = 120_000;
 /** The worker is stopped after this long with nothing to read. */
 const RELEASE_MS = 30_000;
 
-type Waiter = { resolve: (m: OcrMessage) => void; reject: (e: Error) => void };
+type Waiter = {
+	resolve: (m: OcrMessage) => void;
+	reject: (e: Error) => void;
+	/** The worker rests `ms`: the wait for its reply moves on by as much. */
+	extend: (ms: number) => void;
+};
 
 /** A pack's buffers, handed to the worker (not copied). */
 const buffers = (p: PackBytes): ArrayBuffer[] => [p.manifest, ...Object.values(p.files)];
@@ -190,6 +195,7 @@ export class OcrClient implements OcrRunner {
 		worker.onmessage = (e: MessageEvent<OcrMessage>) => {
 			// packs asked for again are answered on the side: the picture being read waits for them
 			if (e.data.op === "need") return void this.reload(worker, e.data);
+			if (e.data.op === "rest") return void this.waiting?.extend(e.data.ms);
 			const w = this.waiting;
 			this.waiting = null;
 			w?.resolve(e.data);
@@ -224,14 +230,25 @@ export class OcrClient implements OcrRunner {
 		}
 	}
 
-	/** One request, one reply; kills the worker when the reply is later than `timeoutMs`. */
+	/**
+	 * One request, one reply; kills the worker when the reply is later than `timeoutMs`, plus the time the
+	 * worker said it rested meanwhile.
+	 */
 	private send(req: OcrRequest, transfer: Transferable[], timeoutMs: number): Promise<OcrMessage> {
 		const worker = this.start();
 		return new Promise<OcrMessage>((resolve, reject) => {
-			const timer = timers.setTimeout(() => {
+			/** Rests the worker told of that the wait has not yet added. */
+			let rested = 0;
+			const late = (): void => {
+				if (rested > 0) {
+					timer = timers.setTimeout(late, rested);
+					rested = 0;
+					return;
+				}
 				this.stop();
 				reject(new Error("the OCR worker took too long and was stopped"));
-			}, timeoutMs);
+			};
+			let timer = timers.setTimeout(late, timeoutMs);
 			this.waiting = {
 				resolve: (m) => {
 					timers.clearTimeout(timer);
@@ -240,6 +257,9 @@ export class OcrClient implements OcrRunner {
 				reject: (e) => {
 					timers.clearTimeout(timer);
 					reject(e);
+				},
+				extend: (ms) => {
+					rested += ms;
 				},
 			};
 			worker.postMessage(req, transfer);

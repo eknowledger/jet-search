@@ -64,6 +64,7 @@ describe("OCR of scanned PDF pages in the OCR worker", () => {
 			gate: async () => true,
 			ppocr: async () => ({ text: "", conf: 0, engine: "ppocr:v6" }),
 			has: () => true,
+			rested: () => 0,
 		};
 		const decoded = (w: number): Decoded => ({
 			width: w,

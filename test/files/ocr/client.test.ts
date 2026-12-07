@@ -90,6 +90,41 @@ describe("OcrClient", () => {
 		expect(FakeWorker.made).toHaveLength(1);
 	});
 
+	it("waits for a picture as much longer as the worker says it rested, and stops a worker later than that", async () => {
+		/** A worker that rests 3 s twice while it reads, then answers after `ms` in all. */
+		const resting = (ms: number) =>
+			class RestingWorker extends FakeWorker {
+				override postMessage(req: OcrRequest): void {
+					if (req.op !== "job") return super.postMessage(req);
+					const rest = { op: "rest", ms: 3000 };
+					queueMicrotask(() => this.onmessage?.({ data: rest }));
+					setTimeout(() => this.onmessage?.({ data: rest }), 2000);
+					const outcome = { ok: true, text: "text", conf: 0.9, engine: "fake", ms };
+					setTimeout(() => this.onmessage?.({ data: { op: "done", id: req.job.id, outcome } }), ms);
+				}
+			};
+		const c = (Worker: unknown) => {
+			vi.stubGlobal("Worker", Worker);
+			return new OcrClient({
+				load: async () => ({ packs: {}, set: "f32" as const }),
+				loadFiles: async () => ({ manifest: new ArrayBuffer(0), files: {} }),
+				cacheName: null,
+				source: "",
+				graceMs: 0,
+			});
+		};
+		// a 10 s limit, 6 s of rests: an answer after 15 s is waited for
+		const late = c(resting(15_000)).run({ ...job, timeMs: 10_000 });
+		await vi.advanceTimersByTimeAsync(15_000);
+		expect(await late).toMatchObject({ ok: true, text: "text" });
+		// one after 17 s is not
+		const later = c(resting(17_000));
+		const out = later.run({ ...job, timeMs: 10_000 });
+		await vi.advanceTimersByTimeAsync(17_000);
+		expect(await out).toMatchObject({ ok: false, reason: "killed" });
+		expect(later.running).toBe(false);
+	});
+
 	describe("a worker that asks for a model's files again while it reads a picture", () => {
 		type Answer = Extract<OcrRequest, { op: "files" }>;
 		/** A worker that needs a model again (to open it on the CPU) and answers the picture with what it got. */

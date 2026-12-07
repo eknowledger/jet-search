@@ -22,6 +22,7 @@ import { GATE_LIMIT, type PpRoute, type TessRoute } from "./route";
 import { type OpenPacks, PackFiles, type Reload } from "./pack-files";
 import { runtimeLoader, runtimeScript } from "./runtime-code";
 import { UnexpectedCode } from "./runtime-patch";
+import { wait } from "../worker/timers";
 
 /**
  * The engines, in the OCR worker, loaded only from the opened packs' bytes (checked against their pins
@@ -126,6 +127,15 @@ const GATE_SECOND_LIMIT = 1280;
 /** Tesseract images larger than this are recreated with a fresh engine afterwards (wasm memory never shrinks). */
 const TESS_BIG_PIXELS = 12_000_000;
 
+/**
+ * How long the OCR worker rests after a GPU session opens and after its first run, once each. Each of these
+ * runs code of the runtime's wasm for the first time, and the browser then optimises its largest functions in
+ * the background, with up to 265 MB of compiler memory each, for about a second. Back to back, three of them
+ * at once took the window to about 900 MB at the start of every worker; spaced, about 580 MB (in Obsidian, 280
+ * photos). A rest does not count against a picture's time limit.
+ */
+export const GPU_SETTLE_MS = 1500;
+
 /** Where a session runs. */
 type Device = "gpu" | "cpu";
 
@@ -139,6 +149,10 @@ export type LaneOptions = {
 	fixedShapes: boolean;
 	/** The adapter the worker's check found (null: the runtime asks for its own). */
 	adapter: GpuAdapter | null;
+	/** Each rest after a GPU session opens and after its first run, in ms: GPU_SETTLE_MS when not given. */
+	settleMs?: number;
+	/** Told as each rest starts, with its length (the worker tells the client, whose wait moves on by as much). */
+	onRest?: (ms: number) => void;
 };
 
 export class WorkerLanes implements Lanes {
@@ -164,6 +178,8 @@ export class WorkerLanes implements Lanes {
 	private readonly gpuReadsSet: boolean;
 	/** The runtime's wasm loader, until the runtime has imported it (at its first session). */
 	private loaderUrl: string | null = null;
+	/** The time rested so far (see GPU_SETTLE_MS), in ms. */
+	private restedMs = 0;
 
 	constructor(
 		packs: OpenPacks,
@@ -183,6 +199,44 @@ export class WorkerLanes implements Lanes {
 
 	has(pack: string): boolean {
 		return this.files.has(this.pack(pack));
+	}
+
+	rested(): number {
+		return this.restedMs;
+	}
+
+	/** A rest of GPU_SETTLE_MS (see there), counted as it starts. */
+	private async settle(): Promise<void> {
+		const ms = this.o.settleMs ?? GPU_SETTLE_MS;
+		if (ms <= 0) return;
+		this.restedMs += ms;
+		this.o.onRest?.(ms);
+		await wait(ms);
+	}
+
+	/** A session whose first run is followed by a rest. */
+	private settledFirstRun(s: Session): Session {
+		const run = s.run.bind(s);
+		let first = true;
+		return Object.assign(s, {
+			run: async (feeds: Record<string, unknown>) => {
+				const out = await run(feeds);
+				if (first) {
+					first = false;
+					await this.settle();
+				}
+				return out;
+			},
+		});
+	}
+
+	/**
+	 * `deadline` (a `performance.now()` time), moved on by the time the lanes rest from now: as each check of a
+	 * run asks it.
+	 */
+	private due(deadline: number): () => number {
+		const from = this.restedMs;
+		return () => deadline + this.restedMs - from;
 	}
 
 	/** Whether PP-OCR runs on WebGPU now. */
@@ -325,7 +379,10 @@ export class WorkerLanes implements Lanes {
 				this.sessions.delete(key(device));
 				this.sessions.set(key(opened.device), s);
 			}
-			return opened.session;
+			if (opened.device === "cpu") return opened.session;
+			// a rest once open (the next session opens after it), and after its first run
+			await this.settle();
+			return this.settledFirstRun(opened.session);
 		});
 		this.opening = s.catch(() => undefined);
 		s.catch(() => {
@@ -462,7 +519,8 @@ export class WorkerLanes implements Lanes {
 		return new ort.Tensor(data instanceof Uint8Array ? "uint8" : "float32", data, dims);
 	};
 
-	async gate(img: Decoded, deadline: number): Promise<boolean> {
+	/** The checker's runs are short: they do not stop at the picture's time limit (the core checks it after). */
+	async gate(img: Decoded, _deadline: number): Promise<boolean> {
 		// the checker reads a small copy (a picture it finds no text in is never read whole), or the picture
 		// itself when it is small already
 		// on a large picture, the 1280 px copy (its second look, or else the detector's) is made with the 640 px one
@@ -481,7 +539,6 @@ export class WorkerLanes implements Lanes {
 							db: DB_GATE,
 							limit,
 							fixed: this.o.fixedShapes && this.onGpu(gpu),
-							deadline,
 							scratch: this.scratch,
 						})
 					).rects,
@@ -495,6 +552,7 @@ export class WorkerLanes implements Lanes {
 
 	async ppocr(img: Decoded, r: PpRoute, deadline: number): Promise<LaneResult> {
 		const input = this.input(img);
+		const due = this.due(deadline);
 		const { out, gpu } = await this.onDevice(async (gpu) => {
 			const det = await this.session(this.pack(r.det === "v6" ? "photo" : "photo-det5"), "det.onnx", gpu);
 			const rec: Recogniser[] = [];
@@ -506,7 +564,7 @@ export class WorkerLanes implements Lanes {
 				rec,
 				limit: r.limit,
 				fixed: this.o.fixedShapes && this.onGpu(gpu),
-				deadline,
+				deadline: due,
 				scratch: this.scratch,
 			});
 		});
