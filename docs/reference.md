@@ -126,7 +126,7 @@ What *Search files* reads, by kind. `kind:` and `ext:` keep only those files, as
 | `mail` | eml, mbox; msg with *Older Office formats* | message |
 | `files` | every file above | |
 
-Limits, for each file: the size set in *Skip files larger than* (200 MB by default; at most 2 GB), 6,000 pages, 5 MB of text and 20 seconds of reading (90 seconds after *Retry*). A file over a limit is listed in *Skipped files*, by name, and its name stays searchable. *Index anyway* lifts the size limit for one file, up to 2 GB; a file over 2 GB is never read, so it is offered only *Never index*.
+Limits, for each file: the size set in *Skip files larger than* (200 MB by default; at most 2 GB), 6,000 pages, 512 MB unzipped, 5 MB of text and 20 seconds of reading (90 seconds after *Retry*). A file over a limit is listed in *Skipped files*, by name, and its name stays searchable. A file over the size is under *Too large*: *Index anyway* lifts the size limit for it, up to 2 GB; a file over 2 GB is never read, so it is offered only *Never index*. A file over a limit of the read itself is under *Over a reading limit*: a slow one is offered *Retry*, and one over a limit nothing lifts (6,000 pages, 512 MB unzipped, a sheet's cells and the like) only *Never index*.
 
 ### Start reading your files?
 
@@ -155,11 +155,11 @@ Settings → Files → *Skipped files* → *Review…*: every file Jet could not
 | 1 | **Skipped · Never indexed** | The files Jet could not read, and the ones you chose never to index. |
 | 2 | **Filter** | Narrow the list by name or folder. |
 | 3 | **Group and sort** | Group by reason, or not; sort by name, size or folder. |
-| 4 | **Reasons** | Each reason as a chip with its count: *Scans and images*, *Password protected*, *Over a limit*, *Damaged*, *Not supported*, *Too long*, *Waiting for sync*. |
+| 4 | **Reasons** | Each reason as a chip with its count: *Scans and images*, *Password protected*, *Too large*, *Over a reading limit*, *Damaged*, *Not supported*, *Too long*, *Waiting for sync*. |
 | 5 | **What to do** | Why the files are skipped, and how to make them searchable. |
-| 6 | **A group's buttons** | *Set up…* for scans, *Raise limit…* for files over a limit, *Retry all* and *Never index these*. |
+| 6 | **A group's buttons** | *Set up…* for scans; *Raise limit…* and *Index anyway* for the whole group for files too large (a file over 2 GB is left out of it); *Retry all* for the other groups, but not for a reading limit; *Never index these*. They act on the files the filter shows. |
 | 7 | **A file** | Its name, folder and size. |
-| 8 | **Retry · Never index** | Read it again (with more time), or leave it out for good; *Undo* in the notice takes that back. A file over a limit offers *Index anyway*. |
+| 8 | **Retry · Never index** | Read it again (with more time), or leave it out for good; *Undo* in the notice takes that back. A file too large offers *Index anyway* instead, a slow file *Retry*, and a file over 2 GB or over a limit nothing lifts only *Never index*. |
 | 9 | **Show · Open** | Show the file in the file list, or open it. |
 
 On macOS, a file online only (in iCloud Drive, for example, not downloaded) is never downloaded by Jet: it waits, listed under *Waiting for sync*, and Jet looks again after a minute, ten minutes and an hour.

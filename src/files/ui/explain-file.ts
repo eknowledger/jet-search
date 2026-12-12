@@ -5,7 +5,7 @@
  */
 import type { View } from "../../explain/view";
 import type { DocMeaningInfo, DocMeaningMark } from "../meaning/types";
-import { limitText, type NeverRule, MOST_TEXT, overMost, reasonOf } from "./api";
+import { limitText, type NeverRule, MOST_TEXT, overMost, READ_LIMITS, reasonOf, remedyOf } from "./api";
 import { REASONS } from "./skipped";
 import { unitLabel } from "./kinds";
 
@@ -218,14 +218,20 @@ export const missingView = (
 			actions: [],
 		};
 	if (state.state === "skipped" || state.state === "failed") {
-		const reason = reasonOf(state.code ?? "");
-		const huge = reason === "limit" && overMost(state.size);
-		const big = reason === "limit" && state.size > maxMB * 1024 * 1024;
-		const why = huge
-			? `It is over ${MOST_TEXT}.`
-			: big
-				? `It is over the size limit (${limitText(maxMB)}).`
-				: `${REASONS.find((r) => r.id === reason)?.name ?? "Not read"}.`;
+		const code = state.code ?? "";
+		const reason = reasonOf(code);
+		// Only what can help it: past the most Jet reads, or a page or unzip limit, nothing would.
+		const remedy = remedyOf({ reason, code, size: state.size });
+		const why =
+			reason === "size" && overMost(state.size)
+				? `It is over ${MOST_TEXT}.`
+				: reason === "size" && state.size > maxMB * 1024 * 1024
+					? `It is over the size limit (${limitText(maxMB)}).`
+					: reason === "reading"
+						? code === "timeout"
+							? "Reading it took too long."
+							: `It holds more than Jet reads of one file, such as over ${READ_LIMITS.pages} or ${READ_LIMITS.unzipped}.`
+						: `${REASONS.find((r) => r.id === reason)?.name ?? "Not read"}.`;
 		return {
 			view: {
 				...base,
@@ -233,17 +239,14 @@ export const missingView = (
 				head: `${name} is not searchable`,
 				detail: `${why} Its name is searchable.`,
 			},
-			actions: huge
-				? [{ id: "never", label: "Never index", cta: true }]
-				: reason === "limit"
-					? [
-							{ id: "never", label: "Never index" },
-							{ id: "anyway", label: "Index anyway", cta: true },
-						]
-					: [
-							{ id: "never", label: "Never index" },
-							{ id: "retry", label: "Retry", cta: true },
-						],
+			actions: remedy
+				? [
+						{ id: "never", label: "Never index" },
+						remedy === "anyway"
+							? { id: "anyway", label: "Index anyway", cta: true }
+							: { id: "retry", label: "Retry", cta: true },
+					]
+				: [{ id: "never", label: "Never index", cta: true }],
 		};
 	}
 	return {
