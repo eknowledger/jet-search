@@ -5,7 +5,7 @@
  */
 import type { View } from "../../explain/view";
 import type { DocMeaningInfo, DocMeaningMark } from "../meaning/types";
-import { limitText, type NeverRule, reasonOf } from "./api";
+import { limitText, type NeverRule, MOST_TEXT, overMost, reasonOf } from "./api";
 import { REASONS } from "./skipped";
 import { unitLabel } from "./kinds";
 
@@ -219,10 +219,13 @@ export const missingView = (
 		};
 	if (state.state === "skipped" || state.state === "failed") {
 		const reason = reasonOf(state.code ?? "");
-		const big = reason === "limit" && maxMB > 0 && state.size > maxMB * 1024 * 1024;
-		const why = big
-			? `It is over the size limit (${limitText(maxMB)}).`
-			: `${REASONS.find((r) => r.id === reason)?.name ?? "Not read"}.`;
+		const huge = reason === "limit" && overMost(state.size);
+		const big = reason === "limit" && state.size > maxMB * 1024 * 1024;
+		const why = huge
+			? `It is over ${MOST_TEXT}.`
+			: big
+				? `It is over the size limit (${limitText(maxMB)}).`
+				: `${REASONS.find((r) => r.id === reason)?.name ?? "Not read"}.`;
 		return {
 			view: {
 				...base,
@@ -230,8 +233,9 @@ export const missingView = (
 				head: `${name} is not searchable`,
 				detail: `${why} Its name is searchable.`,
 			},
-			actions:
-				reason === "limit"
+			actions: huge
+				? [{ id: "never", label: "Never index", cta: true }]
+				: reason === "limit"
 					? [
 							{ id: "never", label: "Never index" },
 							{ id: "anyway", label: "Index anyway", cta: true },

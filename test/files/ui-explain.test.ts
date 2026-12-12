@@ -163,6 +163,19 @@ describe("Explain, for a file", () => {
 		expect(big.view.head).toBe("Manuals.pdf is not searchable");
 		expect(big.view.detail).toBe("It is over the size limit (200 MB). Its name is searchable.");
 		expect(big.actions.map((a) => a.label)).toEqual(["Never index", "Index anyway"]);
+		// Over what Jet can read at all: Index anyway could not help, so it is not offered.
+		const huge = missingView("Mail/Archive.mbox", { state: "skipped", code: "size", size: 3.4e9 }, null, 200);
+		expect(huge.view.detail).toBe("It is over 2 GB, the most Jet reads. Its name is searchable.");
+		expect(huge.actions).toEqual([{ id: "never", label: "Never index", cta: true }]);
+		// 2,000 MB is still read; one byte more is not. With the setting at 2 GB, the same.
+		const MB = 1024 * 1024;
+		const at = (size: number, maxMB: number) =>
+			missingView("Mail/Archive.mbox", { state: "skipped", code: "size", size }, null, maxMB);
+		expect(at(2000 * MB, 200).actions.map((a) => a.label)).toEqual(["Never index", "Index anyway"]);
+		expect(at(2000 * MB + 1, 200).actions.map((a) => a.label)).toEqual(["Never index"]);
+		expect(at(2000 * MB + 1, 2000).view.detail).toBe(
+			"It is over 2 GB, the most Jet reads. Its name is searchable.",
+		);
 		const left = missingView(
 			"Resources/Manuals.pdf",
 			{ state: "indexed", size: 1 },

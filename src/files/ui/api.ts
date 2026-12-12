@@ -10,7 +10,7 @@ import type { JetSettings } from "../../data";
 import type { JetFiles } from "../files";
 import type { FileRow } from "../worker/store";
 import type { DocExcerpt, DocQueryReply, DocStats } from "../worker/protocol";
-import { readCost } from "../pool/budget";
+import { HARD_MAX_FILE_BYTES, HARD_MAX_FILE_MB, readCost } from "../pool/budget";
 import { memoryTime } from "../pool/estimate";
 import { extOf, kindOf } from "./kinds";
 import { FAMILIES, type FamilyId, familyOf, wantedExt } from "./families";
@@ -158,9 +158,14 @@ export const spanText = ([lo, hi]: readonly [number, number]): string => {
 	return `${Math.round(lo / 3600)} to ${Math.max(Math.round(lo / 3600) + 1, Math.round(hi / 3600))} hours`;
 };
 
-/** The size limit as the setting says it: "200 MB", "1 GB", "No limit". */
-export const limitText = (mb: number): string =>
-	mb <= 0 ? "No limit" : mb >= 1024 ? `${Math.round(mb / 1024)} GB` : `${mb} MB`;
+/** The size limit as the setting says it: "200 MB", "1 GB". */
+export const limitText = (mb: number): string => (mb >= 1024 ? `${Math.round(mb / 1024)} GB` : `${mb} MB`);
+
+/** Whether a file is larger than Jet reads at all: Index anyway cannot help it. */
+export const overMost = (size: number): boolean => size > HARD_MAX_FILE_BYTES;
+
+/** That most, as said of such a file: "2 GB, the most Jet reads". */
+export const MOST_TEXT = `${limitText(HARD_MAX_FILE_MB)}, the most Jet reads`;
 
 /** "about 10 minutes", "about 40 seconds". */
 export const aboutText = (seconds: number): string => {
@@ -191,7 +196,7 @@ export const estimateOf = (
 	let held = 0;
 	let changedFiles = 0;
 	let changedSecs = 0;
-	const max = s.filesMaxMB > 0 ? s.filesMaxMB * 1024 * 1024 : Number.POSITIVE_INFINITY;
+	const max = s.filesMaxMB * 1024 * 1024;
 	const fam = { families: s.filesFamilies, textExts: s.filesTextExts };
 	for (const f of files) {
 		const ext = extOf(f.path);

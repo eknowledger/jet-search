@@ -4,6 +4,7 @@ import { type Combo, KEY_ACTIONS, TAP_KEYS, type TapKey } from "./keys/keymap";
 import type { BothLayout, MeaningMode } from "./modal/both";
 import { DEFAULT_TRACE_MINUTES, TRACE_MINUTES } from "./diag/trace";
 import { FAMILIES, type FamilyId, parseExts } from "./files/ui/families";
+import { HARD_MAX_FILE_MB } from "./files/pool/budget";
 
 /**
  * Data saved before "every scope" existed (no `scopeMode` yet): Suggest was the default then, so a
@@ -73,7 +74,7 @@ export type JetSettings = {
 	files: boolean;
 	/** Where files appear: their own block under the notes (the default), or one list with them. */
 	filesLayout: "block" | "list";
-	/** Skip files larger than this many MB (0: no limit). */
+	/** Skip files larger than this many MB: one of `FILES_MAX_MB`. */
 	filesMaxMB: number;
 	/** The file types read, by family (a family left out keeps its default). */
 	filesFamilies: Partial<Record<FamilyId, boolean>>;
@@ -135,8 +136,15 @@ export const DEFAULT_SETTINGS: JetSettings = {
 	filesHintOff: false,
 };
 
-/** "Skip files larger than": the choices, in MB (0: no limit). */
-export const FILES_MAX_MB = [50, 200, 1024, 5120, 0] as const;
+/** "Skip files larger than": the choices, in MB, up to the most Jet reads of one file. */
+export const FILES_MAX_MB = [50, 200, 1024, HARD_MAX_FILE_MB] as const;
+
+/**
+ * A saved size limit, kept to the choices. 5 GB and No limit (0), offered before, read no more than
+ * `HARD_MAX_FILE_MB`: they become it, which is what they gave, not the default.
+ */
+const filesMaxMB = (v: unknown): number =>
+	(FILES_MAX_MB as readonly unknown[]).includes(v) ? (v as number) : v === 0 || v === 5120 ? HARD_MAX_FILE_MB : 200;
 
 /** Per note: a frecency score (decays with a 30-day half-life) and when it was last opened. */
 export type Opened = [score: number, at: number];
@@ -234,7 +242,7 @@ export const normalizeData = (raw: unknown): JetData => {
 		traceNextStart: s.traceNextStart === true,
 		files: s.files === true,
 		filesLayout: s.filesLayout === "list" ? "list" : "block",
-		filesMaxMB: (FILES_MAX_MB as readonly unknown[]).includes(s.filesMaxMB) ? (s.filesMaxMB as number) : 200,
+		filesMaxMB: filesMaxMB(s.filesMaxMB),
 		filesFamilies: validFamilies(s.filesFamilies),
 		filesTextExts: Array.isArray(s.filesTextExts)
 			? parseExts(s.filesTextExts.filter((x): x is string => typeof x === "string").join(" "))

@@ -788,7 +788,7 @@ export default class JetSearchPlugin extends Plugin {
 	filesConfig(): DocConfig {
 		const s = this.data.settings;
 		return {
-			maxFileBytes: s.filesMaxMB > 0 ? s.filesMaxMB * 1024 * 1024 : Number.POSITIVE_INFINITY,
+			maxFileBytes: s.filesMaxMB * 1024 * 1024,
 			workers: s.filesSpeed === "fast" ? 3 : s.filesSpeed === "balanced" ? 2 : 1,
 			legacy: s.filesFamilies.legacy === true,
 			never: s.filesNever.map((r) => r.path),

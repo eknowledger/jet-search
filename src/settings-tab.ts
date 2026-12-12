@@ -38,6 +38,7 @@ import { TRACE_MINUTES, trace } from "./diag/trace";
 import { FILES_MAX_MB } from "./data";
 import { FAMILIES, type FamilyId, PILLS, parseExts, shortExts, TEXT_EXTS } from "./files/ui/families";
 import { ASK_MS, GPU_ASK_MS, limitText, sizeText, spanText, within } from "./files/ui/api";
+import { HARD_MAX_FILE_MB } from "./files/pool/budget";
 import { BuildConfirm, FAST_CORES, OcrConfirm, OcrLangs } from "./files/ui/confirms";
 import { ocrSignature } from "./files/ocr/cache";
 import { langPlan } from "./files/ocr/langs";
@@ -1144,7 +1145,7 @@ export class JetSettingTab extends PluginSettingTab {
 				`${FAM}legacy`,
 			);
 		this.dropdown(
-			settingRow(o, "Skip files larger than"),
+			settingRow(o, "Skip files larger than", `Jet reads files of up to ${limitText(HARD_MAX_FILE_MB)}.`),
 			"filesMaxMB",
 			FILES_MAX_MB.map((mb) => [String(mb), limitText(mb)] as const),
 		);

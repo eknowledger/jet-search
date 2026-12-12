@@ -137,6 +137,35 @@ describe("the Skipped files window", () => {
 		m.close();
 	});
 
+	it("a file over 2 GB, the most Jet reads, is not offered Index anyway; at 2 GB, Raise limit… is not offered", async () => {
+		// At exactly 2,000 MB a file is still read; one byte more is not.
+		const MB = 1024 * 1024;
+		const files = [sk("Archive/Atlas.pdf", "limit", 2000 * MB), sk("Mail/Archive.mbox", "limit", 2000 * MB + 1)];
+		for (const [maxMB, raise] of [
+			[200, true],
+			[2000, false],
+		] as const) {
+			const m = new SkippedModal(new App() as never, { ...io(files), maxMB: () => maxMB });
+			m.open();
+			await new Promise((r) => setTimeout(r, 0));
+			const group = [...document.querySelectorAll(".fx-sk-grp button")].map((b) => b.textContent);
+			expect(group.includes("Raise limit…")).toBe(raise);
+			const mbox = [...document.querySelectorAll(".fx-sk-row")].find((r) =>
+				r.textContent?.includes("Archive.mbox"),
+			);
+			expect(mbox?.querySelector(".l2")?.textContent).toBe("Over 2 GB, the most Jet reads");
+			expect([...(mbox?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual(["Never index"]);
+			const atlas = [...document.querySelectorAll(".fx-sk-row")].find((r) =>
+				r.textContent?.includes("Atlas.pdf"),
+			);
+			expect([...(atlas?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual([
+				"Index anyway",
+				"Never index",
+			]);
+			m.close();
+		}
+	});
+
 	it("Set up… and Raise limit… close the window, so the setting they go to is in view", async () => {
 		for (const [reason, label, call] of [
 			["scan", "Set up…", "set up scans"],
