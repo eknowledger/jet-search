@@ -53,12 +53,15 @@ export type Line =
 
 const nameOf = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
 
+/** The files a view shows (pure): its chip's reason and its filter. A group's buttons act on these only. */
+export const keptOf = (files: readonly SkippedFile[], v: View): SkippedFile[] => {
+	const q = v.filter.trim().toLowerCase();
+	return files.filter((f) => (v.chip === "all" || f.reason === v.chip) && (!q || f.path.toLowerCase().includes(q)));
+};
+
 /** The window's lines for a view (pure): filtered, sorted, grouped; a group shows its first rows. */
 export const linesOf = (files: readonly SkippedFile[], v: View): Line[] => {
-	const q = v.filter.trim().toLowerCase();
-	const kept = files.filter(
-		(f) => (v.chip === "all" || f.reason === v.chip) && (!q || f.path.toLowerCase().includes(q)),
-	);
+	const kept = keptOf(files, v);
 	const cmp: Record<View["sort"], (a: SkippedFile, b: SkippedFile) => number> = {
 		name: (a, b) => nameOf(a.path).localeCompare(nameOf(b.path), undefined, { numeric: true }),
 		size: (a, b) => b.size - a.size,
@@ -342,7 +345,8 @@ export class SkippedModal extends Modal {
 			const d = groupDesc(l.reason, max);
 			if (d) t.createDiv({ cls: "d", text: d });
 			const a = g.createDiv({ cls: "a" });
-			const group = (): SkippedFile[] => this.files.filter((f) => f.reason === l.reason);
+			// The files the group shows: none the filter hides.
+			const group = (): SkippedFile[] => keptOf(this.files, this.view).filter((f) => f.reason === l.reason);
 			const paths = (): string[] => group().map((f) => f.path);
 			const btn = (text: string, run: () => void): void => {
 				a.createEl("button", { text }).addEventListener("click", run);

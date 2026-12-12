@@ -157,7 +157,7 @@ Settings → Files → *Skipped files* → *Review…*: every file Jet could not
 | 3 | **Group and sort** | Group by reason, or not; sort by name, size or folder. |
 | 4 | **Reasons** | Each reason as a chip with its count: *Scans and images*, *Password protected*, *Too large*, *Over a reading limit*, *Damaged*, *Not supported*, *Too long*, *Waiting for sync*. |
 | 5 | **What to do** | Why the files are skipped, and how to make them searchable. |
-| 6 | **A group's buttons** | *Set up…* for scans; *Raise limit…* and *Index anyway* for the whole group for files too large (a file over 2 GB is left out of it); *Retry all* for the other groups, but not for a reading limit; *Never index these*. |
+| 6 | **A group's buttons** | *Set up…* for scans; *Raise limit…* and *Index anyway* for the whole group for files too large (a file over 2 GB is left out of it); *Retry all* for the other groups, but not for a reading limit; *Never index these*. They act on the files the filter shows. |
 | 7 | **A file** | Its name, folder and size. |
 | 8 | **Retry · Never index** | Read it again (with more time), or leave it out for good; *Undo* in the notice takes that back. A file too large offers *Index anyway* instead, a slow file *Retry*, and a file over 2 GB or over a limit nothing lifts only *Never index*. |
 | 9 | **Show · Open** | Show the file in the file list, or open it. |

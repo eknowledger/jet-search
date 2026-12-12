@@ -236,6 +236,44 @@ describe("the Skipped files window", () => {
 		m.close();
 	});
 
+	it("a group's buttons count and act on the files the filter shows, never on those it hides", async () => {
+		const calls: string[] = [];
+		const files = [
+			sk("Walnut/Walnut plans.pdf", "size", 640e6, "over-size"),
+			sk("Walnut/Walnut photos.pptx", "size", 312e6, "over-size"),
+			sk("Atlas/Survey recordings.zip", "size", 700e6, "over-size"),
+			sk("Walnut/Walnut scans.pdf", "password"),
+			sk("Walnut/Walnut deeds.pdf", "password"),
+			sk("Atlas/Atlas return.pdf", "password"),
+		];
+		const m = new SkippedModal(new App() as never, io(files, calls));
+		m.open();
+		await new Promise((r) => setTimeout(r, 0));
+		const input = document.querySelector<HTMLInputElement>(".fx-sk-bar input");
+		if (input) input.value = "walnut";
+		input?.dispatchEvent(new Event("input"));
+		const groups = [...document.querySelectorAll(".fx-sk-grp")];
+		const labels = groups.map((g) => [...g.querySelectorAll("button")].map((b) => b.textContent));
+		expect(labels).toEqual([
+			["Retry all 2", "Never index these"],
+			["Raise limit…", "Index all 2 anyway", "Never index these"],
+		]);
+		for (const [g, label] of [
+			[1, "Index all 2 anyway"],
+			[0, "Retry all 2"],
+		] as const) {
+			[...(groups[g]?.querySelectorAll<HTMLElement>("button") ?? [])]
+				.find((b) => b.textContent === label)
+				?.click();
+			await new Promise((r) => setTimeout(r, 0));
+		}
+		expect(calls).toEqual([
+			"anyway Walnut/Walnut plans.pdf,Walnut/Walnut photos.pptx",
+			"retry Walnut/Walnut scans.pdf,Walnut/Walnut deeds.pdf",
+		]);
+		m.close();
+	});
+
 	it("Set up… and Raise limit… close the window, so the setting they go to is in view", async () => {
 		for (const [reason, label, call] of [
 			["scan", "Set up…", "set up scans"],
