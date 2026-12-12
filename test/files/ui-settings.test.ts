@@ -73,7 +73,8 @@ describe("the Files tab", () => {
 			"Work in the background",
 		]);
 		const limit = rowNamed(el, "Skip files larger than")?.querySelector("select");
-		expect([...(limit?.options ?? [])].map((o) => o.text)).toEqual(["50 MB", "200 MB", "1 GB", "5 GB", "No limit"]);
+		expect([...(limit?.options ?? [])].map((o) => o.text)).toEqual(["50 MB", "200 MB", "1 GB", "2 GB"]);
+		expect(rowNamed(el, "Skip files larger than")?.textContent).toContain("Jet reads files of up to 2 GB.");
 		expect(limit?.value).toBe("200");
 		const where = rowNamed(el, "Where files appear");
 		expect(where?.textContent).toContain("⌘L switches it in the search window.");

@@ -111,7 +111,7 @@ describe("budgets and reasons", () => {
 		expect(limitsFor()).toMatchObject({ maxInputBytes: 200 * MB, maxUnits: 6000, timeMs: 20_000 });
 		expect(limitsFor({ maxFileBytes: 50 * MB }).maxInputBytes).toBe(50 * MB);
 		expect(limitsFor({ retry: true }).timeMs).toBe(RETRY_TIME_MS);
-		// No limit, or Index anyway: still no more than one buffer holds.
+		// A larger limit, or Index anyway: still no more than one buffer holds.
 		expect(sizeLimit({ maxFileBytes: Infinity })).toBe(2000 * MB);
 		expect(sizeLimit({ maxFileBytes: 10, anyway: true })).toBe(2000 * MB);
 	});

@@ -83,7 +83,7 @@ export type SkippedFile = {
 
 /** Settings the doc worker follows. */
 export type DocConfig = {
-	/** "Skip files larger than", in bytes; Infinity (or a very large number) for no limit. */
+	/** "Skip files larger than", in bytes (never more than `HARD_MAX_FILE_BYTES` is read, whatever is sent). */
 	maxFileBytes?: number;
 	/** Extraction workers (1 to 3); by default a quarter of the cores. */
 	workers?: number;

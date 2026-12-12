@@ -137,7 +137,7 @@ export type DocRouterDeps = {
 	limits?: Partial<ReadLimits>;
 	/** Longest stretch of work between turns, in ms. */
 	budgetMs?: number;
-	/** "Skip files larger than", in bytes (Infinity: no limit). */
+	/** "Skip files larger than", in bytes (never more than `HARD_MAX_FILE_BYTES` is read). */
 	maxFileBytes?: number;
 	/** The older formats are on (embedded legacy documents are read too). */
 	legacy?: boolean;

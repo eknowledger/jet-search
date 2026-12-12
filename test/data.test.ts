@@ -25,6 +25,14 @@ describe("Jet data", () => {
 		expect([b.traceMinutes, b.traceNextStart]).toEqual([15, false]);
 	});
 
+	it("keeps Skip files larger than to the sizes offered; 5 GB and No limit, offered before, become 2 GB, which they gave", () => {
+		const mb = (v: unknown): number => normalizeData({ settings: { filesMaxMB: v } }).settings.filesMaxMB;
+		expect(normalizeData(null).settings.filesMaxMB).toBe(200);
+		expect([mb(50), mb(1024), mb(2000)]).toEqual([50, 1024, 2000]);
+		expect([mb(5120), mb(0)]).toEqual([2000, 2000]);
+		expect([mb(7), mb("1024"), mb(-1)]).toEqual([200, 200, 200]);
+	});
+
 	it("decays opens with a 30-day half-life and boosts by frecency", () => {
 		const d = normalizeData(null);
 		recordOpen(d, "a.md", 0);

@@ -126,7 +126,7 @@ What *Search files* reads, by kind. `kind:` and `ext:` keep only those files, as
 | `mail` | eml, mbox; msg with *Older Office formats* | message |
 | `files` | every file above | |
 
-Limits, for each file: the size set in *Skip files larger than* (200 MB by default; at most 2 GB), 6,000 pages, 5 MB of text and 20 seconds of reading (90 seconds after *Retry*). A file over a limit is listed in *Skipped files*, by name, and its name stays searchable.
+Limits, for each file: the size set in *Skip files larger than* (200 MB by default; at most 2 GB), 6,000 pages, 5 MB of text and 20 seconds of reading (90 seconds after *Retry*). A file over a limit is listed in *Skipped files*, by name, and its name stays searchable. *Index anyway* lifts the size limit for one file, up to 2 GB; a file over 2 GB is never read, so it is offered only *Never index*.
 
 ### Start reading your files?
 
@@ -321,7 +321,7 @@ What Jet reads besides notes. The options show once *Search files* is on.
 | 5 | **Text and code** | Plain text, data and code files, by extension; edit the list in the box. | On |
 | 6 | **Canvas and notebooks** | Canvas and Excalidraw boards, Jupyter notebooks. | On |
 | 7 | **Mail and subtitles** | eml and mbox, srt and vtt. | On |
-| 8 | **Skip files larger than** | Bigger files are listed in *Skipped files* instead: 50 MB, 200 MB, 1 GB, 5 GB or no limit. | 200 MB |
+| 8 | **Skip files larger than** | Bigger files are listed in *Skipped files* instead: 50 MB, 200 MB, 1 GB or 2 GB, the most Jet reads of one file. | 200 MB |
 | 9 | **Where files appear** | *Their own block* under the notes, or *One list* ranked with them. Ctrl / ⌘ + L switches it in Jet's window. | Their own block |
 | 10 | **Work in the background** | *Gently* uses one core, *Balanced* two, *Fast* three (on a computer with enough cores). | Gently |
 

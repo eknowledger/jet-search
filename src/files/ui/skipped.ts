@@ -5,7 +5,8 @@
  */
 import { type App, Modal, setIcon } from "obsidian";
 import { crumb } from "../../modal/format";
-import { limitText, type NeverRule, type SkippedFile, type SkipReason, sizeText } from "./api";
+import { HARD_MAX_FILE_MB } from "../pool/budget";
+import { limitText, MOST_TEXT, type NeverRule, overMost, type SkippedFile, type SkipReason, sizeText } from "./api";
 import { KIND_ICON, kindOf } from "./kinds";
 
 /** The reasons in the window's order, their names, chips and what each group says. */
@@ -117,9 +118,7 @@ const groupDesc = (r: SkipReason, maxMB: number): string => {
 			// Jet never asks for a password: it would have to keep it, or the text would sit unprotected in the index.
 			return "Remove the password in the file's own app, then Retry.";
 		case "limit":
-			return maxMB > 0
-				? `Over ${limitText(maxMB)} or 6,000 pages.`
-				: "Over 6,000 pages or the time for one file.";
+			return `Over ${limitText(maxMB)} or 6,000 pages.`;
 		case "damaged":
 			return "The file could not be read.";
 		case "unsupported":
@@ -340,7 +339,8 @@ export class SkippedModal extends Modal {
 					this.close();
 					this.io.setUpScans();
 				});
-			if (l.reason === "limit")
+			// At the most Jet reads, there is no higher limit to go to.
+			if (l.reason === "limit" && max < HARD_MAX_FILE_MB)
 				btn("Raise limit…", () => {
 					this.close();
 					this.io.raiseLimit();
@@ -373,8 +373,11 @@ export class SkippedModal extends Modal {
 		l1.createSpan({ cls: "nm", text: nameOf(f.path) });
 		const folder = crumb(f.path);
 		if (folder) l1.createSpan({ cls: "fo", text: folder });
-		const detail =
-			f.reason === "limit" && max > 0 && f.size > max * 1024 * 1024
+		// Over the most Jet reads, Index anyway cannot help: it is not offered.
+		const huge = f.reason === "limit" && overMost(f.size);
+		const detail = huge
+			? `Over ${MOST_TEXT}`
+			: f.reason === "limit" && f.size > max * 1024 * 1024
 				? `Limit ${limitText(max)}`
 				: f.reason === "sync"
 					? "Checked again soon"
@@ -387,8 +390,9 @@ export class SkippedModal extends Modal {
 		const btn = (text: string, run: () => void): void => {
 			ac.createEl("button", { text }).addEventListener("click", run);
 		};
-		if (f.reason === "limit") btn("Index anyway", () => void this.act(() => this.io.indexAnyway([f.path])));
-		else if (f.reason === "sync") btn("Check now", () => void this.act(() => this.io.retry([f.path])));
+		if (f.reason === "limit") {
+			if (!huge) btn("Index anyway", () => void this.act(() => this.io.indexAnyway([f.path])));
+		} else if (f.reason === "sync") btn("Check now", () => void this.act(() => this.io.retry([f.path])));
 		else btn("Retry", () => void this.act(() => this.io.retry([f.path])));
 		btn("Never index", () => this.leaveOut([f.path]));
 		const icon = (name: string, label: string, run: () => void): void => {

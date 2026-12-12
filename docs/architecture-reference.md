@@ -1588,7 +1588,7 @@ A typed string is read in three passes, each by a different file.
 | `settings.traceNextStart` | boolean | false | Record a trace from the next Obsidian start. `onload` clears it and saves at once, so it records once |
 | `settings.files` | boolean | false | Files on |
 | `settings.filesLayout` | `block`, `list` | `block` | Files in their own block under the notes, or in one list with them (⌘L changes it for one window only) |
-| `settings.filesMaxMB` | one of 50, 200, 1024, 5120, 0 (no limit) | 200 | Skip files larger than |
+| `settings.filesMaxMB` | one of 50, 200, 1024, 2000 (the most Jet reads); a saved 5120 or 0 (5 GB and no limit, offered before) becomes 2000 | 200 | Skip files larger than |
 | `settings.filesFamilies` | family id to boolean | `{}` | The file types read, by family (`pdf`, `office`, `ebook`, `text`, `canvas`, `mail`, `legacy`); a family left out keeps its default (the older formats are off) |
 | `settings.filesTextExts` | string[] or null | null | The text and code extensions, when you changed them |
 | `settings.filesSpeed` | `gently`, `balanced`, `fast` | `gently` | Extraction workers: 1, 2 or 3 |
@@ -1821,7 +1821,7 @@ For meaning, `explainMeaning` (`src/meaning/explain.ts`) scores every note in th
 With Files on, `JetHost.explain.run` sends a row whose path is not a note to the files side. The search part is explained as for notes (`words` with no note), and the note part is a file's own view:
 
 * **A listed file** (`listedView`) is told from what `FilesSearch` kept for it when it drew the list (`factsOf`): its rank among the rows, how many of the words it has, its best page and other pages with their labels, its score and its best page's score against the list's best (1 is the best), when it was last read (`docs:file`'s `readAt`), and, when the search went by meaning, how it was found and its closest page and block. The tab is named *This file*, and the setup table says the search looked in notes and files.
-* **A file you expected** (`missingView`) asks the doc worker for the file's row (`docs:file`) and says, in this order, why it is not listed: it is under Never index (with *Search again*); the index does not know it yet; it is still being read; it is skipped or failed, with the reason in words (with *Never index* and *Retry*, or *Index anyway* for a file over the size limit); or it is searchable but does not hold the words, or ranks below the last row listed. The *A file I expected* tab suggests files by name as well as notes.
+* **A file you expected** (`missingView`) asks the doc worker for the file's row (`docs:file`) and says, in this order, why it is not listed: it is under Never index (with *Search again*); the index does not know it yet; it is still being read; it is skipped or failed, with the reason in words (with *Never index* and *Retry*, or *Index anyway* for a file over the size limit; a file over 2,000 MB, the most Jet reads, has *Never index* only); or it is searchable but does not hold the words, or ranks below the last row listed. The *A file I expected* tab suggests files by name as well as notes.
 * It never shows page text: counts, labels and the reason only. Its buttons act through `act` (`never`, `again`, `anyway`, `retry`), and its lines go into the report with the rest of the explanation, tagged unless the names box is ticked.
 
 **The report and Files.** The report says little about Files, on purpose. Its Vault line counts every file beside the notes. A problem the Files code catches on the main thread is recorded with `noted` under its own code (`files.catch-up`, `files.configure`, `files.meaning`, `files.ocr`), so it shows under Problems as a code and a class; an index that did not open is recorded with `fail` (`files.open`), which prints it too, once per try, and one opened at its last resort with `noted` (`files.open-last-resort`, the class of the failure that led to it). The doc worker has no `tell`: what it catches stays in its replies (a file's reason, a failed commit rejecting its request). The trace has no Files events, and the recorder does not count files searches. The doc worker's own counts (files by state, segments, size, the pool's kills and crashes, OCR's pages done) are in the Files settings tab.
@@ -1925,7 +1925,7 @@ The shared code is in `readers/common/` (zip with an inflate budget, XML, compou
 
 | Budget (`FILE_LIMITS`, `pool/budget.ts`) | Value |
 |---|---|
-| Input size | the user's "Skip files larger than" (200 MB by default; 50 MB, 1 GB, 5 GB or no limit), never more than 2,000 MB, what one `ArrayBuffer` holds |
+| Input size | the user's "Skip files larger than" (200 MB by default; 50 MB, 1 GB or 2 GB, the most one `ArrayBuffer` holds); *Index anyway* lifts it up to that most |
 | Units | 6,000 |
 | Text out | 5 MB of characters |
 | Bytes unzipped or inflated, in all | 512 MB |
@@ -2566,7 +2566,7 @@ Turning OCR off, or Files off, stops the run, the queue and the OCR worker. A ne
 
 1. **Left out.** A file that cannot be read gets one reason (`pool/reasons.ts`): from a rule before the read (`no-reader`, `never`, `over-size`), from a reader's typed error (`over-limit`, `timeout`, `corrupt`, `password`, `unsupported`), from the pool (`crashed` after a second death, `reader-bug` for an untyped throw, `unreadable` for a failed fetch), or from what the read found (`no-text`, `ocr-needed`, `over-text` for a file indexed in part). A rule or a limit leaves the row `skipped`, a fault of the file `failed`; a file indexed in part stays `indexed` with its reason. Its name stays searchable.
 2. **Listed.** *Skipped files* (`SkippedModal`) asks `docs:skipped` and groups the files by reason in a fixed order (scans and images, password, over a limit, damaged, not supported, too long, waiting for sync), three each and then "Show N more". Only the rows in view are in the page.
-3. **Retry.** `docs:retry` queues the files again with the longer time budget (90 s instead of 20 s). *Index anyway* (for files over the size limit) also lifts the size limit for those files. A file waiting for sync is looked at again at once.
+3. **Retry.** `docs:retry` queues the files again with the longer time budget (90 s instead of 20 s). *Index anyway* (for files over the size limit, up to 2,000 MB) also lifts the size limit for those files. A file waiting for sync is looked at again at once.
 4. **Never index.** Acts at once, with Undo in a notice for ten seconds. The rule goes to `settings.filesNever` and to the doc worker (`docs:config`); the file's text leaves the index and its name stays.
 5. **Again by itself.** A skipped or failed file is read again when its size, date or reader version changes, or when the limit that stopped it is raised.
 
@@ -3496,8 +3496,8 @@ Every tunable number of Files, with its file (paths under `src/files/`).
 | `SETTLE_MS` | 1,500 ms | `discovery/feeder.ts` | a path is sent once its stat has held still this long |
 | catch-up slice, `BATCH` | 8 ms, 2,000 paths | `discovery/feeder.ts` | main-thread slice of the vault listing; paths per `docs:diff` |
 | `SYNC_CHECKS_MS` | 1 min, 10 min, 1 h, then hourly | `files.ts` | when files waiting for sync are looked at again |
-| `DEFAULT_MAX_FILE_BYTES` | 200 MB | `pool/budget.ts` | "Skip files larger than", by default; the choices are 50 MB, 200 MB, 1 GB, 5 GB, no limit (`FILES_MAX_MB` in `src/data.ts`) |
-| `HARD_MAX_FILE_BYTES` | 2,000 MB | `pool/budget.ts` | the most one `ArrayBuffer` holds |
+| `DEFAULT_MAX_FILE_BYTES` | 200 MB | `pool/budget.ts` | "Skip files larger than", by default; the choices are 50 MB, 200 MB, 1 GB, 2 GB (`FILES_MAX_MB` in `src/data.ts`) |
+| `HARD_MAX_FILE_MB`, `HARD_MAX_FILE_BYTES` | 2,000 MB | `pool/budget.ts` | the most one `ArrayBuffer` holds: the top choice of "Skip files larger than", and the most *Index anyway* reads |
 | `FILE_LIMITS` | 6,000 units, 5 MB of text, 512 MB inflated, 20 s | `pool/budget.ts` | each read's budget |
 | `RETRY_TIME_MS` | 90 s | `pool/budget.ts` | a Retry's time budget |
 | `FALLBACK_MAX_BYTES` | 50 MB | `pool/budget.ts` | the main thread reads a file the pool could not fetch only below this |
