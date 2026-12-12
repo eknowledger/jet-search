@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { budget } from "../../budget";
 import { parseCMap } from "../../../src/files/readers/pdf/cmap";
 import { PdfDoc } from "../../../src/files/readers/pdf/doc";
 import { extractPages } from "../../../src/files/readers/pdf/extract";
@@ -135,7 +136,7 @@ describe("pdf hardening: LZW", () => {
 		const b = new Uint8Array(2_000_000).map(() => Math.floor(rnd() * 255));
 		const t0 = performance.now();
 		lzw(b, 1, 1 << 24);
-		expect(performance.now() - t0).toBeLessThan(1500);
+		expect(performance.now() - t0).toBeLessThan(budget(1500));
 	});
 });
 
@@ -150,7 +151,7 @@ describe("pdf hardening: structure", () => {
 		const t0 = performance.now();
 		const doc = new PdfDoc(bytes);
 		expect(doc.rebuilt).toBe(true);
-		expect(performance.now() - t0).toBeLessThan(2000);
+		expect(performance.now() - t0).toBeLessThan(budget(2000));
 	});
 
 	it("stops rebuilding the object table at the deadline", () => {

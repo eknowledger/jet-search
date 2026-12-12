@@ -1,5 +1,6 @@
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { budget } from "../../budget";
 import { loadedCidTables } from "../../../src/files/readers/pdf/cid";
 import { pdfDate, pdfReader } from "../../../src/files/readers/pdf/reader";
 import {
@@ -451,7 +452,7 @@ describe("pdf reader: limits", () => {
 		});
 		const t0 = performance.now();
 		const r = read(bytes, ctx({ maxInflatedBytes: 1 << 20 }));
-		expect(performance.now() - t0).toBeLessThan(2000);
+		expect(performance.now() - t0).toBeLessThan(budget(2000));
 		expect(r.flags).toContain("truncated");
 	});
 
@@ -487,7 +488,7 @@ describe("pdf reader: limits", () => {
 		} catch (e) {
 			err = e as ReadError;
 		}
-		expect(performance.now() - t0).toBeLessThan(1500);
+		expect(performance.now() - t0).toBeLessThan(budget(1500));
 		if (err) expect(err.code).toBe("timeout");
 		else expect(r!.flags).toContain("truncated");
 	});

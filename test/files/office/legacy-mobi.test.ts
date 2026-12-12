@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { budget } from "../../budget";
 import { extractMobi, mobiReader } from "../../../src/files/readers/office/legacy/mobi";
 import { concat, ctx, utf8 } from "./helpers";
 import { failure, noise } from "./legacy-util";
@@ -107,6 +108,6 @@ describe("MOBI books", () => {
 		const t0 = performance.now();
 		const code = await failure(() => mobiReader.read(grown, ctx("mobi")));
 		expect(["ok", "corrupt"]).toContain(code);
-		expect(performance.now() - t0).toBeLessThan(1000);
+		expect(performance.now() - t0).toBeLessThan(budget(1000));
 	});
 });

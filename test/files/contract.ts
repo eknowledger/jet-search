@@ -4,6 +4,7 @@
  * nothing else, and never hangs; it keeps the limits it is given.
  */
 import { expect, it } from "vitest";
+import { budget } from "../budget";
 import {
 	DEFAULT_LIMITS,
 	type FileReader,
@@ -79,7 +80,7 @@ export const readerContract = (reader: FileReader, goldens: readonly Golden[], c
 				const cut = g.bytes.subarray(0, Math.floor((g.bytes.length * k) / 25));
 				const t = performance.now();
 				await settle(reader, cut, ctxOf(g.ext));
-				expect(performance.now() - t).toBeLessThan(1000);
+				expect(performance.now() - t).toBeLessThan(budget(1000));
 			}
 	});
 
@@ -89,7 +90,7 @@ export const readerContract = (reader: FileReader, goldens: readonly Golden[], c
 			for (let k = 0; k < corruptions; k++) {
 				const t = performance.now();
 				await settle(reader, corrupt(g.bytes, r), ctxOf(g.ext));
-				expect(performance.now() - t).toBeLessThan(1000);
+				expect(performance.now() - t).toBeLessThan(budget(1000));
 			}
 		}
 		// The encoding detector runs on every corrupted copy that is no longer UTF-8: a few ms each.

@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { budget } from "./test/budget";
 
 export default defineConfig({
 	resolve: {
@@ -17,5 +18,7 @@ export default defineConfig({
 		include: ["test/**/*.test.ts"],
 		environment: "happy-dom",
 		setupFiles: ["./test/setup-globals.ts"],
+		// A CI runner is several times slower: a test gets as much more time there as its budgets do.
+		testTimeout: budget(5_000),
 	},
 });

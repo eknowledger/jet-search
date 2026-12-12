@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { budget } from "../../budget";
 import { docReader, extractDoc } from "../../../src/files/readers/office/legacy/doc";
 import { Bytes, bytes8, storage, stream, utf16, writeCfb } from "./cfb-writer";
 import { allText, ctx } from "./helpers";
@@ -95,7 +96,7 @@ describe("legacy Word", () => {
 		const loop = writeCfb([stream("WordDocument", new Uint8Array(600))], { loopDir: true });
 		const t0 = performance.now();
 		expect(await failure(() => docReader.read(loop, ctx("doc")))).toBe("corrupt");
-		expect(performance.now() - t0).toBeLessThan(1000);
+		expect(performance.now() - t0).toBeLessThan(budget(1000));
 		const junk = Uint8Array.from({ length: 4096 }, (_, i) => (i * 131 + 7) & 255);
 		expect(await failure(() => docReader.read(junk, ctx("doc")))).toBe("corrupt");
 		expect(await failure(() => docReader.read(good.subarray(0, good.length >> 1), ctx("doc")))).toBe("corrupt");

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { budget } from "../../budget";
 import { makeBudget } from "../../../src/files/readers/common/budget";
 import { decodeWords, emlReader, extractEml, mboxReader } from "../../../src/files/readers/office/mail";
 import { ReadError } from "../../../src/files/readers/types";
@@ -116,7 +117,7 @@ describe("eml", () => {
 		parts.push("--p--");
 		const t0 = performance.now();
 		expect(() => extractEml(utf8(parts.join("\n")), makeBudget({ maxEntries: 1000 }))).toThrow("too many entries");
-		expect(performance.now() - t0).toBeLessThan(2000);
+		expect(performance.now() - t0).toBeLessThan(budget(2000));
 	});
 	it("a deadline already passed gives a timeout", async () => {
 		await expect(

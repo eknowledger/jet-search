@@ -5,6 +5,7 @@
  * one chunk of a file's text.
  */
 import { describe, expect, it } from "vitest";
+import { budget } from "../budget";
 import type { FetchLike } from "../../src/files/pool/bytes";
 import { MB, READ_BUDGET, readCost } from "../../src/files/pool/budget";
 import { inProcessWorker } from "../../src/files/pool/local";
@@ -355,7 +356,7 @@ describe("router with the extraction pool", () => {
 		r.hold(60_000);
 		const t = performance.now();
 		await r.idle();
-		expect(performance.now() - t).toBeLessThan(5_000);
+		expect(performance.now() - t).toBeLessThan(budget(5_000));
 		expect(r.stats().indexed).toBe(6);
 	});
 

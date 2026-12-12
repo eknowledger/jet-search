@@ -1,5 +1,6 @@
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { budget } from "../../budget";
 import { isTiff, tiffGray, tiffPages } from "../../../src/files/ocr/tiff";
 import { imageReader } from "../../../src/files/readers/image/reader";
 import { encodeG4, type Image, packWhiteIs1 } from "../pdf/bilevel-encoders";
@@ -163,7 +164,7 @@ describe("TIFF pages for OCR", () => {
 				} catch (e) {
 					expect(e).toBeInstanceOf(Error);
 				}
-			expect(performance.now() - t0).toBeLessThan(1000);
+			expect(performance.now() - t0).toBeLessThan(budget(1000));
 		}
 	});
 

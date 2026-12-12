@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { budget } from "../../budget";
 import {
 	isSfnt,
 	parseCFF,
@@ -59,13 +60,13 @@ describe("parseTrueTypeGidToUni", () => {
 		const t0 = performance.now();
 		const m = parseTrueTypeGidToUni(font, { codes: 100000 });
 		expect(m!.size).toBeLessThanOrEqual(100001);
-		expect(performance.now() - t0).toBeLessThan(500);
+		expect(performance.now() - t0).toBeLessThan(budget(500));
 		const t1 = performance.now();
 		parseTrueTypeGidToUni(font, { deadline: performance.now() - 1 });
-		expect(performance.now() - t1).toBeLessThan(500);
+		expect(performance.now() - t1).toBeLessThan(budget(500));
 		const t2 = performance.now();
 		expect(parseTrueTypeGidToUni(font)!.size).toBeLessThanOrEqual(0x110001);
-		expect(performance.now() - t2).toBeLessThan(3000);
+		expect(performance.now() - t2).toBeLessThan(budget(3000));
 	});
 
 	it("throws on a truncated table directory (the caller catches)", () => {

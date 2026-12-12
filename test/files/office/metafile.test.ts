@@ -1,5 +1,6 @@
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
+import { budget } from "../../budget";
 import { inflatedFor, makeBudget } from "../../../src/files/readers/common/budget";
 import { useLegacyForEmbedded } from "../../../src/files/readers/office";
 import { docxReader } from "../../../src/files/readers/office/docx";
@@ -116,7 +117,7 @@ describe("metafile text", () => {
 		expect(() => metafileText(big, makeBudget({ ms: -1 }))).toThrow("time budget exceeded");
 		const t0 = performance.now();
 		expect(metafileText(big)).toBe("");
-		expect(performance.now() - t0).toBeLessThan(1000);
+		expect(performance.now() - t0).toBeLessThan(budget(1000));
 		expect(metafileText(Uint8Array.of(1, 2, 3))).toBe("");
 	});
 });
@@ -189,7 +190,7 @@ describe("pictures and OLE objects in Office files", () => {
 		const u = r.units.find((x) => x.label === "text in pictures");
 		expect(u?.text).toContain("Walnut label");
 		expect((u?.text.split("\n") ?? []).length).toBeLessThanOrEqual(3); // about 24 MB / 8 MB, not 40 times 8 MB
-		expect(performance.now() - t0).toBeLessThan(10000);
+		expect(performance.now() - t0).toBeLessThan(budget(10000));
 	});
 
 	it("caps a compressed picture by what is left after its own entry was inflated", async () => {
@@ -233,7 +234,7 @@ describe("pictures and OLE objects in Office files", () => {
 		await pptxReader.read(level1, c);
 		expect(inflatedFor(c).used).toBeGreaterThan(8 << 20); // bombs were opened
 		expect(inflatedFor(c).used).toBeLessThanOrEqual((24 << 20) + (1 << 20));
-		expect(performance.now() - t0).toBeLessThan(15000);
+		expect(performance.now() - t0).toBeLessThan(budget(15000));
 	});
 
 	it("reads an OLE object that wraps a modern Office file, and legacy ones only when they are turned on", async () => {

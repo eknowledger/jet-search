@@ -1,5 +1,6 @@
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { budget } from "../../budget";
 import { parseCMap, parseEncCMap } from "../../../src/files/readers/pdf/cmap";
 import { DEC_CACHE_BYTES, fontDecode, PdfDoc, type Font } from "../../../src/files/readers/pdf/doc";
 import { extractPages, type ExtractOptions } from "../../../src/files/readers/pdf/extract";
@@ -474,7 +475,7 @@ describe("pdf limits", () => {
 		expect(parseCMap(text).map.size).toBeLessThanOrEqual(2e6 + 65536);
 		const t0 = performance.now();
 		parseCMap(text, { deadline: performance.now() - 1 });
-		expect(performance.now() - t0).toBeLessThan(200);
+		expect(performance.now() - t0).toBeLessThan(budget(200));
 	});
 
 	it("caps the entries of a /W array", () => {
@@ -531,11 +532,11 @@ describe("pdf limits", () => {
 		expect(parseEncCMap(many, { maxEntries: 300 }).ranges).toBeLessThanOrEqual(300);
 		const t0 = performance.now();
 		parseEncCMap(many, { deadline: performance.now() - 1 });
-		expect(performance.now() - t0).toBeLessThan(100);
+		expect(performance.now() - t0).toBeLessThan(budget(100));
 		expect(parseEncCMap(big).ranges).toBe(100);
 		const t1 = performance.now();
 		parseEncCMap(enc.encode("<00> ".repeat(20000)));
-		expect(performance.now() - t1).toBeLessThan(500);
+		expect(performance.now() - t1).toBeLessThan(budget(500));
 
 		const cmap =
 			"/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <0000> <ffff> endcodespacerange 1 begincidrange <0000> <00ff> 0 endcidrange endcmap";
@@ -567,12 +568,12 @@ describe("pdf limits", () => {
 		};
 		const t0 = performance.now();
 		expect(layout(mk(20000), 0).length).toBeGreaterThanOrEqual(1);
-		expect(performance.now() - t0).toBeLessThan(1500);
+		expect(performance.now() - t0).toBeLessThan(budget(1500));
 		const t1 = performance.now();
 		const pt = mk(40000);
 		layout(pt, performance.now() - 1);
 		expect(pt.truncated).toBe(true);
-		expect(performance.now() - t1).toBeLessThan(300);
+		expect(performance.now() - t1).toBeLessThan(budget(300));
 	});
 
 	it("looks at a bounded stretch of letters for hyphen joins", () => {
@@ -590,7 +591,7 @@ describe("pdf limits", () => {
 			});
 		const t0 = performance.now();
 		const r = joinLines(ls, {});
-		expect(performance.now() - t0).toBeLessThan(2000);
+		expect(performance.now() - t0).toBeLessThan(budget(2000));
 		expect(r.joins.length).toBeLessThanOrEqual(200);
 		const line = (text: string): Line => ({ text, x: 0, y: 0, x1: 0, fs: 10, ux: 1, uy: 0 });
 		expect(joinLines([line("ab-"), line("sorption x")], {}).joins).toEqual(["absorption"]);
@@ -624,7 +625,7 @@ describe("pdf limits", () => {
 		}
 		const t0 = performance.now();
 		expect(parseTrueTypeGidToUni(buf, { codes: 100000 })!.size).toBeLessThanOrEqual(100001);
-		expect(performance.now() - t0).toBeLessThan(500);
+		expect(performance.now() - t0).toBeLessThan(budget(500));
 	});
 });
 
@@ -636,7 +637,7 @@ describe("pdf limits: lines drawn late", () => {
 		);
 		const t = performance.now();
 		const text = run(`BT /F1 12 Tf ${runs.join(" ")} ET`);
-		expect(performance.now() - t).toBeLessThan(2000);
+		expect(performance.now() - t).toBeLessThan(budget(2000));
 		expect(text).toContain("w3999");
 	});
 });

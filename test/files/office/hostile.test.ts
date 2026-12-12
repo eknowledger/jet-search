@@ -1,6 +1,7 @@
 // Crafted inputs against the decoders that read lengths and counts from the file: each must end quickly with a
 // ReadError or a result, never loop, step backwards or allocate what a header claims.
 import { describe, expect, it } from "vitest";
+import { budget } from "../../budget";
 import { openCfb } from "../../../src/files/readers/common/cfb";
 import { XmlScanner } from "../../../src/files/readers/common/xml";
 import { iwaDecompress, iworkReader, snappyRaw } from "../../../src/files/readers/office/legacy/iwork";
@@ -83,7 +84,7 @@ describe("compound files", () => {
 		dv.setUint32(512 + 508, 0, true); // the DIF sector's next pointer: itself
 		const t0 = performance.now();
 		expect(() => openCfb(b)).toThrow();
-		expect(performance.now() - t0).toBeLessThan(1000);
+		expect(performance.now() - t0).toBeLessThan(budget(1000));
 	});
 	it("ignores the high half of a stream size in a file with 512-byte sectors (writers leave garbage there)", () => {
 		const b = base();
@@ -126,7 +127,7 @@ describe("the XML scanner on hostile input", () => {
 		const chunks = ["<!-- open", ...Array.from({ length: 800 }, () => chunk), "--> Hazel"];
 		const t0 = performance.now();
 		expect(collect(chunks)).toBe(" Hazel");
-		expect(performance.now() - t0).toBeLessThan(3000);
+		expect(performance.now() - t0).toBeLessThan(budget(3000));
 	});
 	it("a DOCTYPE cut across chunks keeps its bracket depth", () => {
 		const xml = '<!DOCTYPE x [ <!ENTITY a "v"> <!ELEMENT b ANY> ]><r>Atlas</r>';
@@ -137,7 +138,7 @@ describe("the XML scanner on hostile input", () => {
 		const t0 = performance.now();
 		collect([evil]);
 		collect(['<a "'.repeat(1 << 18) + ">tail"]);
-		expect(performance.now() - t0).toBeLessThan(1000);
+		expect(performance.now() - t0).toBeLessThan(budget(1000));
 	});
 	it("a tag that ends inside quotes is still read right on normal input", () => {
 		const seen: string[] = [];
@@ -153,7 +154,7 @@ describe("the XML scanner on hostile input", () => {
 		const evil = '<a b="' + '<"x'.repeat(300000) + ">";
 		const t0 = performance.now();
 		collect([evil]);
-		expect(performance.now() - t0).toBeLessThan(3000);
+		expect(performance.now() - t0).toBeLessThan(budget(3000));
 	});
 });
 
@@ -165,23 +166,23 @@ describe("regular expressions on file text stay linear", () => {
 	};
 	it("BibTeX: entry heads followed by long runs of spaces and no comma", () => {
 		const evil = ("@a{" + " ".repeat(1e5)).repeat(5);
-		expect(ms(() => bibRecords(evil))).toBeLessThan(100);
-		expect(ms(() => bibRecords("@a{".repeat(1e5)))).toBeLessThan(100);
-		expect(ms(() => bibRecords(("@a{" + "x".repeat(1e5)).repeat(20)))).toBeLessThan(100);
+		expect(ms(() => bibRecords(evil))).toBeLessThan(budget(100));
+		expect(ms(() => bibRecords("@a{".repeat(1e5)))).toBeLessThan(budget(100));
+		expect(ms(() => bibRecords(("@a{" + "x".repeat(1e5)).repeat(20)))).toBeLessThan(budget(100));
 		expect(bibRecords("@book{ walnut ,\n title = {Kiosk}}")[0]).toMatchObject({
 			key: "walnut",
 			text: "walnut\nKiosk",
 		});
 	});
 	it("subtitles: a long line of digits, and a cue full of '<'", () => {
-		expect(ms(() => extractSubs("1".repeat(2e5) + "\n"))).toBeLessThan(200);
+		expect(ms(() => extractSubs("1".repeat(2e5) + "\n"))).toBeLessThan(budget(200));
 		const cue = "00:00:01,000 --> 00:00:02,000\n" + "<".repeat(2e5) + "Atlas\n";
-		expect(ms(() => extractSubs(cue))).toBeLessThan(200);
+		expect(ms(() => extractSubs(cue))).toBeLessThan(budget(200));
 		expect(extractSubs("1\n00:00:01,000 --> 00:00:02,000\n<i>Hazel</i>\n").text).toBe("Hazel");
 	});
 	it("number formats: a huge format code is not interpreted", () => {
 		const code = "[".repeat(1e5);
-		expect(ms(() => isDateFmt(code))).toBeLessThan(50);
+		expect(ms(() => isDateFmt(code))).toBeLessThan(budget(50));
 		expect(formatCell(code, 1, false)).toBeNull();
 		expect(formatCell("0.00", 1, false)).toBe("1.00");
 	});

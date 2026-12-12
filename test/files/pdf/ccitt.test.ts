@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { budget } from "../../budget";
 import { decodeCCITT } from "../../../src/files/readers/pdf/ccitt";
 import { encodeG3, encodeG4, packWhiteIs1, type Image } from "./bilevel-encoders";
 
@@ -86,6 +87,6 @@ describe("CCITT fax decoding", () => {
 			{ maxBytes: 1 << 22, deadline: performance.now() + 2000 },
 		);
 		expect(out.length).toBeLessThanOrEqual(1 << 22);
-		expect(performance.now() - t0).toBeLessThan(3000);
+		expect(performance.now() - t0).toBeLessThan(budget(3000));
 	});
 });

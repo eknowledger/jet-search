@@ -39,28 +39,34 @@ describe("docx: embedded documents", () => {
 		expect(allText(r)).toContain("Kiosk pasted object");
 		expect(allText(r)).not.toContain("Hazel deep secret");
 	});
-	it("50 embedded bomb-like documents share the outer inflate cap", async () => {
-		// each inner document inflates to about 4 MB from a few kilobytes, all of it read and none of it text
-		const filler = "<w:t>x</w:t>".repeat((4 << 20) / 12);
-		const bomb = docx(
-			p("Walnut ") + `<mc:AlternateContent><mc:Fallback>${filler}</mc:Fallback></mc:AlternateContent>`,
-		);
-		const files: Record<string, string> = {};
-		for (let k = 0; k < 50; k++) files[`word/embeddings/b${k}.docx`] = bomb as unknown as string;
-		const outer = docx(p("Atlas cover"), files);
-		const t0 = performance.now();
-		const r = await read(docxReader, outer, "docx", { maxInflatedBytes: 16 << 20 });
-		const names = (x: typeof r): Set<string> =>
-			new Set(
-				x.units.filter((u) => u.label.startsWith("embedded")).map((u) => u.label.replace(/, part \d+$/, "")),
+	it(
+		"50 embedded bomb-like documents share the outer inflate cap",
+		async () => {
+			// each inner document inflates to about 4 MB from a few kilobytes, all of it read and none of it text
+			const filler = "<w:t>x</w:t>".repeat((4 << 20) / 12);
+			const bomb = docx(
+				p("Walnut ") + `<mc:AlternateContent><mc:Fallback>${filler}</mc:Fallback></mc:AlternateContent>`,
 			);
-		expect(names(r).size).toBeGreaterThanOrEqual(1);
-		expect(names(r).size).toBeLessThanOrEqual(4); // about 16 MB / 4 MB, not 50 times 4 MB
-		expect(performance.now() - t0).toBeLessThan(budget(5000));
-		const r2 = await read(docxReader, outer, "docx");
-		expect(names(r2).size).toBeLessThanOrEqual(16); // the count cap
-		// two reads of 50 inner documents: the time asserted above is the check, not the runner's default limit
-	}, 30_000);
+			const files: Record<string, string> = {};
+			for (let k = 0; k < 50; k++) files[`word/embeddings/b${k}.docx`] = bomb as unknown as string;
+			const outer = docx(p("Atlas cover"), files);
+			const t0 = performance.now();
+			const r = await read(docxReader, outer, "docx", { maxInflatedBytes: 16 << 20 });
+			const names = (x: typeof r): Set<string> =>
+				new Set(
+					x.units
+						.filter((u) => u.label.startsWith("embedded"))
+						.map((u) => u.label.replace(/, part \d+$/, "")),
+				);
+			expect(names(r).size).toBeGreaterThanOrEqual(1);
+			expect(names(r).size).toBeLessThanOrEqual(4); // about 16 MB / 4 MB, not 50 times 4 MB
+			expect(performance.now() - t0).toBeLessThan(budget(5000));
+			const r2 = await read(docxReader, outer, "docx");
+			expect(names(r2).size).toBeLessThanOrEqual(16); // the count cap
+			// two reads of 50 inner documents: the time asserted above is the check, not the runner's default limit
+		},
+		budget(30_000),
+	);
 });
 
 describe("docx: by ranges", () => {

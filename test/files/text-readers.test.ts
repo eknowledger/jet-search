@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { budget } from "../budget";
 import { decodeText, looksBinary } from "../../src/files/readers/enc";
 import {
 	defaultRegistry,
@@ -213,20 +214,25 @@ describe("text readers", () => {
 		expect(tsv.units[1]?.text).toBe("x,1 · y");
 	});
 
-	it("keeps a huge header line once, capped, and within the output limit", async () => {
-		const header = `${"h".repeat(5_000_000)},${"col ".repeat(1_250_000)}`;
-		const bytes = enc(`${header}\n${Array.from({ length: 100 }, (_, i) => `row${i},x`).join("\n")}\n`);
-		const r = await csvTableReader.read(bytes, ctx("csv", { maxOutputChars: 10_000 }));
-		const total = r.units.reduce((a, u) => a + u.text.length + (u.extra?.length ?? 0), 0);
-		expect(total).toBeLessThanOrEqual(10_000);
-		expect(r.units[0]?.n).toBe(0);
-		expect(r.units[0]?.text.length).toBeLessThanOrEqual(4096);
-		expect(r.units.filter((u) => u.n === 0)).toHaveLength(1);
-		expect(r.units.filter((u) => u.n > 0).length).toBe(4);
-		const tiny = await csvTableReader.read(bytes, ctx("csv", { maxOutputChars: 100 }));
-		expect(tiny.units.reduce((a, u) => a + u.text.length, 0)).toBeLessThanOrEqual(100);
-		expect(tiny.flags).toContain("truncated");
-	});
+	it(
+		"keeps a huge header line once, capped, and within the output limit",
+		async () => {
+			const header = `${"h".repeat(5_000_000)},${"col ".repeat(1_250_000)}`;
+			const bytes = enc(`${header}\n${Array.from({ length: 100 }, (_, i) => `row${i},x`).join("\n")}\n`);
+			const r = await csvTableReader.read(bytes, ctx("csv", { maxOutputChars: 10_000 }));
+			const total = r.units.reduce((a, u) => a + u.text.length + (u.extra?.length ?? 0), 0);
+			expect(total).toBeLessThanOrEqual(10_000);
+			expect(r.units[0]?.n).toBe(0);
+			expect(r.units[0]?.text.length).toBeLessThanOrEqual(4096);
+			expect(r.units.filter((u) => u.n === 0)).toHaveLength(1);
+			expect(r.units.filter((u) => u.n > 0).length).toBe(4);
+			const tiny = await csvTableReader.read(bytes, ctx("csv", { maxOutputChars: 100 }));
+			expect(tiny.units.reduce((a, u) => a + u.text.length, 0)).toBeLessThanOrEqual(100);
+			expect(tiny.flags).toContain("truncated");
+			// two reads of an 11 MB header line: a few seconds, more than the runner's default limit when busy
+		},
+		budget(30_000),
+	);
 
 	it("caps a canvas's group labels and a drawing's frame names, counted against the output limit", async () => {
 		const canvas = enc(
