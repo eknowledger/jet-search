@@ -176,6 +176,23 @@ describe("Explain, for a file", () => {
 		expect(at(2000 * MB + 1, 2000).view.detail).toBe(
 			"It is over 2 GB, the most Jet reads. Its name is searchable.",
 		);
+		// A slow file is offered Retry (a longer time); one over a limit nothing lifts only Never index.
+		const slow = missingView("Hazel/Field notes.pdf", { state: "skipped", code: "timeout", size: 48e6 }, null, 200);
+		expect(slow.view.detail).toBe("Reading it took too long. Its name is searchable.");
+		expect(slow.actions).toEqual([
+			{ id: "never", label: "Never index" },
+			{ id: "retry", label: "Retry", cta: true },
+		]);
+		const pages = missingView(
+			"Nebula/Catalogue.pdf",
+			{ state: "skipped", code: "over-limit", size: 96e6 },
+			null,
+			200,
+		);
+		expect(pages.view.detail).toBe(
+			"It holds more than Jet reads of one file, such as over 6,000 pages or 512 MB unzipped. Its name is searchable.",
+		);
+		expect(pages.actions).toEqual([{ id: "never", label: "Never index", cta: true }]);
 		const left = missingView(
 			"Resources/Manuals.pdf",
 			{ state: "indexed", size: 1 },

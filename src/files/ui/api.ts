@@ -10,7 +10,7 @@ import type { JetSettings } from "../../data";
 import type { JetFiles } from "../files";
 import type { FileRow } from "../worker/store";
 import type { DocExcerpt, DocQueryReply, DocStats } from "../worker/protocol";
-import { HARD_MAX_FILE_BYTES, HARD_MAX_FILE_MB, readCost } from "../pool/budget";
+import { FILE_LIMITS, HARD_MAX_FILE_BYTES, HARD_MAX_FILE_MB, MB, readCost } from "../pool/budget";
 import { memoryTime } from "../pool/estimate";
 import { extOf, kindOf } from "./kinds";
 import { FAMILIES, type FamilyId, familyOf, wantedExt } from "./families";
@@ -42,8 +42,11 @@ export type IndexState = {
 	};
 };
 
-/** Why a file's text is not searchable, as the Skipped window groups them. */
-export type SkipReason = "scan" | "password" | "limit" | "damaged" | "unsupported" | "long" | "sync";
+/**
+ * Why a file's text is not searchable, as the Skipped window groups them. "size" is over the size limit (Index
+ * anyway can help); "reading" is over a limit on the read itself: pages, unzipped size or time.
+ */
+export type SkipReason = "scan" | "password" | "size" | "reading" | "damaged" | "unsupported" | "long" | "sync";
 
 export type SkippedFile = {
 	path: string;
@@ -85,13 +88,14 @@ export const reasonOf = (code: string): SkipReason => {
 		case "encrypted":
 		case "password":
 			return "password";
-		case "limit":
 		case "size":
 		case "over-size":
+			return "size";
+		case "limit":
 		case "over-limit":
 		case "timeout":
 		case "pages":
-			return "limit";
+			return "reading";
 		case "unsupported":
 		case "no-reader":
 			return "unsupported";
@@ -166,6 +170,31 @@ export const overMost = (size: number): boolean => size > HARD_MAX_FILE_BYTES;
 
 /** That most, as said of such a file: "2 GB, the most Jet reads". */
 export const MOST_TEXT = `${limitText(HARD_MAX_FILE_MB)}, the most Jet reads`;
+
+/**
+ * The limits on a read itself, as said: the best known of those nothing lifts (pages, unzipped size; a reader
+ * has others, such as a sheet's cells), and the time a first read gets (a Retry gives longer).
+ */
+export const READ_LIMITS = {
+	pages: `${FILE_LIMITS.maxUnits.toLocaleString("en-US")} pages`,
+	unzipped: `${limitText(FILE_LIMITS.maxInflatedBytes / MB)} unzipped`,
+	seconds: FILE_LIMITS.timeMs / 1000,
+} as const;
+
+/**
+ * What can help a skipped file be read: Index anyway lifts the size limit (not past the most Jet reads), Retry
+ * reads it again (with longer for a slow file), and nothing helps a file over a page or unzip limit.
+ */
+export const remedyOf = (f: { reason: SkipReason; code: string; size: number }): "anyway" | "retry" | null => {
+	switch (f.reason) {
+		case "size":
+			return overMost(f.size) ? null : "anyway";
+		case "reading":
+			return f.code === "timeout" ? "retry" : null;
+		default:
+			return "retry";
+	}
+};
 
 /** "about 10 minutes", "about 40 seconds". */
 export const aboutText = (seconds: number): string => {

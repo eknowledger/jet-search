@@ -6,14 +6,25 @@
 import { type App, Modal, setIcon } from "obsidian";
 import { crumb } from "../../modal/format";
 import { HARD_MAX_FILE_MB } from "../pool/budget";
-import { limitText, MOST_TEXT, type NeverRule, overMost, type SkippedFile, type SkipReason, sizeText } from "./api";
+import {
+	limitText,
+	MOST_TEXT,
+	type NeverRule,
+	overMost,
+	READ_LIMITS,
+	remedyOf,
+	type SkippedFile,
+	type SkipReason,
+	sizeText,
+} from "./api";
 import { KIND_ICON, kindOf } from "./kinds";
 
 /** The reasons in the window's order, their names, chips and what each group says. */
 export const REASONS: ReadonlyArray<{ id: SkipReason; name: string; chip: string }> = [
 	{ id: "scan", name: "Scans and images", chip: "Scans and images" },
 	{ id: "password", name: "Password protected", chip: "Password" },
-	{ id: "limit", name: "Over a limit", chip: "Over a limit" },
+	{ id: "size", name: "Too large", chip: "Too large" },
+	{ id: "reading", name: "Over a reading limit", chip: "Over a reading limit" },
 	{ id: "damaged", name: "Damaged", chip: "Damaged" },
 	{ id: "unsupported", name: "Not supported", chip: "Not supported" },
 	{ id: "long", name: "Too long", chip: "Too long" },
@@ -117,8 +128,10 @@ const groupDesc = (r: SkipReason, maxMB: number): string => {
 		case "password":
 			// Jet never asks for a password: it would have to keep it, or the text would sit unprotected in the index.
 			return "Remove the password in the file's own app, then Retry.";
-		case "limit":
-			return `Over ${limitText(maxMB)} or 6,000 pages.`;
+		case "size":
+			return `Over ${limitText(maxMB)}.`;
+		case "reading":
+			return `Over ${READ_LIMITS.pages}, ${READ_LIMITS.unzipped}, ${READ_LIMITS.seconds} seconds of reading, or another reading limit.`;
 		case "damaged":
 			return "The file could not be read.";
 		case "unsupported":
@@ -329,7 +342,8 @@ export class SkippedModal extends Modal {
 			const d = groupDesc(l.reason, max);
 			if (d) t.createDiv({ cls: "d", text: d });
 			const a = g.createDiv({ cls: "a" });
-			const paths = (): string[] => this.files.filter((f) => f.reason === l.reason).map((f) => f.path);
+			const group = (): SkippedFile[] => this.files.filter((f) => f.reason === l.reason);
+			const paths = (): string[] => group().map((f) => f.path);
 			const btn = (text: string, run: () => void): void => {
 				a.createEl("button", { text }).addEventListener("click", run);
 			};
@@ -340,15 +354,27 @@ export class SkippedModal extends Modal {
 					this.io.setUpScans();
 				});
 			// At the most Jet reads, there is no higher limit to go to.
-			if (l.reason === "limit" && max < HARD_MAX_FILE_MB)
+			if (l.reason === "size" && max < HARD_MAX_FILE_MB)
 				btn("Raise limit…", () => {
 					this.close();
 					this.io.raiseLimit();
 				});
-			if (l.reason !== "sync" && l.count > 1) {
+			// Each group offers only what helps its files: a size limit is lifted, never read again within it,
+			// and past a reading limit a Retry would only fail again.
+			if (l.reason === "size") {
+				const can = (): string[] =>
+					group()
+						.filter((f) => remedyOf(f) === "anyway")
+						.map((f) => f.path);
+				const n = can().length;
+				if (n > 1)
+					btn(
+						n === l.count ? `Index all ${n.toLocaleString()} anyway` : `Index ${n.toLocaleString()} anyway`,
+						() => void this.act(() => this.io.indexAnyway(can())),
+					);
+			} else if (l.reason !== "reading" && l.reason !== "sync" && l.count > 1)
 				btn(`Retry all ${l.count.toLocaleString()}`, () => void this.act(() => this.io.retry(paths())));
-				btn("Never index these", () => this.leaveOut(paths()));
-			}
+			if (l.reason !== "sync" && l.count > 1) btn("Never index these", () => this.leaveOut(paths()));
 			return;
 		}
 		if (l.type === "more") {
@@ -373,27 +399,33 @@ export class SkippedModal extends Modal {
 		l1.createSpan({ cls: "nm", text: nameOf(f.path) });
 		const folder = crumb(f.path);
 		if (folder) l1.createSpan({ cls: "fo", text: folder });
-		// Over the most Jet reads, Index anyway cannot help: it is not offered.
-		const huge = f.reason === "limit" && overMost(f.size);
-		const detail = huge
-			? `Over ${MOST_TEXT}`
-			: f.reason === "limit" && f.size > max * 1024 * 1024
-				? `Limit ${limitText(max)}`
-				: f.reason === "sync"
-					? "Checked again soon"
-					: f.pages
-						? `${f.pages.toLocaleString()} page${f.pages === 1 ? "" : "s"}`
-						: "";
+		const detail =
+			f.reason === "size"
+				? overMost(f.size)
+					? `Over ${MOST_TEXT}`
+					: f.size > max * 1024 * 1024
+						? `Limit ${limitText(max)}`
+						: ""
+				: f.reason === "reading"
+					? f.code === "timeout"
+						? "Reading took too long"
+						: "More than Jet reads of one file"
+					: f.reason === "sync"
+						? "Checked again soon"
+						: f.pages
+							? `${f.pages.toLocaleString()} page${f.pages === 1 ? "" : "s"}`
+							: "";
 		if (detail) b.createDiv({ cls: "l2", text: detail });
 		r.createSpan({ cls: "sz", text: sizeText(f.size) });
 		const ac = r.createSpan({ cls: "ac" });
 		const btn = (text: string, run: () => void): void => {
 			ac.createEl("button", { text }).addEventListener("click", run);
 		};
-		if (f.reason === "limit") {
-			if (!huge) btn("Index anyway", () => void this.act(() => this.io.indexAnyway([f.path])));
-		} else if (f.reason === "sync") btn("Check now", () => void this.act(() => this.io.retry([f.path])));
-		else btn("Retry", () => void this.act(() => this.io.retry([f.path])));
+		// Only what can help it: past the most Jet reads, or a page or unzip limit, neither would.
+		const remedy = remedyOf(f);
+		if (remedy === "anyway") btn("Index anyway", () => void this.act(() => this.io.indexAnyway([f.path])));
+		else if (remedy === "retry")
+			btn(f.reason === "sync" ? "Check now" : "Retry", () => void this.act(() => this.io.retry([f.path])));
 		btn("Never index", () => this.leaveOut([f.path]));
 		const icon = (name: string, label: string, run: () => void): void => {
 			const i = ac.createSpan({ cls: "ib", attr: { role: "button", "aria-label": label } });
