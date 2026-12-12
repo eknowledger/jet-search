@@ -52,7 +52,7 @@ export type { ScanImageLike } from "./pageimage";
 
 const MB = 1e6;
 
-/** The confirm's words, as the approved design has them. */
+/** The words of the dialog that asks before the packs are downloaded. */
 export const confirmText = (e: OcrEstimate): string => {
 	const parts: string[] = [];
 	if (e.pages) parts.push(`${e.pages.toLocaleString("en-US")} scanned ${e.pages === 1 ? "page" : "pages"}`);

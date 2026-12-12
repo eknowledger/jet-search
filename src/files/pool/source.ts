@@ -4,7 +4,7 @@ import { ByteReadError } from "./bytes";
 /**
  * A synchronous byte source over a file the extraction worker has not read: ranged requests to the
  * file's resource URL, in blocks of 64 KB kept in a small cache, so a reader that walks a large file
- * (a PDF's objects) holds only what it touches. Measured in the lab Obsidian's worker: a synchronous
+ * (a PDF's objects) holds only what it touches. Measured in an Obsidian extraction worker: a synchronous
  * XMLHttpRequest with a `Range` header is honoured (status 200, no Content-Range), about 0.3 ms a read
  * on a 192 MB file, and the renderer's memory does not grow. Every reply is checked by its length; a
  * reply of the whole file (the range ignored) is kept and served from memory.

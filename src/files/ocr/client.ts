@@ -35,7 +35,7 @@ export type OcrClientOptions = {
 	graceMs?: number;
 	/** How long the worker is kept with nothing to read (default 30 s). */
 	releaseMs?: number;
-	/** The worker's source (tests and labs pass their own). */
+	/** The worker's source (tests pass their own). */
 	source?: string;
 };
 
