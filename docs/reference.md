@@ -146,7 +146,7 @@ Turning *Search files* on asks first: what Jet found, by kind, how long reading 
 
 ### Skipped files
 
-Settings → Files → *Skipped files* → *Review…*: every file Jet could not read, grouped by why.
+Settings → Files → *Skipped files* → *Review…*, or the command *Review skipped files* while Files is on: every file Jet could not read, grouped by why.
 
 ![Skipped files](media/files-skipped.webp)
 

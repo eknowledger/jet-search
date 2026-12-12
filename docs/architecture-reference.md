@@ -2133,7 +2133,7 @@ The sequence shows start-up from `onload` to "ready" in both cases. What the use
 
 | Step | What is visible |
 |---|---|
-| `onload` finished | Six commands in the palette (Search notes, Search in this note, Report issue, Explain why a note is found, and the two trace commands, which are offered only when they can be used) and Jet's settings tab. Nothing else, unless "Also record the next start" is on: then a trace has begun (6.15). `test/main.test.ts` asserts zero note reads, zero vault listeners, zero workers |
+| `onload` finished | Seven commands in the palette (Search notes, Search in this note, Report issue, Explain why a note is found, Review skipped files, offered only while Files is on, and the two trace commands, which are offered only when they can be used) and Jet's settings tab. Nothing else, unless "Also record the next start" is on: then a trace has begun (6.15). `test/main.test.ts` asserts zero note reads, zero vault listeners, zero workers |
 | Layout ready | Shift-Shift works. Opening Jet shows recents and names at once (Tier 0 is built one tick after the modal paints, from Obsidian's file list) |
 | First run, during the 3 s wait | Names, aliases and paths already match |
 | Build running | The modal's status line says "Indexing 300 of 1500...". Names match as you type; headings, tags and properties match too (`MetaIndex`, while `indexNotReady`); the worker answers over the batches it already holds, so recent notes are searchable first. The settings Index card says "Building: x of y notes" |
@@ -2688,7 +2688,7 @@ What is made when, and what releases it. The plugin never keeps a timer, a liste
 1. `loadData()`; if the plugin was already unloaded while it waited, return and make nothing.
 2. `normalizeData`; `register` the listener that follows the trace (`trace.onChange`); if `traceNextStart` is set, clear it, save at once and start the trace (the one opt-in exception to "nothing at start"); `setMac(Platform.isMacOS)` for key hints.
 3. Make `Feeder`, `ScopeKeeper`, `Search`, `ScopeWatcher`, `JetHost` (with an `Explainer`, which only holds its dependencies), `Meaning` and wire their callbacks (`onReady`, `client.onCrash`, `feeder.onChanged`, `host.meaning`, `host.support`). The `JetClient` exists but has no worker yet. `wireFiles` makes `FilesUiApi` and `FilesSearch` and gives them to the host; both answer nothing while `plugin.files` is `null`.
-4. `addCommand` six times (Search notes, Search in this note, Report issue, Explain why a note is found, Start recording a trace, Stop recording a trace), `addSettingTab`, the throttled settings-progress callback (its timer is cleared by a `register`).
+4. `addCommand` seven times (Search notes, Search in this note, Report issue, Explain why a note is found, Review skipped files, Start recording a trace, Stop recording a trace), `addSettingTab`, the throttled settings-progress callback (its timer is cleared by a `register`).
 5. `built = true`, then `onLayoutReady(listen)`.
 
 **`listen`** (after the layout is ready; returns at once if `unloaded`):

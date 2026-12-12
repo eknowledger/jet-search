@@ -259,6 +259,15 @@ export default class JetSearchPlugin extends Plugin {
 		this.addCommand({ id: "support-info", name: "Report issue", callback: () => this.supportInfo() });
 		this.addCommand({ id: "explain", name: "Explain why a note is found", callback: () => this.explainSearch() });
 		this.addCommand({
+			id: "skipped-files",
+			name: "Review skipped files",
+			checkCallback: (checking) => {
+				if (!this.data.settings.files) return false;
+				if (!checking) this.openSkipped();
+				return true;
+			},
+		});
+		this.addCommand({
 			id: "trace-start",
 			name: "Start recording a trace",
 			checkCallback: (checking) => {

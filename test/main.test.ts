@@ -6,7 +6,7 @@ import JetSearchPlugin from "../src/main";
 const manifest = { id: "jet-search", name: "Jet Search", version: "0.0.1" };
 
 type Mocked = JetSearchPlugin & {
-	commands: { id: string; name: string; callback?: () => unknown }[];
+	commands: { id: string; name: string; callback?: () => unknown; checkCallback?: (checking: boolean) => boolean }[];
 	settingTabs: { containerEl: HTMLElement; display: () => void }[];
 };
 
@@ -44,10 +44,26 @@ describe("plugin start", () => {
 			"open-in-note",
 			"support-info",
 			"explain",
+			"skipped-files",
 			"trace-start",
 			"trace-stop",
 		]);
 		expect(plugin.commands[0]?.name).toBe("Search notes");
+	});
+
+	it("offers Review skipped files while Files is on, and it opens the Skipped files window", async () => {
+		const { plugin } = make();
+		await plugin.onload();
+		const cmd = plugin.commands.find((c) => c.id === "skipped-files");
+		expect(cmd?.name).toBe("Review skipped files");
+		const opened = vi.spyOn(plugin, "openSkipped").mockImplementation(() => {});
+		plugin.data.settings.files = false;
+		expect(cmd?.checkCallback?.(true)).toBe(false);
+		plugin.data.settings.files = true;
+		expect(cmd?.checkCallback?.(true)).toBe(true);
+		expect(opened).not.toHaveBeenCalled();
+		cmd?.checkCallback?.(false);
+		expect(opened).toHaveBeenCalledOnce();
 	});
 
 	it("registers one settings tab", async () => {
