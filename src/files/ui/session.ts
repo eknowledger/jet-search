@@ -1,0 +1,339 @@
+/**
+ * One search with Files on: the files index is asked at the same time as the notes, and the two are
+ * drawn together. The notes' first paint may wait up to 6 ms for the files answer so it can join, never
+ * longer and never for a cold worker; after that, files only ever join below what is drawn (the window
+ * keeps them below the selection). Answers for an older search are dropped.
+ */
+import { parseQuery } from "../../engine/query";
+import type { Entry } from "../../modal/jet-modal";
+import type { Filter } from "../../filters/filter";
+import type { Where } from "../../scopes/where";
+import type { FilesApi } from "./api";
+import { kindKeeps } from "./kinds";
+import type { FileFacts } from "./explain-file";
+import { composeResults, type FileItem, fileItem, type FileUnit, type FilesLayout } from "./layout";
+import { isQuestion } from "../../meaning/question";
+
+/** The longest the notes' first paint waits for the files to join it. */
+export const JOIN_MS = 6;
+/** File rows listed (the block shows them all; one list fuses them). */
+export const FILE_ROWS = 20;
+/** Rows that get their lines (the ones in view and a few more). */
+const LINE_ROWS = 12;
+/** The open search follows a build at most this often: each step of a long build is not a new list. */
+export const REFRESH_MS = 1500;
+/** The notes drawn are reused by a refresh once they have been still this long (their search is over). */
+const NOTES_SETTLED_MS = 1000;
+
+export type Paint = (entries: Entry[], status?: string) => void;
+
+export type SessionDeps = {
+	api: FilesApi;
+	layout(): FilesLayout;
+	/** A file's stat from the vault (null: gone since it was indexed). */
+	stat(path: string): { mtime: number; ctime: number; size: number } | null;
+	/** The folders a scope's rules name (files are inside a scope by folder only); null: no scope. */
+	scopeFolders(scope: Where | undefined): string[] | null;
+	timers: { set(fn: () => void, ms: number): unknown; clear(h: unknown): void };
+	now(): number;
+};
+
+/** What the filters say about this search: notes, files or both, and what the files must pass. */
+export type Wants = {
+	notes: boolean;
+	files: boolean;
+	/** The files must pass this (kind, extension, folder, date, the scope's folders). */
+	keep: (path: string, stat: { mtime: number; ctime: number } | null) => boolean;
+	/** Title only: a file is kept by its name. */
+	nameOnly: boolean;
+};
+
+const DAY = 86_400_000;
+
+/** Which side a search is for, by its filters and scope (pure). */
+export const wantsOf = (filters: readonly Filter[], folders: string[] | null, now: number): Wants => {
+	const kinds = filters.flatMap((f) => (f.kind === "kind" ? [f.value] : []));
+	const exts = filters.flatMap((f) => (f.kind === "ext" ? [f.value] : []));
+	let notes = true;
+	let files = true;
+	if (kinds.length) {
+		notes = kinds.includes("note");
+		files = kinds.some((k) => k !== "note");
+	}
+	if (exts.length) {
+		notes &&= exts.includes("md");
+		files &&= exts.some((e) => e !== "md");
+	}
+	// Tags, properties, links and note dates are about notes: such a search is for notes.
+	if (
+		filters.some(
+			(f) =>
+				f.kind === "prop" ||
+				f.kind === "tag" ||
+				f.kind === "links" ||
+				f.kind === "haslink" ||
+				f.kind === "date",
+		)
+	)
+		files = false;
+	// A scope holds files by its folders only.
+	if (folders && !folders.length) files = false;
+	const paths = filters.flatMap((f) => (f.kind === "path" ? [f.prefix.toLowerCase()] : []));
+	const under = (p: string, pre: string): boolean => p === pre || p.startsWith(`${pre.replace(/\/+$/u, "")}/`);
+	const keep = (path: string, st: { mtime: number; ctime: number } | null): boolean => {
+		const low = path.toLowerCase();
+		if (kinds.length && !kinds.some((k) => k !== "note" && kindKeeps(k, path))) return false;
+		if (exts.length && !exts.some((e) => low.endsWith(`.${e}`))) return false;
+		if (paths.length && !paths.every((p) => under(low, p))) return false;
+		if (folders && !folders.some((f) => under(low, f.toLowerCase()))) return false;
+		for (const f of filters) {
+			if (f.kind === "edited" && (!st || st.mtime < now - f.days * DAY)) return false;
+			if (f.kind === "created" && (!st || st.ctime < now - f.days * DAY)) return false;
+		}
+		return true;
+	};
+	return { notes, files, keep, nameOnly: filters.some((f) => f.kind === "title") };
+};
+
+type Run = {
+	seq: number;
+	text: string;
+	filters: readonly Filter[];
+	scope?: Where;
+	paint: Paint;
+	notes: (paint: Paint) => void;
+	meaning?: boolean;
+};
+
+export class FilesSearch {
+	private seq = 0;
+	private last: Run | null = null;
+	/** The last run's rows: a live refresh starts from them, so the line does not go back to "searching". */
+	private rows: { seq: number; rows: FileItem[]; total: number } | null = null;
+	/** The last run's lines (excerpts): a refresh shows them until its own come, so no line blinks out. */
+	private lines = new Map<string, FileUnit>();
+	/** The notes last drawn, and when: a refresh draws them again instead of searching the notes again. */
+	private notesLast: { seq: number; entries: Entry[]; status: string; at: number } | null = null;
+	/** What was drawn last: a refresh that would draw the same draws nothing. */
+	private drawnLast: { entries: Entry[]; status: string } | null = null;
+	private refreshAt = -Infinity;
+	private refreshTimer: unknown = null;
+
+	constructor(private readonly d: SessionDeps) {}
+
+	get api(): FilesApi {
+		return this.d.api;
+	}
+
+	/** What Explain says about a listed file: its rank, its words, its pages and scores. */
+	private facts = new Map<string, FileFacts>();
+
+	factsOf(path: string): FileFacts | null {
+		return this.facts.get(path) ?? null;
+	}
+
+	/** Whether this search shows files at all (Files on, and the filters and scope allow them). */
+	applies(filters: readonly Filter[], scope?: Where): boolean {
+		return this.d.api.on() && wantsOf(filters, this.d.scopeFolders(scope), this.d.now()).files;
+	}
+
+	/** The window closed: nothing is drawn for it any more. */
+	idle(): void {
+		this.seq++;
+		this.last = null;
+		this.rows = null;
+		this.lines = new Map();
+		this.notesLast = null;
+		this.drawnLast = null;
+		if (this.refreshTimer !== null) this.d.timers.clear(this.refreshTimer);
+		this.refreshTimer = null;
+	}
+
+	/**
+	 * The files index changed (a build moved on): the same search again, its rows and lines kept meanwhile,
+	 * at most once in `REFRESH_MS`. Nothing is drawn unless what it finds differs from what is shown.
+	 */
+	refresh(): void {
+		if (!this.last || this.refreshTimer !== null) return;
+		const wait = this.refreshAt + REFRESH_MS - this.d.now();
+		if (wait > 0) {
+			this.refreshTimer = this.d.timers.set(() => {
+				this.refreshTimer = null;
+				this.refresh();
+			}, wait);
+			return;
+		}
+		this.refreshAt = this.d.now();
+		const r = this.last;
+		this.run(r.text, r.filters, r.scope, r.paint, r.notes, true, r.meaning);
+	}
+
+	/**
+	 * A search: `notes` runs the notes search with the painter it is given; the files are asked first,
+	 * so a warm worker is already at work when the notes' first paint comes. `meaning: false`: the window
+	 * shows this search by words only (⌘J), and the files follow it.
+	 */
+	run(
+		text: string,
+		filters: readonly Filter[],
+		scope: Where | undefined,
+		paint: Paint,
+		notes: (paint: Paint) => void,
+		live = false,
+		meaning?: boolean,
+	): void {
+		const seq = ++this.seq;
+		const prevRows = live && this.rows ? this.rows : null;
+		// A refresh keeps the lines shown until its own come; a new search starts without them.
+		const prevLines = live ? this.lines : new Map<string, FileUnit>();
+		if (!live) {
+			this.lines = new Map();
+			this.drawnLast = null;
+		}
+		const prevNotes = live ? this.notesLast : null;
+		this.last = { seq, text, filters, scope, paint, notes, ...(meaning === false ? { meaning } : {}) };
+		const now = this.d.now();
+		const w = wantsOf(filters, this.d.scopeFolders(scope), now);
+		if (!w.files) {
+			notes(paint);
+			return;
+		}
+		const api = this.d.api;
+		let notesIn: Entry[] | null = w.notes ? null : [];
+		let notesStatus = "";
+		let files: FileItem[] | null = prevRows?.rows ?? null;
+		let total = prevRows?.total ?? 0;
+		let drawn = live;
+		let hold: unknown = null;
+		const status = (): string => {
+			if (notesStatus) return notesStatus;
+			const st = api.state();
+			return st.phase === "ready" ? "" : `Files ${st.done.toLocaleString()} of ${st.files.toLocaleString()}`;
+		};
+		const draw = (): void => {
+			if (seq !== this.seq) return;
+			if (hold !== null) {
+				this.d.timers.clear(hold);
+				hold = null;
+			}
+			drawn = true;
+			const entries = composeResults({
+				notes: notesIn ?? [],
+				files,
+				layout: this.d.layout(),
+				phase: api.state().phase,
+				filesOnly: !w.notes,
+				total,
+			});
+			const st = status();
+			// A refresh that finds what is shown draws nothing: the list does not flicker while a build runs.
+			const before = this.drawnLast;
+			this.drawnLast = { entries, status: st };
+			if (live && before && before.status === st && JSON.stringify(before.entries) === JSON.stringify(entries))
+				return;
+			paint(entries, st);
+		};
+		const notesPaint: Paint = (e, st) => {
+			if (seq !== this.seq) return;
+			notesIn = e;
+			notesStatus = st ?? "";
+			this.notesLast = { seq, entries: e, status: notesStatus, at: this.d.now() };
+			// The first paint waits a little for a warm worker's answer, so the files join it.
+			if (!drawn && files === null && api.warm()) {
+				hold ??= this.d.timers.set(() => {
+					hold = null;
+					draw();
+				}, JOIN_MS);
+				return;
+			}
+			draw();
+		};
+		const show = (rows: FileItem[], n: number): void => {
+			if (seq !== this.seq) return;
+			files = rows;
+			total = n;
+			this.rows = { seq, rows, total: n };
+			// Before the notes' first paint the files wait for it (nothing may be drawn above them later).
+			if (notesIn !== null) draw();
+		};
+		void (async () => {
+			const limit = filters.length || scope ? 200 : FILE_ROWS * 2;
+			const r = await api.query(text, { limit, ...(meaning === false ? { meaning: false } : {}) });
+			if (!r || seq !== this.seq) return;
+			// A question goes by any of its words: no row is a partial one.
+			const queryWords = isQuestion(text) ? 0 : parseQuery(text).words.length;
+			const kept = r.hits.filter((h) => {
+				const st = this.d.stat(h.path);
+				if (!st || !w.keep(h.path, st)) return false;
+				return !w.nameOnly || h.units.some((u) => u.n === 0 && !u.props);
+			});
+			const make = (lines: ReadonlyMap<string, FileUnit>): FileItem[] =>
+				kept.slice(0, FILE_ROWS).flatMap((h) => {
+					const st = this.d.stat(h.path);
+					if (!st) return [];
+					const units = w.nameOnly ? h.units.filter((u) => u.n === 0 && !u.props) : h.units;
+					const m = h.meaning ? { meaning: { by: h.meaning.by } } : {};
+					const asTyped = h.matched > 0 && (h.exact ?? 0) >= h.matched ? { asTyped: true } : {};
+					const near = h.edits ? { near: true } : {};
+					const partial = !h.meaning && h.matched < queryWords ? { partial: true } : {};
+					return [
+						fileItem(
+							{ path: h.path, pages: h.pages, units, ...st, ...m, ...asTyped, ...near, ...partial },
+							lines,
+							r.terms,
+							now,
+						),
+					];
+				});
+			const words = text.split(/\s+/u).filter((w) => w && !w.startsWith("-")).length || 1;
+			const listed = kept.slice(0, FILE_ROWS);
+			const top = {
+				score: listed[0]?.score ?? 1,
+				unit: Math.max(1e-9, ...listed.flatMap((h) => h.units.filter((u) => u.n > 0).map((u) => u.score))),
+			};
+			this.facts = new Map(
+				kept.slice(0, FILE_ROWS).map((h, i) => [
+					h.path,
+					{
+						path: h.path,
+						rank: i + 1,
+						of: Math.min(kept.length, FILE_ROWS),
+						words,
+						matched: h.matched,
+						pages: h.pages,
+						score: h.score,
+						units: h.units,
+						top,
+						...(h.meaning ? { meaning: h.meaning } : {}),
+						...(r.meaning ? { info: r.meaning } : {}),
+					},
+				]),
+			);
+			show(make(prevLines), kept.length);
+			// One line from each row's pages, for the rows in view.
+			const want = kept
+				.slice(0, LINE_ROWS)
+				.flatMap((h) => h.units.filter((u) => u.n > 0).map((u) => ({ path: h.path, n: u.n })));
+			if (!want.length || w.nameOnly) return;
+			const ex = await api.excerpts(text, want).catch(() => []);
+			if (seq !== this.seq || !ex.length) return;
+			for (const x of ex) {
+				const f = this.facts.get(x.path);
+				if (f) f.labels = { ...f.labels, [x.n]: x.label };
+			}
+			const lines = new Map(
+				ex.map((x) => [`${x.path}#${x.n}`, { n: x.n, label: x.label, text: x.text, marks: x.marks }]),
+			);
+			this.lines = lines;
+			show(make(lines), kept.length);
+		})().catch(() => {
+			// The files worker failed: the line says none, the notes are untouched.
+			show([], 0);
+		});
+		// A refresh: the files index changed, not the notes; the notes shown are drawn again once their search is over.
+		if (w.notes && prevNotes && this.d.now() - prevNotes.at >= NOTES_SETTLED_MS)
+			notesPaint(prevNotes.entries, prevNotes.status);
+		else if (w.notes) notes(notesPaint);
+		else notesPaint([], "");
+	}
+}

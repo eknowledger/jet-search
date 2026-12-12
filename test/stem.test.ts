@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { normalize } from "../src/engine/analyzer";
 import { STEM_LANGUAGES, STEMMERS, stemmable, type StemLanguage } from "../src/engine/stem";
+import { stemArabic } from "../src/engine/stem/arabic";
+import * as englishSpellings from "../src/engine/stem/english";
+import { englishForm } from "../src/engine/stem/english";
 import { budget } from "./budget";
 
 /** A seeded random generator (mulberry32), so failures repeat. */
@@ -32,7 +35,7 @@ const differentStems = (lang: StemLanguage, a: string, b: string): void => {
  * the words reach the stemmer (unaccented); each matches Snowball's own output for the word with its
  * accents, accents removed.
  */
-const SNOWBALL: Record<Exclude<StemLanguage, "ar">, readonly (readonly [string, string])[]> = {
+const SNOWBALL: Partial<Record<StemLanguage, readonly (readonly [string, string])[]>> = {
 	en: [
 		["consign", "consign"],
 		["consigned", "consign"],
@@ -210,6 +213,48 @@ const SNOWBALL: Record<Exclude<StemLanguage, "ar">, readonly (readonly [string, 
 		["friskt", "frisk"],
 		["universitetet", "universitet"],
 	],
+	ru: [
+		["книга", "книг"],
+		["книги", "книг"],
+		["книгами", "книг"],
+		["вагоне", "вагон"],
+		["красивый", "красив"],
+		["красивая", "красив"],
+		["красивыми", "красив"],
+		["важнейшими", "важн"],
+		["важности", "важност"],
+		["длинный", "длин"],
+		["читать", "чита"],
+		["читает", "чита"],
+		["читали", "чита"],
+		["прочитав", "прочита"],
+		["делавшая", "дела"],
+		["любить", "люб"],
+		["стола", "стол"],
+		["столица", "столиц"],
+	],
+	nb: [
+		["huset", "hus"],
+		["husene", "hus"],
+		["bilen", "bil"],
+		["bilene", "bil"],
+		["bils", "bil"],
+		["gutten", "gutt"],
+		["jentene", "jent"],
+		["hardt", "hard"],
+		["vennlige", "venn"],
+		["kjorte", "kjort"],
+	],
+	da: [
+		["huse", "hus"],
+		["husene", "hus"],
+		["bilerne", "bil"],
+		["pigerne", "pig"],
+		["katten", "kat"],
+		["friheden", "frihed"],
+		["billed", "billed"],
+		["hardt", "hard"],
+	],
 };
 
 describe("Snowball sample vocabularies, unaccented", () => {
@@ -239,6 +284,52 @@ describe("English (Porter2)", () => {
 		differentStems("en", "past", "paste");
 		differentStems("en", "news", "new");
 		differentStems("en", "herring", "her");
+	});
+});
+
+describe("English word forms in a search", () => {
+	it("are the word's inflections, not other words sharing a Porter2 stem", () => {
+		for (const [a, b] of [
+			["meeting", "meetings"],
+			["run", "running"],
+			["battery", "batteries"],
+			["generate", "generating"],
+			["hope", "hopeful"],
+			["study", "studying"],
+			["stop", "stopped"],
+		])
+			expect(englishForm(a, b), `${a} ${b}`).toBe(true);
+		for (const [a, b] of [
+			["experience", "experiment"],
+			["author", "authority"],
+			["importance", "import"],
+			["nations", "nationalism"],
+			["petites", "petition"],
+		])
+			expect(englishForm(a, b), `${a} ${b}`).toBe(false);
+	});
+});
+
+describe("British and American spellings", () => {
+	it("give the other spelling of a word", () => {
+		const { otherSpellings } = englishSpellings;
+		expect(otherSpellings("colour")).toContain("color");
+		expect(otherSpellings("color")).toContain("colour");
+		expect(otherSpellings("favourite")).toContain("favorite");
+		expect(otherSpellings("neighbourhood")).toContain("neighborhood");
+		expect(otherSpellings("centre")).toContain("center");
+		expect(otherSpellings("center")).toContain("centre");
+		expect(otherSpellings("organise")).toContain("organize");
+		expect(otherSpellings("organized")).toContain("organised");
+		expect(otherSpellings("analyse")).toContain("analyze");
+		expect(otherSpellings("travelled")).toContain("traveled");
+		expect(otherSpellings("grey")).toContain("gray");
+		expect(otherSpellings("chili")).toContain("chilli");
+		expect(otherSpellings("four")).toEqual([]);
+		expect(otherSpellings("your")).toEqual([]);
+		expect(otherSpellings("flour")).toEqual([]);
+		expect(otherSpellings("letter")).toEqual([]);
+		expect(otherSpellings("metre")).toContain("meter");
 	});
 });
 
@@ -378,6 +469,185 @@ describe("Arabic (light stemmer)", () => {
 		expect(stem("ar", "ولد")).toBe("ولد");
 		expect(stem("ar", "هو")).toBe("هو");
 	});
+
+	it("leaves an ending that would leave three letters: it is likelier the word's own", () => {
+		// لبنان is not لبن (milk) and a dual, عشرين (20) not عشر (10), ليمون not ليم, سمين not سم.
+		for (const w of ["لبنان", "عشرين", "ليمون", "قانون", "ياسين", "سمين"]) expect(stem("ar", w)).toBe(normalize(w));
+		// Persian words in Arabic letters: هفته (week) is not هفت (seven), خانه not خان, مهمان not مهم.
+		for (const w of ["هفته", "خانه", "مهمان", "جوان", "بازی"]) expect(stem("ar", w)).toBe(normalize(w));
+		// The plural markers ات and ها still go with three letters left.
+		expect(stem("ar", "كتبها")).toBe("كتب");
+	});
+
+	it("takes the pronoun off a word (حقوقهم, بلادنا, كتابكم), and leaves a word of its own (درهم, فهم)", () => {
+		sameStem("ar", ["حقوق", "حقوقهم", "حقوقنا", "حقوقكم"]);
+		sameStem("ar", ["بلاد", "بلادهم"]);
+		differentStems("ar", "درهم", "در");
+		expect(stem("ar", "فهم")).toBe("فهم");
+		expect(stem("ar", "كرونا")).toBe("كرونا");
+		// A ة before a pronoun is written ت, and a plural in ات is the singular's ة.
+		sameStem("ar", ["حياة", "حياتي", "حياتنا"]);
+		sameStem("ar", ["مدينة", "مدينتنا", "مدينتهم"]);
+		sameStem("ar", ["الحرية", "الحريات", "حريتها"]);
+		sameStem("ar", ["كلمة", "كلمات"]);
+		sameStem("ar", ["سيارة", "سيارات", "سياراتهم"]);
+		expect(stem("ar", "بيتي")).toBe("بيتي");
+	});
+
+	it("keeps the tens apart from the units, and joins their two cases", () => {
+		sameStem("ar", ["الأربعين", "أربعون", "أربعين"]);
+		differentStems("ar", "الأربعين", "أربعة");
+		differentStems("ar", "عشرون", "عشرة");
+		sameStem("ar", ["ثمانون", "ثمانين"]);
+	});
+
+	it("joins Urdu singular, plural and oblique forms", () => {
+		sameStem("ar", ["مراسلہ", "مراسلے", "مراسلوں"]);
+		sameStem("ar", ["کتاب", "کتابیں"]);
+	});
+
+	it("keeps a leading و of a word known as typed", () => {
+		expect(stemArabic(normalize("وزير"), true)).toBe(normalize("وزير"));
+		expect(stem("ar", "وقال")).toBe("قال");
+	});
+});
+
+describe("Russian", () => {
+	it("joins case, number and gender forms", () => {
+		sameStem("ru", ["книга", "книги", "книгу", "книгой", "книге", "книгами", "книгах"]);
+		sameStem("ru", ["стол", "стола", "столу", "столом", "столе", "столы", "столов"]);
+		sameStem("ru", ["красивый", "красивая", "красивое", "красивые", "красивого", "красивыми"]);
+		sameStem("ru", ["читать", "читаю", "читает", "читали", "читала"]);
+		sameStem("ru", ["Ёлка", "елка", "ёлки"]);
+	});
+
+	it("keeps й, and words that only look like forms of each other apart", () => {
+		differentStems("ru", "война", "воина");
+		differentStems("ru", "стол", "столица");
+		differentStems("ru", "кот", "котёл");
+		differentStems("ru", "мама", "мамонт");
+	});
+});
+
+describe("Norwegian (Bokmål) and Danish", () => {
+	it("join definite and plural forms", () => {
+		sameStem("nb", ["bil", "bilen", "biler", "bilene"]);
+		sameStem("nb", ["jente", "jenta", "jenter", "jentene"]);
+		sameStem("nb", ["bok", "bøker", "bøkene"]);
+		sameStem("da", ["hus", "huset", "huse", "husene"]);
+		sameStem("da", ["pige", "pigen", "piger", "pigerne"]);
+		sameStem("da", ["kat", "katten", "katte", "kattene"]);
+	});
+
+	it("keep words that only look like forms of each other apart", () => {
+		differentStems("nb", "bil", "bilde");
+		differentStems("nb", "hus", "huske");
+		differentStems("da", "hus", "huske");
+		differentStems("da", "bil", "billede");
+	});
+});
+
+describe("Greek (light stemmer)", () => {
+	it("joins case and number forms", () => {
+		sameStem("el", ["Αθήνα", "Αθήνας"]);
+		sameStem("el", ["χρήση", "χρήσης", "χρήσεις"]);
+		sameStem("el", ["λόγος", "λόγου", "λόγο", "λόγοι", "λόγους"]);
+		sameStem("el", ["δρόμος", "δρόμου", "δρόμοι", "δρόμων"]);
+		sameStem("el", ["παιδί", "παιδιού", "παιδιά", "παιδιών"]);
+		sameStem("el", ["βιβλίο", "βιβλίου", "βιβλία", "βιβλίων"]);
+		sameStem("el", ["πρόγραμμα", "προγράμματα", "προγράμματος", "προγραμμάτων"]);
+		sameStem("el", ["άντρας", "άντρα", "άντρες"]);
+		sameStem("el", ["ήλιος", "ήλιου"]);
+	});
+
+	it("joins the persons of a verb", () => {
+		sameStem("el", ["γράφω", "γράφεις", "γράφει", "γράφουμε", "γράφετε", "γράφουν"]);
+	});
+
+	it("keeps at least three letters, four outside the -ος nouns, so short words stay apart", () => {
+		differentStems("el", "πόλη", "πόλος");
+		differentStems("el", "λόγος", "λογή");
+		differentStems("el", "γάμος", "γάμα");
+		differentStems("el", "κράτος", "κρέας");
+		expect(stem("el", "πόλη")).toBe("πολη");
+		expect(stem("el", "και")).toBe("και");
+	});
+});
+
+describe("Turkish (light stemmer)", () => {
+	it("joins case, plural and possessive forms, with p, t, k softened before a vowel", () => {
+		sameStem("tr", ["kitap", "kitaplar", "kitabı", "kitapta", "kitaptan", "kitabın", "kitaba", "kitapları"]);
+		sameStem("tr", ["kitaplarından", "kitabında", "kitaplara"]);
+		sameStem("tr", ["taşımacılık", "taşımacılığı", "taşımacılığın", "taşımacılıkta"]);
+		sameStem("tr", ["araba", "arabalar", "arabayı", "arabada", "arabanın", "arabası"]);
+		sameStem("tr", ["okul", "okullar", "okulda", "okuldan", "okulun"]);
+		sameStem("tr", ["çocuk", "çocuğu", "çocuklar", "çocukta"]);
+		sameStem("tr", ["ev", "ev"]);
+	});
+
+	it("keeps a word whose end only looks like an ending", () => {
+		differentStems("tr", "kapı", "kap");
+		differentStems("tr", "araba", "Arap");
+		differentStems("tr", "çanta", "can");
+		differentStems("tr", "fayda", "fay");
+		differentStems("tr", "kalem", "kale");
+		differentStems("tr", "dünya", "dün");
+		differentStems("tr", "sevgi", "sevk");
+		differentStems("tr", "kazanım", "kazan");
+		differentStems("tr", "kitabe", "kitap");
+		expect(stem("tr", "kapı")).toBe("kapi");
+	});
+});
+
+describe("Polish and Czech (light stemmers)", () => {
+	it("join case and number forms", () => {
+		sameStem("pl", ["kolor", "kolory", "koloru", "kolorem", "kolorów", "kolorami", "kolorach", "kolorom"]);
+		sameStem("pl", ["kobieta", "kobiety", "kobietę", "kobietą", "kobietami", "kobietach"]);
+		sameStem("pl", ["system", "systemy", "systemu", "systemem", "systemów"]);
+		sameStem("pl", ["problem", "problemy", "problemu", "problemem"]);
+		sameStem("pl", ["zapach", "zapachy", "zapachu"]);
+		sameStem("pl", ["dobry", "dobrego", "dobrym", "dobrych", "dobrymi"]);
+		sameStem("cs", ["hrad", "hradu", "hrady", "hradech", "hradům"]);
+		sameStem("cs", ["student", "studenta", "studentovi", "studentem", "studenti", "studentů"]);
+		sameStem("cs", ["knihy", "knihu", "knihou", "knihami", "knihách"]);
+		sameStem("cs", ["nového", "nových", "novými"]);
+		sameStem("cs", ["systém", "systému", "systémy", "systémem"]);
+		sameStem("cs", ["problém", "problému", "problémy"]);
+	});
+
+	it("keep short words and look-alikes apart", () => {
+		differentStems("pl", "list", "lista");
+		differentStems("pl", "kolor", "kolorowy");
+		differentStems("pl", "kot", "kota");
+		differentStems("pl", "kos", "kosa");
+		differentStems("cs", "list", "lišta");
+		differentStems("cs", "most", "mostek");
+		differentStems("cs", "Praha", "práh");
+		expect(stem("pl", "dom")).toBe("dom");
+		expect(stem("cs", "žena")).toBe("zena");
+	});
+});
+
+describe("Hebrew (light stemmer)", () => {
+	it("joins a noun with its plural", () => {
+		sameStem("he", ["ספר", "ספרים"]);
+		sameStem("he", ["מחשב", "מחשבים"]);
+		sameStem("he", ["ילד", "ילדים"]);
+		sameStem("he", ["תלמיד", "תלמידים"]);
+		sameStem("he", ["עבודה", "עבודות"]);
+		sameStem("he", ["תמונה", "תמונות"]);
+	});
+
+	it("never cuts a word of three letters, and keeps look-alikes apart", () => {
+		expect(stem("he", "מים")).toBe(normalize("מים"));
+		expect(stem("he", "חיים")).toBe(normalize("חיים"));
+		differentStems("he", "עשרים", "עשר");
+		differentStems("he", "שישים", "שיש");
+		differentStems("he", "מספריים", "מספר");
+		differentStems("he", "כמות", "כמה");
+		differentStems("he", "אחריות", "אחריה");
+		differentStems("he", "התנהגות", "התנהגה");
+	});
 });
 
 describe("stemmable", () => {
@@ -389,6 +659,15 @@ describe("stemmable", () => {
 		expect(stemmable("en", "مكتبه")).toBe(false);
 		expect(stemmable("ar", "running")).toBe(false);
 		expect(stemmable("fr", "привет")).toBe(false);
+		expect(stemmable("ru", "привет")).toBe(true);
+		expect(stemmable("ru", "running")).toBe(false);
+		expect(stemmable("el", "αθηνα")).toBe(true);
+		expect(stemmable("el", "привет")).toBe(false);
+		expect(stemmable("he", normalize("ספרים"))).toBe(true);
+		expect(stemmable("he", "привет")).toBe(false);
+		expect(stemmable("hi", normalize("किताबें"))).toBe(true);
+		expect(stemmable("mr", normalize("शाळेत"))).toBe(true);
+		expect(stemmable("hi", "привет")).toBe(false);
 	});
 
 	it("never applies to words with digits, CJK pairs or words under 3 characters", () => {
@@ -414,14 +693,32 @@ const ENDINGS: Record<StemLanguage, readonly string[]> = {
 	nl: ["", "en", "e", "s", "heden", "heid", "ing", "ingen", "lijk", "baar", "ig", "tje", "se"],
 	sv: ["", "a", "ar", "arna", "en", "et", "ets", "heterna", "lig", "els", "ost", "fullt", "ande"],
 	ar: ["", "ها", "ان", "ات", "ون", "ين", "يه", "ه", "ي"],
+	nb: ["", "a", "e", "en", "ene", "er", "et", "hetene", "s", "ert", "dt", "lig", "elov", "het"],
+	da: ["", "e", "en", "ene", "er", "erne", "et", "hed", "hedens", "s", "gd", "lig", "elig", "lost"],
+	el: ["", "οσ", "ου", "οι", "ων", "ουσ", "α", "ασ", "εσ", "ησ", "ιου", "ματα", "ουμε", "ονται"],
+	tr: ["", "lar", "ler", "i", "in", "nin", "da", "ten", "ya", "imiz", "si", "lari", "ligi", "abi"],
+	pl: ["", "a", "y", "u", "em", "ow", "ami", "ach", "om", "ego", "ych", "ymi", "owie", "iemu"],
+	cs: ["", "a", "y", "u", "em", "ovi", "ami", "ech", "um", "eho", "ych", "ymi", "ou", "imu"],
+	he: ["", "\u05d9\u05de", "ות", "ה", "\u05d9\u05d9\u05de", "י"],
+	hi: ["", "ा", "े", "ों", "ें", "ियां", "ियों", "ाएं", "ाओं", "ुएं", "ी", "ि"],
+	mr: ["", "ाचा", "ेत", "ेचा", "ांमध्ये", "ाला", "ावर", "ासाठी", "ाने", "ांना", "ेच्या", "ा"],
+	ru: ["", "а", "ами", "ов", "ому", "ыми", "ейшими", "ость", "ившись", "ался", "ющий", "ает", "ить", "ии"],
 };
 const LATIN_LETTERS = "aeiouybcdfghjklmnprstvwxz";
-const ARABIC_LETTERS = "ابتثجحخدذرزسشصضطظعغفقكلمنهوي";
+/** The letters of the generated words of a language not written in Latin letters. */
+const LETTERS: Partial<Record<StemLanguage, string>> = {
+	ar: "ابتثجحخدذرزسشصضطظعغفقكلمنهوي",
+	ru: "абвгдежзийклмнопрстуфхцчшщъыьэюя",
+	el: "αβγδεζηθικλμνξοπρστυφχψω",
+	he: "אבגדהוזחטיכלמנסעפצקרשת",
+	hi: "कखगघचछजझटठडढणतथदधनपफबभमयरलवशसह",
+	mr: "कखगघचछजझटठडढणतथदधनपफबभमयरलवशसहळ",
+};
 const ARABIC_PREFIXES = ["", "", "ال", "وال", "بال", "و", "لل"];
 
 const generate = (lang: StemLanguage, count: number): string[] => {
 	const r = rng(lang.charCodeAt(0) * 31 + lang.charCodeAt(1));
-	const letters = lang === "ar" ? ARABIC_LETTERS : LATIN_LETTERS;
+	const letters = LETTERS[lang] ?? LATIN_LETTERS;
 	const endings = ENDINGS[lang];
 	const out: string[] = [];
 	for (let i = 0; i < count; i++) {
@@ -432,6 +729,47 @@ const generate = (lang: StemLanguage, count: number): string[] => {
 	}
 	return out;
 };
+
+describe("Hindi and Marathi (light stemmers)", () => {
+	it("Hindi: joins plural and oblique forms", () => {
+		sameStem("hi", ["लड़का", "लड़के", "लड़कों"]);
+		sameStem("hi", ["लड़की", "लड़कियां", "लड़कियाँ", "लड़कियों"]);
+		sameStem("hi", ["घर", "घरों"]);
+		sameStem("hi", ["बात", "बातें", "बातों"]);
+		sameStem("hi", ["किताब", "किताबें", "किताबों"]);
+		sameStem("hi", ["भाषा", "भाषाएं", "भाषाओं"]);
+		sameStem("hi", ["वस्तु", "वस्तुएं", "वस्तुओं"]);
+		sameStem("hi", ["नदी", "नदियां", "नदियों"]);
+	});
+
+	it("Hindi: keeps the genders and look-alikes apart", () => {
+		differentStems("hi", "लड़का", "लड़की");
+		differentStems("hi", "काला", "काल");
+		differentStems("hi", "पहला", "पहल");
+		differentStems("hi", "कमरा", "कमर");
+		differentStems("hi", "सितारा", "सितार");
+		differentStems("hi", "कहानी", "कहा");
+		differentStems("hi", "कविता", "कवि");
+	});
+
+	it("Marathi: joins a noun's forms before a postposition", () => {
+		sameStem("mr", ["शाळा", "शाळेत", "शाळेचा", "शाळेला", "शाळांमध्ये", "शाळेसाठी"]);
+		sameStem("mr", ["घराचा", "घराला", "घरावर", "घरासाठी", "घराची"]);
+		sameStem("mr", ["रामाचा", "रामाला", "रामाने"]);
+		sameStem("mr", ["भारताचा", "भारतात", "भारताला"]);
+	});
+
+	it("Marathi: keeps short words and look-alikes whole", () => {
+		for (const w of ["साचा", "केला", "मला", "बंगला", "हात", "आयात", "चर्चा", "मसाला", "जनावर"])
+			expect(stem("mr", w)).toBe(normalize(w));
+	});
+});
+
+describe("languages", () => {
+	it("offers every language with a stemmer", () => {
+		expect([...STEM_LANGUAGES].sort()).toEqual(Object.keys(STEMMERS).sort());
+	});
+});
 
 describe("performance and totality", () => {
 	for (const lang of STEM_LANGUAGES)

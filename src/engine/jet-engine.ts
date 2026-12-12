@@ -1,17 +1,30 @@
-import { arabicBare, cjkChar, noTypos } from "./analyzer";
+import { noTypos } from "./analyzer";
+import {
+	COMPOUND_LANGS,
+	type EngineConfig,
+	exactTerm,
+	expand,
+	markTerms,
+	rootGroup,
+	weightIn,
+	wordLimits,
+} from "./expand";
 import { type ExplainOptions, explainWords, type WordsExplanation } from "./explain";
 import type { NoteInput } from "./fields";
 import { FIELDS } from "./fields";
 import type { Query } from "./query";
 import { B_BODY, buildSegment, K1, type MergePart, mergeSegments, Segment } from "./segment";
-import { STEMMERS, type StemLanguage, stemmable } from "./stem";
-import { lowerBound, prefixRange, typoBudget, typoMatches } from "./typos";
+import { STEMMERS, stemmable } from "./stem";
+import { typoMatches } from "./typos";
 
 /** One result: the note, its score, how many query words it matched, and its typo edits in total. */
-export type Hit = { path: string; score: number; matched: number; edits: number };
+/** `exact`: the query words the note holds as typed (or, typed with the article, the bare Arabic word). */
+export type Hit = { path: string; score: number; matched: number; edits: number; exact: number };
 export type QueryResult = {
 	hits: Hit[];
 	terms: string[];
+	/** Notes left out for an excluded word (`-word`), at most a few thousand: a title row goes with them. */
+	left?: string[];
 	/** Every word of the query is spelled exactly in only one or two notes (those notes come first). */
 	rare?: boolean;
 };
@@ -26,6 +39,12 @@ export type QueryOptions = {
 	 * (the answers re-rank's pool: a question's words are rarely all in the note that answers it).
 	 */
 	any?: boolean;
+	/**
+	 * Any word, ranked by score alone: a note with some of the words is scaled by the share it has (not its
+	 * square) and never put after every note that has them all. For questions, whose words are rarely
+	 * all in the note that answers them.
+	 */
+	anyWord?: boolean;
 };
 
 /** What the rest of Jet sees of an engine, so the engine can be swapped. */
@@ -41,19 +60,15 @@ export type SearchEngine = {
 	readonly size: number;
 };
 
-// Expansion weights.
-const EXACT = 1;
-const PREFIX = 0.7;
-const PREFIX_LIMIT = 64;
-const TYPO1 = 0.55;
-const TYPO2 = 0.35;
-const FUZZY_PREFIX = 0.4;
 /**
  * Typos and fuzzy prefixes only rescue a word the vault barely has: when its own matches (exactly, as
  * a prefix, as a word form) are in fewer notes than this. "world" never brings "would" and "words".
  */
 const TYPOS_BELOW = 3;
-const FUZZY_LIMIT = 200;
+/** An excluded word's expansions this strong go with it: the word, its bare form, its word forms. */
+const EXCLUDE_MIN = 0.8;
+/** Notes left out by an excluded word, at most, reported for the title rows. */
+const LEFT_MAX = 5000;
 /**
  * A word spelled exactly in at least one note but in fewer than TYPOS_BELOW (it is rare here) puts those
  * notes first: wherever it sits, it counts at least as much as in a heading (RARE_FLOOR), and the word's
@@ -66,84 +81,11 @@ const RARE_OTHERS = 0.25;
 /** Pending notes past which the delta is frozen into a segment, and segments past which they are merged at once. */
 const FREEZE = 256;
 const MAX_SEGMENTS = 24;
-/** Word forms: a word's root group, below the exact word. */
-const STEM = 0.8;
-const STEM_LIMIT = 32;
-/** Compound parts: compounds that start or end with the word, below word forms. */
-const COMPOUND = 0.6;
-const COMPOUND_LIMIT = 32;
-const COMPOUND_LANGS: ReadonlySet<StemLanguage> = new Set(["de", "nl", "sv"]);
-/** Linking letters between the parts of a compound (Arbeit-s-zeit, Kirche-n-turm). */
-const LINKS = ["", "s", "es", "n", "en", "e"];
-
-/** What the engine expands words with: stemming languages (English by default). */
-export type EngineConfig = { stemming: readonly StemLanguage[] };
-
-/** Per segment, built on first need: root groups found so far, and its terms sorted by their reverse. */
-type Extras = { groups: Map<string, number[]>; reversed: { keys: string[]; ids: Int32Array } | null };
-const extras = new WeakMap<Segment, Extras>();
-const extrasOf = (seg: Segment): Extras => {
-	let x = extras.get(seg);
-	if (!x) extras.set(seg, (x = { groups: new Map(), reversed: null }));
-	return x;
-};
-
-/** Arabic prefixes a light stem drops: words in a group may start with any of them. */
-const AR_PREFIXES = [
-	"",
-	"\u0648",
-	"\u0627\u0644",
-	"\u0628\u0627\u0644",
-	"\u0643\u0627\u0644",
-	"\u0641\u0627\u0644",
-	"\u0644\u0644",
-	"\u0648\u0627\u0644",
-];
-
-/**
- * The terms of a segment sharing a word's stem in a language (its root group), most frequent
- * first. A stem is (nearly always) a prefix of its words, so only the terms starting with the stem's
- * first letters are stemmed: no table is built ahead, and a group costs a few hundred stems once.
- */
-export const rootGroup = (seg: Segment, lang: StemLanguage, stem: string): number[] => {
-	const x = extrasOf(seg);
-	const key = `${lang}:${stem}`;
-	const known = x.groups.get(key);
-	if (known) return known;
-	const terms = seg.terms;
-	const stemOf = STEMMERS[lang];
-	// A short stem's words may change its end (try → trying, use → using, sky → skies): start the scan
-	// from two letters then; the 5,000-term cap bounds it.
-	const head = stem.length <= 3 ? stem.slice(0, 2) : stem.slice(0, Math.max(3, stem.length - 2));
-	const out: number[] = [];
-	for (const pre of lang === "ar" ? AR_PREFIXES : [""]) {
-		const [from, to] = prefixRange(terms, pre + head);
-		for (let t = from; t < to && t < from + 5000; t++) {
-			const term = terms[t] as string;
-			if (stemmable(lang, term) && stemOf(term) === stem) out.push(t);
-		}
-	}
-	out.sort((a, b) => (seg.df[b] as number) - (seg.df[a] as number));
-	if (x.groups.size > 2000) x.groups.clear();
-	x.groups.set(key, out);
-	return out;
-};
-
-const reverse = (s: string): string => [...s].reverse().join("");
-
-/** The segment's terms sorted by their reversed spelling (to find compounds ending with a word). */
-const reversedTerms = (seg: Segment): { keys: string[]; ids: Int32Array } => {
-	const x = extrasOf(seg);
-	if (x.reversed) return x.reversed;
-	const pairs = seg.terms
-		.map((t, i) => [reverse(t), i] as const)
-		.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-	x.reversed = { keys: pairs.map((p) => p[0]), ids: Int32Array.from(pairs.map((p) => p[1])) };
-	return x.reversed;
-};
 const DAY = 86_400_000;
+/** An expansion this strong is the word as typed: the exact term, or the bare Arabic form of it. */
+const EXACT_MIN = 0.95;
 
-type Expansion = { t: number; w: number; e: number };
+export type { EngineConfig } from "./expand";
 
 /** Per-segment scratch arrays, reused across queries; "stamps" mark which entries are current. */
 class Scratch {
@@ -153,6 +95,9 @@ class Scratch {
 	readonly inName: Uint32Array;
 	readonly wInName: Uint8Array;
 	readonly edits: Uint16Array;
+	/** Query words held as typed; `wExact` stamps the word being scored. */
+	readonly exact: Uint16Array;
+	readonly wExact: Uint32Array;
 	readonly qStamp: Uint32Array;
 	readonly best: Float32Array;
 	readonly bestEdits: Uint8Array;
@@ -170,6 +115,8 @@ class Scratch {
 		this.inName = new Uint32Array(n);
 		this.wInName = new Uint8Array(n);
 		this.edits = new Uint16Array(n);
+		this.exact = new Uint16Array(n);
+		this.wExact = new Uint32Array(n);
 		this.qStamp = new Uint32Array(n);
 		this.best = new Float32Array(n);
 		this.bestEdits = new Uint8Array(n);
@@ -181,7 +128,15 @@ class Scratch {
 }
 
 type Part = { seg: Segment; dead: Uint8Array | null; scratch: Scratch; path: (d: number) => string };
-type Candidate = { part: Part; d: number; matched: number; edits: number; score: number; allInName: boolean };
+type Candidate = {
+	part: Part;
+	d: number;
+	matched: number;
+	edits: number;
+	exact: number;
+	score: number;
+	allInName: boolean;
+};
 
 /** The edits-first key: more words matched, then fewer typo edits, then higher score. */
 const byKey = (a: Candidate, b: Candidate): boolean =>
@@ -189,6 +144,8 @@ const byKey = (a: Candidate, b: Candidate): boolean =>
 /** Ranking key: more words matched, then score; typos weigh in through their weights. */
 const byScore = (a: Candidate, b: Candidate): boolean =>
 	a.matched !== b.matched ? a.matched > b.matched : a.score > b.score;
+/** Any word: score alone. */
+const byScoreOnly = (a: Candidate, b: Candidate): boolean => a.score > b.score;
 
 /** A frozen segment with its tombstones (notes replaced or deleted since it was built). */
 type SegPart = { seg: Segment; dead: Uint8Array; deadCount: number; renamed: Map<number, string>; scratch: Scratch };
@@ -216,7 +173,7 @@ export class JetEngine implements SearchEngine {
 	/** Build what queries will need ahead of them (the reversed terms for compounds), e.g. when idle after a load. */
 	warm(): void {
 		if (!this.config.stemming.some((l) => COMPOUND_LANGS.has(l))) return;
-		for (const s of this.segs) reversedTerms(s.seg);
+		for (const s of this.segs) s.seg.table.endings();
 	}
 
 	get size(): number {
@@ -363,14 +320,17 @@ export class JetEngine implements SearchEngine {
 		const N = Math.max(1, this.size);
 		const terms = new Set<string>();
 		const candidates: Candidate[] = [];
+		const left: string[] = [];
 		// Each word's own expansions in every part, and in how many notes they occur (for TYPOS_BELOW).
 		const isLast = (i: number): boolean => q.lastIsPrefix && i === n - 1;
-		const own = parts.map((part) => q.words.map((w, i) => expand(part.seg, w, isLast(i), this.config, false)));
+		const own = parts.map((part) =>
+			q.words.map((w, i) => expand(part.seg.table, w, isLast(i), this.config, false, wordLimits(q, w))),
+		);
 		const typos = q.words.map((_, i) => this.liveNotes(parts, own, i) < TYPOS_BELOW);
 		const rare = q.words.map((w) => {
 			let notes = 0;
 			for (const { seg } of parts) {
-				const t = exactTerm(seg, w);
+				const t = exactTerm(seg.table, w);
 				if (t >= 0) notes += seg.df[t] as number;
 			}
 			return notes > 0 && notes < TYPOS_BELOW;
@@ -384,18 +344,25 @@ export class JetEngine implements SearchEngine {
 				const word = q.words[i] as string;
 				s.w++;
 				const touchedW: number[] = [];
-				const exps = typos[i] ? expand(seg, word, isLast(i), this.config, true) : (own[p]?.[i] ?? []);
+				const exps = typos[i]
+					? expand(seg.table, word, isLast(i), this.config, true, wordLimits(q, word))
+					: (own[p]?.[i] ?? []);
 				for (const x of exps) {
 					const term = seg.terms[x.t] as string;
 					const df = (seg.df[x.t] as number) + this.otherDf(seg, term);
 					const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
 					// The exact spelling (or the bare Arabic form) counts in full; anything else less for a rare word.
 					const weight = rare[i] && x.w < 0.9 && x.e === 0 ? x.w * RARE_OTHERS : x.w;
+					// A language's word form: elsewhere only as what else found it (a prefix), or not at all.
+					const gate = x.m;
+					const outside = gate === 0 ? 0 : rare[i] && x.w0 < 0.9 && x.e === 0 ? x.w0 * RARE_OTHERS : x.w0;
+					const langs = seg.langs;
+					const asTyped = x.w >= EXACT_MIN && x.e === 0;
 					s.e++;
 					const touchedE: number[] = [];
 					for (let k = seg.metaOff[x.t] as number, end = seg.metaOff[x.t + 1] as number; k < end; k++) {
 						const d = seg.metaDocs[k] as number;
-						if (dead?.[d]) continue;
+						if (dead?.[d] || (gate && !((langs[d] as number) & gate) && !outside)) continue;
 						s.eStamp[d] = s.e;
 						s.exp[d] = seg.metaScore[k] as number;
 						touchedE.push(d);
@@ -408,6 +375,7 @@ export class JetEngine implements SearchEngine {
 								touchedW.push(d);
 							}
 							s.wInName[d] = 1;
+							if (asTyped) s.wExact[d] = s.w;
 						}
 					}
 					// Body postings, decoded inline: (doc gap, count) varint pairs.
@@ -423,7 +391,7 @@ export class JetEngine implements SearchEngine {
 						let tf = b & 0x7f;
 						for (let sh = 7; b & 0x80; sh += 7) tf |= ((b = body[pos++] as number) & 0x7f) << sh;
 						d += gap + 1;
-						if (dead?.[d]) continue;
+						if (dead?.[d] || (gate && !((langs[d] as number) & gate) && !outside)) continue;
 						const len = seg.bodyLen[d] as number;
 						const sb = (tf * (K1 + 1)) / (tf + K1 * (1 - B_BODY + (B_BODY * len) / avgBody));
 						if (s.eStamp[d] === s.e) s.exp[d] = (s.exp[d] as number) + sb;
@@ -434,10 +402,11 @@ export class JetEngine implements SearchEngine {
 						}
 					}
 					if (touchedE.length) terms.add(term);
+					if (asTyped) for (const doc of touchedE) s.wExact[doc] = s.w;
 					// Max over a word's expansions: forty "exp…" words do not add up.
 					for (const doc of touchedE) {
 						const c =
-							weight *
+							(gate && !((langs[doc] as number) & gate) ? outside : weight) *
 							idf *
 							(rare[i] && x.w >= 0.9
 								? Math.max(s.exp[doc] as number, RARE_FLOOR)
@@ -462,8 +431,10 @@ export class JetEngine implements SearchEngine {
 						s.matched[doc] = 0;
 						s.inName[doc] = 0;
 						s.edits[doc] = 0;
+						s.exact[doc] = 0;
 						touchedQ.push(doc);
 					}
+					if (s.wExact[doc] === s.w) s.exact[doc] = (s.exact[doc] as number) + 1;
 					if (s.wInName[doc]) s.inName[doc] = (s.inName[doc] as number) + 1;
 					s.total[doc] = (s.total[doc] as number) + (s.best[doc] as number);
 					s.matched[doc] = (s.matched[doc] as number) + 1;
@@ -475,7 +446,7 @@ export class JetEngine implements SearchEngine {
 			for (const g of q.groups ?? []) {
 				let docs: Set<number> | null = null;
 				for (const word of g) {
-					const t = exactTerm(seg, word);
+					const t = exactTerm(seg.table, word);
 					const has = new Set<number>();
 					if (t >= 0) {
 						for (let k = seg.metaOff[t] as number, end = seg.metaOff[t + 1] as number; k < end; k++)
@@ -488,13 +459,21 @@ export class JetEngine implements SearchEngine {
 				}
 				for (const d of docs ?? []) s.xStamp[d] = s.q;
 			}
-			for (const word of q.excluded) {
-				const t = exactTerm(seg, word);
-				if (t < 0) continue;
-				for (let k = seg.metaOff[t] as number, end = seg.metaOff[t + 1] as number; k < end; k++)
-					s.xStamp[seg.metaDocs[k] as number] = s.q;
-				seg.forBody(t, (doc) => (s.xStamp[doc] = s.q));
-			}
+			// An excluded word goes with its forms (-backup leaves out "backups" too), not its prefixes or near spellings.
+			for (const word of q.excluded)
+				for (const x of expand(seg.table, word, false, this.config, false, wordLimits(q, word))) {
+					if (x.w < EXCLUDE_MIN) continue;
+					const t = x.t;
+					const out = (doc: number): void => {
+						if (weightIn(x, seg.langs[doc] as number) >= EXCLUDE_MIN) s.xStamp[doc] = s.q;
+					};
+					for (let k = seg.metaOff[t] as number, end = seg.metaOff[t + 1] as number; k < end; k++)
+						out(seg.metaDocs[k] as number);
+					seg.forBody(t, out);
+				}
+			if (q.excluded.length || q.groups?.length)
+				for (let d = 0; d < s.xStamp.length && left.length < LEFT_MAX; d++)
+					if (s.xStamp[d] === s.q && !dead?.[d]) left.push(part.path(d));
 			for (const d of touchedQ) {
 				if (s.xStamp[d] === s.q) continue;
 				if (opts.allow && !opts.allow(part.path(d))) continue;
@@ -503,20 +482,23 @@ export class JetEngine implements SearchEngine {
 					d,
 					matched: s.matched[d] as number,
 					edits: s.edits[d] as number,
+					exact: s.exact[d] as number,
 					score: s.total[d] as number,
 					allInName: s.inName[d] === n,
 				});
 			}
 		}
 		// AND first; if no note has every word, notes with some, scaled by the share matched.
-		const all = opts.any ? [] : candidates.filter((c) => c.matched === n);
+		const all = opts.any || opts.anyWord ? [] : candidates.filter((c) => c.matched === n);
 		const pool = all.length ? all : candidates;
 		const typed = q.words.join(" ");
-		const top = new TopK(limit, opts.editsFirst ? byKey : byScore);
+		const top = new TopK(limit, opts.anyWord ? byScoreOnly : opts.editsFirst ? byKey : byScore);
 		for (const c of pool) {
 			const { seg } = c.part;
 			let score = c.score;
-			if (!all.length) score *= (c.matched / n) ** 2;
+			// Any word: scaled by the share of the words the note has; else only when no note has them all.
+			if (opts.anyWord) score *= c.matched / n;
+			else if (!all.length) score *= (c.matched / n) ** 2;
 			const name = seg.names[c.d] as string;
 			if (name === typed) score *= 2;
 			else if (name.startsWith(q.lastIsPrefix ? typed : `${typed} `)) score *= 1.5;
@@ -528,11 +510,16 @@ export class JetEngine implements SearchEngine {
 			top.push(c);
 		}
 		return {
-			hits: top
-				.sorted()
-				.map((c) => ({ path: c.part.path(c.d), score: c.score, matched: c.matched, edits: c.edits })),
-			terms: [...terms],
+			hits: top.sorted().map((c) => ({
+				path: c.part.path(c.d),
+				score: c.score,
+				matched: c.matched,
+				edits: c.edits,
+				exact: c.exact,
+			})),
+			terms: markTerms(q, [...terms]),
 			rare: rare.every(Boolean),
+			...(left.length ? { left } : {}),
 		};
 	}
 
@@ -547,8 +534,8 @@ export class JetEngine implements SearchEngine {
 			size: this.size,
 			typosBelow: TYPOS_BELOW,
 			expand: (seg: Segment, word: string, isLast: boolean, typos: boolean) =>
-				expand(seg, word, isLast, this.config, typos),
-			exactTerm,
+				expand(seg.table, word, isLast, this.config, typos, wordLimits(q, word)),
+			exactTerm: (seg: Segment, word: string) => exactTerm(seg.table, word),
 			liveNotes: (own: Array<Array<Array<{ t: number }>>>, i: number) => this.liveNotes(parts, own, i),
 			locate: (p: string) => {
 				const at = this.ids.get(p);
@@ -610,10 +597,10 @@ export class JetEngine implements SearchEngine {
 		if (!segs.length || !q.words.length) return { text: null, notes: 0 };
 		let changed = false;
 		const words = q.words.map((w) => {
-			if (segs.some((seg) => exactTerm(seg, w) >= 0) || noTypos(w) || w.length < 3) return w;
+			if (segs.some((seg) => exactTerm(seg.table, w) >= 0) || noTypos(w) || w.length < 3) return w;
 			let best: { t: string; df: number; e: number } | null = null;
 			for (const seg of segs)
-				for (const m of typoMatches(seg.terms, w, 2, { limit: 200 })) {
+				for (const m of typoMatches(seg.table, w, 2, { limit: 200 })) {
 					if (m.prefix) continue;
 					const df = seg.df[m.index] as number;
 					if (!best || m.edits < best.e || (m.edits === best.e && df > best.df))
@@ -645,10 +632,10 @@ export class JetEngine implements SearchEngine {
 					return false;
 				};
 				const forms = new Set<number>();
-				const exact = exactTerm(seg, w);
+				const exact = exactTerm(seg.table, w);
 				if (exact >= 0) forms.add(exact);
 				for (const lang of this.config.stemming)
-					if (stemmable(lang, w)) for (const t of rootGroup(seg, lang, STEMMERS[lang](w))) forms.add(t);
+					if (stemmable(lang, w)) for (const t of rootGroup(seg.table, lang, STEMMERS[lang](w))) forms.add(t);
 				for (const t of forms) {
 					for (let k = seg.metaOff[t] as number, end = seg.metaOff[t + 1] as number; k < end; k++)
 						add(seg.metaDocs[k] as number);
@@ -670,7 +657,7 @@ export class JetEngine implements SearchEngine {
 			const { seg, dead } = part;
 			let docs: Set<number> | null = null;
 			for (const w of words) {
-				const t = exactTerm(seg, w);
+				const t = exactTerm(seg.table, w);
 				const has = new Set<number>();
 				if (t >= 0) {
 					for (let k = seg.metaOff[t] as number, end = seg.metaOff[t + 1] as number; k < end; k++)
@@ -793,113 +780,16 @@ export class JetEngine implements SearchEngine {
 		let n = 0;
 		for (const s of this.segs)
 			if (s.seg !== seg) {
-				const t = exactTerm(s.seg, term);
+				const t = exactTerm(s.seg.table, term);
 				if (t >= 0) n += s.seg.df[t] as number;
 			}
 		if (this.delta && this.delta !== seg) {
-			const t = exactTerm(this.delta, term);
+			const t = exactTerm(this.delta.table, term);
 			if (t >= 0) n += this.delta.df[t] as number;
 		}
 		return n;
 	}
 }
-
-const exactTerm = (seg: Segment, word: string): number => {
-	const terms = seg.terms;
-	const i = lowerBound(terms, word);
-	return terms[i] === word ? i : -1;
-};
-
-/** The index terms a typed word matches, with how much each counts; typos only when asked. */
-const expand = (seg: Segment, word: string, isLast: boolean, config: EngineConfig, typos: boolean): Expansion[] => {
-	const terms = seg.terms;
-	const best = new Map<number, Expansion>();
-	const put = (t: number, w: number, e: number): void => {
-		const cur = best.get(t);
-		if (!cur || w > cur.w) best.set(t, { t, w, e });
-	};
-	const exact = exactTerm(seg, word);
-	if (exact >= 0) put(exact, EXACT, 0);
-	// Typed with the article (المكتبة): also the word without it, which notes index.
-	const bare = arabicBare(word);
-	if (bare) {
-		const b = exactTerm(seg, bare);
-		if (b >= 0) put(b, EXACT * 0.95, 0);
-	}
-	const len = word.length;
-	if (isLast && len >= 2) {
-		const [from, to] = prefixRange(terms, word);
-		let range = Array.from({ length: to - from }, (_, k) => from + k).filter((t) => t !== exact);
-		if (range.length > PREFIX_LIMIT)
-			range = range.sort((a, b) => (seg.df[b] as number) - (seg.df[a] as number)).slice(0, PREFIX_LIMIT);
-		for (const t of range) put(t, PREFIX * Math.sqrt(len / (terms[t] as string).length), 0);
-	}
-	// One Chinese or Japanese character: the pairs that start or end with it (猫 in 我的猫很可爱).
-	if (cjkChar(word)) {
-		const [from, to] = prefixRange(terms, word);
-		for (let t = from; t < to && t < from + PREFIX_LIMIT; t++) if (t !== exact) put(t, EXACT, 0);
-		const rev = reversedTerms(seg);
-		let k = 0;
-		for (let lo = lowerBound(rev.keys, word); lo < rev.keys.length && k < PREFIX_LIMIT; lo++, k++) {
-			if (!(rev.keys[lo] as string).startsWith(word)) break;
-			const t = rev.ids[lo] as number;
-			if (t !== exact && (terms[t] as string).length === 2) put(t, EXACT, 0);
-		}
-	}
-	const budget = !typos || noTypos(word) ? 0 : typoBudget(word);
-	if (budget > 0) {
-		const fuzzy = isLast && len >= 4;
-		let fuzzyCount = 0;
-		let corrected = false;
-		const longer: Array<{ index: number; edits: number }> = [];
-		for (const m of typoMatches(terms, word, budget, { fuzzyPrefix: fuzzy, prefixBudget: 1, limit: 500 })) {
-			if (!m.prefix) {
-				put(m.index, m.edits === 1 ? TYPO1 : TYPO2, m.edits);
-				if (m.edits > 0) corrected = true;
-			} else if (m.edits > 0 && fuzzyCount++ < FUZZY_LIMIT) longer.push(m);
-		}
-		// A whole word one edit away is a better guess than longer words that start like one.
-		if (!corrected) for (const m of longer) put(m.index, FUZZY_PREFIX, m.edits);
-	}
-	// Word forms: the root group of the word in each stemming language.
-	for (const lang of config.stemming) {
-		if (!stemmable(lang, word)) continue;
-		const group = rootGroup(seg, lang, STEMMERS[lang](word));
-		let k = 0;
-		for (const t of group) {
-			if (t === exact) continue;
-			put(t, STEM, 0);
-			if (++k >= STEM_LIMIT) break;
-		}
-	}
-	// Compound parts, for compounding languages: compounds that start or end with the
-	// word, where the rest is itself a word of the index (no dictionary needed).
-	if (len >= 4 && !noTypos(word) && config.stemming.some((l) => COMPOUND_LANGS.has(l))) {
-		const isWord = (s: string): boolean => s.length >= 3 && exactTerm(seg, s) >= 0;
-		const rest = (r: string): boolean => LINKS.some((l) => r.startsWith(l) && isWord(r.slice(l.length)));
-		let k = 0;
-		const [from, to] = prefixRange(terms, word);
-		for (let t = from; t < to && t < from + 2000 && k < COMPOUND_LIMIT; t++)
-			if (t !== exact && rest((terms[t] as string).slice(len))) {
-				put(t, COMPOUND, 0);
-				k++;
-			}
-		const rev = reversedTerms(seg);
-		const key = reverse(word);
-		let lo = lowerBound(rev.keys, key);
-		for (; lo < rev.keys.length && k < COMPOUND_LIMIT * 2; lo++) {
-			const r = rev.keys[lo] as string;
-			if (!r.startsWith(key)) break;
-			const t = rev.ids[lo] as number;
-			const head = (terms[t] as string).slice(0, -len);
-			if (t !== exact && LINKS.some((l) => head.endsWith(l) && isWord(head.slice(0, head.length - l.length)))) {
-				put(t, COMPOUND, 0);
-				k++;
-			}
-		}
-	}
-	return [...best.values()];
-};
 
 /** Keeps the best `k` candidates by the ranking key: a small binary heap with the worst on top. */
 class TopK {

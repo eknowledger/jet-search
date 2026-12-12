@@ -165,7 +165,7 @@ describe("compounds and typos", () => {
 		const hit = top(index, "nebual sdk");
 		expect(hit.text).toBe("NebulaSDK — Setup");
 		expect(hit.ranges).toEqual([[0, 9]]);
-		expect(marked(top(index, "lanern"))).toEqual(["Lan", "ern"]);
+		expect(marked(top(index, "lanern"))).toEqual(["Lantern"]);
 		expect(marked(top(index, "lamtern"))).toEqual(["Lantern"]);
 		expect(marked(top(index, "lanttern"))).toEqual(["Lantern"]);
 		expect(top(index, "nebual").text).toBe("NebulaSDK — Setup");
@@ -189,6 +189,34 @@ describe("compounds and typos", () => {
 		const hits = both.match("lamtern");
 		expect(names(hits)).toEqual(["Lamb tern notes", "Lantern"]);
 		expect((hits[0] as NameHit).score).toBeGreaterThan((hits[1] as NameHit).score);
+	});
+});
+
+describe("near matches", () => {
+	it("says which hits match a word only by a near spelling or scattered letters", () => {
+		const index = new NameIndex(
+			items("Ideas for the server", "Form letters", "Lantern", { name: "Plan", path: "Formats/Plan.md" }),
+		);
+		const near = (q: string) => Object.fromEntries(index.match(q).map((h) => [h.text, h.near]));
+		expect(near("form")).toMatchObject({ "Form letters": false, "Formats/Plan.md": false });
+		expect(index.match("form").find((h) => h.text === "Ideas for the server")?.near ?? true).toBe(true);
+		expect(near("lanern")).toEqual({ Lantern: true });
+		// A near spelling is marked as the whole word, not in scattered pieces.
+		expect(marked(new NameIndex(items("Kyoto trip")).match("kyto")[0])).toEqual(["Kyoto"]);
+		expect(near("lant")).toEqual({ Lantern: false });
+		// A short word typed whole, at the start of a longer one: a guess; while typing it is not.
+		const cats = new NameIndex(items("Catan", "Cat food"));
+		expect(Object.fromEntries(cats.match("cat ").map((h) => [h.text, h.near]))).toEqual({
+			"Cat food": false,
+			Catan: true,
+		});
+		expect(cats.match("cat").every((h) => !h.near)).toBe(true);
+		// Inside another word: a guess.
+		const pods = new NameIndex(items("Podcasts", "Cast list"));
+		expect(Object.fromEntries(pods.match("cast").map((h) => [h.text, h.near]))).toEqual({
+			"Cast list": false,
+			Podcasts: true,
+		});
 	});
 });
 

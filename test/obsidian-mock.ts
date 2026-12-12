@@ -81,6 +81,11 @@ proto.setCssStyles = function (this: HTMLElement, styles: Partial<CSSStyleDeclar
 (globalThis as unknown as Record<string, unknown>).createDiv = (o: DomInfo | string = {}): HTMLElement =>
 	(globalThis as unknown as { createEl: (t: string, o: DomInfo | string) => HTMLElement }).createEl("div", o);
 
+/** Obsidian's PDF engine: tests set `pdfJs.lib` to a stand-in; none by default (the preview draws no page). */
+export const pdfJs: { lib: unknown } = { lib: null };
+export const loadPdfJs = (): Promise<unknown> =>
+	pdfJs.lib ? Promise.resolve(pdfJs.lib) : Promise.reject(new Error("no PDF engine in tests"));
+
 export const setIcon = (el: HTMLElement, icon: string): void => {
 	el.setAttribute("data-icon", icon);
 };
@@ -175,6 +180,19 @@ export abstract class SettingPage {
 
 export const moment = Object.assign(() => ({}), { locale: () => "en" });
 
+/** Obsidian's picker with suggestions computed per query (tests read `getSuggestions`). */
+export class SuggestModal<T> extends Modal {
+	placeholder = "";
+	setPlaceholder(p: string): void {
+		this.placeholder = p;
+	}
+	getSuggestions(_query: string): T[] | Promise<T[]> {
+		return [];
+	}
+	renderSuggestion(_item: T, _el: HTMLElement): void {}
+	onChooseSuggestion(_item: T, _evt: MouseEvent | KeyboardEvent): void {}
+}
+
 /** Obsidian's fuzzy picker: `choose(text)` picks the item whose text includes it (tests). */
 export class FuzzySuggestModal<T> extends Modal {
 	placeholder = "";
@@ -200,6 +218,10 @@ export class Vault {
 
 	getName(): string {
 		return "test vault";
+	}
+
+	getResourcePath(file: { path: string }): string {
+		return `app://local/${encodeURI(file.path)}`;
 	}
 
 	getMarkdownFiles(): TFile[] {
@@ -250,6 +272,11 @@ export class Vault {
 		let n = 0;
 		for (const set of this.listeners.values()) n += set.size;
 		return n;
+	}
+
+	/** Raise a vault event, as Obsidian does (tests). */
+	emit(name: string, ...args: unknown[]): void {
+		for (const cb of this.listeners.get(name) ?? []) cb(...args);
 	}
 }
 

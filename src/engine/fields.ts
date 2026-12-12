@@ -56,11 +56,22 @@ const yamlList = (yaml: string, key: string): string[] => {
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
+/**
+ * The scene of an Excalidraw drawing: a fenced `compressed-json` block holding one long base64 line.
+ * It is data, not words (its text elements are written out as text above it); to the closing fence of
+ * the same length, or to the end when it never closes.
+ */
+const COMPRESSED = /^(`{3,})compressed-json[^\n]*\n[\s\S]*?(?:^\1[ \t]*$|(?![\s\S]))/gm;
+
+/** The text without the compressed drawing blocks it holds (the same text when it has none). */
+export const withoutDrawing = (text: string): string =>
+	text.includes("compressed-json") ? text.replace(COMPRESSED, "") : text;
+
 /** A note's fields from its path and raw Markdown (headings, tags, links, aliases, body). */
 export const fieldsFromMarkdown = (path: string, text: string): { fields: NoteFields; linkTargets: string[] } => {
 	const fm = FRONTMATTER.exec(text);
 	const yaml = fm?.[1] ?? "";
-	const body = fm ? text.slice(fm[0].length) : text;
+	const body = withoutDrawing(fm ? text.slice(fm[0].length) : text);
 	const folders = path.split("/").slice(0, -1);
 	const fields: NoteFields = {
 		name: terms(basename(path)),
@@ -128,7 +139,9 @@ export const fieldsFromRaw = (r: RawNote): NoteInput => {
 		tags: terms(r.tags.join(" ")),
 		folder: terms(folders.join(" ")),
 		links: terms(r.links.join(" ")),
-		body: terms(r.text.slice(r.bodyStart, r.bodyStart + MAX_BODY_CHARS).replace(/\]\([^)\s]*\)/g, "]")),
+		body: terms(
+			withoutDrawing(r.text.slice(r.bodyStart, r.bodyStart + MAX_BODY_CHARS)).replace(/\]\([^)\s]*\)/g, "]"),
+		),
 	};
 	// One term at a time, and a heading capped like the body: a pasted blob as a heading must not
 	// overflow the stack and fail the whole build.

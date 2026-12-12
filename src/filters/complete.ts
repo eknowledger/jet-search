@@ -85,6 +85,8 @@ const OWN = new Set([
 	"created",
 	"links",
 	"has",
+	"kind",
+	"ext",
 	"http",
 	"https",
 	"file",

@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { fieldsFromMarkdown, type NoteInput } from "../src/engine/fields";
+import { fieldsFromMarkdown, fieldsFromRaw, type NoteInput } from "../src/engine/fields";
 import { JetEngine } from "../src/engine/jet-engine";
+import { runPhrases } from "../src/engine/analyzer";
 import { parseQuery } from "../src/engine/query";
-import { buildSegment, Segment } from "../src/engine/segment";
+import { ALL_LANGUAGES, languageBit } from "../src/engine/language";
+import type { StemLanguage } from "../src/engine/stem";
+import { buildSegment, mergeSegments, Segment } from "../src/engine/segment";
 import { ByteWriter, readVarint } from "../src/engine/varint";
 
 const note = (path: string, text: string, mtime = 0): NoteInput => ({ path, mtime, ...fieldsFromMarkdown(path, text) });
@@ -45,6 +48,22 @@ describe("segment (index v4)", () => {
 		expect(docs).toEqual([0, 1]);
 		// The name as whole words, for the exact-name boost (its compound parts are in the terms).
 		expect(seg.names[3]).toBe("nebulasdk");
+	});
+
+	it("keeps each note's languages, through a merge", () => {
+		const notes = [
+			note("fr.md", "Nous avons déplacé la réunion à jeudi parce que la moitié de l'équipe était en voyage."),
+			note("en.md", "We moved the meeting to Thursday because half of the team was away on a trip."),
+			note("x.md", "Walnut kiosk"),
+		];
+		const seg = new Segment(buildSegment(notes, () => 0));
+		const fr = languageBit("fr");
+		const en = languageBit("en");
+		expect([seg.langs[0]! & (fr | en), seg.langs[1]! & (fr | en), seg.langs[2]]).toEqual([fr, en, ALL_LANGUAGES]);
+		const merged = new Segment(
+			mergeSegments([{ seg, dead: Uint8Array.of(1, 0, 0), path: (d) => seg.paths[d] as string }]),
+		);
+		expect([...merged.langs]).toEqual([seg.langs[1], seg.langs[2]]);
 	});
 
 	it("refuses a buffer that is not an index", () => {
@@ -249,7 +268,7 @@ describe("query parsing", () => {
 			words: ["cobalt", "light", "frame"],
 			excluded: ["pebble"],
 			phrases: ["light frame"],
-			lastIsPrefix: true,
+			lastIsPrefix: false,
 		});
 		expect(parseQuery("cobalt ").lastIsPrefix).toBe(false);
 		expect(parseQuery("tag:followup #important").words).toEqual(["followup", "important"]);
@@ -354,6 +373,77 @@ describe("Jet engine word forms and compounds", () => {
 		e.warm();
 		expect(paths(e, "datenbank ")).toEqual(["db.md"]);
 	});
+
+	it("with English on, joins no short English word to another by another language's rules", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["en", "de", "es", "tr"] });
+		e.build([note("A.md", "their list"), note("B.md", "listen within"), note("C.md", "ciudades grandes")]);
+		expect(paths(e, "the ")).toEqual([]);
+		expect(paths(e, "list ")).toEqual(["A.md"]);
+		expect(paths(e, "with ")).toEqual([]);
+		expect(paths(e, "ciudad ")).toEqual(["C.md"]);
+	});
+
+	it("takes no short word for a compound's part (cast is not in forecast)", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["en", "de"] });
+		e.build([note("Weather.md", "the forecast for fore and aft"), note("Pan.md", "a cast iron pan")]);
+		expect(paths(e, "cast ")).toEqual(["Pan.md"]);
+	});
+});
+
+describe("an Excalidraw drawing", () => {
+	// The drawing plugin keeps the scene as one long base64 line in a fenced block; it is data, not words.
+	const blob = "N4KAkARALgngDg5QAuA9AigwvlqLJhGu8bVcA8BtAXQ".repeat(40);
+	const drawing = (fence: string) =>
+		`---\nexcalidraw-plugin: parsed\n---\n# Excalidraw Data\n## Text Elements\nLantern sketch ^a1b2\n\n%%\n## Drawing\n${fence}compressed-json\n${blob}\n${fence}\n%%\nafter the drawing`;
+
+	it("indexes the text elements, not the compressed scene", () => {
+		for (const fence of ["```", "````"]) {
+			const { fields } = fieldsFromMarkdown("Ideas/Sketch.excalidraw.md", drawing(fence));
+			expect(fields.body).toContain("lantern");
+			expect(fields.body).toContain("after");
+			expect(fields.body.some((t) => t.length > 40)).toBe(false);
+		}
+	});
+
+	it("does the same for what Obsidian gathered", () => {
+		const text = drawing("```");
+		const raw = {
+			path: "Sketch.excalidraw.md",
+			mtime: 0,
+			text,
+			bodyStart: text.indexOf("# Excalidraw"),
+			aliases: [],
+			headings: [],
+			tags: [],
+			links: [],
+			inLinks: 0,
+		};
+		const body = fieldsFromRaw(raw).fields.body;
+		expect(body).toEqual([
+			"excalidraw",
+			"data",
+			"text",
+			"elements",
+			"lantern",
+			"sketch",
+			"a1b2",
+			"1",
+			"2",
+			"drawing",
+			"after",
+			"the",
+			"drawing",
+		]);
+	});
+
+	it("keeps a compressed block that never closes out too, and leaves other code blocks alone", () => {
+		const open = fieldsFromMarkdown("a.md", `before\n\`\`\`compressed-json\n${blob}`).fields.body;
+		expect(open).toEqual(["before"]);
+		const code = fieldsFromMarkdown("b.md", '```json\n{"lantern": 1}\n```').fields.body;
+		expect(code).toContain("lantern");
+	});
 });
 
 describe("Jet engine spelling suggestion", () => {
@@ -414,5 +504,394 @@ describe("for the answers re-rank (experiment)", () => {
 		const any = e.query(parseQuery("runtime frame"), { now: 0, any: true }).hits.map((h) => h.path);
 		expect(any[0]).toBe("Cobalt.md");
 		expect(any).toContain("Pebble.md");
+	});
+});
+
+describe("words held as typed", () => {
+	it("counts a note's words spelled as typed, apart from word forms and prefixes", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["en", "ar"] });
+		e.build([
+			note("Soup.md", "حبة واحدة من الليمون"),
+			note("Love.md", "ومن الحب يشرق نور"),
+			note("Bare.md", "حب الوطن"),
+			note("Runs.md", "She runs every morning."),
+			note("Run.md", "A run in the park."),
+		]);
+		const exact = (q: string) =>
+			Object.fromEntries(e.query(parseQuery(q), { now: 0 }).hits.map((h) => [h.path, h.exact]));
+		// Typed with the article: the word with it, or the bare word, as typed; "حبة" is another word, and
+		// not a form of it either (two letters and ة).
+		expect(exact("الحب ")).toEqual({ "Love.md": 1, "Bare.md": 1 });
+		expect(exact("run")).toMatchObject({ "Run.md": 1, "Runs.md": 0 });
+		expect(exact("run park")["Run.md"]).toBe(2);
+	});
+});
+
+describe("Persian and Urdu words", () => {
+	it("take only Persian and Urdu word forms, not Arabic ones (ثانیه is not الثاني)", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["ar"] });
+		e.build([
+			note("Clock.md", "یک ثانیه صبر کن"),
+			note("Arabic.md", "الفصل الثاني"),
+			note("Many.md", "ثانیه‌ها گذشت"),
+		]);
+		// Found without guessing (a near spelling, which the list leaves out here, may still add الثاني).
+		const sure = e.query(parseQuery("ثانیه "), { now: 0 }).hits.filter((h) => h.edits === 0);
+		expect(sure.map((h) => h.path).sort()).toEqual(["Clock.md", "Many.md"]);
+		expect(paths(e, "جامعه ")).toEqual([]);
+	});
+
+	it("join an Urdu singular with its plural and oblique forms", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["ar"] });
+		e.build([note("Letters.md", "خلفاء کے مراسلوں میں"), note("One.md", "یہ مراسلہ")]);
+		expect(paths(e, "مراسلہ ").sort()).toEqual(["Letters.md", "One.md"]);
+	});
+
+	it("read Pashto ګ as گ and ې as ی", () => {
+		const e = new JetEngine();
+		e.build([note("Jirga.md", "د جرګې غونډه"), note("Arg.md", "ارګ")]);
+		expect(paths(e, "ارگ ")).toEqual(["Arg.md"]);
+		expect(paths(e, "جرگی ")).toEqual(["Jirga.md"]);
+	});
+});
+
+describe("Vietnamese tones", () => {
+	it("put the word with the tones as typed first, and still find it typed without them", () => {
+		const e = new JetEngine();
+		e.build([note("Me.md", "tell me about it"), note("Mother.md", "mẹ của tôi"), note("Fund.md", "quỹ đầu tư")]);
+		expect(paths(e, "mẹ ")[0]).toBe("Mother.md");
+		const asTyped = e
+			.query(parseQuery("mẹ "), { now: 0 })
+			.hits.filter((h) => h.exact > 0)
+			.map((h) => h.path);
+		expect(asTyped).toEqual(["Mother.md"]);
+		expect(paths(e, "quy ")).toEqual(["Fund.md"]);
+	});
+});
+
+describe("checksums", () => {
+	it("are no word's prefix or near spelling, but a typed hash finds its own", () => {
+		const e = new JetEngine();
+		e.build([
+			note("Lock.md", "integrity zimt3e8a9c0d1f2b4a6c8e0d2f4a6b8c0d2e4f6a8b"),
+			note("Spice.md", "zimtstern recipe"),
+		]);
+		expect(paths(e, "zimt")).toEqual(["Spice.md"]);
+		expect(paths(e, "zimt3e8a")).toEqual(["Lock.md"]);
+	});
+});
+
+describe("word forms by a note's language", () => {
+	const EN = "Make a list of the things we need for the trip, and put the list on the fridge so everyone sees it.";
+	const DE = "Wir schreiben die Listen für die Reise am Sonntag, und jeder bringt seine eigene Liste mit.";
+	const built = (): JetEngine => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["en", "de"] });
+		e.build([note("Trip.md", EN), note("Reise.md", DE), note("Kiosk.md", "Kiosk list")]);
+		return e;
+	};
+
+	it("count a language's forms only in notes in that language, or in notes too short to tell", () => {
+		const e = built();
+		// German rules make "listen" and "list" one word: not in an English note.
+		expect(paths(e, "listen ").sort()).toEqual(["Kiosk.md", "Reise.md"]);
+		expect(paths(e, "liste ")).toEqual(expect.arrayContaining(["Reise.md"]));
+		expect(paths(e, "lists ")).toEqual(expect.arrayContaining(["Trip.md", "Kiosk.md"]));
+	});
+
+	it("still find a word being typed in every note, as its start", () => {
+		expect(paths(built(), "list").sort()).toEqual(["Kiosk.md", "Reise.md", "Trip.md"]);
+	});
+
+	it("are explained as the search counts them", () => {
+		const x = built().explain(parseQuery("listen "), "Trip.md", { limit: 50, now: 0 });
+		expect(x.words[0]?.inNote).toBeNull();
+		expect(x.words[0]?.notes.form).toBe(2);
+	});
+
+	it("leave out a note for an excluded word's forms only in its language", () => {
+		expect(paths(built(), "the -listen")).toEqual(["Trip.md"]);
+	});
+
+	it("count in every note with one language of their letters on, as without languages told", () => {
+		const FR = "Nous faisons du cooking le dimanche pour la semaine et nous mettons les plats dans le frigo.";
+		const found = (stemming: StemLanguage[]): string[] => {
+			const e = new JetEngine();
+			e.configure({ stemming });
+			e.build([note("Cuisine.md", FR), note("Kitchen.md", "We cooked a stew for the week and kept it cold.")]);
+			return paths(e, "cooked ").sort();
+		};
+		expect(found(["en", "fr"])).toEqual(["Kitchen.md"]);
+		expect(found(["en"])).toEqual(["Cuisine.md", "Kitchen.md"]);
+		// Arabic's forms are all in its own letters: on beside English, they tell English notes from no other.
+		expect(found(["en", "ar"])).toEqual(["Cuisine.md", "Kitchen.md"]);
+	});
+});
+
+describe("excluded words", () => {
+	it("leave out the notes with the word's forms too, and say which notes went", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["en"] });
+		e.build([
+			note("Backups with restic.md", "restic backups run every night"),
+			note("Restic tips.md", "restic snapshots and prune"),
+		]);
+		const r = e.query(parseQuery("restic -backup"), { now: 0 });
+		expect(r.hits.map((h) => h.path)).toEqual(["Restic tips.md"]);
+		expect(r.left).toEqual(["Backups with restic.md"]);
+	});
+});
+
+describe("English word forms", () => {
+	it("are the word's inflections, not words Porter2 gives the same stem", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["en"] });
+		e.build([
+			note("Lab.md", "the experiment failed"),
+			note("Life.md", "experience matters"),
+			note("Meet.md", "two meetings today"),
+		]);
+		expect(paths(e, "experience ")).toEqual(["Life.md"]);
+		expect(paths(e, "meeting ")).toEqual(["Meet.md"]);
+	});
+});
+
+describe("British and American spellings", () => {
+	it("find each other, as the word typed", () => {
+		const e = new JetEngine();
+		e.build([note("Paint.md", "my favourite colour is grey"), note("City.md", "the town center")]);
+		expect(paths(e, "favorite color ")).toEqual(["Paint.md"]);
+		expect(paths(e, "gray ")).toEqual(["Paint.md"]);
+		expect(paths(e, "centre ")).toEqual(["City.md"]);
+		expect(e.query(parseQuery("color "), { now: 0 }).hits[0]?.exact).toBe(1);
+	});
+});
+
+describe("Hebrew words with letters joined before them", () => {
+	it("finds the word typed with and, from the, or several, and puts the word as typed first", () => {
+		const e = new JetEngine();
+		e.build([
+			note("Book.md", "מבוא למדעי המחשב"),
+			note("Library.md", "קראתי את הספר"),
+			note("Cows.md", "פרות רועות בשדה"),
+			note("Law.md", "הפרות של החוזה"),
+		]);
+		expect(paths(e, "ומחשב ")[0]).toBe("Book.md");
+		expect(paths(e, "וכשהמחשב ")[0]).toBe("Book.md");
+		expect(paths(e, "מהספר ")[0]).toBe("Library.md");
+		// הפרות (violations) as typed before פרות (cows), which is ה and another word.
+		expect(paths(e, "הפרות ")[0]).toBe("Law.md");
+	});
+});
+
+describe("Arabic words that start like the article", () => {
+	const arabic = (): JetEngine => {
+		const e = new JetEngine();
+		e.build([
+			note("Pain.md", "شعرت بألم شديد ثم زال الألم"),
+			note("Nations.md", "الأمم المتحدة والمجلس"),
+			note("Him.md", "قال له صديقه"),
+			note("Prayer.md", "بسم الله"),
+			note("Book.md", "قرأت الكتاب"),
+		]);
+		return e;
+	};
+
+	it("finds ألم typed whole without standing for every word with ال and a م", () => {
+		expect(paths(arabic(), "ألم")).toEqual(["Pain.md"]);
+	});
+
+	it("does not take الله for the article on له", () => {
+		expect(paths(arabic(), "الله ")).toEqual(["Prayer.md"]);
+	});
+
+	it("finds a word in its other common spelling (شئ, شيئا, شيء; امرأة, المرأة; الرحمان, الرحمن)", () => {
+		const e = new JetEngine();
+		e.build([
+			note("Thing.md", "لا شيء هنا"),
+			note("Some.md", "رأيت شيئا"),
+			note("Woman.md", "حقوق المرأة"),
+			note("Basmala.md", "بسم الله الرحمن الرحيم"),
+		]);
+		expect(paths(e, "شئ ").sort()).toEqual(["Some.md", "Thing.md"]);
+		// Persian and Pashto شی ("becomes") is not شيء.
+		const p = new JetEngine();
+		p.build([note("Pashto.md", "ډېره لوړه شي"), note("Thing.md", "لا شيء هنا")]);
+		expect(paths(p, "شيء ")).toEqual(["Thing.md"]);
+		expect(paths(e, "شيء ").sort()).toEqual(["Some.md", "Thing.md"]);
+		expect(paths(e, "امرأة ")).toEqual(["Woman.md"]);
+		expect(paths(e, "الرحمان ")).toEqual(["Basmala.md"]);
+	});
+
+	it("finds Allah's name after a preposition or و (لله, بالله, والله), and the name finds them", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["ar"] });
+		e.build([
+			note("Praise.md", "الحمد لله رب العالمين"),
+			note("Oath.md", "أقسم بالله"),
+			note("Lam.md", "حرف اللام"),
+		]);
+		expect(paths(e, "الله ").sort()).toEqual(["Oath.md", "Praise.md"]);
+		expect(paths(e, "لله ").sort()).toEqual(["Oath.md", "Praise.md"]);
+		expect(paths(e, "الله")).not.toContain("Lam.md");
+	});
+
+	it("still finds a word typed with the article in notes that have it without", () => {
+		expect(paths(arabic(), "الكتاب ")).toEqual(["Book.md"]);
+		expect(paths(arabic(), "كتاب ")).toEqual(["Book.md"]);
+	});
+
+	it("while typing, finds the words that begin with the article and a letter, and counts two bare letters little", () => {
+		const e = new JetEngine();
+		e.build([note("Arab.md", "اللغة العربية جميلة"), note("Scrap.md", "الع الع"), note("Count.md", "عد الى عشرة")]);
+		expect(paths(e, "الع")).toContain("Arab.md");
+		expect(paths(e, "الع")).not.toContain("Scrap.md");
+		expect(parseQuery("العد").forms?.get("العد")?.faint).toBe(true);
+	});
+
+	it("keeps a preposition with a pronoun apart from a name (عليكم is not علي)", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["ar"] });
+		e.build([note("Peace.md", "السلام عليكم"), note("Ali.md", "جبل علي")]);
+		expect(paths(e, "عليكم ")).toEqual(["Peace.md"]);
+	});
+
+	it("takes no word before a minus word for one still being typed", () => {
+		expect(parseQuery("tarte -pommes").lastIsPrefix).toBe(false);
+		expect(parseQuery("tarte").lastIsPrefix).toBe(true);
+	});
+
+	it("searches the other words while only the article of the last one is typed (مجلس ال)", () => {
+		expect(parseQuery("مجلس ال").words).toEqual(["مجلس"]);
+		expect(parseQuery("شوربة الع").words).toEqual(["شوربه"]);
+		expect(parseQuery("مجلس الأ").words).toEqual(["مجلس", "الا"]);
+		expect(parseQuery("مجلس ال ").words).toEqual(["مجلس", "ال"]);
+	});
+
+	it("finds a word typed with the article while typing where the text has it with و or ل", () => {
+		const e = new JetEngine();
+		e.build([note("Edu.md", "مؤسسة للتعليم والثقافة"), note("Other.md", "كتاب")]);
+		expect(paths(e, "التعلي")).toEqual(["Edu.md"]);
+	});
+
+	it("takes a word with the article being typed for the start of a word, not its two letters bare", () => {
+		const e = new JetEngine();
+		e.build([note("UN.md", "حقوق الإنسان"), note("Law.md", "إلا أن"), note("Soup.md", "قواماً أنعم")]);
+		expect(paths(e, "الإن")).toEqual(["UN.md"]);
+		expect(paths(e, "حقوق الإ")).toEqual(["UN.md"]);
+	});
+
+	it("does not take a word with one root letter changed for a typo of it", () => {
+		const e = new JetEngine();
+		e.configure({ stemming: ["ar"] });
+		e.build([
+			note("Soup.md", "أضف عصير الحامض قبل التقديم"),
+			note("Muse.md", "جاء الإلهام فجأة"),
+			note("Place.md", "بقعة هامة من الأرض"),
+		]);
+		// الهام and الحامض: ال, then three letters, one of them changed. Another word, not a near spelling.
+		// And إلهام has no article: its word forms are not those of هام (هامة, "important").
+		expect(paths(e, "إلهام")).toEqual(["Muse.md"]);
+		expect(paths(e, "إلهام ")).toEqual(["Muse.md"]);
+	});
+});
+
+describe("Persian words joined by a zero-width non-joiner", () => {
+	it("finds the word typed with a space, with the joiner, or run together", () => {
+		const e = new JetEngine();
+		e.build([note("Law.md", "این کار انجام می‌پذیرد"), note("Other.md", "پذیرش دانشجو")]);
+		expect(paths(e, "می پذیرد ")).toEqual(["Law.md"]);
+		expect(paths(e, "می‌پذیرد ")).toEqual(["Law.md"]);
+		expect(paths(e, "میپذیرد ")).toEqual(["Law.md"]);
+	});
+});
+
+describe("umlauts", () => {
+	it("finds a word spelled with ä or ae, typed either way", () => {
+		const e = new JetEngine();
+		e.build([
+			note("Umlaut.md", "Die Pflegebeiträge für Selbstständige, Herr Müller"),
+			note("Spelled.md", "Abrechnung Pflegebeitraege Selbststaendige"),
+		]);
+		expect(paths(e, "Pflegebeiträge ").sort()).toEqual(["Spelled.md", "Umlaut.md"]);
+		expect(paths(e, "Pflegebeitraege ").sort()).toEqual(["Spelled.md", "Umlaut.md"]);
+		expect(paths(e, "Selbstständige ").sort()).toEqual(["Spelled.md", "Umlaut.md"]);
+		expect(paths(e, "Mueller ")).toEqual(["Umlaut.md"]);
+	});
+});
+
+describe("words of scripts written without spaces", () => {
+	it("finds a Japanese verb typed in its dictionary form, and a Korean word typed with a particle", () => {
+		const e = new JetEngine();
+		e.build([
+			note("Aozora.md", "その時分の心持に戻つたとは"),
+			note("Aids.md", "에이즈가 확산되었다"),
+			note("Place.md", "모즈도크 에이 이즈"),
+		]);
+		expect(paths(e, "戻る ")).toEqual(["Aozora.md"]);
+		expect(paths(e, "에이즈도 ")[0]).toBe("Aids.md");
+	});
+
+	it("finds a Japanese verb or adjective by its kanji with kana after it, not words that only hold the kanji", () => {
+		const e = new JetEngine();
+		e.build([
+			note("Cut.md", "野菜を切って炒める"),
+			note("All.md", "一切関係ない"),
+			note("Big.md", "大きな家と大きく育つ木"),
+			note("Minister.md", "大臣が来た"),
+		]);
+		expect(paths(e, "切る ")).toEqual(["Cut.md"]);
+		expect(paths(e, "大きい ")).toEqual(["Big.md"]);
+		// A verb's past and polite forms change its first kana: the kanji with kana after it, not a noun.
+		const v = new JetEngine();
+		v.build([note("Write.md", "手紙を書きます"), note("Report.md", "報告書の書は"), note("Go.md", "学校へ行った")]);
+		expect(paths(v, "書いた ")).toEqual(["Write.md"]);
+		expect(paths(v, "行きます ")).toEqual(["Go.md"]);
+		// An ichidan verb keeps its first kana in every form: 食べた is 食べ, not 食す or 飲食.
+		const t = new JetEngine();
+		t.build([note("Ate.md", "ご飯を食べました"), note("Food.md", "飲食する店で食す")]);
+		expect(paths(t, "食べた ")).toEqual(["Ate.md"]);
+	});
+
+	it("gives a Chinese character typed alone as the term to mark, not its pairs", () => {
+		const e = new JetEngine();
+		e.build([note("A.md", "我们收到的信"), note("B.md", "其中的问题")]);
+		expect(e.query(parseQuery("的"), { now: 0 }).terms).toEqual(["的"]);
+	});
+
+	it("finds a Chinese word of three characters or more only where they stand together", async () => {
+		const e = new JetEngine();
+		e.build([note("Dev.md", "发展中国家的经济"), note("Apart.md", "发展中心。中国家庭")]);
+		// The engine matches the pairs; the list keeps the notes whose text has the stretch as written.
+		expect(paths(e, "发展中国家 ").sort()).toEqual(["Apart.md", "Dev.md"]);
+		const { filterPhrases } = await import("../src/rank");
+		const text: Record<string, string> = { "Dev.md": "发展中国家的经济", "Apart.md": "发展中心。中国家庭" };
+		const kept = await filterPhrases(
+			e.query(parseQuery("发展中国家 "), { now: 0 }).hits,
+			runPhrases("发展中国家 "),
+			(p) => Promise.resolve(text[p] ?? null),
+		);
+		expect(kept.map((h) => h.path)).toEqual(["Dev.md"]);
+	});
+
+	it("finds Thai compounds ending with a word only when the word is rare alone", () => {
+		const e = new JetEngine();
+		e.build([
+			note("A.md", "ดู ภาพ นี้"),
+			note("B.md", "ภาพ สวย"),
+			note("C.md", "ภาพ เก่า"),
+			note("Quality.md", "คุณภาพ ดี"),
+		]);
+		expect(paths(e, "ภาพ ").sort()).toEqual(["A.md", "B.md", "C.md"]);
+	});
+
+	it("finds a Thai word at the end of a compound the segmenter keeps whole", () => {
+		const e = new JetEngine();
+		e.build([note("Bangkok.md", "จังหวัดกรุงเทพมหานคร ประเทศไทย"), note("Other.md", "สวัสดีครับ")]);
+		expect(paths(e, "ไทย ")).toEqual(["Bangkok.md"]);
+		expect(paths(e, "มหานคร ")).toEqual(["Bangkok.md"]);
 	});
 });

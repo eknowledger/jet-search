@@ -1,11 +1,24 @@
-import { type App, Component, MarkdownRenderer, setIcon, type TFile } from "obsidian";
+import { type App, Component, loadPdfJs, MarkdownRenderer, setIcon, type TFile } from "obsidian";
 import { answerSpans } from "../answers/answers";
 import { findHits } from "../excerpt/excerpt";
-import { crumb, titleOf } from "../modal/format";
+import { crumb, shortLabel, titleOf } from "../modal/format";
+import { FilePicture, freePictures, type PdfJsLib } from "./file-picture";
 import { sectionAround } from "./section";
 import { warned } from "../diag/diag";
 
 export type PreviewAction = "link" | "split" | "open";
+
+/** The header's crumb, title and hit line say all of themselves on hover (they are cut when long). */
+const setFull = (el: HTMLElement, text: string, full = text): void => {
+	el.setText(text);
+	el.setAttr("title", full);
+};
+
+/** A PDF's page is drawn this long after its text shows: arrowing through results opens no PDF. */
+const PICTURE_REST_MS = 150;
+
+/** What tells one PDF from another for the preview: its path and when it last changed. */
+const pdfKey = (file: TFile): string => `${file.path}:${file.stat.mtime}`;
 
 /** Properties shown under the title, in this order when present. */
 const PROPS = ["type", "status", "project", "area", "created", "date", "tags"];
@@ -27,6 +40,9 @@ export class Preview {
 	private cur = 0;
 	private token = 0;
 	path: string | null = null;
+	/** The file itself above its text (a PDF's page, an image), drawn once the selection rests a little more. */
+	private readonly picture = new FilePicture(() => loadPdfJs() as Promise<PdfJsLib>);
+	private pictureTimer: number | null = null;
 
 	constructor(
 		private readonly app: App,
@@ -88,21 +104,27 @@ export class Preview {
 	): Promise<void> {
 		const token = ++this.token;
 		this.path = file.path;
+		this.stopPicture();
+		this.picture.keep(null);
 		this.unload();
 		const head = this.headEl;
-		(head.querySelector(".jet-pcr") as HTMLElement).setText(crumb(file.path, 4) || "/");
-		(head.querySelector(".jet-pti") as HTMLElement).setText(titleOf(file.path));
+		setFull(
+			head.querySelector(".jet-pcr") as HTMLElement,
+			crumb(file.path, 4) || "/",
+			file.path.split("/").slice(0, -1).join("/") || "/",
+		);
+		setFull(head.querySelector(".jet-pti") as HTMLElement, titleOf(file.path));
 		this.props(file);
 		const text = await this.app.vault.cachedRead(file);
 		if (token !== this.token) return;
 		const fm = this.app.metadataCache.getFileCache(file)?.frontmatterPosition;
 		const bodyStart = fm ? Math.min(text.length, fm.end.offset) : 0;
 		const { from, to } = sectionAround(text, bodyStart, offset);
-		this.bodyEl.empty();
 		this.comp = new Component();
 		this.comp.load();
 		// Rendered off the page, then swapped in: Obsidian reads styles as it renders, and each read on the
-		// page would lay it out again (a dropped frame or more per note).
+		// page would lay it out again (a dropped frame or more per note). The note before stays until then,
+		// its pictures too: a picture in both is still loaded when the next note asks for it.
 		const fresh = createDiv({ cls: "jet-pin markdown-rendered" });
 		try {
 			await MarkdownRenderer.render(this.app, text.slice(from, to), fresh, file.path, this.comp);
@@ -112,8 +134,7 @@ export class Preview {
 			fresh.createEl("pre", { cls: "jet-plain", text: text.slice(from, to) });
 		}
 		if (token !== this.token) return;
-		this.bodyEl.replaceWith(fresh);
-		this.bodyEl = fresh;
+		this.replaceBody(fresh);
 		this.mark(terms);
 		if (answer) this.outline(answer.line, answer.question);
 	}
@@ -175,15 +196,186 @@ export class Preview {
 		} else best.scrollIntoView({ block: "center" });
 	}
 
+	/**
+	 * Show a file: its pages that hold the words as chips, and one page's text from the files index,
+	 * the words marked. Nothing of the file itself is read here: the index already holds its text.
+	 */
+	showFile(
+		file: TFile,
+		f: {
+			badge: string;
+			/** The file's kind ("pdf", "image"...): a PDF's page and an image are drawn above the text. */
+			kind?: string;
+			/** The search's words, marked on the drawn page. */
+			terms?: readonly string[];
+			/** A page's text from the index, for a page the row came without (rows below the first few). */
+			more?: (
+				n: number,
+			) => Promise<{ label: string; text: string; marks: ReadonlyArray<readonly [number, number]> } | null>;
+			pages: number;
+			size?: number;
+			units: ReadonlyArray<{
+				n: number;
+				label: string;
+				text?: string;
+				marks?: ReadonlyArray<readonly [number, number]>;
+			}>;
+		},
+		page: number,
+	): void {
+		this.token++;
+		this.path = file.path;
+		this.stopPicture();
+		this.unload();
+		const head = this.headEl;
+		const name = file.path.split("/").pop() ?? file.path;
+		setFull(
+			head.querySelector(".jet-pcr") as HTMLElement,
+			crumb(file.path, 4) || "/",
+			file.path.split("/").slice(0, -1).join("/") || "/",
+		);
+		setFull(head.querySelector(".jet-pti") as HTMLElement, name.replace(/\.[^.]+$/u, ""), name);
+		const props = head.querySelector(".jet-ppr") as HTMLElement;
+		props.empty();
+		const prop = (k: string, v: string): void => {
+			const row = props.createDiv({ cls: "jet-pp" });
+			row.createSpan({ cls: "jet-k", text: k });
+			row.createSpan({ cls: "jet-v", text: v });
+		};
+		prop("kind", f.badge);
+		if (f.pages > 1) prop("pages", f.pages.toLocaleString());
+		const size = f.size ?? file.stat.size;
+		prop("size", size >= 1e6 ? `${(size / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1e3))} KB`);
+		prop("edited", new Date(file.stat.mtime).toLocaleDateString());
+		const pages = f.units.filter((u) => u.n > 0);
+		const token = this.token;
+		const draw = (n: number): void => {
+			// A PDF's page drawn above the text: its first when only the name matched.
+			const shown = n > 0 ? n : 1;
+			this.picture.keep(f.kind === "pdf" ? { key: pdfKey(file), n: shown } : null);
+			const fresh = createDiv({ cls: "jet-pin" });
+			const at = pages.findIndex((u) => u.n === n);
+			if (pages.length) {
+				const chips = fresh.createDiv({ cls: "fx-pages" });
+				// Pages for paged files; parts for the rest (a text file's windows, a sheet's rows).
+				const noun = f.badge === "PDF" ? "page" : "part";
+				chips.appendText(
+					pages.length === 1
+						? `The ${noun} with your words `
+						: `${noun === "page" ? "Pages" : "Parts"} with your words `,
+				);
+				for (const u of pages) {
+					const c = chips.createSpan({ cls: `fx-pg${u.n === n ? " is-on" : ""}`, text: String(u.n) });
+					c.addEventListener("mousedown", (e) => e.preventDefault());
+					c.addEventListener("click", () => draw(u.n));
+				}
+			}
+			// The file itself: a PDF's page, an image as the picture.
+			if (f.kind === "pdf" || f.kind === "image") {
+				const pic = fresh.createDiv({ cls: `fx-pv-pic is-${f.kind}` });
+				if (f.kind === "image") this.picture.image(this.app.vault.getResourcePath(file), pic);
+				else this.pagePicture(file, f, shown, pic, () => this.token === token && this.bodyEl === fresh);
+			}
+			const u = pages[at];
+			if (!u) {
+				fresh.createDiv({
+					cls: "fx-pin",
+					text: page === 0 && !pages.length ? "Its name matched; no page holds the words." : "",
+				});
+			} else {
+				const box = fresh.createDiv({ cls: "fx-page" });
+				const fill = (label: string, text: string, marks: ReadonlyArray<readonly [number, number]>): void => {
+					box.empty();
+					const full = label || `page ${u.n}`;
+					box.createEl("h5", { text: shortLabel(full).toUpperCase(), attr: { title: full } });
+					let pos = 0;
+					let first = true;
+					for (const [a, b] of [...marks].sort((x, y) => x[0] - y[0])) {
+						if (a < pos) continue;
+						box.appendText(text.slice(pos, a));
+						box.createEl("mark", { cls: `jet-pmark${first ? " is-current" : ""}`, text: text.slice(a, b) });
+						first = false;
+						pos = b;
+					}
+					box.appendText(text.slice(pos));
+				};
+				fill(u.label, u.text ?? "", u.marks ?? []);
+				// The row's line first; then a page's worth of its text from the index (a row below the first
+				// few comes without a line at all).
+				if (f.more) {
+					const at = u.n;
+					void f
+						.more(at)
+						.then((x) => {
+							if (this.token !== token || this.bodyEl !== fresh) return;
+							if (x?.text && x.text.length > (u.text?.length ?? 0))
+								fill(x.label || u.label, x.text, x.marks);
+							else if (!u.text) box.appendText("This page has no text in the index.");
+						})
+						.catch(() => undefined);
+				} else if (!u.text) box.appendText("This page has no text in the index.");
+			}
+			this.replaceBody(fresh);
+			this.ticksEl.empty();
+			const label = u ? u.label || `page ${u.n}` : "";
+			const hit = u ? ` · hit ${at + 1} of ${pages.length}` : page === 0 ? "name only" : "";
+			setFull(this.countEl, u ? `${shortLabel(label)}${hit}` : hit, `${label}${hit}`);
+		};
+		draw(page > 0 ? page : (pages[0]?.n ?? 0));
+	}
+
+	/** A PDF's page above its text, once the selection has rested a little more than the text waits. */
+	private pagePicture(
+		file: TFile,
+		f: { terms?: readonly string[]; size?: number },
+		n: number,
+		box: HTMLElement,
+		alive: () => boolean,
+	): void {
+		this.stopPicture();
+		this.pictureTimer = window.setTimeout(() => {
+			this.pictureTimer = null;
+			if (!alive()) return;
+			void this.picture
+				.pdf(
+					{
+						url: this.app.vault.getResourcePath(file),
+						key: pdfKey(file),
+						size: f.size ?? file.stat.size,
+						n,
+						terms: f.terms ?? [],
+					},
+					box,
+					alive,
+				)
+				.then((ok) => {
+					if (!ok && alive()) box.remove();
+				});
+		}, PICTURE_REST_MS);
+	}
+
+	private stopPicture(): void {
+		if (this.pictureTimer !== null) window.clearTimeout(this.pictureTimer);
+		this.pictureTimer = null;
+		this.picture.cancel();
+	}
+
 	clear(): void {
+		this.stopPicture();
+		this.picture.close();
 		this.token++;
 		this.path = null;
 		this.unload();
-		this.bodyEl.empty();
+		this.emptyBody();
 		this.ticksEl.empty();
 		this.countEl.setText("");
+		this.countEl.removeAttribute("title");
 		// The title, path and properties go too: nothing of the last note is left to act on.
-		for (const c of [".jet-pcr", ".jet-pti", ".jet-ppr"]) this.headEl.querySelector<HTMLElement>(c)?.empty();
+		for (const c of [".jet-pcr", ".jet-pti", ".jet-ppr"]) {
+			const el = this.headEl.querySelector<HTMLElement>(c);
+			el?.empty();
+			el?.removeAttribute("title");
+		}
 	}
 
 	/** ⌘G / ⇧⌘G: the next or previous hit. */
@@ -214,6 +406,20 @@ export class Preview {
 		this.cur = 0;
 	}
 
+	/** Put `fresh` in the body's place; the pictures drawn in the old one go with it. */
+	private replaceBody(fresh: HTMLElement): void {
+		const old = this.bodyEl;
+		old.replaceWith(fresh);
+		this.bodyEl = fresh;
+		freePictures(old);
+	}
+
+	/** Empty the body; the pictures drawn in it go with it, now rather than at the next garbage collection. */
+	private emptyBody(): void {
+		freePictures(this.bodyEl);
+		this.bodyEl.empty();
+	}
+
 	private props(file: TFile): void {
 		const el = this.headEl.querySelector(".jet-ppr") as HTMLElement;
 		el.empty();
@@ -237,6 +443,7 @@ export class Preview {
 	private mark(terms: readonly string[]): void {
 		this.ticksEl.empty();
 		this.countEl.setText("");
+		this.countEl.removeAttribute("title");
 		if (!terms.length) return;
 		const doc = this.bodyEl.ownerDocument;
 		const walker = doc.createTreeWalker(this.bodyEl, NodeFilter.SHOW_TEXT);
@@ -244,7 +451,7 @@ export class Preview {
 		for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
 		for (const node of nodes) {
 			const t = node.data;
-			const hits = findHits(t, terms, { limit: 50 });
+			const hits = findHits(t, terms, { limit: 50, whole: true });
 			if (!hits.length) continue;
 			let rest: Text = node;
 			let done = 0;

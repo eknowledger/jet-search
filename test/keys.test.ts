@@ -28,7 +28,7 @@ describe("the keymap", () => {
 		expect(refusal(m, "copyLink", { mods: ["Shift"], key: "c" })).toContain("for typing");
 		expect(refusal(m, "copyLink", { mods: ["Mod"], key: "c" })).toBeNull();
 		// Its own key again is fine.
-		expect(refusal(m, "copyLink", { mods: ["Mod"], key: "l" })).toBeNull();
+		expect(refusal(m, "copyLink", { mods: ["Mod"], key: "u" })).toBeNull();
 	});
 
 	it("reads a key press by its place, so ⌥L is L; a modifier alone is no key", () => {

@@ -1,11 +1,15 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { budget } from "./test/budget";
 
 export default defineConfig({
 	resolve: {
 		alias: [
 			{ find: "obsidian", replacement: fileURLToPath(new URL("./test/obsidian-mock.ts", import.meta.url)) },
-			{ find: /^worker:.*$/, replacement: fileURLToPath(new URL("./test/worker-stub.ts", import.meta.url)) },
+			{
+				find: /^lazy-worker:.*$/,
+				replacement: fileURLToPath(new URL("./test/lazy-worker-stub.ts", import.meta.url)),
+			},
 		],
 	},
 	test: {
@@ -14,5 +18,7 @@ export default defineConfig({
 		include: ["test/**/*.test.ts"],
 		environment: "happy-dom",
 		setupFiles: ["./test/setup-globals.ts"],
+		// A CI runner is several times slower: a test gets as much more time there as its budgets do.
+		testTimeout: budget(5_000),
 	},
 });

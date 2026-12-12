@@ -85,6 +85,8 @@ export type View = {
 	notes: string[];
 	/** How the search was set, one fact to a line: what, where, which filters, in what order. */
 	setup: Array<[label: string, value: string]>;
+	/** Buttons of its own beside Report issue (a file: Never index, Index anyway, Search again). */
+	actions?: ReadonlyArray<{ id: string; label: string; cta?: boolean }>;
 };
 
 const num = (n: number): string => n.toLocaleString("en-US");
@@ -195,6 +197,10 @@ export const searchView = (c: Context, r: WordsExplanation | MeaningExplanation,
 		out.detail = lacking.length
 			? `No note has ${list(lacking.map((w) => quoted(n, w.word)))}, even as a longer word, another form or a typo.`
 			: "Each word is in some notes, but no note has the words together.";
+	} else if (l.question) {
+		out.head = "A question: notes with any of its words are listed, more of them counting more.";
+		out.detail =
+			"Question words such as what, how and the are left out, as the note that answers rarely holds them.";
 	} else if (l.relaxed) {
 		out.head = "No note holds every word, so notes with some of them are listed.";
 		out.detail = `${plural(l.total, "note")} listed, the ones with more of the words first.`;

@@ -168,7 +168,7 @@ export class Explainer {
 		if (mode !== "words" || !phrases.length || reply.kind !== "words" || reply.note?.rank == null) return null;
 		const file = this.d.app.vault.getFileByPath(path);
 		if (!file) return null;
-		const hit = { path, score: 0, matched: 0, edits: 0 };
+		const hit = { path, score: 0, matched: 0, edits: 0, exact: 0 };
 		const kept = await filterPhrases(
 			[hit],
 			phrases,

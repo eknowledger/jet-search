@@ -23,7 +23,9 @@ export type KeyAction =
 	| "nextHit"
 	| "prevHit"
 	| "accept"
-	| "back";
+	| "back"
+	| "jumpFiles"
+	| "filesLayout";
 
 /** A key with its modifiers, as Obsidian's Scope takes it (`Mod` is ⌘ on macOS, Ctrl elsewhere). */
 export type Combo = { mods: Modifier[]; key: string };
@@ -64,6 +66,13 @@ export const KEY_ACTIONS: ReadonlyArray<{ id: KeyAction; what: string; key: Comb
 		what: "The other choice for a suggested scope, or the previous scope",
 		key: { mods: ["Shift"], key: "Tab" },
 	},
+	// Files: ⌥↓ already scrolls the preview.
+	{
+		id: "jumpFiles",
+		what: "Jump to the files (the next file in one list)",
+		key: { mods: ["Mod", "Shift"], key: "ArrowDown" },
+	},
+	{ id: "filesLayout", what: "Files in their own block or in one list", key: { mods: ["Mod"], key: "l" } },
 ];
 
 export type KeyMap = Record<KeyAction, Combo>;

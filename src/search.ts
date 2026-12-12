@@ -1,6 +1,8 @@
 import { type App, type CachedMetadata, getAllTags, parseFrontMatterAliases, Platform, type TFile } from "obsidian";
 import { type JetData, frecency } from "./data";
-import { cutExcerpt } from "./excerpt/excerpt";
+import { runPhrases } from "./engine/analyzer";
+import { parseQuery } from "./engine/query";
+import { cutExcerpt, hasPhrase } from "./excerpt/excerpt";
 import { boostSequences, filterPhrases, PHRASE_CHECK_LIMIT, quotedPhrases } from "./rank";
 import { iconOf } from "./host";
 import { Cancelled, type Feeder } from "./index/feeder";
@@ -28,12 +30,12 @@ export const namesQuery = (text: string): { text: string; excluded: Set<string> 
 		if (piece.startsWith("-") && piece.length > 1) {
 			for (const w of piece
 				.slice(1)
-				.replace(/^[\p{L}\p{N}_-]+:(?=.)/u, "")
+				.replace(/^(?!\p{N}+:\p{N})[\p{L}\p{N}_-]+:(?=.)/u, "")
 				.split(/[^\p{L}\p{N}]+/u))
 				if (w) excluded.add(foldWord(w));
 			continue;
 		}
-		kept.push(piece.replace(/^#/, "").replace(/^[\p{L}\p{N}_-]+:(?=.)/u, ""));
+		kept.push(piece.replace(/^#/, "").replace(/^(?!\p{N}+:\p{N})[\p{L}\p{N}_-]+:(?=.)/u, ""));
 	}
 	return { text: kept.join(" ") + (/\s$/u.test(text) ? " " : ""), excluded };
 };
@@ -104,6 +106,10 @@ const EXCERPT_ROWS = 24;
 const MAX_META = 20;
 /** Frontmatter keys Tier 0 already covers (aliases, tags) or that say nothing (position, styling). */
 const SKIP_PROPERTIES = new Set(["aliases", "alias", "tags", "tag", "cssclasses", "cssclass", "position"]);
+
+/** Every marked span of a name is a whole word of it ("Climate" in "Climate report", not "Clim"). */
+const wholeWords = (text: string, ranges: ReadonlyArray<readonly [number, number]>): boolean =>
+	ranges.length > 0 && ranges.every(([, b]) => b >= text.length || !/[\p{L}\p{N}]/u.test(text[b] as string));
 
 /**
  * Answers the modal's text: Tier 0 names in the same frame, then the worker's
@@ -203,7 +209,7 @@ export class Search {
 		};
 		// Still being built in slices (a large vault on a phone): the worker's list comes alone, and the
 		// names join it when they are ready.
-		const tier0 =
+		let tier0 =
 			names?.match(nq.text, {
 				limit: 40,
 				allow: allowed || nq.excluded.size ? named : undefined,
@@ -274,8 +280,9 @@ export class Search {
 				return;
 			}
 			const t1 = performance.now();
-			// Quoted phrases: more candidates from the worker, kept if their text has the phrase.
-			const phrases = quotedPhrases(text);
+			// Quoted phrases, and Chinese, Japanese and Thai stretches (which pairs would match across words):
+			// more candidates from the worker, kept if their text has the phrase.
+			const phrases = [...quotedPhrases(text), ...runPhrases(text)];
 			let reply = await this.client.query(text, {
 				limit: phrases.length ? PHRASE_CHECK_LIMIT : 50,
 				scope: narrowed ? undefined : wireWhere(scope),
@@ -294,6 +301,12 @@ export class Search {
 					return;
 				}
 				reply = { ...reply, hits };
+				// A title row holds the phrase too, or its note does (19:30 is no note named "…-30").
+				const holding = new Set(hits.map((h) => h.path));
+				tier0 = tier0.filter((h) => {
+					const path = this.pathOf.get(h.id) ?? "";
+					return holding.has(path) || phrases.every((p) => hasPhrase(titleOf(path), p));
+				});
 			} else {
 				// Several words typed without quotes: notes that have them in that order go first.
 				const hits = await boostSequences(reply.hits, text, (p) => this.read(p));
@@ -642,11 +655,32 @@ export class Search {
 	): Entry[] {
 		const titles: Item[] = [];
 		const shown = new Set<string>();
+		// Rows found only by a near spelling of a word (or a name by scattered letters) are guesses: left out
+		// when other rows hold as many of the words without one ("cast" in a note, not cat and cost).
+		// A note the worker left out for an excluded word goes from the titles too (-pommes and Tarte Tatin).
+		if (reply?.left?.length) {
+			const left = new Set(reply.left);
+			tier0 = tier0.filter((h) => !left.has(this.pathOf.get(h.id) ?? ""));
+		}
+		// A word typed with an apostrophe (we'll, it's): a title without one is a guess (Well Made).
+		if (/\p{L}['\u2019]\p{L}/u.test(this.current?.text ?? ""))
+			tier0 = tier0.map((h) => (/['\u2019]/u.test(h.text) ? h : { ...h, near: true }));
+		const sureTitle = tier0.some((h) => !h.near);
+		// A question is ranked by any of its words (the worker leaves its question words out): no row is a
+		// partial one, and the score alone orders them.
+		const question = isQuestion(this.current?.text ?? "");
+		const queryWords = this.current && !question ? parseQuery(this.current.text).words.length : 0;
+		let sure = sureTitle ? Number.POSITIVE_INFINITY : 0;
+		for (const h of reply?.hits ?? []) if (h.edits === 0 && h.matched > sure) sure = h.matched;
+		const most = Math.max(0, ...(reply?.hits ?? []).map((h) => h.matched));
+		const guess = (matched: number): boolean => sure >= matched && sure > 0;
+		tier0 = tier0.filter((h) => !h.near || !(sureTitle || (most > 0 && guess(most))));
 		// A word that is rare here puts the notes that hold it before names and folders that only come close
 		// (another form of the word, a near spelling, a folder called that); a name equal to it stays first.
 		const later: NameHit[] = [];
 		for (const h of tier0) {
-			if (reply?.rare && !h.exact) {
+			// A title that is a guess (scattered letters, a near spelling) goes after the text rows.
+			if ((reply?.rare && !h.exact) || (h.near && (reply?.hits.length ?? 0) > 0)) {
 				later.push(h);
 				continue;
 			}
@@ -659,14 +693,17 @@ export class Search {
 					titleRanges: h.field === "name" ? h.ranges : [],
 					badge: h.field === "alias" ? h.text : h.field === "path" ? "path" : undefined,
 					hit: { terms: reply?.terms ?? [] },
+					...((h.exact || wholeWords(h.text, h.ranges)) && !h.near ? { asTyped: true } : {}),
+					...(h.near ? { near: true } : {}),
 				}),
 			);
 			if (titles.length >= MAX_TITLES) break;
 		}
 		const data = this.data();
 		const hits = (reply?.hits ?? [])
+			.filter((h) => h.edits === 0 || !guess(h.matched))
 			.map((h) => ({ ...h, score: h.score * frecency(data, h.path, now) }))
-			.sort((a, b) => b.matched - a.matched || b.score - a.score);
+			.sort((a, b) => (question ? 0 : b.matched - a.matched) || b.score - a.score);
 		const text: Item[] = [];
 		for (const h of hits) {
 			if (shown.has(h.path)) continue;
@@ -677,6 +714,9 @@ export class Search {
 				this.item(file, now, {
 					excerpt: ex ? { text: ex.text, marks: ex.marks, more: ex.more } : null,
 					hit: { terms: reply?.terms ?? [], offset: ex?.reason ? undefined : ex?.offset },
+					...(h.matched > 0 && h.exact >= h.matched ? { asTyped: true } : {}),
+					...(h.edits > 0 ? { near: true } : {}),
+					...(h.matched < queryWords ? { partial: true } : {}),
 					...(ex?.reason ? { reasons: [...this.reasons(h.path), ex.reason] } : {}),
 				}),
 			);
@@ -692,6 +732,7 @@ export class Search {
 					titleRanges: h.field === "name" ? h.ranges : [],
 					badge: h.field === "alias" ? h.text : h.field === "path" ? "path" : undefined,
 					hit: { terms: reply?.terms ?? [] },
+					...(h.near ? { near: true } : {}),
 				}),
 			);
 		}
@@ -815,6 +856,7 @@ export class Search {
 				const ex = cutExcerpt(withoutTitleLine(await this.app.vault.cachedRead(file), r.title), terms, {
 					exact,
 					typing,
+					whole: true,
 				});
 				if (ex) {
 					out.set(r.path, { text: ex.text, marks: ex.marks, more: ex.more, offset: ex.offset });
@@ -823,7 +865,7 @@ export class Search {
 				// Not in the body: a property holds it (the "summary" badge).
 				for (const f of properties(this.app.metadataCache.getFileCache(file) ?? {})) {
 					const value = f.text.slice(f.text.indexOf(": ") + 2);
-					const px = cutExcerpt(value, terms, { exact, typing });
+					const px = cutExcerpt(value, terms, { exact, typing, whole: true });
 					if (!px) continue;
 					out.set(r.path, {
 						text: px.text,

@@ -1,5 +1,5 @@
 import { normalize, tokenize } from "../engine/analyzer";
-import { afterArticle, clusterEnd, clusterStart, endsWord, foldAt, inWord, isFree, startsWord, wordEnd } from "./chars";
+import { clusterEnd, clusterStart, endsWord, foldAt, inWord, isFree, prefixStart, startsWord, wordEnd } from "./chars";
 import { cutWindow, simplify } from "./display";
 import { isLatin, LATIN_FOLDS, MAY_FOLD, present, termsSource, variantClass, variantsFor } from "./fold";
 
@@ -27,7 +27,8 @@ const REACH = 4;
 /** A term set ready to search: its case-only pattern, and patterns with the variants a text holds. */
 type Compiled = {
 	terms: string[];
-	arabic: boolean;
+	/** Whether a term may follow letters joined before its word: the Arabic article, Hebrew prefixes. */
+	joined: boolean;
 	base: RegExp | null;
 	/** Whether all terms are Latin letters and digits, whose variants `LATIN_FOLDS` finds. */
 	latin: boolean;
@@ -58,17 +59,41 @@ const remember = <K, V>(map: Map<K, V>, key: K, value: V, size: number): V => {
 };
 
 /**
- * Terms as the pattern takes them: normalized, distinct, and without any term that another one begins
- * (`speech` adds nothing when `spee` is there: hits are word prefixes), longest first.
+ * Terms as the pattern takes them: normalized and distinct, longest first. A term that another begins is
+ * kept (مستشرقين beside مستشرق): with whole words only, the longer one is a hit the shorter is not.
  */
-const prepare = (terms: readonly string[]): string[] => {
-	const list = [...new Set(terms.map(normalize).filter((t) => t.length > 0))].sort((a, b) => a.length - b.length);
-	const kept: string[] = [];
-	for (const t of list) if (!kept.some((k) => t.startsWith(k))) kept.push(t);
-	return kept.reverse();
+const prepare = (terms: readonly string[]): string[] =>
+	[
+		...new Set(
+			terms
+				.map(normalize)
+				.filter((t) => t.length > 0)
+				.flatMap(withApostrophe),
+		),
+	].sort((a, b) => b.length - a.length);
+
+/**
+ * Elided and contracted words are indexed joined (quil, leau, dont): as the text writes them, too. Only a
+ * real one: an elision before a short word that starts with a vowel or h (the analyzer joins no longer
+ * word), an English contraction by its own list. Every other word keeps its one form: giving all of them
+ * apostrophe variants tripled the pattern of a short prefix's dozens of terms (`t`: tabacaria, t'abacaria…)
+ * and held a keystroke for up to 110 ms over the first rows' excerpts.
+ */
+const ELIDED =
+	/^(l|d|j|m|n|s|t|c|qu|jusqu|lorsqu|puisqu|quoiqu|presqu|dell|all|dall|nell|sull|coll|quell|quest|un)([aeiouyh\u00e0-\u00e6\u00e8-\u00ef\u00f2-\u00f6\u00f9-\u00fc\u0153][a-z\u00e0-\u00ff]{0,2})$/u;
+const CONTRACTED = /^(do|does|did|is|are|was|were|has|have|had|ca|wo|could|should|would|must|need|might|ai|sha)nt$/u;
+const withApostrophe = (t: string): string[] => {
+	const e = ELIDED.exec(t);
+	const out = [t];
+	if (e) out.push(`${e[1]}'${e[2]}`, `${e[1]}\u2019${e[2]}`);
+	// Kept with a straight apostrophe: the text may write it curly (it’s).
+	if (t.includes("'")) out.push(t.replace(/'/gu, "\u2019"));
+	const n = CONTRACTED.exec(t);
+	if (n) out.push(`${n[1]}n't`, `${n[1]}n\u2019t`);
+	return out;
 };
 
-const ARABIC = /^[\u0600-\u06ff]/;
+const JOINED = /^[\u0600-\u06ff\u05d0-\u05ea]/;
 
 const compiled = (terms: readonly string[]): Compiled => {
 	const key = terms.join("\u0000");
@@ -82,7 +107,7 @@ const compiled = (terms: readonly string[]): Compiled => {
 	builds++;
 	const c: Compiled = {
 		terms: list,
-		arabic: list.some((t) => ARABIC.test(t)),
+		joined: list.some((t) => JOINED.test(t)),
 		base: list.length > 0 ? new RegExp(termsSource(list, null), "gu") : null,
 		latin: isLatin(list),
 		variants: null,
@@ -180,14 +205,32 @@ const compose = (text: string): Composed => {
  */
 const nextChar = (s: string, i: number): number => i + ((s.codePointAt(i) ?? 0) > 0xffff ? 2 : 1);
 
+/**
+ * Whole words only: a bounded term's hit must end its word too (or a part of it: NebulaSDK, COVID19), but
+ * for the word still being typed (`typing`), which a longer word may start.
+ */
+type Whole = { typing: string | null } | null;
+
 /** The next hit from `re.lastIndex`: a match that really starts a word (group 1 is a bounded term). */
-const nextHit = (re: RegExp, scan: string, arabic: boolean): RegExpExecArray | null => {
+const nextHit = (re: RegExp, scan: string, joined: boolean, whole: Whole = null): RegExpExecArray | null => {
 	for (let m = re.exec(scan); m; m = re.exec(scan)) {
 		const i = m.index;
-		if (m[1] === undefined || startsWord(scan, i) || (arabic && afterArticle(scan, i))) return m;
+		if (m[1] === undefined || startsWord(scan, i) || (joined && prefixStart(scan, i) >= 0)) {
+			const end = i + m[0].length;
+			if (!whole || m[1] === undefined || endsWord(scan, end)) return m;
+			const { typing } = whole;
+			if (typing && normalize(scan.slice(i, wordEnd(scan, i, end))).startsWith(typing)) return m;
+		}
 		re.lastIndex = nextChar(scan, i);
 	}
 	return null;
+};
+
+/** Where a hit's word starts: a word with the Arabic article or Hebrew prefixes is marked whole (البيئة, המחשב). */
+const hitStart = (scan: string, i: number, joined: boolean): number => {
+	if (!joined || startsWord(scan, i)) return i;
+	const a = prefixStart(scan, i);
+	return a >= 0 ? a : i;
 };
 
 const scanned = (text: string, scanLimit: number | undefined): string => {
@@ -239,16 +282,45 @@ export const cutExcerpt = (
 		exact?: readonly string[];
 		/** The last word while it is still being typed: a longer word that starts with it counts fully. */
 		typing?: string;
+		/**
+		 * Terms are whole words (a search's terms): a longer word that only starts with one is not a hit
+		 * ("לב" is not in "לבנות", "sử dụng" not in "subsistence"), but for the word being typed.
+		 */
+		whole?: boolean;
 	} = {},
 ): Excerpt | null => {
 	const cmp = composed(text);
-	if (cmp) {
-		const r = cutExcerpt(cmp.s, terms, opts);
-		return r ? { ...r, offset: cmp.back(r.offset) } : null;
-	}
+	if (!cmp) return excerptIn(text, terms, opts);
+	const r = excerptIn(cmp.s, terms, opts);
+	return r ? { ...r, offset: cmp.back(r.offset) } : null;
+};
+
+/**
+ * The word being typed finds every word that starts with it, so its completions (`ta`: table, tablet,
+ * take… dozens of them) add nothing to the pattern but its size: they are left out of it. A pattern of
+ * 65 completions, each also with its accented letters, was rebuilt for most notes.
+ */
+const coveredByTyping = (terms: readonly string[], typing: string | undefined): readonly string[] => {
+	const t = typing ? normalize(typing) : "";
+	if (!t || !terms.some((x) => normalize(x) === t)) return terms;
+	return terms.filter((x) => {
+		const n = normalize(x);
+		return n === t || !n.startsWith(t);
+	});
+};
+
+/**
+ * `cutExcerpt` on text already composed. Composing does not always remove what asked for it (a lone
+ * Hangul letter stays itself), so composed text is never composed again.
+ */
+const excerptIn = (
+	text: string,
+	terms: readonly string[],
+	opts: Parameters<typeof cutExcerpt>[2] = {},
+): Excerpt | null => {
 	const width = Math.max(20, opts.width ?? WIDTH);
 	const scan = scanned(text, opts.scanLimit);
-	const c = compiled(terms);
+	const c = compiled(coveredByTyping(terms, opts.typing));
 	const re = patternFor(c, scan);
 	if (!re) return null;
 	re.lastIndex = frontmatterEnd(scan);
@@ -260,14 +332,20 @@ export const cutExcerpt = (
 	// One term and no words as typed: every hit is the same word, so the first is as good as any. With
 	// words as typed, "world" is still told from its form "worlds".
 	const single = c.terms.length <= 1 && !exact.length;
-	for (let m = nextHit(re, scan, c.arabic); m && found.length <= MORE_CAP; m = nextHit(re, scan, c.arabic)) {
+	const whole: Whole = opts.whole ? { typing } : null;
+	for (
+		let m = nextHit(re, scan, c.joined, whole);
+		m && found.length <= MORE_CAP;
+		m = nextHit(re, scan, c.joined, whole)
+	) {
+		const at = hitStart(scan, m.index, c.joined);
 		const end = wordEnd(text, m.index, m.index + m[0].length);
 		// Chinese, Japanese and Korean pairs overlap (デー, ータ): look again from the next character,
 		// so the whole word is marked, not every other pair.
 		if (isFree(m[0])) re.lastIndex = nextChar(scan, m.index);
 		// Only the hits the choice can look at are told apart by word (the rest are counted).
 		if (single || found.length >= GROUPED) {
-			found.push({ at: m.index, end, group: "", weight: 0 });
+			found.push({ at, end, group: "", weight: 0 });
 			continue;
 		}
 		const word = normalize(text.slice(m.index, end));
@@ -276,7 +354,7 @@ export const cutExcerpt = (
 		const own = exact.find((w) => word.startsWith(w) || w.startsWith(word));
 		const full = own !== undefined && (word === own || (typing === own && word.startsWith(own)));
 		const term = own ?? c.terms.find((t) => word.startsWith(t)) ?? word;
-		found.push({ at: m.index, end, group: own ? `w:${own}` : `t:${term}`, weight: full ? 1 : 0.5 });
+		found.push({ at, end, group: own ? `w:${own}` : `t:${term}`, weight: full ? 1 : 0.5 });
 	}
 	const first = found[0];
 	if (!first) return null;
@@ -359,10 +437,19 @@ export const cutExcerpt = (
 export const findHits = (
 	text: string,
 	terms: readonly string[],
-	opts: { limit?: number; scanLimit?: number } = {},
+	opts: { limit?: number; scanLimit?: number; whole?: boolean } = {},
 ): Array<[number, number]> => {
 	const cmp = composed(text);
-	if (cmp) return findHits(cmp.s, terms, opts).map(([a, b]) => [cmp.back(a), cmp.back(b)]);
+	if (!cmp) return hitsIn(text, terms, opts);
+	return hitsIn(cmp.s, terms, opts).map(([a, b]) => [cmp.back(a), cmp.back(b)]);
+};
+
+/** `findHits` on text already composed (see `excerptIn`). */
+const hitsIn = (
+	text: string,
+	terms: readonly string[],
+	opts: { limit?: number; scanLimit?: number; whole?: boolean },
+): Array<[number, number]> => {
 	const cap = opts.limit ?? HIT_LIMIT;
 	const scan = scanned(text, opts.scanLimit);
 	const c = compiled(terms);
@@ -371,9 +458,9 @@ export const findHits = (
 	if (!re) return out;
 	re.lastIndex = 0;
 	while (out.length < cap) {
-		const m = nextHit(re, scan, c.arabic);
+		const m = nextHit(re, scan, c.joined, opts.whole ? { typing: null } : null);
 		if (!m) break;
-		out.push([m.index, wordEnd(text, m.index, m.index + m[0].length)]);
+		out.push([hitStart(scan, m.index, c.joined), wordEnd(text, m.index, m.index + m[0].length)]);
 	}
 	return out;
 };
@@ -400,7 +487,8 @@ const phraseWords = (phrase: string): PhraseWord[] => {
 		const words = tokenize(p);
 		for (const w of words.length > 0 || free ? words : [normalize(p)]) add(w, free);
 	};
-	for (const m of phrase.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+	// A zero-width non-joiner inside a word (بازی‌های) keeps it one word, as the analyzer does.
+	for (const m of phrase.matchAll(/[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}]|\u200c(?=\p{L}))*/gu)) {
 		const run = m[0];
 		let last = 0;
 		for (const c of run.matchAll(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]+/gu)) {
@@ -440,9 +528,11 @@ const spells = (text: string, i: number, word: string): number => {
 const phraseAt = (text: string, i: number, words: readonly PhraseWord[]): boolean => {
 	let pos = i;
 	for (const [k, w] of words.entries()) {
-		if (k > 0) while (pos < text.length && !inWord(text, pos)) pos++;
+		if (k > 0) while (pos < text.length && (!inWord(text, pos) || text[pos] === "\u200c")) pos++;
 		const end = spells(text, pos, w.word);
-		if (end < 0 || (!w.free && !endsWord(text, end))) return false;
+		// A zero-width non-joiner ends a Persian word's part (می‌تواند typed "می تواند").
+		const joiner = text[end] === "\u200c" || text[end - 1] === "\u200c";
+		if (end < 0 || (!w.free && !endsWord(text, end) && !joiner)) return false;
 		pos = end;
 	}
 	return true;
@@ -455,7 +545,11 @@ const phraseAt = (text: string, i: number, words: readonly PhraseWord[]): boolea
  */
 export const hasPhrase = (text: string, phrase: string, opts: { scanLimit?: number } = {}): boolean => {
 	const cmp = composed(text);
-	if (cmp) return hasPhrase(cmp.s, phrase, opts);
+	return phraseIn(cmp ? cmp.s : text, phrase, opts);
+};
+
+/** `hasPhrase` on text already composed (see `excerptIn`). */
+const phraseIn = (text: string, phrase: string, opts: { scanLimit?: number }): boolean => {
 	const words = phraseWords(phrase);
 	const first = words[0];
 	if (!first) return true;

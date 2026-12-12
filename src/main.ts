@@ -6,6 +6,8 @@ import { JetHost } from "./host";
 import { JadeLink } from "./jade-link";
 import { withModes } from "./scopes/model";
 import { Meaning } from "./meaning/control";
+import { readModel } from "./meaning/install";
+import { MODEL } from "./meaning/model";
 import { importJadeSearch } from "./migrate";
 import { Cancelled, Feeder } from "./index/feeder";
 import { indexStatus, rebuild } from "./index-status";
@@ -32,6 +34,19 @@ import { KIND, trace } from "./diag/trace";
 import { TraceIndicator, tell } from "./diag/trace-ui";
 import { Explainer } from "./explain/explainer";
 import { keepExplained } from "./explain/last";
+import { JetFiles } from "./files/files";
+import { FilesUiApi } from "./files/ui/api";
+import { FilesSearch } from "./files/ui/session";
+import { SkippedModal } from "./files/ui/skipped";
+import type { FilesLayout } from "./files/ui/layout";
+import { FILE_KINDS, KIND_LABEL, kindOf } from "./files/ui/kinds";
+import { wantedExt } from "./files/ui/families";
+import type { DocConfig } from "./files/worker/protocol";
+import { STEM_LANGUAGES } from "./engine/stem/languages";
+import { Ocr } from "./files/ocr";
+import { ocrSignature } from "./files/ocr/cache";
+import { OcrRun } from "./files/ocr/run";
+import { IMAGE_EXTENSIONS } from "./files/readers/exts";
 
 /** The first build starts this long after the layout is ready, the first time (within 5 s). */
 const FIRST_BUILD_DELAY_MS = 3000;
@@ -40,6 +55,8 @@ const SLEEP_AFTER_MS = 10 * 60_000;
 
 /** Omnisearch's command ids, which Jet answers while Omnisearch is off. */
 const STAND_INS = { open: "omnisearch:show-modal", inNote: "omnisearch:show-modal-infile" } as const;
+/** About how many characters of a file's page the preview shows around the words (a row's line is about 160). */
+const PREVIEW_PAGE_CHARS = 1600;
 
 /**
  * Jet Search: the plugin entry point. Obsidian start pays only for what onload registers:
@@ -82,6 +99,17 @@ export default class JetSearchPlugin extends Plugin {
 	private readonly traceIndicator = new TraceIndicator(this);
 	/** The Report issue window, while it is open. */
 	private support: SupportModal | null = null;
+	/** Files, only while it is on: null means no worker, no database and nothing done on vault events. */
+	files: JetFiles | null = null;
+	/** What Files' window, settings and dialogs ask of the files index (it answers nothing while Files is off). */
+	filesApi!: FilesUiApi;
+	/** Scan and image search at work: only while Files and it are on and a files worker has opened its index. */
+	ocrRun: OcrRun | null = null;
+	private ocrPacks: Ocr | null = null;
+	private ocrKeys: (() => void) | null = null;
+	private ocrDrawAt = 0;
+	/** The layout the window's switch chose, until Obsidian restarts (null: the setting's). */
+	private filesLayoutNow: FilesLayout | null = null;
 	readonly save = debounce(() => void this.saveData(this.data), 1000, true);
 
 	async onload(): Promise<void> {
@@ -208,10 +236,11 @@ export default class JetSearchPlugin extends Plugin {
 			}),
 		);
 		this.host.inNote = () => this.openInNote("");
+		this.wireFiles();
 		this.host.support = () => this.supportInfo(true);
 		this.meaning = new Meaning(
 			this.app,
-			this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`,
+			this.meaningDir,
 			() => this.data,
 			async () => {
 				this.save.cancel();
@@ -269,7 +298,11 @@ export default class JetSearchPlugin extends Plugin {
 			last = Date.now();
 			this.settingTab.progressChanged();
 		};
-		this.meaning.onChange = show;
+		this.meaning.onChange = () => {
+			show();
+			// Search by meaning on or off, or its model gone: files by meaning follows.
+			void this.files?.syncMeaning().catch((e: unknown) => noted("files.meaning", e));
+		};
 		this.feeder.onMeaningProgress = show;
 		this.register(() => later !== null && window.clearTimeout(later));
 		this.built = true;
@@ -305,6 +338,10 @@ export default class JetSearchPlugin extends Plugin {
 		this.modal?.close();
 		this.support?.close();
 		this.feeder.stop();
+		this.stopOcr();
+		this.files?.stop();
+		this.files = null;
+		this.filesApi?.stop();
 		this.watcher.stop();
 		this.jade?.stop();
 		if (this.sleepTimer !== null) window.clearTimeout(this.sleepTimer);
@@ -542,10 +579,16 @@ export default class JetSearchPlugin extends Plugin {
 				this.filterSets.invalidate();
 				if (f instanceof TFile) this.search.nameChanged(f);
 				this.feeder.touch(f, "upsert");
+				this.files?.touch(f, "upsert");
 				this.watcher.changed();
 			}),
 		);
-		this.registerEvent(vault.on("modify", (f) => this.feeder.touch(f, "upsert")));
+		this.registerEvent(
+			vault.on("modify", (f) => {
+				this.feeder.touch(f, "upsert");
+				this.files?.touch(f, "upsert");
+			}),
+		);
 		this.registerEvent(
 			vault.on("rename", (f, old) => {
 				this.filterSets.invalidate();
@@ -556,6 +599,15 @@ export default class JetSearchPlugin extends Plugin {
 					this.scopes.renamed(f, old);
 				}
 				this.feeder.rename(f, old);
+				this.files?.rename(f, old);
+				// A Never index rule follows its file.
+				if (this.data.settings.filesNever.some((r) => r.path === old)) {
+					this.data.settings.filesNever = this.data.settings.filesNever.map((r) =>
+						r.path === old ? { ...r, path: f.path } : r,
+					);
+					this.save();
+					void this.files?.configure(this.filesConfig()).catch(() => undefined);
+				}
 				this.watcher.changed();
 			}),
 		);
@@ -567,6 +619,7 @@ export default class JetSearchPlugin extends Plugin {
 				this.search.nameDeleted(f.path);
 				this.scopes.deleted(f.path);
 				this.feeder.touch(f, "delete");
+				this.files?.touch(f, "delete");
 				this.shapes.delete(f.path);
 				this.watcher.changed();
 			}),
@@ -588,6 +641,8 @@ export default class JetSearchPlugin extends Plugin {
 			}),
 		);
 		this.registerEvent(this.app.workspace.on("editor-change", () => this.feeder.typing()));
+		// Files, when on: the object only (its worker waits for the first files search).
+		if (this.data.settings.files && !this.files) this.files = this.newFiles();
 		// The first time Jet is enabled the index is built without waiting for a search.
 		// The timer goes with the plugin: turned off within the delay, nothing is built.
 		if (this.data.indexedAt === null) {
@@ -634,6 +689,248 @@ export default class JetSearchPlugin extends Plugin {
 		} catch (e) {
 			fail("jade.join", "Jet Search: Jade could not be joined", e);
 		}
+	}
+
+	private newFiles(): JetFiles {
+		const s = (): typeof this.data.settings => this.data.settings;
+		// Never index rules are the worker's (their names stay searchable), not left out with the folders.
+		const files = new JetFiles(
+			this.app,
+			vaultId(this.app),
+			() => s().exclude,
+			// Pictures only with scan and image search on: OCR is what reads them.
+			(ext) =>
+				wantedExt(ext, { families: s().filesFamilies, textExts: s().filesTextExts }) ||
+				(s().filesOcr && IMAGE_EXTENSIONS.has(ext)),
+		);
+		files.config = () => this.filesConfig();
+		// Scan and image search starts with the worker (never at Obsidian's start: a files search or Files turned on).
+		files.onOpened = () => this.startOcr();
+		// Find files by meaning: only with search by meaning on and its model installed.
+		files.meaningSource = () => {
+			if (!s().filesMeaning || !this.meaning.available()) return null;
+			return { id: MODEL.id, long: s().meaningLong, read: () => readModel(this.app, this.meaningDir) };
+		};
+		return files;
+	}
+
+	/** The OCR packs and the OCR worker's client (made on first use; nothing runs until asked). */
+	get ocr(): Ocr {
+		const base = this.data.settings.filesOcrPackBase;
+		return (this.ocrPacks ??= new Ocr(this.app, this.meaningDir, vaultId(this.app), base ? { base } : {}));
+	}
+
+	/** Scan and image search on, with Files' worker open: the pages and pictures waiting go to OCR, while idle. */
+	startOcr(): void {
+		const f = this.files;
+		const s = this.data.settings;
+		if (!f || !s.filesOcr || this.ocrRun || this.unloaded) return;
+		const ocr = this.ocr;
+		const langs = s.filesOcrLangs;
+		const plan = ocr.plan(langs);
+		// Pages read by an older OCR, or for other languages, are read again.
+		const sig = ocrSignature(plan);
+		const run = new OcrRun({
+			plan,
+			installed: () => ocr.installed(),
+			queue: (q) => ocr.queue({ langs, idle: q.idle, onResult: q.onResult, onProgress: q.onProgress }),
+			todo: () => f.ocrTodo(sig),
+			commit: (c) => f.ocrCommit({ ...c, sig }),
+			url: (p) => f.urlOf(p),
+			read: (p) => f.readBinary(p),
+			onChange: (_st, indexed) => this.ocrChanged(indexed),
+			timers: { set: (fn, ms) => window.setTimeout(fn, ms), clear: (h) => window.clearTimeout(h as number) },
+		});
+		this.ocrRun = run;
+		// Typing anywhere in Obsidian, and every files search, holds OCR back for a quiet moment.
+		f.onActivity = () => run.poke();
+		const key = (): void => run.poke();
+		const doc = activeDocument;
+		doc.addEventListener("keydown", key, true);
+		this.ocrKeys = () => doc.removeEventListener("keydown", key, true);
+		void run.start().catch((e: unknown) => noted("files.ocr", e));
+	}
+
+	stopOcr(): void {
+		this.ocrRun?.stop();
+		this.ocrRun = null;
+		this.ocrPacks?.stop();
+		this.ocrKeys?.();
+		this.ocrKeys = null;
+		if (this.files) this.files.onActivity = null;
+	}
+
+	/** OCR moved on: the Files tab drawn again (once a second at most); text indexed: the open search again. */
+	private ocrChanged(indexed: boolean): void {
+		if (indexed) {
+			this.filesApi.onChange?.(true);
+			return;
+		}
+		const now = Date.now();
+		if (now - this.ocrDrawAt < 1000) return;
+		this.ocrDrawAt = now;
+		this.settingTab?.filesChanged();
+	}
+
+	/** Where the meaning model is kept (Jet's folder). */
+	private get meaningDir(): string {
+		return this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+	}
+
+	/** Find files by meaning turned on or off (the Files settings); the worker follows at once if it runs. */
+	setFilesMeaning(on: boolean): void {
+		this.data.settings.filesMeaning = on;
+		this.save();
+		void this.files?.syncMeaning().catch((e: unknown) => noted("files.meaning", e));
+	}
+
+	/** The settings the files worker follows: size limit, workers by speed, the older formats, Never index. */
+	filesConfig(): DocConfig {
+		const s = this.data.settings;
+		return {
+			maxFileBytes: s.filesMaxMB > 0 ? s.filesMaxMB * 1024 * 1024 : Number.POSITIVE_INFINITY,
+			workers: s.filesSpeed === "fast" ? 3 : s.filesSpeed === "balanced" ? 2 : 1,
+			legacy: s.filesFamilies.legacy === true,
+			never: s.filesNever.map((r) => r.path),
+			stemming: STEM_LANGUAGES.filter((l) => s.stemming.includes(l)),
+		};
+	}
+
+	/**
+	 * A Files setting changed: the worker follows it. The file types read list the vault again; the speed
+	 * (the number of extraction workers) starts a new worker, which opens the same index.
+	 */
+	filesSettingsChanged(what: "types" | "limit" | "speed"): void {
+		const f = this.files;
+		if (!f) return;
+		if (what === "speed") {
+			this.stopOcr();
+			f.stop();
+			this.files = this.newFiles();
+			void this.files.catchUp().catch((e: unknown) => noted("files.catch-up", e));
+			return;
+		}
+		void f
+			.configure(this.filesConfig())
+			.then(() => (what === "types" ? f.relist() : undefined))
+			.catch((e: unknown) => noted("files.configure", e));
+	}
+
+	/** The Skipped files window: why files are not searchable, with Retry and Never index. */
+	openSkipped(): void {
+		const api = this.filesApi;
+		const fe = (): { revealInFolder?(f: TFile): void } | undefined =>
+			(
+				this.app as unknown as {
+					internalPlugins?: {
+						getPluginById(id: string): { instance?: { revealInFolder?(f: TFile): void } } | null;
+					};
+				}
+			).internalPlugins?.getPluginById("file-explorer")?.instance;
+		new SkippedModal(this.app, {
+			load: async () => ({
+				skipped: await api.skipped(),
+				never: api.neverRules(),
+				folders: this.data.settings.exclude,
+			}),
+			retry: (p) => api.retry(p),
+			// No size limit for these files, from now on (the lift stays with each file).
+			indexAnyway: (p) => api.indexAnyway(p),
+			never: (p) => api.never(p),
+			unnever: (p) => api.unnever(p),
+			reveal: (p) => {
+				const f = this.app.vault.getFileByPath(p);
+				if (f) fe()?.revealInFolder?.(f);
+			},
+			open: (p) => this.host.open(p, "default"),
+			// As the setting's own switch does: Settings → Files, then what scan search would download.
+			setUpScans: () => {
+				this.settingTab.openAt("files");
+				this.settingTab.setControlValue("filesOcr", true);
+			},
+			raiseLimit: () => this.settingTab.openAt("files"),
+			openSettings: () => this.settingTab.openAt("advanced"),
+			maxMB: () => this.data.settings.filesMaxMB,
+			filesIn: (folder) => this.app.vault.getFiles().filter((f) => f.path.startsWith(`${folder}/`)).length,
+		}).open();
+	}
+
+	/** Files' part of the window: its search beside the notes', the layout switch, the Kind menu. */
+	private wireFiles(): void {
+		this.filesApi = new FilesUiApi({
+			app: this.app,
+			files: () => this.files,
+			settings: () => this.data.settings,
+			save: () => this.save(),
+			vaultId: vaultId(this.app),
+			configure: async () => {
+				await this.files?.configure(this.filesConfig());
+			},
+			ocr: () => this.ocrRun?.state() ?? null,
+			ocrPause: (on) => (on ? this.ocrRun?.pause() : this.ocrRun?.resume()),
+		});
+		const layout = (): FilesLayout => this.filesLayoutNow ?? this.data.settings.filesLayout;
+		const search = new FilesSearch({
+			api: this.filesApi,
+			layout,
+			stat: (p) => {
+				const f = this.app.vault.getFileByPath(p);
+				return f ? { mtime: f.stat.mtime, ctime: f.stat.ctime, size: f.stat.size } : null;
+			},
+			scopeFolders: (where) => {
+				const ids = Array.isArray(where) ? where : where === undefined ? [] : [where];
+				if (!ids.length) return null;
+				return this.data.scopes
+					.filter((x) => ids.includes(x.id))
+					.flatMap((x) => x.rules.flatMap((r) => (r.kind === "folder" ? [r.path] : [])));
+			},
+			timers: { set: (fn, ms) => window.setTimeout(fn, ms), clear: (h) => window.clearTimeout(h as number) },
+			now: () => Date.now(),
+		});
+		this.host.filesSearch = search;
+		this.host.openFilesSettings = () => this.settingTab.openAt("files");
+		this.host.filesApi = this.filesApi;
+		this.host.files = {
+			layout,
+			setLayout: (l) => (this.filesLayoutNow = l),
+			text: async (query, path, n) => {
+				// A page's worth around the words, for the preview.
+				const [x] = await this.filesApi.excerpts(query, [{ path, n }], PREVIEW_PAGE_CHARS);
+				return x && x.n === n ? { label: x.label, text: x.text, marks: x.marks } : null;
+			},
+			kinds: () => {
+				const n = new Map<string, number>();
+				for (const f of this.app.vault.getFiles()) {
+					const k = kindOf(f.path);
+					n.set(k, (n.get(k) ?? 0) + 1);
+				}
+				const files = [...n].filter(([k]) => k !== "note").reduce((a, [, c]) => a + c, 0);
+				return [
+					{ want: "files" as const, label: "Files", count: files },
+					...FILE_KINDS.map((k) => ({ want: k, label: KIND_LABEL[k], count: n.get(k) ?? 0 })),
+					{ want: "note" as const, label: "Notes", count: n.get("note") ?? 0 },
+				];
+			},
+		};
+		// A build moving on: the open window's search again (its rows kept), the Files tab drawn again.
+		this.filesApi.onChange = (found) => {
+			if (found && this.modal?.shown) search.refresh();
+			this.settingTab?.filesChanged();
+		};
+	}
+
+	/** Files turned on (its first discovery runs now) or off (its worker stops; its index is kept). */
+	setFiles(on: boolean): void {
+		if (!this.built) return;
+		if (!on) {
+			this.stopOcr();
+			this.files?.stop();
+			this.files = null;
+			return;
+		}
+		if (this.files) return;
+		this.files = this.newFiles();
+		void this.files.catchUp().catch((e: unknown) => noted("files.catch-up", e));
 	}
 
 	/** Omnisearch's ids, taken while nothing holds them (Omnisearch off). */

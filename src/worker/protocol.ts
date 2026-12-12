@@ -98,6 +98,8 @@ export type QueryReply = {
 	terms: string[];
 	/** Every word of the query is rare in the vault: the notes that hold it exactly come first. */
 	rare?: boolean;
+	/** Notes left out for an excluded word: their title rows go too. */
+	left?: string[];
 	ms: number;
 	stale?: boolean;
 	/** The index could not be read: it was dropped, and the plugin builds it again. */

@@ -1,4 +1,4 @@
-import { normalize } from "../engine/analyzer";
+import { hanFolds, normalize } from "../engine/analyzer";
 import { isFree } from "./chars";
 
 /**
@@ -15,19 +15,28 @@ import { isFree } from "./chars";
  * Marks the analyzer removes after NFKD (accents, Hebrew points, Arabic short vowels), and the tatweel.
  * Classes list the marks first, so no mark follows a letter in the source (eslint no-misleading-character-class).
  */
-const MARKS = "\\u0300-\\u036f\\u0591-\\u05c7\\u0610-\\u061a\\u064b-\\u065f\\u0670\\u06d6-\\u06ed\\u0640";
+const MARKS =
+	"\\u0300-\\u036f\\u0591-\\u05c7\\u0610-\\u061a\\u064b-\\u065f\\u0670\\u06d6-\\u06ed\\u093c\\u0640\\u00ad\\u200c\\u2060";
 const IS_MARK = new RegExp(`^[${MARKS}]$`);
 
-/** Raw characters that may fold to a Latin letter or digit beyond its case (`é`, `ß`, `ﬁ`, `²`, `Ａ`). */
+/** Where each script's digits start (Arabic-Indic, Persian, N'Ko, Devanagari… Thai… Myanmar…): each folds to 0–9. */
+const DIGIT_ZEROS = [
+	0x660, 0x6f0, 0x7c0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0xde6, 0xe50, 0xed0, 0xf20,
+	0x1040, 0x1090, 0x17e0, 0x1810, 0x1946, 0x19d0, 0x1a80, 0x1a90, 0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620, 0xa8d0,
+	0xa900, 0xa9d0, 0xa9f0, 0xaa50, 0xabf0,
+];
+const hex = (cp: number): string => `\\u${cp.toString(16).padStart(4, "0")}`;
+/** Raw characters that may fold to a Latin letter or digit beyond its case (`é`, `ß`, `ﬁ`, `²`, `Ａ`, `٣`). */
 const LATIN_VARIANTS =
 	"\\u00aa\\u00b2\\u00b3\\u00b5\\u00b9\\u00ba\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u024f" +
-	"\\u1e00-\\u1eff\\u2070-\\u209f\\u2100-\\u218f\\u2460-\\u24ff\\ufb00-\\ufb06\\uff01-\\uff5e";
+	"\\u1e00-\\u1eff\\u2070-\\u209f\\u2100-\\u218f\\u2460-\\u24ff\\ufb00-\\ufb06\\uff01-\\uff5e" +
+	DIGIT_ZEROS.map((z) => `${hex(z)}-${hex(z + 9)}`).join("");
 /** Every Latin variant and combining accent in a text (for terms of Latin letters and digits only). */
 export const LATIN_FOLDS = new RegExp(`[\\u0300-\\u036f${LATIN_VARIANTS}]`, "g");
 
 /** Any character that may fold to more than its lower case, in any script, or a mark: a cheap superset test. */
 export const MAY_FOLD = new RegExp(
-	`[${MARKS}${LATIN_VARIANTS}\\u0370-\\u052f\\u0600-\\u06ff\\u1f00-\\u1fff\\u2f00-\\u2fdf\\uf900-\\ufaff` +
+	`[${MARKS}${LATIN_VARIANTS}\\u0370-\\u052f\\u05d0-\\u05f2\\u0600-\\u06ff\\u0900-\\u097f\\u0ebc\\u1f00-\\u1fff\\u2f00-\\u2fdf\\u3400-\\u9fff\\uf900-\\ufaff` +
 		"\\ufb1d-\\ufdff\\ufe70-\\ufeff\\uff61-\\uffef]",
 );
 
@@ -44,21 +53,31 @@ const GROUPS: ReadonlyArray<readonly Range[]> = [
 		[0x2460, 0x24ff],
 		[0xfb00, 0xfb06],
 		[0xff01, 0xff5e],
+		...DIGIT_ZEROS.map((z): Range => [z, z + 9]),
 	],
 	[
 		[0x370, 0x3ff],
 		[0x1f00, 0x1fff],
 	],
 	[[0x400, 0x52f]],
-	[[0xfb1d, 0xfb4f]],
+	[
+		[0x5d0, 0x5f2],
+		[0xfb1d, 0xfb4f],
+	],
 	[
 		[0x600, 0x6ff],
 		[0xfe70, 0xfeff],
 	],
 	[
 		[0x2f00, 0x2fd5],
+		[0x30a1, 0x30f6],
 		[0xf900, 0xfaff],
 		[0xff61, 0xffdc],
+	],
+	// Devanagari (candrabindu for anusvara) and Lao (ຼ for ລ).
+	[
+		[0x900, 0x97f],
+		[0xebc, 0xebc],
 	],
 ];
 const groupOf = (cp: number): number => {
@@ -67,6 +86,7 @@ const groupOf = (cp: number): number => {
 	if (cp < 0x530) return 2;
 	if (cp >= 0x590 && cp < 0x600) return 3;
 	if (cp >= 0x600 && cp < 0x700) return 4;
+	if ((cp >= 0x900 && cp < 0x980) || (cp >= 0xe80 && cp < 0xf00)) return 6;
 	return cp >= 0x2e80 ? 5 : -1;
 };
 
@@ -75,7 +95,7 @@ const variants = new Map<string, string[]>();
 /** First letter of a two-letter fold → its raw characters (`s` → ß), for a prefix term's last letter. */
 const pairsByFirst = new Map<string, string[]>();
 const built = new Set<number>();
-const WORDLIKE = /^[\p{L}\p{N}]{1,2}$/u;
+const WORDLIKE = /^[\p{L}\p{M}\p{N}]{1,2}$/u;
 
 const push = (map: Map<string, string[]>, key: string, ch: string): void => {
 	const list = map.get(key);
@@ -102,6 +122,21 @@ const scanGroup = (g: number): void => {
 			const cps = Array.from(n);
 			if (cps.length === 2) push(pairsByFirst, cps[0] ?? "", ch);
 		}
+	// ä, ö, ü typed ae, oe, ue: the index holds that spelling too (Maengel for Mängel).
+	if (g === 0)
+		for (const [pair, chars] of [
+			["ae", "äÄ"],
+			["oe", "öÖ"],
+			["ue", "üÜ"],
+		] as const)
+			for (const ch of chars) {
+				push(variants, pair, ch);
+				push(pairsByFirst, pair.charAt(0), ch);
+			}
+	// A hamza before و is written on a و seat by the analyzer (مسئولية is مسؤولية): ئ and ء may stand for و.
+	if (g === 4) for (const ch of ["\u0626", "\u0621"]) push(variants, "\u0648", ch);
+	// Traditional Chinese and Japanese forms stand for the character the analyzer folds them to (經 for 经).
+	if (g === 5) for (const [from, to] of hanFolds()) push(variants, to, from);
 };
 
 /** Raw characters folding to a letter or pair, other than its cases (Latin-1 always: µ folds to Greek μ). */
@@ -202,6 +237,11 @@ const classOf = (c: string, last: boolean, seen: Present | null): string => {
 const unitSource = (u: string, last: boolean, seen: Present | null): string => {
 	const m = seen?.marks ? `[${MARKS}]*` : "";
 	const cps = Array.from(u);
+	// The analyzer writes a Devanagari nasal before a consonant as anusvara (केन्द्र is केंद्र): either spelling.
+	if (u === "\u0902") return `(?:${classOf(u, last, seen)}|[\u0919\u091e\u0923\u0928\u092e]\u094d)${m}`;
+	// A Hebrew abbreviation's quote mark between letters (דו"ח is דוח).
+	if (cps.length === 1 && !last && u >= "\u05d0" && u <= "\u05ea")
+		return `${classOf(u, last, seen)}${m}["'\u05f3\u05f4\u201d\u2019]{0,2}`;
 	if (cps.length === 1) return classOf(u, last, seen) + m;
 	const [a = "", b = ""] = cps;
 	const pair = variantsOf(u).filter((x) => seen?.chars.has(x));

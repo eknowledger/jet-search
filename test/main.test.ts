@@ -65,6 +65,62 @@ describe("plugin start", () => {
 		expect(workers).toBe(0);
 	});
 
+	it("with Files off makes nothing for files: no worker, no database, nothing done on vault events", async () => {
+		const names: string[] = [];
+		vi.stubGlobal(
+			"Worker",
+			class {
+				constructor(_url: string, opts?: { name?: string }) {
+					names.push(opts?.name ?? "");
+				}
+				postMessage(): void {}
+				terminate(): void {}
+			},
+		);
+		let opened = 0;
+		vi.stubGlobal("indexedDB", { open: () => (opened++, {}) });
+		const { app, plugin } = make();
+		Object.assign(app.metadataCache, { on: () => ({ off: () => {} }) });
+		await plugin.onload();
+		for (const cb of app.workspace.layoutReadyCallbacks.splice(0)) cb();
+		const { TFile } = await import("obsidian");
+		const f = new TFile("Docs/plan.txt");
+		app.vault.files.set(f.path, f);
+		for (const e of ["create", "modify", "delete"]) app.vault.emit(e, f);
+		app.vault.emit("rename", f, "Docs/old.txt");
+		expect(plugin.files).toBeNull();
+		expect(names).not.toContain("jet-search-files");
+		expect(opened).toBe(0);
+		// The window's own Files line and block replace the try-out command.
+		expect(plugin.commands.find((c) => c.id === "files-search")).toBeUndefined();
+		plugin.onunload();
+	});
+
+	it("with Files on, waits for the first files search before starting its worker", async () => {
+		const names: string[] = [];
+		vi.stubGlobal(
+			"Worker",
+			class {
+				constructor(_url: string, opts?: { name?: string }) {
+					names.push(opts?.name ?? "");
+				}
+				postMessage(): void {}
+				terminate(): void {}
+			},
+		);
+		const { app, plugin } = make();
+		(plugin as unknown as { data: unknown }).data = { settings: { files: true } };
+		Object.assign(app.metadataCache, { on: () => ({ off: () => {} }) });
+		await plugin.onload();
+		expect(plugin.files).toBeNull();
+		for (const cb of app.workspace.layoutReadyCallbacks.splice(0)) cb();
+		expect(plugin.files).not.toBeNull();
+		expect(names).not.toContain("jet-search-files");
+		plugin.setFiles(false);
+		expect(plugin.files).toBeNull();
+		plugin.onunload();
+	});
+
 	it("tells Jade it is on at start and off at unload, so Jade's search steps aside and back", async () => {
 		const { app, plugin } = make();
 		await plugin.onload();
@@ -89,7 +145,7 @@ describe("settings tab", () => {
 		return { plugin, tab: tabOf(plugin) };
 	};
 
-	it("is Jade's layout: a header with live numbers, a search box, six tabs, cards", async () => {
+	it("is Jade's layout: a header with live numbers, a search box, seven tabs, cards", async () => {
 		const { tab } = await loaded();
 		tab.display();
 		const el = tab.containerEl;
@@ -100,7 +156,8 @@ describe("settings tab", () => {
 			"Open & keys",
 			"Results",
 			"Scopes",
-			"Search by meaning",
+			"Meaning",
+			"Files",
 			"Index",
 			"Advanced",
 		]);
@@ -216,10 +273,10 @@ describe("the keys in the window, in settings", () => {
 		expect(cell().textContent).toBe("⌘C");
 		cell().click();
 		expect(tab.containerEl.querySelector('tr[data-action="copyLink"] .jet-set-rec')).not.toBeNull();
-		key("l", "KeyL", { metaKey: true });
-		expect(plugin.data.settings.keys.copyLink).toEqual({ mods: ["Mod"], key: "l" });
+		key("u", "KeyU", { metaKey: true });
+		expect(plugin.data.settings.keys.copyLink).toEqual({ mods: ["Mod"], key: "u" });
 		expect(tab.containerEl.querySelector('tr[data-action="copyLink"] .jet-set-kbd.is-changed')?.textContent).toBe(
-			"⌘L",
+			"⌘U",
 		);
 		// Another action's key is refused, and the tab says which.
 		tab.containerEl.querySelector<HTMLElement>('tr[data-action="preview"] .jet-set-kbd')?.click();

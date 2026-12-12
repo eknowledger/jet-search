@@ -3,3 +3,9 @@ declare module "worker:*" {
 	const code: string;
 	export default code;
 }
+
+/** The same, read from main.js only when called (esbuild.config.mjs, the lazy-worker plugin). */
+declare module "lazy-worker:*" {
+	const source: () => string;
+	export default source;
+}

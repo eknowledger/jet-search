@@ -1,0 +1,89 @@
+{
+	"nodes": [
+		{
+			"id": "router",
+			"type": "text",
+			"text": "**Router** (provider's, hallway)\n`192.168.1.1`\nDHCP pool `.100 – .199`\nDNS handed out: `192.168.1.20` only",
+			"x": -420,
+			"y": -60,
+			"width": 300,
+			"height": 160
+		},
+		{
+			"id": "pi",
+			"type": "text",
+			"text": "**Raspberry Pi 5** — static `192.168.1.20`\nPi-hole :53 · Jellyfin :8096\nNextcloud :8081 · Home Assistant",
+			"x": 0,
+			"y": -60,
+			"width": 320,
+			"height": 160
+		},
+		{
+			"id": "raid",
+			"type": "text",
+			"text": "**RAID 1** with mdadm\n2 × 4 TB\n`/srv/media` · `/srv/photos`",
+			"x": 0,
+			"y": 180,
+			"width": 320,
+			"height": 130
+		},
+		{
+			"id": "backup",
+			"type": "text",
+			"text": "**restic**, nightly at 03:00\nto the disk at my parents' flat",
+			"x": 380,
+			"y": 180,
+			"width": 300,
+			"height": 110
+		},
+		{
+			"id": "printer",
+			"type": "text",
+			"text": "**Printer** `192.168.1.30`\n(to do: make it static)",
+			"x": -420,
+			"y": 180,
+			"width": 300,
+			"height": 110
+		},
+		{
+			"id": "spare",
+			"type": "text",
+			"text": "`192.168.1.21` kept free\nfor a second Pi-hole",
+			"x": 380,
+			"y": -60,
+			"width": 300,
+			"height": 100
+		}
+	],
+	"edges": [
+		{
+			"id": "e0",
+			"fromNode": "router",
+			"toNode": "pi",
+			"label": "DNS + DHCP"
+		},
+		{
+			"id": "e1",
+			"fromNode": "pi",
+			"toNode": "raid",
+			"label": "mounts"
+		},
+		{
+			"id": "e2",
+			"fromNode": "raid",
+			"toNode": "backup",
+			"label": "nightly copy"
+		},
+		{
+			"id": "e3",
+			"fromNode": "router",
+			"toNode": "printer"
+		},
+		{
+			"id": "e4",
+			"fromNode": "pi",
+			"toNode": "spare",
+			"label": "later"
+		}
+	]
+}

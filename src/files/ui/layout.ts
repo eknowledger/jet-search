@@ -1,0 +1,318 @@
+/**
+ * Where files go in Jet's window, pure. The Files line sits at the top of the results from the first
+ * paint on and only its words change; the files come in their own block under the notes (the default)
+ * or in one list with them. After a search's first paint no file row is ever put above the selected
+ * row: a late answer only adds rows below it.
+ */
+import type { Entry, Ranges } from "../../modal/jet-modal";
+import { age, crumb, shortLabel } from "../../modal/format";
+import { badgeOf, extOf, KIND_ICON, kindOf, moreLabel, unitLabel } from "./kinds";
+
+export type FilesLayout = "block" | "list";
+
+/** One of a file's pages that holds the words: its number, where it is in words, and its line. */
+export type FileUnit = { n: number; label: string; text?: string; marks?: Ranges };
+
+/** The Files line as drawn: the count (accented), the words after it, the jump key's label, the switch. */
+export type LineView = { n: string; text: string; cls: "" | "is-busy" | "is-quiet"; key: string; list: boolean };
+
+/** What the files index is doing: answering, reading files for the first time, or reading them all again. */
+export type IndexPhase = "ready" | "building" | "rebuilding";
+
+/**
+ * The line's words. `found` is null while the files search runs. Found: the count, where they are
+ * and the jump key; none: said once, quietly. While the index is being built or rebuilt, the count
+ * says so (the old index still answers a Rebuild).
+ */
+export const lineView = (s: { found: number | null; phase: IndexPhase; layout: FilesLayout }): LineView => {
+	const list = s.layout === "list";
+	const key = list ? "Next file" : "Jump to files";
+	if (s.found === null) return { n: "", text: "searching…", cls: "is-busy", key: "", list };
+	const n = s.found;
+	if (s.phase === "building")
+		return n
+			? { n: `${n} found so far`, text: "· still reading", cls: "is-busy", key, list }
+			: { n: "", text: "none found so far · still reading", cls: "is-busy", key: "", list };
+	if (s.phase === "rebuilding")
+		return n
+			? { n: `${n} found`, text: "· rebuilding", cls: "is-busy", key, list }
+			: { n: "", text: "none found · rebuilding", cls: "is-busy", key: "", list };
+	if (!n) return { n: "", text: "none found", cls: "is-quiet", key: "", list };
+	return { n: `${n} found`, text: list ? "in the list" : "below the notes", cls: "", key, list };
+};
+
+export type FileItem = Extract<Entry, { type: "item" }> & {
+	file: NonNullable<Extract<Entry, { type: "item" }>["file"]>;
+};
+
+/** What a row is made from: a hit from the files index and the file's stat. */
+export type FileHitIn = {
+	path: string;
+	pages: number;
+	/** Its best pages, best first (0: the name, or with `props` its author, subject or keywords). */
+	units: ReadonlyArray<{ n: number; props?: true }>;
+	mtime: number;
+	ctime: number;
+	size: number;
+	/** When the search went by meaning: how this file was found ("meaning": no word of it is in the file). */
+	meaning?: { by: "words" | "meaning" | "both" };
+	/** It holds every word it matched as typed (not only a word form, a prefix or a near spelling). */
+	asTyped?: boolean;
+	/** A word of it is only there as a near spelling. */
+	near?: boolean;
+	/** It holds only some of the query's words. */
+	partial?: boolean;
+};
+
+/** The name a file row shows: the file name without its extension. */
+export const fileTitle = (path: string): string => {
+	const name = path.slice(path.lastIndexOf("/") + 1);
+	const ext = extOf(name);
+	return ext ? name.slice(0, -(ext.length + 1)) : name;
+};
+
+/** Where the words are in the title (whole words and prefixes, case and accents folded). */
+export const titleMarks = (title: string, terms: readonly string[]): Array<[number, number]> => {
+	const out: Array<[number, number]> = [];
+	if (!terms.length) return out;
+	const fold = (s: string): string => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+	for (const m of title.matchAll(/[\p{L}\p{N}]+/gu)) {
+		const w = fold(m[0]);
+		if (terms.some((t) => t && w.startsWith(fold(t)))) out.push([m.index ?? 0, (m.index ?? 0) + m[0].length]);
+	}
+	return out;
+};
+
+/**
+ * A row for a file: kind icon, name, badge, folder and date; where it matched ("page 3 of 12"), how
+ * many other pages hold the words, and one line from its best page when it is known.
+ */
+export const fileItem = (
+	h: FileHitIn,
+	lines: ReadonlyMap<string, FileUnit>,
+	terms: readonly string[],
+	now: number,
+): FileItem => {
+	const kind = kindOf(h.path);
+	const units: FileUnit[] = h.units.map((u) => {
+		const l = lines.get(`${h.path}#${u.n}`);
+		const label = unitLabel(h.path, u.n, h.pages, l?.label ?? "", u.props);
+		return { n: u.n, label, text: l?.text, marks: l?.marks };
+	});
+	// Its best page; the name only when no page holds the words.
+	const best = units.find((u) => u.n > 0) ?? units[0] ?? { n: 0, label: "name only" };
+	const title = fileTitle(h.path);
+	return {
+		type: "item",
+		path: h.path,
+		title,
+		titleRanges: titleMarks(title, terms),
+		crumb: crumb(h.path),
+		meta: age(h.mtime, now),
+		icon: KIND_ICON[kind],
+		// Found by meaning alone: Jet's "by meaning" badge, as on notes; otherwise the file's kind.
+		badge: h.meaning?.by === "meaning" ? "by meaning" : badgeOf(h.path),
+		...(h.meaning?.by === "meaning" ? { meaning: true } : {}),
+		reasons: best.label ? [shortLabel(best.label)] : [],
+		excerpt: best.text ? { text: best.text, marks: best.marks ?? [], more: 0 } : null,
+		hit: { terms },
+		...(h.asTyped ? { asTyped: true } : {}),
+		...(h.near ? { near: true } : {}),
+		...(h.partial ? { partial: true } : {}),
+		mtime: h.mtime,
+		ctime: h.ctime,
+		file: { kind, pages: h.pages, page: best.n, units, size: h.size },
+	};
+};
+
+/** The "+2 more pages" a file row shows. */
+export const fileMore = (e: FileItem): string => {
+	const more = e.file.units.filter((u) => u.n > 0).length - (e.file.page > 0 ? 1 : 0);
+	return more > 0 ? moreLabel(e.path, more) : "";
+};
+
+/** A file's pages under its row (⇥): each opens at its page. */
+export const subRows = (e: FileItem): FileItem[] =>
+	e.file.units
+		.filter((u) => u.n > 0 && u.n !== e.file.page)
+		.slice(0, 3)
+		.map((u) => ({
+			...e,
+			title: u.label || `page ${u.n}`,
+			titleRanges: [],
+			badge: undefined,
+			reasons: [],
+			crumb: "",
+			meta: "",
+			excerpt: u.text ? { text: u.text, marks: u.marks ?? [], more: 0 } : null,
+			file: { ...e.file, page: u.n, sub: true },
+		}));
+
+/** The key a row is known by (the modal's selection key: a page row is its own). */
+export const rowKey = (e: Entry): string | null =>
+	e.type === "item" ? `n:${e.path}${e.at ? `:${e.at.line}` : ""}${e.file?.sub ? `#${e.file.page}` : ""}` : null;
+
+type Item = Extract<Entry, { type: "item" }>;
+
+/** Two lists taking turns by rank (reciprocal rank with the same k for both): equal ranks alternate, a note first. */
+const turns = (notes: readonly Item[], files: readonly Item[], out: Item[]): void => {
+	let i = 0;
+	let j = 0;
+	while (i < notes.length || j < files.length) {
+		if (j >= files.length || (i < notes.length && i <= j)) out.push(notes[i++] as Item);
+		else out.push(files[j++] as Item);
+	}
+};
+
+/**
+ * Notes and files in one list. Notes carry no score that compares with a file's, so each list keeps
+ * its own order and the two take turns by rank, a note first on a tie. What both can say is whether a
+ * row holds the words as typed: those rows come first (taking turns), then the rows found only by a
+ * word form, a prefix or a near spelling, so a note with "حبة" does not come before a file with "الحب".
+ * When a row holds the words as typed, the rows found only by a near spelling are left out: a file with
+ * "cast" is the answer, not notes with "cat" and "cost" (each search guesses only from its own words).
+ */
+export const fuse = (notes: readonly Item[], files: readonly Item[]): Item[] => {
+	const out: Item[] = [];
+	const typed = (e: Item): boolean => e.asTyped === true;
+	// Rows found without a guess: the word as typed, or one of its forms (столом for стол).
+	const sure = notes.some((e) => !e.near) || files.some((e) => !e.near);
+	// A row with only some of the words goes when a note or file has them all ("do thi": not every To-do note).
+	const full = notes.some((e) => !e.partial) || files.some((e) => !e.partial);
+	const keep = (e: Item): boolean => !(full && e.partial === true);
+	const not = (e: Item): boolean => e.asTyped !== true && !(sure && e.near === true);
+	turns(
+		notes.filter((e) => typed(e) && keep(e)),
+		files.filter((e) => typed(e) && keep(e)),
+		out,
+	);
+	turns(
+		notes.filter((e) => not(e) && keep(e)),
+		files.filter((e) => not(e) && keep(e)),
+		out,
+	);
+	return out;
+};
+
+export type Compose = {
+	/** The notes search's entries as it painted them (empty before it has). */
+	notes: readonly Entry[];
+	/** The file rows, best first; null while the files search runs. */
+	files: readonly FileItem[] | null;
+	layout: FilesLayout;
+	phase: IndexPhase;
+	/** Only files are searched (`kind:files`, `kind:pdf`, `ext:docx`): one Results block, no Files line. */
+	filesOnly: boolean;
+	/** All the files found, when more than the rows (the block's count). */
+	total?: number;
+};
+
+/** The block's header: "Files" and its count; while the index is read the first time, "still reading". */
+const filesHeader = (c: Compose, n: number): Entry => {
+	const total = c.total ?? n;
+	return c.phase === "building"
+		? { type: "header", label: "Files · still reading", plain: true, countText: `${total} so far` }
+		: { type: "header", label: "Files", plain: true, countText: `${total} file${total === 1 ? "" : "s"}` };
+};
+
+/** The window's entries for a search with Files on. */
+export const composeResults = (c: Compose): Entry[] => {
+	if (c.filesOnly) {
+		if (c.files === null) return [{ type: "notice", title: "Searching files…", info: true }];
+		if (!c.files.length)
+			return [
+				{
+					type: "notice",
+					title: c.phase === "ready" ? "No files match" : "No files match yet",
+					detail: c.phase === "ready" ? undefined : "Jet is still reading your files.",
+					info: c.phase !== "ready",
+				},
+			];
+		return [{ type: "header", label: "Results", count: c.total ?? c.files.length }, ...c.files];
+	}
+	const files = c.files ?? [];
+	// The count on the Files line: the files found, or those listed when guesses were left out.
+	const lineOf = (listed: number): Entry => {
+		const found = c.files === null ? null : listed < files.length ? listed : (c.total ?? files.length);
+		return { type: "files", line: lineView({ found, phase: c.phase, layout: c.layout }) };
+	};
+	if (c.layout === "list" && files.length) {
+		const notes = c.notes.filter((e): e is Item => e.type === "item" && !e.dim);
+		// What the notes search adds below its rows (create, widen, Obsidian Search) stays below; its
+		// "nothing found" says nothing once files are listed.
+		const rest = c.notes.filter((e) => e.type !== "item" && e.type !== "header" && e.type !== "notice");
+		const dim = c.notes.filter((e) => e.type === "item" && e.dim);
+		const all = fuse(notes, files);
+		const listed = all.filter((e) => e.file).length;
+		return [lineOf(listed), { type: "header", label: "Results", count: all.length }, ...all, ...rest, ...dim];
+	}
+	// Rows found only by a near spelling go when a note or file holds the words as typed (as in `fuse`).
+	const typed = (e: Entry): boolean => e.type === "item" && e.asTyped === true;
+	const sure = c.notes.some((e) => e.type === "item" && !e.dim && !e.near) || files.some((e) => !e.near);
+	const full = c.notes.some((e) => e.type === "item" && !e.dim && !e.partial) || files.some((e) => !e.partial);
+	const near = (e: Entry): boolean =>
+		e.type === "item" && !e.dim && ((sure && e.near === true) || (full && e.partial === true));
+	const notes = c.notes.some(near) ? recount(c.notes.filter((e) => !near(e))) : c.notes;
+	// The files that hold the words as typed first, as in the merged list (الإنسان before الإنسانية only).
+	const kept = [...files.filter((e) => !near(e) && typed(e)), ...files.filter((e) => !near(e) && !typed(e))];
+	const line = lineOf(kept.length);
+	if (!kept.length) return [line, ...notes];
+	// The notes' "nothing found" says nothing above files that were found.
+	const shown = notes.some((e) => e.type === "item") ? notes : notes.filter((e) => e.type !== "notice");
+	const header =
+		kept.length < files.length
+			? filesHeader({ ...c, total: kept.length }, kept.length)
+			: filesHeader(c, kept.length);
+	return [line, ...shown, header, ...kept];
+};
+
+/** Headers counted again after rows were left out (a header with no row left goes too). */
+const recount = (entries: readonly Entry[]): Entry[] => {
+	const out: Entry[] = [];
+	for (let i = 0; i < entries.length; i++) {
+		const e = entries[i] as Entry;
+		if (e.type !== "header" || e.count === undefined) {
+			out.push(e);
+			continue;
+		}
+		let n = 0;
+		for (let j = i + 1; j < entries.length && entries[j]?.type !== "header"; j++)
+			if (entries[j]?.type === "item") n++;
+		if (n) out.push({ ...e, count: n });
+	}
+	return out;
+};
+
+/**
+ * The rule for every paint after a search's first: a file row may sit above the selected row only if
+ * it was above it already. Any other is moved to just below the selection, in its order. The
+ * selected row, the rows before it and the notes are left as they come.
+ */
+export const keepBelowSelection = (
+	next: readonly Entry[],
+	prev: readonly Entry[],
+	selected: string | null,
+): Entry[] => {
+	if (!selected) return [...next];
+	const at = next.findIndex((e) => rowKey(e) === selected);
+	const was = prev.findIndex((e) => rowKey(e) === selected);
+	if (at < 0 || was < 0) return [...next];
+	const above = new Set(prev.slice(0, was).map(rowKey));
+	const moved: Entry[] = [];
+	const head: Entry[] = [];
+	for (const e of next.slice(0, at)) {
+		if (e.type === "item" && e.file && !above.has(rowKey(e))) moved.push(e);
+		else head.push(e);
+	}
+	if (!moved.length) return [...next];
+	return [...head, next[at] as Entry, ...moved, ...next.slice(at + 1)];
+};
+
+/** A Files cue is in view: the line at the top, or (files only) the files' own Results block or notice. */
+export const hasFilesCue = (entries: readonly Entry[]): boolean => {
+	const first = entries[0];
+	if (!first) return false;
+	if (first.type === "files") return true;
+	if (first.type === "notice") return /files/iu.test(first.title);
+	return first.type === "header" && entries.slice(1).some((e) => e.type === "item" && !!e.file);
+};

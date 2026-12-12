@@ -118,15 +118,44 @@ const ALIF = "\u0627\u0622\u0623\u0625\u0671";
 const PREPOSITION = "\u0648\u0628\u0643\u0641";
 const LAM = "\u0644";
 
-/** Whether `i` follows an Arabic article at a word start (al-, wal-, bil-, kal-, fal-, lil-), marks allowed. */
-export const afterArticle = (text: string, i: number): boolean => {
+/**
+ * Where the Arabic article before `i` starts, when `i` follows one at a word start (al-, wal-, bil-, kal-,
+ * fal-, lil-), marks allowed; -1 when it does not.
+ */
+export const articleStart = (text: string, i: number): number => {
 	const lam = baseBefore(text, i);
-	if (lam < 0 || text[lam] !== LAM) return false;
+	if (lam < 0 || text[lam] !== LAM) return -1;
 	const a = baseBefore(text, lam);
-	if (a < 0 || !(ALIF.includes(text[a] ?? "x") || text[a] === LAM)) return false;
+	if (a < 0 || !(ALIF.includes(text[a] ?? "x") || text[a] === LAM)) return -1;
 	const b = baseBefore(text, a);
-	if (!isLetter(kindAt(text, b))) return true;
-	return text[a] !== LAM && PREPOSITION.includes(text[b] ?? "x") && !isLetter(kindAt(text, baseBefore(text, b)));
+	if (!isLetter(kindAt(text, b))) return a;
+	return text[a] !== LAM && PREPOSITION.includes(text[b] ?? "x") && !isLetter(kindAt(text, baseBefore(text, b)))
+		? b
+		: -1;
+};
+
+/** Hebrew letters joined before a word (the, and, in, to, as, that), and the pairs of them (וה, שב…). */
+const HE_ONE = "\u05d4\u05d5\u05d1\u05dc\u05db\u05e9";
+const HE_FIRST = "\u05d5\u05e9";
+const HE_SECOND = "\u05d4\u05d1\u05dc\u05db";
+
+/** Where the Hebrew prefix letters before `i` start, when one or two are at a word start; -1 when not. */
+const hebrewPrefixStart = (text: string, i: number): number => {
+	const a = baseBefore(text, i);
+	if (a < 0 || !HE_ONE.includes(text[a] ?? "x")) return -1;
+	const b = baseBefore(text, a);
+	if (!isLetter(kindAt(text, b))) return a;
+	return HE_FIRST.includes(text[b] ?? "x") &&
+		HE_SECOND.includes(text[a] ?? "x") &&
+		!isLetter(kindAt(text, baseBefore(text, b)))
+		? b
+		: -1;
+};
+
+/** Where the letters joined before `i` start (the Arabic article, Hebrew prefixes) at a word start; -1 when none. */
+export const prefixStart = (text: string, i: number): number => {
+	const a = articleStart(text, i);
+	return a >= 0 ? a : hebrewPrefixStart(text, i);
 };
 
 /** Whether a word part ends at `i` (exact words, phrases): before a non-letter, a spaceless script or a part. */

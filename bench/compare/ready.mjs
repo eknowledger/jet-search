@@ -24,6 +24,9 @@ const SCRIPTS = {
 	  }
 	  return null;`,
 };
+// Files: Jet's notes index first (files.mjs turns Files on and times the files); Omnisearch reads its files
+// as it starts, so the build is timed by files.mjs from the moment the vault was trusted.
+SCRIPTS["jet-files"] = SCRIPTS["jet-files-text"] = SCRIPTS.jet;
 const c = await connect();
 const ms = SCRIPTS[name] ? await c.evaluate(SCRIPTS[name]) : 0;
 console.log(JSON.stringify({ adapter: name, buildMs: ms }));

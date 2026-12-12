@@ -3,6 +3,9 @@
 // Vaults: n239 is the demo vault as it is; nN is a vault of N notes made from it (gen-vault.mjs).
 // Tools: core (Obsidian Search), core-switcher, qs-plus, aqs, omnisearch, jet, jet-meaning, smart-connections (quality only).
 // jet-meaning needs the packed model: set JET_MEANING_BIN to a meaning-potion-base-8M.bin, or let Jet download it.
+// Files: --vaults files --modes files with FILES_SET set to a files set (see files-queries.mjs), and the tools
+// jet-files (Files on, with scans and images), jet-files-text (Files on, scans and images off) or omnisearch-files
+// (Omnisearch with Text Extractor, PDFs, images and Office files on). The vault is the demo vault's notes plus the set.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +17,9 @@ const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.inde
 const tools = arg("--tools", "core,core-switcher,qs-plus,aqs,omnisearch,jet").split(",");
 const vaults = arg("--vaults", "n239").split(",");
 const modes = arg("--modes", "speed").split(",");
-const extra = ["--count", "--gap", "--quiet", "--seed"].flatMap((k) => (process.argv.includes(k) ? [k, arg(k)] : []));
+const extra = ["--count", "--gap", "--quiet", "--seed", "--per-kind", "--during", "--limit-min"].flatMap((k) =>
+	process.argv.includes(k) ? [k, arg(k)] : [],
+);
 const node = (script, args) =>
 	spawnSync(process.execPath, [join(HERE, script), ...args], {
 		cwd: HERE,
@@ -28,7 +33,13 @@ const ensureVault = (name) => {
 	if (existsSync(dir)) return;
 	const demo = join(REPO, "demo-vault");
 	if (name === "n239") cpSync(demo, dir, { recursive: true, filter: (p) => !p.includes(".obsidian") });
-	else node("gen-vault.mjs", [demo, name.slice(1), dir]);
+	else if (name === "files") {
+		const set = process.env.FILES_SET;
+		if (!set) throw new Error("the files vault needs FILES_SET: a folder with files/ and truth.jsonl");
+		cpSync(demo, dir, { recursive: true, filter: (p) => !p.includes(".obsidian") });
+		cpSync(join(set, "files"), dir, { recursive: true });
+		cpSync(join(set, "truth.jsonl"), join(WORK, "vaults", `${name}.truth.jsonl`));
+	} else node("gen-vault.mjs", [demo, name.slice(1), dir]);
 };
 
 for (const vault of vaults) {
@@ -60,7 +71,7 @@ for (const vault of vaults) {
 			await sleep(12000);
 		}
 		for (const mode of modes) {
-			const r = node("measure.mjs", [tool, vault, mode, ...extra]);
+			const r = node(mode === "files" ? "files.mjs" : "measure.mjs", [tool, vault, mode, ...extra]);
 			console.log(r.stdout.trim().split("\n").slice(-1)[0]);
 			if (r.status !== 0) console.log(`FAILED ${tool} ${vault} ${mode}`);
 		}

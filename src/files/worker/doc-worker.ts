@@ -1,0 +1,183 @@
+/**
+ * The doc worker: the files index off the main thread, apart from the notes worker. Queries are answered
+ * at once (an older one waiting behind a newer one is answered as stale); everything else runs in the
+ * router, which works in short steps so queries never wait long. One window per vault writes the index
+ * (a Web Lock); another only reads it. Files are read by the extraction pool, nested workers started
+ * from the source the main thread sends at open; this worker holds no reader code.
+ */
+import type { PoolWorkerLike } from "../pool/pool";
+import { drainOrder } from "./drain";
+import { indexOpener } from "./index-open";
+import type { DocAnswer, DocAsk, DocAskAnswer, DocConfig, DocEnvelope, DocRequest } from "./protocol";
+import type { DocRouter } from "./router";
+import { timers } from "./timers";
+import { vaultStore } from "./vault-store";
+import type { Locks } from "./writer-lock";
+
+type Scope = {
+	onmessage: ((e: MessageEvent<DocEnvelope>) => void) | null;
+	postMessage(msg: DocAnswer, transfer?: Transferable[]): void;
+};
+const scope = self as unknown as Scope;
+
+/** This worker cannot go on as it is: the main thread ends it, and the next use starts another. */
+const ended = (reason: string): void => scope.postMessage({ event: "ended", reason });
+
+let router: DocRouter | null = null;
+
+/** Progress news at most this often while the index changes; the last state always goes out. */
+const PROGRESS_MS = 400;
+/** Whether progress news is already set to go out. */
+let progressDue = false;
+let progressAt = 0;
+const progress = (): void => {
+	if (progressDue) return;
+	progressDue = true;
+	const wait = Math.max(0, progressAt + PROGRESS_MS - performance.now());
+	timers().setTimeout(() => {
+		progressDue = false;
+		progressAt = performance.now();
+		if (router) scope.postMessage({ event: "progress", stats: router.stats() });
+	}, wait);
+};
+
+/** Asks of this worker to the main thread, by number. */
+const asks = new Map<number, { resolve: (a: DocAskAnswer) => void; reject: (e: Error) => void }>();
+let nextAsk = 1;
+const askMain = (op: DocAsk["op"], path: string): Promise<DocAskAnswer> =>
+	new Promise((resolve, reject) => {
+		const ask = nextAsk++;
+		asks.set(ask, { resolve, reject });
+		scope.postMessage({ ask, op, path });
+	});
+const readOnMain = async (path: string): Promise<ArrayBuffer> => {
+	const a = await askMain("read", path);
+	if (!a.bytes) throw new Error(a.error ?? "not read");
+	return a.bytes;
+};
+const onlineOnMain = async (path: string): Promise<boolean> => (await askMain("online", path)).online === true;
+const answered = (a: DocAskAnswer): void => {
+	const w = asks.get(a.answer);
+	if (!w) return;
+	asks.delete(a.answer);
+	w.resolve(a);
+};
+
+/** Extraction workers from their source, as Blob workers nested in this one. */
+const spawner = (code: string): (() => PoolWorkerLike) => {
+	const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+	return () => new Worker(url, { name: "jet-search-extract" }) as unknown as PoolWorkerLike;
+};
+
+/** The index opened, once per worker (see `indexOpener`); its router kept for every other request. */
+const opener = indexOpener({
+	locks: (navigator as unknown as { locks?: Locks }).locks,
+	spawner: typeof Worker === "undefined" ? null : spawner,
+	cores: navigator.hardwareConcurrency,
+	store: (vaultId, opts) =>
+		vaultStore(vaultId, { idb: typeof indexedDB === "undefined" ? undefined : indexedDB, ...opts }),
+	readBinary: readOnMain,
+	onlineOnly: onlineOnMain,
+	onProgress: progress,
+	ended,
+});
+const open = async (vaultId: string, poolCode: string | undefined, config?: DocConfig): Promise<DocRouter> =>
+	(router = await opener(vaultId, poolCode, config));
+
+const handle = async (req: DocRequest): Promise<unknown> => {
+	if (req.op === "docs:open") return (await open(req.vaultId, req.poolCode, req.config)).stats();
+	const r = router;
+	if (!r) throw new Error("Jet Search: the files index is not open");
+	switch (req.op) {
+		case "docs:config":
+			if (req.config.maxFileBytes !== undefined) await r.setMaxFileBytes(req.config.maxFileBytes);
+			if (req.config.legacy !== undefined) await r.setLegacy(req.config.legacy);
+			if (req.config.never !== undefined) await r.setNever(req.config.never);
+			if (req.config.stemming !== undefined) r.engine.configure({ stemming: req.config.stemming });
+			return { ok: true };
+		case "docs:skipped":
+			return r.skipped();
+		case "docs:estimate":
+			return r.estimate();
+		case "docs:retry":
+			await r.retry(req.paths, req.anyway);
+			return { ok: true };
+		case "docs:diff":
+			await r.diff(req.items, req.done);
+			return { ok: true };
+		case "docs:changed":
+			await r.changed(req.items);
+			return { ok: true };
+		case "docs:deleted":
+			await r.deleted(req.paths);
+			return { ok: true };
+		case "docs:renamed":
+			await r.renamed(req.from, req.to);
+			return { ok: true };
+		case "docs:query":
+			return r.search(req.text, { limit: req.limit, kinds: req.kinds, seq: req.seq, meaning: req.meaning });
+		case "docs:meaning":
+			return r.meaning.set(req.model);
+		case "docs:excerpts":
+			return r.excerpts(req.text, req.items, req.terms, req.width);
+		case "docs:file":
+			return r.fileState(req.path);
+		case "docs:read-at":
+			return r.readAt();
+		case "docs:rebuild":
+			await r.rebuild(req.mode);
+			return { ok: true };
+		case "docs:pause":
+			r.pause(req.on);
+			return { ok: true };
+		case "docs:ocr-todo":
+			return r.ocrTodo(req.sig);
+		case "docs:ocr":
+			await r.ocrCommit(req.commit);
+			return { ok: true };
+		case "docs:stats":
+			return r.stats();
+		case "docs:langs":
+			return r.langs();
+		case "docs:idle":
+			await r.idle();
+			return { ok: true };
+		case "docs:clear":
+			await r.clear();
+			return { ok: true };
+	}
+};
+
+type Request = Extract<DocEnvelope, { req: DocRequest }>;
+const queue: Request[] = [];
+let scheduled = false;
+
+const answer = (id: number, p: Promise<unknown>): void => {
+	p.then(
+		(result) => scope.postMessage({ id, result }),
+		(e: unknown) => scope.postMessage({ id, error: e instanceof Error ? (e.stack ?? e.message) : String(e) }),
+	);
+};
+
+/** Messages that arrived together (see `drainOrder`): the newest query first, the rest in the next turn. */
+const drain = (): void => {
+	scheduled = false;
+	const { stale, now, later } = drainOrder(queue.splice(0));
+	for (const { id, req } of stale)
+		if (req.op === "docs:query")
+			scope.postMessage({ id, result: { seq: req.seq, hits: [], terms: [], ms: 0, stale: true } });
+	for (const { id, req } of now) answer(id, handle(req));
+	// A timer set now fires before any drain a later message sets, so the order of writes is kept.
+	if (later.length) timers().setTimeout(() => later.forEach(({ id, req }) => answer(id, handle(req))), 0);
+};
+
+scope.onmessage = (e) => {
+	const m = e.data;
+	if ("answer" in m) return answered(m);
+	// A query arriving holds back new reads at once, before it waits its turn.
+	if (m.req.op === "docs:query") router?.hold();
+	queue.push(m);
+	if (scheduled) return;
+	scheduled = true;
+	timers().setTimeout(drain, 0);
+};

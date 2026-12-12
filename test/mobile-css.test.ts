@@ -88,4 +88,14 @@ describe("phone styles", () => {
 		expect(row).toMatch(/margin:\s*0/);
 		expect(rule("body.is-mobile .jet-set-opts .setting-item:first-child")).toMatch(/border-top:\s*0/);
 	});
+
+	// Obsidian pads the settings scroll area 48 px at the top (--size-4-12). Sticking at 0 leaves that strip
+	// open, and the settings scrolled under the bar show through it; on desktop the bar sticks past the padding.
+	// On a phone the strip is under the modal's header, so the bar keeps sticking below it.
+	it("the settings tab bar sticks flush to the top of the settings on desktop, below the header on a phone", () => {
+		const base = /\.jet-set-tabs\s*\{([^}]*)\}/.exec(css.slice(0, css.indexOf(MARK)))?.[1] ?? "";
+		expect(base).toMatch(/position:\s*sticky/);
+		expect(base).toMatch(/top:\s*calc\(-1 \* var\(--size-4-12\)\)/);
+		expect(rule("body.is-mobile .jet-set-tabs")).toMatch(/top:\s*0/);
+	});
 });

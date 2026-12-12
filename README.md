@@ -7,7 +7,7 @@
 
 ### Find it before you finish typing.
 
-**Modern, instant search for Obsidian.** Names match in the same keystroke, every word of every note is searched in the background, and a question gets the line that answers it. Tap Shift twice and start typing.
+**Modern, instant search for Obsidian.** Names match in the same keystroke, every word of every note is searched in the background, and a question gets the line that answers it. Turn on Files and your PDFs, Office files, ebooks and scans are searched too. Tap Shift twice and start typing.
 
 [![Release](https://img.shields.io/github/v/release/eknowledger/jet-search?color=8b7cf8&label=release)](https://github.com/eknowledger/jet-search/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/eknowledger/jet-search/ci.yml?label=CI)](https://github.com/eknowledger/jet-search/actions)
@@ -24,13 +24,13 @@
 ![Offline](https://img.shields.io/badge/works-offline-brightgreen)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-8b7cf8)](https://github.com/eknowledger/jet-search/blob/main/CONTRIBUTING.md)
 
-[Install](#install) · [Tour](#a-quick-tour) · [Support](#when-something-is-wrong) · [Speed](#how-fast) · [Demo vault](#try-it-on-the-demo-vault) · [Privacy](#privacy-network-use-and-storage) · [FAQ](#faq) · [Docs](#documentation)
+[Install](#install) · [Tour](#a-quick-tour) · [Files](#inside-your-files-optional) · [Support](#when-something-is-wrong) · [Speed](#how-fast) · [Demo vault](#try-it-on-the-demo-vault) · [Privacy](#privacy-network-use-and-storage) · [FAQ](#faq) · [Docs](#documentation)
 
 </div>
 
 <br>
 
-![Jet Search in motion: names, full text, filters, scopes, meaning, answers, and languages including Arabic](https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/media/tour.webp)
+![Jet Search in motion: names and full text; files: a PDF page, a sheet, a slide, an ebook, a scanned invoice, a whiteboard photo, and scans in any language; then filters, scopes, meaning, answers, right to left, and the numbers](https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/media/tour.webp)
 
 ## Why Jet
 
@@ -38,10 +38,10 @@ Search is the thing you do a hundred times a day, so a hundred small waits add u
 
 | Measured | What it means |
 |---|---|
-| **15 ms** | median time until the results settle in a 10,000-note vault, with the first results on screen in **4 ms**. Omnisearch: 212 ms. Obsidian's own search: 96 ms, and up to 2.2 s. |
+| **16 ms** | median time until the results settle in a 10,000-note vault, with the first results on screen in **4 ms**. Omnisearch: 212 ms. Obsidian's own search: 96 ms, and up to 2.2 s. |
 | **98%** | of 175 test searches had the right note in the top 3: exact and misspelled names, name starts, single words, words with a typo, two words and phrases. Omnisearch: 93%. Smart Connections: 62%. Obsidian's search: 53%. |
-| **3×** | quicker to index than Omnisearch: about 6 s for 10,000 notes against about 19 s. A saved 50,000-note index loads in **10 ms**. |
-| **0.16 ms** | the engine's typical keystroke at 10,000 notes, **0.8 ms** at 50,000. The slowest of 1,122 keystrokes at 50,000 notes took 13 ms. |
+| **3×** | quicker to index than Omnisearch: about 6.6 s for 10,000 notes against about 19.9 s. A saved 50,000-note index loads in **11 ms**. |
+| **0.18 ms** | the engine's typical keystroke at 10,000 notes, **0.8 ms** at 50,000. The slowest of 1,122 keystrokes at 50,000 notes took 21 ms. |
 | **0 bytes** | sent anywhere. No telemetry, no accounts, works offline. The plugin is a single small file. |
 
 Every number comes from public data, a fixed seed and a runner you can run yourself. The [benchmark notes](https://github.com/eknowledger/jet-search/blob/main/docs/benchmarks.md) give the method, the versions tested and the caveats.
@@ -49,7 +49,8 @@ Every number comes from public data, a fixed seed and a runner you can run yours
 And it finds what you meant, not only what you typed:
 
 - **Forgiving.** Typos, word forms (`planted` finds *planting*), initials (`jtrip` finds *Japan Trip 2027*), aliases, accents and case.
-- **Any language.** Word forms in English, French, Spanish, German, Portuguese, Italian, Dutch, Swedish and Arabic. Chinese and Japanese without spaces. Arabic and Hebrew right to left.
+- **Any language.** Word forms in 19 languages, from English, French and German to Russian, Greek, Turkish, Polish, Hebrew, Arabic and Hindi, each counted only in notes written in it. Chinese and Japanese without spaces. Arabic and Hebrew right to left.
+- **Inside your files.** An option: PDFs, Word, Excel and PowerPoint files, OpenDocument, ebooks, web pages and mail, searched like notes, with the page that holds your words shown in the preview. Scanned pages and photos too, read on your device.
 - **Focused.** Scopes limit a search to a project, an area, a folder, a tag or a property. Filters become chips you can see and remove.
 - **Understands questions.** An optional model that runs on your device finds notes that say the same thing in other words, and points at the line that answers "how much was...?" or "when is...?".
 - **Tested.** Automated tests run on every change.
@@ -75,6 +76,12 @@ Results are ranked, each with the line that matched, and the preview shows the n
 Type `#recipe/french`, `type:book`, `edited:7d`, `path:Journal` or `links:[[Note]]` and a space. Jet suggests keys and values as you type, and offers a fix when a key is misspelt.
 
 ![Filters becoming chips, with autocomplete](https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/media/readme/autocomplete.webp)
+
+### Inside your files (optional)
+
+With Files on, the words inside PDFs, Office files, ebooks, web pages and mail are searched with your notes, and the preview shows the page itself with your words marked. With scan and image search on, Jet also reads the text in scanned pages and photos, on your device, in more than 30 languages.
+
+![A word found in a scanned invoice, then Japanese in a scanned letter](https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/media/readme/files.webp)
 
 ### Scopes
 
@@ -154,6 +161,8 @@ The first time, Jet builds its index in the background (seconds for a few hundre
 | Alt + Enter | insert a link where you are writing |
 | Ctrl/Cmd + F | filters bar, title-only search |
 | Ctrl/Cmd + J | words, meaning or both |
+| Ctrl/Cmd + Shift + ↓ | jump to the files found |
+| Ctrl/Cmd + L | files in their own block, or in one list with the notes |
 | Ctrl/Cmd + G | next hit in the preview |
 | Tab | accept a suggested scope |
 | Esc | clear the text, then the scope and filters, then close |
@@ -166,25 +175,25 @@ Jet was timed against Obsidian's own search and quick switcher, and the most-ins
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/assets/compare-speed-dark.png">
-  <img alt="Time until results settle at 10,000 notes: Jet 15 ms, Another Quick Switcher 21 ms, Obsidian Quick Switcher 27 ms, Quick Switcher++ 28 ms, Obsidian Search 96 ms, Omnisearch 212 ms" src="https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/assets/compare-speed-light.png">
+  <img alt="Time until results settle at 10,000 notes: Jet 16 ms, Another Quick Switcher 21 ms, Obsidian Quick Switcher 27 ms, Quick Switcher++ 28 ms, Obsidian Search 96 ms, Omnisearch 212 ms" src="https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/assets/compare-speed-light.png">
 </picture>
 
 | 10,000 notes | First results | Settled, median | Settled, slowest | Index build | First search after launch |
 |---|---:|---:|---:|---:|---:|
-| **Jet** | **4 ms** | **15 ms** | **21 ms** | 6 s | 34 ms |
+| **Jet** | **4 ms** | **16 ms** | **26 ms** | 6.6 s | 31 ms |
 | Another Quick Switcher | 21 ms | 21 ms | 28 ms | none | 10 ms |
 | Obsidian Quick Switcher | 27 ms | 27 ms | 37 ms | none | 13 ms |
 | Quick Switcher++ | 28 ms | 28 ms | 33 ms | none | 14 ms |
 | Obsidian Search | 14 ms | 96 ms | 2.2 s | none | 4.1 s |
 | Omnisearch | 208 ms | 212 ms | 334 ms | 19 s | 328 ms |
 
-Two things to keep in mind. The three quick switchers match note names only, so they do less work than Jet, which searches every word. And in a small vault everything is fast: at 1,000 notes the switchers settle in 8 to 11 ms, Jet in 13 ms, and Omnisearch still takes 203 ms. Both runs, 1,000 notes and the method are in [docs/benchmarks.md](https://github.com/eknowledger/jet-search/blob/main/docs/benchmarks.md).
+Two things to keep in mind. The three quick switchers match note names only, so they do less work than Jet, which searches every word. And in a small vault everything is fast: at 1,000 notes the switchers settle in 8 to 11 ms, Jet in 14 ms, and Omnisearch still takes 203 ms. Both runs, 1,000 notes and the method are in [docs/benchmarks.md](https://github.com/eknowledger/jet-search/blob/main/docs/benchmarks.md).
 
 Speed means little if the right note is not there, so the same tools were also given 175 searches on the demo vault, generated from its notes with a fixed seed. A search counts as found when the right note is in the top 3.
 
 | Found in the top 3 | Exact name | Name with a typo | Start of a name | One word | Word with a typo | Two words | A phrase | All 175 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Jet** | 25 | **25** | 25 | 25 | 22 | 25 | 25 | **172 (98%)** |
+| **Jet** | 25 | **25** | 25 | 25 | 21 | 25 | 25 | **171 (98%)** |
 | Omnisearch | 25 | 14 | 25 | 25 | 23 | 25 | 25 | 162 (93%) |
 | Smart Connections | 24 | 20 | 25 | 10 | 7 | 14 | 9 | 109 (62%) |
 | Obsidian Search | 9 | 0 | 10 | 24 | 0 | 25 | 25 | 93 (53%) |
@@ -192,23 +201,23 @@ Speed means little if the right note is not there, so the same tools were also g
 | Quick Switcher++ | 25 | 25 | 25 | n/a | n/a | n/a | n/a | names only |
 | Another Quick Switcher | 25 | 23 | 25 | n/a | n/a | n/a | n/a | names only |
 
-Jet is the only tool at 97% or better on both names and the words inside notes. The switchers are perfect on names, but they cannot see inside a note. Omnisearch is level with Jet on the words inside notes and loses on misspelled names (14 of 25, against 25). Jet missed 3 searches, all a word with a typo. Questions asked in other words are what the optional search by meaning is for: on a separate set of 3 questions, Jet with the model on found 3, Smart Connections 3, Jet without it 2, Omnisearch 1 and Obsidian's search 0.
+Jet is the only tool at 96% or better on both names and the words inside notes. The switchers are perfect on names, but they cannot see inside a note. Omnisearch is level with Jet on the words inside notes (98 of 100, against 96) and loses on misspelled names (14 of 25, against 25). Jet missed 4 searches, all a word with a typo. Questions asked in other words are what the optional search by meaning is for: on a separate set of 3 questions, Jet with the model on found 3, Smart Connections 3, Jet without it 2, Omnisearch 1 and Obsidian's search 0.
 
-The searches are generated, not hand-picked, but they run on a small, invented vault and they favour tools that forgive typos, so read this as a demonstration, not a ranking of every vault. Every search and every result is listed in [docs/benchmarks.md](https://github.com/eknowledger/jet-search/blob/main/docs/benchmarks.md). Omnisearch also reads PDFs and images, which Jet does not.
+The searches are generated, not hand-picked, but they run on a small, invented vault and they favour tools that forgive typos, so read this as a demonstration, not a ranking of every vault. Every search and every result is listed in [docs/benchmarks.md](https://github.com/eknowledger/jet-search/blob/main/docs/benchmarks.md). These comparisons are on notes only. Omnisearch reads PDFs and images through the Text Extractor plugin; Jet reads them itself, with Files on.
 
-Jet's engine on its own, on public data with a fixed seed (per keystroke, every prefix of the typed queries):
+Jet's engine on its own, on notes recombined from the demo vault with a fixed seed (per keystroke, every prefix of the typed queries):
 
 | Notes | Typical | 95th percentile | Slowest | Index time | Saved index | Load |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1,000 | 0.056 ms | 0.30 ms | 1.7 ms | 0.4 s | 1.6 MB | 0.3 ms |
-| 10,000 | 0.16 ms | 1.3 ms | 2.0 ms | 3.6 s | 14 MB | 2.3 ms |
-| 50,000 | 0.77 ms | 7.3 ms | 13 ms | 21 s | 69 MB | 9.9 ms |
+| 1,000 | 0.051 ms | 0.26 ms | 2.0 ms | 0.5 s | 1.7 MB | 0.3 ms |
+| 10,000 | 0.18 ms | 1.6 ms | 2.5 ms | 5.0 s | 15 MB | 2.2 ms |
+| 50,000 | 0.81 ms | 8.2 ms | 21 ms | 28 s | 72 MB | 11 ms |
 
-Names match on a separate, smaller index: 0.03 ms at 1,000 notes, 0.26 ms at 10,000, 1.8 ms at 50,000.
+Names match on a separate, smaller index: 0.035 ms at 1,000 notes, 0.26 ms at 10,000, 1.6 ms at 50,000. Measured on an Apple M3 Pro; on a Windows PC (Ryzen 7 7840HS) a keystroke takes about 1.7 times as long. Both machines are in [docs/benchmarks.md](https://github.com/eknowledger/jet-search/blob/main/docs/benchmarks.md).
 
 ## Try it on the demo vault
 
-[`demo-vault/`](https://github.com/eknowledger/jet-search/tree/main/demo-vault) holds 239 notes written for a fictional person: projects, areas, recipes in several languages and a journal. Open it as a vault in Obsidian, turn on Jet, and try:
+[`demo-vault/`](https://github.com/eknowledger/jet-search/tree/main/demo-vault) holds 239 notes written for a fictional person: projects, areas, recipes in several languages and a journal, and 20 files that go with them: PDFs and scans, Office files, an ebook, an email, photos and a screenshot. Open it as a vault in Obsidian, turn on Jet, and try:
 
 - `kitchn renovaton` (typos in a name)
 - `ladybird larva` (full text with a preview)
@@ -216,18 +225,24 @@ Names match on a separate, smaller index: 0.03 ms at 1,000 notes, 0.26 ms at 10,
 - `japan hotel`, then Tab (a scope suggested)
 - `شوربة` (Arabic, right to left)
 - `how much was the quartz countertop?` (a question, once Search by meaning is on)
+- `Calacatta` (a word on a scanned invoice, once Files and scan search are on)
+- `kind:sheet Okayama` (only spreadsheets)
 
 ## Privacy, network use and storage
 
 - **No telemetry, no ads, no accounts, no payments.** Jet is free and open source.
-- **Network.** Jet works fully offline. It makes one kind of network request, and only when you ask for it: turning on **Search by meaning** asks first, then downloads its model (about 31 MB, once) from Hugging Face (`minishlab/potion-base-8M`, a pinned revision, each file checked against a SHA-256 in Jet's code). To avoid the network completely, choose **Use files...** in the settings and give Jet the two model files yourself. Your notes are never sent anywhere.
+- **Network.** Jet works fully offline. It downloads only when you ask, and asks first:
+  - turning on **Search by meaning** downloads its model (about 31 MB, once) from Hugging Face (`minishlab/potion-base-8M`, a pinned revision). To avoid the network, choose **Use files...** in the settings and give Jet the two model files yourself.
+  - turning on **Search text in scans and images** downloads the OCR engines, models and the language files you choose (about 24 MB for English, 38 MB where the GPU cannot compute in half precision) from [jet-search-packs](https://github.com/eknowledger/jet-search-packs).
+
+  Every downloaded file is checked against a SHA-256 in Jet's code. Your notes and files are never sent anywhere.
 - **Reporting.** Jet makes no request when you report a problem. *Open on GitHub* only opens your browser at a new issue page with the form filled in, and you press Submit. The report holds no note names or search text unless you tick them.
-- **Files outside your vault.** Jet reads none. **Use files...** reads only the two model files you pick.
-- **Storage.** The index and the note vectors live in your browser's IndexedDB on your device, one database per vault, outside the vault. The packed model (about 8 MB) is kept in Jet's plugin folder. You can clear the index or remove the model from Jet's settings.
+- **Files outside your vault.** Jet reads none. **Use files...** reads only the two model files you pick. On macOS, a file stored online only (in iCloud Drive, for example) is never downloaded by Jet: it waits until it is on the device. On Windows, online-only files have not been tested.
+- **Storage.** The notes index, the files index and the vectors live in your browser's IndexedDB on your device, one database per vault, outside the vault. The packed model (about 8 MB) and the OCR packs are kept in Jet's plugin folder. You can clear the indexes or remove the model from Jet's settings.
 
 ## Platforms
 
-- **Desktop:** developed and tested on macOS. Windows and Linux run the same code; reports are welcome.
+- **Desktop:** developed on macOS and tested on macOS and Windows 11. Linux runs the same code; reports are welcome.
 - **Mobile:** works on iOS 15.4 and newer and on Android with WebView 98 or newer, but is not officially supported yet: it has been tested on an emulated phone, not yet on real devices. [Details](https://github.com/eknowledger/jet-search/blob/main/docs/guide.md#mobile).
 
 ## FAQ
@@ -238,11 +253,15 @@ Names match on a separate, smaller index: 0.03 ms at 1,000 notes, 0.26 ms at 10,
 
 **Does it send my notes anywhere?** No. See [Privacy](#privacy-network-use-and-storage).
 
-**Is it AI?** The optional meaning search uses a small embedding model (8 MB) that runs on your device. It does not generate text and never calls a service.
+**Is it AI?** The optional meaning search uses a small embedding model (8 MB) that runs on your device. It does not generate text and never calls a service. Reading scans and photos uses OCR models that also run on your device.
+
+**Does it search PDFs and Office files?** Yes, with Files on (Settings → Files). It is off until you turn it on, and Jet says first what it will read, how long it takes and the space it needs. Scans and photos are a second option, with its own download.
 
 **How big a vault can it handle?** The benchmarks above go to 50,000 notes. Index time grows with the vault, but the index is built once, in the background, and then kept up to date a note at a time.
 
 **Where does the index live?** In your browser's IndexedDB, outside the vault, so it is never synced or committed. Remove it from Jet's settings at any time.
+
+**Does it change my files?** No. Files are only read.
 
 ## Documentation
 
@@ -275,4 +294,4 @@ Jet Search is under active development, by one maintainer. Please open an [issue
 
 ## Licence
 
-Jet Search is released under the [MIT licence](https://github.com/eknowledger/jet-search/blob/main/LICENSE). The meaning model, potion-base-8M by Minish Lab, is MIT-licensed.
+Jet Search is released under the [MIT licence](https://github.com/eknowledger/jet-search/blob/main/LICENSE). The meaning model, potion-base-8M by Minish Lab, is MIT-licensed. Code and data from pdf.js, Adobe, Unicode and Tatoeba are under their own licences: see [THIRD_PARTY_NOTICES.md](https://github.com/eknowledger/jet-search/blob/main/THIRD_PARTY_NOTICES.md). The OCR packs (Tesseract, PaddleOCR, ONNX Runtime) are downloaded only on request, each with its licence, from [jet-search-packs](https://github.com/eknowledger/jet-search-packs).

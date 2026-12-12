@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cutExcerpt, excerptCacheStats, findHits, frontmatterEnd, hasPhrase } from "../src/excerpt/excerpt";
 import type { Excerpt } from "../src/excerpt/excerpt";
+import { normalize } from "../src/engine/analyzer";
 import { budget } from "./budget";
 
 /** A seeded random generator (mulberry32), so failures repeat. */
@@ -187,10 +188,90 @@ describe("scripts", () => {
 	it("matches Arabic with short vowels, letter variants and the article", () => {
 		expect(marked(cut("مُحَمَّد رسول", ["محمد"]))).toEqual(["مُحَمَّد"]);
 		expect(marked(cut("قال أحمد", ["احمد"]))).toEqual(["أحمد"]);
+		// A word with the article is marked whole.
 		const x = cut("هذا هو الْكِتَابُ الجديد", ["كتاب"]);
-		expect(marked(x)).toEqual(["كِتَابُ"]);
-		expect(marked(cut("قرأت والكتاب", ["كتاب"]))).toEqual(["كتاب"]);
+		expect(marked(x)).toEqual(["الْكِتَابُ"]);
+		expect(marked(cut("قرأت والكتاب", ["كتاب"]))).toEqual(["والكتاب"]);
+		expect(marked(cut("بشأن البيئة والتنمية", ["بيئه"]))).toEqual(["البيئة"]);
 		expect(cutExcerpt("زكتاب", ["كتاب"])).toBeNull();
+		// A hamza before و on a ي seat or on the line: the analyzer writes it on a و seat.
+		expect(marked(cut("تقع المسئولية على", ["المسووليه"]))).toEqual(["المسئولية"]);
+	});
+
+	it("matches a number written in the digits of another script", () => {
+		expect(marked(cut("صدر في ٢٠٢٢ م", ["2022"]))).toEqual(["٢٠٢٢"]);
+		expect(marked(cut("۱۸ حمل ۱۴۰۰", ["1400"]))).toEqual(["۱۴۰۰"]);
+		expect(marked(cut("वर्ष २०२० में", ["2020"]))).toEqual(["२०२०"]);
+		expect(marked(cut("plain 2020 here", ["2020"]))).toEqual(["2020"]);
+	});
+
+	it("matches a Chinese word written in traditional or Japanese forms", () => {
+		expect(marked(cut("第一章日露經濟關係", ["经济"]))).toEqual(["經濟"]);
+		expect(marked(cut("日本の経済", ["经济"]))).toEqual(["経済"]);
+	});
+
+	it("matches Hebrew words with the letters joined before them, marked whole", () => {
+		expect(marked(cut("מבוא למדעי המחשב", ["מחשב"]))).toEqual(["המחשב"]);
+		expect(marked(cut("והבית גדול", ["בית"]))).toEqual(["והבית"]);
+		expect(cutExcerpt("ממחשב", ["מחשב"])).toBeNull();
+	});
+
+	it("marks a German word typed with ae, oe or ue where the text writes ä, ö or ü", () => {
+		expect(marked(cut("Die Mängel wurden behoben", ["maengel"]))).toEqual(["Mängel"]);
+	});
+
+	it("reads only a real elision or contraction with an apostrophe, not every word that starts like one", () => {
+		expect(marked(cut("Il dit qu’il viendra, l’eau est là", ["quil", "leau"]))).toEqual(["qu’il", "l’eau"]);
+		expect(marked(cut("We can't, you won't", ["cant", "wont"]))).toEqual(["can't", "won't"]);
+		// Not an elision: a long word after one letter, or a word that merely ends in nt.
+		expect(cutExcerpt("t'abacaria is not a word", ["tabacaria"])).toBeNull();
+		expect(cutExcerpt("I wan't it", ["want"])).toBeNull();
+	});
+
+	it("marks an elided or contracted word indexed joined (qu'il, don't)", () => {
+		expect(marked(cut("Il dit qu’il viendra", ["quil"]))).toEqual(["qu’il"]);
+		expect(marked(cut("I don't know", ["dont"]))).toEqual(["don't"]);
+		expect(marked(cut("Well, it’s late", ["it's"]))).toEqual(["it’s"]);
+		expect(marked(cut("about 1.7% more", ["1.7"]))).toEqual(["1.7"]);
+	});
+
+	it("marks a whole word that a shorter term begins, and finds a phrase with a joined Persian word", () => {
+		expect(findHits("مستشرقین و مستشرق", ["مستشرقين", "مستشرق"], { whole: true })).toEqual([
+			[0, 8],
+			[11, 17],
+		]);
+		expect(hasPhrase("این متن تاکرسافت بازی‌های زیادی دارد", "تاکرسافت بازی‌های")).toBe(true);
+		expect(hasPhrase("اسناد می‌تواند کمک کند", "اسناد می تواند")).toBe(true);
+	});
+
+	it("marks a Hindi word spelt with a half nasal, and a Hebrew abbreviation with its quote", () => {
+		expect(marked(cut("हिन्दुत्व का इतिहास", [normalize("हिन्दुत्व")]))).toEqual(["हिन्दुत्व"]);
+		expect(marked(cut('הגשת דו"ח שנתי', ["דוח"]))).toEqual(['דו"ח']);
+		expect(marked(cut("बच्चे हँसते हुए गाँव गए", [normalize("गाँव")]))).toEqual(["गाँव"]);
+	});
+
+	it("marks a word with a zero-width non-joiner inside as the word whole", () => {
+		expect(marked(cut("این کار انجام می‌پذیرد", ["ميپذيرد"]))).toEqual(["می‌پذیرد"]);
+	});
+
+	it("marks words spelled with a letter the analyzer writes another way", () => {
+		expect(marked(cut("ערך השלום", ["ערכ", "שלומ"]))).toEqual(["ערך", "השלום"]);
+		expect(marked(cut("در سرفھ و تب", ["سرفه"]))).toEqual(["سرفھ"]);
+		expect(marked(cut("Война и мир", ["война"]))).toEqual(["Война"]);
+		expect(cutExcerpt("воина", ["война"])).toBeNull();
+		expect(marked(cut("chaque l'environnement compte", ["environnement"]))).toEqual(["environnement"]);
+	});
+
+	it("with whole words, marks a word only when it ends there too, but for the word being typed", () => {
+		const whole = (text: string, terms: string[], typing?: string) =>
+			marked(cutExcerpt(text, terms, { whole: true, ...(typing ? { typing } : {}) }) as Excerpt);
+		expect(cutExcerpt("בלבד לבקר לבנות", ["לב"], { whole: true })).toBeNull();
+		expect(whole("בלבד יש לב", ["לב"])).toEqual(["לב"]);
+		expect(cutExcerpt("subsistence", ["su"], { whole: true })).toBeNull();
+		// A part of a word is a word (NebulaSDK, COVID19), and the word being typed may grow.
+		expect(whole("the NebulaSDK docs", ["nebula"])).toEqual(["Nebula"]);
+		expect(whole("a lantern here", ["lan"], "lan")).toEqual(["lantern"]);
+		expect(whole("المكتبة كبيرة", ["مكتبه"])).toEqual(["المكتبة"]);
 	});
 
 	it("matches Thai words from the segmenter inside a run", () => {
@@ -262,6 +343,19 @@ describe("phrases", () => {
 	it("asks nothing of a phrase without words", () => {
 		expect(hasPhrase("anything", "!!!")).toBe(true);
 	});
+
+	it("reads text with a lone Hangul letter that cannot compose", () => {
+		// A leading consonant with no vowel after it stays itself when composed; the text must still be read.
+		for (const text of ["old ᄀ lantern", "ᄀ", "old lantern ᆨ", "ﬁle ㄱ lantern"]) {
+			expect(() => hasPhrase(text, "old lantern")).not.toThrow();
+			expect(() => cutExcerpt(text, ["lantern"])).not.toThrow();
+			expect(() => findHits(text, ["lantern"])).not.toThrow();
+		}
+		expect(hasPhrase("old lantern ᄀ", "old lantern")).toBe(true);
+		expect(hasPhrase("old ᄀ lantern", "old lantern")).toBe(false);
+		expect(marked(cut("a ᄀ lantern", ["lantern"]))).toEqual(["lantern"]);
+		expect(findHits("a ᄀ lantern", ["lantern"])).toEqual([[4, 11]]);
+	});
 });
 
 describe("hit list", () => {
@@ -288,6 +382,24 @@ describe("hit list", () => {
 });
 
 describe("pattern cache", () => {
+	it("leaves the typed word's completions out of the pattern: they find nothing it does not", () => {
+		const text = "Tâmara took the tablet to the table, then a taxi";
+		const completions = ["tablet", "table", "taxi", "tamara", "take", "taken", "tag", "tap", "tape", "tail"];
+		const all = cutExcerpt(text, ["ta", ...completions], { typing: "ta", whole: true });
+		expect(all?.marks).toEqual(cutExcerpt(text, ["ta"], { typing: "ta", whole: true })?.marks);
+		expect(marked(all as Excerpt)).toEqual(["Tâmara", "tablet", "table", "taxi"]);
+		// The same pattern as for the typed word alone, so no new one for each note's accented letters.
+		const before = excerptCacheStats().builds;
+		for (let i = 0; i < 20; i++)
+			cutExcerpt(`Tâmara ${"éàçõ"[i % 4]} table ${i}`, ["ta", ...completions], { typing: "ta" });
+		cutExcerpt(text, ["ta"], { typing: "ta" });
+		expect(excerptCacheStats().builds - before).toBeLessThanOrEqual(1);
+		// Not the word being typed: each term is its own (a whole word only).
+		expect(marked(cutExcerpt("the table and the tab", ["ta", "table"], { whole: true }) as Excerpt)).toEqual([
+			"table",
+		]);
+	});
+
 	it("compiles a term set once for all rows, and keeps at most 16 sets", () => {
 		const notes = Array.from({ length: 20 }, (_, i) => `note ${i} about the beacon and the harbor`);
 		const terms = ["beacon", "harbor", `n${Math.random()}`];

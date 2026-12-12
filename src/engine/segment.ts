@@ -1,5 +1,7 @@
 import { tokenize } from "./analyzer";
 import { FIELDS, type NoteInput, WEIGHTS } from "./fields";
+import { detectLanguages } from "./language";
+import { TermArray } from "./terms";
 import { ByteWriter, readVarint } from "./varint";
 
 /**
@@ -10,7 +12,8 @@ import { ByteWriter, readVarint } from "./varint";
  *   body      per term: (doc-id gap, count) as varints
  *   meta      per term, sparse: (doc id, precomputed field score, in-name flag) for name, aliases, headings, tags,
  *             folder and links (Jade's trick: the per-field BM25 is done at build time)
- *   docs      path, normalized name, modified time, body length, inbound links
+ *   docs      path, normalized name, modified time, body length, inbound links, languages (a bit per
+ *             language with word forms the note can be in)
  *   averages  field lengths, so a delta segment scores with its base's statistics
  */
 
@@ -19,7 +22,7 @@ export const K1 = 1.2;
 export const B_BODY = 0.75;
 export const B_META = 0.5;
 const MAGIC = 0x3454454a; // "JET4"
-const VERSION = 1;
+const VERSION = 2;
 const HEADER_WORDS = 32;
 
 /** BM25 saturation of a count `tf` in a field `len` long, where the average is `avg`. */
@@ -57,7 +60,7 @@ const pack = (strings: readonly string[]): { offsets: Uint32Array; bytes: Uint8A
 
 type TermBuild = { docs: number[]; tf: number[]; metaDocs: number[]; meta: number[]; inName: number[]; df: number };
 /** One note's row in the docs table. */
-type DocRow = { path: string; name: string; mtime: number; bodyLen: number; inLinks: number };
+type DocRow = { path: string; name: string; mtime: number; bodyLen: number; inLinks: number; langs: number };
 
 const newTerm = (): TermBuild => ({ docs: [], tf: [], metaDocs: [], meta: [], inName: [], df: 0 });
 
@@ -76,6 +79,7 @@ export const buildSegment = (
 		if (!e) table.set(t, (e = newTerm()));
 		return e;
 	};
+	const langs: number[] = [];
 	notes.forEach((n, d) => {
 		const meta = new Map<string, number>();
 		FIELDS.forEach((f, i) => {
@@ -88,6 +92,7 @@ export const buildSegment = (
 		});
 		const body = new Map<string, number>();
 		for (const t of n.fields.body) body.set(t, (body.get(t) ?? 0) + 1);
+		langs.push(detectLanguages(body));
 		for (const [t, c] of body) {
 			const e = entry(t);
 			e.docs.push(d);
@@ -102,13 +107,14 @@ export const buildSegment = (
 		}
 		for (const t of new Set([...body.keys(), ...meta.keys()])) entry(t).df++;
 	});
-	const docs = notes.map((n) => ({
+	const docs = notes.map((n, d) => ({
 		path: n.path,
 		// The name as typed words (no compound parts), for the exact-name boost.
 		name: tokenize(nameOf(n.path)).join(" "),
 		mtime: n.mtime,
 		bodyLen: n.fields.body.length,
 		inLinks: n.inLinks ?? inbound(nameOf(n.path)),
+		langs: langs[d] as number,
 	}));
 	return writeSegment(table, docs, averages);
 };
@@ -137,6 +143,7 @@ export const mergeSegments = (parts: readonly MergePart[]): ArrayBuffer => {
 				mtime: seg.mtime[d] as number,
 				bodyLen: seg.bodyLen[d] as number,
 				inLinks: seg.inLinks[d] as number,
+				langs: seg.langs[d] as number,
 			});
 			live++;
 		}
@@ -217,6 +224,7 @@ const writeSegment = (table: Map<string, TermBuild>, docs: readonly DocRow[], av
 	const mtime = Float64Array.from(docs.map((n) => n.mtime));
 	const bodyLen = Uint32Array.from(docs.map((n) => n.bodyLen));
 	const inLinks = Uint32Array.from(docs.map((n) => n.inLinks));
+	const langs = Uint32Array.from(docs.map((n) => n.langs));
 	const sections: ArrayBufferView[] = [
 		termPack.offsets,
 		termPack.bytes,
@@ -235,6 +243,7 @@ const writeSegment = (table: Map<string, TermBuild>, docs: readonly DocRow[], av
 		names.bytes,
 		averages,
 		metaInName,
+		langs,
 	];
 	let size = HEADER_WORDS * 4;
 	const offsets: number[] = [];
@@ -280,6 +289,8 @@ export class Segment {
 	readonly averages: Float32Array;
 	/** Per meta posting: 1 when the term is in the note's name (for the title boost). */
 	readonly metaInName: Uint8Array;
+	/** Per note: the languages with word forms it can be in, a bit each (see `languageBit`). */
+	readonly langs: Uint32Array;
 	private readonly termOffsets: Uint32Array;
 	private readonly termBytes: Uint8Array;
 	private readonly pathOffsets: Uint32Array;
@@ -287,6 +298,7 @@ export class Segment {
 	private readonly nameOffsets: Uint32Array;
 	private readonly nameBytes: Uint8Array;
 	private termList: string[] | null = null;
+	private termTable: TermArray | null = null;
 	private pathList: string[] | null = null;
 	private nameList: string[] | null = null;
 
@@ -322,11 +334,17 @@ export class Segment {
 		this.nameBytes = new Uint8Array(buffer, o(14), nameBytes);
 		this.averages = new Float32Array(buffer, o(15), FIELDS.length + 1);
 		this.metaInName = new Uint8Array(buffer, o(16), M);
+		this.langs = new Uint32Array(buffer, o(17), D);
 	}
 
 	/** The sorted terms (decoded once). */
 	get terms(): string[] {
 		return (this.termList ??= unpack(this.termBytes, this.termOffsets));
+	}
+
+	/** The terms with their counts, as word expansion reads them. */
+	get table(): TermArray {
+		return (this.termTable ??= new TermArray(this.terms, this.df));
 	}
 
 	get paths(): string[] {

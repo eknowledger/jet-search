@@ -1,7 +1,8 @@
 # Jet Search: usage guide
 
 Jet is a fast search for Obsidian: names as you type, the full text of every note in any language,
-filters, scopes, and search by meaning that can answer a question with the line that holds the answer.
+filters, scopes, search by meaning that can answer a question with the line that holds the answer, and the words
+inside your PDFs, Office files and scans.
 Everything below was recorded in the [demo vault](../demo-vault) (an invented person's notes:
 projects, areas, recipes in eight languages, a journal). The keys pressed show under each window.
 
@@ -12,7 +13,7 @@ Jet's window can be changed (see [Your keys](#your-keys)).
 
 **Contents**: [Open and close](#open-and-close) · [Find by name](#find-by-name) · [Find by content](#find-by-content) ·
 [Every language](#every-language) · [Filters and properties](#filters-and-properties) · [Scopes](#scopes) ·
-[Search by meaning](#search-by-meaning) · [Answers](#answers) · [Results](#results) · [Preview](#preview) ·
+[Search by meaning](#search-by-meaning) · [Answers](#answers) · [Files](#files) · [Results](#results) · [Preview](#preview) ·
 [Keys and actions](#keys-and-actions) · [In-note search](#in-note-search) · [When nothing matches](#when-nothing-matches) ·
 [Explain a search](#explain-a-search) · [Index and settings](#index-and-settings) · [Report an issue](#report-an-issue) · [Themes](#themes) · [Mobile](#mobile)
 
@@ -212,7 +213,7 @@ An option: a small model (about 8 MB on disk, downloaded once) gives each note a
 device. Questions then find notes that say the same thing in other words.
 
 ### Turn it on
-Settings → Jet → Search by meaning: turn it on, confirm the download, and notes get their meaning in the
+Settings → Jet → Meaning → *Search by meaning*: turn it on, confirm the download, and notes get their meaning in the
 background.
 
 ![Turn search by meaning on](media/meaning-on.webp)
@@ -225,7 +226,7 @@ dying` finds the note about watering and cold nights.
 
 ### Words, meaning, or both
 **Ctrl / ⌘ + J** switches between words, meaning and both; the switch is on the list's header too. Both can
-show as two groups, found-both-ways first, or one list (Settings → Search by meaning → *Both, shown as*).
+show as two groups, found-both-ways first, or one list (Settings → Meaning → *Both, shown as*).
 
 ![Words, meaning or both](media/meaning-switch.webp)
 
@@ -233,6 +234,12 @@ show as two groups, found-both-ways first, or one list (Settings → Search by m
 An opt-in: searches of six words or more go by meaning too.
 
 ![Long searches by meaning](media/meaning-long.webp)
+
+### Questions find files too
+With Files on, a question finds the files that answer it, each at the page or line that does. *Find files by meaning*
+(Settings → Files) also finds pages that say it in other words.
+
+![A question that finds a message and a sheet](media/meaning-files.webp)
 
 ## Answers
 
@@ -248,6 +255,67 @@ that line with its figures coloured and a meter of how close it is, and outlines
 
 ### When
 ![A when question](media/answers-when.webp)
+
+## Files
+
+An option: Jet reads the words inside the vault's other files (PDFs, Word, Excel and PowerPoint files, OpenDocument,
+ebooks, web pages, mail, subtitles, notebooks, canvases, text and code) and, if you want, the text in scans and photos,
+in any of Jet's languages. All of it is read on your device, in the background, and kept outside the vault. The demo
+vault holds a file of each kind, tied to its notes.
+
+### Turn it on
+Settings → Jet → Files → *Search files*. Before anything is read, Jet says what it found by kind, how long the first
+reading takes at each speed and the space it needs. *Gently* uses one core, *Balanced* two, *Fast* three. Names are
+searchable at once; the text comes as each file is read, and the *Files index* card shows how far it is. Recorded in a
+vault of about 2,300 documents:
+
+![Turn Files on: what Jet found, the time at each speed, then reading](media/files-on.webp)
+
+### Files in the results
+Notes come first, files in their own block under them; the Files line says how many. **Ctrl / ⌘ + Shift + ↓** jumps
+to the first file, and ↑ ↓ move from file to file. Each row says what the file is and where in it the line is: its
+page, slide, sheet, chapter or rows. The preview shows the file itself: a PDF's page as Obsidian draws it, a picture
+as the picture, with your words marked; **Ctrl / ⌘ + G** walks the hits. **Ctrl / ⌘ + L** puts files in one list with
+the notes, and back. **Enter** opens the file at that page.
+
+![Files in the results: the block, the page with your words, one list, open at the page](media/files-results.webp)
+
+### Sheets, slides, books and mail
+A spreadsheet's rows, a deck's slides, an ebook's chapters, a message's body: each found where the words are.
+
+![A sheet, a slide, a chapter and a message](media/files-kinds.webp)
+
+### Only files, or one kind
+`kind:` keeps one kind as a chip: `kind:pdf`, `kind:word`, `kind:sheet`, `kind:slides`, `kind:ebook`, `kind:image`,
+`kind:mail`, or `kind:files` for every file. `ext:csv` keeps one extension.
+
+![kind: as a chip](media/files-kind.webp)
+
+### Text in scans and photos
+Settings → Files → *Search text in scans and images*. Jet says what it found and what it would download before it
+downloads anything: about 24 MB for English (38 MB where the GPU cannot compute in half precision), more for other
+languages. *Languages…* lists the languages the vault's files are written in first; each is a small download.
+The packs come from
+[jet-search-packs](https://github.com/eknowledger/jet-search-packs), each file checked against a SHA-256 in Jet's code,
+and nothing is turned on until all of them are in. Then the scans and photos are read on your device, while the
+computer is idle, and can be paused. Here: Japanese and Arabic added, the download, then a scanned invoice and a
+hand-drawn map in Japanese found by words on them.
+
+![Set up scan search: the offer, the languages, the download, then a scan and a map found](media/ocr-setup.webp)
+
+A photo of a whiteboard, and an Arabic recipe card:
+
+![A word in a photo](media/files-photo.webp)
+
+![Arabic on a recipe card](media/files-arabic.webp)
+
+### Skipped files
+A file Jet cannot read is listed with the reason: a password, damage, a limit, a scan while scan search is off,
+or a file stored online only that is not downloaded yet (Jet never downloads it; it looks again later). Each reason
+says what to do. The chips keep one reason; *Retry* reads a file again; *Never index* leaves it out, with *Undo*, and
+*Never indexed* lists it until *Search again*; *Set up…* offers scan search.
+
+![Skipped files: a reason, Never index and Undo, Never indexed, Set up…](media/files-skipped-flow.webp)
 
 ## Results
 
@@ -366,6 +434,11 @@ The red notice says *Why?*, with its key. The explanation then says that no note
 
 ![Why? when nothing matches](media/explain-nothing.webp)
 
+### A file
+Explain works on a file too: its rank, the page that holds your words, when it was last read, and how the search was set.
+
+![Explain, for a file](media/explain-file.webp)
+
 ### Put it in a report
 **Report issue**, at the bottom of the explanation, adds it to the report and opens the [Report issue](#report-an-issue) window, with the explanation's lines marked. Note names, words and filter values show only when *Search text and note names* is ticked; otherwise they show as tags such as `word#1`.
 
@@ -374,8 +447,11 @@ The red notice says *Why?*, with its key. The explanation then says that no note
 ## Index and settings
 
 ### The index
-Jet builds its index in the background when it is turned on (seconds for a few hundred notes), keeps it on
-your device, and is useful before it is done (names first). Settings → Index shows it and rebuilds it.
+Jet keeps two indexes on your device, outside the vault. The notes index is built in the background when Jet is turned
+on (seconds for a few hundred notes) and is useful before it is done (names first); Settings → Index shows it and
+rebuilds it. With Files on, the files index is its own: built while you work, a file at a time, and shown on Settings →
+Files (*Files index*), with how many files are searchable, the text in scans, the space it takes, *Rebuild…* and
+*Clear*. The header of every settings page counts both.
 
 ![The index](media/index.webp)
 
@@ -384,8 +460,8 @@ A note is searchable as you write it.
 
 ![Always fresh](media/freshness.webp)
 
-### Folders to leave out
-Settings → Advanced → *Folders to leave out*.
+### Folders and files to leave out
+Settings → Advanced → *Folders and files to leave out*.
 
 ![Folders to leave out](media/leave-out.webp)
 

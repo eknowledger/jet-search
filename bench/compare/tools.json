@@ -1,6 +1,14 @@
 {
-	"omnisearch": { "repo": "scambier/obsidian-omnisearch", "id": "omnisearch", "version": "1.32.0" },
-	"qs-plus": { "repo": "darlal/obsidian-switcher-plus", "id": "darlal-switcher-plus", "version": "6.3.0" },
+	"omnisearch": {
+		"repo": "scambier/obsidian-omnisearch",
+		"id": "omnisearch",
+		"version": "1.32.0"
+	},
+	"qs-plus": {
+		"repo": "darlal/obsidian-switcher-plus",
+		"id": "darlal-switcher-plus",
+		"version": "6.3.0"
+	},
 	"aqs": {
 		"repo": "tadashi-aikawa/obsidian-another-quick-switcher",
 		"id": "obsidian-another-quick-switcher",
@@ -10,5 +18,10 @@
 		"repo": "brianpetro/obsidian-smart-connections",
 		"id": "smart-connections",
 		"version": "4.7.2"
+	},
+	"text-extractor": {
+		"repo": "scambier/obsidian-text-extractor",
+		"id": "text-extractor",
+		"version": "0.7.0"
 	}
 }

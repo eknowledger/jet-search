@@ -5,6 +5,7 @@ import { parseQuery } from "../engine/query";
 import { STEM_LANGUAGES, type StemLanguage } from "../engine/stem";
 import { docText } from "../meaning/doc";
 import { explainMeaning } from "../meaning/explain";
+import { isQuestion, wordsFor } from "../meaning/question";
 import { embed, type MeaningModel, unpackModel } from "../meaning/model";
 import { Vectors } from "../meaning/vectors";
 import type { RawNote } from "../engine/fields";
@@ -15,8 +16,18 @@ import type { Store } from "./store";
  * The index format and text rules the saved index was made with. A saved index of another version is
  * rebuilt. Bump when the analyzer, the fields or the segment layout change.
  */
-/** 2: hyphen joins, more folded letters, invisible joiners: an older index is built again. */
-export const INDEX_VERSION = 2;
+/**
+ * 2: hyphen joins, more folded letters, invisible joiners. 3: digits of every script as 0 to 9, a
+ * hamza before و on a و seat, the article only on a plain alef (not أل), Hebrew abbreviations and prefixes,
+ * Persian words joined by a zero-width non-joiner also in parts, ä ö ü also as ae oe ue, traditional Chinese
+ * as simplified. 4: Cyrillic й ў ї kept, Persian and Urdu heh, Hebrew final letters, Devanagari nasals and Lao ຼ
+ * written one way, Chinese folded to the forms simplified text uses, the word after an elision (l'eau) alone,
+ * Vietnamese words also with their tones, katakana as hiragana, Thai sara am whole, checksums as one term,
+ * Pashto letters, Persian prefixes and endings written apart also joined, عبد names, Allah's name with a
+ * preposition, other common Arabic spellings. 5: each note's languages, for word forms.
+ * An older index is built again.
+ */
+export const INDEX_VERSION = 5;
 
 /** Quiet time before the worker merges or saves after changes. */
 const IDLE_MS = 2000;
@@ -258,12 +269,23 @@ export class Router {
 		const t0 = performance.now();
 		// A scope that is not (or no longer) known answers nothing, never everything.
 		const allow = this.allowOf(req);
-		const r = this.engine.query(parseQuery(req.text), {
+		// A question goes by any of its words, without its question words: the note that answers it rarely
+		// holds them all.
+		const question = isQuestion(req.text);
+		const r = this.engine.query(parseQuery(question ? wordsFor(req.text) : req.text), {
 			limit: req.limit,
 			now: req.now,
 			allow: allow ? (p) => allow.has(p) : undefined,
+			...(question ? { anyWord: true } : {}),
 		});
-		return { seq: req.seq, hits: r.hits, terms: r.terms, rare: r.rare, ms: performance.now() - t0 };
+		return {
+			seq: req.seq,
+			hits: r.hits,
+			terms: r.terms,
+			rare: r.rare,
+			...(r.left ? { left: r.left } : {}),
+			ms: performance.now() - t0,
+		};
 	}
 
 	/**
@@ -310,8 +332,15 @@ export class Router {
 	explain(req: Extract<Request, { op: "explain" }>): ExplainReply {
 		const allow = this.allowOf(req);
 		const keep = allow ? (p: string) => allow.has(p) : undefined;
-		if (req.mode === "words")
-			return this.engine.explain(parseQuery(req.text), req.path, { limit: req.limit, now: req.now, allow: keep });
+		if (req.mode === "words") {
+			const question = isQuestion(req.text);
+			return this.engine.explain(parseQuery(question ? wordsFor(req.text) : req.text), req.path, {
+				limit: req.limit,
+				now: req.now,
+				allow: keep,
+				...(question ? { anyWord: true } : {}),
+			});
+		}
 		const m = this.meaning;
 		const indexedMtime = req.path === null ? undefined : this.engine.mtimeOf(req.path);
 		if (!m)

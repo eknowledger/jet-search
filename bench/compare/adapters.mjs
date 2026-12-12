@@ -71,6 +71,22 @@ ADAPTERS["smart-connections"] = {
 	  const seen = []; for (const x of r) { const p = (x.item?.key ?? x.key).split("#")[0]; if (!seen.includes(p)) seen.push(p); } return seen.slice(0, 10);`,
 };
 ADAPTERS["jet-meaning"] = { ...ADAPTERS.jet, label: "Jet (search by meaning on)" };
+// Files: the same windows, with the vault's other files searched too. A file row is read as its folder and
+// name without the extension, after "file:" (Jet shows the kind as a badge, not the extension).
+const JET_BADGES = ["by meaning", "both", "also by meaning", "by words"];
+ADAPTERS["jet-files"] = {
+	...ADAPTERS.jet,
+	label: "Jet with Files",
+	files: true,
+	rows: `[...document.querySelectorAll('.jet-modal .jet-row:not(.fx-sub):not(.jet-sugg):not(.jet-more)')].map((r) => { const t = r.querySelector('.jet-rt')?.textContent.trim() ?? ''; const f = (r.querySelector('.jet-cr')?.textContent ?? '').replace(/ \\/ /g, '/').trim(); const b = r.querySelector('.jet-bdg')?.textContent.trim() ?? ''; const file = b && !${JSON.stringify(JET_BADGES)}.includes(b); return (file ? 'file:' : '') + (f ? f + '/' : '') + t + (file ? '' : '.md'); })`,
+};
+ADAPTERS["jet-files-text"] = { ...ADAPTERS["jet-files"], label: "Jet with Files, scans and images off" };
+ADAPTERS["omnisearch-files"] = {
+	...ADAPTERS.omnisearch,
+	label: "Omnisearch with Text Extractor",
+	files: true,
+	rows: `[...document.querySelectorAll('.omnisearch-modal .omnisearch-result')].map((r) => { const p = r.getAttribute('data-result-id') ?? ''; return p.endsWith('.md') ? p : 'file:' + p.replace(/\\.[^./]+$/, ''); })`,
+};
 export const PLUGIN_FOR = {
 	"smart-connections": "smart-connections",
 	"jet-meaning": "jet",
@@ -80,5 +96,8 @@ export const PLUGIN_FOR = {
 	aqs: "aqs",
 	omnisearch: "omnisearch",
 	jet: "jet",
+	"jet-files": "jet-files",
+	"jet-files-text": "jet-files-text",
+	"omnisearch-files": "omnisearch-files",
 };
 export { mdKey };

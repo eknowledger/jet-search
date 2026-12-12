@@ -208,3 +208,82 @@ export const stemEnglish = (word: string): string => {
 
 	return w.includes("Y") ? w.replace(/Y/g, "y") : w;
 };
+
+/** Endings of an English word's inflections (and a few close derivations), after what two forms share. */
+const ENDINGS = new Set([
+	"",
+	"s",
+	"es",
+	"e",
+	"ed",
+	"d",
+	"ing",
+	"er",
+	"ers",
+	"est",
+	"y",
+	"ies",
+	"ied",
+	"ying",
+	"ly",
+	"ful",
+	"ness",
+]);
+
+/**
+ * Whether two English words sharing a Porter2 stem are forms of one word: what follows their common
+ * beginning is an inflection's ending in both (meeting, meetings; battery, batteries; stop, stopped),
+ * not another word's (experience, experiment; author, authority; nations, nationalism).
+ */
+export const englishForm = (a: string, b: string): boolean => {
+	let n = 0;
+	while (n < a.length && n < b.length && a[n] === b[n]) n++;
+	const tail = (w: string): boolean => {
+		const t = w.slice(n);
+		// A doubled last letter before the ending (running, stopped).
+		return ENDINGS.has(t) || (n > 0 && t[0] === w[n - 1] && ENDINGS.has(t.slice(1)));
+	};
+	if (!tail(a) || !tail(b)) return false;
+	// An e left on one side only goes before an ending that starts with a vowel (hope, hoping; store, stored);
+	// otherwise it is another language's word (parte, parts; persone, person; ambiente, ambient).
+	const ta = a.slice(n);
+	const tb = b.slice(n);
+	const vowelEnd = (t: string): boolean => /^(?:ing|ed|er|ers|est|es|y|ies|ied)$/u.test(t);
+	if (ta === "e") return vowelEnd(tb);
+	if (tb === "e") return vowelEnd(ta);
+	return true;
+};
+
+/** The same word in the other of British and American spelling. */
+const SPELLINGS: ReadonlyArray<readonly [RegExp, string]> = [
+	// colour, color; favourite, favorite; neighbourhood, neighborhood (not four, hour, your, flour).
+	[/^([a-z]{3,})our(s|ed|ing|ite|ites|hood|hoods|able|ful|less)?$/u, "$1or$2"],
+	[/^([a-z]{3,})or(s|ed|ing|ite|ites|hood|hoods|able|ful|less)?$/u, "$1our$2"],
+	// centre, center; theatre, theater; metre, meter (these words only: letter is no lettre).
+	[/^(cent|theat|met|lit|fib|calib|sab|somb|spect|lust|kilomet|centimet|millimet)re(s?)$/u, "$1er$2"],
+	[/^(cent|theat|met|lit|fib|calib|sab|somb|spect|lust|kilomet|centimet|millimet)er(s?)$/u, "$1re$2"],
+	// organise, organize; analyse, analyze (and their forms).
+	[/^([a-z]{3,})is(e|ed|es|ing|ation|ations|er|ers)$/u, "$1iz$2"],
+	[/^([a-z]{3,})iz(e|ed|es|ing|ation|ations|er|ers)$/u, "$1is$2"],
+	[/^([a-z]{3,})ys(e|ed|es|ing)$/u, "$1yz$2"],
+	[/^([a-z]{3,})yz(e|ed|es|ing)$/u, "$1ys$2"],
+	// travelled, traveled; cancelling, canceling.
+	[/^([a-z]*[aeiou])ll(ed|ing|er|ers)$/u, "$1l$2"],
+	[/^([a-z]*[a-z][aeiou])l(ed|ing|er|ers)$/u, "$1ll$2"],
+	// grey, gray; chilli, chili.
+	[/^grey/u, "gray"],
+	[/^gray/u, "grey"],
+	[/^chilli/u, "chili"],
+	[/^chili(?!l)/u, "chilli"],
+];
+
+/** A word's other British or American spellings (color for colour, center for centre), from six letters. */
+export const otherSpellings = (word: string): string[] => {
+	if (word.length < 4 || !/^[a-z]+$/u.test(word)) return [];
+	const out: string[] = [];
+	for (const [re, to] of SPELLINGS) {
+		const v = word.replace(re, to);
+		if (v !== word && v.length >= 4) out.push(v);
+	}
+	return out;
+};

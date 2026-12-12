@@ -7,7 +7,7 @@
  */
 import { type App, Menu, Notice, PluginSettingTab, setIcon } from "obsidian";
 import { BUILD_ID } from "./build-id";
-import { STEM_LANGUAGES } from "./engine/stem";
+import { STEM_LANGUAGES } from "./engine/stem/languages";
 import { clearIndex, rebuild, statusNow } from "./index-status";
 import { hotkeyLabel, openHotkeys, openJetSettings, tapOwnedElsewhere } from "./internals";
 import {
@@ -35,6 +35,18 @@ import { addScope, MODE_LABEL, type ScopesHost } from "./settings/scopes-page";
 import type JetSearchPlugin from "./main";
 import { fail } from "./diag/diag";
 import { TRACE_MINUTES, trace } from "./diag/trace";
+import { FILES_MAX_MB } from "./data";
+import { FAMILIES, type FamilyId, PILLS, parseExts, shortExts, TEXT_EXTS } from "./files/ui/families";
+import { ASK_MS, GPU_ASK_MS, limitText, sizeText, spanText, within } from "./files/ui/api";
+import { BuildConfirm, FAST_CORES, OcrConfirm, OcrLangs } from "./files/ui/confirms";
+import { ocrSignature } from "./files/ocr/cache";
+import { langPlan } from "./files/ocr/langs";
+import { type GpuProbe, keptIfFound, probeHere } from "./files/ocr/gpu-probe";
+import { ocrOffer } from "./files/ocr/offer";
+import { offerSet, runSet } from "./files/ocr/pack-set";
+import { IMAGE_EXTENSIONS } from "./files/readers/exts";
+import { excluder } from "./index/gather";
+import { FilePick } from "./files/ui/file-pick";
 
 const LANGUAGE_NAMES: Record<string, string> = {
 	en: "English",
@@ -46,20 +58,33 @@ const LANGUAGE_NAMES: Record<string, string> = {
 	nl: "Dutch (and compounds)",
 	sv: "Swedish (and compounds)",
 	ar: "Arabic",
+	ru: "Russian",
+	nb: "Norwegian (Bokmål)",
+	da: "Danish",
+	el: "Greek",
+	tr: "Turkish",
+	pl: "Polish",
+	cs: "Czech",
+	he: "Hebrew",
+	hi: "Hindi",
+	mr: "Marathi",
 };
 
 /** Control keys of the word-forms toggles: `stem:<language>`. */
 const STEM = "stem:";
+/** Control keys of the Files type switches: `fam:<family>`. */
+const FAM = "fam:";
 /** Control keys of the keys in the window: `key:<action>` (a combo, or null for the default). */
 const KEY = "key:";
 
-export type SettingsPage = "open" | "results" | "scopes" | "meaning" | "index" | "advanced";
+export type SettingsPage = "open" | "results" | "scopes" | "meaning" | "files" | "index" | "advanced";
 
 const TABS: ReadonlyArray<{ id: SettingsPage; name: string; lead: string }> = [
 	{ id: "open", name: "Open & keys", lead: "Opening Jet, and the keys inside it." },
 	{ id: "results", name: "Results", lead: "What a search shows." },
 	{ id: "scopes", name: "Scopes", lead: "Search inside a project, an area or any group of notes." },
-	{ id: "meaning", name: "Search by meaning", lead: "Questions answered by notes that mean the same, in any words." },
+	{ id: "meaning", name: "Meaning", lead: "Questions answered by notes that mean the same, in any words." },
+	{ id: "files", name: "Files", lead: "PDFs, Office files and more, searched like notes." },
 	{ id: "index", name: "Index", lead: "The search index on this device." },
 	{ id: "advanced", name: "Advanced", lead: "Word forms, folders to leave out, and the version." },
 ];
@@ -68,6 +93,18 @@ type Card = { card: HTMLElement; row: HTMLElement; opts: () => HTMLElement };
 
 // Drawn by Jet itself: the same tabs and cards on Obsidian 1.8–1.12 and 1.13+;
 // its own search box replaces Obsidian's settings search for these settings.
+/**
+ * The time left to give pages a meaning, as a range: about 0.8 to 2 ms a page on one core (measured
+ * 0.76 to 1.2 ms per page, wider for a busy computer).
+ */
+export const meaningEta = (pages: number): string => {
+	const lo = Math.round((pages * 0.8) / 1000);
+	const hi = Math.round((pages * 2) / 1000);
+	if (hi < 5) return "a few seconds left";
+	if (hi < 120) return `${Math.max(1, lo)} to ${hi} seconds left`;
+	return `${Math.max(1, Math.round(lo / 60))} to ${Math.round(hi / 60)} minutes left`;
+};
+
 export class JetSettingTab extends PluginSettingTab {
 	private page: SettingsPage = "open";
 	private query = "";
@@ -105,6 +142,16 @@ export class JetSettingTab extends PluginSettingTab {
 		if (key === "bothLayout") return s.bothLayout;
 		if (key === "meaningLong") return s.meaningLong;
 		if (key === "answers") return s.answers;
+		if (key === "files") return s.files;
+		if (key === "filesLayout") return s.filesLayout;
+		if (key === "filesMaxMB") return String(s.filesMaxMB);
+		if (key === "filesSpeed") return s.filesSpeed;
+		if (key === "filesMeaning") return s.filesMeaning;
+		if (key === "filesOcr") return s.filesOcr;
+		if (key.startsWith(FAM)) {
+			const id = key.slice(FAM.length) as FamilyId;
+			return s.filesFamilies[id] ?? FAMILIES.find((f) => f.id === id)?.default ?? false;
+		}
 		if (key.startsWith(STEM)) return s.stemming.includes(key.slice(STEM.length));
 		switch (key) {
 			case "tapKey":
@@ -162,6 +209,52 @@ export class JetSettingTab extends PluginSettingTab {
 				.then(() => this.redraw());
 			return;
 		}
+		if (key === "files" && value === true && !s.files) {
+			// Nothing is read before you confirm: the work, the time, the disk and what is left out first.
+			this.confirmBuild("first");
+			return;
+		}
+		if (key === "filesOcr" && value === true && !s.filesOcr) {
+			this.confirmOcr();
+			return;
+		}
+		if (
+			key === "filesLayout" ||
+			key === "filesSpeed" ||
+			key === "filesMaxMB" ||
+			key === "filesMeaning" ||
+			key === "filesOcr"
+		) {
+			if (key === "filesLayout") s.filesLayout = value === "list" ? "list" : "block";
+			if (key === "filesSpeed") s.filesSpeed = value === "balanced" || value === "fast" ? value : "gently";
+			if (key === "filesMaxMB") {
+				const n = Number(value);
+				if ((FILES_MAX_MB as readonly number[]).includes(n)) s.filesMaxMB = n;
+			}
+			if (key === "filesOcr") {
+				// Off: OCR stops and the pictures leave the files index; the text read so far in PDFs stays
+				// searchable, and the downloads stay for the next time it is turned on.
+				s.filesOcr = value === true;
+				if (!s.filesOcr) {
+					this.owner.stopOcr();
+					this.owner.filesSettingsChanged("types");
+				}
+			}
+			// Find files by meaning: saved, and a running files worker told at once.
+			if (key === "filesMeaning") this.owner.setFilesMeaning(value === true);
+			else this.owner.save();
+			if (key === "filesSpeed") this.owner.filesSettingsChanged("speed");
+			if (key === "filesMaxMB") this.owner.filesSettingsChanged("limit");
+			if (key === "filesSpeed") this.redraw();
+			return;
+		}
+		if (key.startsWith(FAM)) {
+			const id = key.slice(FAM.length) as FamilyId;
+			if (FAMILIES.some((f) => f.id === id)) s.filesFamilies = { ...s.filesFamilies, [id]: value === true };
+			this.owner.save();
+			this.owner.filesSettingsChanged("types");
+			return;
+		}
 		if (key === "traceMinutes") {
 			const n = Number(value);
 			if ((TRACE_MINUTES as readonly number[]).includes(n)) s.traceMinutes = n;
@@ -214,6 +307,7 @@ export class JetSettingTab extends PluginSettingTab {
 			s.stemming = value === true ? [...new Set([...s.stemming, lang])] : s.stemming.filter((x) => x !== lang);
 			this.owner.save();
 			if (this.owner.client.running) void this.owner.client.call({ op: "configure", stemming: s.stemming });
+			void this.owner.files?.configure(this.owner.filesConfig()).catch(() => undefined);
 			return;
 		}
 		switch (key) {
@@ -246,6 +340,13 @@ export class JetSettingTab extends PluginSettingTab {
 			case "fixKeys":
 				s.fixKeys = value === true;
 				break;
+			case "files":
+				s.files = value === true;
+				this.owner.setFiles(s.files);
+				this.owner.save();
+				// Off: the tab is the one switch again.
+				this.redraw();
+				return;
 			case "exclude":
 				s.exclude = String(value)
 					.split("\n")
@@ -316,6 +417,9 @@ export class JetSettingTab extends PluginSettingTab {
 	hide(): void {
 		this.shown = false;
 		this.stopRecording?.();
+		// The Files counts are read again next time.
+		this.filesSkipped = null;
+		this.filesAsked = false;
 	}
 
 	/** Open the settings at a page (the window's "Manage ↗", a chip's "Edit scope"), and a scope's editor. */
@@ -352,6 +456,11 @@ export class JetSettingTab extends PluginSettingTab {
 		}
 	}
 
+	/** The files index moved on (a build, a Rebuild, a clear): its tab is drawn again while it is shown. */
+	filesChanged(): void {
+		if (this.page === "files" && !this.query) this.redraw();
+	}
+
 	/** Search by meaning's progress: drawn again only while its tab is the one shown (twice a second at most). */
 	progressChanged(): void {
 		if (this.page === "meaning" && !this.query) this.redraw();
@@ -378,7 +487,10 @@ export class JetSettingTab extends PluginSettingTab {
 		if (this.owner.data.indexedAt === null) chip("Index", " not built yet");
 		else chip(this.owner.feeder.indexable().toLocaleString(), " notes indexed");
 		const n = this.owner.data.scopes.length;
-		chip(String(n), ` scope${n === 1 ? "" : "s"}`);
+		// With Files on, its count in the scopes' place.
+		const fs = this.owner.files ? this.owner.filesApi.state() : null;
+		if (fs && fs.files) chip(fs.files.toLocaleString(), ` file${fs.files === 1 ? "" : "s"}`);
+		else chip(String(n), ` scope${n === 1 ? "" : "s"}`);
 		if (x.size !== "—") chip(x.size.replace(/ on this device$/, ""), " on this device");
 		const search = head.createEl("input", {
 			cls: "jet-set-search",
@@ -434,6 +546,7 @@ export class JetSettingTab extends PluginSettingTab {
 		else if (page === "results") this.resultsPage(body);
 		else if (page === "scopes") this.scopesPage(body);
 		else if (page === "meaning") this.meaningPage(body);
+		else if (page === "files") this.filesPage(body);
 		else if (page === "index") this.indexPage(body);
 		else this.advancedPage(body);
 	}
@@ -961,6 +1074,389 @@ export class JetSettingTab extends PluginSettingTab {
 		);
 	}
 
+	// ── Files ──────────────────────────────────────────────────────────────────
+
+	/** The skipped files' counts for the summary card, read when the tab is drawn (null: not yet). */
+	private filesSkipped: { skipped: number; sync: number } | null = null;
+
+	private filesPage(body: HTMLElement): void {
+		const s = this.owner.data.settings;
+		const on = s.files && !!this.owner.files;
+		const api = this.owner.filesApi;
+		const c = this.card(body, {
+			icon: "files",
+			name: "Search files",
+			desc: "Finds words inside PDFs, Office files, ebooks and more.",
+			aliases: "files documents pdf office word excel powerpoint ebook epub",
+			off: !on,
+		});
+		this.toggle(c.row, "files");
+		if (!on) return;
+		const o = c.opts();
+		// One row per family, with its extensions.
+		const row = (name: string, pills: readonly string[], desc = ""): HTMLElement => {
+			const r = o.createDiv({ cls: "setting-item" });
+			const info = r.createDiv({ cls: "setting-item-info" });
+			info.createDiv({ cls: "setting-item-name", text: name });
+			if (pills.length || desc) {
+				const d = info.createDiv({ cls: "setting-item-description" });
+				for (const p of pills) d.createSpan({ cls: "fx-pill", text: p });
+				if (desc) d.appendText(desc);
+			}
+			return r.createDiv({ cls: "setting-item-control" });
+		};
+		for (const f of FAMILIES) {
+			if (f.id === "legacy") continue;
+			if (f.id === "text") {
+				const ctl = row(f.name, []);
+				const exts = s.filesTextExts ?? TEXT_EXTS;
+				const box = ctl.createEl("input", { cls: "fx-ext", attr: { type: "text", spellcheck: "false" } });
+				// Cut short until you edit it; the whole list while you do.
+				box.value = shortExts(exts);
+				box.addEventListener("focus", () => (box.value = exts.join(", ")));
+				box.addEventListener("keydown", (e) => {
+					if (e.key === "Enter") box.blur();
+				});
+				box.addEventListener("blur", () => {
+					const next = parseExts(box.value);
+					const same = next.length === TEXT_EXTS.length && next.every((x) => TEXT_EXTS.includes(x));
+					s.filesTextExts = same || !next.length ? null : next;
+					this.owner.save();
+					this.owner.filesSettingsChanged("types");
+					box.value = shortExts(s.filesTextExts ?? TEXT_EXTS);
+				});
+				this.toggle(ctl, `${FAM}${f.id}`);
+				continue;
+			}
+			this.toggle(row(f.name, PILLS[f.id] ?? f.exts), `${FAM}${f.id}`);
+		}
+		// Older Office formats: only when the vault has such files.
+		const legacy = this.app.vault
+			.getFiles()
+			.filter((f) => ["doc", "xls", "ppt"].includes(f.extension.toLowerCase())).length;
+		if (legacy)
+			this.toggle(
+				row(
+					"Older Office formats",
+					[],
+					`${legacy.toLocaleString()} file${legacy === 1 ? " uses" : "s use"} doc, xls or ppt. Turn on?`,
+				),
+				`${FAM}legacy`,
+			);
+		this.dropdown(
+			settingRow(o, "Skip files larger than"),
+			"filesMaxMB",
+			FILES_MAX_MB.map((mb) => [String(mb), limitText(mb)] as const),
+		);
+		this.dropdown(
+			settingRow(o, "Where files appear", `${this.lab("filesLayout")} switches it in the search window.`),
+			"filesLayout",
+			[
+				["block", "Their own block"],
+				["list", "One list"],
+			],
+		);
+		const cores = typeof navigator === "undefined" ? 8 : (navigator.hardwareConcurrency ?? 8);
+		const uses = {
+			gently: "Gently uses one core.",
+			balanced: "Balanced uses two cores.",
+			fast: "Fast uses three cores.",
+		}[s.filesSpeed];
+		this.dropdown(settingRow(o, "Work in the background", uses), "filesSpeed", [
+			["gently", "Gently"],
+			["balanced", "Balanced"],
+			...(cores >= FAST_CORES || s.filesSpeed === "fast" ? [["fast", "Fast"] as const] : []),
+		]);
+		// Find files by meaning: only with Search by meaning on.
+		if (this.owner.meaning.available()) {
+			const m = this.card(body, {
+				icon: "brain",
+				name: "Find files by meaning",
+				desc: "Also finds pages that say it in other words. Off until you turn it on.",
+				aliases: "semantic meaning files pages",
+				off: !s.filesMeaning,
+			});
+			this.toggle(m.row, "filesMeaning");
+		}
+		const ocr = this.card(body, {
+			icon: "scan-text",
+			name: "Search text in scans and images",
+			desc: "Reads scanned PDF pages, screenshots and photos on this device. Turning it on shows what will be downloaded first.",
+			aliases: "ocr scan image photo screenshot",
+			off: !s.filesOcr,
+		});
+		if (s.filesOcr) this.button(ocr.row, "Languages…", () => this.ocrLanguages());
+		this.toggle(ocr.row, "filesOcr");
+		this.filesIndexCard(body);
+		const st = api.state();
+		const sk = this.filesSkipped;
+		if (!sk)
+			void api
+				.skipped()
+				.then((list) => {
+					const sync = list.filter((x) => x.reason === "sync").length;
+					this.filesSkipped = { skipped: list.length - sync, sync };
+					if (this.page === "files") this.redraw();
+				})
+				// The worker stopped (Files turned off): the card shows what it knew.
+				.catch(() => undefined);
+		const sum = this.card(body, {
+			icon: "file-warning",
+			name: "Skipped files",
+			desc: "",
+			aliases: "skipped never index retry password damaged",
+		});
+		const d =
+			sum.card.querySelector(".jet-set-desc") ??
+			sum.card.querySelector(".jet-set-text")?.createDiv({ cls: "jet-set-desc" });
+		const sd = (d as HTMLElement).createSpan({ cls: "fx-sum-d" });
+		const never = s.filesNever.length;
+		if (!sk) sd.appendText(st.skipped ? `${st.skipped.toLocaleString()} skipped.` : "Counting…");
+		else if (!sk.skipped && !never && !sk.sync) sd.appendText("None: every file is searchable.");
+		else {
+			sd.createEl("b", { text: `${sk.skipped.toLocaleString()} skipped` });
+			sd.appendText(`, ${never.toLocaleString()} never indexed, ${sk.sync.toLocaleString()} waiting for sync.`);
+		}
+		this.button(sum.row, "Review…", () => this.owner.openSkipped());
+	}
+
+	/** The Files index card: progress while it reads, its size with Clear, when it was updated. */
+	private filesIndexCard(body: HTMLElement): void {
+		const api = this.owner.filesApi;
+		const st = api.state();
+		const reading = st.phase !== "ready";
+		const c = this.card(body, {
+			icon: "database",
+			name: "Files index",
+			desc: reading
+				? `${st.phase === "rebuilding" ? "Rebuilding" : "Reading"} · ${st.done.toLocaleString()} of ${st.files.toLocaleString()} searchable`
+				: st.files
+					? `Ready · ${st.files.toLocaleString()} file${st.files === 1 ? "" : "s"}`
+					: "Not built yet",
+			aliases: "rebuild clear files index progress",
+		});
+		this.button(c.row, "Rebuild…", () => this.confirmBuild("rebuild"));
+		const o = c.opts();
+		if (reading) {
+			const ctl = settingRow(o, "Files");
+			const desc = ctl.parentElement
+				?.querySelector(".setting-item-info")
+				?.createDiv({ cls: "setting-item-description" });
+			if (desc) {
+				desc.appendText(`${st.done.toLocaleString()} of ${st.files.toLocaleString()}`);
+				const pct = st.files ? Math.floor((100 * st.done) / st.files) : 0;
+				const pr = desc.createDiv({ cls: "fx-pr" });
+				pr.createEl("progress", { cls: "fx-prog", attr: { value: String(pct), max: "100" } });
+				pr.createSpan({ cls: "fx-pct", text: `${pct}%` });
+				// A range only once there is enough to go on.
+				desc.createDiv({
+					cls: "fx-eta",
+					text:
+						st.done < 20 && pct < 5
+							? "counting…"
+							: "names are searchable already; text as each file is read",
+				});
+			}
+		}
+		const m = st.meaning;
+		if (m) {
+			// Find files by meaning: the pages given a meaning, in the background after their words.
+			const row = settingRow(o, "Meaning of pages");
+			const desc = row.parentElement
+				?.querySelector(".setting-item-info")
+				?.createDiv({ cls: "setting-item-description" });
+			if (desc) {
+				desc.appendText(`${m.pages.toLocaleString()} of ${m.allPages.toLocaleString()}`);
+				const left = Math.max(0, m.allPages - m.pages);
+				if (m.waiting > 0 && left > 0) {
+					const pct = m.allPages ? Math.floor((100 * m.pages) / m.allPages) : 0;
+					const pr = desc.createDiv({ cls: "fx-pr" });
+					pr.createEl("progress", { cls: "fx-prog", attr: { value: String(pct), max: "100" } });
+					pr.createSpan({ cls: "fx-pct", text: `${pct}%` });
+					desc.createDiv({ cls: "fx-eta", text: meaningEta(left) });
+				}
+			}
+		}
+		const oc = st.ocr;
+		if (oc && this.owner.data.settings.filesOcr) {
+			// Scan and image search: the pages and pictures read of all that need it, and what OCR does now.
+			const run = oc.run;
+			const all = oc.pages + oc.images;
+			const ctl = settingRow(o, "Text in scans and images");
+			const desc = ctl.parentElement
+				?.querySelector(".setting-item-info")
+				?.createDiv({ cls: "setting-item-description" });
+			if (desc) {
+				const what = oc.images ? (oc.pages ? "pages and images" : "images") : "pages";
+				desc.appendText(`${oc.done.toLocaleString()} of ${all.toLocaleString()} ${what}`);
+				const pct = all ? Math.floor((100 * oc.done) / all) : 0;
+				const working = !!run && oc.done < all;
+				if (working) {
+					const pr = desc.createDiv({ cls: "fx-pr" });
+					pr.createEl("progress", { cls: "fx-prog", attr: { value: String(pct), max: "100" } });
+					pr.createSpan({ cls: "fx-pct", text: `${pct}%` });
+				}
+				const eta = !run
+					? oc.done < all
+						? "starts with the next files search"
+						: ""
+					: run.missing
+						? "the downloads for these languages are missing"
+						: run.state === "paused"
+							? "paused"
+							: run.secondsLeft && oc.done < all
+								? `${spanText(run.secondsLeft)} left${run.state === "waiting" ? " · waits while you type" : ""}`
+								: "";
+				if (eta) desc.createDiv({ cls: "fx-eta", text: eta });
+			}
+			if (run?.missing) this.button(ctl, "Set up…", () => this.confirmOcr());
+			else if (run && oc.done < all)
+				this.button(ctl, run.state === "paused" ? "Resume" : "Pause", () => {
+					api.ocrPause(run.state !== "paused");
+					this.redraw();
+				});
+		}
+		this.button(
+			settingRow(o, "On this device", st.bytes ? `${sizeText(st.bytes)}, outside the vault` : "Nothing yet"),
+			"Clear",
+			() => void api.clear().then(() => this.redraw()),
+			"mod-warning",
+		);
+		const ago = (at: number): string => {
+			const sec = Math.max(0, Math.round((Date.now() - at) / 1000));
+			if (sec < 5) return "just now";
+			if (sec < 90) return `${sec} s ago`;
+			return sec < 5400 ? `${Math.round(sec / 60)} min ago` : new Date(at).toLocaleString();
+		};
+		settingRow(o, "Updated", st.updatedAt ? ago(st.updatedAt) : reading ? "Reading now" : "—");
+		if (!this.filesAsked) {
+			this.filesAsked = true;
+			void api.refresh().catch(() => undefined);
+		}
+	}
+
+	/** The state was asked for once per showing of the tab (it is then pushed while a build runs). */
+	private filesAsked = false;
+
+	/** Turning Files on, or Rebuild: the confirm with the work, the time and the disk first. */
+	private confirmBuild(mode: "first" | "rebuild"): void {
+		const s = this.owner.data.settings;
+		const api = this.owner.filesApi;
+		void api.estimate().then((estimate) => {
+			new BuildConfirm(this.app, {
+				mode,
+				estimate,
+				speed: s.filesSpeed,
+				setSpeed: (sp) => {
+					s.filesSpeed = sp;
+					this.owner.save();
+					this.owner.filesSettingsChanged("speed");
+				},
+				diskNow: api.state().bytes,
+				left: {
+					skipped: this.filesSkipped?.skipped ?? api.state().skipped,
+					never: s.filesNever.length,
+					folders: s.exclude.length,
+				},
+				setUpScans: () => this.setControlValue("filesOcr", true),
+				review: () => (mode === "first" ? this.openAt("advanced") : this.owner.openSkipped()),
+				start: (what) => {
+					if (mode === "first") {
+						s.files = true;
+						this.owner.save();
+						this.owner.setFiles(true);
+						this.redraw();
+						return;
+					}
+					void api.rebuild(what).then(() => this.redraw());
+				},
+			}).open();
+		});
+	}
+
+	/**
+	 * The check, made at the first confirm (never at start) and kept for the window's life once it found an
+	 * adapter: an answer that comes after a confirm stopped waiting serves the next one, so a slow first answer
+	 * does not keep full precision. An answer of none is asked again at the next confirm.
+	 */
+	private readonly gpuCheck = keptIfFound(probeHere);
+
+	/** Scan and image search: its confirm, with what was found and what is downloaded. */
+	private confirmOcr(): void {
+		const s = this.owner.data.settings;
+		const ocr = this.owner.ocr;
+		// From the running worker only: a confirm never waits for the index to open.
+		const files = this.owner.files;
+		const left = excluder(this.app, s.exclude);
+		const images = this.app.vault
+			.getFiles()
+			.filter((f) => IMAGE_EXTENSIONS.has(f.extension.toLowerCase()) && !left(f.path)).length;
+		const offer = async () => {
+			// Asked beside the counts, not after them: the confirm waits for the longer of the two only.
+			const check = this.gpu();
+			const sig = ocrSignature(langPlan(s.filesOcrLangs));
+			const todo = files?.client.running ? await within(files.ocrTodo(sig), ASK_MS, []) : [];
+			const pages = todo.filter((t) => !t.image).reduce((a, t) => a + t.pages.length, 0);
+			const [installed, gpu] = await Promise.all([ocr.installed().catch(() => new Set<string>()), check]);
+			const webgpu = gpu ? gpu.webgpu : typeof navigator !== "undefined" && "gpu" in navigator;
+			return ocrOffer({ pages, images }, s.filesOcrLangs, { installed, webgpu, set: offerSet(installed, gpu) });
+		};
+		new OcrConfirm(this.app, {
+			offer,
+			languages: (done) => this.ocrLanguages(done),
+			start: async (o, onProgress, signal) => {
+				if (o.packs.length) await ocr.install(o.packs, (p) => onProgress(p.done, p.total), signal);
+				s.filesOcr = true;
+				this.owner.save();
+				// Pictures come into the files index (their names at once, their text as OCR reads it).
+				this.owner.filesSettingsChanged("types");
+				this.owner.stopOcr();
+				this.owner.startOcr();
+				this.redraw();
+			},
+		}).open();
+	}
+
+	/** Languages… (the confirm, or the card while it is on): saved; when on, OCR starts again with them. */
+	private ocrLanguages(done?: () => void): void {
+		const s = this.owner.data.settings;
+		const files = this.owner.files;
+		// The languages the indexed words are written in, from the running worker only (never waited for long).
+		const found = files?.client.running ? within(files.langs(), ASK_MS, []) : Promise.resolve([]);
+		// Never waits for the WebGPU check: its sizes are those of the set installed, then of the check's answer.
+		const check = this.gpuCheck();
+		void Promise.all([this.owner.ocr.installed().catch(() => new Set<string>()), found.catch(() => [])]).then(
+			([installed, found]) =>
+				new OcrLangs(this.app, {
+					chosen: s.filesOcrLangs,
+					installed,
+					set: offerSet(installed, null),
+					later: check.then((gpu) => offerSet(installed, gpu)),
+					found,
+					save: (langs) => {
+						s.filesOcrLangs = ["en", ...langs.filter((l) => l !== "en")];
+						this.owner.save();
+						if (done) return done();
+						// On already: what the new languages need is downloaded after the confirm, only when no set
+						// installed reads them (the worker reads with either: none is downloaded for one it would rather have).
+						if (runSet(installed, langPlan(s.filesOcrLangs), null) === null) this.confirmOcr();
+						else {
+							this.owner.stopOcr();
+							this.owner.startOcr();
+						}
+					},
+				}).open(),
+		);
+	}
+
+	/**
+	 * This window's WebGPU, checked as the OCR worker checks its own (the same browser's), so no worker starts
+	 * for a confirm: it picks the set of PP-OCR packs offered. Null: no answer in time.
+	 */
+	private gpu(): Promise<GpuProbe | null> {
+		return within(this.gpuCheck(), GPU_ASK_MS, null);
+	}
+
 	// ── Index ──────────────────────────────────────────────────────────────────
 
 	private indexPage(body: HTMLElement): void {
@@ -1026,11 +1522,15 @@ export class JetSettingTab extends PluginSettingTab {
 			const r = change.getBoundingClientRect();
 			menu.showAtPosition({ x: r.left, y: r.bottom });
 		});
+		// With Files on, one list for folders and files (Never index): a file keeps its name.
+		const files = s.files;
 		const ex = this.card(body, {
 			icon: "folder-x",
-			name: "Folders to leave out",
-			desc: "Never searched. Obsidian's excluded files are left out too. Rebuild the index after changing.",
-			aliases: "exclude ignore",
+			name: files ? "Folders and files to leave out" : "Folders to leave out",
+			desc: files
+				? "Folders are never searched; a file keeps its name. Obsidian's excluded files are left out too."
+				: "Never searched. Obsidian's excluded files are left out too. Rebuild the index after changing.",
+			aliases: "exclude ignore never index",
 		});
 		this.button(ex.row, "Add folder", () =>
 			pickFolder(this.app, (r) => {
@@ -1039,19 +1539,43 @@ export class JetSettingTab extends PluginSettingTab {
 				this.redraw();
 			}),
 		);
+		if (files)
+			this.button(ex.row, "Add file", () =>
+				new FilePick(
+					this.app,
+					(f) => void this.owner.filesApi.never([f.path]).then(() => this.redraw()),
+				).open(),
+			);
 		const o = ex.opts();
-		if (!s.exclude.length) settingRow(o, "No folders left out.");
-		for (const path of s.exclude) {
-			const x = settingRow(o, path).createEl("button", {
-				cls: "clickable-icon",
-				attr: { "aria-label": `Search ${path} again` },
-			});
+		if (files) o.addClass("fx-list");
+		if (!s.exclude.length && !(files && s.filesNever.length))
+			settingRow(o, files ? "No folders or files left out." : "No folders left out.");
+		const line = (path: string, kind: "folder" | "file", date: string, back: () => void): void => {
+			const r = o.createDiv({ cls: "setting-item" });
+			const info = r.createDiv({ cls: "setting-item-info" });
+			const name = info.createDiv({ cls: "setting-item-name" });
+			if (files) name.createSpan({ cls: "fx-pill", text: kind });
+			name.appendText(path);
+			if (date) info.createDiv({ cls: "setting-item-description", text: date });
+			const x = r
+				.createDiv({ cls: "setting-item-control" })
+				.createEl("button", { cls: "clickable-icon", attr: { "aria-label": `Search ${path} again` } });
 			setIcon(x, "x");
-			x.addEventListener("click", () => {
+			x.addEventListener("click", back);
+		};
+		for (const path of s.exclude)
+			line(path, "folder", "", () => {
 				this.setControlValue("exclude", s.exclude.filter((p) => p !== path).join("\n"));
 				this.redraw();
 			});
-		}
+		if (files)
+			for (const r of s.filesNever)
+				line(
+					r.path,
+					"file",
+					new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short" }),
+					() => void this.owner.filesApi.unnever([r.path]).then(() => this.redraw()),
+				);
 		const support = this.card(body, {
 			icon: "life-buoy",
 			name: "Report issue",

@@ -14,6 +14,7 @@
  * shared, and scored once per query. A keystroke allocates only its parsed words and the hits it returns.
  */
 import { noTypos } from "../engine/analyzer";
+import { StringTerms } from "../engine/terms";
 import { lowerBound, typoBudget, typoMatches } from "../engine/typos";
 import { bitOf, fold, type Folded, foldWord, hasCjk, PART_END, STRONG, TOKEN_END, WORD } from "./fold";
 
@@ -29,6 +30,11 @@ export type NameHit = {
 	ranges: Array<[number, number]>;
 	/** The typed text equals the name or an alias (ignoring case, accents and punctuation). */
 	exact: boolean;
+	/**
+	 * Some word matched only by a near spelling or by scattered letters (form in "Ideas for the server"):
+	 * a guess, which a row with the word as typed goes before.
+	 */
+	near: boolean;
 };
 
 /** Match kinds, best first; each word scores its tier plus 0–99 within it. */
@@ -97,6 +103,8 @@ type Word = {
 	cjk: boolean;
 	/** Vocabulary words within the typo budget (see `NameIndex.markTypos`), or null. */
 	marks: Uint8Array | null;
+	/** Typed whole (a space after it): a longer name word that only starts with it is a guess for a short one. */
+	complete?: boolean;
 };
 
 const clamp = (s: number): number => (s < 0 ? 0 : s > 99 ? 99 : s);
@@ -306,6 +314,29 @@ const score = (t: Text, w: Word, rec: number[] | null): number => {
 	return -1;
 };
 
+/**
+ * Whether a word matched a name only as a guess: by scattered letters, or by a near spelling that is not
+ * the word with letters more or fewer at its end (trip for trips is its form, not a guess). Pushes its run.
+ */
+const guessed = (t: Text, w: Word, rec: number[]): boolean => {
+	const at = rec.length;
+	const s = score(t, w, rec);
+	// Scattered letters that are also a near spelling of a whole word (kyto for Kyoto): the word is marked
+	// whole, not in pieces.
+	if (s < SUBSTRING && w.marks && rec.length - at > 2) {
+		const whole: number[] = [];
+		if (typo(t, w.marks, w.text.length, whole) >= 0) rec.splice(at, rec.length - at, ...whole);
+	}
+	// A short word typed whole, at the start of a longer one (cat in Catan, un in Unclog): a guess.
+	if (s >= PREFIX && s < EXACT) return w.complete === true && !w.cjk && w.text.length <= 4;
+	if (s >= PREFIX) return false;
+	// Inside another word (cast in Podcasts): a guess, but in Chinese or Japanese, where words are not spaced.
+	if (s >= SUBSTRING) return !w.cjk;
+	if (rec.length - at !== 2) return true;
+	const span = t.sq.slice(rec[at], rec[at + 1]);
+	return !(span.length >= 4 && (w.text.startsWith(span) || span.startsWith(w.text)));
+};
+
 /** Every word's score in a name or alias summed with its bias, or -Infinity; word scores go to `out`. */
 const scoreAll = (t: Text, words: readonly Word[], out: Float64Array | null): number => {
 	let s = t.bias;
@@ -493,9 +524,11 @@ export class NameIndex {
 		const limit = Math.min(Math.floor(opts.limit ?? DEFAULT_LIMIT), this.entries.length);
 		if (!(limit > 0)) return [];
 		const words: Word[] = [];
-		for (const raw of query.split(/\s+/)) {
+		const raws = query.split(/\s+/);
+		for (const [i, raw] of raws.entries()) {
 			const text = raw ? foldWord(raw) : "";
-			if (text) words.push(makeWord(text));
+			// A word followed by a space is typed whole.
+			if (text) words.push({ ...makeWord(text), complete: i < raws.length - 1 });
 		}
 		if (!words.length) return [];
 		const joined = words.map((w) => w.text).join("");
@@ -619,7 +652,7 @@ export class NameIndex {
 			w.marks = null;
 			const budget = w.cjk || noTypos(w.text) ? 0 : typoBudget(w.text);
 			if (!budget) continue;
-			const found = typoMatches(this.sorted, w.text, budget, {
+			const found = typoMatches(new StringTerms(this.sorted), w.text, budget, {
 				fuzzyPrefix: true,
 				prefixBudget: 1,
 				limit: TYPO_LIMIT,
@@ -735,7 +768,13 @@ export class NameIndex {
 			const exact = this.hExact[h] === 1;
 			const raw: Array<[number, number]> = [];
 			let text = e.path;
+			let near = false;
 			if (field === PATH) {
+				const base = e.base;
+				near = words.some((w) => {
+					const sd = e.dir ? score(e.dir, w, null) : -1;
+					return Math.max(sd, base ? score(base, w, null) : -1) < (w.cjk ? SUBSTRING : PREFIX);
+				});
 				const recDir: number[] = [];
 				const recBase: number[] = [];
 				this.pathScore(e, words, false, recDir, recBase);
@@ -745,7 +784,7 @@ export class NameIndex {
 				const t = (field === 0 ? e.name : e.aliases[field - 1]) as Text;
 				const rec: number[] = [];
 				if (exact) score(t, whole, rec);
-				else for (const w of words) score(t, w, rec);
+				else for (const w of words) near = guessed(t, w, rec) || near;
 				toRanges(t, rec, 0, raw);
 				text = t.text;
 			}
@@ -756,6 +795,7 @@ export class NameIndex {
 				text,
 				ranges: merged(raw),
 				exact,
+				near,
 			};
 		});
 	}
