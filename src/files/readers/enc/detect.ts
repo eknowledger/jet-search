@@ -126,7 +126,26 @@ const unpack = (packed: string): { lang: string; script: string; map: Map<number
 	return { lang, script, map };
 };
 
-const buildModels = (): Models => {
+const TD_OK = new Map<string, boolean>();
+const isTextDecoderLabel = (l: string): boolean => {
+	let r = TD_OK.get(l);
+	if (r === undefined) {
+		try {
+			new TextDecoder(l);
+			r = true;
+		} catch {
+			r = false;
+		}
+		TD_OK.set(l, r);
+	}
+	return r;
+};
+
+/**
+ * Builds the models. `decodable` tells whether this runtime's TextDecoder knows a label: a single-byte
+ * encoding it lacks (Node 22 has no iso-8859-16; Obsidian has them all) is left out of detection, not a failure.
+ */
+export const buildModels = (decodable: (label: string) => boolean = isTextDecoderLabel): Models => {
 	const langs: Record<string, LangModel[]> = {};
 	for (const p of LANGUAGE_MODELS) {
 		const { lang, script, map } = unpack(p);
@@ -148,7 +167,8 @@ const buildModels = (): Models => {
 	}
 	const dec = new Map<string, Decoder>();
 	const high = Uint8Array.from({ length: 128 }, (_, i) => 128 + i);
-	for (const l of WH_SB) dec.set(l, { kind: "sb", table: Array.from(new TextDecoder(l).decode(high)) });
+	for (const l of WH_SB)
+		if (decodable(l)) dec.set(l, { kind: "sb", table: Array.from(new TextDecoder(l).decode(high)) });
 	for (const l of NOWH) dec.set(l, { kind: "sb", table: Array.from(DOS_TABLES[l] ?? "") });
 	for (const l of MB) dec.set(l, { kind: "mb" });
 	return { langs, unions, dec };
@@ -341,21 +361,6 @@ export const detect = (M: Models, bytes: Uint8Array, opts: DetectOptions = {}): 
 	const first = out[0]!;
 	const second = out[1];
 	return { kind: "legacy", best: first.enc, margin: second ? second.cost - first.cost : null, ranked: out };
-};
-
-const TD_OK = new Map<string, boolean>();
-const isTextDecoderLabel = (l: string): boolean => {
-	let r = TD_OK.get(l);
-	if (r === undefined) {
-		try {
-			new TextDecoder(l);
-			r = true;
-		} catch {
-			r = false;
-		}
-		TD_OK.set(l, r);
-	}
-	return r;
 };
 
 /** Decodes a whole file with a label from `detect`: TextDecoder labels directly, the DOS and old Mac pages through the tables. */

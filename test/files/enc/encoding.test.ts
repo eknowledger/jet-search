@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildModels } from "../../../src/files/readers/enc/detect";
 import {
 	cpToLabel,
 	decodeBytes,
@@ -131,7 +132,22 @@ describe("the detector", () => {
 		const n = Object.values(M.langs).reduce((s, a) => s + a.length, 0);
 		expect(n).toBe(46);
 		expect(Object.keys(M.langs).sort()).toEqual(["arb", "cyr", "grk", "han", "heb", "lat", "tha"].sort());
-		expect(M.dec.size).toBe(27 + 18 + 5);
+		// the TextDecoder labels this runtime knows (all 27 in Obsidian), the 18 tables and the 5 multi-byte
+		const known = [...M.dec.keys()].filter((l) => M.dec.get(l)!.kind === "sb").length - 18;
+		expect(known).toBeGreaterThanOrEqual(26);
+		expect(M.dec.size).toBe(known + 18 + 5);
+	});
+	it("leaves out a single-byte encoding the runtime's TextDecoder lacks, and still detects the others", () => {
+		const knows = (l: string): boolean => l !== "iso-8859-16" && l !== "windows-1250";
+		const M = buildModels(knows);
+		expect(M.dec.has("iso-8859-16")).toBe(false);
+		expect(M.dec.has("windows-1250")).toBe(false);
+		expect(M.dec.has("windows-1252")).toBe(true);
+		const fr = encodeLegacy(
+			"Le café de la gare était fermé, déjà, à côté du théâtre où il a été élevé.",
+			"windows-1252",
+		);
+		expect(detect(M, fr).best).toBe("windows-1252");
 	});
 	it("says binary for NUL bytes that are not UTF-16", () => {
 		const b = Uint8Array.of(0x50, 0, 0, 0, 0x41, 0x99, 0, 7, 0xff, 0, 0, 0x10);
