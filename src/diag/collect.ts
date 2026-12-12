@@ -129,7 +129,6 @@ export const collect = (plugin: JetSearchPlugin, now = Date.now(), opts: ReportO
 			tapKey: s.tapKey,
 			tapMs: s.shiftInterval,
 			tapOwner: owner,
-			standIns: keys.standIns,
 			windowsWatched: keys.windowsWatched,
 			windowsOpen: keys.windowsOpen,
 		},

@@ -22,8 +22,6 @@ export type JadeHost = {
 	tapKey(): string;
 	/** The double tap as hints write it (⇧⇧), or null when off. */
 	tapLabel?(): string | null;
-	/** Other command ids that open Jet now (Omnisearch's, while Jet stands in for it). */
-	aliases(): string[];
 };
 
 const OPEN = "jet-search:open";
@@ -64,7 +62,7 @@ export class JadeLink {
 	jadeTap(): string | null {
 		const p = this.partner;
 		if (!p?.active || !this.taps) return null;
-		const code = [OPEN, ...this.host.aliases()].map((c) => p.commands.tapFor(c)).find((c) => !!c);
+		const code = p.commands.tapFor(OPEN);
 		return code ? code.replace(/(Left|Right)$/, "") : null;
 	}
 
@@ -143,8 +141,7 @@ export class JadeLink {
 			const owned = codesOf(key).find((c) => p.commands.owns(c));
 			// Jade remembers the answer; an offer for a tap that already opens Jet is never made.
 			// The Shift tap Jade owns, not any tap: Ctrl-Ctrl opening Jet leaves Shift-Shift elsewhere.
-			const opensJet = [OPEN, ...this.host.aliases()].some((c) => p.commands.tapFor(c) === owned);
-			if (owned && !opensJet) p.commands.offerTap(owned, OPEN, "Jet Search");
+			if (owned && p.commands.tapFor(OPEN) !== owned) p.commands.offerTap(owned, OPEN, "Jet Search");
 		}
 		if (has("surface"))
 			p.surface.add({

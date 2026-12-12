@@ -58,7 +58,6 @@ export const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({
 		tapKey: "Shift",
 		tapMs: 350,
 		tapOwner: "obsidian-doubleshift",
-		standIns: 2,
 		windowsWatched: 1,
 		windowsOpen: 1,
 	},
@@ -87,7 +86,7 @@ export const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({
 		recentSearches: 10,
 		openedNotes: 340,
 	},
-	internals: { found: 11, of: 11, missing: [] },
+	internals: { found: 8, of: 8, missing: [] },
 	problems: [],
 	...over,
 });

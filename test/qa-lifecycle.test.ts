@@ -138,7 +138,7 @@ const make = (opts: { data?: unknown; jade?: unknown } = {}) => {
 	const ready = (): void => {
 		for (const cb of app.workspace.layoutReadyCallbacks.splice(0)) cb();
 	};
-	return { app, plugin, commands, registry, plugins, emit, ready, saved: () => saved };
+	return { app, plugin, commands, emit, ready, saved: () => saved };
 };
 
 /** Two clean taps of Shift in this document. */
@@ -200,11 +200,11 @@ describe("QA lifecycle: nothing of Jet runs after it is turned off", () => {
 		}).toEqual({ lastEvent: "jet-search:off", commands: [], waitingForLayout: 0 });
 	});
 
-	it("the layout gets ready after Jet was turned off: no key listener, no Jade partner, no stand-in ids", async () => {
+	it("the layout gets ready after Jet was turned off: no key listener, no Jade partner", async () => {
 		vi.useFakeTimers();
 		const join = vi.fn(() => partnerStub());
 		const jade = { api: { version: 0, features: ["hub"], join } };
-		const { plugin, ready, commands } = make({ data: { indexedAt: 1 }, jade });
+		const { plugin, ready } = make({ data: { indexedAt: 1 }, jade });
 		await plugin.onload();
 		plugin.unload();
 		const added = vi.spyOn(document, "addEventListener");
@@ -214,8 +214,7 @@ describe("QA lifecycle: nothing of Jet runs after it is turned off", () => {
 			expect({
 				joins: join.mock.calls.length,
 				keyListeners: added.mock.calls.filter((c) => c[0] === "keyup" || c[0] === "keydown").length,
-				standIn: "omnisearch:show-modal" in commands,
-			}).toEqual({ joins: 0, keyListeners: 0, standIn: false });
+			}).toEqual({ joins: 0, keyListeners: 0 });
 		} finally {
 			// Undo what the dead plugin registered, so its key listeners do not answer later tests.
 			plugin.unload();
@@ -264,105 +263,6 @@ describe("QA lifecycle: an engine that is too old", () => {
 		} finally {
 			Array.prototype.at = real;
 		}
-	});
-});
-
-describe("QA lifecycle: Omnisearch's ids", () => {
-	it("Omnisearch turned off after Jet started (the day-one migration): Jet takes its ids, so bindings to them open Jet", async () => {
-		vi.useFakeTimers();
-		const { plugin, ready, commands, registry, plugins, emit } = make({ data: { indexedAt: 1 } });
-		plugins.omnisearch = {};
-		const open = { id: "omnisearch:show-modal", name: "Omnisearch: Vault search", callback: () => {} };
-		const inFile = { id: "omnisearch:show-modal-infile", name: "Omnisearch: In-file search", callback: () => {} };
-		registry.addCommand(open);
-		registry.addCommand(inFile);
-		await plugin.onload();
-		ready();
-		await vi.advanceTimersByTimeAsync(1);
-		expect(commands["omnisearch:show-modal"]).toBe(open);
-		// Omnisearch is turned off: Obsidian removes its commands. Some time and a layout change pass.
-		delete plugins.omnisearch;
-		registry.removeCommand(open.id);
-		registry.removeCommand(inFile.id);
-		emit("layout-change");
-		await vi.advanceTimersByTimeAsync(10_000);
-		expect([commands["omnisearch:show-modal"]?.name, commands["omnisearch:show-modal-infile"]?.name]).toEqual([
-			"Jet Search: Search notes (Omnisearch's shortcut)",
-			"Jet Search: Search in this note (Omnisearch's shortcut)",
-		]);
-	});
-
-	/** Omnisearch was on when Jet started, then turned off in Settings: no layout change follows. */
-	const omnisearchWentOff = async () => {
-		vi.useFakeTimers();
-		const made = make({ data: { indexedAt: 1 } });
-		made.plugins.omnisearch = {};
-		const open = { id: "omnisearch:show-modal", name: "Omnisearch: Vault search", callback: () => {} };
-		const inFile = { id: "omnisearch:show-modal-infile", name: "Omnisearch: In-file search", callback: () => {} };
-		made.registry.addCommand(open);
-		made.registry.addCommand(inFile);
-		await made.plugin.onload();
-		made.ready();
-		await vi.advanceTimersByTimeAsync(1);
-		delete made.plugins.omnisearch;
-		made.registry.removeCommand(open.id);
-		made.registry.removeCommand(inFile.id);
-		return made;
-	};
-	const taken = (commands: Record<string, { name: string }>): boolean =>
-		commands["omnisearch:show-modal"]?.name === "Jet Search: Search notes (Omnisearch's shortcut)" &&
-		commands["omnisearch:show-modal-infile"]?.name === "Jet Search: Search in this note (Omnisearch's shortcut)";
-
-	it("Omnisearch turned off in Settings, no layout change after: the first tap of Shift takes its ids, so a double Shift bound to them works", async () => {
-		const { commands } = await omnisearchWentOff();
-		expect(taken(commands)).toBe(false);
-		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", code: "ShiftLeft" }));
-		document.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", code: "ShiftLeft" }));
-		expect(taken(commands)).toBe(true);
-	});
-
-	it("a hotkey chord takes the ids before Obsidian looks for the command, so the first press works", async () => {
-		const { commands } = await omnisearchWentOff();
-		document.dispatchEvent(new KeyboardEvent("keydown", { key: "o", code: "KeyO", metaKey: true }));
-		expect(taken(commands)).toBe(true);
-	});
-
-	it("a plain letter takes nothing and does no work", async () => {
-		const { commands } = await omnisearchWentOff();
-		document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA" }));
-		document.dispatchEvent(new KeyboardEvent("keyup", { key: "a", code: "KeyA" }));
-		expect(taken(commands)).toBe(false);
-	});
-
-	it("while Omnisearch is on, a Shift tap or a chord leaves its commands alone", async () => {
-		vi.useFakeTimers();
-		const { plugin, ready, commands, registry, plugins } = make({ data: { indexedAt: 1 } });
-		plugins.omnisearch = {};
-		const open = { id: "omnisearch:show-modal", name: "Omnisearch: Vault search", callback: () => {} };
-		registry.addCommand(open);
-		await plugin.onload();
-		ready();
-		await vi.advanceTimersByTimeAsync(1);
-		document.dispatchEvent(new KeyboardEvent("keydown", { key: "o", code: "KeyO", metaKey: true }));
-		document.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", code: "ShiftLeft" }));
-		expect(commands["omnisearch:show-modal"]).toBe(open);
-	});
-
-	it("turned off after Omnisearch came on, Jet leaves Omnisearch's own commands in place", async () => {
-		vi.useFakeTimers();
-		const { plugin, ready, commands, registry, plugins } = make({ data: { indexedAt: 1 } });
-		await plugin.onload();
-		ready();
-		await vi.advanceTimersByTimeAsync(1);
-		expect(commands["omnisearch:show-modal"]?.name).toBe("Jet Search: Search notes (Omnisearch's shortcut)");
-		// Omnisearch is turned on: Obsidian's addCommand puts its commands under the same ids.
-		plugins.omnisearch = {};
-		const open = { id: "omnisearch:show-modal", name: "Omnisearch: Vault search", callback: () => {} };
-		const inFile = { id: "omnisearch:show-modal-infile", name: "Omnisearch: In-file search", callback: () => {} };
-		registry.addCommand(open);
-		registry.addCommand(inFile);
-		plugin.unload();
-		expect([commands["omnisearch:show-modal"], commands["omnisearch:show-modal-infile"]]).toEqual([open, inFile]);
 	});
 });
 
@@ -518,7 +418,6 @@ describe("QA lifecycle: Jade's partner API", () => {
 			excerpts: { get: () => true, set: () => {} },
 			persist: { get: () => false, set: () => {} },
 			tapKey: () => "Shift",
-			aliases: () => ["omnisearch:show-modal"],
 		});
 		link.start();
 		// Jet's own detector stands down (Jade owns Shift), so Shift-Shift runs the command palette for good.

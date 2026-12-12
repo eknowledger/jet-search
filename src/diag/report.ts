@@ -62,7 +62,6 @@ export type Snapshot = {
 		tapMs: number;
 		/** The id of the plugin that handles that double tap instead, if any. */
 		tapOwner: string | null;
-		standIns: number;
 		windowsWatched: number;
 		windowsOpen: number;
 	};
@@ -330,7 +329,7 @@ export const buildReport = (s: Snapshot): Section[] => {
 		ln(
 			`hotkeys: search ${o.hotkeys.search ?? "not set"}, in this note ${o.hotkeys.inNote ?? "not set"}; double tap ${o.tapKey === "off" ? "off" : `${o.tapKey} ${o.tapMs} ms`}`,
 		),
-		ln(`windows watched ${o.windowsWatched} of ${o.windowsOpen}, stand-in commands ${o.standIns}`),
+		ln(`windows watched ${o.windowsWatched} of ${o.windowsOpen}`),
 		...(o.tapKey !== "off" && o.tapOwner ? [ln(`double tap handled by another plugin: ${o.tapOwner}`, true)] : []),
 	);
 

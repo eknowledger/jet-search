@@ -70,7 +70,6 @@ const setup = (jade: ReturnType<typeof fakeJade> | null, tapKey = "Shift") => {
 		persist: { get: () => false, set: () => {} },
 		tapKey: () => tapKey,
 		tapLabel: () => (tapKey === "off" ? null : "⇧⇧"),
-		aliases: () => ["omnisearch:show-modal"],
 	});
 	return { link, handlers, opened, excerpts: () => excerpts };
 };
@@ -143,13 +142,10 @@ describe("Search beside the J and one Shift-Shift owner", () => {
 		expect(jade.offers).toEqual([["ShiftLeft", "jet-search:open", "Jet Search"]]);
 	});
 
-	it("no offer when the tap already opens Jet (itself or Omnisearch's id), or when Jet's double Shift is off", () => {
+	it("no offer when the tap already opens Jet, or when Jet's double Shift is off", () => {
 		const a = fakeJade({ features: ["commands.tap"], taps: { ShiftLeft: "jet-search:open" } });
 		setup(a).link.start();
 		expect(a.offers).toEqual([]);
-		const o = fakeJade({ features: ["commands.tap"], taps: { ShiftLeft: "omnisearch:show-modal" } });
-		setup(o).link.start();
-		expect(o.offers).toEqual([]);
 		const b = fakeJade({ features: ["commands.tap"], taps: { ShiftLeft: "command-palette:open" } });
 		setup(b, "off").link.start();
 		expect(b.offers).toEqual([]);
@@ -160,7 +156,7 @@ describe("Search beside the J and one Shift-Shift owner", () => {
 		const s = setup(a, "Control");
 		s.link.start();
 		expect(s.link.jadeTap()).toBe("Shift");
-		const o = fakeJade({ features: ["commands.tap"], taps: { ControlRight: "omnisearch:show-modal" } });
+		const o = fakeJade({ features: ["commands.tap"], taps: { ControlRight: "jet-search:open" } });
 		const t = setup(o);
 		t.link.start();
 		expect(t.link.jadeTap()).toBe("Control");

@@ -1,4 +1,4 @@
-import { type Command, debounce, MarkdownView, Notice, Platform, Plugin, TFile } from "obsidian";
+import { debounce, MarkdownView, Notice, Platform, Plugin, TFile } from "obsidian";
 import { MINIMUM, missingFeature } from "./compat";
 import { BUILD_ID } from "./build-id";
 import { type JetData, movePath, normalizeData, recordOpen } from "./data";
@@ -11,7 +11,7 @@ import { MODEL } from "./meaning/model";
 import { importJadeSearch } from "./migrate";
 import { Cancelled, Feeder } from "./index/feeder";
 import { indexStatus, rebuild } from "./index-status";
-import { addCommandAs, commandAt, hasCommand, plugin, removeCommand, tapOwnedElsewhere, vaultId } from "./internals";
+import { tapOwnedElsewhere, vaultId } from "./internals";
 import { InNoteHost } from "./innote";
 import { JetModal } from "./modal/jet-modal";
 import { forgetThemeMark } from "./modal/theme-mark";
@@ -53,8 +53,6 @@ const FIRST_BUILD_DELAY_MS = 3000;
 /** The worker stops after this long without a search; the next search reloads it. */
 const SLEEP_AFTER_MS = 10 * 60_000;
 
-/** Omnisearch's command ids, which Jet answers while Omnisearch is off. */
-const STAND_INS = { open: "omnisearch:show-modal", inNote: "omnisearch:show-modal-infile" } as const;
 /** About how many characters of a file's page the preview shows around the words (a row's line is about 160). */
 const PREVIEW_PAGE_CHARS = 1600;
 
@@ -88,8 +86,6 @@ export default class JetSearchPlugin extends Plugin {
 	/** Each scope's ambiguity, measured on demand; forgotten when scopes change. */
 	private readonly ambiguities = new Map<string, { name: string; value: number; outside: number }>();
 	private readonly measuring = new Set<string>();
-	/** The Omnisearch ids Jet stands in for now, with the command it put there. */
-	private readonly standIns = new Map<string, Command>();
 	/** The windows whose keys are watched for the double tap, and how to let each go. */
 	private readonly watched = new Map<Document, () => void>();
 	/** Set first thing at unload; `built` once onload has made everything onunload stops. */
@@ -307,7 +303,6 @@ export default class JetSearchPlugin extends Plugin {
 		this.register(() => later !== null && window.clearTimeout(later));
 		this.built = true;
 		// Jade's search module steps aside while Jet is on, and comes back when it goes.
-		// Said before listen(): Jade frees the Omnisearch ids on its next tick, then Jet takes them.
 		this.app.workspace.trigger("jet-search:on");
 		this.app.workspace.onLayoutReady(() => this.listen());
 	}
@@ -332,9 +327,6 @@ export default class JetSearchPlugin extends Plugin {
 		if (!this.built) return;
 		// A change still waiting is written now, not a second later from a plugin that is gone.
 		this.save.run();
-		// Only the ids that still hold Jet's command: Omnisearch, turned on since, keeps its own.
-		for (const [id, cmd] of this.standIns) if (commandAt(this.app, id) === cmd) removeCommand(this.app, id);
-		this.standIns.clear();
 		this.modal?.close();
 		this.support?.close();
 		this.feeder.stop();
@@ -380,9 +372,8 @@ export default class JetSearchPlugin extends Plugin {
 	}
 
 	/** What the support info says about Jet's keys and windows. */
-	keyFacts(): { standIns: number; windowsWatched: number; windowsOpen: number } {
-		const held = [...this.standIns].filter(([id, cmd]) => commandAt(this.app, id) === cmd).length;
-		return { standIns: held, windowsWatched: this.watched.size, windowsOpen: this.openDocs().size };
+	keyFacts(): { windowsWatched: number; windowsOpen: number } {
+		return { windowsWatched: this.watched.size, windowsOpen: this.openDocs().size };
 	}
 
 	/** A search is coming: keep the worker awake, and let it sleep after a quiet while. */
@@ -445,7 +436,7 @@ export default class JetSearchPlugin extends Plugin {
 		}
 	}
 
-	/** Open Jet (from the command, Shift-Shift or a stand-in id); a short selection in the editor prefills it. */
+	/** Open Jet (from the command or Shift-Shift); a short selection in the editor prefills it. */
 	open(text = this.selection()): void {
 		// Open already with a scope: the same keys widen the search instead.
 		// With nothing to widen, the search you typed stays.
@@ -494,11 +485,6 @@ export default class JetSearchPlugin extends Plugin {
 		if (trace.on) trace.add(KIND.mark, 0, 0, 0, 0, 0, "layout ready");
 		// The layout got ready after Jet was turned off (Obsidian's startup queue): nothing to do.
 		if (this.unloaded) return;
-		// Stand-ins for Omnisearch's ids, so its hotkeys and double-Shift bindings open Jet.
-		// A tick later: Jet turned on while Jade's search runs, Jade frees the ids first (they are its stand-ins too).
-		// Checked again on layout changes: Omnisearch turned off after Jet started frees them.
-		const standIns = window.setTimeout(() => this.standIn(), 0);
-		this.register(() => window.clearTimeout(standIns));
 		// Shift-Shift, unless another plugin already owns double Shift.
 		const tap = new DoubleTap(
 			() => this.data.settings.shiftInterval,
@@ -508,15 +494,8 @@ export default class JetSearchPlugin extends Plugin {
 		const watch = (doc: Document): void => {
 			if (watched.has(doc)) return;
 			const win: EventTarget = doc.defaultView ?? window;
-			const down = (e: KeyboardEvent): void => {
-				// A hotkey chord: Omnisearch's ids are checked before Obsidian looks for the command, so a hotkey bound to
-				// one opens Jet at the first press after Omnisearch was turned off (no event says so, and a plain key does no work).
-				if (e.ctrlKey || e.metaKey || e.altKey) this.standIn();
-				tap.keydown(e.key, e.repeat, e.timeStamp);
-			};
+			const down = (e: KeyboardEvent): void => tap.keydown(e.key, e.repeat, e.timeStamp);
 			const up = (e: KeyboardEvent): void => {
-				// The first tap of a double tap bound to one of those ids, for the same reason.
-				if (e.key === this.data.settings.tapKey) this.standIn();
 				if (!tap.keyup(e.key, e.timeStamp)) return;
 				// One owner: Jade says whether it owns a double Shift; else its settings are read.
 				const k = this.data.settings.tapKey;
@@ -544,7 +523,7 @@ export default class JetSearchPlugin extends Plugin {
 		});
 		// Every window with a leaf is watched: popouts already open when Jet starts too,
 		// and a closed one is let go of at once. One layout-change listener does it all,
-		// and checks Omnisearch's ids again, within the start budget of 9 listeners.
+		// within the start budget of 9 listeners.
 		const windows = (): void => {
 			const docs = this.openDocs();
 			for (const d of docs) watch(d);
@@ -555,12 +534,7 @@ export default class JetSearchPlugin extends Plugin {
 				}
 		};
 		windows();
-		this.registerEvent(
-			this.app.workspace.on("layout-change", () => {
-				windows();
-				this.standIn();
-			}),
-		);
+		this.registerEvent(this.app.workspace.on("layout-change", windows));
 		// A theme or its mode changed: Jet's marks measure its highlight again.
 		this.registerEvent(this.app.workspace.on("css-change", forgetThemeMark));
 		// Recents and frecency: every note opened, however it was opened.
@@ -681,7 +655,6 @@ export default class JetSearchPlugin extends Plugin {
 			},
 			tapKey: () => this.data.settings.tapKey,
 			tapLabel: () => tapLabel(this.data.settings.tapKey),
-			aliases: () => (plugin(this.app, "omnisearch") ? [] : [STAND_INS.open]),
 		});
 		// Last, and never in the way: a Jade that throws must not stop Jet listening.
 		try {
@@ -931,18 +904,5 @@ export default class JetSearchPlugin extends Plugin {
 		if (this.files) return;
 		this.files = this.newFiles();
 		void this.files.catchUp().catch((e: unknown) => noted("files.catch-up", e));
-	}
-
-	/** Omnisearch's ids, taken while nothing holds them (Omnisearch off). */
-	private standIn(): void {
-		if (this.unloaded || plugin(this.app, "omnisearch")) return;
-		const take = (id: string, name: string, run: () => void): void => {
-			if (hasCommand(this.app, id)) return;
-			const cmd: Command = { id, name, callback: run };
-			if (addCommandAs(this.app, cmd)) this.standIns.set(id, cmd);
-		};
-		// Named apart from Jet's own two, so the palette and the Hotkeys page do not list them twice.
-		take(STAND_INS.open, "Jet Search: Search notes (Omnisearch's shortcut)", () => this.open());
-		take(STAND_INS.inNote, "Jet Search: Search in this note (Omnisearch's shortcut)", () => this.openInNote());
 	}
 }

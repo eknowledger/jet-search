@@ -437,33 +437,6 @@ describe("the support info", () => {
 		expect(snap.scopes.count).toBe(1);
 	});
 
-	it("counts only the commands Jet still holds for other plugins, not ones another plugin took over", async () => {
-		const app = new App();
-		Object.assign(app.workspace, { on: () => ({ off: () => {} }) });
-		Object.assign(app.metadataCache, { on: () => ({ off: () => {} }) });
-		const commands: Record<string, { id: string; name: string }> = {};
-		Object.assign(app, {
-			commands: {
-				commands,
-				addCommand: (c: { id: string; name: string }) => (commands[c.id] = c),
-				removeCommand: (id: string) => delete commands[id],
-			},
-			plugins: { plugins: {}, enabledPlugins: new Set<string>() },
-		});
-		const plugin = new JetSearchPlugin(app as never, manifest as never);
-		Object.assign(plugin, { loadData: async () => ({ indexedAt: 1 }), saveData: async () => {} });
-		await plugin.onload();
-		for (const cb of app.workspace.layoutReadyCallbacks.splice(0)) cb();
-		await new Promise((r) => setTimeout(r, 5));
-		expect(collect(plugin).open.standIns).toBe(2);
-		// Another plugin registers the same ids after Jet did (it loaded later): they are no longer Jet's.
-		commands["omnisearch:show-modal"] = { id: "omnisearch:show-modal", name: "Omnisearch: Vault search" };
-		expect(collect(plugin).open.standIns).toBe(1);
-		delete commands["omnisearch:show-modal-infile"];
-		expect(collect(plugin).open.standIns).toBe(0);
-		plugin.unload();
-	});
-
 	it("fills in the index's size and age when a running worker answers, without waking a sleeping one", async () => {
 		const { plugin } = make();
 		await plugin.onload();

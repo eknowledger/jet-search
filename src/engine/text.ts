@@ -3,7 +3,7 @@
  * Pure functions: they run in the worker and in tests.
  */
 
-/** Lower case, accents removed (é → e), as Omnisearch with "ignore diacritics". */
+/** Lower case, accents removed (é → e), so "café" and "cafe" are one word. */
 export const normalize = (s: string): string =>
 	s
 		.normalize("NFKD")
@@ -20,7 +20,7 @@ export const tokens = (s: string): string[] => {
 	return out;
 };
 
-/** Field order in the index; weights as Omnisearch's settings (basename 10 … body 1). */
+/** Field order in the index; weighted from the name (10) down to the body (1). */
 export const FIELDS = ["name", "folder", "h1", "h2", "h3", "tags", "body"] as const;
 export type Field = (typeof FIELDS)[number];
 export const WEIGHTS: Record<Field, number> = { name: 10, folder: 7, h1: 6, h2: 5, h3: 4, tags: 2, body: 1 };
