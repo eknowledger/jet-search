@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
-import { budget } from "./test/budget";
+import { budget } from "./test/budget.mts";
 
 export default defineConfig({
 	resolve: {
