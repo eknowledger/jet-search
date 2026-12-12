@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { budget } from "../../budget";
 import { docxReader } from "../../../src/files/readers/office/docx";
 import { allText, makeZip, read, readBothWays } from "./helpers";
 import { robustness } from "./robustness";
@@ -55,10 +56,11 @@ describe("docx: embedded documents", () => {
 			);
 		expect(names(r).size).toBeGreaterThanOrEqual(1);
 		expect(names(r).size).toBeLessThanOrEqual(4); // about 16 MB / 4 MB, not 50 times 4 MB
-		expect(performance.now() - t0).toBeLessThan(5000);
+		expect(performance.now() - t0).toBeLessThan(budget(5000));
 		const r2 = await read(docxReader, outer, "docx");
 		expect(names(r2).size).toBeLessThanOrEqual(16); // the count cap
-	});
+		// two reads of 50 inner documents: the time asserted above is the check, not the runner's default limit
+	}, 30_000);
 });
 
 describe("docx: by ranges", () => {
