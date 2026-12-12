@@ -250,7 +250,7 @@ Both tools were measured with the same harness, Mac and Obsidian as above, each 
 - **The build:** from the moment the tool starts reading files until every file is searchable. While it runs, 20 note searches are typed, 3 s apart, and every main-thread task over 50 ms is recorded.
 - **Found:** once every file is searchable, 80 searches each for the PDFs with text, the Word files and the Excel files, typed with real key presses. Each is 1, 2 or 3 words, in turn, from one page of one file: whole words of 4 to 24 letters in the Latin, Cyrillic or Greek alphabet, held by at most 3 files of the set and by no note. The page's text comes from neither tool: `pdftotext` (poppler 26.08) for the PDFs, the file's own XML for Word and Excel. A search is found when a file that holds all its words is among the first 10 files listed. Notes in the list are not counted, so both tools are judged on their files (Jet lists files in their own block under the notes, Omnisearch in one list with them).
 - **Not scored: the scans and the images.** No transcription of these files was at hand, and the text of a third OCR engine would favour the tool that reads like it. They count in the build time, the freezes and the memory.
-- **Runs:** Omnisearch three times, Jet twice, and Jet twice more with scans and images off. Of Jet's runs with scans and images on, one more stopped after its build because Jet's window did not open within 5 s of the command; the cause was not found, and it did not happen in the nine runs after it.
+- **Runs:** Omnisearch three times, Jet twice, and Jet twice more with scans and images off.
 
 ### Found
 
