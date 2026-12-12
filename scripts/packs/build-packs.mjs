@@ -274,7 +274,8 @@ const packs = () => {
 const argv = process.argv.slice(2);
 if (argv.includes("--list")) {
 	const list = Object.fromEntries(Object.entries(packs()).map(([id, p]) => [id, { about: p.about, files: p.files }]));
-	console.log(JSON.stringify(list, null, "\t"));
+	// Written to a pipe, stdout is asynchronous on macOS: exit only once the list is out, or it can be cut short.
+	await new Promise((done) => process.stdout.write(`${JSON.stringify(list, null, "\t")}\n`, done));
 	process.exit(0);
 }
 const arg = (name) => {
