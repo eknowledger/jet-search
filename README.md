@@ -237,7 +237,7 @@ Names match on a separate, smaller index: 0.035 ms at 1,000 notes, 0.26 ms at 10
 
   Every downloaded file is checked against a SHA-256 in Jet's code. Your notes and files are never sent anywhere.
 - **Reporting.** Jet makes no request when you report a problem. *Open on GitHub* only opens your browser at a new issue page with the form filled in, and you press Submit. The report holds no note names or search text unless you tick them.
-- **Files outside your vault.** Jet reads none. **Use files...** reads only the two model files you pick. A file stored online only (iCloud Drive, OneDrive) is never downloaded by Jet: it waits until it is on the device.
+- **Files outside your vault.** Jet reads none. **Use files...** reads only the two model files you pick. On macOS, a file stored online only (in iCloud Drive, for example) is never downloaded by Jet: it waits until it is on the device. On Windows, online-only files have not been tested.
 - **Storage.** The notes index, the files index and the vectors live in your browser's IndexedDB on your device, one database per vault, outside the vault. The packed model (about 8 MB) and the OCR packs are kept in Jet's plugin folder. You can clear the indexes or remove the model from Jet's settings.
 
 ## Platforms

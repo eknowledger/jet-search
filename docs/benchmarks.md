@@ -42,7 +42,7 @@ For each typed search, a page-side recorder watches the tool's **result list** (
 - **First search after launch:** the first typed search of a fresh run, on its own.
 - **Index build:** from the moment the plugin is enabled until the index covers every note.
 
-Thirty searches are typed per tool and vault (one or two words, a quarter with a dropped letter, taken from the vault's own vocabulary), after three warm-up searches that are not counted. The 10,000-note runs were done twice and agree to within about 25 % on every median (Jet's settled median was 13.3 and 16.5 ms; Omnisearch's 212 ms both times); the tables show the average of the two.
+Thirty searches are typed per tool and vault (one or two words, a quarter with a dropped letter, taken from the vault's own vocabulary), after three warm-up searches that are not counted. The 10,000-note runs were done twice and agree to within about 25 % on every median (Omnisearch's settled median was 212 ms both times); the tables show the average of the two. Jet's row is version 0.9.0, also run twice (see 0.9.0 against 0.8.0 below).
 
 Jet's "first results" are the names it finds in the same keystroke. Its "settled" time adds the full-text results and the excerpts on each row. The switchers have no second stage, so for them the two are the same.
 
@@ -85,7 +85,7 @@ The tables below have every figure behind these charts.
 **Reading the table**
 
 - The three quick switchers match names only, so they do less work than Jet or Omnisearch. They are the right comparison for Jet's name matching, and a rough floor for what a list can cost to draw.
-- At 1,000 notes the switchers settle slightly faster than Jet (8 to 11 ms against 14 ms), because Jet's settled time includes the full-text stage they lack. At 10,000 notes Jet settles first.
+- At 1,000 notes the switchers settle slightly faster than Jet (7.5 to 11 ms against 14 ms), because Jet's settled time includes the full-text stage they lack. At 10,000 notes Jet settles first.
 - Obsidian Search has no index: it reads the vault's text when you search. That is fast on a small vault and slow on a large one: a 4.1 s first search at 10,000 notes, and a 95th percentile of 1.6 s.
 - Omnisearch's first results appear about 200 ms after the last key, and the list does not change after that. Its index took about 19 s to build for 10,000 notes, against about 6.6 s for Jet (6.2 and 6.9 s in two runs).
 - Jet's index build is end to end inside Obsidian, including reading every note. Run alone in Node (below) it takes 5.0 s.
@@ -245,7 +245,7 @@ Both tools were measured with the same harness, Mac and Obsidian as above, each 
 
 ### The test
 
-- **The vault:** the demo vault (239 notes and 22 files) and 1,174 real files from Jet's test corpus of public documents, 1.1 GB: 600 PDFs with text (in more than 40 languages), 119 Word files, 124 Excel files, 51 scanned PDFs of up to 30 pages, and 280 images (60 screenshots, 90 photos of whiteboards, receipts and signs, 90 scanned pages, 40 photos with no text). These are kinds both tools read. They were picked at random with a fixed seed, at most 40 from any one folder of the corpus. Their licences are not all known, so they are not published.
+- **The vault:** the demo vault (239 notes and 20 files) and 1,174 real files from Jet's test corpus of public documents, 1.1 GB: 600 PDFs with text (in more than 40 languages), 119 Word files, 124 Excel files, 51 scanned PDFs of up to 30 pages, and 280 images (60 screenshots, 90 photos of whiteboards, receipts and signs, 90 scanned pages, 40 photos with no text). These are kinds both tools read. They were picked at random with a fixed seed, at most 40 from any one folder of the corpus. Their licences are not all known, so they are not published.
 - **Settings:** Jet at its defaults, with Files on and "Search text in scans and images" on, its packs already downloaded. Files was turned on once the notes were indexed, as its confirm does. Omnisearch at its defaults with PDF, image and Office indexing on, and Text Extractor at its defaults. Omnisearch was turned on once Text Extractor had loaded: turned on at the same moment, it lists the vault before Text Extractor is there and leaves every PDF, image and Office file out.
 - **The build:** from the moment the tool starts reading files until every file is searchable. While it runs, 20 note searches are typed, 3 s apart, and every main-thread task over 50 ms is recorded.
 - **Found:** once every file is searchable, 80 searches each for the PDFs with text, the Word files and the Excel files, typed with real key presses. Each is 1, 2 or 3 words, in turn, from one page of one file: whole words of 4 to 24 letters in the Latin, Cyrillic or Greek alphabet, held by at most 3 files of the set and by no note. The page's text comes from neither tool: `pdftotext` (poppler 26.08) for the PDFs, the file's own XML for Word and Excel. A search is found when a file that holds all its words is among the first 10 files listed. Notes in the list are not counted, so both tools are judged on their files (Jet lists files in their own block under the notes, Omnisearch in one list with them).
@@ -281,7 +281,7 @@ Every run gave the same answers. Jet's one miss is a word that `pdftotext` itsel
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/files-speed-dark.png">
-  <img alt="Bar chart. Longest main-thread freeze while the files are read: Jet 90 ms, Omnisearch 9.9 s. Time until the results settle with the files indexed, median: Jet 15 ms, Omnisearch 220 ms; 95th percentile: Jet 22 ms, Omnisearch 376 ms." src="assets/files-speed-light.png">
+  <img alt="Bar chart. Longest main-thread freeze while the files are read: Jet 90 ms, Omnisearch 9.9 s. Time until the results settle, all searches typed with the files indexed, median: Jet 15 ms, Omnisearch 220 ms; 95th percentile: Jet 22 ms, Omnisearch 376 ms." src="assets/files-speed-light.png">
 </picture>
 
 | | Jet | Omnisearch with Text Extractor |
@@ -294,7 +294,7 @@ Every run gave the same answers. Jet's one miss is a word that `pdftotext` itsel
 | File searches (240), settled, median and 95th percentile | 14 and 19 ms | 220 and 376 ms |
 | Longest main-thread task while typing, files indexed | none over 50 ms | 1.2 s |
 
-The settled times are measured as in the notes comparison above (one key every 110 ms, until the result list stops changing). The note searches right after the build vary from run to run: the runs of 1 December gave a 95th percentile of 29 ms; the evening of these runs, alternated with 60 searches each, the code of version 0.9.0 before its last memory changes gave 29 and 32 ms, and the final code 32 and 36 ms. Omnisearch's 220 ms with files is about what it takes with notes alone (203 to 212 ms); four in five of its typed searches with the files indexed had a main-thread task over 50 ms (441 of 540).
+The settled times are measured as in the notes comparison above (one key every 110 ms, until the result list stops changing). The note searches right after the build vary from run to run: the runs of 1 December gave a 95th percentile of 29 ms; the evening of these runs, alternated with 60 searches each, the code of version 0.9.0 before its last memory changes gave 29 and 32 ms, and the final code 32 and 36 ms. The chart pools the note and file searches typed with the files indexed (270 in each run): Jet settled in a median 15 ms and 22 ms at the 95th percentile, Omnisearch in 220 and 376 ms. Omnisearch's 220 ms with files is about what it takes with notes alone (203 to 212 ms); four in five of its typed searches with the files indexed had a main-thread task over 50 ms (441 of 540).
 
 ### Memory and storage
 
@@ -374,7 +374,7 @@ The Windows PC is slower in this test, by about 1.7 times per keystroke and twic
 
 ## The files engine on its own
 
-The engine that searches files, in Node, on invented text of 10 million words: 986 files of 23,812 pages, cut as long PDFs are (a mean of 25 pages, about 420 words a page). It is built in 10 batches and merged, as Files builds its index.
+The engine that searches files, in Node, on invented text of 10 million words: 986 files of 23,812 pages, cut as long PDFs are (a mean of 24 pages, about 420 words a page). It is built in 10 batches and merged, as Files builds its index.
 
 | 10 million words | Mac | Windows |
 |---|---:|---:|

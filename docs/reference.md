@@ -162,7 +162,7 @@ Settings → Files → *Skipped files* → *Review…*: every file Jet could not
 | 8 | **Retry · Never index** | Read it again (with more time), or leave it out for good; *Undo* in the notice takes that back. A file over a limit offers *Index anyway*. |
 | 9 | **Show · Open** | Show the file in the file list, or open it. |
 
-A file online only (iCloud Drive or OneDrive, not downloaded) is never downloaded by Jet: it waits, listed under *Waiting for sync*, and Jet looks again after a minute, ten minutes and an hour.
+On macOS, a file online only (in iCloud Drive, for example, not downloaded) is never downloaded by Jet: it waits, listed under *Waiting for sync*, and Jet looks again after a minute, ten minutes and an hour.
 
 ### Search text in scans and images?
 

@@ -135,7 +135,7 @@ This is the path that matters most. With Files off, two answers are produced for
 8. **Lines.** Search reads the first 24 note rows' text with Obsidian's `cachedRead` and cuts one line each around the match. The files search asks the doc worker for one line from the best page of the first 12 file rows, from the text the index keeps, so no file is read again. The same rows are painted with a second line.
 9. **The preview.** After the selection rests for 80 ms, the preview pane renders the note around the hit, off the page, in one layout. For a file it shows the page's text from the index, and, for a PDF, draws the page itself with Obsidian's own PDF viewer once the selection has rested a little longer.
 
-With Files off the whole thing settles in a median 16 ms at 10,000 notes, with no main-thread task over 50 ms while typing. The files engine alone answers in 0.66 to 3.7 ms at the 95th percentile on 10 million words. With Files on and 1,174 real files indexed, a search settled in a median 14 ms (22 ms at the 95th percentile), and the longest main-thread task while the files were read was 92 ms. The figures are from [benchmarks](benchmarks.md) (one Apple machine).
+With Files off the whole thing settles in a median 16 ms at 10,000 notes, with no main-thread task over 50 ms while typing. The files engine alone answers in 0.21 to 3.8 ms at the 95th percentile on 10 million words. With Files on and 1,174 real files indexed, a file search settled in a median 14 ms (19 ms at the 95th percentile), and the longest main-thread task while the files were read was 85 and 94 ms in two runs. The figures are from [benchmarks](benchmarks.md) (one Apple machine).
 
 Deeper: [a keystroke, step by step](architecture-reference.md#72-a-keystroke), [a text query in the worker](architecture-reference.md#73-a-text-query-in-the-worker), [a files query](architecture-reference.md#711-a-files-query), [merging the answers](architecture-reference.md#66-merging-the-answers).
 
@@ -440,11 +440,13 @@ The files engine on its own, in Node, on 10 million words (986 files of 23,812 p
 
 | Measure | Mac | Windows |
 |---|---:|---:|
-| Build in 10 batches, then merge | 1.9 s + 0.6 s | 2.6 s + 1.3 s |
-| Index size | 25.6 MiB | 25.6 MiB |
-| Two words from one page, 95th percentile | 0.89 ms | 1.6 ms |
-| The start of a word (3 letters), 95th percentile | 3.7 ms | 7.1 ms |
+| Build in 10 batches, then merge | 1.7 s + 0.4 s | 2.6 s + 1.3 s |
+| Index size | 17.9 MiB | 25.6 MiB |
+| Two words from one page, 95th percentile | 0.83 ms | 1.6 ms |
+| The start of a word (3 letters), 95th percentile | 3.8 ms | 7.1 ms |
 | Right file first, words from one page | 100% | 100% |
+
+The Windows column is the code of 30 November, before the index kept its dictionary front-coded.
 
 Reading takes far longer than indexing: a test vault of 2,081 files was read in 15.8 s on the Mac and 35.3 s on the Windows PC, while typing went on, and 535 scanned pages and pictures took about 11.5 minutes by OCR on the Mac. The notes engine also ran on a Windows 11 PC, about 1.7 times slower per keystroke; Linux was not measured. See [benchmarks](benchmarks.md) for the method and the comparison with other plugins.
 

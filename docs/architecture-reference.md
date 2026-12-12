@@ -129,7 +129,7 @@ These hold everywhere in the code. A change that breaks one needs a very good re
 | Names matched, first paint | main thread | about 0.3 ms matching; first change on screen about 4 ms after the key |
 | Query to the worker and back | worker | about 0.18 ms in the engine; the round trip adds a few ms |
 | Text hits and excerpts painted | main thread | the list has settled by a median 16 ms |
-| Files, when on | doc worker | the files engine alone: 0.66 to 3.7 ms at the 95th percentile on 10 million words; the first paint waits at most 6 ms for a warm doc worker, never for a cold one |
+| Files, when on | doc worker | the files engine alone: 0.21 to 3.8 ms at the 95th percentile on 10 million words; the first paint waits at most 6 ms for a warm doc worker, never for a cold one |
 
 These come from `docs/benchmarks.md`, measured on one machine, with Files off for the in-Obsidian figures. Section 13 has the full table.
 
@@ -2018,7 +2018,7 @@ The segment layout (`files/engine/segment.ts`, magic `DOC1`, `LAYOUT_VERSION` 4)
 
 **Merges copy bytes.** `mergeSteps` writes the live files of several segments into one by copying each term's postings byte for byte and rewriting only the first gap of each list. A merge is identical, byte for byte, to a build of the same files, which a test checks. `wantsMerge` is true with more than 1 + `MAX_SMALL` (3) segments, or when a segment has a quarter of its files dead; a merge folds every segment but the biggest, or all of them when the biggest is a quarter dead. A file deleted or replaced while a merge runs stays dead in the new segment.
 
-Measured on 10 million words of invented text (`npm run bench:files`, `docs/benchmarks.md`): built in 10 batches in 1.9 s and merged in 0.6 s on the Mac, 25.6 MiB, two words from one page 0.89 ms and the start of a word 3.7 ms at the 95th percentile, the right file first for every one of 300 searches by words from one page.
+Measured on 10 million words of invented text (`npm run bench:files`, `docs/benchmarks.md`): built in 10 batches in 1.7 s and merged in 0.4 s on the Mac, 17.9 MiB, two words from one page 0.83 ms and the start of a word 3.8 ms at the 95th percentile, the right file first for every one of 300 searches by words from one page.
 
 #### The files index on disk
 
@@ -3070,8 +3070,8 @@ Numbers marked "bench" come from `docs/benchmarks.md` (Apple M3 Pro, Obsidian 1.
 | Explaining | none asserted; only when asked | one real query, uncut, plus lookups per word, per press of the key | `npm run bench:explain -- <vault dir>` |
 | Worker idle | stops after 10 minutes without a search | | `SLEEP_AFTER_MS`; test: `qa-lifecycle.test.ts` |
 | Files: the notes' first paint | waits at most 6 ms for a warm doc worker, never for a cold one | | `JOIN_MS`; test: `files/ui-session.test.ts` |
-| Files: a query in the doc worker | a step of work between queries of about 2 ms | 95th percentile, 10 million words: 0.66 ms (one common word), 0.89 ms (two words from one page), 3.7 ms (the start of a word), 1.2 ms (a typo) on the Mac; 0.70 to 7.1 ms on Windows | bench: `npm run bench:files`; `budgetMs` in `DocRouter` |
-| Files: build and merge | none asserted | 10 million words (986 files, 23,812 pages): 1.9 s in 10 batches and 0.6 s to merge on the Mac, 2.6 s and 1.3 s on Windows; 25.6 MiB | bench |
+| Files: a query in the doc worker | a step of work between queries of about 2 ms | 95th percentile, 10 million words: 0.21 ms (one common word), 0.83 ms (two words from one page), 3.8 ms (the start of a word), 1.0 ms (a typo) on the Mac; 0.70 to 7.1 ms on Windows (the code before the front-coded dictionary) | bench: `npm run bench:files`; `budgetMs` in `DocRouter` |
+| Files: build and merge | none asserted | 10 million words (986 files, 23,812 pages): 1.7 s in 10 batches and 0.4 s to merge on the Mac, 17.9 MiB; 2.6 s and 1.3 s on Windows, 25.6 MiB (the code before the front-coded dictionary) | bench |
 | Files: ranking | none asserted | the right file first for 300 searches by words from one page (100%); in the top 3 for 288 searches by words spread over a file (99.7%) | bench |
 | Files: reading in Obsidian | none asserted | a test vault of 2,081 files read in 15.8 s on the Mac and 35.3 s on Windows, while typing went on | bench |
 | Files: OCR | one picture at a time, after 2 s idle | 535 scanned pages and pictures in about 11.5 minutes on the Mac, 8.5 minutes on Windows with WebGPU | bench; `ocr/estimate.ts` holds the speeds the confirm uses |
