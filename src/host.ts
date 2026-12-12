@@ -175,7 +175,8 @@ export class JetHost implements ModalHost {
 				if (!api) return;
 				if (id === "never") await api.never([path]);
 				else if (id === "again") await api.unnever([path]);
-				else if (id === "anyway" || id === "retry") await api.retry([path]);
+				else if (id === "anyway") await api.indexAnyway([path]);
+				else if (id === "retry") await api.retry([path]);
 			},
 		};
 	}
