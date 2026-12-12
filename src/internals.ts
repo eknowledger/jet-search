@@ -1,12 +1,7 @@
-import type { App, Command, SettingPage } from "obsidian";
+import type { App, SettingPage } from "obsidian";
 
 /** The few undocumented Obsidian internals Jet touches, typed loosely and always optional. */
 type Internals = {
-	commands?: {
-		commands?: Record<string, unknown>;
-		addCommand?: (command: Command) => void;
-		removeCommand?: (id: string) => void;
-	};
 	plugins?: {
 		plugins?: Record<string, unknown>;
 		enabledPlugins?: Set<string>;
@@ -30,21 +25,6 @@ type Internals = {
 
 const internals = (app: App): Internals => app as unknown as Internals;
 
-export const hasCommand = (app: App, id: string): boolean => !!internals(app).commands?.commands?.[id];
-
-/** Register a command under a full id of our choosing: another plugin's, while it is off. */
-export const addCommandAs = (app: App, command: Command): boolean => {
-	const c = internals(app).commands;
-	if (!c?.addCommand) return false;
-	c.addCommand(command);
-	return true;
-};
-
-export const removeCommand = (app: App, id: string): void => internals(app).commands?.removeCommand?.(id);
-
-/** The command registered under an id now (another plugin may have put its own there since). */
-export const commandAt = (app: App, id: string): unknown => internals(app).commands?.commands?.[id];
-
 export const pluginOn = (app: App, id: string): boolean => !!internals(app).plugins?.enabledPlugins?.has(id);
 
 /** The ids of the community plugins that are on. */
@@ -63,7 +43,7 @@ export const vaultId = (app: App): string => internals(app).appId ?? app.vault.g
 
 /**
  * The plugin that already turns a double tap of this key into a command, or null (then Jet's own
- * detector stays off and that plugin's binding opens Jet through the stand-in command ids).
+ * detector stays off, and that plugin's binding decides what the tap opens).
  */
 export const tapOwnerElsewhere = (app: App, key: string): string | null => {
 	if (key === "Shift" && pluginOn(app, "obsidian-doubleshift")) return "obsidian-doubleshift";
@@ -86,9 +66,6 @@ export const tapOwnedElsewhere = (app: App, key: string): boolean => tapOwnerEls
 
 /** The internals Jet relies on, each with how to tell it is there. The support info lists which are missing. */
 const PROBES: ReadonlyArray<readonly [string, (i: Internals) => boolean]> = [
-	["commands.commands", (i) => typeof i.commands?.commands === "object" && i.commands.commands !== null],
-	["commands.addCommand", (i) => typeof i.commands?.addCommand === "function"],
-	["commands.removeCommand", (i) => typeof i.commands?.removeCommand === "function"],
 	["plugins.plugins", (i) => typeof i.plugins?.plugins === "object" && i.plugins.plugins !== null],
 	["plugins.enabledPlugins", (i) => i.plugins?.enabledPlugins instanceof Set],
 	["appId", (i) => typeof i.appId === "string" && i.appId !== ""],

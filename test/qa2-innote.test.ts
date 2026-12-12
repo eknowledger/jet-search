@@ -1,6 +1,6 @@
 /**
  * QA: search in the open note, opening notes, the selection prefill, the hand-offs (Obsidian
- * Search, Omnisearch's ids, ⌘K), creating notes and recents. Every test here fails on the code as it is
+ * Search, ⌘K), creating notes and recents. Every test here fails on the code as it is
  * and names the behaviour it expects.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -434,7 +434,7 @@ describe("QA2 ⌘K: Search in this note", () => {
 	});
 });
 
-// ── The plugin: the selection prefill and Omnisearch's ids (src/main.ts) ──────
+// ── The plugin: the selection prefill (src/main.ts) ──────
 
 /** A worker that never answers (the tests only need what is painted at once). */
 class SilentWorker {
@@ -444,26 +444,14 @@ class SilentWorker {
 	terminate(): void {}
 }
 
-type Cmd = { id: string; name: string; callback?: () => unknown };
-
-/** Jet in a mock app with Obsidian's command registry; `view` is the active Markdown view, if any. */
+/** Jet in a mock app; `view` is the active Markdown view, if any. */
 const jet = async (view?: unknown) => {
 	vi.stubGlobal("Worker", SilentWorker);
 	const app = new App();
 	Object.assign(app.workspace, { on: () => ({ off: () => {} }) });
 	if (view) Object.assign(app.workspace, { getActiveViewOfType: () => view });
 	Object.assign(app.metadataCache, { on: () => ({ off: () => {} }) });
-	const commands: Record<string, Cmd> = {};
 	Object.assign(app, {
-		commands: {
-			commands,
-			addCommand: (c: Cmd) => {
-				commands[c.id] = c;
-			},
-			removeCommand: (id: string) => {
-				delete commands[id];
-			},
-		},
 		plugins: { plugins: {}, enabledPlugins: new Set<string>(), getPlugin: () => null },
 	});
 	const manifest = { id: "jet-search", name: "Jet Search", version: "0.0.1" };
@@ -472,7 +460,7 @@ const jet = async (view?: unknown) => {
 	await plugin.onload();
 	for (const cb of app.workspace.layoutReadyCallbacks.splice(0)) cb();
 	await tick();
-	return { app, plugin, commands, manifest, own: (plugin as unknown as { commands: Cmd[] }).commands };
+	return { app, plugin };
 };
 
 const box = (): string => (document.querySelector(".jet-q") as HTMLInputElement | null)?.value ?? "<no modal>";
@@ -513,24 +501,5 @@ describe("QA2 prefill: the selection when Jet opens", () => {
 		plugin.openInNote();
 		// Today: "Garden plan" (the editor's stale selection) although "orchard" is what is selected.
 		expect(box()).toBe("orchard");
-	});
-});
-
-describe("QA2 Omnisearch's ids", () => {
-	it("the stand-ins for Omnisearch's ids do not show as duplicates of Jet's own commands in the palette", async () => {
-		const { plugin, commands, manifest, own } = await jet();
-		try {
-			expect(Object.keys(commands)).toEqual(
-				expect.arrayContaining(["omnisearch:show-modal", "omnisearch:show-modal-infile"]),
-			);
-			// Obsidian lists a plugin's own command as "<plugin name>: <name>".
-			const palette = own.map((c) => `${manifest.name}: ${c.name}`);
-			const standIns = [commands["omnisearch:show-modal"]?.name, commands["omnisearch:show-modal-infile"]?.name];
-			// Today both stand-ins are named exactly like Jet's two commands: the palette and the Hotkeys
-			// page show "Jet Search: Search notes" and "Jet Search: Search in this note" twice each.
-			for (const n of standIns) expect(palette).not.toContain(n);
-		} finally {
-			plugin.unload();
-		}
 	});
 });

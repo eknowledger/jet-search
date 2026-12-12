@@ -1166,7 +1166,7 @@ A result row has up to three lines: the title (ranges drawn with `highlight`, cl
 
 #### Opening and closing
 
-`Plugin.open()` (called by the command, the double tap and the stand-in ids) does one of three things: if the window is open with a scope on, it widens the search (`widen()`); if it is open with typed text, it leaves it alone; otherwise it closes any old modal and makes a new `JetModal`, prefilled with a short single-line selection from the editor. The double tap is 6.9. On open, `onOpen` sets the theme mark colours, restores the last scope and filters if Persist filters is on (pinned chips), calls `refresh(true)`, focuses the input and starts a `ResizeObserver` on the modal's own window (a pop-out window counts). Below `NARROW_PX` (760) the modal gets `is-narrow` and the preview hides; when it is wide again the preview follows the selection. `onClose` is in the lifecycle fragment.
+`Plugin.open()` (called by the command and the double tap) does one of three things: if the window is open with a scope on, it widens the search (`widen()`); if it is open with typed text, it leaves it alone; otherwise it closes any old modal and makes a new `JetModal`, prefilled with a short single-line selection from the editor. The double tap is 6.9. On open, `onOpen` sets the theme mark colours, restores the last scope and filters if Persist filters is on (pinned chips), calls `refresh(true)`, focuses the input and starts a `ResizeObserver` on the modal's own window (a pop-out window counts). Below `NARROW_PX` (760) the modal gets `is-narrow` and the preview hides; when it is wide again the preview follows the selection. `onClose` is in the lifecycle fragment.
 
 Escape is replaced, not added to: the modal removes Obsidian's own Escape handler from its scope and registers one that peels one layer per press: the Command-K panel, the autocomplete list, a selected filter chip, a selected scope chip, then the text, scope and filters together, then the window. A press during input method composition is left to the input method (`e.isComposing`).
 
@@ -1294,7 +1294,7 @@ If `open` is moved off Enter, the modal also registers a plain Enter that only r
 | A mouse press between taps cancels | `cancel()`, called from a capture `mousedown` listener: Shift-click to extend a selection is not a double tap |
 | Losing the window's focus forgets a half tap | `reset()`, called on the window's `blur` |
 
-`main.ts` (`listen()`) attaches `keydown`, `keyup`, `mousedown` listeners in capture mode on the main document and on every pop-out window that has a leaf (found with `iterateAllLeaves` and refreshed on `layout-change`), plus `blur` on the window. A closed pop-out is let go of at once. When the detector fires, Jet checks that the key is not off and that no other plugin already owns the same double tap (`tapOwnedElsewhere` in `src/internals.ts`; if one does, its binding opens Jet through the stand-in command ids instead), then calls `open()`.
+`main.ts` (`listen()`) attaches `keydown`, `keyup`, `mousedown` listeners in capture mode on the main document and on every pop-out window that has a leaf (found with `iterateAllLeaves` and refreshed on `layout-change`), plus `blur` on the window. A closed pop-out is let go of at once. When the detector fires, Jet checks that the key is not off and that no other plugin already owns the same double tap (`tapOwnedElsewhere` in `src/internals.ts`; if one does, that plugin's binding decides what the tap opens), then calls `open()`.
 
 A second double tap while the window is open does something else. With a scope on, it widens the search to the whole vault; again, it puts the scope back (`JetModal.widen`). With nothing to widen, the search you typed stays (a bug fixed in 91f4429).
 
@@ -1645,8 +1645,7 @@ Every access goes through one typed object with optional fields and `?.`, so a m
 
 | API | Used for | Why guarded |
 |---|---|---|
-| `app.commands.commands`, `addCommand`, `removeCommand` | Take over another plugin's command ids while that plugin is off, so its hotkeys open Jet | Not in the public typings; absent means no stand-in |
-| `app.plugins.plugins`, `enabledPlugins` | Tell whether a plugin is on (the one whose ids are stood in for, and one that owns double Shift) | Same |
+| `app.plugins.plugins`, `enabledPlugins` | Tell whether a plugin is on (one that owns double Shift) | Not in the public typings; absent means none is |
 | `app.appId` | The vault's id, the key of its index database | Falls back to the vault name |
 | `app.setting.openPage`, `closePage` | Settings sub-pages (1.13+) | Missing before 1.13; the caller falls back to a dialog |
 | `app.setting.open`, `openTabById`, `modalEl`, `activeTab` | Open Jet's tab at a page, walk navigable rows to a scope, filter Obsidian's Hotkeys tab | A missing member stops the walk where it is |
@@ -2105,7 +2104,7 @@ sequenceDiagram
     P->>O: onLayoutReady(listen)
     Note over O,P: nothing else has run: no worker, no vault read, no listener
     O-->>P: layout ready
-    P->>O: key listeners, 9 events, stand-in ids on a 0 ms timer
+    P->>O: key listeners, 9 events
     alt indexedAt is null (first run)
         P->>P: timer FIRST_BUILD_DELAY_MS (3 s)
         P->>F: wake, ensure
@@ -2362,7 +2361,7 @@ What can go wrong, what the user sees, and what the code does. Most of these are
 | The meaning model file is missing or truncated | Word search carries on; meaning switches off with a notice | `onMeaningBroken` removes the file and sets `meaning` to false | `main.ts`, `Feeder.loadMeaning` |
 | The model download is wrong (checksum, HTTP error) | A message in the confirm; nothing is installed | `install` throws before packing | `meaning/install.ts` |
 | `data.json` is hand edited, synced from a newer version, or has a wrong type | The plugin starts; a bad value becomes its default | `normalizeData` reads field by field; unknown keys are dropped | `data.ts` |
-| A private Obsidian API is missing | The feature falls back (a dialog instead of a settings page, no stand-in commands) | Every access is optional-chained and returns a neutral value | `internals.ts` |
+| A private Obsidian API is missing | The feature falls back (a dialog instead of a settings page) | Every access is optional-chained and returns a neutral value | `internals.ts` |
 | Jet is turned off while `onload` waits for data | No leftover timers or listeners | `unloaded` and `built` flags; every timer is registered for cleanup | `main.ts` |
 | A quoted phrase search reads many notes | The list appears when the reads are done | After the awaits, `list()` checks the box still holds the same text | `Search.list` |
 | A very large note or heading | It is indexed up to a limit | The body is cut at `MAX_BODY_CHARS`, a heading at `MAX_HEADING_CHARS` | `fields.ts` |
@@ -2696,7 +2695,6 @@ What is made when, and what releases it. The plugin never keeps a timer, a liste
 
 | What | Registered how | Released by |
 |---|---|---|
-| Stand-in command ids timer (0 ms) | `register(clearTimeout)` | Obsidian cleanup |
 | Double-tap key listeners (`keydown`, `keyup`, `mousedown` in capture, window `blur`), one set per window | a `watched` map; one `register` removes all | Obsidian cleanup; a closed popout is let go at the next `layout-change` |
 | 9 events: `layout-change`, `css-change`, `file-open`, vault `create`, `modify`, `rename`, `delete`, metadata `changed`, `editor-change` | `registerEvent` | Obsidian cleanup |
 | First-build timer (only when `indexedAt` is null) | `register(clearTimeout)` | Obsidian cleanup |
@@ -2709,14 +2707,13 @@ What is made when, and what releases it. The plugin never keeps a timer, a liste
 3. `keepExplained(null)`: the explanation kept for the report is let go.
 4. Tell Jade Jet is off (`jet-search:off`).
 5. `save.run()`: a pending debounced save is written now.
-6. Remove the stand-in commands, but only those that still hold Jet's own command object (another plugin turned on since keeps its own).
-7. Close the modal and the report window.
-8. `feeder.stop()`: clears the flush and typing timers.
-9. `stopOcr()`: the OCR run, its queue and the OCR worker stop, and the key listener goes.
-10. `files.stop()`: the files feeder's timer and waiting paths go, the sync timer is cleared, the doc worker is terminated (its extraction workers with it) and its pending calls are rejected; `plugin.files` becomes `null`. `filesApi.stop()` stops its poll.
-11. `watcher.stop()`: clears the scope watcher's timer.
-12. Clear `sleepTimer`.
-13. `client.stop()`: terminate the worker, revoke the blob URL, reject every pending call with "the worker stopped".
+6. Close the modal and the report window.
+7. `feeder.stop()`: clears the flush and typing timers.
+8. `stopOcr()`: the OCR run, its queue and the OCR worker stop, and the key listener goes.
+9. `files.stop()`: the files feeder's timer and waiting paths go, the sync timer is cleared, the doc worker is terminated (its extraction workers with it) and its pending calls are rejected; `plugin.files` becomes `null`. `filesApi.stop()` stops its poll.
+10. `watcher.stop()`: clears the scope watcher's timer.
+11. Clear `sleepTimer`.
+12. `client.stop()`: terminate the worker, revoke the blob URL, reject every pending call with "the worker stopped".
 
 Obsidian then runs the `register` and `registerEvent` cleanups and removes the commands and the settings tab. The test mock runs cleanups first, then `onunload`; Jet's `onunload` reads nothing those cleanups release.
 
@@ -2783,7 +2780,7 @@ On unload, `main.ts` writes pending settings, stops the feeder's timers and term
 
 **Work in flight at close.** Nothing is cancelled. The worker finishes its query; `Search` finishes its awaits; the paint it calls is the modal's guarded closure, which returns at `!this.shown` (and at `listSeq` for older lists). Side paths (`byMeaning`, `answers`, `recovery`) check `this.current?.text !== text` and stop, because `idle()` cleared `current`. The worker is not stopped: it sleeps on its own timer (`SLEEP_AFTER_MS`, ten minutes without a search).
 
-**Plugin unload.** `onunload` calls `this.modal?.close()` (so the sequence above runs), then stops the feeder, the watcher and the client. The document listeners for the double tap are registered with `this.register` and removed with the plugin; a pop-out that closes loses its listeners at the next `layout-change`. The first-build timer, the stand-in timer and the settings progress timer are cleared too.
+**Plugin unload.** `onunload` calls `this.modal?.close()` (so the sequence above runs), then stops the feeder, the watcher and the client. The document listeners for the double tap are registered with `this.register` and removed with the plugin; a pop-out that closes loses its listeners at the next `layout-change`. The first-build timer and the settings progress timer are cleared too.
 
 ### 9.4 The doc worker and the OCR worker
 
@@ -3138,7 +3135,7 @@ Real bugs, with the cause and the test that now holds the fix. It is here for tw
 | Turned-down scopes were offered ticked again | Nothing remembered the siblings offered | `Scope.offered`; `review` treats offered-and-absent as declined | `qa2-generate.test.ts` ("a generated scope you deleted is not offered again, ticked, the next time you generate") |
 | Settings tab on Obsidian 1.13 and later redrew forever | The Index card changed its text after it was drawn | `statusNow` draws what is known at once and refreshes in the background for next time | `main.test.ts` ("draws the index status at once and never changes the tab afterwards") |
 | Turned off while `onload` waited for data: errors, or listeners and a build timer left behind | No guard after the awaits | `unloaded` and `built` flags, timers registered for cleanup | `qa-lifecycle.test.ts` ("turned off while onload still awaits its data...") |
-| The start budget of 9 listeners was exceeded by two lifecycle fixes | A listener per window event | One `layout-change` listener follows every window and rechecks the stand-in ids | none (comment in `listen`) |
+| The start budget of 9 listeners was exceeded by two lifecycle fixes | A listener per window event | One `layout-change` listener follows every window | none (comment in `listen`) |
 | Answers showed a bare link line above the real price | A price had no currency in the answer test; a links-only line scored as the answer | `MONEY` is an answer shape; `LINK_ONLY` lines score half | `answers.test.ts` ("money, and lines that only point elsewhere") |
 | Reading a line's joined words in parts ranked answers lower and cost about 100 ms a question | A Unicode replace on every line | Reverted | `answers.test.ts` |
 | The tokenizer disagreed with Hugging Face on some characters | JavaScript lower-casing and whitespace rules differ from the Rust normalizer | Per-character lower case, `Cc/Cf/Co/Cn/Cs` dropped, U+2028/2029 as space | `qa-meaning.test.ts` ("the tokenizer normalizes as Hugging Face's BertNormalizer (Rust) does") |
@@ -3211,7 +3208,7 @@ What Jet does not do, and what is not yet verified. Where a number is known, it 
 - **Sync.** `data.json` syncs between devices but the model file and the index do not: a synced "installed" record without a file is dropped, and the index is built again on each device.
 - **Vault size.** Measured to 50,000 notes in the engine alone (89 MB of memory, a 28 s build). In Obsidian only 1,000 and 10,000 were measured. The scope generator is bounded by a test at 15,000 notes and runs on the main thread.
 - **Settings search.** Jet draws its own tab, so Obsidian's settings search does not list Jet's settings (two accepted lint warnings). The tab uses `display`, deprecated since 1.13.
-- **Private APIs.** Settings pages, stand-in command ids, opening tabs and the Hotkeys filter depend on Obsidian internals that can change; each falls back, but the fallback is a dialog or nothing.
+- **Private APIs.** Settings pages, opening tabs and the Hotkeys filter depend on Obsidian internals that can change; each falls back, but the fallback is a dialog or nothing.
 - **The release job runs no tests.** It builds (and type-checks) only.
 - **The report is a snapshot, in memory.** Counters, problems, the last 100 searches and the trace start empty at each launch, so a problem from before a restart is not in the report. The index's size and age are known only when the worker is awake or has answered once this session; a sleeping worker is not woken for them. A title-only search is not recorded, because it never reaches the worker.
 - **The trace ring drops the oldest events past 500.** The summary is made from the events still held, so after the ring wraps its counts (searches, medians, the worker's starts) cover those only. The first line says "the last 500 kept". The timeline lists the newest 300 events. A trace is in memory: it is lost when Obsidian quits, and a new one forgets the last. The status bar line exists on desktop only; on a phone the trace runs and stops by itself with no light.
@@ -3450,7 +3447,7 @@ Nested shapes: `Scope {id, name, aliases, kind, rules, combine, mode, source, or
 
 #### Private Obsidian members touched (`src/internals.ts`)
 
-`app.commands.commands`, `app.commands.addCommand`, `app.commands.removeCommand`; `app.plugins.plugins`, `app.plugins.enabledPlugins`; `app.appId`; `app.setting.openPage`, `closePage`, `open`, `openTabById`, `modalEl`, `activeTab`; `app.hotkeyManager.printHotkeyForCommand`. Outside `internals.ts`, `files/files.ts` reads the desktop vault adapter's `fsPromises.stat` and `getFullPath` (macOS desktop only, each optional) for the online-only check. Public but newer than the minimum version: `SettingPage` (Obsidian 1.13), read from the module object at call time. The manifest's minimum is 1.8.0.
+`app.plugins.plugins`, `app.plugins.enabledPlugins`; `app.appId`; `app.setting.openPage`, `closePage`, `open`, `openTabById`, `modalEl`, `activeTab`; `app.hotkeyManager.printHotkeyForCommand`. Outside `internals.ts`, `files/files.ts` reads the desktop vault adapter's `fsPromises.stat` and `getFullPath` (macOS desktop only, each optional) for the online-only check. Public but newer than the minimum version: `SettingPage` (Obsidian 1.13), read from the module object at call time. The manifest's minimum is 1.8.0.
 
 ### 17.4 Support, trace and Explain numbers
 

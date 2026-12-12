@@ -26,7 +26,7 @@ export type Hit = { path: string; score: number; terms: string[] };
 
 const K1 = 1.2;
 const B = 0.75;
-/** How much a prefix or a one-letter-off match counts against an exact one (MiniSearch's, as Omnisearch). */
+/** How much a prefix or a one-letter-off match counts against an exact one (MiniSearch's defaults). */
 const PREFIX = 0.375;
 const FUZZY = 0.45;
 const FORMAT = 3;
@@ -38,8 +38,8 @@ const sat = (tf: number, len = 1, avg = 1): number =>
 /**
  * The search index, ported unchanged from Jade as the baseline Jet evolves from:
  * term → postings, two floats per term per
- * note. Each field is saturated on its own and then weighted, as Omnisearch's
- * engine does (a name match outweighs many mentions in the body); the body's
+ * note. Each field is saturated on its own and then weighted
+ * (a name match outweighs many mentions in the body); the body's
  * frequency is normalized by its length. Exact, prefix and
  * one-edit matches; every term must match (any term, if none match all); a
  * recency boost. Removing a note leaves a tombstone, compacted once a quarter

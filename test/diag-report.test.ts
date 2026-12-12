@@ -172,7 +172,7 @@ describe("the support report", () => {
 	it("keeps opening Jet to two short lines, and warns when another plugin handles the double tap", () => {
 		const text = formatReport(snapshot());
 		expect(text).toContain("hotkeys: search not set, in this note not set; double tap Shift 350 ms");
-		expect(text).toContain("windows watched 1 of 1, stand-in commands 2");
+		expect(text).toContain("windows watched 1 of 1");
 		expect(text).toContain("double tap handled by another plugin: obsidian-doubleshift");
 		const off = formatReport(snapshot({ open: { ...snapshot().open, tapKey: "off" } }));
 		expect(off).toContain("double tap off");
@@ -221,10 +221,8 @@ describe("the support report", () => {
 
 	it("says nothing about Obsidian features when all are found, and names the missing ones otherwise", () => {
 		expect(formatReport(snapshot())).not.toContain("Compatibility");
-		const text = formatReport(
-			snapshot({ internals: { found: 9, of: 11, missing: ["setting.openPage", "appId"] } }),
-		);
-		expect(text).toContain("2 of 11 Obsidian features Jet uses are missing: setting.openPage, appId");
+		const text = formatReport(snapshot({ internals: { found: 6, of: 8, missing: ["setting.openPage", "appId"] } }));
+		expect(text).toContain("2 of 8 Obsidian features Jet uses are missing: setting.openPage, appId");
 	});
 
 	it("has no Problems section when nothing went wrong", () => {
@@ -284,7 +282,6 @@ describe("the support report", () => {
 			"double tap Shift 350 ms",
 			"handled by another plugin:",
 			"windows watched 1 of 1",
-			"stand-in commands 2",
 		],
 		"finds nothing, slow, unavailable": [
 			"notes indexed",
