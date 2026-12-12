@@ -313,7 +313,8 @@ A photo of a whiteboard, and an Arabic recipe card:
 A file Jet cannot read is listed with the reason: a password, damage, a limit, a scan while scan search is off,
 or a file stored online only that is not downloaded yet (Jet never downloads it; it looks again later). Each reason
 says what to do. The chips keep one reason; *Retry* reads a file again; *Never index* leaves it out, with *Undo*, and
-*Never indexed* lists it until *Search again*; *Set up…* offers scan search.
+*Never indexed* lists it until *Search again*; *Set up…* offers scan search. Open it from Settings → Files, or
+with the command *Review skipped files* while Files is on.
 
 ![Skipped files: a reason, Never index and Undo, Never indexed, Set up…](media/files-skipped-flow.webp)
 
