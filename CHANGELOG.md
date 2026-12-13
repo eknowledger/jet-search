@@ -4,6 +4,44 @@ All notable changes to Jet Search. The format follows [Keep a Changelog](https:/
 
 Each entry is a bold name, a colon and one short sentence. Detail, if any, goes on the lines below it. The notes on each GitHub release are built from the first line of every entry.
 
+## 0.9.0 - 2026-12-12
+
+### Added
+- **Files**: search the words inside your PDFs, Office files, ebooks, web pages, mail and text files, beside your notes.
+  Off until you turn it on in Settings, Files. Jet says first what it will read, how long it takes and the space it needs. Files are read in a worker of their own, in the background, one at a time while you type, and kept in their own index outside the vault. Names are searchable at once and the text comes as each file is read.
+- **The page itself in the preview**: a PDF's page as Obsidian draws it and a picture as the picture, with your words marked.
+  A hit says where it is: the page, slide, sheet, chapter or rows. Enter opens the file at that page.
+- **Files in the window**: the Files line says how many files were found, and Ctrl/Cmd + Shift + Down jumps to them.
+  Files sit in their own block under the notes, or in one list with them (Ctrl/Cmd + L).
+- **kind: and ext: filters**: keep one kind of file, or one extension, as a chip.
+  `kind:pdf`, `kind:word`, `kind:sheet`, `kind:slides`, `kind:ebook`, `kind:image`, `kind:mail`, `kind:files` and `kind:note`; `ext:csv`.
+- **Text in scans and photos**: scanned PDF pages, screenshots and photos are read on your device, in more than 30 languages.
+  A second option, with its own download (about 24 MB for English, 38 MB where the GPU cannot compute in half precision), shown and confirmed before anything is fetched, from the jet-search-packs repository, each file checked against a SHA-256 in Jet's code. It runs only while the computer is idle and can be paused, and its engines are loaded only while there are pictures to read: they are let go 30 s after the last one. Tesseract reads scanned pages; PP-OCR reads photos and screenshots, with WebGPU when there is one.
+- **Skipped files**: a list of the files Jet could not read, by reason, each with what to do.
+  Each file is offered only what can help it: Index anyway for a file over the size limit (up to 2 GB), Retry for a slow one, Never index with Undo for any. Open it from Settings, Files, or with the command Review skipped files. A file stored online only (iCloud Drive) is never downloaded: it waits and is checked again later.
+- **Explain a file**: Explain now says why a file is listed, or why one you expected is not, with when it was last read.
+- **Find files by meaning**: with Search by meaning on, a question also finds a file's page that says it in other words.
+  Off until you turn it on in Settings, Files.
+- **Word forms in ten more languages**: Russian, Greek, Turkish, Polish, Czech, Norwegian, Danish, Hebrew, Hindi and Marathi.
+  Word forms are now counted only in notes written in that language, told from each note's words.
+- **Questions by any of their words**: a question lists notes and files that hold any of its words, best first.
+  Its question words are left out, and an Arabic question mark counts.
+- **Demo files**: the demo vault now holds 20 files of every kind Files reads, tied to its notes, and two it must skip.
+
+### Changed
+- **Settings → Meaning**: the meaning tab is called Meaning, so all seven tabs fit on one row.
+- **A larger plugin file**: main.js is about 1 MB, up from 0.4 MB, because the file readers are in it.
+  They are kept packed and unpacked only when Files is turned on, so a vault without Files starts as before.
+- **Only Jet's own commands**: the command palette lists only Jet's commands, and none for another search plugin.
+  Jet no longer answers that plugin's hotkeys while it is off. Set a hotkey for Jet Search: Search notes in Settings, Hotkeys.
+
+### Fixed
+- **Words in many scripts**: dozens of fixes to finding and marking words in Arabic, Persian, Hebrew, Hindi, Japanese and Korean.
+  For example, ٢٠٢٢ finds 2022, 經濟 finds 经济, ワカメ finds わかめ, and an Arabic word finds its other common spellings.
+- **Whole words marked**: a search marks a word only where the whole word is that word, not inside longer words.
+- **British and American spelling**: colour finds color, centre finds center and organise finds organize.
+- **The settings tab bar**: it now sticks to the very top of the settings while you scroll, with nothing showing above it.
+
 ## 0.8.0 - 2026-11-22
 
 ### Added
