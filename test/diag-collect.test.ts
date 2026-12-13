@@ -214,6 +214,15 @@ describe("the support info", () => {
 		expect(collect(plugin).open.tapOwner).toBeNull();
 		Object.assign(app, { plugins: { plugins: {}, enabledPlugins: new Set(["obsidian-doubleshift"]) } });
 		expect(collect(plugin).open.tapOwner).toBe("obsidian-doubleshift");
+		// Its Shift shortcut runs a command that is gone: the tap is Jet's, and the report says so.
+		const ds = { settings: { shortcuts: [{ key: "ShiftLeft", command: "gone:show-modal" }] } };
+		Object.assign(app, {
+			plugins: { plugins: { "obsidian-doubleshift": ds }, enabledPlugins: new Set(["obsidian-doubleshift"]) },
+			commands: { commands: { "jet-search:open": {} } },
+		});
+		expect(collect(plugin).open.tapOwner).toBeNull();
+		ds.settings.shortcuts[0] = { key: "ShiftLeft", command: "jet-search:open" };
+		expect(collect(plugin).open.tapOwner).toBe("obsidian-doubleshift");
 		plugin.data.settings.tapKey = "off";
 		expect(collect(plugin).open.tapOwner).toBeNull();
 	});

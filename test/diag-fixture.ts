@@ -86,7 +86,7 @@ export const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({
 		recentSearches: 10,
 		openedNotes: 340,
 	},
-	internals: { found: 8, of: 8, missing: [] },
+	internals: { found: 9, of: 9, missing: [] },
 	problems: [],
 	...over,
 });

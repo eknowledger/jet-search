@@ -1294,7 +1294,7 @@ If `open` is moved off Enter, the modal also registers a plain Enter that only r
 | A mouse press between taps cancels | `cancel()`, called from a capture `mousedown` listener: Shift-click to extend a selection is not a double tap |
 | Losing the window's focus forgets a half tap | `reset()`, called on the window's `blur` |
 
-`main.ts` (`listen()`) attaches `keydown`, `keyup`, `mousedown` listeners in capture mode on the main document and on every pop-out window that has a leaf (found with `iterateAllLeaves` and refreshed on `layout-change`), plus `blur` on the window. A closed pop-out is let go of at once. When the detector fires, Jet checks that the key is not off and that no other plugin already owns the same double tap (`tapOwnedElsewhere` in `src/internals.ts`; if one does, that plugin's binding decides what the tap opens), then calls `open()`.
+`main.ts` (`listen()`) attaches `keydown`, `keyup`, `mousedown` listeners in capture mode on the main document and on every pop-out window that has a leaf (found with `iterateAllLeaves` and refreshed on `layout-change`), plus `blur` on the window. A closed pop-out is let go of at once. When the detector fires, Jet checks that the key is not off and that no other plugin already owns the same double tap (`tapOwnedElsewhere` in `src/internals.ts`; if one does, that plugin's binding decides what the tap opens), then calls `open()`. Doubleshift owns a key only when one of its shortcuts on that key runs a command that is registered; a shortcut whose command is gone runs nothing, so the tap stays Jet's.
 
 A second double tap while the window is open does something else. With a scope on, it widens the search to the whole vault; again, it puts the scope back (`JetModal.widen`). With nothing to widen, the search you typed stays (a bug fixed in 91f4429).
 
@@ -1645,7 +1645,8 @@ Every access goes through one typed object with optional fields and `?.`, so a m
 
 | API | Used for | Why guarded |
 |---|---|---|
-| `app.plugins.plugins`, `enabledPlugins` | Tell whether a plugin is on (one that owns double Shift) | Not in the public typings; absent means none is |
+| `app.plugins.plugins`, `enabledPlugins` | Tell whether a plugin is on (one that owns a double tap) and read its shortcuts | Not in the public typings; absent means none is |
+| `app.commands.commands` | Tell whether the command a Doubleshift shortcut runs is there; when it is not, the double tap is Jet's | Unreadable: any Doubleshift shortcut on the key counts |
 | `app.appId` | The vault's id, the key of its index database | Falls back to the vault name |
 | `app.setting.openPage`, `closePage` | Settings sub-pages (1.13+) | Missing before 1.13; the caller falls back to a dialog |
 | `app.setting.open`, `openTabById`, `modalEl`, `activeTab` | Open Jet's tab at a page, walk navigable rows to a scope, filter Obsidian's Hotkeys tab | A missing member stops the walk where it is |
@@ -3447,7 +3448,7 @@ Nested shapes: `Scope {id, name, aliases, kind, rules, combine, mode, source, or
 
 #### Private Obsidian members touched (`src/internals.ts`)
 
-`app.plugins.plugins`, `app.plugins.enabledPlugins`; `app.appId`; `app.setting.openPage`, `closePage`, `open`, `openTabById`, `modalEl`, `activeTab`; `app.hotkeyManager.printHotkeyForCommand`. Outside `internals.ts`, `files/files.ts` reads the desktop vault adapter's `fsPromises.stat` and `getFullPath` (macOS desktop only, each optional) for the online-only check. Public but newer than the minimum version: `SettingPage` (Obsidian 1.13), read from the module object at call time. The manifest's minimum is 1.8.0.
+`app.plugins.plugins`, `app.plugins.enabledPlugins`; `app.appId`; `app.setting.openPage`, `closePage`, `open`, `openTabById`, `modalEl`, `activeTab`; `app.hotkeyManager.printHotkeyForCommand`; `app.commands.commands`. Outside `internals.ts`, `files/files.ts` reads the desktop vault adapter's `fsPromises.stat` and `getFullPath` (macOS desktop only, each optional) for the online-only check. Public but newer than the minimum version: `SettingPage` (Obsidian 1.13), read from the module object at call time. The manifest's minimum is 1.8.0.
 
 ### 17.4 Support, trace and Explain numbers
 
