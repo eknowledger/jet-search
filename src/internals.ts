@@ -21,6 +21,7 @@ type Internals = {
 	hotkeyManager?: {
 		printHotkeyForCommand?: (id: string) => string;
 	};
+	commands?: { commands?: Record<string, unknown> };
 };
 
 const internals = (app: App): Internals => app as unknown as Internals;
@@ -42,11 +43,29 @@ export const plugin = (app: App, id: string): unknown => internals(app).plugins?
 export const vaultId = (app: App): string => internals(app).appId ?? app.vault.getName();
 
 /**
+ * Whether the Doubleshift plugin runs a command on a double tap of this key: one of its shortcuts is
+ * on the key (left or right) and its command is there. A shortcut whose command is gone (its plugin
+ * removed or off) runs nothing, so the tap is Jet's. The commands unreadable: any shortcut on the key
+ * counts. The shortcuts unreadable: a double Shift is Doubleshift's, its default.
+ */
+const doubleshiftOwns = (app: App, key: string): boolean => {
+	const shortcuts = (plugin(app, "obsidian-doubleshift") as { settings?: { shortcuts?: unknown } } | undefined)
+		?.settings?.shortcuts;
+	if (!Array.isArray(shortcuts)) return key === "Shift";
+	const commands = internals(app).commands?.commands;
+	const known = typeof commands === "object" && commands !== null ? commands : null;
+	return shortcuts.some((s: { key?: unknown; command?: unknown } | null) => {
+		if (s?.key !== `${key}Left` && s?.key !== `${key}Right`) return false;
+		return known === null || (typeof s.command === "string" && Object.hasOwn(known, s.command));
+	});
+};
+
+/**
  * The plugin that already turns a double tap of this key into a command, or null (then Jet's own
  * detector stays off, and that plugin's binding decides what the tap opens).
  */
 export const tapOwnerElsewhere = (app: App, key: string): string | null => {
-	if (key === "Shift" && pluginOn(app, "obsidian-doubleshift")) return "obsidian-doubleshift";
+	if (pluginOn(app, "obsidian-doubleshift") && doubleshiftOwns(app, key)) return "obsidian-doubleshift";
 	const jade = plugin(app, "jade") as
 		| {
 				registry?: {
@@ -74,6 +93,7 @@ const PROBES: ReadonlyArray<readonly [string, (i: Internals) => boolean]> = [
 	["setting.openPage", (i) => typeof i.setting?.openPage === "function"],
 	["setting.closePage", (i) => typeof i.setting?.closePage === "function"],
 	["hotkeyManager.printHotkeyForCommand", (i) => typeof i.hotkeyManager?.printHotkeyForCommand === "function"],
+	["commands.commands", (i) => typeof i.commands?.commands === "object" && i.commands.commands !== null],
 ];
 
 /** Which of the internals are there on this Obsidian (a missing one is a likely cause of "does nothing"). */
