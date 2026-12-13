@@ -73,8 +73,10 @@ const setup = (leaves: Leaf[], here: Leaf | null, settings: Partial<JetData["set
 		() => data.settings.newTab,
 		() => ({}) as Search,
 	);
-	return { host, asked, newLeaf, data };
+	return { host, asked, newLeaf, data, app };
 };
+
+const setupWithApp = setup;
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
@@ -168,5 +170,66 @@ describe("↵ on a result already open in a tab", () => {
 		host.open(KITCHEN, "default");
 		await settle();
 		expect(asked).toEqual(["getLeaf false"]);
+	});
+});
+
+describe("the ↵ hint for a result open in another tab", () => {
+	it("reads Switch to tab for a note, in place of Open, wherever ↵ is offered", () => {
+		const { host } = setup([], null);
+		for (const st of [{}, { chip: "Cobalt" }, { suggest: "Cobalt" }, { widened: "Cobalt" }]) {
+			const hints = host.hints("kitchen", { ...st, switchTab: true });
+			expect(hints.find(([k]) => k === "↵")?.[1]).toBe("Switch to tab");
+			expect(host.hints("kitchen", st).find(([k]) => k === "↵")?.[1]).toBe("Open");
+		}
+	});
+
+	it("reads Switch to tab for a file, in place of Open at page", () => {
+		const { host } = setup([], null);
+		expect(host.hints("oven", { file: true, switchTab: true })[0]).toEqual(["↵", "Switch to tab"]);
+		expect(host.hints("oven", { file: true })[0]).toEqual(["↵", "Open at page"]);
+	});
+});
+
+describe("the open tabs the window is told about", () => {
+	/** Layout-change and rename listeners on the mock workspace and vault, and their removal. */
+	const listening = (app: App) => {
+		const on = new Map<string, () => void>();
+		const off: string[] = [];
+		for (const [name, target] of [
+			["workspace", app.workspace],
+			["vault", app.vault],
+		] as const) {
+			const t = target as unknown as Record<string, unknown>;
+			t.on = (event: string, cb: () => void) => {
+				on.set(`${name} ${event}`, cb);
+				return { name: `${name} ${event}` };
+			};
+			t.offref = (ref: { name: string }) => void off.push(ref.name);
+		}
+		return { on, off };
+	};
+
+	it("are none with the setting off: nothing is read or listened to", () => {
+		const { host } = setup([new Leaf(KITCHEN)], null, { switchTab: false });
+		expect(host.tabs).toBeUndefined();
+	});
+
+	it("are read when the window opens, again on a layout change or a rename, until it closes", () => {
+		const tabs = [new Leaf(KITCHEN), new Leaf(KITCHEN), new Leaf(TILES)];
+		const { host, app } = setupWithApp(tabs, tabs[2] ?? null);
+		const ev = listening(app);
+		const t = host.tabs;
+		if (!t) throw new Error("no tabs");
+		let changes = 0;
+		const stop = t.watch(() => changes++);
+		expect([t.count(KITCHEN), t.count(TILES), t.count(MANUAL)]).toEqual([2, 1, 0]);
+		expect([t.switches(KITCHEN), t.switches(TILES)]).toEqual([true, false]);
+		tabs.splice(1, 2, new Leaf(MANUAL));
+		ev.on.get("workspace layout-change")?.();
+		expect([t.count(KITCHEN), t.count(TILES), t.count(MANUAL), changes]).toEqual([1, 0, 1, 1]);
+		ev.on.get("vault rename")?.();
+		expect(changes).toBe(2);
+		stop();
+		expect(ev.off.sort()).toEqual(["vault rename", "workspace layout-change"]);
 	});
 });

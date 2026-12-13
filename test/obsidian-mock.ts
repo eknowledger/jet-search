@@ -268,6 +268,10 @@ export class Vault {
 		return { off: () => set.delete(callback) };
 	}
 
+	offref(ref: EventRef): void {
+		ref.off();
+	}
+
 	listenerCount(): number {
 		let n = 0;
 		for (const set of this.listeners.values()) n += set.size;
@@ -320,6 +324,10 @@ export class Workspace {
 
 	on(_name: string, _callback: Listener): EventRef {
 		return { off: () => {} };
+	}
+
+	offref(ref: EventRef): void {
+		ref.off();
 	}
 }
 

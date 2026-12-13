@@ -53,6 +53,7 @@ import { fileLines, listedView, missingView } from "./files/ui/explain-file";
 import type { View } from "./explain/view";
 import { chooseTab } from "./tabs/choose";
 import { hereOf, tabFacts } from "./tabs/leaves";
+import { TabWatch } from "./tabs/watch";
 
 /** The icon for a note, by its `type` property: email, project, otherwise a page. */
 export const iconOf = (app: App, file: TFile): string => {
@@ -181,6 +182,11 @@ export class JetHost implements ModalHost {
 				else if (id === "retry") await api.retry([path]);
 			},
 		};
+	}
+
+	/** The results already open in a tab, while Switch to opened tab is on; read only while Jet is open. */
+	get tabs(): ModalHost["tabs"] {
+		return this.data().settings.switchTab ? new TabWatch(this.app) : undefined;
 	}
 
 	/** Notes whose name has every word typed, names that start with them first, then the newest. */
@@ -1163,7 +1169,7 @@ export class JetHost implements ModalHost {
 		// A file selected: open at its page, more pages with ⇥, and the layout switch.
 		if (state.file && !scoped)
 			return [
-				[k("open"), "Open at page"],
+				[k("open"), state.switchTab ? "Switch to tab" : "Open at page"],
 				[k("openOther"), this.newTab() ? "Same tab" : "New tab"],
 				...(state.morePages ? [[k("accept"), "More pages"] as [string, string]] : []),
 				[k("copyLink"), "Copy link"],
@@ -1185,16 +1191,18 @@ export class JetHost implements ModalHost {
 		const t = text.trim();
 		const short = t.length > 18 ? `${t.slice(0, 17)}…` : t;
 		const tab = this.newTab() ? "Same tab" : "New tab";
+		// ↵ on a result open in another tab brings that tab forward.
+		const open = state.switchTab ? "Switch to tab" : "Open";
 		const k = (a: KeyAction): string => this.lab(a);
 		// Widen (⇧⇧) follows your double tap; with none, it is not offered as a key.
 		const tap = tapLabel(this.data().settings.tapKey);
 		const widen = (label: string): Array<[string, string]> => (tap ? [[tap, label]] : []);
 		if (state.chip && state.auto)
-			return [["⌫", "Undo scope"], [k("open"), "Open"], [k("openOther"), tab], ...widen("Widen")];
+			return [["⌫", "Undo scope"], [k("open"), open], [k("openOther"), tab], ...widen("Widen")];
 		if (state.widened)
 			return [
 				...widen(`Back to ${state.widened}`),
-				[k("open"), "Open"],
+				[k("open"), open],
 				[k("openOther"), tab],
 				[k("insertLink"), "Insert link"],
 			];
@@ -1202,7 +1210,7 @@ export class JetHost implements ModalHost {
 			return [
 				[k("accept"), "Next scope"],
 				[k("back"), "Back"],
-				[k("open"), "Open"],
+				[k("open"), open],
 				["⌫", `Remove ${state.chip}`],
 				...widen("Widen"),
 			];
@@ -1210,19 +1218,19 @@ export class JetHost implements ModalHost {
 			return [
 				["⌫", `Remove ${state.chip} (it returns as text)`],
 				["Esc", "Keep it"],
-				[k("open"), "Open"],
+				[k("open"), open],
 			];
 		if (state.chip)
 			return t
 				? [
-						[k("open"), "Open"],
+						[k("open"), open],
 						[k("openOther"), tab],
 						[k("create"), `Create in ${state.create ?? state.chip}`],
 						["⌫", `Remove ${state.chip}`],
 						...widen("Widen"),
 					]
 				: [
-						[k("open"), "Open"],
+						[k("open"), open],
 						["↑↓", "Choose"],
 						["⌫", `Remove ${state.chip}`],
 						["Esc", "Clear"],
@@ -1231,21 +1239,21 @@ export class JetHost implements ModalHost {
 		if (named)
 			return [
 				[k("accept"), `Search in ${named}`],
-				[k("open"), "Open"],
+				[k("open"), open],
 				[k("openOther"), tab],
 				[k("insertLink"), "Insert link"],
 				state.hint ? [k("create"), `Create “${short}”`] : [k("preview"), "Preview"],
 			];
 		return t
 			? [
-					[k("open"), "Open"],
+					[k("open"), open],
 					[k("openOther"), tab],
 					[k("insertLink"), "Insert link"],
 					[k("create"), `Create “${short}”`],
 					[k("preview"), "Preview"],
 				]
 			: [
-					[k("open"), "Open"],
+					[k("open"), open],
 					["↑↓", "Choose"],
 					[k("copyLink"), "Copy link"],
 					// With filters on, the first Esc clears them.
