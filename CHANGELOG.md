@@ -4,6 +4,12 @@ All notable changes to Jet Search. The format follows [Keep a Changelog](https:/
 
 Each entry is a bold name, a colon and one short sentence. Detail, if any, goes on the lines below it. The notes on each GitHub release are built from the first line of every entry.
 
+## 0.9.1 - 2026-12-12
+
+### Fixed
+- **Plugin directory checks**: the two source warnings the Obsidian plugin directory gave 0.9.0 are fixed.
+  Scan search finds the GPU the way the directory asks, and a benchmark helper is no longer read as plugin code. Nothing else changes.
+
 ## 0.9.0 - 2026-12-12
 
 ### Added
