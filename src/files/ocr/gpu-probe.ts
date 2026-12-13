@@ -18,8 +18,9 @@ export type GpuAdapter = {
 /** What the probe uses of `navigator.gpu`. */
 export type Gpu = { requestAdapter(): Promise<GpuAdapter | null> };
 
-/** This scope's WebGPU (a worker's or the window's: the same browser's). */
-export const gpuHere = (): Gpu | undefined => (globalThis.navigator as (Navigator & { gpu?: Gpu }) | undefined)?.gpu;
+/** This scope's WebGPU (a worker's or the window's: the same browser's). `self` is both, where `window` is not. */
+export const gpuHere = (): Gpu | undefined =>
+	typeof self === "undefined" ? undefined : (self.navigator as Navigator & { gpu?: Gpu }).gpu;
 
 /** This scope's WebGPU, as the probe finds it. */
 export const probeHere = (): Promise<GpuProbe> => probeGpu(gpuHere());
