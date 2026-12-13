@@ -4,6 +4,12 @@ All notable changes to Jet Search. The format follows [Keep a Changelog](https:/
 
 Each entry is a bold name, a colon and one short sentence. Detail, if any, goes on the lines below it. The notes on each GitHub release are built from the first line of every entry.
 
+## 0.9.2 - 2026-12-13
+
+### Fixed
+- **Double Shift with Doubleshift**: a double Shift opens Jet again when Doubleshift's shortcut for it runs a command that is gone.
+  Jet now leaves a double tap to Doubleshift only when that shortcut runs a command that is registered. The same holds for Control, Alt and Command, so a double tap bound in both plugins no longer runs both.
+
 ## 0.9.1 - 2026-12-12
 
 ### Fixed
