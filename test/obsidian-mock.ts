@@ -282,6 +282,8 @@ export class Vault {
 
 export class Workspace {
 	readonly layoutReadyCallbacks: (() => void)[] = [];
+	readonly leftSplit = { side: "left" };
+	readonly rightSplit = { side: "right" };
 	lastOpen: string[] = [];
 	readonly opened: Array<{ path: string; how: unknown }> = [];
 	readonly triggered: string[] = [];
@@ -304,6 +306,12 @@ export class Workspace {
 
 	getLeaf(how?: unknown): { openFile: (f: TFile) => Promise<void> } {
 		return { openFile: (f: TFile) => (this.opened.push({ path: f.path, how }), Promise.resolve()) };
+	}
+
+	iterateAllLeaves(_callback: (leaf: unknown) => void): void {}
+
+	getMostRecentLeaf(): unknown {
+		return null;
 	}
 
 	onLayoutReady(callback: () => void): void {
@@ -338,6 +346,11 @@ export const getAllTags = (cache: { tags?: Array<{ tag: string }>; frontmatter?:
 
 export const parseFrontMatterAliases = (fm: { aliases?: string[] } | null | undefined): string[] | null =>
 	fm?.aliases ?? null;
+
+export class FileView {
+	navigation = true;
+	file: TFile | null = null;
+}
 
 export class MarkdownView {}
 

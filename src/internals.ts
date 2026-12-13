@@ -1,4 +1,4 @@
-import type { App, SettingPage } from "obsidian";
+import type { App, SettingPage, WorkspaceLeaf } from "obsidian";
 
 /** The few undocumented Obsidian internals Jet touches, typed loosely and always optional. */
 type Internals = {
@@ -22,6 +22,7 @@ type Internals = {
 		printHotkeyForCommand?: (id: string) => string;
 	};
 	commands?: { commands?: Record<string, unknown> };
+	viewRegistry?: { getTypeByExtension?: (extension: string) => string | undefined };
 };
 
 const internals = (app: App): Internals => app as unknown as Internals;
@@ -83,6 +84,24 @@ export const tapOwnerElsewhere = (app: App, key: string): string | null => {
 
 export const tapOwnedElsewhere = (app: App, key: string): boolean => tapOwnerElsewhere(app, key) !== null;
 
+/**
+ * The view a file with this extension opens in ("markdown", "pdf"), or null when Obsidian does not say.
+ * Tells a deferred tab that holds a note from one that only follows it (a local graph). Internal API.
+ */
+export const viewTypeOf = (app: App, extension: string): string | null => {
+	try {
+		return internals(app).viewRegistry?.getTypeByExtension?.(extension) ?? null;
+	} catch {
+		return null;
+	}
+};
+
+/** When a tab was last active, in ms (Obsidian sets it on each focus); 0 when not known. Internal API. */
+export const leafActiveTime = (leaf: WorkspaceLeaf): number => {
+	const t = (leaf as unknown as { activeTime?: unknown }).activeTime;
+	return typeof t === "number" && Number.isFinite(t) ? t : 0;
+};
+
 /** The internals Jet relies on, each with how to tell it is there. The support info lists which are missing. */
 const PROBES: ReadonlyArray<readonly [string, (i: Internals) => boolean]> = [
 	["plugins.plugins", (i) => typeof i.plugins?.plugins === "object" && i.plugins.plugins !== null],
@@ -94,6 +113,7 @@ const PROBES: ReadonlyArray<readonly [string, (i: Internals) => boolean]> = [
 	["setting.closePage", (i) => typeof i.setting?.closePage === "function"],
 	["hotkeyManager.printHotkeyForCommand", (i) => typeof i.hotkeyManager?.printHotkeyForCommand === "function"],
 	["commands.commands", (i) => typeof i.commands?.commands === "object" && i.commands.commands !== null],
+	["viewRegistry.getTypeByExtension", (i) => typeof i.viewRegistry?.getTypeByExtension === "function"],
 ];
 
 /** Which of the internals are there on this Obsidian (a missing one is a likely cause of "does nothing"). */
