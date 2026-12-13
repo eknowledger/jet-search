@@ -155,7 +155,7 @@ The first time, Jet builds its index in the background (seconds for a few hundre
 
 | Key | Does |
 |---|---|
-| Enter | open the note |
+| Enter | open the note, or switch to the tab it is already open in |
 | Ctrl/Cmd + Enter | open in a new tab |
 | Ctrl/Cmd + Alt + Enter | open to the right |
 | Alt + Enter | insert a link where you are writing |

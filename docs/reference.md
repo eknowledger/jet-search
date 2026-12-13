@@ -20,7 +20,7 @@ A question, `how much was the quartz countertop?`: the list on the left, the sel
 | 4 | **Why this list** | What Jet made of the search: here, a question, so notes come by the line that answers it. |
 | 5 | **Words · Meaning · Both** | How the search goes. Ctrl / ⌘ + J switches. |
 | 6 | **Order and count** | Best match, last edited, created, title (Ctrl / ⌘ + Shift + S); then how many notes match. |
-| 7 | **A result** | The note's name and folder; ↑ ↓ move, Enter opens. |
+| 7 | **A result** | The note's name and folder; ↑ ↓ move, Enter opens. *Already open* when it is open in a tab. |
 | 8 | **Found by** | By words, by meaning, or both. |
 | 9 | **Closeness** | How close its line is to your question, against the first row: close, fair, loose. |
 | 10 | **Edited** | When the note last changed. |
@@ -218,6 +218,7 @@ Settings → Jet Search. The top of every page: its status, a search over all se
 | 6 | **Double tap** | Two quick taps of one key, alone, open Jet: Shift, Ctrl, Alt / Option, ⌘, or off. | Shift |
 | 7 | **Double tap window** | How quickly the two taps must come. | 350 ms |
 | 8 | **Open in a new tab** | Enter opens in a new tab, and Ctrl / ⌘ + Enter in the same tab. | Off |
+| 9 | **Switch to opened tab** | If a result is already open in a tab, Enter switches to that tab. Ctrl / ⌘ + Enter still opens a new tab. | On |
 
 ### Settings → Open & keys → Keys in Jet
 
@@ -228,7 +229,7 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | # | Action | What it does | Default |
 |---|---|---|---|
 | 1 | **Reset all** | Puts every key back to its default. |  |
-| 2 | **Open** | Open the selected note. | Enter |
+| 2 | **Open** | Open the selected note, or switch to the tab it is open in. | Enter |
 | 3 | **Open in a new tab** | In a new tab (or the same tab, if *Open in a new tab* is on). | Ctrl / ⌘ + Enter |
 | 4 | **Open to the right** | In a new pane to the right. | Ctrl / ⌘ + Alt / ⌥ + Enter |
 | 5 | **Create a note** | Named after the text (in the scope's folder, if one is on). | Shift + Enter |

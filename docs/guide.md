@@ -349,7 +349,7 @@ goes to the next, **Ctrl / ⌘ + Shift + G** to the previous.
 
 | Key | Does |
 |---|---|
-| Enter | open |
+| Enter | open, or switch to the tab it is already open in |
 | Ctrl / ⌘ + Enter | open in a new tab |
 | Ctrl / ⌘ + Alt / ⌥ + Enter | open to the right |
 | Alt / ⌥ + Enter | insert a link to the note where you are writing |
@@ -358,6 +358,13 @@ goes to the next, **Ctrl / ⌘ + Shift + G** to the previous.
 | Ctrl / ⌘ + Shift + C | copy the note's `obsidian://` URL |
 | Ctrl / ⌘ + Ctrl (Mac) or Ctrl + Alt + C | copy the note's file path |
 | Ctrl / ⌘ + K | the note's actions |
+
+### Already open in a tab
+A result that is open in a tab says **Already open** at the end of its second line, by a tab icon; open in
+two tabs or more, the icon carries their count. **Enter** then brings that tab forward, in a pop-out window
+too, and goes to the hit there: the footer reads **Switch to tab**. If the tab you are in shows the note,
+Enter stays there. **Ctrl / ⌘ + Enter** and **Ctrl / ⌘ + Alt / ⌥ + Enter** still open another view. Tabs in
+the sidebars do not count. Turn it off in Settings → Open & keys → *Switch to opened tab*.
 
 ### Open to the right
 ![Open to the right](media/open-split.webp)
