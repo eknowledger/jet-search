@@ -22,7 +22,7 @@ import {
 	type SegmentBytes,
 	UnitKind,
 } from "../src/files/engine/segment";
-import { loadIndex, saveIndex } from "./saved-index";
+import { loadIndex, saveIndex } from "./saved-index.spec";
 
 const args = process.argv.slice(2);
 const target = Number(args.find((a) => /^\d+$/.test(a)) ?? 10_000_000);
