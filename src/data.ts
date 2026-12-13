@@ -32,6 +32,8 @@ export type JetSettings = {
 	keys: Partial<Record<string, Combo>>;
 	/** Open results in a new tab by default (⌘↵ does the other). */
 	newTab: boolean;
+	/** ↵ on a result already open in a tab (main area or a pop-out) brings that tab forward. */
+	switchTab: boolean;
 	/** Show the preview pane (⌘. toggles). */
 	preview: boolean;
 	/** Show an excerpt line under results found in the text. */
@@ -106,6 +108,7 @@ export const DEFAULT_SETTINGS: JetSettings = {
 	shiftInterval: 350,
 	keys: {},
 	newTab: false,
+	switchTab: true,
 	preview: true,
 	excerpts: true,
 	exclude: [],
@@ -216,6 +219,7 @@ export const normalizeData = (raw: unknown): JetData => {
 				? s.shiftInterval
 				: DEFAULT_SETTINGS.shiftInterval,
 		newTab: typeof s.newTab === "boolean" ? s.newTab : DEFAULT_SETTINGS.newTab,
+		switchTab: typeof s.switchTab === "boolean" ? s.switchTab : DEFAULT_SETTINGS.switchTab,
 		preview: typeof s.preview === "boolean" ? s.preview : DEFAULT_SETTINGS.preview,
 		excerpts: typeof s.excerpts === "boolean" ? s.excerpts : DEFAULT_SETTINGS.excerpts,
 		exclude: Array.isArray(s.exclude) ? s.exclude.filter((x): x is string => typeof x === "string") : [],

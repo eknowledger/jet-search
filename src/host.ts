@@ -51,6 +51,8 @@ import { undoNotice } from "./files/ui/undo";
 import { openWay } from "./files/ui/open";
 import { fileLines, listedView, missingView } from "./files/ui/explain-file";
 import type { View } from "./explain/view";
+import { chooseTab } from "./tabs/choose";
+import { hereOf, tabFacts } from "./tabs/leaves";
 
 /** The icon for a note, by its `type` property: email, project, otherwise a page. */
 export const iconOf = (app: App, file: TFile): string => {
@@ -1045,12 +1047,31 @@ export class JetHost implements ModalHost {
 		}
 		const ws = this.app.workspace;
 		const where = how === "split" ? "split" : (how === "other") !== this.newTab() ? "tab" : false;
+		// Already open in a tab (Switch to opened tab): ↵ goes to that tab, read now, and to the hit there.
+		const on = this.data().settings.switchTab;
+		const here = hereOf(this.app);
+		const tab = chooseTab(on ? tabFacts(this.app) : [], path, here, how, on);
+		const forward = async (): Promise<void> => {
+			if (!tab || tab === here.leaf) return;
+			// Shown in its tab group and loaded (a deferred tab), its window to the front, then focused.
+			await ws.revealLeaf(tab);
+			ws.setActiveLeaf(tab, { focus: true });
+		};
+		const page = at && "page" in at ? at.page : 0;
 		if (file.extension !== "md") {
-			this.openFile(file, where, at && "page" in at ? at.page : 0);
+			if (!tab) {
+				this.openFile(file, where, page);
+				return;
+			}
+			void (async () => {
+				await forward();
+				if (page > 0) await tab.openFile(file, { eState: { subpath: `#page=${page}` } });
+			})().catch((e: unknown) => fail("file.open", "Jet Search: the file could not be opened", e));
 			return;
 		}
-		const leaf = how === "split" ? ws.getLeaf("split") : ws.getLeaf(where);
+		const leaf = tab ?? (how === "split" ? ws.getLeaf("split") : ws.getLeaf(where));
 		void (async () => {
+			await forward();
 			// At the hit, as Obsidian's own search opens a match: the line scrolled to, then selected.
 			let pos: { line: number; ch: number; len: number } | null = at && "line" in at ? at : null;
 			if (at && "page" in at) pos = null;
@@ -1063,6 +1084,8 @@ export class JetHost implements ModalHost {
 					len: at.len,
 				};
 			}
+			// A tab that already shows the note, with no hit to go to: it stays as it is.
+			if (tab && !pos) return;
 			await leaf.openFile(file, pos ? { eState: { line: pos.line } } : undefined);
 			const view = leaf.view as unknown as {
 				getMode?: () => string;

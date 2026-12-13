@@ -13,7 +13,7 @@ import type { Scope } from "../src/scopes/model";
 import { Search } from "../src/search";
 import { drawScopeEditor } from "../src/settings/scope-editor";
 import type { ScopesHost } from "../src/settings/scopes-page";
-import { goTo, tabOf } from "./settings-ui";
+import { goTo, rowNamed, tabOf } from "./settings-ui";
 
 afterEach(() => {
 	setMac(true);
@@ -27,6 +27,32 @@ const loaded = async () => {
 	await plugin.onload();
 	return { plugin, tab: tabOf(plugin) };
 };
+
+describe("Switch to opened tab in settings", () => {
+	it("sits right after Open in a new tab, on, and says what ↵ and ⌘↵ do", async () => {
+		const { tab } = await loaded();
+		const el = goTo(tab, "open");
+		const names = [...el.querySelectorAll(".setting-item-name")].map((n) => n.textContent);
+		expect(names[names.indexOf("Open in a new tab") + 1]).toBe("Switch to opened tab");
+		const row = rowNamed(el, "Switch to opened tab");
+		expect(row?.querySelector(".setting-item-description")?.textContent).toBe(
+			"If a result is already open in a tab, ↵ switches to that tab. ⌘↵ still opens a new tab.",
+		);
+		expect(row?.querySelector('[data-key="switchTab"]')?.classList.contains("is-enabled")).toBe(true);
+	});
+
+	it("turns off and on with its switch, and is saved", async () => {
+		const { plugin, tab } = await loaded();
+		const flip = () =>
+			rowNamed(goTo(tab, "open"), "Switch to opened tab")
+				?.querySelector<HTMLElement>('[data-key="switchTab"]')
+				?.click();
+		flip();
+		expect(plugin.data.settings.switchTab).toBe(false);
+		flip();
+		expect(plugin.data.settings.switchTab).toBe(true);
+	});
+});
 
 describe("keys in settings", () => {
 	it("↺ does not put a default back onto a key another action has taken since", async () => {

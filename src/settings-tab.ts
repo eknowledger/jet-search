@@ -161,6 +161,8 @@ export class JetSettingTab extends PluginSettingTab {
 				return String(s.shiftInterval);
 			case "newTab":
 				return s.newTab;
+			case "switchTab":
+				return s.switchTab;
 			case "excerpts":
 				return s.excerpts;
 			case "preview":
@@ -327,6 +329,9 @@ export class JetSettingTab extends PluginSettingTab {
 				break;
 			case "newTab":
 				s.newTab = value === true;
+				break;
+			case "switchTab":
+				s.switchTab = value === true;
 				break;
 			case "excerpts":
 				s.excerpts = value === true;
@@ -725,6 +730,14 @@ export class JetSettingTab extends PluginSettingTab {
 				`${this.lab("open")} opens results in a new tab, and ${this.lab("openOther")} in the same tab.`,
 			),
 			"newTab",
+		);
+		this.toggle(
+			settingRow(
+				o,
+				"Switch to opened tab",
+				`If a result is already open in a tab, ${this.lab("open")} switches to that tab. ${this.lab("openOther")} still opens a new tab.`,
+			),
+			"switchTab",
 		);
 		this.keysCard(body);
 	}

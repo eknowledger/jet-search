@@ -17,6 +17,12 @@ describe("Jet data", () => {
 		expect(d.searches).toEqual(["q"]);
 	});
 
+	it("has Switch to opened tab on unless it was saved off", () => {
+		expect(normalizeData(null).settings.switchTab).toBe(true);
+		expect(normalizeData({ settings: { switchTab: false } }).settings.switchTab).toBe(false);
+		expect(normalizeData({ settings: { switchTab: "no" } }).settings.switchTab).toBe(true);
+	});
+
 	it("keeps the trace's length to the ones offered, and its next-start switch off unless it was saved on", () => {
 		expect(normalizeData(null).settings).toMatchObject({ traceMinutes: 15, traceNextStart: false });
 		const a = normalizeData({ settings: { traceMinutes: 30, traceNextStart: true } }).settings;

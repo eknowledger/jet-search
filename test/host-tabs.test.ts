@@ -1,0 +1,172 @@
+import { describe, expect, it } from "vitest";
+import { App, FileView, TFile } from "obsidian";
+import { type JetData, normalizeData } from "../src/data";
+import { JetHost } from "../src/host";
+import type { Search } from "../src/search";
+
+const KITCHEN = "Projects/Kitchen Renovation.md";
+const TILES = "Projects/Floor tiles.md";
+const MANUAL = "Manuals/Oven.pdf";
+const MAIN_WIN = { name: "main window" };
+const POP_WIN = { name: "pop-out" };
+
+/** A tab: what it shows, its window, and what was asked of it. */
+class Leaf {
+	readonly calls: string[] = [];
+	readonly isDeferred = false;
+	readonly view: FileView & {
+		getMode: () => string;
+		editor: { setSelection(a: unknown, b: unknown): void; scrollIntoView(): void };
+	};
+	constructor(
+		path: string,
+		readonly win: unknown = MAIN_WIN,
+		readonly activeTime = 0,
+	) {
+		const v = new FileView() as Leaf["view"];
+		v.file = new TFile(path);
+		v.getMode = () => "source";
+		v.editor = {
+			setSelection: (a, b) => void this.calls.push(`select ${JSON.stringify([a, b])}`),
+			scrollIntoView: () => {},
+		};
+		this.view = v;
+	}
+	getRoot(): unknown {
+		return { r: "root" };
+	}
+	getContainer(): { win: unknown } {
+		return { win: this.win };
+	}
+	getViewState(): { type: string; state: Record<string, unknown> } {
+		return { type: "markdown", state: { file: this.view.file?.path } };
+	}
+	openFile(f: TFile, state?: unknown): Promise<void> {
+		this.calls.push(`openFile ${f.path}${state ? ` ${JSON.stringify(state)}` : ""}`);
+		return Promise.resolve();
+	}
+}
+
+/** Jet's host over a workspace with these tabs; `here` is the tab you are in. */
+const setup = (leaves: Leaf[], here: Leaf | null, settings: Partial<JetData["settings"]> = {}) => {
+	const app = new App();
+	for (const p of [KITCHEN, TILES, MANUAL]) app.vault.files.set(p, new TFile(p));
+	app.vault.cachedRead = async () => "Intro\nThe tiles for the floor\n";
+	const asked: string[] = [];
+	const ws = app.workspace as unknown as Record<string, unknown>;
+	ws.iterateAllLeaves = (cb: (l: Leaf) => void) => leaves.forEach(cb);
+	ws.getMostRecentLeaf = () => here;
+	ws.revealLeaf = async (l: Leaf) => void asked.push(`reveal ${leaves.indexOf(l)}`);
+	ws.setActiveLeaf = (l: Leaf, p: unknown) => void asked.push(`activate ${leaves.indexOf(l)} ${JSON.stringify(p)}`);
+	const newLeaf = new Leaf("");
+	ws.getLeaf = (how: unknown) => {
+		asked.push(`getLeaf ${String(how)}`);
+		return newLeaf;
+	};
+	ws.openLinkText = async (link: string, _from: string, how: unknown) =>
+		void asked.push(`openLinkText ${link} ${String(how)}`);
+	const data = normalizeData({ settings });
+	const host = new JetHost(
+		app as never,
+		() => data,
+		() => {},
+		() => data.settings.newTab,
+		() => ({}) as Search,
+	);
+	return { host, asked, newLeaf, data };
+};
+
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+describe("↵ on a result already open in a tab", () => {
+	it("brings that tab forward and opens nothing new", async () => {
+		const tabs = [new Leaf(TILES), new Leaf(KITCHEN)];
+		const { host, asked } = setup(tabs, tabs[0] ?? null);
+		host.open(KITCHEN, "default");
+		await settle();
+		expect(asked).toEqual(["reveal 1", 'activate 1 {"focus":true}']);
+		// A title hit: the tab is shown as it was, not opened again.
+		expect(tabs[1]?.calls).toEqual([]);
+		expect(tabs[0]?.calls).toEqual([]);
+	});
+
+	it("goes to the hit in that tab: the line, then the match selected", async () => {
+		const tabs = [new Leaf(KITCHEN), new Leaf(TILES)];
+		const { host, asked } = setup(tabs, tabs[0] ?? null);
+		host.open(TILES, "default", { offset: 10, len: 5 });
+		await settle();
+		expect(asked).toEqual(["reveal 1", 'activate 1 {"focus":true}']);
+		expect(tabs[1]?.calls).toEqual([
+			`openFile ${TILES} {"eState":{"line":1}}`,
+			`select ${JSON.stringify([
+				{ line: 1, ch: 4 },
+				{ line: 1, ch: 9 },
+			])}`,
+		]);
+	});
+
+	it("stays in the current tab when it shows the note, and goes to the hit there, even with new tabs on", async () => {
+		const tabs = [new Leaf(KITCHEN, MAIN_WIN, 900), new Leaf(TILES, MAIN_WIN, 100)];
+		const { host, asked } = setup(tabs, tabs[1] ?? null, { newTab: true });
+		host.open(TILES, "default", { line: 1, ch: 4, len: 5 });
+		await settle();
+		expect(asked).toEqual([]);
+		expect(tabs[1]?.calls[0]).toBe(`openFile ${TILES} {"eState":{"line":1}}`);
+	});
+
+	it("switches with Open in a new tab on, rather than opening another tab", async () => {
+		const tabs = [new Leaf(TILES), new Leaf(KITCHEN)];
+		const { host, asked } = setup(tabs, tabs[0] ?? null, { newTab: true });
+		host.open(KITCHEN, "default");
+		await settle();
+		expect(asked).toEqual(["reveal 1", 'activate 1 {"focus":true}']);
+	});
+
+	it("brings a pop-out forward when the only copy is there", async () => {
+		const tabs = [new Leaf(TILES), new Leaf(KITCHEN, POP_WIN)];
+		const { host, asked } = setup(tabs, tabs[0] ?? null);
+		host.open(KITCHEN, "default");
+		await settle();
+		expect(asked).toEqual(["reveal 1", 'activate 1 {"focus":true}']);
+	});
+
+	it("opens a PDF's tab at the page of the hit", async () => {
+		const tabs = [new Leaf(KITCHEN), new Leaf(MANUAL)];
+		const { host, asked } = setup(tabs, tabs[0] ?? null);
+		host.open(MANUAL, "default", { page: 4 });
+		await settle();
+		expect(asked).toEqual(["reveal 1", 'activate 1 {"focus":true}']);
+		expect(tabs[1]?.calls).toEqual([`openFile ${MANUAL} {"eState":{"subpath":"#page=4"}}`]);
+	});
+
+	it("opens as before with the setting off", async () => {
+		const tabs = [new Leaf(TILES), new Leaf(KITCHEN)];
+		const { host, asked, newLeaf } = setup(tabs, tabs[0] ?? null, { switchTab: false });
+		host.open(KITCHEN, "default");
+		await settle();
+		expect(asked).toEqual(["getLeaf false"]);
+		expect(newLeaf.calls).toEqual([`openFile ${KITCHEN}`]);
+	});
+
+	it("still opens another view on ⌘↵ and ⌘⌥↵", async () => {
+		for (const [how, leafHow] of [
+			["other", "tab"],
+			["split", "split"],
+		] as const) {
+			const tabs = [new Leaf(TILES), new Leaf(KITCHEN)];
+			const { host, asked, newLeaf } = setup(tabs, tabs[0] ?? null);
+			host.open(KITCHEN, how);
+			await settle();
+			expect(asked).toEqual([`getLeaf ${leafHow}`]);
+			expect(newLeaf.calls).toEqual([`openFile ${KITCHEN}`]);
+		}
+	});
+
+	it("opens as usual when no tab shows the note", async () => {
+		const tabs = [new Leaf(TILES)];
+		const { host, asked } = setup(tabs, tabs[0] ?? null);
+		host.open(KITCHEN, "default");
+		await settle();
+		expect(asked).toEqual(["getLeaf false"]);
+	});
+});
