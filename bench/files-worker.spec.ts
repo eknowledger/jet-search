@@ -11,7 +11,7 @@ import { DocSegment } from "../src/files/engine/segment";
 import { defaultRegistry } from "../src/files/readers/registry";
 import { DOC_INDEX_VERSION, DocRouter } from "../src/files/worker/router";
 import { memoryDocStore } from "../src/files/worker/store";
-import { loadIndex } from "./saved-index";
+import { loadIndex } from "./saved-index.spec";
 
 const args = process.argv.slice(2);
 const at = (f: string): string | undefined => {
