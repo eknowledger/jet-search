@@ -741,7 +741,8 @@ export class JetModal extends Modal {
 			this.filters = [...r.filters];
 			this.pinnedKey = this.chipsKey();
 		}
-		// The open tabs, read once before the first paint; again only when the layout changes.
+		// The open tabs, read once before the first paint; again only when the layout changes or you go to
+		// another tab.
 		this.tabs = this.host.openTabs?.() ?? null;
 		this.stopTabs = this.tabs?.watch(() => this.tabsChanged()) ?? null;
 		this.refresh(true);
@@ -1751,7 +1752,10 @@ export class JetModal extends Modal {
 		return ctx.measureText(text).width;
 	}
 
-	/** The layout changed while the window is open: the rows' marks and the ↵ hint follow it. */
+	/**
+	 * The open tabs changed while the window is open (the layout, or the tab you are in): the rows' marks,
+	 * the ↵ hint and, with the ⌘K panel open, its first action follow them.
+	 */
 	private tabsChanged(): void {
 		const tabs = this.tabs;
 		if (!tabs) return;
@@ -1759,7 +1763,18 @@ export class JetModal extends Modal {
 			const el = this.pool[i];
 			if (el && e.type === "item") openMark(el, e, tabs.count(e.path));
 		});
-		if (!this.actPanel) this.footer(this.inputEl.value);
+		const a = this.actPanel;
+		if (!a) {
+			this.footer(this.inputEl.value);
+			return;
+		}
+		const now = this.host.actions?.(a.path, tabs.switches(a.path)).find((x) => x.id === "open");
+		const was = a.all.find((x) => x.id === "open");
+		if (!now || !was || now.label === was.label) return;
+		const swap = (xs: NoteAction[]): NoteAction[] => xs.map((x) => (x === was ? now : x));
+		a.all = swap(a.all);
+		a.shown = swap(a.shown);
+		this.drawActions();
 	}
 
 	private hintState(): HintState {

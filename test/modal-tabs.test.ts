@@ -182,3 +182,26 @@ describe("the ⌘K panel on a result open in another tab", () => {
 		expect(document.querySelector(".jet-act .jet-actn")?.textContent).toBe("Switch to tab");
 	});
 });
+
+describe("an open ⌘K panel when you go to another tab", () => {
+	it("relabels its first action as ↵ now does, and keeps the rest and the selection", () => {
+		const t = tabsOf({ [TILES]: 1 });
+		const { m } = setup([item(TILES)], t.tabs);
+		const host = (m as unknown as { host: ModalHost }).host;
+		host.actions = (_path, switchTab) => [
+			{ id: "open", label: switchTab ? "Switch to tab" : "Open", icon: "file", group: 0 },
+			{ id: "copy-link", label: "Copy wikilink", icon: "link", group: 1 },
+		];
+		host.act = () => false;
+		m.open();
+		(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press("k", ["Mod"]);
+		const names = () => [...document.querySelectorAll(".jet-act .jet-actn")].map((x) => x.textContent);
+		expect(names()).toEqual(["Switch to tab", "Copy wikilink"]);
+		press(m, "ArrowDown");
+		// You go to the tab that shows it: ↵ would stay there.
+		t.state.here = TILES;
+		t.change();
+		expect(names()).toEqual(["Open", "Copy wikilink"]);
+		expect(document.querySelector(".jet-act .is-selected .jet-actn")?.textContent).toBe("Copy wikilink");
+	});
+});
