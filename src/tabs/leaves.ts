@@ -1,14 +1,27 @@
 /** The open tabs, read from the workspace for ./choose: once when Jet's window opens, and on a layout change. */
 import { type App, FileView, type WorkspaceLeaf } from "obsidian";
-import { leafActiveTime, viewTypeOf } from "../internals";
+import { leafActiveTime } from "../internals";
 import type { Here, TabFact } from "./choose";
+
+/**
+ * Obsidian's views that follow the active note rather than open one (their state names a file too). A
+ * deferred tab of one of these does not count; a loaded one says so itself (`navigation` is false).
+ */
+const FOLLOWERS: ReadonlySet<string> = new Set([
+	"backlink",
+	"outgoing-link",
+	"localgraph",
+	"outline",
+	"footnotes",
+	"file-properties",
+]);
 
 /** Every tab that shows a note or file: the main area, pop-outs and (marked) the sidebars. */
 export const tabFacts = (app: App): TabFact<WorkspaceLeaf>[] => {
 	const ws = app.workspace;
 	const out: TabFact<WorkspaceLeaf>[] = [];
 	ws.iterateAllLeaves((leaf) => {
-		const path = pathOf(app, leaf);
+		const path = pathOf(leaf);
 		if (!path) return;
 		const root = leaf.getRoot();
 		out.push({
@@ -30,17 +43,14 @@ export const hereOf = (app: App): Here<WorkspaceLeaf> => {
 
 /**
  * The note or file a tab shows, "" for none. A deferred tab (in the background since Obsidian started)
- * has no view yet: its saved state says the file, and its view type must be the one that file opens in.
- * A loaded tab counts when its view opens files (not one that follows the active note).
+ * has no view yet: its saved state says the file and the view, any view but one that follows the active
+ * note (a plugin's board or drawing holds its note too). A loaded tab counts when its view opens files.
  */
-const pathOf = (app: App, leaf: WorkspaceLeaf): string => {
+const pathOf = (leaf: WorkspaceLeaf): string => {
 	if (leaf.isDeferred) {
 		const vs = leaf.getViewState();
 		const file: unknown = vs.state?.file;
-		if (typeof file !== "string" || !file) return "";
-		const dot = file.lastIndexOf(".");
-		const want = viewTypeOf(app, dot < 0 ? "" : file.slice(dot + 1).toLowerCase());
-		return want === null || want === vs.type ? file : "";
+		return typeof file === "string" && !FOLLOWERS.has(vs.type) ? file : "";
 	}
 	const v = leaf.view;
 	return v instanceof FileView && v.navigation && v.file ? v.file.path : "";

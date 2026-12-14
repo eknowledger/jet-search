@@ -74,31 +74,29 @@ describe("reading the open tabs", () => {
 
 	it("reads a deferred tab's note from its saved state, as it has no view yet", () => {
 		const app = new App();
-		(app as unknown as { viewRegistry: unknown }).viewRegistry = {
-			getTypeByExtension: (ext: string) => ({ md: "markdown", pdf: "pdf" })[ext],
-		};
 		const md = deferred("markdown", "Projects/Kitchen Renovation.md");
 		const pdf = deferred("pdf", "Manuals/Oven.pdf", "popout");
-		workspace(app, [md, pdf]);
+		// A note shown by a plugin's own view (a board, a drawing) is open too.
+		const board = deferred("kanban", "Projects/Board.md");
+		workspace(app, [md, pdf, board]);
 		expect(tabFacts(app as never).map((t) => [t.path, t.win])).toEqual([
 			["Projects/Kitchen Renovation.md", MAIN_WIN],
 			["Manuals/Oven.pdf", POP_WIN],
+			["Projects/Board.md", MAIN_WIN],
 		]);
 	});
 
-	it("leaves out a deferred tab of a view that only follows a note (a local graph, backlinks)", () => {
+	it("leaves out a deferred tab of a view that only follows a note (a local graph, backlinks, the outline)", () => {
 		const app = new App();
-		(app as unknown as { viewRegistry: unknown }).viewRegistry = {
-			getTypeByExtension: (ext: string) => ({ md: "markdown" })[ext],
-		};
-		workspace(app, [deferred("localgraph", "Projects/Kitchen Renovation.md"), deferred("markdown", 42)]);
+		const kitchen = "Projects/Kitchen Renovation.md";
+		workspace(app, [
+			...["localgraph", "backlink", "outgoing-link", "outline", "footnotes", "file-properties"].map((t) =>
+				deferred(t, kitchen),
+			),
+			deferred("markdown", 42),
+			deferred("markdown", ""),
+		]);
 		expect(tabFacts(app as never)).toEqual([]);
-	});
-
-	it("takes a deferred tab's note when Obsidian does not say which view a file opens in", () => {
-		const app = new App();
-		workspace(app, [deferred("markdown", "Projects/Kitchen Renovation.md")]);
-		expect(tabFacts(app as never).map((t) => t.path)).toEqual(["Projects/Kitchen Renovation.md"]);
 	});
 
 	it("leaves out tabs with no note, and views that follow a note rather than open it", () => {
