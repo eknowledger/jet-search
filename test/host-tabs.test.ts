@@ -255,6 +255,25 @@ describe("the open tabs the window is told about", () => {
 		rename(new TFile("Archive/Oven.pdf"), MANUAL);
 		expect(changes).toBe(2);
 		stop();
-		expect(ev.off.sort()).toEqual(["vault rename", "workspace layout-change"]);
+		expect(ev.off.sort()).toEqual(["vault rename", "workspace active-leaf-change", "workspace layout-change"]);
+	});
+
+	it("follow the tab you are in when you go to another one, a pop-out's too, while the window is open", () => {
+		const tabs = [new Leaf(KITCHEN), new Leaf(TILES, POP_WIN)];
+		let here: Leaf | null = tabs[0] ?? null;
+		const { host, app } = setupWithApp(tabs, null);
+		(app.workspace as unknown as Record<string, unknown>).getMostRecentLeaf = () => here;
+		const ev = listening(app);
+		const t = host.openTabs();
+		if (!t) throw new Error("no tabs");
+		let changes = 0;
+		t.watch(() => changes++);
+		expect([t.switches(KITCHEN), t.switches(TILES)]).toEqual([false, true]);
+		here = tabs[1] ?? null;
+		ev.on.get("workspace active-leaf-change")?.();
+		expect([t.switches(KITCHEN), t.switches(TILES), changes]).toEqual([true, false, 1]);
+		// Focus moving within the same tab (or to a view that is not a tab) changes nothing to tell.
+		ev.on.get("workspace active-leaf-change")?.();
+		expect(changes).toBe(1);
 	});
 });
