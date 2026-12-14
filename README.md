@@ -158,6 +158,7 @@ The first time, Jet builds its index in the background (seconds for a few hundre
 | Enter | open the note, or switch to the tab it is already open in |
 | Ctrl/Cmd + Enter | open in a new tab |
 | Ctrl/Cmd + Alt + Enter | open to the right |
+| Ctrl, Cmd or Alt + 1–9 | open the result at that place in view (off until you choose the key) |
 | Alt + Enter | insert a link where you are writing |
 | Ctrl/Cmd + F | filters bar, title-only search |
 | Ctrl/Cmd + J | words, meaning or both |

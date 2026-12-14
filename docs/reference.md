@@ -20,7 +20,7 @@ A question, `how much was the quartz countertop?`: the list on the left, the sel
 | 4 | **Why this list** | What Jet made of the search: here, a question, so notes come by the line that answers it. |
 | 5 | **Words · Meaning · Both** | How the search goes. Ctrl / ⌘ + J switches. |
 | 6 | **Order and count** | Best match, last edited, created, title (Ctrl / ⌘ + Shift + S); then how many notes match. |
-| 7 | **A result** | The note's name and folder; ↑ ↓ move, Enter opens. *Already open* when it is open in a tab. |
+| 7 | **A result** | The note's name and folder; ↑ ↓ move, Enter opens. *Already open* when it is open in a tab. With *Open the first nine results* set, its key (⌃1 to ⌃9) ends its second line. |
 | 8 | **Found by** | By words, by meaning, or both. |
 | 9 | **Closeness** | How close its line is to your question, against the first row: close, fair, loose. |
 | 10 | **Edited** | When the note last changed. |
@@ -103,6 +103,22 @@ With two scopes or more on, the list also offers *Notes in all scopes* or *Notes
 | 1 | **Already open** | The note is open in a tab; Enter brings that tab forward and goes to the hit there. |
 | 2 | **In two tabs** | Open in two tabs or more, the icon carries the count; Enter goes to the one you used last, in this window before a pop-out. |
 | 3 | **Switch to tab** | What Enter does on the selected row. A note that is not open reads *Open*. |
+
+### The number keys
+
+Once *Open the first nine results* has a modifier (Settings → Open & keys → *Keys in Jet*), the result
+rows in view are numbered from the top, headers skipped, and each shows its key at the end of its second
+line: ⌃1, ⌃2, up to ⌃9. Scroll and the numbers follow: ⌃1 is always the top row you can see. A row half out
+of view or more, or under the Files line, is not counted.
+
+| Key | What it does |
+|---|---|
+| **⌃1 to ⌃9** | Opens that row as Enter does: the same tab rules, including going to the tab where it is already open, and a file at its page. The selected row stays as it was. |
+| **⌃1–9 Open 1–9** | The hint, right after Enter's, while the keys are set. |
+
+They count the same in the files' own block and in one list. In the note's actions (Ctrl / ⌘ + K) and in a
+list of values they do nothing, and a digit without the modifier types as usual. On a phone or tablet they
+work with a hardware keyboard.
 
 ### A note's actions, when it is open in a tab
 
@@ -257,6 +273,7 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 2 | **Open** | Open the selected note, or switch to the tab it is open in. | Enter |
 | 3 | **Open in a new tab** | In a new tab (or the same tab, if *Open in a new tab* is on). | Ctrl / ⌘ + Enter |
 | 4 | **Open to the right** | In a new pane to the right. | Ctrl / ⌘ + Alt / ⌥ + Enter |
+|  | **Open the first nine results** | A modifier with 1 to 9 opens the result at that place among the rows in view, as Enter does. Click it and press the modifier: Ctrl (⌃), ⌘ or Option (⌥) on a Mac, Ctrl or Alt elsewhere. A modifier another key already uses with a digit is refused, with which one. With ⌘ (Ctrl elsewhere), Jet's window takes Obsidian's tab keys while it is open. | Off |
 | 5 | **Create a note** | Named after the text (in the scope's folder, if one is on). | Shift + Enter |
 | 6 | **Insert a link** | A link to the note, where you are writing. | Alt / ⌥ + Enter |
 | 7 | **Copy a link** | A wikilink to the note (text you selected still copies as text). | Ctrl / ⌘ + C |

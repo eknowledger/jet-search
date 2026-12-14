@@ -387,6 +387,7 @@ goes to the next, **Ctrl / ⌘ + Shift + G** to the previous.
 | Enter | open, or switch to the tab it is already open in |
 | Ctrl / ⌘ + Enter | open in a new tab |
 | Ctrl / ⌘ + Alt / ⌥ + Enter | open to the right |
+| Ctrl, ⌘ or Alt / ⌥ + 1–9 | open the result at that place in view, once you choose the key |
 | Alt / ⌥ + Enter | insert a link to the note where you are writing |
 | Shift + Enter | create a note named after the text (inside the scope's folder) |
 | Ctrl / ⌘ + C | copy a link to the note |
@@ -411,6 +412,15 @@ opened tab*. Each part, numbered: [the reference](reference.md#already-open-in-a
 
 ### Open to the right
 ![Open to the right](media/open-split.webp)
+
+### Open the first nine results
+Give the results number keys in Settings → Jet → Open & keys → *Keys in Jet*: click *Open the first nine
+results* and press a modifier (Ctrl, ⌘ or Option on a Mac; Ctrl or Alt elsewhere). It is off until you do.
+The rows in view are then numbered from the top, headers skipped, the key at the end of each row's second
+line. Type `kitchen` and press **⌃3**: the third row opens, as Enter would open it, in the tab it is
+already open in if it is. Scroll and the numbers follow, so **⌃1** is always the top row you can see. With
+⌘, Jet's window takes ⌘1–9 while it is open, so Obsidian's tabs do not move. A digit without the modifier
+types as usual.
 
 ### Insert a link
 ![Insert a link](media/insert-link.webp)
