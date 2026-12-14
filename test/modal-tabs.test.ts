@@ -163,3 +163,22 @@ describe("the ↵ hint for a result open in another tab", () => {
 		expect(mark("Kitchen Renovation")).not.toBeNull();
 	});
 });
+
+describe("the ⌘K panel on a result open in another tab", () => {
+	it("tells the host, so its first action reads Switch to tab, as ↵ does", () => {
+		const t = tabsOf({ [TILES]: 1 });
+		const asked: Array<[string, boolean | undefined]> = [];
+		const { m } = setup([item(KITCHEN), item(TILES)], t.tabs);
+		const host = (m as unknown as { host: ModalHost }).host;
+		host.actions = (path, switchTab) => {
+			asked.push([path, switchTab]);
+			return [{ id: "open", label: switchTab ? "Switch to tab" : "Open", icon: "file", group: 0 }];
+		};
+		host.act = () => false;
+		m.open();
+		press(m, "ArrowDown");
+		(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press("k", ["Mod"]);
+		expect(asked).toEqual([[TILES, true]]);
+		expect(document.querySelector(".jet-act .jet-actn")?.textContent).toBe("Switch to tab");
+	});
+});

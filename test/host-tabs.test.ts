@@ -194,6 +194,16 @@ describe("↵ on a result already open in a tab", () => {
 	});
 });
 
+describe("⌘K's first action on a result open in another tab", () => {
+	it("reads Switch to tab in place of Open, for a note and for a file", () => {
+		const { host } = setup([], null);
+		for (const path of [KITCHEN, MANUAL]) {
+			expect(host.actions(path, true)[0]?.label).toBe("Switch to tab");
+			expect(host.actions(path)[0]?.label).toBe("Open");
+		}
+	});
+});
+
 describe("the ↵ hint for a result open in another tab", () => {
 	it("reads Switch to tab for a note, in place of Open, wherever ↵ is offered", () => {
 		const { host } = setup([], null);

@@ -91,6 +91,11 @@ const PREVIEW_ROWS = 8;
 /** Notes listed for a scope with nothing typed. */
 const SCOPE_RECENTS = 50;
 
+/** ↵ on a result already open in another tab (Switch to opened tab), in its hint and the ⌘K panel. */
+const SWITCH_TAB = "Switch to tab";
+/** The ⌘K panel's first action: what ↵ does on the result. */
+const openLabel = (switchTab: boolean): string => (switchTab ? SWITCH_TAB : "Open");
+
 /** A scope and its text as a recent search: the explicit form, so choosing it applies the scope again. */
 export const scopedSearch = (name: string, text: string): string =>
 	`in:${/[\s"]/.test(name) ? `"${name.replace(/"/g, "")}"` : name}${text.trim() ? ` ${text.trim()}` : ""}`;
@@ -434,10 +439,13 @@ export class JetHost implements ModalHost {
 	filesSearch: FilesSearch | null = null;
 	filesApi: FilesApi | null = null;
 
-	/** The ⌘K panel's actions on a file: open it, copy, reveal, explain, Never index (its name stays searchable). */
-	private fileActions(): NoteAction[] {
+	/**
+	 * The ⌘K panel's actions on a file: open it, copy, reveal, explain, Never index (its name stays
+	 * searchable). `switchTab`: ↵ brings another tab forward, so the first reads as ↵'s hint does.
+	 */
+	private fileActions(switchTab: boolean): NoteAction[] {
 		return [
-			{ id: "open", label: "Open", icon: "file", key: this.lab("open"), group: 0 },
+			{ id: "open", label: openLabel(switchTab), icon: "file", key: this.lab("open"), group: 0 },
 			{
 				id: "other",
 				label: this.newTab() ? "Open in the same tab" : "Open in new tab",
@@ -474,15 +482,15 @@ export class JetHost implements ModalHost {
 		];
 	}
 
-	/** The ⌘K panel's actions on a note, with their keys. */
-	actions(path: string): NoteAction[] {
+	/** The ⌘K panel's actions on a note, with their keys; `switchTab` as for a file's. */
+	actions(path: string, switchTab = false): NoteAction[] {
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) return [];
-		if (file.extension !== "md") return this.fileActions();
+		if (file.extension !== "md") return this.fileActions(switchTab);
 		const backlinks = Object.values(this.app.metadataCache.resolvedLinks ?? {}).filter((t) => path in t).length;
 		const tab = this.newTab();
 		return [
-			{ id: "open", label: "Open", icon: "file", key: this.lab("open"), group: 0 },
+			{ id: "open", label: openLabel(switchTab), icon: "file", key: this.lab("open"), group: 0 },
 			{
 				id: "other",
 				label: tab ? "Open in the same tab" : "Open in new tab",
@@ -1175,7 +1183,7 @@ export class JetHost implements ModalHost {
 		// A file selected: open at its page, more pages with ⇥, and the layout switch.
 		if (state.file && !scoped)
 			return [
-				[k("open"), state.switchTab ? "Switch to tab" : "Open at page"],
+				[k("open"), state.switchTab ? SWITCH_TAB : "Open at page"],
 				[k("openOther"), this.newTab() ? "Same tab" : "New tab"],
 				...(state.morePages ? [[k("accept"), "More pages"] as [string, string]] : []),
 				[k("copyLink"), "Copy link"],
@@ -1198,7 +1206,7 @@ export class JetHost implements ModalHost {
 		const short = t.length > 18 ? `${t.slice(0, 17)}…` : t;
 		const tab = this.newTab() ? "Same tab" : "New tab";
 		// ↵ on a result open in another tab brings that tab forward.
-		const open = state.switchTab ? "Switch to tab" : "Open";
+		const open = openLabel(!!state.switchTab);
 		const k = (a: KeyAction): string => this.lab(a);
 		// Widen (⇧⇧) follows your double tap; with none, it is not offered as a key.
 		const tap = tapLabel(this.data().settings.tapKey);

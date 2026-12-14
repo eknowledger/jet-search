@@ -309,8 +309,11 @@ export type ModalHost = {
 	create?(text: string, scope?: string): void;
 	/** False when the list has one order only (the lines of one note): no sort control. */
 	sortable?: boolean;
-	/** The actions on a note (⌘K), each with its key. */
-	actions?(path: string): NoteAction[];
+	/**
+	 * The actions on a note (⌘K), each with its key. `switchTab`: ↵ on it brings another tab forward
+	 * (Switch to opened tab), so the first action reads as ↵'s hint does.
+	 */
+	actions?(path: string, switchTab?: boolean): NoteAction[];
 	/** Run one; true when the modal should close. */
 	act?(id: string, path: string): boolean;
 	/** Open Obsidian's core Search with this query. */
@@ -2422,7 +2425,7 @@ export class JetModal extends Modal {
 	private openActions(): void {
 		const e = this.entries[this.selected];
 		if (e?.type !== "item" || !this.host.actions) return;
-		const all = [...this.host.actions(e.path)];
+		const all = [...this.host.actions(e.path, this.tabs?.switches(e.path) ?? false)];
 		if (!all.length) return;
 		// The layout switch, whenever files are listed: the same as ⌘L.
 		const lay = this.hintState().files;
