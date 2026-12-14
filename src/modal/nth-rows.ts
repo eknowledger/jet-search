@@ -1,12 +1,14 @@
 /**
  * The number keys in Jet's window: the result rows in view, from the top, each numbered on its second
- * line (headers and the other rows are skipped, nine at most). Counted once a frame after the rows are
- * drawn or the list changes size, and once a scroll has stopped: the positions are read in one pass, then
- * the numbers written, and only the rows whose number changed are touched. While the list scrolls nothing
- * is written (new numbers on moving rows cost each frame about as much as the scroll itself). A key press
- * counts again first, so it opens what is in view at that moment. Made only while the key is set: without
- * it the rows are drawn as before. On a phone the numbers are not shown (its hints are not either); the
- * keys still work with a keyboard.
+ * line (headers and the other rows are skipped, nine at most). Rows drawn again are numbered at once as
+ * the last count placed them, without reading where they are, so the numbers come in the frame that draws
+ * the rows at no cost to it; just after that frame is drawn they are counted again (the positions read in
+ * one pass, then only the numbers that changed written). The same count follows a change of size, the
+ * banner coming or going, and a scroll once it has stopped: while the list scrolls nothing is written (new
+ * numbers on moving rows cost each frame about as much as the scroll itself). A key press counts first,
+ * so it opens what is in view at that moment. Made only while the key is set: without it the rows are
+ * drawn as before. On a phone the numbers are not shown (its hints are not either); the keys still work
+ * with a keyboard.
  */
 
 import { type Modifier, Platform, type Scope } from "obsidian";
@@ -29,7 +31,9 @@ const MAX = 9;
 export const SETTLE_MS = 90;
 
 export class NthRows {
+	/** The count asked for: the frame to wait for, then the moment after it is drawn. */
 	private frame = 0;
+	private task = 0;
 	/** The rows counted, in order (an index into the list each); [0] is 1. */
 	private rows: number[] = [];
 	/** The second lines that carry a number now. */
@@ -58,14 +62,32 @@ export class NthRows {
 		this.ro?.observe(el);
 	}
 
-	/** Count again in the next frame (once, however often it is asked). */
+	/** Count again just after the next frame is drawn, when where the rows are is known (once, however often asked). */
 	readonly later = (): void => {
-		if (this.frame || this.done) return;
+		if (this.frame || this.task || this.done) return;
 		this.frame = this.win.requestAnimationFrame(() => {
 			this.frame = 0;
-			this.count();
+			this.task = this.win.setTimeout(() => {
+				this.task = 0;
+				this.count();
+			}, 0);
 		});
 	};
+
+	/**
+	 * The rows were drawn again: as many as the last count found, from the place its first was, are
+	 * numbered now (nothing is read); counted again once the frame is drawn.
+	 */
+	drawn(): void {
+		if (this.done) return;
+		const n = this.list.size();
+		const want = this.rows.length;
+		const next: number[] = [];
+		for (let i = this.rows[0] ?? 0; i < n && next.length < want; i++) if (this.list.counted(i)) next.push(i);
+		this.rows = next;
+		this.mark();
+		this.later();
+	}
 
 	/** A scroll: only its time is kept; once none came for a while, the rows are counted. */
 	private readonly onScroll = (): void => {
@@ -99,15 +121,20 @@ export class NthRows {
 	/** Count now; a frame asked for is not needed any more. */
 	private now(): void {
 		if (this.done) return;
-		if (this.frame) this.win.cancelAnimationFrame(this.frame);
-		this.frame = 0;
+		this.cancel();
 		this.count();
+	}
+
+	private cancel(): void {
+		if (this.frame) this.win.cancelAnimationFrame(this.frame);
+		if (this.task) this.win.clearTimeout(this.task);
+		this.frame = 0;
+		this.task = 0;
 	}
 
 	destroy(): void {
 		this.done = true;
-		if (this.frame) this.win.cancelAnimationFrame(this.frame);
-		this.frame = 0;
+		this.cancel();
 		this.el.removeEventListener("scroll", this.onScroll);
 		if (this.settle) this.win.clearTimeout(this.settle);
 		this.settle = 0;
@@ -117,10 +144,14 @@ export class NthRows {
 	}
 
 	private count(): void {
-		// Read: where the rows are.
+		// Read: where the rows are; then write.
 		this.rows = this.inView();
+		this.mark();
+	}
+
+	/** The numbers on the rows counted, written only where one changed. */
+	private mark(): void {
 		if (!this.shown) return;
-		// Write: the numbers, on the rows whose number changed.
 		const next: HTMLElement[] = [];
 		this.rows.forEach((i, k) => {
 			const l2 = this.list.row(i)?.querySelector<HTMLElement>(".jet-l2");

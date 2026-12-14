@@ -111,7 +111,8 @@ const scrolled = async (view: number, scroll: number): Promise<void> => {
 	await frame();
 };
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-const frame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => r()));
+/** The next frame, and the moment after it is drawn. */
+const frame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 const press = (m: JetModal, key: string, mods: Modifier[] = []): boolean =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 /** The numbers shown, by row title. */
@@ -212,7 +213,7 @@ describe("the number keys open the Nth result in view", () => {
 });
 
 describe("the numbers on the rows", () => {
-	it("show on each counted row's second line, in the frame after the rows are drawn", async () => {
+	it("show on each counted row's second line once the first frame is drawn", async () => {
 		setup(KITCHEN, "Ctrl");
 		layout(300);
 		await frame();
@@ -263,16 +264,31 @@ describe("the numbers on the rows", () => {
 		expect(numbers().some(([t]) => t === "Kitchen Renovation")).toBe(false);
 	});
 
-	it("are drawn again on the rows of the next search, in the frame they are drawn in", async () => {
+	it("are on the rows of the next search as they are drawn, placed as the last count found them", async () => {
 		const { m } = setup(KITCHEN, "Ctrl");
 		layout(300);
 		await frame();
+		const before = numbers();
 		m.inputEl.value = "kitchen r";
 		m.inputEl.dispatchEvent(new Event("input"));
-		// The rows were filled again: they are counted in the frame that draws them.
+		// Filled again, and numbered at once: nothing read, nothing waited for.
+		expect(numbers()).toEqual(before);
 		layout(300);
 		await frame();
-		expect(numbers()[0]).toEqual(["Kitchen Renovation", "⌃1"]);
+		expect(numbers()).toEqual(before);
+	});
+
+	it("are put right once the frame is drawn, when the new rows sit otherwise", async () => {
+		const { m } = setup(KITCHEN, "Ctrl");
+		layout(300);
+		await frame();
+		expect(numbers()).toHaveLength(6);
+		m.inputEl.value = "kitchen r";
+		m.inputEl.dispatchEvent(new Event("input"));
+		// Taller rows now: four fit.
+		layout(300, 0, Object.fromEntries(TITLES.map((t) => [t, 66])));
+		await frame();
+		expect(numbers().map(([t]) => t)).toEqual(TITLES.slice(0, 4));
 	});
 
 	it("let go of the scroll, the size watch and the next frame when the window closes", () => {
