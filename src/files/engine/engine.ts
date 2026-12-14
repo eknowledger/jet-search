@@ -290,7 +290,8 @@ const planOf = (either: Either, n: number): Plan => {
 			let mask = 0;
 			for (const i of c.words) {
 				if (!wordBit[i] && next < 32) wordBit[i] = 1 << next++;
-				mask = wordBit[i] ? mask | (wordBit[i] as number) : ~0;
+				const b = wordBit[i] ?? 0;
+				mask = b ? mask | b : ~0;
 			}
 			return mask;
 		}),
