@@ -10,6 +10,10 @@ export const MANUAL = "Manuals/Oven.pdf";
 export const MAIN_WIN = { name: "main window" };
 export const POP_WIN = { name: "pop-out" };
 export const SAVED = "Intro\nThe tiles for the floor\n";
+/** A document the system's app opens, a picture Obsidian shows, and a script Jet never hands on. */
+export const QUOTE = "Projects/Tiler quote.docx";
+export const PHOTO = "Projects/Hallway.png";
+export const SCRIPT = "Projects/clean.command";
 
 /** A tab: what it shows, its window, and what was asked of it. */
 export class Leaf {
@@ -54,7 +58,7 @@ export class Leaf {
 /** Jet's host over a workspace with these tabs; `here` is the tab you are in. */
 export const setup = (leaves: Leaf[], here: Leaf | null, settings: Partial<JetData["settings"]> = {}) => {
 	const app = new App();
-	for (const p of [KITCHEN, TILES, MANUAL]) app.vault.files.set(p, new TFile(p));
+	for (const p of [KITCHEN, TILES, MANUAL, QUOTE, PHOTO, SCRIPT]) app.vault.files.set(p, new TFile(p));
 	app.vault.cachedRead = async () => SAVED;
 	const asked: string[] = [];
 	const ws = app.workspace as unknown as Record<string, unknown>;
@@ -76,8 +80,17 @@ export const setup = (leaves: Leaf[], here: Leaf | null, settings: Partial<JetDa
 		asked.push(`getLeaf ${String(how)}`);
 		return newLeaf;
 	};
-	ws.openLinkText = async (link: string, _from: string, how: unknown) =>
-		void asked.push(`openLinkText ${link} ${String(how)}`);
+	ws.openLinkText = async (link: string, _from: string, how: unknown, state?: unknown) =>
+		void asked.push(`openLinkText ${link} ${String(how)}${state ? ` ${JSON.stringify(state)}` : ""}`);
+	// A document handed to the system's app, and a file shown in the file explorer.
+	const shell = app as unknown as Record<string, unknown>;
+	shell.openWithDefaultApp = (p: string) => void asked.push(`system ${p}`);
+	shell.internalPlugins = {
+		getPluginById: (id: string) =>
+			id === "file-explorer"
+				? { instance: { revealInFolder: (f: TFile) => void asked.push(`explorer ${f.path}`) } }
+				: null,
+	};
 	const data = normalizeData({ settings });
 	const host = new JetHost(
 		app as never,

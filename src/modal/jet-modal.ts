@@ -1,4 +1,4 @@
-import { type App, Menu, Modal, setIcon } from "obsidian";
+import { type App, Menu, Modal, Platform, setIcon } from "obsidian";
 import {
 	choiceLabel,
 	cutPieces,
@@ -260,7 +260,7 @@ export const sortEntries = (entries: Entry[], sort: Sort): Entry[] => {
  */
 type MeaningNow = { on: boolean; mode: MeaningMode; offered: boolean; auto: "question" | "long" | null };
 
-export type OpenHow = "default" | "other" | "split";
+export type OpenHow = "default" | "other" | "split" | "window";
 
 /** Where in the note: a line of the open note (search in this note), or a character offset in its text. */
 export type OpenAt = { line: number; ch: number; len: number } | { offset: number; len: number } | { page: number };
@@ -2613,6 +2613,12 @@ export class JetModal extends Modal {
 		});
 		reg("split", () => {
 			this.choose("split");
+			return false;
+		});
+		// A new window: the desktop app only.
+		reg("window", () => {
+			if (!Platform.isDesktopApp) return;
+			this.choose("window");
 			return false;
 		});
 		// ⌘⇧↓: the files (their block), or in one list the next file.

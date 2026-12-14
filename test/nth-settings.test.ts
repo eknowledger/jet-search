@@ -25,13 +25,13 @@ const keydown = (key: string, code: string, mods: KeyboardEventInit = {}) =>
 const msg = (el: HTMLElement) => el.querySelector(".jet-set-keymsg")?.textContent;
 
 describe("Open the first nine results, in Keys in Jet", () => {
-	it("sits after Open to the right, with no key by default", async () => {
+	it("sits after the other ways to open, with no key by default", async () => {
 		const { tab } = await loaded();
 		const el = goTo(tab, "open");
 		const names = [...el.querySelectorAll(".jet-set-keys tr td:first-child")].map(
 			(td) => td.firstChild?.textContent,
 		);
-		expect(names[names.indexOf("Open to the right") + 1]).toBe("Open the first nine results");
+		expect(names[names.indexOf("Create a note named after the text") - 1]).toBe("Open the first nine results");
 		expect(kbd(el)?.textContent).toBe("Off");
 		expect(row(el)?.querySelector(".jet-set-reset")).toBeNull();
 	});

@@ -7,6 +7,8 @@ import {
 	type Modifier,
 	normalizePath,
 	Notice,
+	type PaneType,
+	Platform,
 	TFile,
 	TFolder,
 	type WorkspaceLeaf,
@@ -461,6 +463,7 @@ export class JetHost implements ModalHost {
 				group: 0,
 			},
 			{ id: "split", label: "Open to the right", icon: "columns-2", key: this.lab("split"), group: 0 },
+			...this.windowAction(),
 			{ id: "copy-link", label: "Copy wikilink", icon: "link", key: this.lab("copyLink"), group: 1 },
 			{ id: "copy-path", label: "Copy file path", icon: "copy", key: this.lab("copyPath"), group: 1 },
 			{ id: "reveal", label: "Reveal in file explorer", icon: "folder-open", group: 2 },
@@ -489,6 +492,20 @@ export class JetHost implements ModalHost {
 		];
 	}
 
+	/** Open in a new window, in the desktop app only. */
+	private windowAction(): NoteAction[] {
+		if (!Platform.isDesktopApp) return [];
+		return [
+			{
+				id: "window",
+				label: "Open in a new window",
+				icon: "picture-in-picture-2",
+				key: this.lab("window"),
+				group: 0,
+			},
+		];
+	}
+
 	/** The ⌘K panel's actions on a note, with their keys; `switchTab` as for a file's. */
 	actions(path: string, switchTab = false): NoteAction[] {
 		const file = this.app.vault.getFileByPath(path);
@@ -506,6 +523,7 @@ export class JetHost implements ModalHost {
 				group: 0,
 			},
 			{ id: "split", label: "Open to the right", icon: "columns-2", key: this.lab("split"), group: 0 },
+			...this.windowAction(),
 			{
 				id: "insert",
 				label: "Insert link at cursor",
@@ -549,6 +567,7 @@ export class JetHost implements ModalHost {
 			case "open":
 			case "other":
 			case "split":
+			case "window":
 				this.open(path, id === "open" ? "default" : id);
 				return true;
 			case "insert":
@@ -1114,7 +1133,8 @@ export class JetHost implements ModalHost {
 			return;
 		}
 		const ws = this.app.workspace;
-		const where = how === "split" ? "split" : (how === "other") !== this.newTab() ? "tab" : false;
+		const where: PaneType | false =
+			how === "split" || how === "window" ? how : (how === "other") !== this.newTab() ? "tab" : false;
 		// Already open in a tab (Switch to opened tab): ↵ goes to that tab, and to the hit there.
 		const { tab, forward } = this.openTab(path, how);
 		const page = at && "page" in at ? at.page : 0;
@@ -1207,7 +1227,7 @@ export class JetHost implements ModalHost {
 	 * system's app; anything else (a script, a program) is never handed to the system: it is shown in the
 	 * file explorer.
 	 */
-	private openFile(file: TFile, where: "split" | "tab" | false, page: number): void {
+	private openFile(file: TFile, where: PaneType | false, page: number): void {
 		const ws = this.app.workspace;
 		const way = openWay(file.path);
 		if (way === "reveal") {

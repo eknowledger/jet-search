@@ -9,6 +9,7 @@ export type KeyAction =
 	| "open"
 	| "openOther"
 	| "split"
+	| "window"
 	| "create"
 	| "insertLink"
 	| "copyLink"
@@ -30,11 +31,20 @@ export type KeyAction =
 /** A key with its modifiers, as Obsidian's Scope takes it (`Mod` is ⌘ on macOS, Ctrl elsewhere). */
 export type Combo = { mods: Modifier[]; key: string };
 
-/** The actions in the order the settings list them, what each does, and its default. */
-export const KEY_ACTIONS: ReadonlyArray<{ id: KeyAction; what: string; key: Combo }> = [
+/**
+ * The actions in the order the settings list them, what each does, and its default. `desktop`: only in the
+ * desktop app (a new window), not listed or checked for clashes on a phone or tablet.
+ */
+export const KEY_ACTIONS: ReadonlyArray<{ id: KeyAction; what: string; key: Combo; desktop?: true }> = [
 	{ id: "open", what: "Open the selected note", key: { mods: [], key: "Enter" } },
 	{ id: "openOther", what: "Open in a new tab (or the same, by your setting)", key: { mods: ["Mod"], key: "Enter" } },
 	{ id: "split", what: "Open to the right", key: { mods: ["Mod", "Alt"], key: "Enter" } },
+	{
+		id: "window",
+		what: "Open in a new window",
+		key: { mods: ["Mod", "Alt", "Shift"], key: "Enter" },
+		desktop: true,
+	},
 	{ id: "create", what: "Create a note named after the text", key: { mods: ["Shift"], key: "Enter" } },
 	{ id: "insertLink", what: "Insert a link to the note", key: { mods: ["Alt"], key: "Enter" } },
 	// Your defaults: ⌘C, ⌘⇧C, ⌘⌃C. ⌘C still copies text you selected (see `systemCopy`).
@@ -136,7 +146,7 @@ export const refusal = (map: KeyMap, action: KeyAction | null, combo: Combo): st
 		return "↵ alone is kept for opening and for the lists in the window.";
 	if (!combo.mods.length && combo.key === "Tab" && action !== "accept")
 		return "⇥ alone is kept for taking a suggestion.";
-	for (const a of KEY_ACTIONS)
+	for (const a of keyActions())
 		if (a.id !== action && sameCombo(map[a.id], combo)) return `${comboLabel(combo)} already does: ${a.what}.`;
 	return null;
 };
@@ -150,14 +160,25 @@ export const systemCopy = (c: Combo): boolean => sameCombo(c, { mods: ["Mod"], k
 /** Actions on the same key (an older saved key on a new default): the settings say so. */
 export const clashes = (map: KeyMap): Array<[KeyAction, KeyAction]> => {
 	const out: Array<[KeyAction, KeyAction]> = [];
-	for (const [i, a] of KEY_ACTIONS.entries())
-		for (const b of KEY_ACTIONS.slice(i + 1)) if (sameCombo(map[a.id], map[b.id])) out.push([a.id, b.id]);
+	const all = keyActions();
+	for (const [i, a] of all.entries())
+		for (const b of all.slice(i + 1)) if (sameCombo(map[a.id], map[b.id])) out.push([a.id, b.id]);
 	return out;
 };
 export const setMac = (on: boolean): void => {
 	mac = on;
 };
 export const onMac = (): boolean => mac;
+
+/** The desktop app (it has windows); set once by the plugin from Obsidian's Platform. */
+let desktop = true;
+
+export const setDesktop = (on: boolean): void => {
+	desktop = on;
+};
+
+/** The actions this device has, in the settings' order: a phone or tablet has no new window. */
+export const keyActions = (): typeof KEY_ACTIONS => (desktop ? KEY_ACTIONS : KEY_ACTIONS.filter((a) => !a.desktop));
 
 const KEY_NAMES: Record<string, string> = {
 	Enter: "↵",

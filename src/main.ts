@@ -26,7 +26,7 @@ import { ScopeWatcher } from "./scopes/watcher";
 import { Search } from "./search";
 import { JetSettingTab } from "./settings-tab";
 import { DoubleTap } from "./shift";
-import { setMac, tapLabel } from "./keys/keymap";
+import { setDesktop, setMac, tapLabel } from "./keys/keymap";
 import { JetClient } from "./worker/jet-client";
 import { diag, fail, noted } from "./diag/diag";
 import { SupportModal } from "./diag/support-modal";
@@ -130,6 +130,8 @@ export default class JetSearchPlugin extends Plugin {
 		}
 		// Key hints as this platform writes them (⌘C on macOS, Ctrl+C elsewhere).
 		setMac(Platform.isMacOS);
+		// A new window only in the desktop app: its key is not listed elsewhere.
+		setDesktop(Platform.isDesktopApp);
 		// The first run: Jade's search settings, once. A file read only then.
 		if (this.data.indexedAt === null && !this.data.imported.includes("jade-search")) {
 			const jade = await this.readJadeData();

@@ -261,9 +261,9 @@ describe("settings tab", () => {
 		expect(textsOf(el, ".jet-set-name")).toContain("Open Jet");
 		expect(rowNamed(el, "Double tap window")).not.toBeNull();
 		expect(rowNamed(el, "Hotkey")).toBeNull();
-		// The Keys card says "search window" in its words, but no name matches there.
-		expect(textsOf(el, ".jet-set-name")).toEqual(["Open Jet"]);
-		expect(el.querySelector(".jet-set-keys tr")).toBeNull();
+		// The Keys card says "search window" in its words; of its keys, only Open in a new window is listed.
+		expect(textsOf(el, ".jet-set-name")).toEqual(["Open Jet", "Keys in Jet"]);
+		expect(textsOf(el, ".jet-set-keys tr td:first-child")).toEqual(["Open in a new window"]);
 		// A word only in descriptions still finds something.
 		box.value = "pin dot";
 		box.dispatchEvent(new Event("input"));
