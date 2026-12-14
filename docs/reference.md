@@ -84,11 +84,34 @@ Ctrl / ⌘ + K on the selected note (*Shoes*). Further down the list: *Show back
 | # | Part | What it does |
 |---|---|---|
 | 1 | **Find an action** | Type to narrow the list; Enter runs the selected one, Esc goes back. |
-| 2 | **Open** | Open, in a new tab, to the right, or insert a link where you are writing; each with its key. |
+| 2 | **Open** | Open, in a new tab, to the right, or insert a link where you are writing; each with its key. *Switch to tab* first when the note is open in a tab. |
 | 3 | **Copy** | A wikilink, the `obsidian://` URL, or the file path. |
 | 4 | **Reveal** | Shows the note in the file list. |
 | 5 | **Move** | Into a scope's folder or any folder. |
 | 6 | **Bookmark** | Adds it to Obsidian's bookmarks. |
+
+### Already open in a tab
+
+`budget`, with *Budget tracker* open in a tab and *Monthly budget* in two, from a journal note.
+
+![Already open in a tab](media/ref-already-open.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Already open** | The note is open in a tab; Enter brings that tab forward and goes to the hit there. |
+| 2 | **In two tabs** | Open in two tabs or more, the icon carries the count; Enter goes to the one you used last, in this window before a pop-out. |
+| 3 | **Switch to tab** | What Enter does on the selected row. A note that is not open reads *Open*. |
+
+### A note's actions, when it is open in a tab
+
+Ctrl / ⌘ + K on *Budget tracker*, open in a tab. Further down the list, *Show backlinks* and *Search in this note* go to that tab too, rather than open the note again.
+
+![A note's actions, when it is open in a tab](media/ref-switch-tab-actions.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Switch to tab** | The first action: brings the tab forward and goes to the hit there, as Enter does. |
+| 2 | **Another view** | A new tab, or a pane to the right, as Ctrl / ⌘ + Enter and Ctrl / ⌘ + Alt / ⌥ + Enter do. |
 
 ### Files in the results
 
