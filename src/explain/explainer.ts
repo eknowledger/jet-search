@@ -5,7 +5,7 @@ import type { Progress } from "../index/feeder";
 import { filterPhrases, quotedPhrases } from "../rank";
 import { whereIds, wireScope, type Where } from "../scopes/where";
 import type { JetClient } from "../worker/jet-client";
-import type { ExplainReply } from "../worker/protocol";
+import type { EitherWire, ExplainReply } from "../worker/protocol";
 import {
 	type Context,
 	type FilterWords,
@@ -42,6 +42,8 @@ export type ExplainRequest = {
 	/** The notes the scope keeps and the notes the filters keep, with the scope's already applied (null: none). */
 	inScope: ReadonlySet<string> | null;
 	narrowed: ReadonlySet<string> | null;
+	/** The either-or chips as the search sent them to the worker. */
+	either?: EitherWire;
 };
 
 export type Explained = {
@@ -68,6 +70,11 @@ const filterWords = (f: Filter): FilterWords => {
 	const [head, value] = filterLabel(f);
 	const text = `${head} ${value}`.trim();
 	switch (f.kind) {
+		case "either":
+			return {
+				text,
+				hidden: f.choices.map((c) => ("text" in c ? "a word" : filterWords(c.filter).hidden)).join(" or "),
+			};
 		case "prop":
 			return { text, hidden: "property" };
 		case "tag":
@@ -112,6 +119,19 @@ export class Explainer {
 			byRelevance: req.byRelevance,
 			limit: LIMIT,
 			building: this.d.progress(),
+			...(req.filters.some((f) => f.kind === "either")
+				? {
+						either: req.filters.flatMap((f) =>
+							f.kind === "either"
+								? [
+										f.choices.map((c) =>
+											"text" in c ? { word: c.text } : { filter: filterWords(c.filter) },
+										),
+									]
+								: [],
+						),
+					}
+				: {}),
 		};
 		// Names only: the worker's text index is not what the window searched, so it is not asked.
 		if (ctx.titleOnly) return this.titleOnly(req, ctx);
@@ -125,6 +145,7 @@ export class Explainer {
 			limit: LIMIT,
 			allow: req.narrowed ? [...req.narrowed] : undefined,
 			...(req.narrowed ? {} : wireScope(req.scope)),
+			...(req.either?.length ? { either: req.either } : {}),
 		});
 		const note: NoteContext | null =
 			req.path === null

@@ -9,7 +9,7 @@ import { Cancelled, type Feeder } from "./index/feeder";
 import { yieldTask } from "./index/slice";
 import { age, crumb, titleOf } from "./modal/format";
 import { type Filter, filterLabel, filterText } from "./filters/filter";
-import { chipWords, type EitherChip, hasWords, narrows } from "./filters/either";
+import { chipWords, type EitherChip, hasWords, narrows, wireChips } from "./filters/either";
 import type { Entry, Sort } from "./modal/jet-modal";
 import { type MetaField, type MetaHit, MetaIndex, type MetaNote } from "./tier0/meta";
 import { type NameHit, NameIndex } from "./tier0/names";
@@ -219,11 +219,7 @@ export class Search {
 		};
 		// The chips as the worker takes them: each choice's words, or its filter's notes (the worker keeps them
 		// to the scope and the other filters, as it does every note).
-		const wire: EitherWire = chips.map((chip) =>
-			chip.choices.map((c) =>
-				"text" in c ? { text: c.text } : { paths: [...(this.filterNotes?.notes(c.filter) ?? [])] },
-			),
-		);
+		const wire: EitherWire = wireChips(chips, (f) => this.filterNotes?.notes(f) ?? new Set<string>());
 		const chipQuery = wire.length ? withEitherPaths(parseQuery(text), wire).q : null;
 		if (chipQuery) cur.slots = slotCount(chipQuery);
 		// Still being built in slices (a large vault on a phone): the worker's list comes alone, and the

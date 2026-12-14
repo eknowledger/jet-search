@@ -1,5 +1,6 @@
 import type { WordFact, WordKind, WordsExplanation } from "../engine/explain";
 import type { MeaningExplanation } from "../meaning/explain";
+import { parseQuery } from "../engine/query";
 
 /**
  * What the window and the report say about a search: plain sentences and small tables made from the
@@ -56,6 +57,8 @@ export type Context = {
 	limit: number;
 	/** The index is being built: how far (else null). */
 	building: { done: number; total: number } | null;
+	/** Either-or chips: each one's choices, a word as typed or a filter as said. */
+	either?: Array<Array<{ word: string } | { filter: FilterWords }>>;
 };
 
 export type NoteContext = {
@@ -204,6 +207,13 @@ export const searchView = (c: Context, r: WordsExplanation | MeaningExplanation,
 	} else if (l.relaxed) {
 		out.head = "No note holds every word, so notes with some of them are listed.";
 		out.detail = `${plural(l.total, "note")} listed, the ones with more of the words first.`;
+	} else if (r.either?.length && !parseQuery(c.text).words.length) {
+		// Chips alone, nothing typed beside them.
+		out.head = `${plural(l.withAll, "note")} hold${l.withAll === 1 ? "s" : ""} ${r.either.length === 1 ? "one of the choices" : "a choice of each chip"}.`;
+		out.detail = l.total > l.limit ? `Jet lists the best ${l.limit}.` : null;
+	} else if (r.either?.length) {
+		out.head = `${plural(l.withAll, "note")} hold${l.withAll === 1 ? "s" : ""} every word and a choice of each chip, so only ${l.withAll === 1 ? "that one is" : "those are"} listed.`;
+		out.detail = "Notes with only some of them are listed only when no note holds them all.";
 	} else if (r.words.length === 1) {
 		out.head = `${plural(l.total, "note")} hold${l.total === 1 ? "s" : ""} ${quoted(n, r.words[0]?.word ?? "")}.`;
 		out.detail = l.total > l.limit ? `Jet lists the best ${l.limit}.` : null;
@@ -211,6 +221,16 @@ export const searchView = (c: Context, r: WordsExplanation | MeaningExplanation,
 		out.head = `${plural(l.withAll, "note")} hold${l.withAll === 1 ? "s" : ""} every word, so only ${l.withAll === 1 ? "that one is" : "those are"} listed.`;
 		out.detail = "Notes with only some of the words are listed only when no note holds them all.";
 	}
+	// Each chip: its choices, each with the notes it finds on its own.
+	(r.either ?? []).forEach((counts, i) => {
+		const said = c.either?.[i];
+		if (!said) return;
+		const words = said.every((x) => "word" in x);
+		const items = said.map(
+			(x, k) => `${"word" in x ? n.word(x.word) : n.filter(x.filter)} (${plural(counts[k] ?? 0, "note")})`,
+		);
+		out.notes.push(`Either${words ? " word" : ""}: ${items.join(" · ")}`);
+	});
 	if (r.excluded.length) out.notes.push(`Notes with ${list(r.excluded.map((w) => `-${n.word(w)}`))} are left out.`);
 	if (c.titleOnly)
 		out.notes.push("Title only is on: only note names are searched, so the text of notes is not looked at.");

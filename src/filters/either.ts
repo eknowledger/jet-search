@@ -171,6 +171,20 @@ export const narrows = (f: Filter): boolean => f.kind !== "either" || f.choices.
 /** An either-or chip with a word among its choices: the index answers it, so it cannot narrow the search first. */
 export const hasWords = (f: Filter): f is EitherChip => f.kind === "either" && f.choices.some((c) => "text" in c);
 
+/**
+ * The either-or chips among the filters as the notes worker takes them: each choice as typed, or its filter's
+ * notes (the worker keeps them to the scope and the other filters, as it does every note).
+ */
+export const wireChips = (
+	filters: readonly Filter[],
+	notes: (f: Filter) => ReadonlySet<string>,
+): Array<Array<{ text: string } | { paths: string[] }>> =>
+	filters.flatMap((f) =>
+		f.kind === "either"
+			? [f.choices.map((c) => ("text" in c ? { text: c.text } : { paths: [...notes(c.filter)] }))]
+			: [],
+	);
+
 /** The words of a chip's choices, as plain text (search by meaning reads them so). */
 export const chipWords = (chips: readonly Filter[]): string =>
 	chips
