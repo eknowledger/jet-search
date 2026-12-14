@@ -233,3 +233,57 @@ describe("mentions in the worker", () => {
 		expect(await r.handle({ op: "mentions", text: "garden tools" })).toEqual({ notes: 1, inside: 0 });
 	});
 });
+
+describe("either-or chips and the scope join in the worker", () => {
+	const setUp = async (): Promise<Router> => {
+		const r = new Router(() => memoryStore(), timers);
+		await r.handle({ op: "open", vaultId: "v", stemming: [] });
+		await r.handle({
+			op: "batch",
+			notes: [
+				raw("a.md", "kitchen invoice"),
+				raw("b.md", "kitchen receipt"),
+				raw("c.md", "kitchen lamp"),
+				raw("d.md", "bathroom invoice"),
+			],
+			last: true,
+		});
+		return r;
+	};
+
+	it("takes a query's chips: words, and the notes of a filter", async () => {
+		const r = await setUp();
+		const q = (await r.handle({
+			op: "query",
+			seq: 1,
+			text: "kitchen ",
+			limit: 50,
+			now: 0,
+			either: [[{ text: "invoice" }, { text: "receipt" }, { paths: ["c.md"] }]],
+		})) as QueryReply;
+		expect(q.hits.map((h) => h.path).sort()).toEqual(["a.md", "b.md", "c.md"]);
+		expect(q.hits.find((h) => h.path === "c.md")?.picked).toBe(0b100);
+	});
+
+	it("keeps the notes in every scope when the join is all", async () => {
+		const r = await setUp();
+		await r.handle({ op: "scope:set", id: "s1", paths: ["a.md", "b.md"] });
+		await r.handle({ op: "scope:set", id: "s2", paths: ["b.md", "c.md"] });
+		const ask2 = async (scopeAll?: true): Promise<string[]> =>
+			(
+				(await r.handle({
+					op: "query",
+					seq: 2,
+					text: "kitchen ",
+					limit: 50,
+					now: 0,
+					scope: ["s1", "s2"],
+					...(scopeAll ? { scopeAll } : {}),
+				})) as QueryReply
+			).hits
+				.map((h) => h.path)
+				.sort();
+		expect(await ask2()).toEqual(["a.md", "b.md", "c.md"]);
+		expect(await ask2(true)).toEqual(["b.md"]);
+	});
+});

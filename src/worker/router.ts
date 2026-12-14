@@ -1,7 +1,7 @@
 import { answerOrder, contentTerms, rankAnswers } from "../answers/answers";
 import { fieldsFromRaw } from "../engine/fields";
 import { JetEngine } from "../engine/jet-engine";
-import { parseQuery } from "../engine/query";
+import { type ChoiceIn, parseQuery, type Query, withEither } from "../engine/query";
 import { STEM_LANGUAGES, type StemLanguage } from "../engine/stem";
 import { docText } from "../meaning/doc";
 import { explainMeaning } from "../meaning/explain";
@@ -9,7 +9,16 @@ import { isQuestion, wordsFor } from "../meaning/question";
 import { embed, type MeaningModel, unpackModel } from "../meaning/model";
 import { Vectors } from "../meaning/vectors";
 import type { RawNote } from "../engine/fields";
-import type { AnswerPoolReply, AnswersReply, ExplainReply, NearReply, QueryReply, Request, Stats } from "./protocol";
+import type {
+	AnswerPoolReply,
+	AnswersReply,
+	EitherWire,
+	ExplainReply,
+	NearReply,
+	QueryReply,
+	Request,
+	Stats,
+} from "./protocol";
 import type { Store } from "./store";
 
 /**
@@ -272,11 +281,13 @@ export class Router {
 		// A question goes by any of its words, without its question words: the note that answers it rarely
 		// holds them all.
 		const question = isQuestion(req.text);
-		const r = this.engine.query(parseQuery(question ? wordsFor(req.text) : req.text), {
+		const { q, sets } = chipsOf(parseQuery(question ? wordsFor(req.text) : req.text), req.either);
+		const r = this.engine.query(q, {
 			limit: req.limit,
 			now: req.now,
 			allow: allow ? (p) => allow.has(p) : undefined,
 			...(question ? { anyWord: true } : {}),
+			...(sets.length ? { sets } : {}),
 		});
 		return {
 			seq: req.seq,
@@ -289,14 +300,19 @@ export class Router {
 	}
 
 	/**
-	 * The notes a query or a question may answer with: a scope's set, or any of several scopes' sets; else the paths sent; else every note. A scope that is not (or no longer) known adds none.
+	 * The notes a query or a question may answer with: a scope's set, or any of several scopes' sets (every one
+	 * of them with `scopeAll`); else the paths sent; else every note. A scope that is not (or no longer) known
+	 * adds none.
 	 */
-	private allowOf(req: { scope?: string | string[]; allow?: string[] }): { has(p: string): boolean } | null {
+	private allowOf(req: { scope?: string | string[]; scopeAll?: true; allow?: string[] }): {
+		has(p: string): boolean;
+	} | null {
 		if (req.scope === undefined) return req.allow ? new Set(req.allow) : null;
 		const sets = (typeof req.scope === "string" ? [req.scope] : req.scope).map(
 			(id) => this.scopes.get(id) ?? new Set<string>(),
 		);
-		return sets.length === 1 ? (sets[0] as Set<string>) : { has: (p) => sets.some((s) => s.has(p)) };
+		if (sets.length === 1) return sets[0] as Set<string>;
+		return req.scopeAll ? { has: (p) => sets.every((s) => s.has(p)) } : { has: (p) => sets.some((s) => s.has(p)) };
 	}
 
 	/** A note's vector, when meaning is on (none for a note with no known word: it is never near). */
@@ -334,11 +350,13 @@ export class Router {
 		const keep = allow ? (p: string) => allow.has(p) : undefined;
 		if (req.mode === "words") {
 			const question = isQuestion(req.text);
-			return this.engine.explain(parseQuery(question ? wordsFor(req.text) : req.text), req.path, {
+			const { q, sets } = chipsOf(parseQuery(question ? wordsFor(req.text) : req.text), req.either);
+			return this.engine.explain(q, req.path, {
 				limit: req.limit,
 				now: req.now,
 				allow: keep,
 				...(question ? { anyWord: true } : {}),
+				...(sets.length ? { sets } : {}),
 			});
 		}
 		const m = this.meaning;
@@ -471,3 +489,17 @@ export class Router {
 		}
 	}
 }
+
+/** The query with its chips, and the notes of each filter they have as a choice. */
+const chipsOf = (q: Query, either: EitherWire | undefined): { q: Query; sets: string[][] } => {
+	if (!either?.length) return { q, sets: [] };
+	const sets: string[][] = [];
+	const chips = either.map((chip) =>
+		chip.map((c): ChoiceIn => {
+			if ("text" in c) return { text: c.text };
+			sets.push(c.paths);
+			return { set: sets.length - 1 };
+		}),
+	);
+	return { q: withEither(q, chips), sets };
+};
