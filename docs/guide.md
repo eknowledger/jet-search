@@ -387,6 +387,8 @@ goes to the next, **Ctrl / ⌘ + Shift + G** to the previous.
 | Enter | open, or switch to the tab it is already open in |
 | Ctrl / ⌘ + Enter | open in a new tab |
 | Ctrl / ⌘ + Alt / ⌥ + Enter | open to the right |
+| Ctrl / ⌘ + Shift + Enter | open in the background: Jet stays open for the next one |
+| Ctrl / ⌘ + Alt / ⌥ + Shift + Enter | open in a new window (desktop) |
 | Ctrl, ⌘ or Alt / ⌥ + 1–9 | open the result at that place in view, once you choose the key |
 | Alt / ⌥ + Enter | insert a link to the note where you are writing |
 | Shift + Enter | create a note named after the text (inside the scope's folder) |
@@ -412,6 +414,22 @@ opened tab*. Each part, numbered: [the reference](reference.md#already-open-in-a
 
 ### Open to the right
 ![Open to the right](media/open-split.webp)
+
+### Open in the background
+**Ctrl / ⌘ + Shift + Enter** opens the selected result in a new tab behind the one you are in, at the hit.
+The tab you are in stays in front, and Jet stays open with the same text, results and selection, so you can
+open the next one. The row reads **✓ Opened** until Jet closes; pressing the key again on it does nothing.
+**Esc** closes Jet, with the new tabs there.
+
+A note already open in a tab gets no second one while *Switch to opened tab* is on: its row keeps *Already
+open*. With the setting off, it opens in a new tab like any other. A document (Word, Excel and the like)
+opens in the system's app, and Jet stays open; a PDF or a picture opens in a tab behind. It is in the note's
+actions too (**Ctrl / ⌘ + K**), and the footer shows its key after Enter's.
+
+### Open in a new window
+**Ctrl / ⌘ + Alt / ⌥ + Shift + Enter**, or *Open in a new window* in the note's actions, opens the result in
+a new Obsidian window, at the hit, and Jet closes. It always opens a new window, even for a note already open
+in a tab. On the desktop only: a phone or tablet has no such action.
 
 ### Open the first nine results
 ![Ctrl + 3 opens the third result](media/nth-keys.webp)

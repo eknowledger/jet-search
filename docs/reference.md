@@ -84,7 +84,7 @@ Ctrl / ⌘ + K on the selected note (*Shoes*). Further down the list: *Show back
 | # | Part | What it does |
 |---|---|---|
 | 1 | **Find an action** | Type to narrow the list; Enter runs the selected one, Esc goes back. |
-| 2 | **Open** | Open, in a new tab, to the right, or insert a link where you are writing; each with its key. *Switch to tab* first when the note is open in a tab. |
+| 2 | **Open** | Open, in a new tab, to the right, in a new window (desktop), in the background (Jet stays open), or insert a link where you are writing; each with its key. *Switch to tab* first when the note is open in a tab. |
 | 3 | **Copy** | A wikilink, the `obsidian://` URL, or the file path. |
 | 4 | **Reveal** | Shows the note in the file list. |
 | 5 | **Move** | Into a scope's folder or any folder. |
@@ -273,7 +273,7 @@ Settings → Jet Search. The top of every page: its status, a search over all se
 | 6 | **Double tap** | Two quick taps of one key, alone, open Jet: Shift, Ctrl, Alt / Option, ⌘, or off. | Shift |
 | 7 | **Double tap window** | How quickly the two taps must come. | 350 ms |
 | 8 | **Open in a new tab** | Enter opens in a new tab, and Ctrl / ⌘ + Enter in the same tab. | Off |
-| 9 | **Switch to opened tab** | If a result is already open in a tab, Enter switches to that tab. Ctrl / ⌘ + Enter still opens a new tab, or in the same tab when *Open in a new tab* is on. | On |
+| 9 | **Switch to opened tab** | If a result is already open in a tab, Enter switches to that tab. Ctrl / ⌘ + Enter still opens a new tab, or in the same tab when *Open in a new tab* is on. Open in background opens no second tab for it. | On |
 
 ### Settings → Open & keys → Keys in Jet
 
@@ -287,6 +287,8 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 2 | **Open** | Open the selected note, or switch to the tab it is open in. | Enter |
 | 3 | **Open in a new tab** | In a new tab (or the same tab, if *Open in a new tab* is on). | Ctrl / ⌘ + Enter |
 | 4 | **Open to the right** | In a new pane to the right. | Ctrl / ⌘ + Alt / ⌥ + Enter |
+|  | **Open in a new window** | In a new Obsidian window; Jet closes. On the desktop only. | Ctrl / ⌘ + Alt / ⌥ + Shift + Enter |
+|  | **Open in background** | In a new tab behind the one you are in; Jet stays open, the row reads ✓ Opened. | Ctrl / ⌘ + Shift + Enter |
 | 5 | **Open the first nine results** | A modifier with 1 to 9 opens the result at that place among the rows in view, as Enter does. Click its key (*Off*) and press the modifier: Ctrl (⌃), ⌘ or Option (⌥) on a Mac, Ctrl or Alt elsewhere. A modifier another key already uses with a digit is refused, with which one. With ⌘ (Ctrl elsewhere), Jet's window takes Obsidian's tab keys while it is open. | Off |
 | 6 | **Create a note** | Named after the text (in the scope's folder, if one is on). | Shift + Enter |
 | 7 | **Insert a link** | A link to the note, where you are writing. | Alt / ⌥ + Enter |
