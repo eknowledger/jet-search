@@ -1228,6 +1228,38 @@
 	box-shadow: inset 0 -2px 0 var(--interactive-accent);
 }
 
+/* The word typed between scope chips: notes in all of them (and) or in any (or). */
+.jet-join {
+	align-self: center;
+	margin: 0 6px 0 2px;
+	font-size: 13px;
+	color: var(--text-muted);
+}
+
+/* Scopes joined by "and" with no note in all of them. */
+.jet-joinempty {
+	padding: 48px 24px;
+	text-align: center;
+	color: var(--text-muted);
+	font-size: var(--font-ui-medium);
+}
+
+.jet-joinempty .jet-je2 {
+	margin-top: 10px;
+	font-size: var(--font-ui-small);
+}
+
+.jet-joinempty kbd {
+	margin-right: 6px;
+}
+
+/* The chip's card: what a search in several scopes keeps. */
+.jet-card .jet-cj {
+	margin-top: 6px;
+	font-size: 12px;
+	color: var(--text-muted);
+}
+
 /* The "or" between an either-or chip's choices. */
 .jet-fchip .jet-for {
 	margin: 0 2px;

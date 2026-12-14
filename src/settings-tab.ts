@@ -138,6 +138,7 @@ export class JetSettingTab extends PluginSettingTab {
 		if (key === "scopesWhenNew") return s.scopesWhenNew;
 		if (key === "scopeMode") return s.scopeMode;
 		if (key === "scopeAnother") return s.scopeAnother;
+		if (key === "scopeJoin") return s.scopeJoin;
 		if (key === "meaning") return s.meaning && this.owner.meaning.installed();
 		if (key === "questionShows") return s.questionShows;
 		if (key === "bothLayout") return s.bothLayout;
@@ -302,6 +303,11 @@ export class JetSettingTab extends PluginSettingTab {
 		}
 		if (key === "scopeAnother") {
 			s.scopeAnother = value === "switch" ? "switch" : "add";
+			this.owner.save();
+			return;
+		}
+		if (key === "scopeJoin") {
+			s.scopeJoin = value === "all" ? "all" : "any";
 			this.owner.save();
 			return;
 		}
@@ -910,12 +916,24 @@ export class JetSettingTab extends PluginSettingTab {
 			settingRow(
 				o,
 				"Another scope while one is on",
-				"Add it: the search covers both (results from either). Switch to it: the new one replaces the first.",
+				"Add it: the search covers both. Switch to it: the new one replaces the first.",
 			),
 			"scopeAnother",
 			[
 				["add", "Add it"],
 				["switch", "Switch to it"],
+			],
+		);
+		this.dropdown(
+			settingRow(
+				o,
+				"When you add another scope",
+				"Which notes a search in several scopes keeps. Type “and” or “or” between scope names to choose for one search.",
+			),
+			"scopeJoin",
+			[
+				["any", "Notes in any of them"],
+				["all", "Notes in all of them"],
 			],
 		);
 		this.dropdown(

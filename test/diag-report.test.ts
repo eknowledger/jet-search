@@ -195,7 +195,7 @@ describe("the support report", () => {
 			"search: stemming en, ar, 2 exclude rules, questions by both, both shown as groups, long searches by meaning off, answers on",
 		);
 		expect(text).toContain(
-			"scopes: when new tell, typing a name suggest, another scope add, keep last scope and filters off",
+			"scopes: when new tell, typing a name suggest, another scope add, notes in any of them, keep last scope and filters off",
 		);
 		expect(text).toContain("kept: 1 changed key, 10 recent searches, 340 opened notes");
 	});

@@ -48,14 +48,25 @@ describe("the Scopes tab in settings", () => {
 		expect(empty.querySelector(".jet-set-count")?.textContent).toBe("No scopes yet");
 	});
 
-	it("offers Generate first; once scopes were generated, finding new ones; the three choices under it", async () => {
+	it("offers Generate first; once scopes were generated, finding new ones; the four choices under it", async () => {
 		const first = goTo((await make()).tab, "scopes");
 		expect(buttonNamed(first, "Generate…")?.classList.contains("mod-cta")).toBe(true);
 		expect(textsOf(first.querySelector(".jet-set-opts") as HTMLElement, ".setting-item-name")).toEqual([
 			"When typed, for every scope",
 			"Another scope while one is on",
+			"When you add another scope",
 			"When new ones appear",
 		]);
+		const desc = (name: string): string =>
+			[...first.querySelectorAll(".setting-item")]
+				.find((r) => r.querySelector(".setting-item-name")?.textContent === name)
+				?.querySelector(".setting-item-description")?.textContent ?? "";
+		expect(desc("Another scope while one is on")).toBe(
+			"Add it: the search covers both. Switch to it: the new one replaces the first.",
+		);
+		expect(desc("When you add another scope")).toBe(
+			"Which notes a search in several scopes keeps. Type “and” or “or” between scope names to choose for one search.",
+		);
 		const later = goTo((await make([{ source: "generated" }])).tab, "scopes");
 		expect(buttonNamed(later, "Find new scopes")).not.toBeNull();
 	});

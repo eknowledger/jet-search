@@ -1,0 +1,249 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { App, type Scope as KeyScope, TFile } from "obsidian";
+import { normalizeData } from "../src/data";
+import { FilterSets } from "../src/filters/sets";
+import { type HostScopes, JetHost } from "../src/host";
+import { type Entry, JetModal } from "../src/modal/jet-modal";
+import type { Scope } from "../src/scopes/model";
+import type { Where } from "../src/scopes/where";
+import type { Search } from "../src/search";
+
+const scope = (id: string, name: string): Scope => ({
+	id,
+	name,
+	aliases: [],
+	kind: "",
+	rules: [{ kind: "folder", path: name }],
+	combine: "any",
+	mode: "suggest",
+	source: "manual",
+});
+const SCOPES = [
+	scope("health", "Health"),
+	scope("hm", "Half Marathon"),
+	scope("home", "Home"),
+	scope("cook", "Cooking"),
+	scope("fin", "Finances"),
+];
+const MEMBERS: Record<string, string[]> = {
+	health: ["a.md", "b.md", "c.md", "d.md"],
+	hm: ["c.md", "d.md", "e.md"],
+	home: ["h.md"],
+	cook: ["k.md"],
+	fin: ["f.md"],
+};
+
+/** The real host over scopes held in memory; the search records what it is asked. */
+const setup = (join: "any" | "all" = "any") => {
+	const app = new App();
+	const files = (app.vault as unknown as { files: Map<string, TFile> }).files;
+	for (const p of Object.values(MEMBERS).flat()) files.set(p, new TFile(p));
+	const data = normalizeData(null);
+	data.scopes = SCOPES;
+	data.settings.scopeJoin = join;
+	const asked: Array<{ text: string; scope?: Where }> = [];
+	const access: HostScopes = {
+		all: () => SCOPES,
+		ensure: () => {},
+		count: (id) => MEMBERS[id]?.length ?? 0,
+		membersOf: (id) => new Set(MEMBERS[id] ?? []),
+		ruleCount: () => 1,
+		edit: () => {},
+		ambiguity: () => null,
+		measure: () => {},
+	};
+	const search = {
+		list: (text: string, paint: (e: Entry[]) => void, scope?: Where) => {
+			asked.push({ text, scope });
+			paint([
+				{ type: "header", label: "Results", count: 1 },
+				{ type: "item", path: "c.md", title: "c", titleRanges: [], crumb: "", meta: "", icon: "file-text" },
+			]);
+		},
+		warm: () => {},
+		idle: () => {},
+	} as unknown as Search;
+	const host = new JetHost(
+		app as never,
+		() => data,
+		() => {},
+		() => false,
+		() => search,
+		undefined,
+		access,
+		new FilterSets(app as never),
+	);
+	const m = new JetModal(app as never, host);
+	m.open();
+	return { m, host, data, asked };
+};
+
+const press = (m: JetModal, key: string, mods: Parameters<KeyScope["register"]>[0] = []) =>
+	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
+const type = (m: JetModal, text: string) => {
+	m.inputEl.value = text;
+	m.inputEl.setSelectionRange(text.length, text.length);
+	m.inputEl.dispatchEvent(new Event("input"));
+};
+const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
+const banner = (): string => ($(".jet-ban")?.isConnected ? ($(".jet-ban .jet-bt")?.textContent ?? "") : "");
+/** The chips and the joining words between them, in order. */
+const row = (): string[] =>
+	[...document.querySelectorAll(".jet-in .jet-chip:not(.is-hidden) .jet-chl, .jet-in .jet-join")].map(
+		(e) => e.textContent ?? "",
+	);
+const header = (): string => $(".jet-list .jet-hn")?.textContent ?? $(".jet-list")?.textContent ?? "";
+const addScope = (m: JetModal, name: string) => {
+	type(m, name);
+	press(m, "Tab");
+};
+
+describe("several scopes: any of them, or all of them", () => {
+	afterEach(() => document.body.replaceChildren());
+
+	it("the quick way: side by side, said with or", () => {
+		const { m, asked } = setup();
+		addScope(m, "Home");
+		addScope(m, "Cooking");
+		expect(row()).toEqual(["Home", "Cooking"]);
+		expect(m.inputEl.placeholder).toBe("Search in Home or Cooking…");
+		expect(header()).toContain("in Home or Cooking");
+		type(m, "pace");
+		expect(asked.at(-1)?.scope).toEqual(["home", "cook"]);
+	});
+
+	it("a typed and offers the notes in both, with their count; ⇥ adds it and shows the word", () => {
+		const { m, asked } = setup();
+		addScope(m, "Health");
+		type(m, "and Half Marathon");
+		expect(banner()).toBe("Notes in both Health and Half Marathon · 2 notes");
+		expect($(".jet-ban .jet-bk")?.textContent).toBe("⇥Add⇧⇥Only Half Marathon");
+		expect(document.querySelectorAll(".jet-tint:not(.is-hidden)").length).toBe(1);
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "and", "Half Marathon"]);
+		expect(m.inputEl.value).toBe("");
+		expect(m.inputEl.placeholder).toBe("Search in Health and Half Marathon…");
+		type(m, "pace");
+		expect(asked.at(-1)?.scope).toEqual({ all: ["health", "hm"] });
+	});
+
+	it("⇧⇥ on that offer searches the new scope alone", () => {
+		const { m } = setup();
+		addScope(m, "Health");
+		type(m, "and Half Marathon");
+		press(m, "Tab", ["Shift"]);
+		expect(row()).toEqual(["Half Marathon"]);
+	});
+
+	it("a typed or adds it as notes in either", () => {
+		const { m, asked } = setup("all");
+		addScope(m, "Health");
+		type(m, "or Half Marathon");
+		expect(banner()).toBe("Add Half Marathon (notes in either)");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "or", "Half Marathon"]);
+		type(m, "pace");
+		expect(asked.at(-1)?.scope).toEqual(["health", "hm"]);
+	});
+
+	it("your setting decides the quick way: notes in all of them, with no word between", () => {
+		const { m, asked } = setup("all");
+		addScope(m, "Health");
+		addScope(m, "Half Marathon");
+		expect(row()).toEqual(["Health", "Half Marathon"]);
+		expect(m.inputEl.placeholder).toBe("Search in Health and Half Marathon…");
+		type(m, "pace");
+		expect(asked.at(-1)?.scope).toEqual({ all: ["health", "hm"] });
+	});
+
+	it("the other word for a third scope moves every scope to it, and the offer says so", () => {
+		const { m } = setup();
+		addScope(m, "Health");
+		type(m, "and Half Marathon");
+		press(m, "Tab");
+		type(m, "or Finances");
+		expect(banner()).toBe("Notes in any of Health, Half Marathon or Finances");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "or", "Half Marathon", "or", "Finances"]);
+	});
+
+	it("two names with and before either is a chip make both chips at once", () => {
+		const { m } = setup();
+		type(m, "Health and Half Marathon");
+		expect(banner()).toBe("Notes in both Health and Half Marathon · 2 notes");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "and", "Half Marathon"]);
+	});
+
+	it("a joining word and a name with no chip yet are searched as words", () => {
+		const { m, asked } = setup();
+		type(m, "and Half Marathon");
+		expect(banner()).toBe("");
+		expect(row()).toEqual([]);
+		expect(asked.at(-1)).toEqual({ text: "and Half Marathon", scope: undefined });
+	});
+
+	it("⌫ removes the last scope and the word before it", () => {
+		const { m } = setup();
+		addScope(m, "Health");
+		type(m, "and Half Marathon");
+		press(m, "Tab");
+		m.inputEl.setSelectionRange(0, 0);
+		press(m, "Backspace");
+		press(m, "Backspace");
+		expect(row()).toEqual(["Health"]);
+		expect(m.inputEl.value).toBe("Half Marathon ");
+	});
+
+	it("no note in both: says so, and ⌫ makes it notes in either", () => {
+		const { m } = setup();
+		addScope(m, "Home");
+		type(m, "and Cooking");
+		press(m, "Tab");
+		expect($(".jet-list")?.textContent).toContain("No note is in both Home and Cooking");
+		expect($(".jet-list")?.textContent).toContain("Notes in either");
+		m.inputEl.setSelectionRange(0, 0);
+		press(m, "Backspace");
+		expect(row()).toEqual(["Home", "or", "Cooking"]);
+		expect($(".jet-list")?.textContent).not.toContain("No note is in both");
+	});
+
+	it("⌘K changes the join afterwards", () => {
+		const { m, asked } = setup();
+		addScope(m, "Health");
+		addScope(m, "Half Marathon");
+		press(m, "k", ["Mod"]);
+		const action = [...document.querySelectorAll(".jet-actr")].find((r) =>
+			r.textContent?.includes("Notes in all scopes"),
+		) as HTMLElement | undefined;
+		expect(action).toBeDefined();
+		action?.click();
+		expect(row()).toEqual(["Health", "and", "Half Marathon"]);
+		type(m, "pace");
+		expect(asked.at(-1)?.scope).toEqual({ all: ["health", "hm"] });
+		press(m, "k", ["Mod"]);
+		expect(document.querySelector(".jet-act")?.textContent).toContain("Notes in any scope");
+	});
+
+	it("a recent search keeps the join", () => {
+		const { host, data } = setup();
+		const view = (id: string, name: string) => ({ id, name, kind: "", members: MEMBERS[id]?.length ?? 0 });
+		host.closed("pace", true, view("health", "Health"), [], [view("hm", "Half Marathon")], "and");
+		expect(data.searches[0]).toBe('in:Health and in:"Half Marathon" pace');
+		host.closed("pace", true, view("health", "Health"), [], [view("hm", "Half Marathon")]);
+		expect(data.searches[0]).toBe('in:Health in:"Half Marathon" pace');
+		document.body.replaceChildren();
+		const again = new JetModal(new App() as never, host, 'in:Health and in:"Half Marathon" pace');
+		again.open();
+		expect(row()).toEqual(["Health", "and", "Half Marathon"]);
+		expect(again.inputEl.value).toBe("pace");
+	});
+
+	it("the chip's card says the join", () => {
+		const { m } = setup();
+		addScope(m, "Home");
+		addScope(m, "Cooking");
+		$(".jet-chip:not(.is-kept) .jet-chl")?.click();
+		expect($(".jet-card")?.textContent).toContain("This search: notes in Home or Cooking");
+	});
+});

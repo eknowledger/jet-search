@@ -28,7 +28,37 @@ export type Parsed = {
 	hint?: Scope;
 	/** Every scope of that name, when several share it. */
 	hintAll?: Scope[];
+	/**
+	 * `and` or `or` right before the name (or `in:` form), at the start of the text: the search is to keep the
+	 * notes in all the scopes, or in any of them. `from`, `to`: where the word is. The suggestion's rest and the
+	 * applied form's text go without it.
+	 */
+	joined?: { op: Join; from: number; to: number };
+	/** Two names with a joining word between them (`Health and Half Marathon`): both, joined so. */
+	pair?: {
+		first: Scope[];
+		second: Scope[];
+		op: Join;
+		from: number;
+		to: number;
+		opAt: [number, number];
+		rest: string;
+	};
 };
+
+/** How several scopes join: notes in all of them (`and`), or in any (`or`). */
+export type Join = "and" | "or";
+
+/** Only a joining word (and the spaces around it) before a name. */
+const LEAD_OP = /^(\s*)(and|or)\s+$/iu;
+const leadOp = (before: string): { op: Join; from: number; to: number } | null => {
+	const m = LEAD_OP.exec(before);
+	if (!m) return null;
+	const from = m[1]?.length ?? 0;
+	return { op: (m[2] ?? "").toLowerCase() as Join, from, to: from + (m[2]?.length ?? 0) };
+};
+/** A joining word alone after a name: the next name is still to come. */
+const TRAIL_OP = /^\s+(?:and|or)\s*$/iu;
 
 /** Words in a name: the longest name tried first is this long. */
 const MAX_NAME_WORDS = 8;
@@ -109,13 +139,15 @@ const explicitForm = (input: string, scopes: readonly Scope[]): Parsed | null =>
 			}
 		}
 		if (!found.length) continue;
-		const text = `${input.slice(0, at)}${m[1] ?? ""}${input.slice(end)}`;
+		const joined = leadOp(input.slice(0, at + (m[1]?.length ?? 0)));
+		const text = joined ? input.slice(end) : `${input.slice(0, at)}${m[1] ?? ""}${input.slice(end)}`;
 		const complete = m[2] !== undefined || /\s/u.test(input[end] ?? "");
 		return {
 			text: text.replace(/\s+/g, " ").trim(),
 			applied: found[0],
 			...(found.length > 1 ? { appliedAll: found } : {}),
 			complete,
+			...(joined ? { joined } : {}),
 		};
 	}
 	return null;
@@ -135,8 +167,8 @@ export const parseScope = (input: string, scopes: readonly Scope[]): Parsed => {
 		// A quote ends the run: `"Cobalt" text` never joins `Cobalt` to what follows.
 		else words.push({ from: -1, to: -1 });
 	}
-	let best: { from: number; to: number; scopes: Scope[] } | null = null;
-	for (let i = 0; i < words.length; i++) {
+	/** The longest name starting at word `i`: how many words it takes, and its scopes. */
+	const nameAt = (i: number): { k: number; from: number; to: number; scopes: Scope[] } | null => {
 		for (let k = Math.min(words.length - i, MAX_NAME_WORDS); k >= 1; k--) {
 			const a = words[i];
 			const b = words[i + k - 1];
@@ -152,18 +184,62 @@ export const parseScope = (input: string, scopes: readonly Scope[]): Parsed => {
 			)
 				continue;
 			const found = byName.get(fold(input.slice(a.from, b.to)));
-			if (!found) continue;
-			// The longest name wins; between equals, the first.
-			if (!best || b.to - a.from > best.to - best.from) best = { from: a.from, to: b.to, scopes: found };
-			break;
+			if (found) return { k, from: a.from, to: b.to, scopes: found };
 		}
+		return null;
+	};
+	const at = words.map((_, i) => nameAt(i));
+	let best: { from: number; to: number; scopes: Scope[] } | null = null;
+	// The longest name wins; between equals, the first.
+	for (const x of at) if (x && (!best || x.to - x.from > best.to - best.from)) best = x;
+	// Two names with one joining word between them, read left to right so a name that holds the word is whole.
+	let pair: Parsed["pair"];
+	for (let i = 0; i < words.length && !pair;) {
+		const x = at[i];
+		if (!x) {
+			i++;
+			continue;
+		}
+		const op = words[i + x.k];
+		const y = at[i + x.k + 1];
+		const opText = op && op.from >= 0 ? input.slice(op.from, op.to).toLowerCase() : "";
+		if (
+			op &&
+			y &&
+			(opText === "and" || opText === "or") &&
+			!input.slice(x.to, op.from).trim() &&
+			!input.slice(op.to, y.from).trim()
+		) {
+			const rest = `${input.slice(0, x.from)} ${input.slice(y.to)}`.replace(/\s+/g, " ").trim();
+			pair = {
+				first: x.scopes,
+				second: y.scopes,
+				op: opText,
+				from: x.from,
+				to: y.to,
+				opAt: [op.from, op.to],
+				rest,
+			};
+		}
+		i += x.k;
 	}
 	if (best) {
+		// `Home and`: the name to join is still to come.
+		if (TRAIL_OP.test(input.slice(best.to)) && !pair) return { text: input };
 		const name = input.slice(best.from, best.to);
-		const rest = `${input.slice(0, best.from)} ${input.slice(best.to)}`.replace(/\s+/g, " ").trim();
-		return rest
-			? { text: input, suggest: { scopes: best.scopes, name, rest, at: best.from } }
-			: { text: input, hint: best.scopes[0], ...(best.scopes.length > 1 ? { hintAll: best.scopes } : {}) };
+		const joined = leadOp(input.slice(0, best.from));
+		const rest = (joined ? input.slice(best.to) : `${input.slice(0, best.from)} ${input.slice(best.to)}`)
+			.replace(/\s+/g, " ")
+			.trim();
+		const extra = { ...(joined ? { joined } : {}), ...(pair ? { pair } : {}) };
+		return rest || joined
+			? { text: input, suggest: { scopes: best.scopes, name, rest, at: best.from }, ...extra }
+			: {
+					text: input,
+					hint: best.scopes[0],
+					...(best.scopes.length > 1 ? { hintAll: best.scopes } : {}),
+					...extra,
+				};
 	}
 	return { text: input };
 };

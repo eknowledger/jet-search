@@ -37,6 +37,7 @@ import { createTarget } from "./scopes/create";
 import { fold } from "./scopes/names";
 import { parseScope } from "./scopes/parse";
 import { joinNames, notesIn, type Where, whereAll, whereIds } from "./scopes/where";
+import type { Join } from "./modal/jet-modal";
 import { comboLabel, type KeyAction, type KeyMap, keyMap, tapLabel } from "./keys/keymap";
 import { MODE_LABEL } from "./settings/scopes-page";
 import { TRACE_MINUTES, trace } from "./diag/trace";
@@ -642,6 +643,11 @@ export class JetHost implements ModalHost {
 			card: (id) => this.card(a, id),
 			edit: (id) => a.edit(id),
 			another: () => this.data().settings.scopeAnother,
+			join: () => this.data().settings.scopeJoin,
+			together: (ids) => {
+				a.ensure();
+				return notesIn({ all: ids }, (id) => a.membersOf(id)).size;
+			},
 		};
 	}
 
@@ -651,11 +657,37 @@ export class JetHost implements ModalHost {
 		a.ensure();
 		const view = (s: Scope): ScopeView => ({ id: s.id, name: s.name, kind: s.kind, members: a.count(s.id) });
 		const biggest = (xs: readonly Scope[]): Scope[] => [...xs].sort((x, y) => a.count(y.id) - a.count(x.id));
+		const join = p.joined ? { join: p.joined.op, op: [p.joined.from, p.joined.to] as [number, number] } : null;
 		if (p.applied) {
 			// A name several scopes share: the biggest, the others one ⇥ away.
 			const [first = p.applied, ...others] = biggest(p.appliedAll ?? [p.applied]);
-			return { applied: { scope: view(first), text: p.text, complete: !!p.complete, others: others.map(view) } };
+			return {
+				applied: {
+					scope: view(first),
+					text: p.text,
+					complete: !!p.complete,
+					others: others.map(view),
+					...(join ? { join: join.join } : {}),
+				},
+			};
 		}
+		// Two names joined by a word: the biggest scope of each name.
+		const pairFirst = p.pair ? biggest(p.pair.first)[0] : undefined;
+		const pairSecond = p.pair ? biggest(p.pair.second)[0] : undefined;
+		const pair: Partial<Typed> =
+			p.pair && pairFirst && pairSecond
+				? {
+						pair: {
+							first: view(pairFirst),
+							second: view(pairSecond),
+							join: p.pair.op,
+							rest: p.pair.rest,
+							at: p.pair.from,
+							to: p.pair.to,
+						},
+						op: p.pair.opAt,
+					}
+				: {};
 		if (p.suggest) {
 			// Scopes of one name: the biggest first.
 			const [first, ...others] = [...p.suggest.scopes].sort((x, y) => a.count(y.id) - a.count(x.id));
@@ -667,7 +699,10 @@ export class JetHost implements ModalHost {
 					name: p.suggest.name,
 					rest: p.suggest.rest,
 					at: p.suggest.at,
+					...(join ? { join: join.join } : {}),
 				},
+				...pair,
+				...(join ? { op: join.op } : {}),
 			};
 			// A name two scopes share never applies by itself; nor one that starts a longer scope's name
 			// while what follows could still be the rest of it ("cobalt re…" for Cobalt Research).
@@ -681,7 +716,7 @@ export class JetHost implements ModalHost {
 		}
 		if (!p.hint) return {};
 		const [first = p.hint, ...others] = biggest(p.hintAll ?? [p.hint]);
-		const t: Typed = { hint: view(first), ...(others.length ? { hintOthers: others.map(view) } : {}) };
+		const t: Typed = { hint: view(first), ...(others.length ? { hintOthers: others.map(view) } : {}), ...pair };
 		if (!others.length && this.autoFor(first) && !this.longerName(a, text.trim(), "")) t.auto = true;
 		return t;
 	}
@@ -870,6 +905,16 @@ export class JetHost implements ModalHost {
 		meaning?: { on: boolean; offered: boolean; both?: boolean },
 		order?: Sort,
 	): void {
+		// Scopes joined by "and" that no note is in at once: said so, whatever is typed.
+		const a = this.scopeAccess;
+		if (a && scope !== undefined && whereAll(scope)) {
+			a.ensure();
+			if (!notesIn(scope, (id) => a.membersOf(id)).size) {
+				const names = whereIds(scope).flatMap((id) => a.all().find((s) => s.id === id)?.name ?? []);
+				paint([{ type: "join-empty", names }]);
+				return;
+			}
+		}
 		if (!text.trim() && !filters.length) {
 			paint(whereIds(scope).length ? this.scopeRecents(scope as Where) : this.recents());
 			this.search().warm();
@@ -952,7 +997,8 @@ export class JetHost implements ModalHost {
 			return s ? [{ id: s.id, name: s.name, kind: s.kind, members: a?.count(s.id) ?? 0 }] : [];
 		});
 		const [scope, ...also] = views;
-		return also.length ? { scope, also, filters: d.last.filters } : { scope, filters: d.last.filters };
+		const join = also.length && d.last.join ? { join: d.last.join } : {};
+		return also.length ? { scope, also, filters: d.last.filters, ...join } : { scope, filters: d.last.filters };
 	}
 
 	/**
@@ -1391,6 +1437,7 @@ export class JetHost implements ModalHost {
 		scope?: ScopeView,
 		filters: readonly Filter[] = [],
 		also: readonly ScopeView[] = [],
+		join?: Join,
 	): void {
 		this.ruleCounts.clear();
 		this.filesSearch?.idle();
@@ -1406,6 +1453,7 @@ export class JetHost implements ModalHost {
 						scope: scope?.id,
 						...(also.length ? { also: also.map((s) => s.id) } : {}),
 						filters: [...filters],
+						...(also.length && join ? { join } : {}),
 					}
 				: null;
 		// Remembered as typed, scopes and filters included, so choosing it again applies them again.
@@ -1414,7 +1462,11 @@ export class JetHost implements ModalHost {
 		const all = this.scopeAccess?.all() ?? [];
 		const named = (s: ScopeView): string =>
 			all.some((x) => x.id !== s.id && x.name === s.name) && s.kind ? `${s.name} ${s.kind}` : s.name;
-		const q = scopes.reduceRight((rest, s) => scopedSearch(named(s), rest), parts);
+		// The word typed between the scopes goes between them again, so the search joins them the same way.
+		const q = scopes.reduceRight(
+			(rest, s, i) => `${i && join ? `${join} ` : ""}${scopedSearch(named(s), rest)}`,
+			parts,
+		);
 		if (opened) rememberSearch(this.data(), q);
 		this.search().idle();
 		this.save();

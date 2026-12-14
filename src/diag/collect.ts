@@ -153,6 +153,7 @@ export const collect = (plugin: JetSearchPlugin, now = Date.now(), opts: ReportO
 			scopesWhenNew: s.scopesWhenNew,
 			scopeMode: s.scopeMode,
 			scopeAnother: s.scopeAnother,
+			scopeJoin: s.scopeJoin,
 			persistFilters: s.persistFilters,
 			keysChanged: Object.keys(s.keys).length,
 			recentSearches: plugin.data.searches.length,

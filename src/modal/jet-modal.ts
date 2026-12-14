@@ -123,7 +123,9 @@ export type Entry =
 	/** Search the same text everywhere (nothing in the scope). */
 	| { type: "widen"; label: string; detail?: string }
 	/** Hand a structural query to Obsidian's own search. */
-	| { type: "core"; query: string; detail?: string };
+	| { type: "core"; query: string; detail?: string }
+	/** Several scopes joined by "and" that no note is in at once: ⌫ makes it notes in any of them. */
+	| { type: "join-empty"; names: string[] };
 
 /** A file row's own facts (pure data the layout and the preview draw from). */
 export type FileInfo = {
@@ -142,15 +144,25 @@ export type FileInfo = {
 /** A scope as the modal shows it: its chip, banner and hints. */
 export type ScopeView = { id: string; name: string; kind: string; members: number };
 
+/** How several scopes join: notes in all of them (`and`), or in any (`or`). */
+export type Join = "and" | "or";
+
 /** What a typed text says about scopes (the parser). */
 export type Typed = {
-	/** A name at the start, then more text: `at` is where the name starts in the text. */
-	suggest?: { scope: ScopeView; others: ScopeView[]; name: string; rest: string; at: number };
+	/**
+	 * A name at the start, then more text: `at` is where the name starts in the text. `join`: typed after `and`
+	 * or `or` at the start of the text, the way it joins the scopes on.
+	 */
+	suggest?: { scope: ScopeView; others: ScopeView[]; name: string; rest: string; at: number; join?: Join };
 	/** The name alone; `hintOthers`: the other scopes of that name, biggest first. */
 	hint?: ScopeView;
 	hintOthers?: ScopeView[];
 	/** `in:name` or `@name`; `complete` once a space follows it (or it is quoted); `others` share its name. */
-	applied?: { scope: ScopeView; text: string; complete: boolean; others?: ScopeView[] };
+	applied?: { scope: ScopeView; text: string; complete: boolean; others?: ScopeView[]; join?: Join };
+	/** Two names with a joining word between them, before either is a chip: both, joined so. */
+	pair?: { first: ScopeView; second: ScopeView; join: Join; rest: string; at: number; to: number };
+	/** Where the joining word is in the text (it is tinted, as an operator). */
+	op?: [number, number];
 	/** The suggested (or hinted) scope is on Auto and may apply at once. */
 	auto?: boolean;
 };
@@ -302,6 +314,8 @@ export type ModalHost = {
 		scope?: ScopeView,
 		filters?: readonly Filter[],
 		also?: readonly ScopeView[],
+		/** The word typed (or chosen) between the scopes, when one was. */
+		join?: Join,
 	): void;
 	placeholder: string;
 	/** The preview pane's setting (⌘. toggles it). */
@@ -328,7 +342,7 @@ export type ModalHost = {
 	/** Open Obsidian's core Search with this query. */
 	coreSearch?(query: string): void;
 	/** The last scopes and filters to reopen with, or null. */
-	restore?(): { scope?: ScopeView; also?: ScopeView[]; filters: Filter[] } | null;
+	restore?(): { scope?: ScopeView; also?: ScopeView[]; filters: Filter[]; join?: Join } | null;
 	/** The footer's settings popover, if this host has one. */
 	renderSettings?(el: HTMLElement): void;
 	/**
@@ -369,6 +383,10 @@ export type ModalHost = {
 		edit(id: string): void;
 		/** Another scope while one is on: added beside it (the default) or in its place. */
 		another?(): "add" | "switch";
+		/** Several scopes, nothing typed between them: notes in any of them (the default), or in all of them. */
+		join?(): "any" | "all";
+		/** How many notes are in every one of these scopes. */
+		together?(ids: readonly string[]): number;
 	};
 	/** The hint that files are not searched: Set up Files… (the Files tab) or never again. */
 	filesHint?(what: "setup" | "dismiss"): void;
@@ -473,6 +491,11 @@ export class JetModal extends Modal {
 	private chip: ScopeView | null = null;
 	/** The scopes added before it: the search covers them all, first added first. */
 	private kept: ScopeView[] = [];
+	/**
+	 * The word typed (or chosen with ⌘K) between the scopes: notes in all of them (`and`) or in any (`or`). Null:
+	 * nothing typed, your setting decides and no word shows between the chips. One join for every scope.
+	 */
+	private scopeJoin: Join | null = null;
 	/** A recent search being applied: each scope it names is added, whatever the setting. */
 	private restoring = false;
 	private chipSelected = false;
@@ -753,6 +776,7 @@ export class JetModal extends Modal {
 			this.chip = all.at(-1) ?? null;
 			this.kept = all.slice(0, -1);
 			this.choices = this.chip ? [this.chip] : [];
+			this.scopeJoin = r.join ?? null;
 			this.filters = [...r.filters];
 			this.pinnedKey = this.chipsKey();
 		}
@@ -789,7 +813,14 @@ export class JetModal extends Modal {
 		this.explainPane?.close();
 		if (this.cardTimer !== null) window.clearTimeout(this.cardTimer);
 		const [first, ...also] = this.where();
-		this.host.closed(this.inputEl.value, this.opened, first, this.filters, also);
+		this.host.closed(
+			this.inputEl.value,
+			this.opened,
+			first,
+			this.filters,
+			also,
+			also.length ? (this.scopeJoin ?? undefined) : undefined,
+		);
 		this.contentEl.empty();
 	}
 
@@ -879,7 +910,10 @@ export class JetModal extends Modal {
 		// is suggested) and how many filters narrow it.
 		const n = this.filters.length;
 		const where = this.chip
-			? `in ${joinNames(this.where().map((s) => s.name))}`
+			? `in ${joinNames(
+					this.where().map((s) => s.name),
+					this.joinAll(),
+				)}`
 			: this.typing.suggest
 				? "everywhere"
 				: "";
@@ -979,6 +1013,8 @@ export class JetModal extends Modal {
 
 	private refresh(final = false): void {
 		let raw = this.inputEl.value;
+		// One scope left: no join to keep (the word went with the chip).
+		if (this.where().length < 2) this.scopeJoin = null;
 		// Filters first: finished ones become chips; unfinished ones are left out of the search.
 		let pending: Found[] = [];
 		/** Finished filters held as text for the or offer: searched as filters until ⇥ or the or goes. */
@@ -1038,20 +1074,34 @@ export class JetModal extends Modal {
 			// The space you typed after the name stays, so the next word does not stick to the last one.
 			const keep = (rest: string): string => (rest && /\s$/u.test(raw) && !/\s$/u.test(rest) ? `${rest} ` : rest);
 			if (t.applied && (t.applied.complete || final)) {
-				this.applyChip(t.applied.scope, keep(t.applied.text), [t.applied.scope, ...(t.applied.others ?? [])]);
+				// After `and` or `or` (a recent search writes it so): added beside the scopes on, joined so.
+				const join = current ? t.applied.join : undefined;
+				if (join) this.scopeJoin = join;
+				this.applyChip(
+					t.applied.scope,
+					keep(t.applied.text),
+					[t.applied.scope, ...(t.applied.others ?? [])],
+					join ? "add" : this.another(),
+				);
 				return;
 			}
 			// Auto: once a space follows the name, the scope applies without Tab. An or offer wins over a name.
-			const auto = t.auto && !this.orOffer ? (t.suggest?.scope ?? t.hint) : undefined;
+			// A joining word before the name with no chip on: words, nothing applies.
+			const joinWords = !!t.suggest?.join && !current;
+			const auto = t.auto && !this.orOffer && !joinWords ? (t.suggest?.scope ?? t.hint) : undefined;
 			// The chip's own name is just a word (it is already applied).
 			if (auto && !same(auto) && !this.suppressAuto.has(auto.id)) {
 				const s = t.suggest;
 				const spaced = s ? /\s/u.test(raw[s.at + s.name.length] ?? "") : /\s$/u.test(raw);
 				if (spaced) {
 					// Switching: ⌫ puts back the chips it replaced. Adding: ⌫ just removes it.
+					const join = s?.join;
 					const before =
-						current && this.another() === "switch" ? { chip: current, kept: [...this.kept] } : null;
-					this.applyChip(auto, keep(s?.rest ?? ""));
+						current && !join && this.another() === "switch"
+							? { chip: current, kept: [...this.kept] }
+							: null;
+					if (join) this.scopeJoin = join;
+					this.applyChip(auto, keep(s?.rest ?? ""), [auto], join ? "add" : this.another());
 					this.autoUndo = true;
 					this.autoPrev = before;
 					this.autoName = s ? s.name : raw.trim();
@@ -1061,7 +1111,9 @@ export class JetModal extends Modal {
 				}
 			}
 			// The chip's own name is just a word.
-			if (!t.applied && !same(t.suggest?.scope) && !same(t.hint) && !this.orOffer) this.typing = t;
+			if (!t.applied && !same(t.suggest?.scope) && !same(t.hint) && !this.orOffer && !joinWords) this.typing = t;
+			// Two names joined by a word, before either is a chip: offered together.
+			else if (t.pair && !current && !this.orOffer) this.typing = { pair: t.pair, ...(t.op ? { op: t.op } : {}) };
 		}
 		const shown = this.inputEl.value;
 		const out = [...pending, ...held];
@@ -1341,7 +1393,10 @@ export class JetModal extends Modal {
 	/** A tint over each `or` of the offer: the text does not move. */
 	private placeTints(): void {
 		const o = this.orOffer;
-		const at = o?.tints ?? [];
+		// The joining word of a scope offer is tinted too.
+		const t = this.typing;
+		const op = t.op && ((this.chip && t.suggest?.join) || (!this.chip && t.pair)) ? [t.op] : [];
+		const at = [...(o?.tints ?? []), ...op];
 		const raw = this.inputEl.value;
 		at.forEach(([from, to], i) => {
 			let el = this.tintEls[i];
@@ -1391,7 +1446,12 @@ export class JetModal extends Modal {
 				? ((this.filters = this.filters.filter((x) => x.kind !== "title")), this.refresh())
 				: this.addFilter({ kind: "title" }),
 		);
-		const inLabel = this.chip ? `In: ${joinNames(this.where().map((s) => s.name))}` : "In";
+		const inLabel = this.chip
+			? `In: ${joinNames(
+					this.where().map((s) => s.name),
+					this.joinAll(),
+				)}`
+			: "In";
 		button(inLabel, "scan-search", !!this.chip, (el) =>
 			menu(
 				el,
@@ -1512,10 +1572,38 @@ export class JetModal extends Modal {
 		return this.chip ? [...this.kept, this.chip] : [];
 	}
 
-	/** The same, as the host takes it: one id, or several. */
+	/** The same, as the host takes it: one id, or several (in all of them, or in any). */
 	private whereArg(): Where | undefined {
 		const w = this.where();
-		return w.length > 1 ? w.map((s) => s.id) : w[0]?.id;
+		if (w.length < 2) return w[0]?.id;
+		const ids = w.map((s) => s.id);
+		return this.joinAll() ? { all: ids } : ids;
+	}
+
+	/** Several scopes keep only the notes in all of them: `and` typed or chosen, else your setting. */
+	private joinAll(): boolean {
+		return this.scopeJoin ? this.scopeJoin === "and" : this.host.scopes?.join?.() === "all";
+	}
+
+	/** Several scopes joined by "and" with no note in all of them (the list says so). */
+	private joinEmpty(): boolean {
+		return this.entries.some((e) => e.type === "join-empty");
+	}
+
+	/** ⇥ on two names joined by a word: both become chips, joined so. */
+	private applyPair(p: NonNullable<Typed["pair"]>): void {
+		this.kept = [p.first];
+		this.chip = p.second;
+		this.choices = [p.second];
+		this.scopeJoin = p.join;
+		this.widened = null;
+		this.autoUndo = false;
+		this.autoPrev = null;
+		this.chipSelected = false;
+		this.hideCard();
+		this.inputEl.value = p.rest;
+		this.inputEl.setSelectionRange(p.rest.length, p.rest.length);
+		this.refresh();
 	}
 
 	/** Another scope while one is on: your setting, Add it by default; a recent search adds each it names. */
@@ -1725,7 +1813,7 @@ export class JetModal extends Modal {
 		);
 		this.drawKept();
 		const names = this.where().map((s) => s.name);
-		this.inputEl.placeholder = chip ? `Search in ${joinNames(names)}…` : this.host.placeholder;
+		this.inputEl.placeholder = chip ? `Search in ${joinNames(names, this.joinAll())}…` : this.host.placeholder;
 		const hint = !chip ? this.typing.hint : undefined;
 		this.ihintEl.toggleClass("is-hidden", !hint && !this.orOffer);
 		this.ihintEl.empty();
@@ -1745,6 +1833,7 @@ export class JetModal extends Modal {
 		el.empty();
 		const pinned = this.pinned();
 		for (const s of this.chip ? this.kept : []) {
+			if (s !== this.kept[0] && this.scopeJoin) el.createSpan({ cls: "jet-join", text: this.scopeJoin });
 			const c = el.createSpan({ cls: `jet-chip is-kept${pinned ? " is-pinned" : ""}` });
 			c.createSpan({ cls: "jet-chl", text: s.name });
 			const x = c.createSpan({ cls: "jet-chx", attr: { "aria-label": `Remove ${s.name}`, role: "button" } });
@@ -1755,6 +1844,8 @@ export class JetModal extends Modal {
 				this.removeKept(s.id);
 			});
 		}
+		// The word before the last chip, when one was typed.
+		if (this.chip && this.kept.length && this.scopeJoin) el.createSpan({ cls: "jet-join", text: this.scopeJoin });
 	}
 
 	/** The banner above the rows: widened, Auto's undo, the scopes of one name, or the suggestion. */
@@ -1795,6 +1886,47 @@ export class JetModal extends Modal {
 			t.createEl("b", { text: chip.name });
 			t.appendText(" · Auto");
 			keys([["⌫", "Undo"]]);
+		} else if (chip && s && !s.others.length && s.join) {
+			// A joining word before the name: the scopes on and this one, in all of them or in any.
+			const names = [...this.where().map((x) => x.name), s.scope.name];
+			const ids = [...this.where().map((x) => x.id), s.scope.id];
+			const t = head("plus");
+			const bold = (xs: string[], join: string): void =>
+				xs.forEach((x, i) => {
+					if (i) t.appendText(i === xs.length - 1 ? ` ${join} ` : ", ");
+					t.createEl("b", { text: x });
+				});
+			const together = (): void => {
+				const n = this.host.scopes?.together?.(ids);
+				if (n !== undefined) t.appendText(` · ${notes(n)}`);
+			};
+			if (s.join === "and") {
+				t.appendText(names.length === 2 ? "Notes in both " : "Notes in all of ");
+				bold(names, "and");
+				together();
+			} else if (names.length === 2) {
+				t.appendText("Add ");
+				t.createEl("b", { text: s.scope.name });
+				t.appendText(" (notes in either)");
+			} else {
+				t.appendText("Notes in any of ");
+				bold(names, "or");
+			}
+			keys([
+				[this.lab("accept"), "Add"],
+				[this.lab("back"), `Only ${s.scope.name}`],
+			]);
+		} else if (!chip && this.typing.pair) {
+			// Two names joined by a word, before either is a chip.
+			const p = this.typing.pair;
+			const t = head("plus");
+			t.appendText(p.join === "and" ? "Notes in both " : "Notes in ");
+			t.createEl("b", { text: p.first.name });
+			t.appendText(` ${p.join} `);
+			t.createEl("b", { text: p.second.name });
+			const n = p.join === "and" ? this.host.scopes?.together?.([p.first.id, p.second.id]) : undefined;
+			if (n !== undefined) t.appendText(` · ${notes(n)}`);
+			keys([[this.lab("accept"), "Add both"]]);
 		} else if (chip && s && !s.others.length && this.another() === "add") {
 			// A scope named in the text while one is on: ⇥ adds it, ⇧⇥ searches it alone.
 			const t = head("plus");
@@ -1811,7 +1943,10 @@ export class JetModal extends Modal {
 			t.appendText("Search in ");
 			t.createEl("b", { text: s.scope.name });
 			t.appendText(
-				` instead of ${joinNames(this.where().map((x) => x.name))} for “${s.rest}” · ${notes(s.scope.members)}`,
+				` instead of ${joinNames(
+					this.where().map((x) => x.name),
+					this.joinAll(),
+				)} for “${s.rest}” · ${notes(s.scope.members)}`,
 			);
 			keys([
 				[this.lab("accept"), "Switch"],
@@ -1992,6 +2127,16 @@ export class JetModal extends Modal {
 			row.createSpan({ text: r.text });
 			row.createSpan({ cls: "jet-cn", text: r.count.toLocaleString() });
 		}
+		// Several scopes: what this search keeps of them, said as the header says it.
+		const on = this.where();
+		if (on.length > 1)
+			card.createDiv({
+				cls: "jet-cj",
+				text: `This search: notes in ${joinNames(
+					on.map((x) => x.name),
+					this.joinAll(),
+				)}`,
+			});
 		const f = card.createDiv({ cls: "jet-cf" });
 		const aliases = c.aliases.length ? ` · aliases ${c.aliases.join(", ")}` : "";
 		f.createSpan({ text: `${c.total.toLocaleString()} notes in all${aliases}` });
@@ -2027,6 +2172,10 @@ export class JetModal extends Modal {
 						["Esc", "Clear"],
 					]
 				: this.host.hints(text, this.hintState());
+		// No note in all the scopes: ⌫ makes it notes in any of them, as the list says.
+		if (this.joinEmpty())
+			for (const h of hints)
+				if (h[0] === "⌫") h[1] = this.where().length === 2 ? "Notes in either" : "Notes in any of them";
 		// ⌘J, whenever meaning can answer.
 		if (!this.ac && this.host.meaning?.available() && text.trim())
 			hints.splice(Math.min(3, hints.length), 0, [
@@ -2249,7 +2398,8 @@ export class JetModal extends Modal {
 			// A scope offered while one is on: the other choice than ⇥'s.
 			const s = this.typing.suggest;
 			if (this.chip && s && !s.others.length) {
-				this.applyChip(s.scope, s.rest, [s.scope], this.another() === "add" ? "switch" : "add");
+				// A joining word's offer: ⇧⇥ searches the new scope alone.
+				this.applyChip(s.scope, s.rest, [s.scope], s.join || this.another() === "add" ? "switch" : "add");
 				return false;
 			}
 			if (!this.chip || this.choices.length < 2) return;
@@ -2291,9 +2441,15 @@ export class JetModal extends Modal {
 					return false;
 				}
 			}
+			if (this.typing.pair && !this.chip) {
+				this.applyPair(this.typing.pair);
+				return false;
+			}
 			const s = this.typing.suggest;
 			if (s) {
-				this.applyChip(s.scope, s.rest, [s.scope, ...s.others]);
+				// After a joining word: added beside the scopes on, every scope joined so.
+				if (s.join) this.scopeJoin = s.join;
+				this.applyChip(s.scope, s.rest, [s.scope, ...s.others], s.join ? "add" : this.another());
 				return false;
 			}
 			if (this.typing.hint) {
@@ -2305,6 +2461,12 @@ export class JetModal extends Modal {
 		this.scope.register([], "Backspace", (e) => {
 			// In the ⌘K panel's box, ⌫ edits that box, not the search's chips.
 			if (this.actPanel || e.isComposing || !this.atStart()) return;
+			// No note in all the scopes: notes in any of them.
+			if (this.joinEmpty()) {
+				this.scopeJoin = "or";
+				this.refresh();
+				return false;
+			}
 			// The last chip first: filters, then the scope.
 			if (this.filters.length) {
 				if (!this.filterSel) {
@@ -2610,6 +2772,14 @@ export class JetModal extends Modal {
 				key: this.lab("filesLayout"),
 				group: 9,
 			});
+		// Several scopes: the other join, for this search.
+		if (this.where().length > 1)
+			all.push({
+				id: "scope-join",
+				label: this.joinAll() ? "Notes in any scope" : "Notes in all scopes",
+				icon: "layers",
+				group: 9,
+			});
 		const el = this.contentEl.createDiv({ cls: "jet-act" });
 		el.createDiv({ cls: "jet-acth" }).appendText(`Actions for ${e.title}`);
 		const row = el.createDiv({ cls: "jet-actin" });
@@ -2667,6 +2837,12 @@ export class JetModal extends Modal {
 		if (x.id === "files-layout") {
 			this.closeActions();
 			this.toggleFilesLayout();
+			return;
+		}
+		if (x.id === "scope-join") {
+			this.closeActions();
+			this.scopeJoin = this.joinAll() ? "or" : "and";
+			this.refresh();
 			return;
 		}
 		const close = this.host.act?.(x.id, a.path) ?? false;
@@ -2742,7 +2918,12 @@ export const scopeListLabel = (v: ScopeView): string =>
 const CHIP_KEYS = new Set(["Backspace", "ArrowLeft", "Escape", "Tab", "Shift", "Meta", "Alt", "Control"]);
 
 const selectable = (e: Entry): boolean =>
-	e.type !== "header" && e.type !== "notice" && e.type !== "scopes" && e.type !== "files" && e.type !== "files-hint";
+	e.type !== "header" &&
+	e.type !== "notice" &&
+	e.type !== "scopes" &&
+	e.type !== "files" &&
+	e.type !== "files-hint" &&
+	e.type !== "join-empty";
 const MODE_NAMES: ReadonlyArray<[MeaningMode, string]> = [
 	["words", "Words"],
 	["meaning", "Meaning"],
@@ -2889,6 +3070,22 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 		t.appendText(` ${e.rest}`);
 		el.createSpan({ cls: "jet-bk fx-setup", text: "Set up Files…", attr: { role: "button" } });
 		setIcon(el.createSpan({ cls: "fx-hx", attr: { role: "button", "aria-label": "Do not show this again" } }), "x");
+		return;
+	}
+	if (e.type === "join-empty") {
+		// Scopes joined by "and" with no note in all of them: said, with the key that makes it "or".
+		el.className = "jet-joinempty";
+		el.removeAttribute("role");
+		const t = el.createDiv({ cls: "jet-je1" });
+		const two = e.names.length === 2;
+		t.appendText(two ? "No note is in both " : "No note is in all of ");
+		e.names.forEach((n, i) => {
+			if (i) t.appendText(i === e.names.length - 1 ? " and " : ", ");
+			t.createEl("b", { text: n });
+		});
+		const k = el.createDiv({ cls: "jet-je2" });
+		k.createEl("kbd", { text: "⌫" });
+		k.appendText(two ? "Notes in either" : "Notes in any of them");
 		return;
 	}
 	if (e.type === "notice") {
