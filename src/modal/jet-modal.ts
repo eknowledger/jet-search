@@ -304,6 +304,12 @@ export type ModalHost = {
 		layout?(): BothLayout;
 	};
 	open(path: string, how: OpenHow, at?: OpenAt): void;
+	/**
+	 * ⌘⇧↵: open in a new tab behind the one you are in (a document in the system's app), Jet staying open.
+	 * True when it was opened; false when nothing was (already open in a tab, gone, a file Jet does not
+	 * open). Absent (search in this note): the key is left alone.
+	 */
+	background?(path: string, at?: OpenAt): boolean;
 	/** Footer hints for the current text and scope state. */
 	hints(text: string, state?: HintState): Array<[key: string, label: string]>;
 	/**
@@ -484,6 +490,8 @@ export class JetModal extends Modal {
 	/** The open tabs while the window is open (Switch to opened tab), and how to stop following them. */
 	private tabs: OpenTabs | null = null;
 	private stopTabs: (() => void) | null = null;
+	/** The results opened in the background from this window: marked ✓ Opened, and not opened again. */
+	private readonly behind = new Set<string>();
 	/** The footer's key hints: built once, then only their hints change. */
 	private hints!: HintBar;
 	/** What the footer shows now, so that the same hints are not drawn again. */
@@ -2071,7 +2079,7 @@ export class JetModal extends Modal {
 		if (!tabs) return;
 		this.entries.forEach((e, i) => {
 			const el = this.pool[i];
-			if (el && e.type === "item") openMark(el, e, tabs.count(e.path));
+			if (el && e.type === "item") this.markRow(el, e);
 		});
 		const a = this.actPanel;
 		if (!a) {
@@ -2212,6 +2220,12 @@ export class JetModal extends Modal {
 		if (!this.ac && this.host.explain && this.explainable(text))
 			hints.splice(Math.min(4, hints.length), 0, [this.lab("explain"), "Explain"]);
 		if (!this.ac) this.nth?.hint(hints, this.lab("open"));
+		// ⌘⇧↵ right after ↵, before the number keys (the bar slides when it has no room), while a result is selected.
+		if (!this.ac && this.host.background && this.entries[this.selected]?.type === "item") {
+			const open = this.lab("open");
+			const at = hints.findIndex(([k]) => k === open);
+			if (at >= 0) hints.splice(at + 1, 0, [this.lab("background"), "Background"]);
+		}
 		// The same hints as already shown: nothing to draw again (and a bar that was slid stays where it is).
 		const sig = hints.map((h) => h.join("\u0000")).join("\u0001");
 		if (sig === this.footSig) return;
@@ -2273,6 +2287,7 @@ export class JetModal extends Modal {
 	private render(): void {
 		const list = this.listEl;
 		const tabs = this.tabs;
+		const behind = this.behind;
 		this.entries.forEach((e, i) => {
 			let el = this.pool[i];
 			if (!el) {
@@ -2281,8 +2296,12 @@ export class JetModal extends Modal {
 			} else if (el.parentElement !== list) list.append(el);
 			fillRow(el, e, i, this.rowKeys);
 			// One lookup per row; a row filled anew has no mark to take away.
-			const n = tabs && e.type === "item" ? tabs.count(e.path) : 0;
-			if (n && e.type === "item") openMark(el, e, n);
+			if (e.type !== "item") return;
+			if (behind.size && behind.has(e.path)) openedMark(el);
+			else if (tabs) {
+				const n = tabs.count(e.path);
+				if (n) openMark(el, e, n);
+			}
 		});
 		// Rows beyond this list are kept for reuse, detached.
 		for (let i = this.entries.length; i < this.pool.length; i++) this.pool[i]?.remove();
@@ -2373,6 +2392,28 @@ export class JetModal extends Modal {
 		// A note found by its text opens at the hit, not at the top.
 		this.host.open(e.path, how, openAt(e));
 		this.close();
+	}
+
+	/**
+	 * The selected result opened in the background, at its hit; Jet stays as it is (text, results, selection,
+	 * scroll) for the next one. Its rows read ✓ Opened until Jet closes, and pressing again on one does
+	 * nothing. One the host did not open (already open in a tab) stays as it was.
+	 */
+	private openBehind(): void {
+		const e = this.entries[this.selected];
+		if (e?.type !== "item" || this.behind.has(e.path) || !this.host.background?.(e.path, openAt(e))) return;
+		this.opened = true;
+		this.behind.add(e.path);
+		this.entries.forEach((x, i) => {
+			const el = this.pool[i];
+			if (el && x.type === "item" && x.path === e.path) this.markRow(el, x);
+		});
+	}
+
+	/** A row's mark at the end of its second line: ✓ Opened (from this window), else Already open. */
+	private markRow(el: HTMLElement, e: Extract<Entry, { type: "item" }>): void {
+		if (this.behind.has(e.path)) openedMark(el);
+		else openMark(el, e, this.tabs?.count(e.path) ?? 0);
 	}
 
 	private keys(): void {
@@ -2619,6 +2660,12 @@ export class JetModal extends Modal {
 		reg("window", () => {
 			if (!Platform.isDesktopApp) return;
 			this.choose("window");
+			return false;
+		});
+		reg("background", () => {
+			if (!this.host.background) return;
+			if (this.actPanel) this.closeActions();
+			this.openBehind();
 			return false;
 		});
 		// ⌘⇧↓: the files (their block), or in one list the next file.
@@ -2894,6 +2941,12 @@ export class JetModal extends Modal {
 			this.closeActions();
 			this.scopeJoin = this.joinAll() ? "or" : "and";
 			this.refresh();
+			return;
+		}
+		// As ⌘⇧↵: the row is marked here, and Jet stays open.
+		if (x.id === "background") {
+			this.closeActions();
+			this.openBehind();
 			return;
 		}
 		const close = this.host.act?.(x.id, a.path) ?? false;
@@ -3259,6 +3312,16 @@ const openMark = (el: HTMLElement, e: Extract<Entry, { type: "item" }>, n: numbe
 	setIcon(ico, "app-window");
 	if (n > 1) ico.createSpan({ cls: "jet-open-n", text: n > 99 ? "99+" : String(n) });
 	m.createSpan({ cls: "jet-open-t", text: "Already open" });
+};
+
+/** A result opened in the background from this window: ✓ Opened where Already open goes, on any of its rows. */
+const openedMark = (el: HTMLElement): void => {
+	const l2 = el.querySelector<HTMLElement>(".jet-l2");
+	l2?.querySelector(".jet-open")?.remove();
+	if (!l2) return;
+	const m = l2.createSpan({ cls: "jet-open is-opened", attr: { "aria-label": "Opened in the background" } });
+	setIcon(m.createSpan({ cls: "jet-open-ico" }), "check");
+	m.createSpan({ cls: "jet-open-t", text: "Opened" });
 };
 
 /**

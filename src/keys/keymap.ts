@@ -10,6 +10,7 @@ export type KeyAction =
 	| "openOther"
 	| "split"
 	| "window"
+	| "background"
 	| "create"
 	| "insertLink"
 	| "copyLink"
@@ -45,6 +46,7 @@ export const KEY_ACTIONS: ReadonlyArray<{ id: KeyAction; what: string; key: Comb
 		key: { mods: ["Mod", "Alt", "Shift"], key: "Enter" },
 		desktop: true,
 	},
+	{ id: "background", what: "Open in background", key: { mods: ["Mod", "Shift"], key: "Enter" } },
 	{ id: "create", what: "Create a note named after the text", key: { mods: ["Shift"], key: "Enter" } },
 	{ id: "insertLink", what: "Insert a link to the note", key: { mods: ["Alt"], key: "Enter" } },
 	// Your defaults: ⌘C, ⌘⇧C, ⌘⌃C. ⌘C still copies text you selected (see `systemCopy`).
