@@ -95,6 +95,25 @@ A minus leaves notes with that word out: `tomatoes -cherokee`.
 
 ![Leave words out](media/exclude.webp)
 
+### Either of two words
+Type `or` between two words: Jet tints it and offers **Tab Either invoice or receipt** at the right of the box.
+**Tab** makes them one chip, *invoice or receipt*; the rest of the text stays and still means and, so
+`kitchen invoice or receipt` and Tab finds the kitchen notes with an invoice or a receipt. Without Tab nothing
+changes: `or` is searched as a word, whatever its case.
+
+- A choice can be a word, a phrase in quotes or a finished filter, mixed freely: `"floor tiles" or countertop`,
+  `#garden or #home`, `status:draft or status:review`, `#home or budget`.
+- `a or b or c` makes one chip of three. Right after a chip, `or tax` offers *Add tax as another choice*.
+- `invoice or receipt kitchen or bathroom` makes two chips with one Tab; the chips are joined by and.
+- A note with more of the choices comes first. With a filter among the choices, the notes with the word come
+  first, then the notes that only pass the filter; a chip alone lists those by last edit.
+- Typos and other forms of a word count inside each choice. Names, files and the explanation take the chips
+  too; search by meaning reads a chip's words as plain text and offers no chip.
+- **Backspace** at the start of the box selects the chip, a second removes it; so does its ×. Recent searches
+  keep their chips.
+- No offer for `or` with nothing on one side, a left-out word (`-draft or old`), the same word twice, or `or`
+  inside quotes; `and` between words is a word, as a space already means and.
+
 ### Headings and tags count more
 A word in a note's name, headings or tags weighs more than the same word in its text.
 
@@ -119,7 +138,8 @@ Arabic and Hebrew show right to left: `شوربة`.
 
 ## Filters and properties
 
-Type a filter and a space: it becomes a chip. Chips combine with each other and with text.
+Type a filter and a space: it becomes a chip. Chips combine with each other and with text. `or` between two
+filters (`#garden or #home`) offers one chip that keeps the notes of either ([Either of two words](#either-of-two-words)).
 
 | Filter | Keeps |
 |---|---|
@@ -186,6 +206,21 @@ When two scopes share a name, Jet shows both; **Tab** moves between them.
 ### Several scopes in one search
 With a scope on, name another: **Tab** adds it (Shift + Tab searches only the new one). A setting chooses
 whether another scope is added or switched to.
+
+Scopes added that way sit side by side and keep the notes in any of them: the box says *Search in Home or
+Cooking…* and the list *in Home or Cooking*. Type a word before the next name to choose:
+
+- `and Half Marathon` offers *Notes in both Health and Half Marathon*, with how many notes that is; **Tab**
+  adds it, and *and* shows between the chips. Only the notes in both are listed.
+- `or Half Marathon` offers *Add Half Marathon (notes in either)*.
+- `Health and Half Marathon` before either is a chip makes both chips at once.
+- One join holds for every scope: the other word for a third scope moves them all to it (*Notes in any of
+  Home, Cooking or Finances*). A name that holds the word, such as *Research and Development*, stays whole.
+- **Ctrl / ⌘ + K** on a note offers *Notes in all scopes* or *Notes in any scope* to change it afterwards.
+- When no note is in both, the list says so; **Backspace** goes back to the notes in either.
+
+Settings → Jet → Scopes → *When you add another scope* chooses what scopes added without a word keep: the
+notes in any of them (the default) or in all of them. Recent searches keep the join.
 
 ![Several scopes](media/scope-several.webp)
 
