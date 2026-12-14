@@ -6,6 +6,7 @@ import { filterPhrases, quotedPhrases } from "../rank";
 import { whereIds, wireScope, type Where } from "../scopes/where";
 import type { JetClient } from "../worker/jet-client";
 import type { EitherWire, ExplainReply } from "../worker/protocol";
+import { hasWords } from "../filters/either";
 import {
 	type Context,
 	type FilterWords,
@@ -119,10 +120,11 @@ export class Explainer {
 			byRelevance: req.byRelevance,
 			limit: LIMIT,
 			building: this.d.progress(),
-			...(req.filters.some((f) => f.kind === "either")
+			// The chips with a word, as the search sent them (a chip of filters only narrowed).
+			...(req.filters.some(hasWords)
 				? {
 						either: req.filters.flatMap((f) =>
-							f.kind === "either"
+							hasWords(f)
 								? [
 										f.choices.map((c) =>
 											"text" in c ? { word: c.text } : { filter: filterWords(c.filter) },

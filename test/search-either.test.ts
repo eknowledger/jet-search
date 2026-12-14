@@ -140,6 +140,16 @@ describe("searching with either-or chips", () => {
 		expect(items(await settled(s, "", [either(GARDEN, HOME)])).sort()).toEqual(["a.md", "b.md"]);
 	});
 
+	it("a chip of filters narrows only: no note without the words comes back when none has them all", async () => {
+		const { s, asked } = await vault([
+			{ path: "a.md", text: "lines", tags: ["#garden"] },
+			{ path: "b.md", text: "lines", tags: ["#home"] },
+			{ path: "c.md", text: "budget lines" },
+		]);
+		expect(items(await settled(s, "budget ", [either(GARDEN, HOME)]))).toEqual([]);
+		expect(asked.at(-1)?.either).toBeUndefined();
+	});
+
 	it("keeps a note for a phrase choice only when its text holds the phrase", async () => {
 		const { s } = await vault([
 			{ path: "a.md", text: "floor tiles in the hall" },

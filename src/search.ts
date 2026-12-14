@@ -217,9 +217,9 @@ export class Search {
 				.split(/[^\p{L}\p{N}]+/u)
 				.some((w) => w && nq.excluded.has(foldWord(w)));
 		};
-		// The chips as the worker takes them: each choice's words, or its filter's notes (the worker keeps them
-		// to the scope and the other filters, as it does every note).
-		const wire: EitherWire = wireChips(chips, (f) => this.filterNotes?.notes(f) ?? new Set<string>());
+		// The chips with a word, as the worker takes them: each choice's words, or its filter's notes (the worker
+		// keeps them to the scope and the other filters, as it does every note). A chip of filters only has narrowed.
+		const wire: EitherWire = wireChips(worded, (f) => this.filterNotes?.notes(f) ?? new Set<string>());
 		const chipQuery = wire.length ? withEitherPaths(parseQuery(text), wire).q : null;
 		if (chipQuery) cur.slots = slotCount(chipQuery);
 		// Still being built in slices (a large vault on a phone): the worker's list comes alone, and the

@@ -30,7 +30,7 @@ import {
 import { findFix, pieceAt, wantOf } from "./filters/complete";
 import { type Filter, filterLabel, filterText, findFilters, withoutPieces } from "./filters/filter";
 import type { FilterSets } from "./filters/sets";
-import { chipsIn, narrows, wireChips } from "./filters/either";
+import { chipsIn, hasWords, narrows, wireChips } from "./filters/either";
 import type { Rule, Scope } from "./scopes/model";
 import { clusterStart } from "./excerpt/chars";
 import { createTarget } from "./scopes/create";
@@ -157,7 +157,7 @@ export class JetHost implements ModalHost {
 				shown: r.shown,
 				inScope: scoped ? this.within(r.scope) : null,
 				narrowed: sets.length ? this.within(r.scope, sets) : null,
-				either: wireChips(r.filters, (f) => this.filterSets?.notes(f) ?? new Set<string>()),
+				either: wireChips(r.filters.filter(hasWords), (f) => this.filterSets?.notes(f) ?? new Set<string>()),
 			});
 		};
 		const fs = this.filesSearch;
