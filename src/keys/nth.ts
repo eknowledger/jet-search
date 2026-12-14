@@ -6,6 +6,9 @@
 import type { Modifier } from "obsidian";
 import { type Combo, comboLabel, comboOf, type KeyMap, onMac, refusal, sameCombo } from "./keymap";
 
+/** The modifier the nine share. */
+export type NthMod = Modifier;
+
 /** Where your keys keep it. */
 export const NTH = "openNth";
 export const NTH_WHAT = "Open the first nine results";

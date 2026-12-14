@@ -1,4 +1,4 @@
-import { type App, Menu, Modal, type Modifier, setIcon } from "obsidian";
+import { type App, Menu, Modal, setIcon } from "obsidian";
 import {
 	choiceLabel,
 	cutPieces,
@@ -16,6 +16,7 @@ import { type BothLayout, layoutBoth, type MeaningMode } from "./both";
 import { Preview, type PreviewAction } from "../preview/preview";
 import type { Explained } from "../explain/explainer";
 import { HintBar } from "./hint-strip";
+import type { NthMod } from "../keys/nth";
 import { NthRows } from "./nth-rows";
 import { type Candidate, ExplainPane, type Mode as ExplainMode } from "./explain-pane";
 import { highlight } from "./format";
@@ -375,7 +376,7 @@ export type ModalHost = {
 	 * Your keys in the window, the double tap as the hints write it (null: off), and the number keys'
 	 * modifier (null or absent: not set). Absent: the defaults, and ⇧⇧.
 	 */
-	keys?(): { map: KeyMap; tap: string | null; nth?: Modifier | null };
+	keys?(): { map: KeyMap; tap: string | null; nth?: NthMod | null };
 	/** Scopes typed in the box; absent when there are none. */
 	scopes?: {
 		typed(text: string): Typed;
