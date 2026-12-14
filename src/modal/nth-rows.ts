@@ -29,6 +29,8 @@ const SHOWN = 0.5;
 const MAX = 9;
 /** A scroll has stopped when no scroll came for this long. */
 export const SETTLE_MS = 90;
+/** The latest a count waits for the window to be idle. */
+const IDLE_MS = 150;
 
 export class NthRows {
 	/** The count asked for: the frame to wait for, then the moment after it is drawn. */
@@ -62,15 +64,22 @@ export class NthRows {
 		this.ro?.observe(el);
 	}
 
-	/** Count again just after the next frame is drawn, when where the rows are is known (once, however often asked). */
+	/**
+	 * Count again once the next frame is drawn and nothing else waits (once, however often asked): a
+	 * search's later answers are drawn first.
+	 */
 	readonly later = (): void => {
 		if (this.frame || this.task || this.done) return;
 		this.frame = this.win.requestAnimationFrame(() => {
 			this.frame = 0;
-			this.task = this.win.setTimeout(() => {
+			const run = (): void => {
 				this.task = 0;
 				this.count();
-			}, 0);
+			};
+			const w = this.win as Window & { requestIdleCallback?: (f: () => void, o: { timeout: number }) => number };
+			this.task = w.requestIdleCallback
+				? w.requestIdleCallback(run, { timeout: IDLE_MS })
+				: this.win.setTimeout(run, 0);
 		});
 	};
 
@@ -127,7 +136,9 @@ export class NthRows {
 
 	private cancel(): void {
 		if (this.frame) this.win.cancelAnimationFrame(this.frame);
-		if (this.task) this.win.clearTimeout(this.task);
+		const w = this.win as Window & { cancelIdleCallback?: (id: number) => void };
+		if (this.task && w.cancelIdleCallback) w.cancelIdleCallback(this.task);
+		else if (this.task) this.win.clearTimeout(this.task);
 		this.frame = 0;
 		this.task = 0;
 	}
