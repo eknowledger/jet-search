@@ -424,7 +424,8 @@ open the next one. The row reads **✓ Opened** until Jet closes; pressing the k
 A note already open in a tab gets no second one while *Switch to opened tab* is on: its row keeps *Already
 open*. With the setting off, it opens in a new tab like any other. A document (Word, Excel and the like)
 opens in the system's app, and Jet stays open; a PDF or a picture opens in a tab behind. It is in the note's
-actions too (**Ctrl / ⌘ + K**), and the footer shows its key after Enter's.
+actions too (**Ctrl / ⌘ + K**), and the footer shows its key after Enter's. Each part, numbered: [the
+reference](reference.md#opened-in-the-background).
 
 ### Open in a new window
 **Ctrl / ⌘ + Alt / ⌥ + Shift + Enter**, or *Open in a new window* in the note's actions, opens the result in

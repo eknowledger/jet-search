@@ -115,6 +115,29 @@ Ctrl / ⌘ + K on *Budget tracker*, open in a tab. Further down the list, *Show 
 | 1 | **Switch to tab** | The first action: brings that tab forward, as it was left. |
 | 2 | **Open it again** | In a new tab (in the tab you are in, with *Open in a new tab* on), or in a pane to the right, as Ctrl / ⌘ + Enter and Ctrl / ⌘ + Alt / ⌥ + Enter do. |
 
+### Opened in the background
+
+`kitchen`, with *Kitchen Renovation* open in a tab: Ctrl / ⌘ + Shift + Enter on *Floor tiles*, then on *Budget tracker*; the selection has moved on.
+
+![Opened in the background](media/ref-open-background.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **✓ Opened** | Opened in a new tab behind the one you are in, which stays in front. It reads so until Jet closes; pressing again on it does nothing. |
+| 2 | **Already open** | Open in a tab before: with *Switch to opened tab* on, Ctrl / ⌘ + Shift + Enter opens no second tab for it. |
+| 3 | **Background** | Its key, right after Enter's, while a result is selected. |
+
+### Open in a new window, or in the background
+
+Ctrl / ⌘ + K on *Kitchen Renovation*.
+
+![Open in a new window, or in the background](media/ref-open-elsewhere-actions.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Open in a new window** | In a new Obsidian window, and Jet closes. On the desktop only. |
+| 2 | **Open in background** | In a new tab behind the one you are in; Jet stays open and the row reads ✓ Opened. |
+
 ### The number keys
 
 `kitchen`, with *Open the first nine results* on ⌃ (Settings → Open & keys → *Keys in Jet*). The result rows in view are numbered from the top, each with its key at the end of its second line.
