@@ -218,7 +218,7 @@ Settings → Jet Search. The top of every page: its status, a search over all se
 | 6 | **Double tap** | Two quick taps of one key, alone, open Jet: Shift, Ctrl, Alt / Option, ⌘, or off. | Shift |
 | 7 | **Double tap window** | How quickly the two taps must come. | 350 ms |
 | 8 | **Open in a new tab** | Enter opens in a new tab, and Ctrl / ⌘ + Enter in the same tab. | Off |
-| 9 | **Switch to opened tab** | If a result is already open in a tab, Enter switches to that tab. Ctrl / ⌘ + Enter still opens a new tab. | On |
+| 9 | **Switch to opened tab** | If a result is already open in a tab, Enter switches to that tab. Ctrl / ⌘ + Enter still opens a new tab, or in the same tab when *Open in a new tab* is on. | On |
 
 ### Settings → Open & keys → Keys in Jet
 

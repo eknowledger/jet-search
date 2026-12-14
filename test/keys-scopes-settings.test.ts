@@ -41,6 +41,19 @@ describe("Switch to opened tab in settings", () => {
 		expect(row?.querySelector('[data-key="switchTab"]')?.classList.contains("is-enabled")).toBe(true);
 	});
 
+	it("says ⌘↵ opens in the same tab when Open in a new tab is on, and follows that switch", async () => {
+		const { tab } = await loaded();
+		const desc = () =>
+			rowNamed(goTo(tab, "open"), "Switch to opened tab")?.querySelector(".setting-item-description")
+				?.textContent;
+		rowNamed(goTo(tab, "open"), "Open in a new tab")?.querySelector<HTMLElement>('[data-key="newTab"]')?.click();
+		expect(desc()).toBe(
+			"If a result is already open in a tab, ↵ switches to that tab. ⌘↵ still opens it in the same tab.",
+		);
+		rowNamed(goTo(tab, "open"), "Open in a new tab")?.querySelector<HTMLElement>('[data-key="newTab"]')?.click();
+		expect(desc()).toBe("If a result is already open in a tab, ↵ switches to that tab. ⌘↵ still opens a new tab.");
+	});
+
 	it("turns off and on with its switch, and is saved", async () => {
 		const { plugin, tab } = await loaded();
 		const flip = () =>

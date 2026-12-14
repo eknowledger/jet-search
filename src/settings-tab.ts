@@ -329,7 +329,10 @@ export class JetSettingTab extends PluginSettingTab {
 				break;
 			case "newTab":
 				s.newTab = value === true;
-				break;
+				this.owner.save();
+				// What Switch to opened tab says ⌘↵ does follows it.
+				this.redraw();
+				return;
 			case "switchTab":
 				s.switchTab = value === true;
 				break;
@@ -735,7 +738,7 @@ export class JetSettingTab extends PluginSettingTab {
 			settingRow(
 				o,
 				"Switch to opened tab",
-				`If a result is already open in a tab, ${this.lab("open")} switches to that tab. ${this.lab("openOther")} still opens a new tab.`,
+				`If a result is already open in a tab, ${this.lab("open")} switches to that tab. ${this.lab("openOther")} still opens ${s.newTab ? "it in the same tab" : "a new tab"}.`,
 			),
 			"switchTab",
 		);
