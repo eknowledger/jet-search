@@ -508,6 +508,8 @@ export class JetModal extends Modal {
 		all: NoteAction[];
 		shown: NoteAction[];
 		i: number;
+		/** ↵ on it brings another tab forward: its first action reads Switch to tab. */
+		switchTab: boolean;
 	} | null = null;
 	// Autocomplete and fix-it.
 	private ac: Completion | null = null;
@@ -1768,13 +1770,16 @@ export class JetModal extends Modal {
 			this.footer(this.inputEl.value);
 			return;
 		}
-		const now = this.host.actions?.(a.path, tabs.switches(a.path)).find((x) => x.id === "open");
-		const was = a.all.find((x) => x.id === "open");
-		if (!now || !was || now.label === was.label) return;
-		const swap = (xs: NoteAction[]): NoteAction[] => xs.map((x) => (x === was ? now : x));
-		a.all = swap(a.all);
-		a.shown = swap(a.shown);
-		this.drawActions();
+		// The panel's first action reads as ↵ does: asked again only when that flips.
+		const switchTab = tabs.switches(a.path);
+		if (switchTab === a.switchTab) return;
+		a.switchTab = switchTab;
+		const now = this.host.actions?.(a.path, switchTab).find((x) => x.id === "open");
+		if (!now) return;
+		const picked = a.shown[a.i]?.id;
+		a.all = a.all.map((x) => (x.id === "open" ? now : x));
+		// Filtered again by what is typed (the new label may match it or not), the same action kept selected.
+		this.filterActions(picked);
 	}
 
 	private hintState(): HintState {
@@ -2440,7 +2445,8 @@ export class JetModal extends Modal {
 	private openActions(): void {
 		const e = this.entries[this.selected];
 		if (e?.type !== "item" || !this.host.actions) return;
-		const all = [...this.host.actions(e.path, this.tabs?.switches(e.path) ?? false)];
+		const switchTab = this.tabs?.switches(e.path) ?? false;
+		const all = [...this.host.actions(e.path, switchTab)];
 		if (!all.length) return;
 		// The layout switch, whenever files are listed: the same as ⌘L.
 		const lay = this.hintState().files;
@@ -2465,7 +2471,7 @@ export class JetModal extends Modal {
 		el.addEventListener("mousedown", (ev) => {
 			if (ev.target !== input) ev.preventDefault();
 		});
-		this.actPanel = { el, input, path: e.path, all, shown: all, i: 0 };
+		this.actPanel = { el, input, path: e.path, all, shown: all, i: 0, switchTab };
 		this.drawActions();
 		this.footerActions();
 		input.focus();
@@ -2478,12 +2484,13 @@ export class JetModal extends Modal {
 		this.footer(this.inputEl.value);
 	}
 
-	private filterActions(): void {
+	/** The actions that match what is typed; the first selected, or `keep` while it is still listed. */
+	private filterActions(keep?: string): void {
 		const a = this.actPanel;
 		if (!a) return;
 		const q = a.input.value.trim().toLowerCase();
 		a.shown = q ? a.all.filter((x) => x.label.toLowerCase().includes(q)) : a.all;
-		a.i = 0;
+		a.i = Math.max(0, keep ? a.shown.findIndex((x) => x.id === keep) : 0);
 		this.drawActions();
 	}
 

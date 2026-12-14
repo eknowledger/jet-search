@@ -205,3 +205,35 @@ describe("an open ⌘K panel when you go to another tab", () => {
 		expect(document.querySelector(".jet-act .is-selected .jet-actn")?.textContent).toBe("Copy wikilink");
 	});
 });
+
+describe("an open, filtered ⌘K panel when you go to another tab", () => {
+	it("filters the relabelled action by what is typed, and asks the host only when the label flips", () => {
+		const t = tabsOf({ [TILES]: 1 });
+		const { m } = setup([item(TILES)], t.tabs);
+		const host = (m as unknown as { host: ModalHost }).host;
+		let asked = 0;
+		host.actions = (_path, switchTab) => {
+			asked++;
+			return [
+				{ id: "open", label: switchTab ? "Switch to tab" : "Open", icon: "file", group: 0 },
+				{ id: "other", label: "Open in new tab", icon: "app-window", group: 0 },
+			];
+		};
+		host.act = () => false;
+		m.open();
+		(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press("k", ["Mod"]);
+		const q = document.querySelector<HTMLInputElement>(".jet-actq");
+		if (!q) throw new Error("no panel");
+		q.value = "open";
+		q.dispatchEvent(new Event("input"));
+		const names = () => [...document.querySelectorAll(".jet-act .jet-actn")].map((x) => x.textContent);
+		expect(names()).toEqual(["Open in new tab"]);
+		t.change();
+		expect(asked).toBe(1);
+		t.state.here = TILES;
+		t.change();
+		expect(asked).toBe(2);
+		expect(names()).toEqual(["Open", "Open in new tab"]);
+		expect(document.querySelector(".jet-act .is-selected .jet-actn")?.textContent).toBe("Open in new tab");
+	});
+});
