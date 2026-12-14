@@ -102,6 +102,30 @@ describe("⌘⌥⇧↵ in the window", () => {
 		expect(m.isOpen).toBe(false);
 	});
 
+	it("is not taken on a phone or tablet: a key you gave another action there runs it", () => {
+		platform.isDesktopApp = false;
+		setDesktop(false);
+		const copied: string[] = [];
+		const host: ModalHost = {
+			placeholder: "",
+			list: (_t, paint) => paint([item(TILES)]),
+			open: () => {},
+			hints: () => [],
+			closed: () => {},
+			previewOn: () => false,
+			setPreviewOn: () => {},
+			copyLink: (p) => void copied.push(p),
+			keys: () => ({ map: keyMap({ copyLink: { mods: ["Mod", "Alt", "Shift"], key: "Enter" } }), tap: "⇧⇧" }),
+		};
+		const m = new JetModal(new App() as never, host, "tiles");
+		m.open();
+		const scope = m.scope as unknown as { keys: Array<{ modifiers: string[]; key: string | null }> };
+		const on = scope.keys.filter((k) => k.key === "Enter" && [...k.modifiers].sort().join() === "Alt,Mod,Shift");
+		expect(on).toHaveLength(1);
+		press(m, "Enter", ["Mod", "Alt", "Shift"]);
+		expect(copied).toEqual([TILES]);
+	});
+
 	it("does nothing on a phone or tablet: Jet stays open", () => {
 		platform.isDesktopApp = false;
 		const { m, opened } = modal([item(TILES)]);

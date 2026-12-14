@@ -53,15 +53,21 @@ const tabsOf = (counts: Record<string, number>) => {
 };
 
 /** The window over these rows; the host opens in the background unless the path is in `refuse`. */
-const modal = (entries: Entry[], opts: { tabs?: OpenTabs; refuse?: string[]; withBackground?: boolean } = {}) => {
+const modal = (
+	entries: Entry[],
+	opts: { tabs?: OpenTabs; refuse?: string[]; withBackground?: boolean; keys?: Parameters<typeof keyMap>[0] } = {},
+) => {
 	const asked: Array<[string, OpenAt | undefined]> = [];
 	const acted: string[] = [];
 	const closed: Array<[string, boolean]> = [];
+	const created: string[] = [];
 	let lists = 0;
+	let repaint: (e: Entry[]) => void = () => {};
 	const host: ModalHost = {
 		placeholder: "",
 		list: (_t, paint) => {
 			lists++;
+			repaint = paint;
 			paint(entries);
 		},
 		open: () => {},
@@ -70,6 +76,8 @@ const modal = (entries: Entry[], opts: { tabs?: OpenTabs; refuse?: string[]; wit
 			["⌘↵", "New tab"],
 		],
 		closed: (t, o) => void closed.push([t, o]),
+		create: (t) => void created.push(t),
+		...(opts.keys ? { keys: () => ({ map: keyMap(opts.keys), tap: "⇧⇧" }) } : {}),
 		previewOn: () => false,
 		setPreviewOn: () => {},
 		actions: () => [
@@ -92,7 +100,7 @@ const modal = (entries: Entry[], opts: { tabs?: OpenTabs; refuse?: string[]; wit
 	};
 	const m = new JetModal(new App() as never, host, "kitchen");
 	m.open();
-	return { m, asked, acted, closed, lists: () => lists };
+	return { m, asked, acted, closed, created, lists: () => lists, repaint: (e: Entry[]) => repaint(e) };
 };
 
 describe("the key for Open in background", () => {
@@ -152,7 +160,7 @@ describe("⌘⇧↵ in the window", () => {
 		expect(document.querySelectorAll(".jet-open")).toHaveLength(1);
 	});
 
-	it("opens the next one too: both rows marked; Esc closes Jet, the search kept as one that opened", () => {
+	it("opens the next one too: both rows marked; one Esc closes Jet, the search kept as one that opened", () => {
 		const { m, asked, closed } = modal([item(TILES), item(KITCHEN), item(BUDGET)]);
 		background(m);
 		press(m, "ArrowDown");
@@ -163,9 +171,8 @@ describe("⌘⇧↵ in the window", () => {
 		expect(mark("Budget tracker")?.textContent).toBe("Opened");
 		expect(mark("Kitchen Renovation")).toBeNull();
 		press(m, "Escape");
-		press(m, "Escape");
 		expect(m.isOpen).toBe(false);
-		expect(closed).toEqual([["", true]]);
+		expect(closed).toEqual([["kitchen", true]]);
 	});
 
 	it("keeps ✓ Opened while the list is drawn again, until Jet closes", () => {
@@ -217,6 +224,22 @@ describe("⌘⇧↵ in the window", () => {
 		expect(hints()).toEqual(["↵Open", "⌘↵New tab"]);
 	});
 
+	it("leaves Esc as it was until a result is opened: it clears the text first", () => {
+		const { m } = modal([item(KITCHEN)]);
+		press(m, "Escape");
+		expect(m.isOpen).toBe(true);
+		expect(m.inputEl.value).toBe("");
+	});
+
+	it("gives way to a key you saved on ⌘⇧↵ before it was this action's: that action still runs there", () => {
+		const { m, asked, created } = modal([item(KITCHEN)], {
+			keys: { create: { mods: ["Mod", "Shift"], key: "Enter" } },
+		});
+		background(m);
+		expect(created).toEqual(["kitchen"]);
+		expect(asked).toEqual([]);
+	});
+
 	it("closes the ⌘K panel first when it is open", () => {
 		const { m, asked } = modal([item(KITCHEN)]);
 		press(m, "k", ["Mod"]);
@@ -243,6 +266,20 @@ describe("the hint for Open in background", () => {
 });
 
 describe("Open in background in the ⌘K panel", () => {
+	it("opens the note the panel is for, even when the results changed under it", () => {
+		const { m, asked, repaint } = modal([item(KITCHEN), item(TILES)]);
+		press(m, "k", ["Mod"]);
+		// A later answer without the panel's note selected (it is gone from the list, then back second).
+		repaint([item(TILES)]);
+		repaint([item(TILES), item(KITCHEN)]);
+		expect(document.querySelector(".jet-row.is-selected .jet-rt")?.textContent).toBe("Floor tiles");
+		press(m, "ArrowDown");
+		press(m, "Enter");
+		expect(asked.map(([p]) => p)).toEqual([KITCHEN]);
+		expect(mark("Kitchen Renovation")?.textContent).toBe("Opened");
+		expect(mark("Floor tiles")).toBeNull();
+	});
+
 	it("opens as ⌘⇧↵ does: the panel closes, Jet stays open, the row is marked", () => {
 		const { m, asked, acted } = modal([item(TILES, { hit: { terms: ["tiles"], offset: 10 } })]);
 		press(m, "k", ["Mod"]);

@@ -2399,8 +2399,13 @@ export class JetModal extends Modal {
 	 * scroll) for the next one. Its rows read ✓ Opened until Jet closes, and pressing again on one does
 	 * nothing. One the host did not open (already open in a tab) stays as it was.
 	 */
-	private openBehind(): void {
-		const e = this.entries[this.selected];
+	private openBehind(path?: string): void {
+		const sel = this.entries[this.selected];
+		// From the ⌘K panel: its note, which a later answer may have moved off the selected row.
+		const e =
+			path === undefined || (sel?.type === "item" && sel.path === path)
+				? sel
+				: this.entries.find((x) => x.type === "item" && x.path === path);
 		if (e?.type !== "item" || this.behind.has(e.path) || !this.host.background?.(e.path, openAt(e))) return;
 		this.opened = true;
 		this.behind.add(e.path);
@@ -2447,7 +2452,9 @@ export class JetModal extends Modal {
 				this.hideCard();
 				this.drawScope();
 				this.footer(this.inputEl.value);
-			} else if (this.inputEl.value || this.chip || this.filters.length) this.clearAll();
+				// Results opened in the background: Esc closes, the search kept as it is (it is remembered).
+			} else if (this.behind.size) this.close();
+			else if (this.inputEl.value || this.chip || this.filters.length) this.clearAll();
 			else this.close();
 			return false;
 		});
@@ -2656,18 +2663,6 @@ export class JetModal extends Modal {
 			this.choose("split");
 			return false;
 		});
-		// A new window: the desktop app only.
-		reg("window", () => {
-			if (!Platform.isDesktopApp) return;
-			this.choose("window");
-			return false;
-		});
-		reg("background", () => {
-			if (!this.host.background) return;
-			if (this.actPanel) this.closeActions();
-			this.openBehind();
-			return false;
-		});
 		// ⌘⇧↓: the files (their block), or in one list the next file.
 		reg("jumpFiles", () => {
 			this.jumpToFiles();
@@ -2763,6 +2758,22 @@ export class JetModal extends Modal {
 			this.close();
 			return false;
 		});
+		// Registered last: a key you saved for another action before it was one of these defaults still runs
+		// that action (the settings show the clash). A new window: the desktop app only.
+		if (Platform.isDesktopApp)
+			reg("window", () => {
+				this.choose("window");
+				return false;
+			});
+		if (this.host.background)
+			reg("background", () => {
+				// With the ⌘K panel open, its note, as its own Open in background.
+				const panel = this.actPanel?.path;
+				if (panel === undefined && this.entries[this.selected]?.type !== "item") return;
+				if (this.actPanel) this.closeActions();
+				this.openBehind(panel);
+				return false;
+			});
 	}
 
 	// ── Explain (⌘⇧E) ────────────────────────────────
@@ -2946,7 +2957,7 @@ export class JetModal extends Modal {
 		// As ⌘⇧↵: the row is marked here, and Jet stays open.
 		if (x.id === "background") {
 			this.closeActions();
-			this.openBehind();
+			this.openBehind(a.path);
 			return;
 		}
 		const close = this.host.act?.(x.id, a.path) ?? false;
