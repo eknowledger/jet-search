@@ -116,6 +116,16 @@ describe("Open the first nine results, in Keys in Jet", () => {
 		expect(plugin.data.settings.keys.copyLink).toEqual({ mods: ["Mod"], key: "3" });
 	});
 
+	it("says so when keys saved on another computer put an action on one of the nine", async () => {
+		const { plugin, tab } = await loaded();
+		setMac(false);
+		// ⌘ (Mod) for the number keys and ⌃3 for Copy link, saved on a Mac: both Ctrl+3 here.
+		plugin.data.settings.keys = { [NTH]: { mods: ["Mod"], key: "1" }, copyLink: { mods: ["Ctrl"], key: "3" } };
+		expect(msg(goTo(tab, "open"))).toBe(
+			"Ctrl+3 is on two actions: Copy a link to the note, and Open the first nine results. Change one of them.",
+		);
+	});
+
 	it("Esc while waiting leaves it as it was; Reset all turns it off", async () => {
 		const { plugin, tab } = await loaded();
 		tab.display();

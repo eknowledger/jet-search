@@ -4,9 +4,10 @@
  * drawn, the list scrolls or changes size: the positions are read in one pass, then the numbers written,
  * and only the rows whose number changed are touched. A key press counts again first, so it opens what
  * is in view at that moment. Made only while the key is set: without it the rows are drawn as before.
+ * On a phone the numbers are not shown (its hints are not either); the keys still work with a keyboard.
  */
 
-import type { Modifier, Scope } from "obsidian";
+import { type Modifier, Platform, type Scope } from "obsidian";
 import { nthLabel } from "../keys/nth";
 
 /** The window's rows, as the counting sees them. */
@@ -33,6 +34,8 @@ export class NthRows {
 	private readonly win: Window;
 	/** The key for each place, as the hints write it (⌃1 … ⌃9). */
 	private readonly labels: readonly string[];
+	private readonly shown = !Platform.isPhone;
+	private done = false;
 
 	constructor(
 		private readonly el: HTMLElement,
@@ -43,13 +46,14 @@ export class NthRows {
 		this.win = el.win;
 		el.addEventListener("scroll", this.later, { passive: true });
 		const RO = (this.win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
-		this.ro = RO ? new RO(this.later) : null;
+		// Its answer comes after the frame's own callbacks, with the new sizes laid out: counted there.
+		this.ro = RO ? new RO(() => this.now()) : null;
 		this.ro?.observe(el);
 	}
 
 	/** Count again in the next frame (once, however often it is asked). */
 	readonly later = (): void => {
-		if (this.frame) return;
+		if (this.frame || this.done) return;
 		this.frame = this.win.requestAnimationFrame(() => {
 			this.frame = 0;
 			this.count();
@@ -69,13 +73,20 @@ export class NthRows {
 
 	/** The row the Nth key opens (an index into the list), or -1: none in view there. Counted now. */
 	at(n: number): number {
-		if (this.frame) this.win.cancelAnimationFrame(this.frame);
-		this.frame = 0;
-		this.count();
+		this.now();
 		return this.rows[n - 1] ?? -1;
 	}
 
+	/** Count now; a frame asked for is not needed any more. */
+	private now(): void {
+		if (this.done) return;
+		if (this.frame) this.win.cancelAnimationFrame(this.frame);
+		this.frame = 0;
+		this.count();
+	}
+
 	destroy(): void {
+		this.done = true;
 		if (this.frame) this.win.cancelAnimationFrame(this.frame);
 		this.frame = 0;
 		this.el.removeEventListener("scroll", this.later);
@@ -87,6 +98,7 @@ export class NthRows {
 	private count(): void {
 		// Read: where the rows are.
 		this.rows = this.inView();
+		if (!this.shown) return;
 		// Write: the numbers, on the rows whose number changed.
 		const next: HTMLElement[] = [];
 		this.rows.forEach((i, k) => {

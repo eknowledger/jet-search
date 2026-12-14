@@ -3,7 +3,7 @@
  * their numbers on each counted row's second line; the hint after ↵'s. With no key set, nothing of it.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { App, type Modifier } from "obsidian";
+import { App, type Modifier, Platform } from "obsidian";
 import { findFilters } from "../src/filters/filter";
 import { keyMap } from "../src/keys/keymap";
 import { type Entry, JetModal, type ModalHost, type OpenHow } from "../src/modal/jet-modal";
@@ -254,12 +254,93 @@ describe("the numbers on the rows", () => {
 		expect(numbers()[0]).toEqual(["Kitchen Renovation", "⌃1"]);
 	});
 
-	it("go when the window closes, with nothing left to count", async () => {
+	it("let go of the scroll, the size watch and the next frame when the window closes", () => {
+		const seen: string[] = [];
+		const RO = window.ResizeObserver;
+		window.ResizeObserver = class {
+			observe(): void {
+				seen.push("observe");
+			}
+			disconnect(): void {
+				seen.push("disconnect");
+			}
+			unobserve(): void {}
+		} as unknown as typeof ResizeObserver;
+		try {
+			const { m } = setup(KITCHEN, "Ctrl");
+			const el = list();
+			const off = el.removeEventListener.bind(el);
+			el.removeEventListener = ((type: string, fn: EventListener) => {
+				seen.push(`off ${type}`);
+				off(type, fn);
+			}) as typeof el.removeEventListener;
+			const cancel = window.cancelAnimationFrame;
+			window.cancelAnimationFrame = (id: number) => {
+				seen.push("cancel");
+				cancel(id);
+			};
+			try {
+				m.close();
+			} finally {
+				window.cancelAnimationFrame = cancel;
+			}
+			expect(seen).toEqual(expect.arrayContaining(["observe", "disconnect", "off scroll", "cancel"]));
+		} finally {
+			window.ResizeObserver = RO;
+		}
+	});
+
+	it("are counted again at once when the list changes size (the filters bar, the window)", () => {
+		// The list's own watch (the window's watches the whole window).
+		let changed: () => void = () => {};
+		const RO = window.ResizeObserver;
+		window.ResizeObserver = class {
+			constructor(private readonly cb: () => void) {}
+			observe(el: Element): void {
+				if (el.classList.contains("jet-list")) changed = this.cb;
+			}
+			disconnect(): void {}
+			unobserve(): void {}
+		} as unknown as typeof ResizeObserver;
+		try {
+			setup(KITCHEN, "Ctrl");
+			layout(100);
+			changed();
+			expect(numbers().map(([, n]) => n)).toEqual(["⌃1", "⌃2"]);
+			layout(200);
+			changed();
+			expect(numbers().map(([, n]) => n)).toEqual(["⌃1", "⌃2", "⌃3", "⌃4"]);
+		} finally {
+			window.ResizeObserver = RO;
+		}
+	});
+
+	it("are counted again when the scope banner comes or goes above the rows", async () => {
 		const { m } = setup(KITCHEN, "Ctrl");
 		layout(300);
-		m.close();
 		await frame();
-		expect(numbers()).toEqual([]);
+		// The banner pushed the rows down by one: Renovation log no longer fits half.
+		layout(300, -44);
+		(m as unknown as { drawBanner(): void }).drawBanner();
+		await frame();
+		expect(numbers().map(([t]) => t)).toEqual(TITLES.slice(0, 5));
+	});
+});
+
+describe("on a phone", () => {
+	it("the rows show no numbers (nor does the footer show its hints there); a keyboard's ⌃3 still opens", async () => {
+		const p = Platform as { isPhone?: boolean };
+		p.isPhone = true;
+		try {
+			const { m, opened } = setup(KITCHEN, "Ctrl");
+			layout(300);
+			await frame();
+			expect(numbers()).toEqual([]);
+			press(m, "3", ["Ctrl"]);
+			expect(opened.map(([path]) => path)).toEqual([pathOf("Shopping list — kitchen")]);
+		} finally {
+			delete p.isPhone;
+		}
 	});
 });
 
@@ -313,8 +394,8 @@ describe("files", () => {
 
 	it("rows under the Files line, which stays at the top, are out of view", async () => {
 		const { m, opened } = setup(LIST, "Ctrl");
-		// The Files line 0–34 stays; Results' header and Kitchen Renovation (34–108) scrolled up by 60:
-		// Kitchen Renovation is at 14–58, 24 px of it under the line.
+		// The Files line 0–34 stays; Results' header (34–64) and Kitchen Renovation (64–108) scrolled up by
+		// 60: Kitchen Renovation is at 4–48, only 14 px of it below the line.
 		await scrolled(300, 60);
 		expect(numbers()[0]).toEqual(["Oven manual", "⌃1"]);
 		press(m, "1", ["Ctrl"]);

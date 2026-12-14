@@ -822,6 +822,12 @@ export class JetSettingTab extends PluginSettingTab {
 				cls: "jet-set-keymsg",
 				text: `${comboLabel(map[x])} is on two actions: ${what(x)}, and ${what(y)}. Change one of them.`,
 			});
+		for (const a of KEY_ACTIONS)
+			if (nthTaken(s.keys, map[a.id]))
+				o.createDiv({
+					cls: "jet-set-keymsg",
+					text: `${comboLabel(map[a.id])} is on two actions: ${a.what}, and ${NTH_WHAT}. Change one of them.`,
+				});
 	}
 
 	/**

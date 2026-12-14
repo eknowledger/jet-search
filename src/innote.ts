@@ -26,8 +26,16 @@ export class InNoteHost implements ModalHost {
 		private readonly view: MarkdownView,
 		private readonly later: (fn: () => void) => void = (fn) => window.setTimeout(fn, 30),
 		/** Your keys, so ↵ (or the key you gave Open) jumps here too. */
-		readonly keys?: () => { map: KeyMap; tap: string | null },
+		private readonly yours?: () => { map: KeyMap; tap: string | null },
 	) {}
+
+	/** Your keys, without the number keys: they open Jet's results, not a note's lines. */
+	readonly keys = this.yours
+		? (): { map: KeyMap; tap: string | null; nth: null } => {
+				const k = this.yours?.() ?? { map: keyMap(), tap: null };
+				return { map: k.map, tap: k.tap, nth: null };
+			}
+		: undefined;
 
 	list(text: string, paint: (entries: Entry[], status?: string) => void): void {
 		const body = this.view.editor.getValue();
@@ -153,7 +161,7 @@ export class InNoteHost implements ModalHost {
 
 	hints(): Array<[string, string]> {
 		return [
-			[comboLabel((this.keys?.().map ?? keyMap()).open), "Jump"],
+			[comboLabel((this.yours?.().map ?? keyMap()).open), "Jump"],
 			["↑↓", "Choose"],
 			["Esc", "Close"],
 		];

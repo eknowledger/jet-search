@@ -1872,6 +1872,8 @@ export class JetModal extends Modal {
 
 	/** The banner above the rows: widened, Auto's undo, the scopes of one name, or the suggestion. */
 	private drawBanner(): void {
+		// Above the rows: they may move, so the number keys count them again.
+		this.nth?.later();
 		const b = this.bannerEl;
 		const chip = this.chip;
 		const s = this.typing.suggest;
