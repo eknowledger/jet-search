@@ -1217,6 +1217,24 @@
 	color: var(--text-faint);
 }
 
+/* An "or" between terms, read as an operator until ⇥ makes the chip (or the joining word of scopes). */
+.jet-tint {
+	position: absolute;
+	top: 14px;
+	height: 28px;
+	border-radius: 4px;
+	pointer-events: none;
+	background: hsla(var(--interactive-accent-hsl), 0.22);
+	box-shadow: inset 0 -2px 0 var(--interactive-accent);
+}
+
+/* The "or" between an either-or chip's choices. */
+.jet-fchip .jet-for {
+	margin: 0 2px;
+	font-size: 12px;
+	color: var(--text-faint);
+}
+
 .jet-ghostbox.is-fix {
 	top: auto;
 	bottom: 14px;

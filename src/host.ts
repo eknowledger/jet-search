@@ -30,7 +30,7 @@ import {
 import { findFix, pieceAt, wantOf } from "./filters/complete";
 import { type Filter, filterLabel, filterText, findFilters, withoutPieces } from "./filters/filter";
 import type { FilterSets } from "./filters/sets";
-import { narrows, wireChips } from "./filters/either";
+import { chipsIn, narrows, wireChips } from "./filters/either";
 import type { Rule, Scope } from "./scopes/model";
 import { clusterStart } from "./excerpt/chars";
 import { createTarget } from "./scopes/create";
@@ -989,8 +989,12 @@ export class JetHost implements ModalHost {
 	/** A remembered search's scope and filters as chips, the rest as text. */
 	private parts(q: string): Array<{ chip: [string, string] } | { text: string }> | undefined {
 		const f = this.filterSets;
-		const found = f ? findFilters(q, (k) => f.known(k)).filter((x) => x.complete || x.to === q.length) : [];
-		let rest = found.length ? withoutPieces(q, found) : q;
+		const known = (k: string): boolean => !!f?.known(k);
+		// Either-or chips first: written `(a or b)`, they hold filters of their own.
+		const either = f ? chipsIn(q, (t) => findFilters(t, known)) : { chips: [], text: q };
+		const text = either.text;
+		const found = f ? findFilters(text, known).filter((x) => x.complete || x.to === text.length) : [];
+		let rest = found.length ? withoutPieces(text, found) : text;
 		const out: Array<{ chip: [string, string] } | { text: string }> = [];
 		// Every scope the search names, as it applies them (several).
 		for (let i = 0; i < 4 && this.scopeAccess; i++) {
@@ -999,6 +1003,7 @@ export class JetHost implements ModalHost {
 			out.push({ chip: ["", p.applied.name] });
 			rest = p.text;
 		}
+		for (const c of either.chips) out.push({ chip: filterLabel(c) });
 		for (const x of found) out.push({ chip: filterLabel(x.filter) });
 		if (!out.length) return undefined;
 		if (rest.trim()) out.push({ text: rest.trim() });
