@@ -42,7 +42,7 @@ export const namesQuery = (text: string): { text: string; excluded: Set<string> 
 import type { AnswerCandidate } from "./answers/answers";
 import { answerExcerpt } from "./answers/show";
 import { contentWords, isQuestion } from "./meaning/question";
-import { joinNames, unionOf, type Where, whereIds, wireWhere } from "./scopes/where";
+import { joinNames, notesIn, type Where, whereAll, whereIds, wireScope } from "./scopes/where";
 import type { JetClient } from "./worker/jet-client";
 import type { QueryReply } from "./worker/protocol";
 import { fail, noted, warned } from "./diag/diag";
@@ -165,11 +165,10 @@ export class Search {
 		this.current = { text, paint, scope, filters, meaning, order };
 		this.why = { scope, filters };
 		let inScope: ReadonlySet<string> | null = null;
-		const ids = whereIds(scope);
 		const sc = this.scopes;
-		if (ids.length && sc) {
+		if (scope !== undefined && whereIds(scope).length && sc) {
 			sc.ensure();
-			inScope = unionOf(ids, (id) => sc.membersOf(id));
+			inScope = notesIn(scope, (id) => sc.membersOf(id));
 		}
 		// Filters: their notes, intersected with the scope's; "Title only" searches names alone.
 		const sets = filters.filter((f) => f.kind !== "title");
@@ -285,7 +284,7 @@ export class Search {
 			const phrases = [...quotedPhrases(text), ...runPhrases(text)];
 			let reply = await this.client.query(text, {
 				limit: phrases.length ? PHRASE_CHECK_LIMIT : 50,
-				scope: narrowed ? undefined : wireWhere(scope),
+				...(narrowed ? {} : wireScope(scope)),
 				allow: narrowed ? [...narrowed] : undefined,
 			});
 			if (!reply) {
@@ -419,7 +418,7 @@ export class Search {
 			const t1 = performance.now();
 			const r = await this.client.nearest(text, {
 				k: 50,
-				scope: narrowed ? undefined : wireWhere(scope),
+				...(narrowed ? {} : wireScope(scope)),
 				allow: narrowed ? [...narrowed] : undefined,
 			});
 			if (!r || this.current?.text !== text) {
@@ -513,7 +512,7 @@ export class Search {
 			if (this.current?.text !== text) return;
 			const pool = await this.client.answerPool(text, {
 				k: ANSWER_POOL,
-				scope: narrowed ? undefined : wireWhere(scope),
+				...(narrowed ? {} : wireScope(scope)),
 				allow: narrowed ? [...narrowed] : undefined,
 			});
 			if (this.current?.text !== text) return;
@@ -802,7 +801,16 @@ export class Search {
 			const x = this.scopes?.describe?.(id) ?? null;
 			return x ? [x] : [];
 		});
-		const d = ds[0] ? { name: joinNames(ds.map((x) => x.name)), create: ds[0].create, first: ds[0].name } : null;
+		const d = ds[0]
+			? {
+					name: joinNames(
+						ds.map((x) => x.name),
+						whereAll(scope),
+					),
+					create: ds[0].create,
+					first: ds[0].name,
+				}
+			: null;
 		// The notice, then "Try instead" and the suggestions as cards.
 		const out: Entry[] = [
 			{ type: "notice", title: d ? `No results for “${t}” in ${d.name}` : `No results for “${t}”` },

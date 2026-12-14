@@ -160,15 +160,15 @@ describe("several scopes in one search: Add it, the default", () => {
 	const banner = () => document.querySelector(".jet-ban")?.textContent ?? "";
 	const note = () => document.querySelector(".jet-hscope, .jet-h .jet-hn")?.textContent ?? "";
 
-	it("@name with a chip on adds a second chip; results come from either; the header and placeholder say both", () => {
+	it("@name with a chip on adds a second chip; results come from either; the header and placeholder say either", () => {
 		const { m, lists } = open("add");
 		type(m, "Moonbridge ");
 		type(m, "@cob world");
 		expect(kept()).toEqual(["Moonbridge"]);
 		expect(chip()).toBe("Cobalt");
 		expect(lists.at(-1)).toEqual(["world", ["bridge", "cobalt"]]);
-		expect(m.inputEl.placeholder).toBe("Search in Moonbridge and Cobalt…");
-		expect(document.querySelector(".jet-list")?.textContent).toContain("in Moonbridge + Cobalt");
+		expect(m.inputEl.placeholder).toBe("Search in Moonbridge or Cobalt…");
+		expect(document.querySelector(".jet-list")?.textContent).toContain("in Moonbridge or Cobalt");
 		// A scope already on: its @name only leaves the text.
 		type(m, "@cobalt notes");
 		expect(kept()).toEqual(["Moonbridge"]);

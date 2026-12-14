@@ -7,7 +7,7 @@
 import { parseQuery } from "../../engine/query";
 import type { Entry } from "../../modal/jet-modal";
 import type { Filter } from "../../filters/filter";
-import type { Where } from "../../scopes/where";
+import { type Where, whereAll } from "../../scopes/where";
 import type { FilesApi } from "./api";
 import { kindKeeps } from "./kinds";
 import type { FileFacts } from "./explain-file";
@@ -33,7 +33,8 @@ export type SessionDeps = {
 	/** A file's stat from the vault (null: gone since it was indexed). */
 	stat(path: string): { mtime: number; ctime: number; size: number } | null;
 	/** The folders a scope's rules name (files are inside a scope by folder only); null: no scope. */
-	scopeFolders(scope: Where | undefined): string[] | null;
+	/** Each scope's folders (a file is in a scope by its folders only); null: no scope. */
+	scopeFolders(scope: Where | undefined): string[][] | null;
 	timers: { set(fn: () => void, ms: number): unknown; clear(h: unknown): void };
 	now(): number;
 };
@@ -50,8 +51,16 @@ export type Wants = {
 
 const DAY = 86_400_000;
 
-/** Which side a search is for, by its filters and scope (pure). */
-export const wantsOf = (filters: readonly Filter[], folders: string[] | null, now: number): Wants => {
+/**
+ * Which side a search is for, by its filters and scope (pure). `folders`: each scope's folders; a file is kept
+ * under any of them, or with `all` under one of every scope's.
+ */
+export const wantsOf = (
+	filters: readonly Filter[],
+	folders: ReadonlyArray<readonly string[]> | null,
+	now: number,
+	all = false,
+): Wants => {
 	const kinds = filters.flatMap((f) => (f.kind === "kind" ? [f.value] : []));
 	const exts = filters.flatMap((f) => (f.kind === "ext" ? [f.value] : []));
 	let notes = true;
@@ -77,7 +86,7 @@ export const wantsOf = (filters: readonly Filter[], folders: string[] | null, no
 	)
 		files = false;
 	// A scope holds files by its folders only.
-	if (folders && !folders.length) files = false;
+	if (folders && (all ? folders.some((f) => !f.length) : !folders.some((f) => f.length))) files = false;
 	const paths = filters.flatMap((f) => (f.kind === "path" ? [f.prefix.toLowerCase()] : []));
 	const under = (p: string, pre: string): boolean => p === pre || p.startsWith(`${pre.replace(/\/+$/u, "")}/`);
 	const keep = (path: string, st: { mtime: number; ctime: number } | null): boolean => {
@@ -85,7 +94,8 @@ export const wantsOf = (filters: readonly Filter[], folders: string[] | null, no
 		if (kinds.length && !kinds.some((k) => k !== "note" && kindKeeps(k, path))) return false;
 		if (exts.length && !exts.some((e) => low.endsWith(`.${e}`))) return false;
 		if (paths.length && !paths.every((p) => under(low, p))) return false;
-		if (folders && !folders.some((f) => under(low, f.toLowerCase()))) return false;
+		const inScope = (f: readonly string[]): boolean => f.some((x) => under(low, x.toLowerCase()));
+		if (folders && !(all ? folders.every(inScope) : folders.some(inScope))) return false;
 		for (const f of filters) {
 			if (f.kind === "edited" && (!st || st.mtime < now - f.days * DAY)) return false;
 			if (f.kind === "created" && (!st || st.ctime < now - f.days * DAY)) return false;
@@ -134,7 +144,7 @@ export class FilesSearch {
 
 	/** Whether this search shows files at all (Files on, and the filters and scope allow them). */
 	applies(filters: readonly Filter[], scope?: Where): boolean {
-		return this.d.api.on() && wantsOf(filters, this.d.scopeFolders(scope), this.d.now()).files;
+		return this.d.api.on() && wantsOf(filters, this.d.scopeFolders(scope), this.d.now(), whereAll(scope)).files;
 	}
 
 	/** The window closed: nothing is drawn for it any more. */
@@ -193,7 +203,7 @@ export class FilesSearch {
 		const prevNotes = live ? this.notesLast : null;
 		this.last = { seq, text, filters, scope, paint, notes, ...(meaning === false ? { meaning } : {}) };
 		const now = this.d.now();
-		const w = wantsOf(filters, this.d.scopeFolders(scope), now);
+		const w = wantsOf(filters, this.d.scopeFolders(scope), now, whereAll(scope));
 		if (!w.files) {
 			notes(paint);
 			return;

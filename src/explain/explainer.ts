@@ -3,7 +3,7 @@ import { type Filter, filterLabel } from "../filters/filter";
 import { excluder } from "../index/gather";
 import type { Progress } from "../index/feeder";
 import { filterPhrases, quotedPhrases } from "../rank";
-import { whereIds, wireWhere, type Where } from "../scopes/where";
+import { whereIds, wireScope, type Where } from "../scopes/where";
 import type { JetClient } from "../worker/jet-client";
 import type { ExplainReply } from "../worker/protocol";
 import {
@@ -124,7 +124,7 @@ export class Explainer {
 			path: req.path,
 			limit: LIMIT,
 			allow: req.narrowed ? [...req.narrowed] : undefined,
-			scope: req.narrowed ? undefined : wireWhere(req.scope),
+			...(req.narrowed ? {} : wireScope(req.scope)),
 		});
 		const note: NoteContext | null =
 			req.path === null

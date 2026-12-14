@@ -1,7 +1,7 @@
 import { type App, Menu, Modal, setIcon } from "obsidian";
 import { cutPieces, type Filter, filterLabel, type Found, sameFilter, withoutPieces } from "../filters/filter";
 import { isLongSearch, isQuestion } from "../meaning/question";
-import { joinNames, listNames, type Where } from "../scopes/where";
+import { joinNames, type Where } from "../scopes/where";
 import { comboLabel, type KeyAction, type KeyMap, keyMap, systemCopy } from "../keys/keymap";
 import { type BothLayout, layoutBoth, type MeaningMode } from "./both";
 import { Preview, type PreviewAction } from "../preview/preview";
@@ -1580,7 +1580,7 @@ export class JetModal extends Modal {
 		);
 		this.drawKept();
 		const names = this.where().map((s) => s.name);
-		this.inputEl.placeholder = chip ? `Search in ${listNames(names)}…` : this.host.placeholder;
+		this.inputEl.placeholder = chip ? `Search in ${joinNames(names)}…` : this.host.placeholder;
 		const hint = !chip ? this.typing.hint : undefined;
 		this.ihintEl.toggleClass("is-hidden", !hint);
 		this.ihintEl.empty();

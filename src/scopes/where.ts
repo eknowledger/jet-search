@@ -1,12 +1,16 @@
 /**
- * Where a search runs: one scope's id, or several when you added a second
- * scope beside the first; the notes in any of them. Pure.
+ * Where a search runs: one scope's id, or several when you added a second scope beside the first; the notes in
+ * any of them, or (`{ all }`) only the notes in every one of them. Pure.
  */
-export type Where = string | readonly string[];
+export type Where = string | readonly string[] | { readonly all: readonly string[] };
 
 /** The scope ids, first added first (none: everywhere). */
 export const whereIds = (w: Where | undefined): string[] =>
-	w === undefined ? [] : typeof w === "string" ? [w] : [...w];
+	w === undefined ? [] : typeof w === "string" ? [w] : "all" in w ? [...w.all] : [...w];
+
+/** Whether a note must be in every scope (several scopes joined by "and"). */
+export const whereAll = (w: Where | undefined): boolean =>
+	w !== undefined && typeof w !== "string" && "all" in w && w.all.length > 1;
 
 /** The notes in any of the scopes (one scope: its own set, not copied). */
 export const unionOf = (
@@ -19,13 +23,24 @@ export const unionOf = (
 	return out;
 };
 
-/** Several names as a header or notice says them: "A + B". */
-export const joinNames = (names: readonly string[]): string => names.join(" + ");
+/** The notes a search in `w` covers: any of its scopes, or every one of them. */
+export const notesIn = (w: Where, membersOf: (id: string) => ReadonlySet<string>): ReadonlySet<string> => {
+	const ids = whereIds(w);
+	if (!whereAll(w)) return unionOf(ids, membersOf);
+	const [first, ...rest] = ids.map(membersOf);
+	return new Set([...(first ?? [])].filter((p) => rest.every((r) => r.has(p))));
+};
 
-/** As the box's placeholder says them: "A", "A and B", "A, B and C". */
-export const listNames = (names: readonly string[]): string =>
-	names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+/** Several names as the window says them: "A or B", "A, B or C"; "A and B" for notes in all of them. */
+export const joinNames = (names: readonly string[], all = false): string =>
+	names.length < 2
+		? (names[0] ?? "")
+		: `${names.slice(0, -1).join(", ")} ${all ? "and" : "or"} ${names.at(-1) ?? ""}`;
 
-/** As the worker takes it (a message, so no read-only array). */
-export const wireWhere = (w: Where | undefined): string | string[] | undefined =>
-	w === undefined ? undefined : typeof w === "string" ? w : [...w];
+/** As the worker takes it: the scope or scopes (a message, so no read-only array), and the join. */
+export const wireScope = (w: Where | undefined): { scope?: string | string[]; scopeAll?: true } => {
+	if (w === undefined) return {};
+	if (typeof w === "string") return { scope: w };
+	const ids = whereIds(w);
+	return whereAll(w) ? { scope: ids, scopeAll: true } : { scope: ids };
+};

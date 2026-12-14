@@ -35,7 +35,7 @@ import { clusterStart } from "./excerpt/chars";
 import { createTarget } from "./scopes/create";
 import { fold } from "./scopes/names";
 import { parseScope } from "./scopes/parse";
-import { joinNames, unionOf, type Where, whereIds } from "./scopes/where";
+import { joinNames, notesIn, type Where, whereAll, whereIds } from "./scopes/where";
 import { comboLabel, type KeyAction, type KeyMap, keyMap, tapLabel } from "./keys/keymap";
 import { MODE_LABEL } from "./settings/scopes-page";
 import { TRACE_MINUTES, trace } from "./diag/trace";
@@ -271,7 +271,7 @@ export class JetHost implements ModalHost {
 		const ids = whereIds(scope);
 		const all = this.scopeAccess?.all() ?? [];
 		const names = ids.flatMap((id) => all.find((s) => s.id === id)?.name ?? []);
-		const where = names.length ? joinNames(names) : undefined;
+		const where = names.length ? joinNames(names, whereAll(scope)) : undefined;
 		const base = { from, to, where };
 		switch (want.kind) {
 			case "tags": {
@@ -372,10 +372,9 @@ export class JetHost implements ModalHost {
 	private within(scope?: Where, filters: readonly Filter[] = []): ReadonlySet<string> | null {
 		const sets: Array<ReadonlySet<string>> = [];
 		const a = this.scopeAccess;
-		const ids = whereIds(scope);
-		if (ids.length && a) {
+		if (scope !== undefined && whereIds(scope).length && a) {
 			a.ensure();
-			sets.push(unionOf(ids, (id) => a.membersOf(id)));
+			sets.push(notesIn(scope, (id) => a.membersOf(id)));
 		}
 		for (const x of filters) if (x.kind !== "title" && this.filterSets) sets.push(this.filterSets.notes(x));
 		if (!sets.length) return null;
@@ -730,7 +729,7 @@ export class JetHost implements ModalHost {
 		a.ensure();
 		const now = Date.now();
 		const opened = this.data().opened;
-		const files = [...unionOf(whereIds(scope), (id) => a.membersOf(id))]
+		const files = [...notesIn(scope, (id) => a.membersOf(id))]
 			.map((p) => this.app.vault.getFileByPath(p))
 			.filter((f): f is TFile => !!f)
 			.map((f) => {
