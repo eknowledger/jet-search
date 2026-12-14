@@ -53,7 +53,7 @@ import { fileLines, listedView, missingView } from "./files/ui/explain-file";
 import type { View } from "./explain/view";
 import { chooseTab } from "./tabs/choose";
 import { hereOf, tabFacts } from "./tabs/leaves";
-import { TabWatch } from "./tabs/watch";
+import { type OpenTabs, TabWatch } from "./tabs/watch";
 
 /** The icon for a note, by its `type` property: email, project, otherwise a page. */
 export const iconOf = (app: App, file: TFile): string => {
@@ -185,8 +185,8 @@ export class JetHost implements ModalHost {
 	}
 
 	/** The results already open in a tab, while Switch to opened tab is on; read only while Jet is open. */
-	get tabs(): ModalHost["tabs"] {
-		return this.data().settings.switchTab ? new TabWatch(this.app) : undefined;
+	openTabs(): OpenTabs | null {
+		return this.data().settings.switchTab ? new TabWatch(this.app) : null;
 	}
 
 	/** Notes whose name has every word typed, names that start with them first, then the newest. */
@@ -1054,6 +1054,7 @@ export class JetHost implements ModalHost {
 		const ws = this.app.workspace;
 		const where = how === "split" ? "split" : (how === "other") !== this.newTab() ? "tab" : false;
 		// Already open in a tab (Switch to opened tab): ↵ goes to that tab, read now, and to the hit there.
+		// Off, the tabs are not read at all.
 		const on = this.data().settings.switchTab;
 		const here = hereOf(this.app);
 		const tab = chooseTab(on ? tabFacts(this.app) : [], path, here, how, on);

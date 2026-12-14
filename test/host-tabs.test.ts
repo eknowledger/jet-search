@@ -211,14 +211,14 @@ describe("the open tabs the window is told about", () => {
 
 	it("are none with the setting off: nothing is read or listened to", () => {
 		const { host } = setup([new Leaf(KITCHEN)], null, { switchTab: false });
-		expect(host.tabs).toBeUndefined();
+		expect(host.openTabs()).toBeNull();
 	});
 
-	it("are read when the window opens, again on a layout change or a rename, until it closes", () => {
+	it("are read when the window opens, again on a layout change or the rename of an open note, until it closes", () => {
 		const tabs = [new Leaf(KITCHEN), new Leaf(KITCHEN), new Leaf(TILES)];
 		const { host, app } = setupWithApp(tabs, tabs[2] ?? null);
 		const ev = listening(app);
-		const t = host.tabs;
+		const t = host.openTabs();
 		if (!t) throw new Error("no tabs");
 		let changes = 0;
 		const stop = t.watch(() => changes++);
@@ -227,7 +227,11 @@ describe("the open tabs the window is told about", () => {
 		tabs.splice(1, 2, new Leaf(MANUAL));
 		ev.on.get("workspace layout-change")?.();
 		expect([t.count(KITCHEN), t.count(TILES), t.count(MANUAL), changes]).toEqual([1, 0, 1, 1]);
-		ev.on.get("vault rename")?.();
+		// A rename changes what an open tab shows; a rename of a note no tab shows changes nothing.
+		const rename = ev.on.get("vault rename") as unknown as (f: unknown, old: string) => void;
+		rename(new TFile("Archive/Floor tiles.md"), TILES);
+		expect(changes).toBe(1);
+		rename(new TFile("Archive/Oven.pdf"), MANUAL);
 		expect(changes).toBe(2);
 		stop();
 		expect(ev.off.sort()).toEqual(["vault rename", "workspace layout-change"]);

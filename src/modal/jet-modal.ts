@@ -360,8 +360,8 @@ export type ModalHost = {
 	};
 	/** The hint that files are not searched: Set up Files… (the Files tab) or never again. */
 	filesHint?(what: "setup" | "dismiss"): void;
-	/** Results already open in a tab (Switch to opened tab); absent: off, nothing is read. */
-	tabs?: OpenTabs;
+	/** Results already open in a tab (Switch to opened tab), for one window; null or absent: off, nothing is read. */
+	openTabs?(): OpenTabs | null;
 	/** Files, while on: this window's layout and its switch, and the Kind menu's counts. */
 	files?: {
 		layout(): FilesLayout;
@@ -739,7 +739,7 @@ export class JetModal extends Modal {
 			this.pinnedKey = this.chipsKey();
 		}
 		// The open tabs, read once before the first paint; again only when the layout changes.
-		this.tabs = this.host.tabs ?? null;
+		this.tabs = this.host.openTabs?.() ?? null;
 		this.stopTabs = this.tabs?.watch(() => this.tabsChanged()) ?? null;
 		this.refresh(true);
 		this.inputEl.focus();
@@ -1934,7 +1934,9 @@ export class JetModal extends Modal {
 				this.pool[i] = el;
 			} else if (el.parentElement !== list) list.append(el);
 			fillRow(el, e, i, this.rowKeys);
-			if (tabs && e.type === "item") openMark(el, e, tabs.count(e.path));
+			// One lookup per row; a row filled anew has no mark to take away.
+			const n = tabs && e.type === "item" ? tabs.count(e.path) : 0;
+			if (n && e.type === "item") openMark(el, e, n);
 		});
 		// Rows beyond this list are kept for reuse, detached.
 		for (let i = this.entries.length; i < this.pool.length; i++) this.pool[i]?.remove();

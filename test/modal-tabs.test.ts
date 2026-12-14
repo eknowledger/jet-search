@@ -52,7 +52,7 @@ const setup = (entries: Entry[], tabs?: OpenTabs) => {
 		closed: () => {},
 		previewOn: () => false,
 		setPreviewOn: () => {},
-		...(tabs ? { tabs } : {}),
+		...(tabs ? { openTabs: () => tabs } : {}),
 	};
 	const m = new JetModal(new App() as never, host, "kitchen");
 	return { m, states, log };

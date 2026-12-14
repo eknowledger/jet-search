@@ -25,9 +25,12 @@ export class TabWatch implements OpenTabs {
 			changed();
 		};
 		this.read();
-		// A rename keeps the tab but changes the path it shows; closing a tab or a pop-out changes the layout.
+		// Closing a tab or a pop-out changes the layout. A rename keeps the tab but changes the path it shows:
+		// read again only when a tab showed the old path.
 		const layout: EventRef = workspace.on("layout-change", again);
-		const renamed: EventRef = vault.on("rename", again);
+		const renamed: EventRef = vault.on("rename", (_file, old) => {
+			if (this.snap.counts.has(old)) again();
+		});
 		return () => {
 			workspace.offref(layout);
 			vault.offref(renamed);
