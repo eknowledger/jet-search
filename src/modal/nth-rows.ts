@@ -2,8 +2,8 @@
  * The number keys in Jet's window: the result rows in view, from the top, each numbered on its second
  * line (headers and the other rows are skipped, nine at most). Rows drawn again are numbered at once as
  * the last count placed them, without reading where they are, so the numbers come in the frame that draws
- * the rows at no cost to it; just after that frame is drawn they are counted again (the positions read in
- * one pass, then only the numbers that changed written). The same count follows a change of size, the
+ * the rows at no cost to it; once that frame is drawn and the window is idle they are counted again (the
+ * positions read in one pass, then only the numbers that changed written). The same count follows a change of size, the
  * banner coming or going, and a scroll once it has stopped: while the list scrolls nothing is written (new
  * numbers on moving rows cost each frame about as much as the scroll itself). A key press counts first,
  * so it opens what is in view at that moment. Made only while the key is set: without it the rows are
