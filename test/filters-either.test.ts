@@ -37,6 +37,11 @@ describe("finding or between two terms", () => {
 		]);
 	});
 
+	it("takes no term without a letter or a digit as a choice", () => {
+		expect(offer("??? or invoice")).toBeNull();
+		expect(groups("??? or invoice or receipt")).toEqual([["invoice", "receipt"]]);
+	});
+
 	it("counts a doubled or as one", () => {
 		expect(groups("invoice or or receipt")).toEqual([["invoice", "receipt"]]);
 	});

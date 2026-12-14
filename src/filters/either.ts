@@ -56,7 +56,8 @@ const termsOf = (text: string, found: readonly Found[]): Term[] => {
 		while (j < text.length && !/\s/u.test(text[j] ?? "") && text[j] !== '"') j++;
 		const word = text.slice(i, j);
 		if (word.toLowerCase() === "or") out.push({ kind: "or", from: i, to: j });
-		else if (word.startsWith("-") || word.startsWith("@") || /^in:/iu.test(word))
+		// A left-out word, a scope's form, or no word at all (`???`) is no choice.
+		else if (word.startsWith("-") || word.startsWith("@") || /^in:/iu.test(word) || !/[\p{L}\p{N}]/u.test(word))
 			out.push({ kind: "other", from: i, to: j });
 		else out.push({ kind: "term", from: i, to: j, choice: { text: word } });
 		i = j;
