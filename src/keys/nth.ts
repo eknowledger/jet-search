@@ -40,8 +40,12 @@ export const nthPress = (e: {
 	ctrlKey: boolean;
 	altKey: boolean;
 	shiftKey: boolean;
-}): Combo | null =>
-	comboOf(["Control", "Meta", "Alt", "Shift"].includes(e.key) ? { ...e, key: "1", code: "Digit1" } : e);
+}): Combo | null => {
+	if (!["Control", "Meta", "Alt", "Shift"].includes(e.key)) return comboOf(e);
+	// Field by field: a key event's fields are getters, which a spread leaves behind.
+	const { metaKey, ctrlKey, altKey, shiftKey } = e;
+	return comboOf({ key: "1", code: "Digit1", metaKey, ctrlKey, altKey, shiftKey });
+};
 
 /**
  * Why the number keys cannot take this press's modifier, or null when they can: not one modifier of

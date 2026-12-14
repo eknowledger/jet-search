@@ -70,6 +70,30 @@ describe("choosing the number keys' modifier", () => {
 		expect(nthPress(press("CapsLock", "CapsLock", {}))).toBeNull();
 	});
 
+	it("reads the modifiers of a real key event, whose fields are its prototype's getters", () => {
+		class Press {
+			get key() {
+				return "Control";
+			}
+			get code() {
+				return "ControlLeft";
+			}
+			get ctrlKey() {
+				return true;
+			}
+			get metaKey() {
+				return false;
+			}
+			get altKey() {
+				return false;
+			}
+			get shiftKey() {
+				return false;
+			}
+		}
+		expect(nthPress(new Press())).toEqual({ mods: ["Ctrl"], key: "1" });
+	});
+
 	it("refuses ⇧, two modifiers, or a key that is not a modifier, saying which to press", () => {
 		const m = keyMap();
 		const ask = "Press ⌃, ⌘ or ⌥, alone or with a digit.";
