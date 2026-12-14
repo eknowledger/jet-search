@@ -235,7 +235,8 @@
 /* Open in two tabs or more: the count on the icon's corner, as an app badge. */
 .jet-open-n {
 	position: absolute;
-	top: -3px;
+	/* Its ring stays inside the line, which clips what overflows it. */
+	top: -1px;
 	right: -7px;
 	min-width: 11px;
 	height: 11px;
