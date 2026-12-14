@@ -110,8 +110,8 @@ Ctrl / ⌘ + K on *Budget tracker*, open in a tab. Further down the list, *Show 
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Switch to tab** | The first action: brings the tab forward and goes to the hit there, as Enter does. |
-| 2 | **Another view** | A new tab, or a pane to the right, as Ctrl / ⌘ + Enter and Ctrl / ⌘ + Alt / ⌥ + Enter do. |
+| 1 | **Switch to tab** | The first action: brings that tab forward, as it was left. |
+| 2 | **Open it again** | In a new tab (in the tab you are in, with *Open in a new tab* on), or in a pane to the right, as Ctrl / ⌘ + Enter and Ctrl / ⌘ + Alt / ⌥ + Enter do. |
 
 ### Files in the results
 

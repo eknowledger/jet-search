@@ -369,8 +369,9 @@ If the tab you are in shows the note, Enter stays there. Click into another tab 
 hint follows.
 
 In the note's actions (**Ctrl / ⌘ + K**), the first one reads **Switch to tab** too, and *Show backlinks* and
-*Search in this note* go to that tab. **Ctrl / ⌘ + Enter** and **Ctrl / ⌘ + Alt / ⌥ + Enter** still open
-another view. Tabs in the sidebars do not count. Turn it off in Settings → Jet → Open & keys → *Switch to
+*Search in this note* go to that tab. **Ctrl / ⌘ + Enter** still opens the note in a new tab (in the tab you
+are in, with *Open in a new tab* on), and **Ctrl / ⌘ + Alt / ⌥ + Enter** to the right. Tabs in the sidebars
+do not count. Turn it off in Settings → Jet → Open & keys → *Switch to
 opened tab*. Each part, numbered: [the reference](reference.md#already-open-in-a-tab).
 
 ### Open to the right
