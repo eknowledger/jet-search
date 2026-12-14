@@ -54,6 +54,19 @@ describe("Switch to opened tab in settings", () => {
 		expect(desc()).toBe("If a result is already open in a tab, ↵ switches to that tab. ⌘↵ still opens a new tab.");
 	});
 
+	it("keeps keyboard focus on Open in a new tab when flipping it draws the page again", async () => {
+		const { tab } = await loaded();
+		// In the page, as Obsidian shows it, so that it can take focus.
+		document.body.append(tab.containerEl);
+		const sw = rowNamed(goTo(tab, "open"), "Open in a new tab")?.querySelector<HTMLElement>('[data-key="newTab"]');
+		sw?.focus();
+		expect(sw?.ownerDocument.activeElement).toBe(sw);
+		sw?.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+		const now = tab.containerEl.ownerDocument.activeElement as HTMLElement | null;
+		expect(now?.getAttribute("data-key")).toBe("newTab");
+		expect(now?.isConnected).toBe(true);
+	});
+
 	it("turns off and on with its switch, and is saved", async () => {
 		const { plugin, tab } = await loaded();
 		const flip = () =>
