@@ -63,6 +63,10 @@ const setup = (leaves: Leaf[], here: Leaf | null, settings: Partial<JetData["set
 	ws.revealLeaf = async (l: Leaf) => void asked.push(`reveal ${leaves.indexOf(l)}`);
 	// The active view: the tab you are in, or a sidebar when focus is there; what an action then works on.
 	const focus = { leaf: here as Leaf | null };
+	const SIDEBAR = new Leaf(TILES);
+	// As Jet's window does as it closes, right after a result is opened or an action runs (before anything
+	// they wait for): focus back where it was when Jet opened, here a sidebar's search box.
+	const closeFromSidebar = () => void (focus.leaf = SIDEBAR);
 	ws.setActiveLeaf = (l: Leaf, p: unknown) => {
 		focus.leaf = l;
 		asked.push(`activate ${leaves.indexOf(l)} ${JSON.stringify(p)}`);
@@ -82,7 +86,7 @@ const setup = (leaves: Leaf[], here: Leaf | null, settings: Partial<JetData["set
 		() => data.settings.newTab,
 		() => ({}) as Search,
 	);
-	return { host, asked, newLeaf, data, app, focus, leaves };
+	return { host, asked, newLeaf, data, app, focus, leaves, SIDEBAR, closeFromSidebar };
 };
 
 const setupWithApp = setup;
@@ -138,9 +142,18 @@ describe("↵ on a result already open in a tab", () => {
 		const { host, asked } = setup(tabs, tabs[1] ?? null, { newTab: true });
 		host.open(TILES, "default", { line: 1, ch: 4, len: 5 });
 		await settle();
-		// Not brought forward (it is in front), only focused: focus may have been in a sidebar.
-		expect(asked).toEqual(['activate 1 {"focus":true}']);
+		// Revealing the tab you are in changes nothing; it is then focused, as focus may be in a sidebar.
+		expect(asked).toEqual(["reveal 1", 'activate 1 {"focus":true}']);
 		expect(tabs[1]?.calls[0]).toBe(`openFile ${TILES} {"eState":{"line":1}}`);
+	});
+
+	it("ends with focus in the tab you are in when Jet was opened from a sidebar", async () => {
+		const tabs = [new Leaf(KITCHEN), new Leaf(TILES)];
+		const { host, focus, closeFromSidebar } = setup(tabs, tabs[0] ?? null);
+		host.open(KITCHEN, "default");
+		closeFromSidebar();
+		await settle();
+		expect(focus.leaf).toBe(tabs[0]);
 	});
 
 	it("switches with Open in a new tab on, rather than opening another tab", async () => {
@@ -207,10 +220,9 @@ describe("⌘K's Search in this note and Show backlinks on a note already open i
 	 */
 	const withActions = (tabs: Leaf[], here: Leaf | null, settings: Partial<JetData["settings"]> = {}) => {
 		const s = setup(tabs, here, settings);
-		const SIDEBAR = new Leaf(TILES);
 		const active = (): string => {
 			const l = s.focus.leaf;
-			if (l === SIDEBAR) return "sidebar";
+			if (l === s.SIDEBAR) return "sidebar";
 			if (l === s.newLeaf) return "new";
 			return String(s.leaves.indexOf(l as Leaf));
 		};
@@ -224,8 +236,7 @@ describe("⌘K's Search in this note and Show backlinks on a note already open i
 		(s.app as unknown as Record<string, unknown>).commands = {
 			executeCommandById: (id: string) => s.asked.push(`command ${id} in ${active()}`) > 0,
 		};
-		const focusSidebar = () => void (s.focus.leaf = SIDEBAR);
-		return { ...s, focusSidebar };
+		return s;
 	};
 
 	for (const [id, ran] of [
@@ -246,17 +257,17 @@ describe("⌘K's Search in this note and Show backlinks on a note already open i
 			const { host, asked, newLeaf } = withActions(tabs, tabs[0] ?? null, { newTab: true });
 			host.act(id, KITCHEN);
 			await settle();
-			expect(asked).toEqual(['activate 0 {"focus":true}', `${ran} in 0`]);
+			expect(asked).toEqual(["reveal 0", 'activate 0 {"focus":true}', `${ran} in 0`]);
 			expect(newLeaf.calls).toEqual([]);
 		});
 
-		it(`${id}: runs in the current tab that shows the note when focus is in a sidebar`, async () => {
+		it(`${id}: runs in the current tab that shows the note when Jet was opened from a sidebar`, async () => {
 			const tabs = [new Leaf(KITCHEN), new Leaf(TILES)];
-			const { host, asked, focusSidebar } = withActions(tabs, tabs[0] ?? null);
-			focusSidebar();
+			const { host, asked, closeFromSidebar } = withActions(tabs, tabs[0] ?? null);
 			host.act(id, KITCHEN);
+			closeFromSidebar();
 			await settle();
-			expect(asked).toEqual(['activate 0 {"focus":true}', `${ran} in 0`]);
+			expect(asked).toEqual(["reveal 0", 'activate 0 {"focus":true}', `${ran} in 0`]);
 		});
 
 		it(`${id}: opens the note as before when no tab shows it, or with the setting off`, async () => {

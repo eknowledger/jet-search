@@ -1124,10 +1124,12 @@ export class JetHost implements ModalHost {
 		const tab = chooseTab(on ? tabFacts(this.app) : [], path, here, how, on);
 		const forward = async (): Promise<void> => {
 			if (!tab) return;
-			// Another tab: shown in its tab group and loaded (a deferred tab), its window to the front.
-			if (tab !== here.leaf) await ws.revealLeaf(tab);
-			// Then focused, the tab you are in too: focus may be in a sidebar, and what runs next (a hit
-			// selected, the in-note search, the backlinks command) works on the active view.
+			// Shown in its tab group and loaded (a deferred tab), its window to the front; for the tab you
+			// are in, nothing changes. Awaited first, the tab you are in too: Jet's window puts focus back
+			// where it was as it closes (a sidebar's search box, say), so focus moves only after that.
+			await ws.revealLeaf(tab);
+			// Then focused: what runs next (a hit selected, the in-note search, the backlinks command) works
+			// on the active view.
 			ws.setActiveLeaf(tab, { focus: true });
 		};
 		return { tab, forward };
