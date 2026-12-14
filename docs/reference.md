@@ -294,10 +294,10 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 1 | **Scopes** | *Find new scopes* proposes them from your folders, links and tags: tick and add. |  |
 | 2 | **When typed, for every scope** | *Suggest*: Tab accepts. *Auto*: applied as soon as the name and a space are typed. *in: only*: only after `in:` or `@`. A scope can choose its own. | Suggest |
 | 3 | **Another scope while one is on** | *Add it*: the search covers both. *Switch to it*: the new one replaces the first. | Add it |
-| 4 | **When you add another scope** | Which notes a search in several scopes keeps: *Notes in any of them* or *Notes in all of them*. `and` or `or` typed between scope names chooses for one search. | Notes in any of them |
-| 5 | **When new ones appear** | After changes in your vault (a new folder that fits a pattern): *Tell me*, *Add them*, or *Do nothing*. | Tell me |
-| 6 | **Add scope** | Make one by hand: a folder, a tag, a property or a link. |  |
-| 7 | **A scope** | Its name, where it comes from, how many notes, its mode; *Edit* opens it. |  |
+|  | **When you add another scope** | Which notes a search in several scopes keeps: *Notes in any of them* or *Notes in all of them*. `and` or `or` typed between scope names chooses for one search. | Notes in any of them |
+| 4 | **When new ones appear** | After changes in your vault (a new folder that fits a pattern): *Tell me*, *Add them*, or *Do nothing*. | Tell me |
+| 5 | **Add scope** | Make one by hand: a folder, a tag, a property or a link. |  |
+| 6 | **A scope** | Its name, where it comes from, how many notes, its mode; *Edit* opens it. |  |
 
 ### Settings → Scopes → Edit
 
