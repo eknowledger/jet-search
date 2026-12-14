@@ -1,4 +1,4 @@
-import { type App, Menu, Modal, setIcon } from "obsidian";
+import { type App, Menu, Modal, type Modifier, setIcon } from "obsidian";
 import {
 	choiceLabel,
 	cutPieces,
@@ -16,6 +16,7 @@ import { type BothLayout, layoutBoth, type MeaningMode } from "./both";
 import { Preview, type PreviewAction } from "../preview/preview";
 import type { Explained } from "../explain/explainer";
 import { HintBar } from "./hint-strip";
+import { NthRows } from "./nth-rows";
 import { type Candidate, ExplainPane, type Mode as ExplainMode } from "./explain-pane";
 import { highlight } from "./format";
 import { closeness } from "../answers/show";
@@ -371,10 +372,10 @@ export type ModalHost = {
 		files?(): boolean;
 	};
 	/**
-	 * Your keys in the window, and the double tap as the hints write it (null: off).
-	 * Absent: the defaults, and ⇧⇧.
+	 * Your keys in the window, the double tap as the hints write it (null: off), and the number keys'
+	 * modifier (null or absent: not set). Absent: the defaults, and ⇧⇧.
 	 */
-	keys?(): { map: KeyMap; tap: string | null };
+	keys?(): { map: KeyMap; tap: string | null; nth?: Modifier | null };
 	/** Scopes typed in the box; absent when there are none. */
 	scopes?: {
 		typed(text: string): Typed;
@@ -570,6 +571,8 @@ export class JetModal extends Modal {
 	private readonly k: KeyMap;
 	/** The double tap as the hints write it (⇧⇧), or null when you turned it off. */
 	private readonly tap: string | null;
+	/** The number keys (⌃1 to ⌃9 open the rows in view), while they are set. */
+	private readonly nth: NthRows | null;
 	private lab(a: KeyAction): string {
 		return comboLabel(this.k[a]);
 	}
@@ -634,6 +637,15 @@ export class JetModal extends Modal {
 
 		const body = this.contentEl.createDiv({ cls: "jet-body" });
 		this.listEl = body.createDiv({ cls: "jet-list", attr: { id: "jet-list", role: "listbox" } });
+		const nth = keys?.nth;
+		this.nth = nth
+			? new NthRows(this.listEl, nth, {
+					size: () => this.entries.length,
+					row: (i) => this.pool[i],
+					counted: (i) => this.entries[i]?.type === "item",
+					pinned: (i) => this.entries[i]?.type === "files",
+				})
+			: null;
 		// The banner sits above the rows while a scope is suggested; detached otherwise.
 		this.bannerEl = this.listEl.createDiv({ cls: "jet-ban" });
 		this.bannerEl.remove();
@@ -808,6 +820,7 @@ export class JetModal extends Modal {
 		this.stopTabs = null;
 		this.tabs = null;
 		this.resize?.disconnect();
+		this.nth?.destroy();
 		if (this.previewTimer !== null) window.clearTimeout(this.previewTimer);
 		this.preview.destroy();
 		this.explainPane?.close();
@@ -2194,6 +2207,7 @@ export class JetModal extends Modal {
 		// ⌘⇧E, whenever there is a search to explain.
 		if (!this.ac && this.host.explain && this.explainable(text))
 			hints.splice(Math.min(4, hints.length), 0, [this.lab("explain"), "Explain"]);
+		if (!this.ac) this.nth?.hint(hints, this.lab("open"));
 		// The same hints as already shown: nothing to draw again (and a bar that was slid stays where it is).
 		const sig = hints.map((h) => h.join("\u0000")).join("\u0001");
 		if (sig === this.footSig) return;
@@ -2269,6 +2283,7 @@ export class JetModal extends Modal {
 		// Rows beyond this list are kept for reuse, detached.
 		for (let i = this.entries.length; i < this.pool.length; i++) this.pool[i]?.remove();
 		if (!this.entries.length) list.scrollTop = 0;
+		this.nth?.later();
 	}
 
 	private select(i: number, scroll = true): void {
@@ -2312,8 +2327,9 @@ export class JetModal extends Modal {
 		}
 	}
 
-	private choose(how: OpenHow): void {
-		const e = this.entries[this.selected];
+	/** Open the selected row (or row `i`) as `how` says. */
+	private choose(how: OpenHow, i = this.selected): void {
+		const e = this.entries[i];
 		if (!e) return;
 		if (e.type === "search") {
 			this.inputEl.value = e.query;
@@ -2567,6 +2583,15 @@ export class JetModal extends Modal {
 			if (this.actPanel) this.runAction();
 			else if (this.ac) this.acceptAC();
 			else this.choose("default");
+			return false;
+		});
+		// The number keys: the Nth result in view opens as ↵ opens it; in the ⌘K panel and a value list they
+		// do nothing.
+		this.nth?.register(this.scope, (n, e) => {
+			if (this.findingNote(e)) return;
+			if (e.isComposing || this.actPanel || this.ac) return false;
+			const i = this.nth?.at(n) ?? -1;
+			if (i >= 0) this.choose("default", i);
 			return false;
 		});
 		// Open moved off ↵: ↵ still runs the ⌘K panel's action and takes a value from the list.

@@ -24,6 +24,7 @@ import {
 	tapLabel,
 	type TapKey,
 } from "./keys/keymap";
+import { NTH, NTH_WHAT, nthAsk, nthKeys, nthMod, nthNote, nthPress, nthRefusal, nthTaken } from "./keys/nth";
 import { MODEL } from "./meaning/model";
 import { modeOf, type Scope } from "./scopes/model";
 import { obsidianSnapshot } from "./scopes/snapshot-obsidian";
@@ -111,8 +112,8 @@ export class JetSettingTab extends PluginSettingTab {
 	private query = "";
 	/** Between display() and hide(): changes draw the tab again. */
 	private shown = false;
-	/** The action waiting for a key press, and why the last key was refused. */
-	private recording: KeyAction | null = null;
+	/** The action (or the number keys) waiting for a key press, and why the last key was refused. */
+	private recording: KeyAction | typeof NTH | null = null;
 	private keyMsg = "";
 	private stopRecording: (() => void) | null = null;
 
@@ -129,6 +130,7 @@ export class JetSettingTab extends PluginSettingTab {
 		const s = this.owner.data.settings;
 		const scope = this.scopeKey(key);
 		if (scope) return scope.field === "mode" ? scope.s.mode : scope.s.combine;
+		if (key === `${KEY}${NTH}`) return nthKeys(nthMod(s.keys));
 		if (key.startsWith(KEY)) {
 			const a = KEY_ACTIONS.find((x) => x.id === key.slice(KEY.length));
 			return a ? comboLabel(keyMap(s.keys)[a.id]) : undefined;
@@ -379,6 +381,10 @@ export class JetSettingTab extends PluginSettingTab {
 	 * when Jet keeps it, it types text or another action has it.
 	 */
 	private setKey(id: string, value: unknown): void {
+		if (id === NTH) {
+			this.setNth(value);
+			return;
+		}
 		const a = KEY_ACTIONS.find((x) => x.id === id);
 		if (!a) return;
 		const keys = this.owner.data.settings.keys;
@@ -387,7 +393,7 @@ export class JetSettingTab extends PluginSettingTab {
 			// Its default back, unless another action has that key now (both would sit on it).
 			const rest = { ...keys };
 			delete rest[a.id];
-			const why = refusal(keyMap(rest), a.id, a.key);
+			const why = refusal(keyMap(rest), a.id, a.key) ?? nthTaken(rest, a.key);
 			if (why) {
 				this.keyMsg = `${why} Change that one first.`;
 				this.redraw();
@@ -396,7 +402,7 @@ export class JetSettingTab extends PluginSettingTab {
 			delete keys[a.id];
 		} else {
 			if (!c || typeof c.key !== "string" || !Array.isArray(c.mods)) return;
-			const why = refusal(keyMap(keys), a.id, c);
+			const why = refusal(keyMap(keys), a.id, c) ?? nthTaken(keys, c);
 			if (why) {
 				this.keyMsg = why;
 				this.redraw();
@@ -775,6 +781,8 @@ export class JetSettingTab extends PluginSettingTab {
 		const o = c.opts();
 		const table = o.createEl("table", { cls: "jet-set-keys" });
 		for (const a of KEY_ACTIONS) {
+			// The number keys, after the other ways to open.
+			if (a.id === "create") this.nthRow(table);
 			const tr = table.createEl("tr", { attr: { "data-action": a.id } });
 			tr.createEl("td", { text: a.what });
 			const td = tr.createEl("td");
@@ -816,8 +824,60 @@ export class JetSettingTab extends PluginSettingTab {
 			});
 	}
 
+	/**
+	 * The number keys' row: their modifier with 1 to 9, or Off (the default). With ⌘ it says that Jet's
+	 * window takes Obsidian's tab keys.
+	 */
+	private nthRow(table: HTMLElement): void {
+		const mod = nthMod(this.owner.data.settings.keys);
+		const tr = table.createEl("tr", { attr: { "data-action": NTH } });
+		const what = tr.createEl("td", { text: NTH_WHAT });
+		const note = mod ? nthNote(mod) : null;
+		if (note) what.createDiv({ cls: "jet-set-keynote", text: note });
+		const td = tr.createEl("td");
+		if (this.recording === NTH) {
+			td.createSpan({ cls: "jet-set-rec", text: `${nthAsk()} (Esc to cancel)` });
+			return;
+		}
+		const k = td.createSpan({
+			cls: `jet-set-kbd is-key${mod ? " is-changed" : ""}`,
+			text: nthKeys(mod),
+			attr: { role: "button", tabindex: "0", "aria-label": `Change the key for: ${NTH_WHAT}` },
+		});
+		k.addEventListener("click", () => this.record(NTH));
+		if (!mod) return;
+		const r = td.createSpan({
+			cls: "jet-set-reset",
+			text: `↺ ${nthKeys(null)}`,
+			attr: { role: "button", "aria-label": "Put the default back" },
+		});
+		r.addEventListener("click", () => this.setControlValue(`${KEY}${NTH}`, null));
+	}
+
+	/** The number keys' modifier (a press naming it, or null: off), refused as any key is. */
+	private setNth(value: unknown): void {
+		const keys = this.owner.data.settings.keys;
+		const c = value as Combo | null;
+		if (c === null) delete keys[NTH];
+		else {
+			if (!c || typeof c.key !== "string" || !Array.isArray(c.mods)) return;
+			const rest = { ...keys };
+			delete rest[NTH];
+			const why = nthRefusal(keyMap(rest), c);
+			if (why) {
+				this.keyMsg = why;
+				this.redraw();
+				return;
+			}
+			keys[NTH] = { mods: [...c.mods], key: "1" };
+		}
+		this.keyMsg = "";
+		this.owner.save();
+		this.redraw();
+	}
+
 	/** Wait for the next key press for `a` (Esc cancels); the window's own keys are not run meanwhile. */
-	private record(a: KeyAction): void {
+	private record(a: KeyAction | typeof NTH): void {
 		this.stopRecording?.();
 		this.recording = a;
 		this.keyMsg = "";
@@ -835,7 +895,7 @@ export class JetSettingTab extends PluginSettingTab {
 				this.redraw();
 				return;
 			}
-			const c = comboOf(e);
+			const c = a === NTH ? nthPress(e) : comboOf(e);
 			if (!c) return;
 			stop();
 			this.setControlValue(`${KEY}${a}`, c);

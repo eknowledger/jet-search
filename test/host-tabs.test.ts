@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { App, FileView, MarkdownView, TFile } from "obsidian";
 import { type JetData, normalizeData } from "../src/data";
 import { JetHost } from "../src/host";
+import { type Entry, JetModal } from "../src/modal/jet-modal";
 import type { Search } from "../src/search";
 
 const KITCHEN = "Projects/Kitchen Renovation.md";
@@ -376,5 +377,50 @@ describe("the open tabs the window is told about", () => {
 		// Focus moving within the same tab (or to a view that is not a tab) changes nothing to tell.
 		ev.on.get("workspace active-leaf-change")?.();
 		expect(changes).toBe(1);
+	});
+});
+
+describe("the number keys on a result already open in a tab", () => {
+	it("⌃1 brings that tab forward, as ↵ does", async () => {
+		const tabs = [new Leaf(TILES), new Leaf(KITCHEN)];
+		const { host, asked, app } = setup(tabs, tabs[0] ?? null, {
+			keys: { openNth: { mods: ["Ctrl"], key: "1" } },
+		});
+		expect(host.keys().nth).toBe("Ctrl");
+		const row: Entry = {
+			type: "item",
+			path: KITCHEN,
+			title: "Kitchen Renovation",
+			titleRanges: [],
+			crumb: "Projects",
+			meta: "",
+			icon: "file-text",
+		};
+		const m = new JetModal(
+			app as never,
+			{
+				placeholder: "",
+				list: (_t, paint) => paint([row]),
+				open: (p, how, at) => host.open(p, how, at),
+				hints: () => [],
+				closed: () => {},
+				previewOn: () => false,
+				setPreviewOn: () => {},
+				keys: () => host.keys(),
+				openTabs: () => host.openTabs(),
+			},
+			"kitchen",
+		);
+		m.open();
+		const list = document.querySelector<HTMLElement>(".jet-list") as HTMLElement;
+		Object.defineProperty(list, "clientHeight", { configurable: true, get: () => 300 });
+		const at = (top: number, height: number) => () => ({ top, bottom: top + height, height }) as DOMRect;
+		list.getBoundingClientRect = at(0, 300);
+		(list.querySelector(".jet-row") as HTMLElement).getBoundingClientRect = at(0, 44);
+		(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press("1", ["Ctrl"]);
+		await settle();
+		expect(asked).toEqual(["reveal 1", 'activate 1 {"focus":true}']);
+		expect(m.isOpen).toBe(false);
+		document.body.replaceChildren();
 	});
 });

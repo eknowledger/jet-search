@@ -1,0 +1,129 @@
+/**
+ * The number keys in Jet's window: the result rows in view, from the top, each numbered on its second
+ * line (headers and the other rows are skipped, nine at most). Counted once a frame after the rows are
+ * drawn, the list scrolls or changes size: the positions are read in one pass, then the numbers written,
+ * and only the rows whose number changed are touched. A key press counts again first, so it opens what
+ * is in view at that moment. Made only while the key is set: without it the rows are drawn as before.
+ */
+
+import type { Modifier, Scope } from "obsidian";
+import { nthLabel } from "../keys/nth";
+
+/** The window's rows, as the counting sees them. */
+export type NthList = {
+	size(): number;
+	row(i: number): HTMLElement | undefined;
+	/** A result row: numbered. */
+	counted(i: number): boolean;
+	/** Stays at the top as the list scrolls (the Files line): the rows under it are out of view. */
+	pinned(i: number): boolean;
+};
+
+/** A row is in view when half of it or more is. */
+const SHOWN = 0.5;
+const MAX = 9;
+
+export class NthRows {
+	private frame = 0;
+	/** The rows counted, in order (an index into the list each); [0] is 1. */
+	private rows: number[] = [];
+	/** The second lines that carry a number now. */
+	private marked: HTMLElement[] = [];
+	private readonly ro: ResizeObserver | null;
+	private readonly win: Window;
+	/** The key for each place, as the hints write it (⌃1 … ⌃9). */
+	private readonly labels: readonly string[];
+
+	constructor(
+		private readonly el: HTMLElement,
+		private readonly mod: Modifier,
+		private readonly list: NthList,
+	) {
+		this.labels = Array.from({ length: MAX }, (_, k) => nthLabel(mod, k + 1));
+		this.win = el.win;
+		el.addEventListener("scroll", this.later, { passive: true });
+		const RO = (this.win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+		this.ro = RO ? new RO(this.later) : null;
+		this.ro?.observe(el);
+	}
+
+	/** Count again in the next frame (once, however often it is asked). */
+	readonly later = (): void => {
+		if (this.frame) return;
+		this.frame = this.win.requestAnimationFrame(() => {
+			this.frame = 0;
+			this.count();
+		});
+	};
+
+	/** The nine keys on the window's scope: `run` gets the place pressed. */
+	register(scope: Scope, run: (n: number, e: KeyboardEvent) => false | undefined): void {
+		for (let n = 1; n <= MAX; n++) scope.register([this.mod], String(n), (e) => run(n, e));
+	}
+
+	/** The footer's hint, right after ↵'s (`open`): ⌃1–9 Open 1–9. Absent ↵'s, none. */
+	hint(hints: Array<[string, string]>, open: string): void {
+		const at = hints.findIndex(([k]) => k === open);
+		if (at >= 0) hints.splice(at + 1, 0, [nthLabel(this.mod, "1–9"), "Open 1–9"]);
+	}
+
+	/** The row the Nth key opens (an index into the list), or -1: none in view there. Counted now. */
+	at(n: number): number {
+		if (this.frame) this.win.cancelAnimationFrame(this.frame);
+		this.frame = 0;
+		this.count();
+		return this.rows[n - 1] ?? -1;
+	}
+
+	destroy(): void {
+		if (this.frame) this.win.cancelAnimationFrame(this.frame);
+		this.frame = 0;
+		this.el.removeEventListener("scroll", this.later);
+		this.ro?.disconnect();
+		this.rows = [];
+		this.marked = [];
+	}
+
+	private count(): void {
+		// Read: where the rows are.
+		this.rows = this.inView();
+		// Write: the numbers, on the rows whose number changed.
+		const next: HTMLElement[] = [];
+		this.rows.forEach((i, k) => {
+			const l2 = this.list.row(i)?.querySelector<HTMLElement>(".jet-l2");
+			if (!l2) return;
+			const label = this.labels[k] ?? "";
+			if (l2.dataset.nth !== label) l2.dataset.nth = label;
+			next.push(l2);
+		});
+		for (const l2 of this.marked) if (!next.includes(l2)) delete l2.dataset.nth;
+		this.marked = next;
+	}
+
+	/** The counted rows half in view or more, from the top, nine at most. */
+	private inView(): number[] {
+		const { el, list } = this;
+		const n = list.size();
+		const box = el.getBoundingClientRect();
+		let top = box.top + el.clientTop;
+		const bottom = top + el.clientHeight;
+		// The Files line leads the list and stays at its top: what is under it is hidden.
+		let i = 0;
+		for (; i < n && list.pinned(i); i++) top = Math.max(top, list.row(i)?.getBoundingClientRect().bottom ?? top);
+		// The first row that ends below the top: the rows are in order, so halve the range.
+		let hi = n;
+		while (i < hi) {
+			const mid = (i + hi) >> 1;
+			if ((list.row(mid)?.getBoundingClientRect().bottom ?? top) <= top) i = mid + 1;
+			else hi = mid;
+		}
+		const out: number[] = [];
+		for (; i < n && out.length < MAX; i++) {
+			const r = list.row(i)?.getBoundingClientRect();
+			if (!r || r.top >= bottom) break;
+			if (!list.counted(i) || r.height <= 0) continue;
+			if (Math.min(r.bottom, bottom) - Math.max(r.top, top) >= r.height * SHOWN) out.push(i);
+		}
+		return out;
+	}
+}
