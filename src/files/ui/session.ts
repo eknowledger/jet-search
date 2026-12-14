@@ -4,7 +4,8 @@
  * longer and never for a cold worker; after that, files only ever join below what is drawn (the window
  * keeps them below the selection). Answers for an older search are dropped.
  */
-import { parseQuery } from "../../engine/query";
+import { parseQuery, slotCount, withEither } from "../../engine/query";
+import { hasWords, narrows } from "../../filters/either";
 import type { Entry } from "../../modal/jet-modal";
 import type { Filter } from "../../filters/filter";
 import { type Where, whereAll } from "../../scopes/where";
@@ -87,6 +88,17 @@ export const wantsOf = (
 		files = false;
 	// A scope holds files by its folders only.
 	if (folders && (all ? folders.some((f) => !f.length) : !folders.some((f) => f.length))) files = false;
+	// An either-or chip of filters: a file any of them keeps (a chip of note filters only leaves files out). A
+	// chip with a word is searched by its words, which is the files index's to say.
+	const chips = filters.flatMap((f) =>
+		f.kind === "either" && narrows(f)
+			? [f.choices.flatMap((c) => ("filter" in c ? [wantsOf([c.filter], null, now)] : []))]
+			: [],
+	);
+	for (const c of chips) {
+		if (!c.some((x) => x.files)) files = false;
+		notes &&= c.some((x) => x.notes);
+	}
 	const paths = filters.flatMap((f) => (f.kind === "path" ? [f.prefix.toLowerCase()] : []));
 	const under = (p: string, pre: string): boolean => p === pre || p.startsWith(`${pre.replace(/\/+$/u, "")}/`);
 	const keep = (path: string, st: { mtime: number; ctime: number } | null): boolean => {
@@ -100,7 +112,7 @@ export const wantsOf = (
 			if (f.kind === "edited" && (!st || st.mtime < now - f.days * DAY)) return false;
 			if (f.kind === "created" && (!st || st.ctime < now - f.days * DAY)) return false;
 		}
-		return true;
+		return chips.every((c) => c.some((x) => x.files && x.keep(path, st)));
 	};
 	return { notes, files, keep, nameOnly: filters.some((f) => f.kind === "title") };
 };
@@ -268,10 +280,25 @@ export class FilesSearch {
 		};
 		void (async () => {
 			const limit = filters.length || scope ? 200 : FILE_ROWS * 2;
-			const r = await api.query(text, { limit, ...(meaning === false ? { meaning: false } : {}) });
+			// Either-or chips with words: the files are searched by their words.
+			const either = filters.flatMap((f) =>
+				hasWords(f) ? [f.choices.flatMap((c) => ("text" in c ? [c.text] : []))] : [],
+			);
+			const r = await api.query(text, {
+				limit,
+				...(meaning === false ? { meaning: false } : {}),
+				...(either.length ? { either } : {}),
+			});
 			if (!r || seq !== this.seq) return;
-			// A question goes by any of its words: no row is a partial one.
-			const queryWords = isQuestion(text) ? 0 : parseQuery(text).words.length;
+			// A question goes by any of its words: no row is a partial one. A chip counts once.
+			const queryWords = isQuestion(text)
+				? 0
+				: slotCount(
+						withEither(
+							parseQuery(text),
+							either.map((c) => c.map((w) => ({ text: w }))),
+						),
+					);
 			const kept = r.hits.filter((h) => {
 				const st = this.d.stat(h.path);
 				if (!st || !w.keep(h.path, st)) return false;

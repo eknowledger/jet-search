@@ -7,7 +7,7 @@ import {
 	weightIn,
 	wordLimits,
 } from "../../engine/expand";
-import type { Query } from "../../engine/query";
+import { type Either, type Query, slotCount } from "../../engine/query";
 import { K1 } from "../../engine/segment";
 import {
 	buildSteps,
@@ -79,6 +79,8 @@ export type DocHit = {
 	units: DocHitUnit[];
 	/** Pages (slides, sheets…) in the file. */
 	pages: number;
+	/** With either-or chips only: how the chips' choices rank the file (more choices first). */
+	choices?: number;
 };
 export type DocQueryResult = { hits: DocHit[]; terms: string[] };
 export type DocQueryOptions = {
@@ -135,6 +137,8 @@ class Scratch {
 	readonly touchedX: number[] = [];
 	readonly qUnits: number[] = [];
 	readonly qFiles: number[] = [];
+	/** Either-or chips: per unit and per file, the chips' words it has. Made on first need. */
+	bits: { u: Uint32Array; f: Uint32Array } | null = null;
 
 	/**
 	 * Per unit, BM25's length part and its weight times (K1 + 1); per file, its length part: computed
@@ -165,6 +169,7 @@ class Scratch {
 	get byteLength(): number {
 		let n = 0;
 		for (const v of Object.values(this)) if (ArrayBuffer.isView(v)) n += v.byteLength;
+		if (this.bits) n += this.bits.u.byteLength + this.bits.f.byteLength;
 		return n;
 	}
 
@@ -238,6 +243,11 @@ const bySpelling = (own: readonly Expansion[][], parts: readonly Part[]): Map<st
 	return byTerm;
 };
 
+const chipBits = (units: number, files: number): NonNullable<Scratch["bits"]> => ({
+	u: new Uint32Array(units),
+	f: new Uint32Array(files),
+});
+
 /** A segment with its tombstones (files deleted or replaced since it was built). */
 type Part = { seg: DocSegment; dead: Uint8Array; deadFiles: number; deadUnits: number; scratch: Scratch | null };
 
@@ -248,9 +258,71 @@ const markDead = (part: Part, f: number): void => {
 	part.deadUnits += (part.seg.fileFirst[f + 1] as number) - (part.seg.fileFirst[f] as number);
 };
 
-type Candidate = { p: number; f: number; matched: number; edits: number; exact: number; score: number };
+type Candidate = {
+	p: number;
+	f: number;
+	matched: number;
+	edits: number;
+	exact: number;
+	score: number;
+	choices: number;
+};
 const better = (a: Candidate, b: Candidate): boolean =>
 	a.matched !== b.matched ? a.matched > b.matched : a.score > b.score;
+/** With either-or chips: more words and chips, then more choices, then score. */
+const betterChoices = (a: Candidate, b: Candidate): boolean =>
+	a.matched !== b.matched
+		? a.matched > b.matched
+		: a.choices !== b.choices
+			? a.choices > b.choices
+			: a.score > b.score;
+
+/** The chips' words as bits, and each choice's words as a mask: a file's chips are read from its word bits. */
+type Plan = { wordBit: Int32Array; chips: number[][]; leadMask: number };
+
+const planOf = (either: Either, n: number): Plan => {
+	const wordBit = new Int32Array(n);
+	let next = 0;
+	const chips = either.chips.map((chip) =>
+		chip.map((c) => {
+			// A filter's notes: files have none, so it never holds.
+			if (!("words" in c)) return ~0;
+			let mask = 0;
+			for (const i of c.words) {
+				if (!wordBit[i] && next < 32) wordBit[i] = 1 << next++;
+				mask = wordBit[i] ? mask | (wordBit[i] as number) : ~0;
+			}
+			return mask;
+		}),
+	);
+	let leadMask = 0;
+	for (let i = 0; i < either.lead && i < n; i++) leadMask |= wordBit[i] as number;
+	return { wordBit, chips, leadMask };
+};
+
+const ones = (x: number): number => {
+	let v = x >>> 0;
+	let c = 0;
+	while (v) {
+		v &= v - 1;
+		c++;
+	}
+	return c;
+};
+
+/** What a page or file matches with chips: its words to find, plus each chip it holds once. */
+const slotsOf = (plan: Plan, matched: number, bits: number): number => {
+	let held = 0;
+	for (const chip of plan.chips) if (chip.some((m) => m !== ~0 && (bits & m) === m)) held++;
+	return matched - ones(bits & plan.leadMask) + held;
+};
+
+/** How many of the chips' choices a file holds. */
+const choicesOf = (plan: Plan, bits: number): number => {
+	let k = 0;
+	for (const chip of plan.chips) for (const m of chip) if (m !== ~0 && (bits & m) === m) k++;
+	return k;
+};
 const scoreOnly = (a: Candidate, b: Candidate): boolean => a.score > b.score;
 
 /** The state to save: each segment's buffer and postings, and the ids of its dead files. */
@@ -460,6 +532,8 @@ export class DocEngine {
 		for (const p of parts) (p.scratch as Scratch).norms(p.seg, avgBody, avgMeta, avgFile);
 		const limits = { prefixLimit: (len: number) => (len <= 2 ? SHORT_PREFIX_LIMIT : 64) };
 		const isLast = (i: number): boolean => q.lastIsPrefix && i === n - 1;
+		const plan = q.either ? planOf(q.either, n) : null;
+		if (plan) for (const p of parts) (p.scratch as Scratch).bits ??= chipBits(p.seg.unitCount, p.seg.fileCount);
 		const Q = ++this.q;
 		const matchedTerms = new Set<string>();
 		let ceilPage = 0;
@@ -489,6 +563,7 @@ export class DocEngine {
 			if (!byTerm.size && lone) byTerm.set(lone[0], lone[1]);
 			const W = ++this.w;
 			const single = byTerm.size === 1;
+			const bit = plan ? (plan.wordBit[i] as number) : 0;
 			let pageMax = 0;
 			let fileMax = 0;
 			for (const x of byTerm.values()) {
@@ -534,10 +609,12 @@ export class DocEngine {
 								s.uQ[u] = Q;
 								s.uTotal[u] = c;
 								s.uMatched[u] = 1;
+								if (s.bits) s.bits.u[u] = bit;
 								s.qUnits.push(u);
 							} else {
 								s.uTotal[u] = (s.uTotal[u] as number) + c;
 								s.uMatched[u] = (s.uMatched[u] as number) + 1;
+								if (bit && s.bits) s.bits.u[u] = (s.bits.u[u] as number) | bit;
 							}
 						} else if (s.uW[u] !== W) {
 							s.uW[u] = W;
@@ -580,11 +657,13 @@ export class DocEngine {
 								s.fTotal[f] = c;
 								s.fMatched[f] = 1;
 								s.fEdits[f] = x.e;
+								if (s.bits) s.bits.f[f] = bit;
 								s.qFiles.push(f);
 							} else {
 								s.fTotal[f] = (s.fTotal[f] as number) + c;
 								s.fMatched[f] = (s.fMatched[f] as number) + 1;
 								s.fEdits[f] = (s.fEdits[f] as number) + x.e;
+								if (bit && s.bits) s.bits.f[f] = (s.bits.f[f] as number) | bit;
 							}
 						} else if (s.fW[f] !== W) {
 							s.fW[f] = W;
@@ -608,10 +687,12 @@ export class DocEngine {
 						s.uQ[u] = Q;
 						s.uTotal[u] = 0;
 						s.uMatched[u] = 0;
+						if (s.bits) s.bits.u[u] = 0;
 						s.qUnits.push(u);
 					}
 					s.uTotal[u] = (s.uTotal[u] as number) + (s.uBest[u] as number);
 					s.uMatched[u] = (s.uMatched[u] as number) + 1;
+					if (bit && s.bits) s.bits.u[u] = (s.bits.u[u] as number) | bit;
 				}
 				for (const f of s.touchedF) {
 					if (s.fQ[f] !== Q) {
@@ -619,11 +700,13 @@ export class DocEngine {
 						s.fTotal[f] = 0;
 						s.fMatched[f] = 0;
 						s.fEdits[f] = 0;
+						if (s.bits) s.bits.f[f] = 0;
 						s.qFiles.push(f);
 					}
 					s.fTotal[f] = (s.fTotal[f] as number) + (s.fBest[f] as number);
 					s.fMatched[f] = (s.fMatched[f] as number) + 1;
 					s.fEdits[f] = (s.fEdits[f] as number) + (s.fBestEdits[f] as number);
+					if (bit && s.bits) s.bits.f[f] = (s.bits.f[f] as number) | bit;
 				}
 				s.touchedU.length = 0;
 				s.touchedF.length = 0;
@@ -662,13 +745,20 @@ export class DocEngine {
 		// Page level: units with every word, else units with some, scaled by the share; each file keeps its best.
 		// A file with no unit holding every word keeps its best partial ones, so its row shows where its words are.
 		const any = !!opts.anyWord;
+		// What a file or page can match: each word, and each chip once.
+		const N = slotCount(q);
 		// The share of the words a file or page has: squared, unless any word will do.
-		const cut = (m: number): number => (m === n ? 1 : any ? m / n : (m / n) ** 2);
+		const cut = (m: number): number => (m === N ? 1 : any ? m / N : (m / N) ** 2);
+		// A page's or a file's words and chips matched.
+		const unitSlots = (s: Scratch, u: number): number =>
+			plan && s.bits ? slotsOf(plan, s.uMatched[u] as number, s.bits.u[u] as number) : (s.uMatched[u] as number);
+		const fileSlots = (s: Scratch, f: number): number =>
+			plan && s.bits ? slotsOf(plan, s.fMatched[f] as number, s.bits.f[f] as number) : (s.fMatched[f] as number);
 		let allUnits = false;
 		for (const p of any ? [] : parts) {
 			const s = p.scratch as Scratch;
 			for (const u of s.qUnits)
-				if (s.uMatched[u] === n && ok(p, p.seg.unitFile[u] as number)) {
+				if (unitSlots(s, u) === N && ok(p, p.seg.unitFile[u] as number)) {
 					allUnits = true;
 					break;
 				}
@@ -676,11 +766,13 @@ export class DocEngine {
 		}
 		for (const p of parts) {
 			const s = p.scratch as Scratch;
-			for (const u of s.qUnits) if (s.uMatched[u] === n) s.fullQ[p.seg.unitFile[u] as number] = Q;
+			for (const u of s.qUnits) if (unitSlots(s, u) === N) s.fullQ[p.seg.unitFile[u] as number] = Q;
 			for (const u of s.qUnits) {
-				const m = s.uMatched[u] as number;
+				const m = unitSlots(s, u);
+				// Some words of a phrase choice only: nothing of the search.
+				if (!m) continue;
 				const f = p.seg.unitFile[u] as number;
-				if (m !== n && s.fullQ[f] === Q) continue;
+				if (m !== N && s.fullQ[f] === Q) continue;
 				const sc = (s.uTotal[u] as number) * cut(m);
 				const base = f * PAGES;
 				if (s.topQ[f] !== Q) {
@@ -707,7 +799,7 @@ export class DocEngine {
 		for (const p of any ? [] : parts) {
 			const s = p.scratch as Scratch;
 			for (const f of s.qFiles)
-				if (s.fMatched[f] === n && ok(p, f)) {
+				if (fileSlots(s, f) === N && ok(p, f)) {
 					allFiles = true;
 					break;
 				}
@@ -715,23 +807,25 @@ export class DocEngine {
 		}
 		const cf = ceilFile || 1;
 		const cp = ceilPage || 1;
-		const top = new TopK(limit, any ? scoreOnly : better);
+		const top = new TopK(limit, any ? scoreOnly : plan ? betterChoices : better);
 		parts.forEach((p, pi) => {
 			const s = p.scratch as Scratch;
 			for (const f of s.qFiles) {
-				const m = s.fMatched[f] as number;
-				if (allFiles && m !== n && !opts.each) continue;
+				const m = fileSlots(s, f);
+				if (!m) continue;
+				if (allFiles && m !== N && !opts.each) continue;
 				if (!ok(p, f)) continue;
 				const best = s.topQ[f] === Q && (s.topU[f * PAGES] as number) >= 0 ? (s.topS[f * PAGES] as number) : 0;
 				const fused = (s.fTotal[f] as number) / cf + (MU * best) / cp;
 				if (opts.each) {
 					opts.each(p.seg.fileId[f] as number, fused, m);
-					if (allFiles && m !== n) continue;
+					if (allFiles && m !== N) continue;
 				}
-				const spread = allUnits && m === n && s.fullQ[f] !== Q ? SPREAD : 1;
+				const spread = allUnits && m === N && s.fullQ[f] !== Q ? SPREAD : 1;
 				const score = (allFiles ? fused : fused * cut(m)) * spread;
 				const exact = s.fExactQ[f] === Q ? (s.fExact[f] as number) : 0;
-				top.push({ p: pi, f, matched: m, edits: s.fEdits[f] as number, exact, score });
+				const choices = plan && s.bits ? choicesOf(plan, s.bits.f[f] as number) : 0;
+				top.push({ p: pi, f, matched: m, edits: s.fEdits[f] as number, exact, score, choices });
 			}
 			s.qFiles.length = 0;
 		});
@@ -761,6 +855,7 @@ export class DocEngine {
 				exact: c.exact,
 				units: list,
 				pages: seg.pages[c.f] as number,
+				...(plan ? { choices: c.choices } : {}),
 			};
 		});
 		return { hits, terms: markTerms(q, [...matchedTerms]) };

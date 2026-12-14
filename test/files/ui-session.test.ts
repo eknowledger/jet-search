@@ -293,6 +293,44 @@ describe("what the filters say", () => {
 	});
 });
 
+describe("either-or chips and the files", () => {
+	it("a chip of filters keeps a file any of them keeps; a chip of note filters leaves files out", () => {
+		const kinds = wantsOf(
+			[
+				{
+					kind: "either",
+					choices: [{ filter: { kind: "ext", value: "pdf" } }, { filter: { kind: "ext", value: "docx" } }],
+				},
+			],
+			null,
+			0,
+		);
+		expect(kinds.files).toBe(true);
+		expect(kinds.keep("a.pdf", null)).toBe(true);
+		expect(kinds.keep("a.docx", null)).toBe(true);
+		expect(kinds.keep("a.xlsx", null)).toBe(false);
+		const tags = wantsOf(
+			[
+				{
+					kind: "either",
+					choices: [{ filter: { kind: "tag", tag: "#a" } }, { filter: { kind: "tag", tag: "#b" } }],
+				},
+			],
+			null,
+			0,
+		);
+		expect(tags.files).toBe(false);
+		// A word among the choices: files are searched by it.
+		const mixed = wantsOf(
+			[{ kind: "either", choices: [{ filter: { kind: "tag", tag: "#a" } }, { text: "budget" }] }],
+			null,
+			0,
+		);
+		expect(mixed.files).toBe(true);
+		expect(mixed.keep("a.pdf", null)).toBe(true);
+	});
+});
+
 describe("the window's words-only choice reaches the files", () => {
 	it("a search the window shows by words only asks the files by words only, and so does its live refresh", async () => {
 		const c = clock();

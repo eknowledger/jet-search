@@ -143,6 +143,8 @@ export type DocRequest =
 			kinds?: string[];
 			/** false: words only, whatever the search (the window's words-only mode). */
 			meaning?: boolean;
+			/** Either-or chips: each one's words. */
+			either?: string[][];
 	  }
 	/**
 	 * Find files by meaning: the packed meaning model (Jet's file, as the notes worker gets it) turns it
