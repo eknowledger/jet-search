@@ -111,6 +111,38 @@ const scrolled = async (view: number, scroll: number): Promise<void> => {
 	await frame();
 };
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+type IdleWindow = Window & {
+	requestIdleCallback?: (f: () => void, o: { timeout: number }) => number;
+	cancelIdleCallback?: (n: number) => void;
+};
+/** `run` with the window's idle moments given by `ask` and `drop`; the window's own are put back after. */
+const withIdle = async (
+	ask: NonNullable<IdleWindow["requestIdleCallback"]>,
+	drop: NonNullable<IdleWindow["cancelIdleCallback"]>,
+	run: () => Promise<void>,
+): Promise<void> => {
+	const w = window as IdleWindow;
+	const had = { ask: w.requestIdleCallback, drop: w.cancelIdleCallback };
+	w.requestIdleCallback = ask;
+	w.cancelIdleCallback = drop;
+	try {
+		await run();
+	} finally {
+		if (had.ask) w.requestIdleCallback = had.ask;
+		else delete w.requestIdleCallback;
+		if (had.drop) w.cancelIdleCallback = had.drop;
+		else delete w.cancelIdleCallback;
+	}
+};
+/** From now on, how often the rows' places are read. */
+const countReads = (): (() => number) => {
+	let n = 0;
+	for (const c of list().children) {
+		const r = (c as HTMLElement).getBoundingClientRect;
+		(c as HTMLElement).getBoundingClientRect = () => (n++, r());
+	}
+	return () => n;
+};
 /** The next frame, and the moment after it is drawn. */
 const frame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 const press = (m: JetModal, key: string, mods: Modifier[] = []): boolean =>
@@ -289,6 +321,62 @@ describe("the numbers on the rows", () => {
 		layout(300, 0, Object.fromEntries(TITLES.map((t) => [t, 66])));
 		await frame();
 		expect(numbers().map(([t]) => t)).toEqual(TITLES.slice(0, 4));
+	});
+
+	it("a count waiting for the idle moment waits again when new rows are drawn: it never reads rows not yet laid out", async () => {
+		// The window's idle moments, run by hand.
+		const idle = new Map<number, () => void>();
+		let id = 0;
+		const runIdle = (): void => {
+			const fs = [...idle.values()];
+			idle.clear();
+			for (const f of fs) f();
+		};
+		await withIdle(
+			(f) => (idle.set(++id, f), id),
+			(n) => void idle.delete(n),
+			async () => {
+				const { m } = setup(KITCHEN, "Ctrl");
+				layout(300);
+				await frame();
+				runIdle();
+				expect(numbers()).toHaveLength(6);
+				// A scroll stops: its count is drawn, then waits for the idle moment.
+				await scrolled(300, 118);
+				expect(idle.size).toBe(1);
+				// The next search's rows come first.
+				m.inputEl.value = "kitchen r";
+				m.inputEl.dispatchEvent(new Event("input"));
+				const reads = countReads();
+				runIdle();
+				expect(reads()).toBe(0);
+				// Counted once the frame that draws them is drawn.
+				await frame();
+				runIdle();
+				expect(reads()).toBeGreaterThan(0);
+				expect(numbers()[0]).toEqual(["Shopping list — kitchen", "⌃1"]);
+			},
+		);
+	});
+
+	it("while rows keep being drawn and the window is never idle, they are still counted within the wait's limit", async () => {
+		// Never idle: a count runs only when its wait times out.
+		await withIdle(
+			(f, o) => window.setTimeout(f, o.timeout),
+			(n) => window.clearTimeout(n),
+			async () => {
+				const { m } = setup(KITCHEN, "Ctrl");
+				layout(300);
+				const reads = countReads();
+				// A key every 30 ms for half a second: each draws the rows again.
+				for (let k = 1; k <= 16; k++) {
+					m.inputEl.value = "kitchen".slice(0, (k % 7) + 1);
+					m.inputEl.dispatchEvent(new Event("input"));
+					await sleep(30);
+				}
+				expect(reads()).toBeGreaterThan(0);
+			},
+		);
 	});
 
 	it("let go of the scroll, the size watch and the next frame when the window closes", () => {

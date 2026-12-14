@@ -29,13 +29,15 @@ const SHOWN = 0.5;
 const MAX = 9;
 /** A scroll has stopped when no scroll came for this long. */
 export const SETTLE_MS = 90;
-/** The latest a count waits for the window to be idle. */
+/** The latest a count waits for the window to be idle, from when it was first asked for. */
 const IDLE_MS = 150;
 
 export class NthRows {
 	/** The count asked for: the frame to wait for, then the moment after it is drawn. */
 	private frame = 0;
 	private task = 0;
+	/** When the count waiting now was first asked for: starting over does not move its limit. */
+	private asked = 0;
 	/** The rows counted, in order (an index into the list each); [0] is 1. */
 	private rows: number[] = [];
 	/** The second lines that carry a number now. */
@@ -66,10 +68,14 @@ export class NthRows {
 
 	/**
 	 * Count again once the next frame is drawn and nothing else waits (once, however often asked): a
-	 * search's later answers are drawn first.
+	 * search's later answers are drawn first. A count already waiting for the idle moment starts over, as
+	 * anything drawn since is not laid out until its frame and reading it before that would force it; it
+	 * still runs at most IDLE_MS after it was first asked for.
 	 */
 	readonly later = (): void => {
-		if (this.frame || this.task || this.done) return;
+		if (this.frame || this.done) return;
+		if (!this.task) this.asked = this.win.performance.now();
+		this.cancel();
 		this.frame = this.win.requestAnimationFrame(() => {
 			this.frame = 0;
 			const run = (): void => {
@@ -77,9 +83,9 @@ export class NthRows {
 				this.count();
 			};
 			const w = this.win as Window & { requestIdleCallback?: (f: () => void, o: { timeout: number }) => number };
-			this.task = w.requestIdleCallback
-				? w.requestIdleCallback(run, { timeout: IDLE_MS })
-				: this.win.setTimeout(run, 0);
+			// A timeout of 0 would be none.
+			const timeout = Math.max(1, this.asked + IDLE_MS - this.win.performance.now());
+			this.task = w.requestIdleCallback ? w.requestIdleCallback(run, { timeout }) : this.win.setTimeout(run, 0);
 		});
 	};
 
