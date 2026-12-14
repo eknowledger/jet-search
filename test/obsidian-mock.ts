@@ -360,7 +360,7 @@ export class FileView {
 	file: TFile | null = null;
 }
 
-export class MarkdownView {}
+export class MarkdownView extends FileView {}
 
 export const normalizePath = (p: string): string => p.replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
 

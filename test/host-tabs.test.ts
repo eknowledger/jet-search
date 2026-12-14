@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { App, FileView, TFile } from "obsidian";
+import { App, FileView, MarkdownView, TFile } from "obsidian";
 import { type JetData, normalizeData } from "../src/data";
 import { JetHost } from "../src/host";
 import type { Search } from "../src/search";
@@ -9,26 +9,30 @@ const TILES = "Projects/Floor tiles.md";
 const MANUAL = "Manuals/Oven.pdf";
 const MAIN_WIN = { name: "main window" };
 const POP_WIN = { name: "pop-out" };
+const SAVED = "Intro\nThe tiles for the floor\n";
 
 /** A tab: what it shows, its window, and what was asked of it. */
 class Leaf {
 	readonly calls: string[] = [];
+	/** The editor's text: the saved file's, or more when typed and not saved yet. */
+	buffer = SAVED;
 	readonly isDeferred = false;
 	readonly view: FileView & {
 		getMode: () => string;
-		editor: { setSelection(a: unknown, b: unknown): void; scrollIntoView(): void };
+		editor: { setSelection(a: unknown, b: unknown): void; scrollIntoView(): void; getValue(): string };
 	};
 	constructor(
 		path: string,
 		readonly win: unknown = MAIN_WIN,
 		readonly activeTime = 0,
 	) {
-		const v = new FileView() as Leaf["view"];
+		const v = new MarkdownView() as Leaf["view"];
 		v.file = new TFile(path);
 		v.getMode = () => "source";
 		v.editor = {
 			setSelection: (a, b) => void this.calls.push(`select ${JSON.stringify([a, b])}`),
 			scrollIntoView: () => {},
+			getValue: () => this.buffer,
 		};
 		this.view = v;
 	}
@@ -51,7 +55,7 @@ class Leaf {
 const setup = (leaves: Leaf[], here: Leaf | null, settings: Partial<JetData["settings"]> = {}) => {
 	const app = new App();
 	for (const p of [KITCHEN, TILES, MANUAL]) app.vault.files.set(p, new TFile(p));
-	app.vault.cachedRead = async () => "Intro\nThe tiles for the floor\n";
+	app.vault.cachedRead = async () => SAVED;
 	const asked: string[] = [];
 	const ws = app.workspace as unknown as Record<string, unknown>;
 	ws.iterateAllLeaves = (cb: (l: Leaf) => void) => leaves.forEach(cb);
@@ -103,6 +107,23 @@ describe("↵ on a result already open in a tab", () => {
 			`select ${JSON.stringify([
 				{ line: 1, ch: 4 },
 				{ line: 1, ch: 9 },
+			])}`,
+		]);
+	});
+
+	it("finds the hit's line in the tab's own text when it has edits not saved yet", async () => {
+		const tabs = [new Leaf(KITCHEN), new Leaf(TILES)];
+		const t = tabs[1] as Leaf;
+		// Two lines typed above the hit since the last save: the offset counts them.
+		t.buffer = "New line\nAnother\nIntro\nThe tiles for the floor\n";
+		const { host } = setup(tabs, tabs[0] ?? null);
+		host.open(TILES, "default", { offset: 27, len: 5 });
+		await settle();
+		expect(t.calls).toEqual([
+			`openFile ${TILES} {"eState":{"line":3}}`,
+			`select ${JSON.stringify([
+				{ line: 3, ch: 4 },
+				{ line: 3, ch: 9 },
 			])}`,
 		]);
 	});

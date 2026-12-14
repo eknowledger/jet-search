@@ -1083,7 +1083,12 @@ export class JetHost implements ModalHost {
 			let pos: { line: number; ch: number; len: number } | null = at && "line" in at ? at : null;
 			if (at && "page" in at) pos = null;
 			if (at && "offset" in at) {
-				const text = await this.app.vault.cachedRead(file);
+				// A tab that shows the note: its editor's text, newer than the saved file while you type.
+				const shown =
+					tab?.view instanceof MarkdownView && tab.view.file?.path === file.path
+						? tab.view.editor.getValue()
+						: null;
+				const text = shown ?? (await this.app.vault.cachedRead(file));
 				const before = text.slice(0, Math.min(at.offset, text.length));
 				pos = {
 					line: before.split("\n").length - 1,

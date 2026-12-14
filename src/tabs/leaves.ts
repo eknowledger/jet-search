@@ -5,7 +5,8 @@ import type { Here, TabFact } from "./choose";
 
 /**
  * Obsidian's views that follow the active note rather than open one (their state names a file too). A
- * deferred tab of one of these does not count; a loaded one says so itself (`navigation` is false).
+ * deferred tab of one of these does not count; a loaded one says so itself (`navigation` is false). A
+ * plugin's own such view counts while deferred, and stops counting once loaded.
  */
 const FOLLOWERS: ReadonlySet<string> = new Set([
 	"backlink",
