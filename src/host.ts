@@ -1177,10 +1177,23 @@ export class JetHost implements ModalHost {
 		if (!file) return false;
 		if (this.openTab(path, "default").tab) return false;
 		if (file.extension !== "md") return this.openFile(file, "tab", at && "page" in at ? at.page : 0, false);
-		void this.atHit(this.app.workspace.getLeaf("tab"), file, at, null, false).catch((e: unknown) =>
+		void this.atHit(this.behindLeaf(), file, at, null, false).catch((e: unknown) =>
 			fail("note.open", "Jet Search: the note could not be opened", e),
 		);
 		return true;
+	}
+
+	/**
+	 * A new tab next to the one you are in, as Obsidian opens one in the background. With Always focus new
+	 * tabs on (Obsidian's default), making it makes it the active tab: the tab you were in is made the active
+	 * one again at once, in the same task (no frame shows the new tab), and focus stays where it is.
+	 */
+	private behindLeaf(): WorkspaceLeaf {
+		const ws = this.app.workspace;
+		const here = ws.getMostRecentLeaf();
+		const leaf = ws.getLeaf("tab");
+		if (here && ws.getMostRecentLeaf() !== here) ws.setActiveLeaf(here, { focus: false });
+		return leaf;
 	}
 
 	/** The note or file at `path`; gone (deleted or moved since it was listed), it says so. */
@@ -1304,16 +1317,23 @@ export class JetHost implements ModalHost {
 				return true;
 			}
 		}
-		const state: OpenViewState | undefined = active ? undefined : { active: false };
-		if (way === "view" && file.extension.toLowerCase() === "pdf" && page > 0) {
-			void Promise.resolve(ws.openLinkText(`${file.path}#page=${page}`, "", where, state)).catch((e: unknown) =>
+		const atPage = way === "view" && file.extension.toLowerCase() === "pdf" && page > 0;
+		if (!active) {
+			const state: OpenViewState = { ...(atPage ? { eState: { subpath: `#page=${page}` } } : {}), active: false };
+			void this.behindLeaf()
+				.openFile(file, state)
+				.catch((e: unknown) => fail("file.open", "Jet Search: the file could not be opened", e));
+			return true;
+		}
+		if (atPage) {
+			void Promise.resolve(ws.openLinkText(`${file.path}#page=${page}`, "", where)).catch((e: unknown) =>
 				fail("file.open", "Jet Search: the file could not be opened", e),
 			);
 			return true;
 		}
 		void ws
 			.getLeaf(where)
-			.openFile(file, state)
+			.openFile(file)
 			.catch((e: unknown) => fail("file.open", "Jet Search: the file could not be opened", e));
 		return true;
 	}

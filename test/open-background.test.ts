@@ -338,8 +338,35 @@ describe("opening a result in the background", () => {
 		expect(host.background(MANUAL, { page: 4 })).toBe(true);
 		expect(host.background(PHOTO)).toBe(true);
 		await settle();
-		expect(asked).toEqual([`system ${QUOTE}`, `openLinkText ${MANUAL}#page=4 tab {"active":false}`, "getLeaf tab"]);
-		expect(newLeaf.calls).toEqual([`openFile ${PHOTO} {"active":false}`]);
+		expect(asked).toEqual([`system ${QUOTE}`, "getLeaf tab", "getLeaf tab"]);
+		expect(newLeaf.calls).toEqual([
+			`openFile ${MANUAL} {"eState":{"subpath":"#page=4"},"active":false}`,
+			`openFile ${PHOTO} {"active":false}`,
+		]);
+	});
+
+	it("keeps the tab you are in the active one when new tabs are focused (Always focus new tabs)", async () => {
+		const tabs = [new Leaf(KITCHEN)];
+		const { host, asked, newLeaf, app } = setup(tabs, tabs[0] ?? null);
+		const ws = app.workspace as unknown as Record<string, unknown>;
+		let recent: unknown = tabs[0];
+		ws.getMostRecentLeaf = () => recent;
+		ws.getLeaf = (how: unknown) => {
+			asked.push(`getLeaf ${String(how)}`);
+			recent = newLeaf;
+			return newLeaf;
+		};
+		expect(host.background(TILES)).toBe(true);
+		recent = tabs[0];
+		expect(host.background(PHOTO)).toBe(true);
+		await settle();
+		expect(asked).toEqual([
+			"getLeaf tab",
+			'activate 0 {"focus":false}',
+			"getLeaf tab",
+			'activate 0 {"focus":false}',
+		]);
+		expect(newLeaf.calls).toEqual([`openFile ${TILES} {"active":false}`, `openFile ${PHOTO} {"active":false}`]);
 	});
 
 	it("opens no second tab for a PDF already open in one", () => {
