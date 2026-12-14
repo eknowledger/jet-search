@@ -188,7 +188,9 @@ describe("the support report", () => {
 		const text = formatReport(snapshot());
 		expect(text).toContain("on, model minilm (31.0 MB)");
 		expect(text).toContain("4 scopes, sizes 120 / 2,300 / 48 / 410");
-		expect(text).toContain("results: new tab off, preview on, excerpts on, fix property keys on");
+		expect(text).toContain(
+			"results: new tab off, switch to opened tab on, preview on, excerpts on, fix property keys on",
+		);
 		expect(text).toContain(
 			"search: stemming en, ar, 2 exclude rules, questions by both, both shown as groups, long searches by meaning off, answers on",
 		);

@@ -161,6 +161,8 @@ export class JetSettingTab extends PluginSettingTab {
 				return String(s.shiftInterval);
 			case "newTab":
 				return s.newTab;
+			case "switchTab":
+				return s.switchTab;
 			case "excerpts":
 				return s.excerpts;
 			case "preview":
@@ -327,6 +329,12 @@ export class JetSettingTab extends PluginSettingTab {
 				break;
 			case "newTab":
 				s.newTab = value === true;
+				this.owner.save();
+				// What Switch to opened tab says ⌘↵ does follows it.
+				this.redraw();
+				return;
+			case "switchTab":
+				s.switchTab = value === true;
 				break;
 			case "excerpts":
 				s.excerpts = value === true;
@@ -441,20 +449,26 @@ export class JetSettingTab extends PluginSettingTab {
 		this.redraw();
 	}
 
-	/** Drawn again in place, where you were scrolled to, typing in the search box if you were. */
+	/** Drawn again in place, where you were scrolled to, typing in the search box if you were, and with focus
+	 * on the switch or the dropdown you had it on (a switch that draws the page again, for the keyboard). */
 	private redraw(): void {
 		if (!this.shown) return;
 		const top = this.containerEl.scrollTop;
 		const box = this.containerEl.querySelector<HTMLInputElement>("input.jet-set-search");
-		const typing = !!box && box.ownerDocument.activeElement === box;
+		const active = this.containerEl.ownerDocument.activeElement;
+		const typing = !!box && active === box;
 		const caret = typing ? [box.selectionStart ?? 0, box.selectionEnd ?? 0] : null;
+		const control = active && this.containerEl.contains(active) ? active.getAttribute("data-key") : null;
 		this.display();
 		this.containerEl.scrollTop = top;
 		if (caret) {
 			const again = this.containerEl.querySelector<HTMLInputElement>("input.jet-set-search");
 			again?.focus();
 			again?.setSelectionRange(caret[0] ?? 0, caret[1] ?? 0);
-		}
+		} else if (control)
+			this.containerEl
+				.querySelector<HTMLElement>(`[data-key="${CSS.escape(control)}"]`)
+				?.focus({ preventScroll: true });
 	}
 
 	/** The files index moved on (a build, a Rebuild, a clear): its tab is drawn again while it is shown. */
@@ -725,6 +739,14 @@ export class JetSettingTab extends PluginSettingTab {
 				`${this.lab("open")} opens results in a new tab, and ${this.lab("openOther")} in the same tab.`,
 			),
 			"newTab",
+		);
+		this.toggle(
+			settingRow(
+				o,
+				"Switch to opened tab",
+				`If a result is already open in a tab, ${this.lab("open")} switches to that tab. ${this.lab("openOther")} still opens ${s.newTab ? "it in the same tab" : "a new tab"}.`,
+			),
+			"switchTab",
 		);
 		this.keysCard(body);
 	}

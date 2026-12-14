@@ -76,6 +76,7 @@ export type Snapshot = {
 	scopes: { count: number; sizes: number[] | null; names: string[] | null };
 	settings: {
 		newTab: boolean;
+		switchTab: boolean;
 		preview: boolean;
 		excerpts: boolean;
 		fixKeys: boolean;
@@ -310,7 +311,7 @@ export const buildReport = (s: Snapshot): Section[] => {
 	add(
 		"Settings",
 		ln(
-			`results: new tab ${onOff(t.newTab)}, preview ${onOff(t.preview)}, excerpts ${onOff(t.excerpts)}, fix property keys ${onOff(t.fixKeys)}`,
+			`results: new tab ${onOff(t.newTab)}, switch to opened tab ${onOff(t.switchTab)}, preview ${onOff(t.preview)}, excerpts ${onOff(t.excerpts)}, fix property keys ${onOff(t.fixKeys)}`,
 		),
 		ln(
 			`search: stemming ${t.stemming.length ? t.stemming.join(", ") : "none"}, ${plural(t.excludeRules, "exclude rule")}, questions by ${t.questionShows}, both shown as ${t.bothLayout}, long searches by meaning ${onOff(t.meaningLong)}, answers ${onOff(t.answers)}`,

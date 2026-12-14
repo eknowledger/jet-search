@@ -20,7 +20,7 @@ A question, `how much was the quartz countertop?`: the list on the left, the sel
 | 4 | **Why this list** | What Jet made of the search: here, a question, so notes come by the line that answers it. |
 | 5 | **Words · Meaning · Both** | How the search goes. Ctrl / ⌘ + J switches. |
 | 6 | **Order and count** | Best match, last edited, created, title (Ctrl / ⌘ + Shift + S); then how many notes match. |
-| 7 | **A result** | The note's name and folder; ↑ ↓ move, Enter opens. |
+| 7 | **A result** | The note's name and folder; ↑ ↓ move, Enter opens. *Already open* when it is open in a tab. |
 | 8 | **Found by** | By words, by meaning, or both. |
 | 9 | **Closeness** | How close its line is to your question, against the first row: close, fair, loose. |
 | 10 | **Edited** | When the note last changed. |
@@ -84,11 +84,34 @@ Ctrl / ⌘ + K on the selected note (*Shoes*). Further down the list: *Show back
 | # | Part | What it does |
 |---|---|---|
 | 1 | **Find an action** | Type to narrow the list; Enter runs the selected one, Esc goes back. |
-| 2 | **Open** | Open, in a new tab, to the right, or insert a link where you are writing; each with its key. |
+| 2 | **Open** | Open, in a new tab, to the right, or insert a link where you are writing; each with its key. *Switch to tab* first when the note is open in a tab. |
 | 3 | **Copy** | A wikilink, the `obsidian://` URL, or the file path. |
 | 4 | **Reveal** | Shows the note in the file list. |
 | 5 | **Move** | Into a scope's folder or any folder. |
 | 6 | **Bookmark** | Adds it to Obsidian's bookmarks. |
+
+### Already open in a tab
+
+`budget`, with *Budget tracker* open in a tab and *Monthly budget* in two, from a journal note.
+
+![Already open in a tab](media/ref-already-open.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Already open** | The note is open in a tab; Enter brings that tab forward and goes to the hit there. |
+| 2 | **In two tabs** | Open in two tabs or more, the icon carries the count; Enter goes to the one you used last, in this window before a pop-out. |
+| 3 | **Switch to tab** | What Enter does on the selected row. A note that is not open reads *Open*. |
+
+### A note's actions, when it is open in a tab
+
+Ctrl / ⌘ + K on *Budget tracker*, open in a tab. Further down the list, *Show backlinks* and *Search in this note* go to that tab too, rather than open the note again.
+
+![A note's actions, when it is open in a tab](media/ref-switch-tab-actions.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Switch to tab** | The first action: brings that tab forward, as it was left. |
+| 2 | **Open it again** | In a new tab (in the tab you are in, with *Open in a new tab* on), or in a pane to the right, as Ctrl / ⌘ + Enter and Ctrl / ⌘ + Alt / ⌥ + Enter do. |
 
 ### Files in the results
 
@@ -218,6 +241,7 @@ Settings → Jet Search. The top of every page: its status, a search over all se
 | 6 | **Double tap** | Two quick taps of one key, alone, open Jet: Shift, Ctrl, Alt / Option, ⌘, or off. | Shift |
 | 7 | **Double tap window** | How quickly the two taps must come. | 350 ms |
 | 8 | **Open in a new tab** | Enter opens in a new tab, and Ctrl / ⌘ + Enter in the same tab. | Off |
+| 9 | **Switch to opened tab** | If a result is already open in a tab, Enter switches to that tab. Ctrl / ⌘ + Enter still opens a new tab, or in the same tab when *Open in a new tab* is on. | On |
 
 ### Settings → Open & keys → Keys in Jet
 
@@ -228,7 +252,7 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | # | Action | What it does | Default |
 |---|---|---|---|
 | 1 | **Reset all** | Puts every key back to its default. |  |
-| 2 | **Open** | Open the selected note. | Enter |
+| 2 | **Open** | Open the selected note, or switch to the tab it is open in. | Enter |
 | 3 | **Open in a new tab** | In a new tab (or the same tab, if *Open in a new tab* is on). | Ctrl / ⌘ + Enter |
 | 4 | **Open to the right** | In a new pane to the right. | Ctrl / ⌘ + Alt / ⌥ + Enter |
 | 5 | **Create a note** | Named after the text (in the scope's folder, if one is on). | Shift + Enter |

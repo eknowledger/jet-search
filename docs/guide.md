@@ -349,7 +349,7 @@ goes to the next, **Ctrl / ⌘ + Shift + G** to the previous.
 
 | Key | Does |
 |---|---|
-| Enter | open |
+| Enter | open, or switch to the tab it is already open in |
 | Ctrl / ⌘ + Enter | open in a new tab |
 | Ctrl / ⌘ + Alt / ⌥ + Enter | open to the right |
 | Alt / ⌥ + Enter | insert a link to the note where you are writing |
@@ -358,6 +358,21 @@ goes to the next, **Ctrl / ⌘ + Shift + G** to the previous.
 | Ctrl / ⌘ + Shift + C | copy the note's `obsidian://` URL |
 | Ctrl / ⌘ + Ctrl (Mac) or Ctrl + Alt + C | copy the note's file path |
 | Ctrl / ⌘ + K | the note's actions |
+
+### Already open in a tab
+![Enter on a note already open brings its tab forward](media/switch-tab.webp)
+
+A result that is open in a tab says **Already open** at the end of its second line, by a tab icon; open in
+two tabs or more, the icon carries the count. **Enter** then brings that tab forward, in a pop-out window
+too, and goes to the hit there, rather than open the note a second time: the footer reads **Switch to tab**.
+If the tab you are in shows the note, Enter stays there. Click into another tab while Jet is open and the
+hint follows.
+
+In the note's actions (**Ctrl / ⌘ + K**), the first one reads **Switch to tab** too, and *Show backlinks* and
+*Search in this note* go to that tab. **Ctrl / ⌘ + Enter** still opens the note in a new tab (in the tab you
+are in, with *Open in a new tab* on), and **Ctrl / ⌘ + Alt / ⌥ + Enter** to the right. Tabs in the sidebars
+do not count. Turn it off in Settings → Jet → Open & keys → *Switch to
+opened tab*. Each part, numbered: [the reference](reference.md#already-open-in-a-tab).
 
 ### Open to the right
 ![Open to the right](media/open-split.webp)

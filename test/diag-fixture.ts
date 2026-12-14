@@ -69,6 +69,7 @@ export const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({
 	scopes: { count: 4, sizes: [120, 2300, 48, 410], names: null },
 	settings: {
 		newTab: false,
+		switchTab: true,
 		preview: true,
 		excerpts: true,
 		fixKeys: true,

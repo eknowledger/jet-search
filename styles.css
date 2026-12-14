@@ -204,6 +204,54 @@
 	color: var(--text-faint);
 }
 
+/* A result already open in a tab: a tab icon and "Already open", at the end of the second line. */
+.jet-open {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-left: auto;
+	flex: none;
+	color: var(--text-accent);
+}
+
+.jet-more + .jet-open {
+	margin-left: 6px;
+}
+
+.jet-open.has-count {
+	gap: 10px;
+}
+
+.jet-open-ico {
+	position: relative;
+	display: inline-flex;
+}
+
+.jet-open-ico .svg-icon {
+	width: 13px;
+	height: 13px;
+}
+
+/* Open in two tabs or more: the count on the icon's corner, as an app badge. */
+.jet-open-n {
+	position: absolute;
+	/* Its ring stays inside the line, which clips what overflows it. */
+	top: -1px;
+	right: -7px;
+	min-width: 11px;
+	height: 11px;
+	padding: 0 2px;
+	box-sizing: border-box;
+	border-radius: 6px;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-size: 8px;
+	font-weight: 700;
+	line-height: 11px;
+	text-align: center;
+	box-shadow: 0 0 0 1.5px var(--background-primary);
+}
+
 .jet-l3 {
 	margin-top: 3px;
 	font-size: 13px;

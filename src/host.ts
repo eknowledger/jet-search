@@ -8,6 +8,7 @@ import {
 	Notice,
 	TFile,
 	TFolder,
+	type WorkspaceLeaf,
 } from "obsidian";
 import { type JetData, groupRecents, rememberSearch } from "./data";
 import { age, crumb, titleOf } from "./modal/format";
@@ -51,6 +52,9 @@ import { undoNotice } from "./files/ui/undo";
 import { openWay } from "./files/ui/open";
 import { fileLines, listedView, missingView } from "./files/ui/explain-file";
 import type { View } from "./explain/view";
+import { chooseTab } from "./tabs/choose";
+import { hereOf, tabFacts } from "./tabs/leaves";
+import { type OpenTabs, TabWatch } from "./tabs/watch";
 
 /** The icon for a note, by its `type` property: email, project, otherwise a page. */
 export const iconOf = (app: App, file: TFile): string => {
@@ -87,6 +91,11 @@ const PREVIEW_ROWS = 8;
 
 /** Notes listed for a scope with nothing typed. */
 const SCOPE_RECENTS = 50;
+
+/** ↵ on a result already open in another tab (Switch to opened tab), in its hint and the ⌘K panel. */
+const SWITCH_TAB = "Switch to tab";
+/** The ⌘K panel's first action: what ↵ does on the result. */
+const openLabel = (switchTab: boolean): string => (switchTab ? SWITCH_TAB : "Open");
 
 /** A scope and its text as a recent search: the explicit form, so choosing it applies the scope again. */
 export const scopedSearch = (name: string, text: string): string =>
@@ -179,6 +188,11 @@ export class JetHost implements ModalHost {
 				else if (id === "retry") await api.retry([path]);
 			},
 		};
+	}
+
+	/** The results already open in a tab, while Switch to opened tab is on; read only while Jet is open. */
+	openTabs(): OpenTabs | null {
+		return this.data().settings.switchTab ? new TabWatch(this.app) : null;
 	}
 
 	/** Notes whose name has every word typed, names that start with them first, then the newest. */
@@ -426,10 +440,13 @@ export class JetHost implements ModalHost {
 	filesSearch: FilesSearch | null = null;
 	filesApi: FilesApi | null = null;
 
-	/** The ⌘K panel's actions on a file: open it, copy, reveal, explain, Never index (its name stays searchable). */
-	private fileActions(): NoteAction[] {
+	/**
+	 * The ⌘K panel's actions on a file: open it, copy, reveal, explain, Never index (its name stays
+	 * searchable). `switchTab`: ↵ brings another tab forward, so the first reads as ↵'s hint does.
+	 */
+	private fileActions(switchTab: boolean): NoteAction[] {
 		return [
-			{ id: "open", label: "Open", icon: "file", key: this.lab("open"), group: 0 },
+			{ id: "open", label: openLabel(switchTab), icon: "file", key: this.lab("open"), group: 0 },
 			{
 				id: "other",
 				label: this.newTab() ? "Open in the same tab" : "Open in new tab",
@@ -466,15 +483,15 @@ export class JetHost implements ModalHost {
 		];
 	}
 
-	/** The ⌘K panel's actions on a note, with their keys. */
-	actions(path: string): NoteAction[] {
+	/** The ⌘K panel's actions on a note, with their keys; `switchTab` as for a file's. */
+	actions(path: string, switchTab = false): NoteAction[] {
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) return [];
-		if (file.extension !== "md") return this.fileActions();
+		if (file.extension !== "md") return this.fileActions(switchTab);
 		const backlinks = Object.values(this.app.metadataCache.resolvedLinks ?? {}).filter((t) => path in t).length;
 		const tab = this.newTab();
 		return [
-			{ id: "open", label: "Open", icon: "file", key: this.lab("open"), group: 0 },
+			{ id: "open", label: openLabel(switchTab), icon: "file", key: this.lab("open"), group: 0 },
 			{
 				id: "other",
 				label: tab ? "Open in the same tab" : "Open in new tab",
@@ -563,21 +580,18 @@ export class JetHost implements ModalHost {
 				return false;
 			}
 			case "backlinks":
-				void this.app.workspace
-					.getLeaf(this.newTab() ? "tab" : false)
-					.openFile(file)
+				void this.show(file)
 					.then(() =>
 						(
 							this.app as unknown as { commands?: { executeCommandById(id: string): boolean } }
 						).commands?.executeCommandById("backlink:open-backlinks"),
-					);
+					)
+					.catch((e: unknown) => fail("note.open", "Jet Search: the note could not be opened", e));
 				return true;
 			case "in-note":
-				// As any opening: a new tab when that is your setting.
-				void this.app.workspace
-					.getLeaf(this.newTab() ? "tab" : false)
-					.openFile(file)
-					.then(() => this.inNote?.(file));
+				void this.show(file)
+					.then(() => this.inNote?.(file))
+					.catch((e: unknown) => fail("note.open", "Jet Search: the note could not be opened", e));
 				return true;
 			case "move":
 				new MoveModal(this.app, file, this.scopeAccess?.all() ?? []).open();
@@ -1045,17 +1059,33 @@ export class JetHost implements ModalHost {
 		}
 		const ws = this.app.workspace;
 		const where = how === "split" ? "split" : (how === "other") !== this.newTab() ? "tab" : false;
+		// Already open in a tab (Switch to opened tab): ↵ goes to that tab, and to the hit there.
+		const { tab, forward } = this.openTab(path, how);
+		const page = at && "page" in at ? at.page : 0;
 		if (file.extension !== "md") {
-			this.openFile(file, where, at && "page" in at ? at.page : 0);
+			if (!tab) {
+				this.openFile(file, where, page);
+				return;
+			}
+			void (async () => {
+				await forward();
+				if (page > 0) await tab.openFile(file, { eState: { subpath: `#page=${page}` } });
+			})().catch((e: unknown) => fail("file.open", "Jet Search: the file could not be opened", e));
 			return;
 		}
-		const leaf = how === "split" ? ws.getLeaf("split") : ws.getLeaf(where);
+		const leaf = tab ?? (how === "split" ? ws.getLeaf("split") : ws.getLeaf(where));
 		void (async () => {
+			await forward();
 			// At the hit, as Obsidian's own search opens a match: the line scrolled to, then selected.
 			let pos: { line: number; ch: number; len: number } | null = at && "line" in at ? at : null;
 			if (at && "page" in at) pos = null;
 			if (at && "offset" in at) {
-				const text = await this.app.vault.cachedRead(file);
+				// A tab that shows the note: its editor's text, newer than the saved file while you type.
+				const shown =
+					tab?.view instanceof MarkdownView && tab.view.file?.path === file.path
+						? tab.view.editor.getValue()
+						: null;
+				const text = shown ?? (await this.app.vault.cachedRead(file));
 				const before = text.slice(0, Math.min(at.offset, text.length));
 				pos = {
 					line: before.split("\n").length - 1,
@@ -1063,6 +1093,8 @@ export class JetHost implements ModalHost {
 					len: at.len,
 				};
 			}
+			// A tab that already shows the note, with no hit to go to: it stays as it is.
+			if (tab && !pos) return;
 			await leaf.openFile(file, pos ? { eState: { line: pos.line } } : undefined);
 			const view = leaf.view as unknown as {
 				getMode?: () => string;
@@ -1078,6 +1110,40 @@ export class JetHost implements ModalHost {
 				view.editor.scrollIntoView({ from, to }, true);
 			}
 		})().catch((e: unknown) => fail("note.open", "Jet Search: the note could not be opened", e));
+	}
+
+	/**
+	 * The tab ↵ goes to for `path` when it is already open (Switch to opened tab), read now, and how to bring
+	 * it forward and make it the active one. Null with the setting off (the tabs are not read at all), for
+	 * ⌘↵ and ⌘⌥↵ (they ask for another view), or when no tab shows it.
+	 */
+	private openTab(path: string, how: OpenHow): { tab: WorkspaceLeaf | null; forward: () => Promise<void> } {
+		const ws = this.app.workspace;
+		const on = this.data().settings.switchTab;
+		const here = hereOf(this.app);
+		const tab = chooseTab(on ? tabFacts(this.app) : [], path, here, how, on);
+		const forward = async (): Promise<void> => {
+			if (!tab) return;
+			// Shown in its tab group and loaded (a deferred tab), its window to the front; for the tab you
+			// are in, nothing changes. Awaited first, the tab you are in too: Jet's window puts focus back
+			// where it was as it closes (a sidebar's search box, say), so focus moves only after that.
+			await ws.revealLeaf(tab);
+			// Then focused: what runs next (a hit selected, the in-note search, the backlinks command) works
+			// on the active view.
+			ws.setActiveLeaf(tab, { focus: true });
+		};
+		return { tab, forward };
+	}
+
+	/**
+	 * A note made the active one, for an action that then works on it (its backlinks, a search in it): the
+	 * tab ↵ would switch to when it is already open, else opened as ↵ opens it (a new tab when that is your
+	 * setting).
+	 */
+	private async show(file: TFile): Promise<void> {
+		const { tab, forward } = this.openTab(file.path, "default");
+		if (tab) return forward();
+		await this.app.workspace.getLeaf(this.newTab() ? "tab" : false).openFile(file);
 	}
 
 	/**
@@ -1140,7 +1206,7 @@ export class JetHost implements ModalHost {
 		// A file selected: open at its page, more pages with ⇥, and the layout switch.
 		if (state.file && !scoped)
 			return [
-				[k("open"), "Open at page"],
+				[k("open"), state.switchTab ? SWITCH_TAB : "Open at page"],
 				[k("openOther"), this.newTab() ? "Same tab" : "New tab"],
 				...(state.morePages ? [[k("accept"), "More pages"] as [string, string]] : []),
 				[k("copyLink"), "Copy link"],
@@ -1162,16 +1228,18 @@ export class JetHost implements ModalHost {
 		const t = text.trim();
 		const short = t.length > 18 ? `${t.slice(0, 17)}…` : t;
 		const tab = this.newTab() ? "Same tab" : "New tab";
+		// ↵ on a result open in another tab brings that tab forward.
+		const open = openLabel(!!state.switchTab);
 		const k = (a: KeyAction): string => this.lab(a);
 		// Widen (⇧⇧) follows your double tap; with none, it is not offered as a key.
 		const tap = tapLabel(this.data().settings.tapKey);
 		const widen = (label: string): Array<[string, string]> => (tap ? [[tap, label]] : []);
 		if (state.chip && state.auto)
-			return [["⌫", "Undo scope"], [k("open"), "Open"], [k("openOther"), tab], ...widen("Widen")];
+			return [["⌫", "Undo scope"], [k("open"), open], [k("openOther"), tab], ...widen("Widen")];
 		if (state.widened)
 			return [
 				...widen(`Back to ${state.widened}`),
-				[k("open"), "Open"],
+				[k("open"), open],
 				[k("openOther"), tab],
 				[k("insertLink"), "Insert link"],
 			];
@@ -1179,7 +1247,7 @@ export class JetHost implements ModalHost {
 			return [
 				[k("accept"), "Next scope"],
 				[k("back"), "Back"],
-				[k("open"), "Open"],
+				[k("open"), open],
 				["⌫", `Remove ${state.chip}`],
 				...widen("Widen"),
 			];
@@ -1187,19 +1255,19 @@ export class JetHost implements ModalHost {
 			return [
 				["⌫", `Remove ${state.chip} (it returns as text)`],
 				["Esc", "Keep it"],
-				[k("open"), "Open"],
+				[k("open"), open],
 			];
 		if (state.chip)
 			return t
 				? [
-						[k("open"), "Open"],
+						[k("open"), open],
 						[k("openOther"), tab],
 						[k("create"), `Create in ${state.create ?? state.chip}`],
 						["⌫", `Remove ${state.chip}`],
 						...widen("Widen"),
 					]
 				: [
-						[k("open"), "Open"],
+						[k("open"), open],
 						["↑↓", "Choose"],
 						["⌫", `Remove ${state.chip}`],
 						["Esc", "Clear"],
@@ -1208,21 +1276,21 @@ export class JetHost implements ModalHost {
 		if (named)
 			return [
 				[k("accept"), `Search in ${named}`],
-				[k("open"), "Open"],
+				[k("open"), open],
 				[k("openOther"), tab],
 				[k("insertLink"), "Insert link"],
 				state.hint ? [k("create"), `Create “${short}”`] : [k("preview"), "Preview"],
 			];
 		return t
 			? [
-					[k("open"), "Open"],
+					[k("open"), open],
 					[k("openOther"), tab],
 					[k("insertLink"), "Insert link"],
 					[k("create"), `Create “${short}”`],
 					[k("preview"), "Preview"],
 				]
 			: [
-					[k("open"), "Open"],
+					[k("open"), open],
 					["↑↓", "Choose"],
 					[k("copyLink"), "Copy link"],
 					// With filters on, the first Esc clears them.

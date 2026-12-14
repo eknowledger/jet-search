@@ -140,6 +140,7 @@ export const collect = (plugin: JetSearchPlugin, now = Date.now(), opts: ReportO
 		},
 		settings: {
 			newTab: s.newTab,
+			switchTab: s.switchTab,
 			preview: s.preview,
 			excerpts: s.excerpts,
 			fixKeys: s.fixKeys,

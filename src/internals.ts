@@ -1,4 +1,4 @@
-import type { App, SettingPage } from "obsidian";
+import type { App, SettingPage, WorkspaceLeaf } from "obsidian";
 
 /** The few undocumented Obsidian internals Jet touches, typed loosely and always optional. */
 type Internals = {
@@ -82,6 +82,12 @@ export const tapOwnerElsewhere = (app: App, key: string): string | null => {
 };
 
 export const tapOwnedElsewhere = (app: App, key: string): boolean => tapOwnerElsewhere(app, key) !== null;
+
+/** When a tab was last active, in ms (Obsidian sets it on each focus); 0 when not known. Internal API. */
+export const leafActiveTime = (leaf: WorkspaceLeaf): number => {
+	const t = (leaf as unknown as { activeTime?: unknown }).activeTime;
+	return typeof t === "number" && Number.isFinite(t) ? t : 0;
+};
 
 /** The internals Jet relies on, each with how to tell it is there. The support info lists which are missing. */
 const PROBES: ReadonlyArray<readonly [string, (i: Internals) => boolean]> = [

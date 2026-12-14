@@ -268,6 +268,10 @@ export class Vault {
 		return { off: () => set.delete(callback) };
 	}
 
+	offref(ref: EventRef): void {
+		ref.off();
+	}
+
 	listenerCount(): number {
 		let n = 0;
 		for (const set of this.listeners.values()) n += set.size;
@@ -282,6 +286,8 @@ export class Vault {
 
 export class Workspace {
 	readonly layoutReadyCallbacks: (() => void)[] = [];
+	readonly leftSplit = { side: "left" };
+	readonly rightSplit = { side: "right" };
 	lastOpen: string[] = [];
 	readonly opened: Array<{ path: string; how: unknown }> = [];
 	readonly triggered: string[] = [];
@@ -306,12 +312,22 @@ export class Workspace {
 		return { openFile: (f: TFile) => (this.opened.push({ path: f.path, how }), Promise.resolve()) };
 	}
 
+	iterateAllLeaves(_callback: (leaf: unknown) => void): void {}
+
+	getMostRecentLeaf(): unknown {
+		return null;
+	}
+
 	onLayoutReady(callback: () => void): void {
 		this.layoutReadyCallbacks.push(callback);
 	}
 
 	on(_name: string, _callback: Listener): EventRef {
 		return { off: () => {} };
+	}
+
+	offref(ref: EventRef): void {
+		ref.off();
 	}
 }
 
@@ -339,7 +355,12 @@ export const getAllTags = (cache: { tags?: Array<{ tag: string }>; frontmatter?:
 export const parseFrontMatterAliases = (fm: { aliases?: string[] } | null | undefined): string[] | null =>
 	fm?.aliases ?? null;
 
-export class MarkdownView {}
+export class FileView {
+	navigation = true;
+	file: TFile | null = null;
+}
+
+export class MarkdownView extends FileView {}
 
 export const normalizePath = (p: string): string => p.replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
 

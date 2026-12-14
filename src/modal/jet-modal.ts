@@ -22,6 +22,7 @@ import {
 	subRows,
 } from "../files/ui/layout";
 import type { Kind, KindWant } from "../files/ui/kinds";
+import type { OpenTabs } from "../tabs/watch";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
 
@@ -178,6 +179,8 @@ export type HintState = {
 	files?: FilesLayout;
 	/** The selected file has other pages with the words (⇥ shows them). */
 	morePages?: true;
+	/** The selected result is open in another tab: ↵ switches to it. */
+	switchTab?: true;
 };
 
 /** Result order. */
@@ -306,8 +309,11 @@ export type ModalHost = {
 	create?(text: string, scope?: string): void;
 	/** False when the list has one order only (the lines of one note): no sort control. */
 	sortable?: boolean;
-	/** The actions on a note (⌘K), each with its key. */
-	actions?(path: string): NoteAction[];
+	/**
+	 * The actions on a note (⌘K), each with its key. `switchTab`: ↵ on it brings another tab forward
+	 * (Switch to opened tab), so the first action reads as ↵'s hint does.
+	 */
+	actions?(path: string, switchTab?: boolean): NoteAction[];
 	/** Run one; true when the modal should close. */
 	act?(id: string, path: string): boolean;
 	/** Open Obsidian's core Search with this query. */
@@ -357,6 +363,8 @@ export type ModalHost = {
 	};
 	/** The hint that files are not searched: Set up Files… (the Files tab) or never again. */
 	filesHint?(what: "setup" | "dismiss"): void;
+	/** Results already open in a tab (Switch to opened tab), for one window; null or absent: off, nothing is read. */
+	openTabs?(): OpenTabs | null;
 	/** Files, while on: this window's layout and its switch, and the Kind menu's counts. */
 	files?: {
 		layout(): FilesLayout;
@@ -444,6 +452,9 @@ export class JetModal extends Modal {
 	private previewKey: string | null = null;
 	private previewTimer: number | null = null;
 	private resize: ResizeObserver | null = null;
+	/** The open tabs while the window is open (Switch to opened tab), and how to stop following them. */
+	private tabs: OpenTabs | null = null;
+	private stopTabs: (() => void) | null = null;
 	/** The footer's key hints: built once, then only their hints change. */
 	private hints!: HintBar;
 	/** What the footer shows now, so that the same hints are not drawn again. */
@@ -497,6 +508,8 @@ export class JetModal extends Modal {
 		all: NoteAction[];
 		shown: NoteAction[];
 		i: number;
+		/** ↵ on it brings another tab forward: its first action reads Switch to tab. */
+		switchTab: boolean;
 	} | null = null;
 	// Autocomplete and fix-it.
 	private ac: Completion | null = null;
@@ -730,6 +743,10 @@ export class JetModal extends Modal {
 			this.filters = [...r.filters];
 			this.pinnedKey = this.chipsKey();
 		}
+		// The open tabs, read once before the first paint; again only when the layout changes or you go to
+		// another tab.
+		this.tabs = this.host.openTabs?.() ?? null;
+		this.stopTabs = this.tabs?.watch(() => this.tabsChanged()) ?? null;
 		this.refresh(true);
 		this.inputEl.focus();
 		// The modal's own window (it may be a popout): its ResizeObserver.
@@ -750,6 +767,9 @@ export class JetModal extends Modal {
 
 	onClose(): void {
 		this.shown = false;
+		this.stopTabs?.();
+		this.stopTabs = null;
+		this.tabs = null;
 		this.resize?.disconnect();
 		if (this.previewTimer !== null) window.clearTimeout(this.previewTimer);
 		this.preview.destroy();
@@ -1734,9 +1754,38 @@ export class JetModal extends Modal {
 		return ctx.measureText(text).width;
 	}
 
+	/**
+	 * The open tabs changed while the window is open (the layout, or the tab you are in): the rows' marks,
+	 * the ↵ hint and, with the ⌘K panel open, its first action follow them.
+	 */
+	private tabsChanged(): void {
+		const tabs = this.tabs;
+		if (!tabs) return;
+		this.entries.forEach((e, i) => {
+			const el = this.pool[i];
+			if (el && e.type === "item") openMark(el, e, tabs.count(e.path));
+		});
+		const a = this.actPanel;
+		if (!a) {
+			this.footer(this.inputEl.value);
+			return;
+		}
+		// The panel's first action reads as ↵ does: asked again only when that flips.
+		const switchTab = tabs.switches(a.path);
+		if (switchTab === a.switchTab) return;
+		a.switchTab = switchTab;
+		const now = this.host.actions?.(a.path, switchTab).find((x) => x.id === "open");
+		if (!now) return;
+		const picked = a.shown[a.i]?.id;
+		a.all = a.all.map((x) => (x.id === "open" ? now : x));
+		// Filtered again by what is typed (the new label may match it or not), the same action kept selected.
+		this.filterActions(picked);
+	}
+
 	private hintState(): HintState {
 		const st = this.scopeHints();
 		const e = this.entries[this.selected];
+		if (e?.type === "item" && this.tabs?.switches(e.path)) st.switchTab = true;
 		if (e?.type === "item" && e.file) {
 			st.file = true;
 			if (e.file.sub || subRows(e as FileItem).length) st.morePages = true;
@@ -1827,7 +1876,7 @@ export class JetModal extends Modal {
 			: this.fix && !this.typing.suggest
 				? [
 						[this.lab("accept"), `Fix to ${this.fix.key}:`],
-						[this.lab("open"), "Open"],
+						[this.lab("open"), this.hintState().switchTab ? "Switch to tab" : "Open"],
 						["Esc", "Clear"],
 					]
 				: this.host.hints(text, this.hintState());
@@ -1900,6 +1949,7 @@ export class JetModal extends Modal {
 
 	private render(): void {
 		const list = this.listEl;
+		const tabs = this.tabs;
 		this.entries.forEach((e, i) => {
 			let el = this.pool[i];
 			if (!el) {
@@ -1907,6 +1957,9 @@ export class JetModal extends Modal {
 				this.pool[i] = el;
 			} else if (el.parentElement !== list) list.append(el);
 			fillRow(el, e, i, this.rowKeys);
+			// One lookup per row; a row filled anew has no mark to take away.
+			const n = tabs && e.type === "item" ? tabs.count(e.path) : 0;
+			if (n && e.type === "item") openMark(el, e, n);
 		});
 		// Rows beyond this list are kept for reuse, detached.
 		for (let i = this.entries.length; i < this.pool.length; i++) this.pool[i]?.remove();
@@ -2392,7 +2445,8 @@ export class JetModal extends Modal {
 	private openActions(): void {
 		const e = this.entries[this.selected];
 		if (e?.type !== "item" || !this.host.actions) return;
-		const all = [...this.host.actions(e.path)];
+		const switchTab = this.tabs?.switches(e.path) ?? false;
+		const all = [...this.host.actions(e.path, switchTab)];
 		if (!all.length) return;
 		// The layout switch, whenever files are listed: the same as ⌘L.
 		const lay = this.hintState().files;
@@ -2417,7 +2471,7 @@ export class JetModal extends Modal {
 		el.addEventListener("mousedown", (ev) => {
 			if (ev.target !== input) ev.preventDefault();
 		});
-		this.actPanel = { el, input, path: e.path, all, shown: all, i: 0 };
+		this.actPanel = { el, input, path: e.path, all, shown: all, i: 0, switchTab };
 		this.drawActions();
 		this.footerActions();
 		input.focus();
@@ -2430,12 +2484,13 @@ export class JetModal extends Modal {
 		this.footer(this.inputEl.value);
 	}
 
-	private filterActions(): void {
+	/** The actions that match what is typed; the first selected, or `keep` while it is still listed. */
+	private filterActions(keep?: string): void {
 		const a = this.actPanel;
 		if (!a) return;
 		const q = a.input.value.trim().toLowerCase();
 		a.shown = q ? a.all.filter((x) => x.label.toLowerCase().includes(q)) : a.all;
-		a.i = 0;
+		a.i = Math.max(0, keep ? a.shown.findIndex((x) => x.id === keep) : 0);
 		this.drawActions();
 	}
 
@@ -2782,6 +2837,25 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 		if (e.answer) answerHighlight(l3, e.excerpt.text, e.excerpt.marks, e.answer.nums);
 		else highlight(l3, e.excerpt.text, e.excerpt.marks, "jet-mark", "mark");
 	}
+};
+
+/**
+ * A result open in `n` tabs: a tab icon and "Already open" at the end of its second line, with a count
+ * badge on the icon for two or more. Dimmed rows and a file's page rows are not marked. Set again in
+ * place when the layout changes.
+ */
+const openMark = (el: HTMLElement, e: Extract<Entry, { type: "item" }>, n: number): void => {
+	const l2 = el.querySelector<HTMLElement>(".jet-l2");
+	l2?.querySelector(".jet-open")?.remove();
+	if (!l2 || n < 1 || e.dim || e.file?.sub) return;
+	const m = l2.createSpan({
+		cls: `jet-open${n > 1 ? " has-count" : ""}`,
+		attr: { "aria-label": n > 1 ? `Already open in ${n} tabs` : "Already open in a tab" },
+	});
+	const ico = m.createSpan({ cls: "jet-open-ico" });
+	setIcon(ico, "app-window");
+	if (n > 1) ico.createSpan({ cls: "jet-open-n", text: n > 99 ? "99+" : String(n) });
+	m.createSpan({ cls: "jet-open-t", text: "Already open" });
 };
 
 /**
