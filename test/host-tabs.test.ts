@@ -1,98 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { App, FileView, MarkdownView, TFile } from "obsidian";
-import { type JetData, normalizeData } from "../src/data";
-import { JetHost } from "../src/host";
+import { App, TFile } from "obsidian";
+import type { JetData } from "../src/data";
 import { type Entry, JetModal } from "../src/modal/jet-modal";
-import type { Search } from "../src/search";
-
-const KITCHEN = "Projects/Kitchen Renovation.md";
-const TILES = "Projects/Floor tiles.md";
-const MANUAL = "Manuals/Oven.pdf";
-const MAIN_WIN = { name: "main window" };
-const POP_WIN = { name: "pop-out" };
-const SAVED = "Intro\nThe tiles for the floor\n";
-
-/** A tab: what it shows, its window, and what was asked of it. */
-class Leaf {
-	readonly calls: string[] = [];
-	/** The editor's text: the saved file's, or more when typed and not saved yet. */
-	buffer = SAVED;
-	readonly isDeferred = false;
-	readonly view: FileView & {
-		getMode: () => string;
-		editor: { setSelection(a: unknown, b: unknown): void; scrollIntoView(): void; getValue(): string };
-	};
-	constructor(
-		path: string,
-		readonly win: unknown = MAIN_WIN,
-		readonly activeTime = 0,
-	) {
-		const v = new MarkdownView() as Leaf["view"];
-		v.file = new TFile(path);
-		v.getMode = () => "source";
-		v.editor = {
-			setSelection: (a, b) => void this.calls.push(`select ${JSON.stringify([a, b])}`),
-			scrollIntoView: () => {},
-			getValue: () => this.buffer,
-		};
-		this.view = v;
-	}
-	getRoot(): unknown {
-		return { r: "root" };
-	}
-	getContainer(): { win: unknown } {
-		return { win: this.win };
-	}
-	getViewState(): { type: string; state: Record<string, unknown> } {
-		return { type: "markdown", state: { file: this.view.file?.path } };
-	}
-	openFile(f: TFile, state?: unknown): Promise<void> {
-		this.calls.push(`openFile ${f.path}${state ? ` ${JSON.stringify(state)}` : ""}`);
-		return Promise.resolve();
-	}
-}
-
-/** Jet's host over a workspace with these tabs; `here` is the tab you are in. */
-const setup = (leaves: Leaf[], here: Leaf | null, settings: Partial<JetData["settings"]> = {}) => {
-	const app = new App();
-	for (const p of [KITCHEN, TILES, MANUAL]) app.vault.files.set(p, new TFile(p));
-	app.vault.cachedRead = async () => SAVED;
-	const asked: string[] = [];
-	const ws = app.workspace as unknown as Record<string, unknown>;
-	ws.iterateAllLeaves = (cb: (l: Leaf) => void) => leaves.forEach(cb);
-	ws.getMostRecentLeaf = () => here;
-	ws.revealLeaf = async (l: Leaf) => void asked.push(`reveal ${leaves.indexOf(l)}`);
-	// The active view: the tab you are in, or a sidebar when focus is there; what an action then works on.
-	const focus = { leaf: here as Leaf | null };
-	const SIDEBAR = new Leaf(TILES);
-	// As Jet's window does as it closes, right after a result is opened or an action runs (before anything
-	// they wait for): focus back where it was when Jet opened, here a sidebar's search box.
-	const closeFromSidebar = () => void (focus.leaf = SIDEBAR);
-	ws.setActiveLeaf = (l: Leaf, p: unknown) => {
-		focus.leaf = l;
-		asked.push(`activate ${leaves.indexOf(l)} ${JSON.stringify(p)}`);
-	};
-	const newLeaf = new Leaf("");
-	ws.getLeaf = (how: unknown) => {
-		asked.push(`getLeaf ${String(how)}`);
-		return newLeaf;
-	};
-	ws.openLinkText = async (link: string, _from: string, how: unknown) =>
-		void asked.push(`openLinkText ${link} ${String(how)}`);
-	const data = normalizeData({ settings });
-	const host = new JetHost(
-		app as never,
-		() => data,
-		() => {},
-		() => data.settings.newTab,
-		() => ({}) as Search,
-	);
-	return { host, asked, newLeaf, data, app, focus, leaves, SIDEBAR, closeFromSidebar };
-};
+import { KITCHEN, Leaf, MAIN_WIN, MANUAL, POP_WIN, settle, setup, TILES } from "./host-workspace";
 
 const setupWithApp = setup;
-
-const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe("↵ on a result already open in a tab", () => {
 	it("brings that tab forward and opens nothing new", async () => {
