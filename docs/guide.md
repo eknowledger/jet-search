@@ -363,7 +363,9 @@ goes to the next, **Ctrl / ⌘ + Shift + G** to the previous.
 A result that is open in a tab says **Already open** at the end of its second line, by a tab icon; open in
 two tabs or more, the icon carries their count. **Enter** then brings that tab forward, in a pop-out window
 too, and goes to the hit there: the footer reads **Switch to tab**. If the tab you are in shows the note,
-Enter stays there. **Ctrl / ⌘ + Enter** and **Ctrl / ⌘ + Alt / ⌥ + Enter** still open another view. Tabs in
+Enter stays there. In the note's actions (**Ctrl / ⌘ + K**), the first one reads **Switch to tab** too, and
+*Show backlinks* and *Search in this note* go to that tab rather than open the note again.
+**Ctrl / ⌘ + Enter** and **Ctrl / ⌘ + Alt / ⌥ + Enter** still open another view. Tabs in
 the sidebars do not count. Turn it off in Settings → Open & keys → *Switch to opened tab*.
 
 ### Open to the right

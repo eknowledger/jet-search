@@ -194,6 +194,54 @@ describe("↵ on a result already open in a tab", () => {
 	});
 });
 
+describe("⌘K's Search in this note and Show backlinks on a note already open in a tab", () => {
+	/** The host with the in-note search and the backlinks command recorded in `asked`. */
+	const withActions = (tabs: Leaf[], here: Leaf | null, settings: Partial<JetData["settings"]> = {}) => {
+		const s = setup(tabs, here, settings);
+		s.host.inNote = (f) => void s.asked.push(`in-note ${f.path}`);
+		(s.app as unknown as Record<string, unknown>).commands = {
+			executeCommandById: (id: string) => s.asked.push(`command ${id}`) > 0,
+		};
+		return s;
+	};
+
+	for (const [id, after] of [
+		["in-note", `in-note ${KITCHEN}`],
+		["backlinks", "command backlink:open-backlinks"],
+	] as const) {
+		it(`${id}: brings that tab forward, then runs there, and leaves the current tab as it is`, async () => {
+			const tabs = [new Leaf(TILES), new Leaf(KITCHEN)];
+			const { host, asked, newLeaf } = withActions(tabs, tabs[0] ?? null);
+			expect(host.act(id, KITCHEN)).toBe(true);
+			await settle();
+			expect(asked).toEqual(["reveal 1", 'activate 1 {"focus":true}', after]);
+			expect([tabs[0]?.calls, tabs[1]?.calls, newLeaf.calls]).toEqual([[], [], []]);
+		});
+
+		it(`${id}: runs in the current tab when it shows the note, even with new tabs on`, async () => {
+			const tabs = [new Leaf(KITCHEN), new Leaf(TILES)];
+			const { host, asked, newLeaf } = withActions(tabs, tabs[0] ?? null, { newTab: true });
+			host.act(id, KITCHEN);
+			await settle();
+			expect(asked).toEqual([after]);
+			expect(newLeaf.calls).toEqual([]);
+		});
+
+		it(`${id}: opens the note as before when no tab shows it, or with the setting off`, async () => {
+			for (const [tabs, settings] of [
+				[[new Leaf(TILES)], {}],
+				[[new Leaf(TILES), new Leaf(KITCHEN)], { switchTab: false }],
+			] as const) {
+				const { host, asked, newLeaf } = withActions([...tabs], tabs[0] ?? null, settings);
+				host.act(id, KITCHEN);
+				await settle();
+				expect(asked).toEqual(["getLeaf false", after]);
+				expect(newLeaf.calls).toEqual([`openFile ${KITCHEN}`]);
+			}
+		});
+	}
+});
+
 describe("⌘K's first action on a result open in another tab", () => {
 	it("reads Switch to tab in place of Open, for a note and for a file", () => {
 		const { host } = setup([], null);

@@ -8,6 +8,7 @@ import {
 	Notice,
 	TFile,
 	TFolder,
+	type WorkspaceLeaf,
 } from "obsidian";
 import { type JetData, groupRecents, rememberSearch } from "./data";
 import { age, crumb, titleOf } from "./modal/format";
@@ -579,21 +580,18 @@ export class JetHost implements ModalHost {
 				return false;
 			}
 			case "backlinks":
-				void this.app.workspace
-					.getLeaf(this.newTab() ? "tab" : false)
-					.openFile(file)
+				void this.show(file)
 					.then(() =>
 						(
 							this.app as unknown as { commands?: { executeCommandById(id: string): boolean } }
 						).commands?.executeCommandById("backlink:open-backlinks"),
-					);
+					)
+					.catch((e: unknown) => fail("note.open", "Jet Search: the note could not be opened", e));
 				return true;
 			case "in-note":
-				// As any opening: a new tab when that is your setting.
-				void this.app.workspace
-					.getLeaf(this.newTab() ? "tab" : false)
-					.openFile(file)
-					.then(() => this.inNote?.(file));
+				void this.show(file)
+					.then(() => this.inNote?.(file))
+					.catch((e: unknown) => fail("note.open", "Jet Search: the note could not be opened", e));
 				return true;
 			case "move":
 				new MoveModal(this.app, file, this.scopeAccess?.all() ?? []).open();
@@ -1061,17 +1059,8 @@ export class JetHost implements ModalHost {
 		}
 		const ws = this.app.workspace;
 		const where = how === "split" ? "split" : (how === "other") !== this.newTab() ? "tab" : false;
-		// Already open in a tab (Switch to opened tab): ↵ goes to that tab, read now, and to the hit there.
-		// Off, the tabs are not read at all.
-		const on = this.data().settings.switchTab;
-		const here = hereOf(this.app);
-		const tab = chooseTab(on ? tabFacts(this.app) : [], path, here, how, on);
-		const forward = async (): Promise<void> => {
-			if (!tab || tab === here.leaf) return;
-			// Shown in its tab group and loaded (a deferred tab), its window to the front, then focused.
-			await ws.revealLeaf(tab);
-			ws.setActiveLeaf(tab, { focus: true });
-		};
+		// Already open in a tab (Switch to opened tab): ↵ goes to that tab, and to the hit there.
+		const { tab, forward } = this.openTab(path, how);
 		const page = at && "page" in at ? at.page : 0;
 		if (file.extension !== "md") {
 			if (!tab) {
@@ -1121,6 +1110,35 @@ export class JetHost implements ModalHost {
 				view.editor.scrollIntoView({ from, to }, true);
 			}
 		})().catch((e: unknown) => fail("note.open", "Jet Search: the note could not be opened", e));
+	}
+
+	/**
+	 * The tab ↵ goes to for `path` when it is already open (Switch to opened tab), read now, and how to bring
+	 * it forward. Null with the setting off (the tabs are not read at all) or when no tab shows it.
+	 */
+	private openTab(path: string, how: OpenHow): { tab: WorkspaceLeaf | null; forward: () => Promise<void> } {
+		const ws = this.app.workspace;
+		const on = this.data().settings.switchTab;
+		const here = hereOf(this.app);
+		const tab = chooseTab(on ? tabFacts(this.app) : [], path, here, how, on);
+		const forward = async (): Promise<void> => {
+			if (!tab || tab === here.leaf) return;
+			// Shown in its tab group and loaded (a deferred tab), its window to the front, then focused.
+			await ws.revealLeaf(tab);
+			ws.setActiveLeaf(tab, { focus: true });
+		};
+		return { tab, forward };
+	}
+
+	/**
+	 * A note made the active one, for an action that then works on it (its backlinks, a search in it): the
+	 * tab ↵ would switch to when it is already open, else opened as ↵ opens it (a new tab when that is your
+	 * setting).
+	 */
+	private async show(file: TFile): Promise<void> {
+		const { tab, forward } = this.openTab(file.path, "default");
+		if (tab) return forward();
+		await this.app.workspace.getLeaf(this.newTab() ? "tab" : false).openFile(file);
 	}
 
 	/**
