@@ -418,7 +418,7 @@ Give the results number keys in Settings → Jet → Open & keys → *Keys in Je
 results* and press a modifier (Ctrl, ⌘ or Option on a Mac; Ctrl or Alt elsewhere). It is off until you do.
 The rows in view are then numbered from the top, headers skipped, the key at the end of each row's second
 line. Type `kitchen` and press **⌃3**: the third row opens, as Enter would open it, in the tab it is
-already open in if it is. Scroll and the numbers follow, so **⌃1** is always the top row you can see. With
+already open in if it is. Scroll and the numbers follow once the list stops, so **⌃1** is always the top row you can see. With
 ⌘, Jet's window takes ⌘1–9 while it is open, so Obsidian's tabs do not move. A digit without the modifier
 types as usual.
 

@@ -108,7 +108,7 @@ With two scopes or more on, the list also offers *Notes in all scopes* or *Notes
 
 Once *Open the first nine results* has a modifier (Settings → Open & keys → *Keys in Jet*), the result
 rows in view are numbered from the top, headers skipped, and each shows its key at the end of its second
-line: ⌃1, ⌃2, up to ⌃9. Scroll and the numbers follow: ⌃1 is always the top row you can see. A row more than
+line: ⌃1, ⌃2, up to ⌃9. Scroll and the numbers follow once the list stops: ⌃1 is always the top row you can see. A row more than
 half out of view, or under the Files line, is not counted. A phone shows no numbers, as it shows no key
 hints.
 

@@ -7,6 +7,7 @@ import { App, type Modifier, Platform } from "obsidian";
 import { findFilters } from "../src/filters/filter";
 import { keyMap } from "../src/keys/keymap";
 import { type Entry, JetModal, type ModalHost, type OpenHow } from "../src/modal/jet-modal";
+import { SETTLE_MS } from "../src/modal/nth-rows";
 import type { OpenTabs } from "../src/tabs/watch";
 
 type Item = Extract<Entry, { type: "item" }>;
@@ -102,11 +103,14 @@ const layout = (view = 600, scroll = 0, heights: Record<string, number> = {}): v
 		y += h;
 	}
 };
-const scrolled = (view: number, scroll: number): Promise<void> => {
+/** Scrolled to `scroll`, and stopped there. */
+const scrolled = async (view: number, scroll: number): Promise<void> => {
 	layout(view, scroll);
 	list().dispatchEvent(new Event("scroll"));
-	return frame();
+	await sleep(SETTLE_MS + 30);
+	await frame();
 };
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const frame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => r()));
 const press = (m: JetModal, key: string, mods: Modifier[] = []): boolean =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
@@ -228,6 +232,23 @@ describe("the numbers on the rows", () => {
 		await frame();
 		expect(numbers().map(([, n]) => n)).toEqual(["⌥1", "⌥2", "⌥3", "⌥4", "⌥5", "⌥6", "⌥7", "⌥8", "⌥9"]);
 		expect(numbers().at(-1)?.[0]).toBe("Decision — induction or gas");
+	});
+
+	it("stay on their rows while the list scrolls, and follow once it stops", async () => {
+		setup(KITCHEN, "Ctrl");
+		layout(300);
+		await frame();
+		const before = numbers();
+		for (const y of [40, 80, 118]) {
+			layout(300, y);
+			list().dispatchEvent(new Event("scroll"));
+			await sleep(SETTLE_MS / 3);
+			await frame();
+		}
+		expect(numbers()).toEqual(before);
+		await sleep(SETTLE_MS + 30);
+		await frame();
+		expect(numbers()[0]).toEqual(["Shopping list — kitchen", "⌃1"]);
 	});
 
 	it("follow the scroll: the top row in view is 1 again", async () => {

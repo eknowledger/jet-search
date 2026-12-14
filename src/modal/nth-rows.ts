@@ -1,10 +1,12 @@
 /**
  * The number keys in Jet's window: the result rows in view, from the top, each numbered on its second
  * line (headers and the other rows are skipped, nine at most). Counted once a frame after the rows are
- * drawn, the list scrolls or changes size: the positions are read in one pass, then the numbers written,
- * and only the rows whose number changed are touched. A key press counts again first, so it opens what
- * is in view at that moment. Made only while the key is set: without it the rows are drawn as before.
- * On a phone the numbers are not shown (its hints are not either); the keys still work with a keyboard.
+ * drawn or the list changes size, and once a scroll has stopped: the positions are read in one pass, then
+ * the numbers written, and only the rows whose number changed are touched. While the list scrolls nothing
+ * is written (new numbers on moving rows cost each frame about as much as the scroll itself). A key press
+ * counts again first, so it opens what is in view at that moment. Made only while the key is set: without
+ * it the rows are drawn as before. On a phone the numbers are not shown (its hints are not either); the
+ * keys still work with a keyboard.
  */
 
 import { type Modifier, Platform, type Scope } from "obsidian";
@@ -23,6 +25,8 @@ export type NthList = {
 /** A row is in view when half of it or more is. */
 const SHOWN = 0.5;
 const MAX = 9;
+/** A scroll has stopped when no scroll came for this long. */
+export const SETTLE_MS = 90;
 
 export class NthRows {
 	private frame = 0;
@@ -36,6 +40,9 @@ export class NthRows {
 	private readonly labels: readonly string[];
 	private readonly shown = !Platform.isPhone;
 	private done = false;
+	/** When the list last scrolled, and the wait for it to stop. */
+	private scrolled = 0;
+	private settle = 0;
 
 	constructor(
 		private readonly el: HTMLElement,
@@ -44,7 +51,7 @@ export class NthRows {
 	) {
 		this.labels = Array.from({ length: MAX }, (_, k) => nthLabel(mod, k + 1));
 		this.win = el.win;
-		el.addEventListener("scroll", this.later, { passive: true });
+		el.addEventListener("scroll", this.onScroll, { passive: true });
 		const RO = (this.win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
 		// Its answer comes after the frame's own callbacks, with the new sizes laid out: counted there.
 		this.ro = RO ? new RO(() => this.now()) : null;
@@ -58,6 +65,18 @@ export class NthRows {
 			this.frame = 0;
 			this.count();
 		});
+	};
+
+	/** A scroll: only its time is kept; once none came for a while, the rows are counted. */
+	private readonly onScroll = (): void => {
+		this.scrolled = this.win.performance.now();
+		if (!this.settle) this.settle = this.win.setTimeout(this.settled, SETTLE_MS);
+	};
+
+	private readonly settled = (): void => {
+		const left = this.scrolled + SETTLE_MS - this.win.performance.now();
+		this.settle = left > 1 ? this.win.setTimeout(this.settled, left) : 0;
+		if (!this.settle) this.later();
 	};
 
 	/** The nine keys on the window's scope: `run` gets the place pressed. */
@@ -89,7 +108,9 @@ export class NthRows {
 		this.done = true;
 		if (this.frame) this.win.cancelAnimationFrame(this.frame);
 		this.frame = 0;
-		this.el.removeEventListener("scroll", this.later);
+		this.el.removeEventListener("scroll", this.onScroll);
+		if (this.settle) this.win.clearTimeout(this.settle);
+		this.settle = 0;
 		this.ro?.disconnect();
 		this.rows = [];
 		this.marked = [];
