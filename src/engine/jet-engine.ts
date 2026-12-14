@@ -553,6 +553,8 @@ export class JetEngine implements SearchEngine {
 		for (const c of pool) {
 			const { seg } = c.part;
 			let score = c.score;
+			// The choices rank only notes that hold every word and chip; with none, score alone, as without chips.
+			if (plan && !all.length) c.choices = 0;
 			// Any word: scaled by the share of the words the note has; else only when no note has them all.
 			if (opts.anyWord) score *= c.matched / slots;
 			else if (!all.length) score *= (c.matched / slots) ** 2;

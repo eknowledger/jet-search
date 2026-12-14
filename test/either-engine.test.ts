@@ -116,6 +116,20 @@ describe("either-or chips in the engine", () => {
 		expect(find(e, "kitchen ", [[{ set: 0 }, { text: "budget" }]], [["b.md", "d.md"]])).toEqual(["a.md", "b.md"]);
 	});
 
+	it("ranks by score alone when no note holds every word and chip", () => {
+		const e = engine([
+			note("a.md", "a lamp"),
+			note("b.md", "the budget"),
+			note("c.md", "kitchen kitchen kitchen, the kitchen"),
+		]);
+		const hits = e.query(withEither(parseQuery("kitchen "), [[{ text: "lamp" }, { text: "budget" }]]), {
+			now: 0,
+		}).hits;
+		expect(hits.map((h) => h.path).sort()).toEqual(["a.md", "b.md", "c.md"]);
+		expect(hits.every((h) => h.choices === 0)).toBe(true);
+		expect(hits.map((h) => h.score)).toEqual(hits.map((h) => h.score).sort((x, y) => y - x));
+	});
+
 	it("joins several chips by and", () => {
 		const e = engine(corpus());
 		const found = find(e, "", [

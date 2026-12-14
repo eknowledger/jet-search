@@ -610,7 +610,7 @@ export class DocEngine {
 								s.uQ[u] = Q;
 								s.uTotal[u] = c;
 								s.uMatched[u] = 1;
-								if (s.bits) s.bits.u[u] = bit;
+								if (plan && s.bits) s.bits.u[u] = bit;
 								s.qUnits.push(u);
 							} else {
 								s.uTotal[u] = (s.uTotal[u] as number) + c;
@@ -658,7 +658,7 @@ export class DocEngine {
 								s.fTotal[f] = c;
 								s.fMatched[f] = 1;
 								s.fEdits[f] = x.e;
-								if (s.bits) s.bits.f[f] = bit;
+								if (plan && s.bits) s.bits.f[f] = bit;
 								s.qFiles.push(f);
 							} else {
 								s.fTotal[f] = (s.fTotal[f] as number) + c;
@@ -688,7 +688,7 @@ export class DocEngine {
 						s.uQ[u] = Q;
 						s.uTotal[u] = 0;
 						s.uMatched[u] = 0;
-						if (s.bits) s.bits.u[u] = 0;
+						if (plan && s.bits) s.bits.u[u] = 0;
 						s.qUnits.push(u);
 					}
 					s.uTotal[u] = (s.uTotal[u] as number) + (s.uBest[u] as number);
@@ -701,7 +701,7 @@ export class DocEngine {
 						s.fTotal[f] = 0;
 						s.fMatched[f] = 0;
 						s.fEdits[f] = 0;
-						if (s.bits) s.bits.f[f] = 0;
+						if (plan && s.bits) s.bits.f[f] = 0;
 						s.qFiles.push(f);
 					}
 					s.fTotal[f] = (s.fTotal[f] as number) + (s.fBest[f] as number);
@@ -825,7 +825,8 @@ export class DocEngine {
 				const spread = allUnits && m === N && s.fullQ[f] !== Q ? SPREAD : 1;
 				const score = (allFiles ? fused : fused * cut(m)) * spread;
 				const exact = s.fExactQ[f] === Q ? (s.fExact[f] as number) : 0;
-				const choices = plan && s.bits ? choicesOf(plan, s.bits.f[f] as number) : 0;
+				// The choices rank only files that hold every word and chip.
+				const choices = plan && s.bits && allFiles ? choicesOf(plan, s.bits.f[f] as number) : 0;
 				top.push({ p: pi, f, matched: m, edits: s.fEdits[f] as number, exact, score, choices });
 			}
 			s.qFiles.length = 0;
