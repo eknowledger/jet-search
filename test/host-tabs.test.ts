@@ -61,7 +61,12 @@ const setup = (leaves: Leaf[], here: Leaf | null, settings: Partial<JetData["set
 	ws.iterateAllLeaves = (cb: (l: Leaf) => void) => leaves.forEach(cb);
 	ws.getMostRecentLeaf = () => here;
 	ws.revealLeaf = async (l: Leaf) => void asked.push(`reveal ${leaves.indexOf(l)}`);
-	ws.setActiveLeaf = (l: Leaf, p: unknown) => void asked.push(`activate ${leaves.indexOf(l)} ${JSON.stringify(p)}`);
+	// The active view: the tab you are in, or a sidebar when focus is there; what an action then works on.
+	const focus = { leaf: here as Leaf | null };
+	ws.setActiveLeaf = (l: Leaf, p: unknown) => {
+		focus.leaf = l;
+		asked.push(`activate ${leaves.indexOf(l)} ${JSON.stringify(p)}`);
+	};
 	const newLeaf = new Leaf("");
 	ws.getLeaf = (how: unknown) => {
 		asked.push(`getLeaf ${String(how)}`);
@@ -77,7 +82,7 @@ const setup = (leaves: Leaf[], here: Leaf | null, settings: Partial<JetData["set
 		() => data.settings.newTab,
 		() => ({}) as Search,
 	);
-	return { host, asked, newLeaf, data, app };
+	return { host, asked, newLeaf, data, app, focus, leaves };
 };
 
 const setupWithApp = setup;
@@ -133,7 +138,8 @@ describe("↵ on a result already open in a tab", () => {
 		const { host, asked } = setup(tabs, tabs[1] ?? null, { newTab: true });
 		host.open(TILES, "default", { line: 1, ch: 4, len: 5 });
 		await settle();
-		expect(asked).toEqual([]);
+		// Not brought forward (it is in front), only focused: focus may have been in a sidebar.
+		expect(asked).toEqual(['activate 1 {"focus":true}']);
 		expect(tabs[1]?.calls[0]).toBe(`openFile ${TILES} {"eState":{"line":1}}`);
 	});
 
@@ -195,18 +201,35 @@ describe("↵ on a result already open in a tab", () => {
 });
 
 describe("⌘K's Search in this note and Show backlinks on a note already open in a tab", () => {
-	/** The host with the in-note search and the backlinks command recorded in `asked`. */
+	/**
+	 * The host with the in-note search and the backlinks command recorded in `asked`, each with what is
+	 * active when it runs (both work on the active view): a tab's index, "new" for a new leaf, or "sidebar".
+	 */
 	const withActions = (tabs: Leaf[], here: Leaf | null, settings: Partial<JetData["settings"]> = {}) => {
 		const s = setup(tabs, here, settings);
-		s.host.inNote = (f) => void s.asked.push(`in-note ${f.path}`);
-		(s.app as unknown as Record<string, unknown>).commands = {
-			executeCommandById: (id: string) => s.asked.push(`command ${id}`) > 0,
+		const SIDEBAR = new Leaf(TILES);
+		const active = (): string => {
+			const l = s.focus.leaf;
+			if (l === SIDEBAR) return "sidebar";
+			if (l === s.newLeaf) return "new";
+			return String(s.leaves.indexOf(l as Leaf));
 		};
-		return s;
+		// Opening a note in a leaf makes it the active one, as Obsidian does.
+		const open = s.newLeaf.openFile.bind(s.newLeaf);
+		s.newLeaf.openFile = (f, st) => {
+			s.focus.leaf = s.newLeaf;
+			return open(f, st);
+		};
+		s.host.inNote = () => void s.asked.push(`in-note in ${active()}`);
+		(s.app as unknown as Record<string, unknown>).commands = {
+			executeCommandById: (id: string) => s.asked.push(`command ${id} in ${active()}`) > 0,
+		};
+		const focusSidebar = () => void (s.focus.leaf = SIDEBAR);
+		return { ...s, focusSidebar };
 	};
 
-	for (const [id, after] of [
-		["in-note", `in-note ${KITCHEN}`],
+	for (const [id, ran] of [
+		["in-note", "in-note"],
 		["backlinks", "command backlink:open-backlinks"],
 	] as const) {
 		it(`${id}: brings that tab forward, then runs there, and leaves the current tab as it is`, async () => {
@@ -214,7 +237,7 @@ describe("⌘K's Search in this note and Show backlinks on a note already open i
 			const { host, asked, newLeaf } = withActions(tabs, tabs[0] ?? null);
 			expect(host.act(id, KITCHEN)).toBe(true);
 			await settle();
-			expect(asked).toEqual(["reveal 1", 'activate 1 {"focus":true}', after]);
+			expect(asked).toEqual(["reveal 1", 'activate 1 {"focus":true}', `${ran} in 1`]);
 			expect([tabs[0]?.calls, tabs[1]?.calls, newLeaf.calls]).toEqual([[], [], []]);
 		});
 
@@ -223,8 +246,17 @@ describe("⌘K's Search in this note and Show backlinks on a note already open i
 			const { host, asked, newLeaf } = withActions(tabs, tabs[0] ?? null, { newTab: true });
 			host.act(id, KITCHEN);
 			await settle();
-			expect(asked).toEqual([after]);
+			expect(asked).toEqual(['activate 0 {"focus":true}', `${ran} in 0`]);
 			expect(newLeaf.calls).toEqual([]);
+		});
+
+		it(`${id}: runs in the current tab that shows the note when focus is in a sidebar`, async () => {
+			const tabs = [new Leaf(KITCHEN), new Leaf(TILES)];
+			const { host, asked, focusSidebar } = withActions(tabs, tabs[0] ?? null);
+			focusSidebar();
+			host.act(id, KITCHEN);
+			await settle();
+			expect(asked).toEqual(['activate 0 {"focus":true}', `${ran} in 0`]);
 		});
 
 		it(`${id}: opens the note as before when no tab shows it, or with the setting off`, async () => {
@@ -235,7 +267,7 @@ describe("⌘K's Search in this note and Show backlinks on a note already open i
 				const { host, asked, newLeaf } = withActions([...tabs], tabs[0] ?? null, settings);
 				host.act(id, KITCHEN);
 				await settle();
-				expect(asked).toEqual(["getLeaf false", after]);
+				expect(asked).toEqual(["getLeaf false", `${ran} in new`]);
 				expect(newLeaf.calls).toEqual([`openFile ${KITCHEN}`]);
 			}
 		});

@@ -1,4 +1,7 @@
-/** The open tabs, read from the workspace for ./choose: once when Jet's window opens, and on a layout change. */
+/**
+ * The open tabs, read from the workspace for ./choose: when Jet's window opens, again on a layout change or
+ * a move to another tab while it is open, and when a result is opened or a ⌘K action runs.
+ */
 import { type App, FileView, type WorkspaceLeaf } from "obsidian";
 import { leafActiveTime } from "../internals";
 import type { Here, TabFact } from "./choose";

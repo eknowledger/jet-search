@@ -1114,7 +1114,8 @@ export class JetHost implements ModalHost {
 
 	/**
 	 * The tab ↵ goes to for `path` when it is already open (Switch to opened tab), read now, and how to bring
-	 * it forward. Null with the setting off (the tabs are not read at all) or when no tab shows it.
+	 * it forward and make it the active one. Null with the setting off (the tabs are not read at all), for
+	 * ⌘↵ and ⌘⌥↵ (they ask for another view), or when no tab shows it.
 	 */
 	private openTab(path: string, how: OpenHow): { tab: WorkspaceLeaf | null; forward: () => Promise<void> } {
 		const ws = this.app.workspace;
@@ -1122,9 +1123,11 @@ export class JetHost implements ModalHost {
 		const here = hereOf(this.app);
 		const tab = chooseTab(on ? tabFacts(this.app) : [], path, here, how, on);
 		const forward = async (): Promise<void> => {
-			if (!tab || tab === here.leaf) return;
-			// Shown in its tab group and loaded (a deferred tab), its window to the front, then focused.
-			await ws.revealLeaf(tab);
+			if (!tab) return;
+			// Another tab: shown in its tab group and loaded (a deferred tab), its window to the front.
+			if (tab !== here.leaf) await ws.revealLeaf(tab);
+			// Then focused, the tab you are in too: focus may be in a sidebar, and what runs next (a hit
+			// selected, the in-note search, the backlinks command) works on the active view.
 			ws.setActiveLeaf(tab, { focus: true });
 		};
 		return { tab, forward };

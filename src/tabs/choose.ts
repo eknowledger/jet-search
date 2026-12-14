@@ -1,6 +1,6 @@
 /**
  * Which open tab ↵ goes to, and which results are open in a tab. Pure: it works on facts about the
- * tabs, read from the workspace by ./leaves when Jet's window opens and on a layout change.
+ * tabs, read from the workspace by ./leaves.
  */
 
 /** One tab as the chooser sees it; `L` is the workspace leaf (a string in tests). */
