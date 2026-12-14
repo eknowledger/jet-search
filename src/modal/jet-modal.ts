@@ -1035,8 +1035,11 @@ export class JetModal extends Modal {
 			// joins the scopes.
 			const lastChip = (text: string): Filter | null =>
 				this.chip && this.host.scopes?.typed(text).suggest?.join ? null : (this.filters.at(-1) ?? null);
+			// Only a text with `or` as a word can make an offer: the others cost one test.
 			const offerOf = (text: string, found: readonly Found[]): OrOffer | null =>
-				this.meaningState(text).mode === "words" ? findOr(text, found, lastChip(text)) : null;
+				OR_WORD.test(text) && this.meaningState(text).mode === "words"
+					? findOr(text, found, lastChip(text))
+					: null;
 			const found = fs.find(raw);
 			const offered = new Set(this.offerPieces(offerOf(raw, found)));
 			const done = found.filter((f) => (f.complete || final) && !offered.has(`${f.from}:${f.to}`));
@@ -2919,6 +2922,9 @@ type RowKeys = {
 /** A scope in a list: "Cobalt · [Projects] (34)". */
 export const scopeListLabel = (v: ScopeView): string =>
 	`${v.name}${v.kind ? ` · [${v.kind}]` : ""} (${v.members.toLocaleString()})`;
+
+/** `or` as a word, in any case: the text may hold an either-or offer. */
+const OR_WORD = /(^|\s)or(?=\s|$)/iu;
 
 /** Keys the chip handles itself; any other key unselects it. */
 const CHIP_KEYS = new Set(["Backspace", "ArrowLeft", "Escape", "Tab", "Shift", "Meta", "Alt", "Control"]);
