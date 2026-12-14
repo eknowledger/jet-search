@@ -102,6 +102,15 @@ describe("either-or chips in the box", () => {
 			{ kind: "either", choices: [{ text: "invoice" }, { text: "receipt" }] },
 		]);
 		expect(hint()).toBe("");
+		// A chip of words is not a filter: the header does not count it.
+		expect($(".jet-list")?.textContent).not.toContain("filter");
+	});
+
+	it("counts a chip with a filter among its choices as a filter in the header", () => {
+		const { m } = open();
+		type(m, "#home or budget");
+		press(m, "Tab");
+		expect($(".jet-list")?.textContent).toContain("1 filter");
 	});
 
 	it("makes every chip of the text with one ⇥, the hint naming the last and the count of the others", () => {

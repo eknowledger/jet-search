@@ -34,16 +34,16 @@ const MEMBERS: Record<string, string[]> = {
 };
 
 /** The real host over scopes held in memory; the search records what it is asked. */
-const setup = (join: "any" | "all" = "any") => {
+const setup = (join: "any" | "all" = "any", auto: string[] = []) => {
 	const app = new App();
 	const files = (app.vault as unknown as { files: Map<string, TFile> }).files;
 	for (const p of Object.values(MEMBERS).flat()) files.set(p, new TFile(p));
 	const data = normalizeData(null);
-	data.scopes = SCOPES;
+	data.scopes = SCOPES.map((x) => (auto.includes(x.id) ? { ...x, mode: "auto" as const } : x));
 	data.settings.scopeJoin = join;
 	const asked: Array<{ text: string; scope?: Where }> = [];
 	const access: HostScopes = {
-		all: () => SCOPES,
+		all: () => data.scopes,
 		ensure: () => {},
 		count: (id) => MEMBERS[id]?.length ?? 0,
 		membersOf: (id) => new Set(MEMBERS[id] ?? []),
@@ -173,6 +173,26 @@ describe("several scopes: any of them, or all of them", () => {
 		expect(banner()).toBe("Notes in both Health and Half Marathon · 2 notes");
 		press(m, "Tab");
 		expect(row()).toEqual(["Health", "and", "Half Marathon"]);
+	});
+
+	it("two names with and stay an offer when the second is on Auto", () => {
+		const { m } = setup("any", ["hm"]);
+		type(m, "Health and Half Marathon ");
+		expect(row()).toEqual([]);
+		expect(banner()).toBe("Notes in both Health and Half Marathon · 2 notes");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "and", "Half Marathon"]);
+	});
+
+	it("with a filter chip on too, or before a scope's name joins the scopes", () => {
+		const { m } = setup();
+		addScope(m, "Health");
+		type(m, "#run ");
+		type(m, "or Half Marathon");
+		expect(banner()).toBe("Add Half Marathon (notes in either)");
+		expect($(".jet-ihint")?.hasClass("is-hidden")).toBe(true);
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "or", "Half Marathon"]);
 	});
 
 	it("a joining word and a name with no chip yet are searched as words", () => {

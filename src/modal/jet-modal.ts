@@ -907,8 +907,8 @@ export class JetModal extends Modal {
 		this.explainPane?.refresh();
 		this.lastEntries = entries;
 		// The first header says where the search runs (inside the chip's scope, or everywhere while one
-		// is suggested) and how many filters narrow it.
-		const n = this.filters.length;
+		// is suggested) and how many filters narrow it (an either-or chip of words alone is no filter).
+		const n = this.filters.filter((f) => f.kind !== "either" || f.choices.some((c) => "filter" in c)).length;
 		const where = this.chip
 			? `in ${joinNames(
 					this.where().map((s) => s.name),
@@ -1031,8 +1031,12 @@ export class JetModal extends Modal {
 					this.inputEl.value = raw;
 				}
 			}
+			// A leading `or` adds to the last chip, unless a scope's name follows it while a scope is on: that
+			// joins the scopes.
+			const lastChip = (text: string): Filter | null =>
+				this.chip && this.host.scopes?.typed(text).suggest?.join ? null : (this.filters.at(-1) ?? null);
 			const offerOf = (text: string, found: readonly Found[]): OrOffer | null =>
-				this.meaningState(text).mode === "words" ? findOr(text, found, this.filters.at(-1) ?? null) : null;
+				this.meaningState(text).mode === "words" ? findOr(text, found, lastChip(text)) : null;
 			const found = fs.find(raw);
 			const offered = new Set(this.offerPieces(offerOf(raw, found)));
 			const done = found.filter((f) => (f.complete || final) && !offered.has(`${f.from}:${f.to}`));
@@ -1088,7 +1092,9 @@ export class JetModal extends Modal {
 			// Auto: once a space follows the name, the scope applies without Tab. An or offer wins over a name.
 			// A joining word before the name with no chip on: words, nothing applies.
 			const joinWords = !!t.suggest?.join && !current;
-			const auto = t.auto && !this.orOffer && !joinWords ? (t.suggest?.scope ?? t.hint) : undefined;
+			// Two names joined by a word wait for ⇥, even when one is on Auto.
+			const pairing = !!t.pair && !current;
+			const auto = t.auto && !this.orOffer && !joinWords && !pairing ? (t.suggest?.scope ?? t.hint) : undefined;
 			// The chip's own name is just a word (it is already applied).
 			if (auto && !same(auto) && !this.suppressAuto.has(auto.id)) {
 				const s = t.suggest;
