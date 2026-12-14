@@ -74,8 +74,15 @@ export class JetClient {
 	 * A side count (how many notes outside a scope): answered in turn, outside latest-wins, so it never
 	 * cancels the query you typed after it.
 	 */
-	async count(text: string, opts: { limit?: number } = {}): Promise<QueryReply> {
-		return this.call({ op: "query", seq: 0, text, limit: opts.limit ?? 50, now: Date.now() });
+	async count(text: string, opts: { limit?: number; either?: EitherWire } = {}): Promise<QueryReply> {
+		return this.call({
+			op: "query",
+			seq: 0,
+			text,
+			limit: opts.limit ?? 50,
+			now: Date.now(),
+			...(opts.either?.length ? { either: opts.either } : {}),
+		});
 	}
 
 	/**

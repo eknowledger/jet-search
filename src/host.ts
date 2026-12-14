@@ -30,6 +30,7 @@ import {
 import { findFix, pieceAt, wantOf } from "./filters/complete";
 import { type Filter, filterLabel, filterText, findFilters, withoutPieces } from "./filters/filter";
 import type { FilterSets } from "./filters/sets";
+import { narrows } from "./filters/either";
 import type { Rule, Scope } from "./scopes/model";
 import { clusterStart } from "./excerpt/chars";
 import { createTarget } from "./scopes/create";
@@ -141,7 +142,7 @@ export class JetHost implements ModalHost {
 			shown: string | null;
 		}) => {
 			const scoped = whereIds(r.scope).length > 0;
-			const sets = r.filters.filter((f) => f.kind !== "title");
+			const sets = r.filters.filter((f) => f.kind !== "title" && narrows(f));
 			return x.run({
 				text: r.text,
 				mode: r.mode,
@@ -376,7 +377,9 @@ export class JetHost implements ModalHost {
 			a.ensure();
 			sets.push(notesIn(scope, (id) => a.membersOf(id)));
 		}
-		for (const x of filters) if (x.kind !== "title" && this.filterSets) sets.push(this.filterSets.notes(x));
+		// An either-or chip with a word keeps notes the index finds: it narrows nothing here.
+		for (const x of filters)
+			if (x.kind !== "title" && narrows(x) && this.filterSets) sets.push(this.filterSets.notes(x));
 		if (!sets.length) return null;
 		const [first, ...rest] = sets;
 		return new Set([...(first ?? [])].filter((p) => rest.every((r) => r.has(p))));

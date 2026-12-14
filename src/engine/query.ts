@@ -94,6 +94,26 @@ export const withEither = (q: Query, chips: ReadonlyArray<ReadonlyArray<ChoiceIn
 	};
 };
 
+/**
+ * The query with its chips as they travel (a choice as typed, or the paths of a filter's notes), and those
+ * paths as the engine's sets.
+ */
+export const withEitherPaths = (
+	q: Query,
+	either: ReadonlyArray<ReadonlyArray<{ text: string } | { paths: readonly string[] }>> | undefined,
+): { q: Query; sets: Array<readonly string[]> } => {
+	if (!either?.length) return { q, sets: [] };
+	const sets: Array<readonly string[]> = [];
+	const chips = either.map((chip) =>
+		chip.map((c): ChoiceIn => {
+			if ("text" in c) return { text: c.text };
+			sets.push(c.paths);
+			return { set: sets.length - 1 };
+		}),
+	);
+	return { q: withEither(q, chips), sets };
+};
+
 /** What a note can match: each word to find, and each chip once. */
 export const slotCount = (q: Query): number =>
 	q.either ? q.words.length - q.either.lead + q.either.chips.length : q.words.length;

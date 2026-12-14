@@ -21,19 +21,40 @@ export const quotedPhrases = (text: string): string[] =>
 	[...text.matchAll(/"([^"]+)"/g)].map((m) => (m[1] ?? "").trim()).filter((p) => tokenize(p).length > 0);
 
 /**
+ * The phrases of either-or chips: per chip, its choices' bits (as a hit's `picked` has them), and per bit the
+ * phrase that choice is (undefined: a word or a filter).
+ */
+export type ChoicePhrases = { chips: number[][]; phrase: Array<string | undefined> };
+
+/**
  * Keep the hits whose text contains every quoted phrase, in rank order, checking at most 500 notes and
- * stopping at 50 confirmed. `text` reads a note (Obsidian's cached read).
+ * stopping at 50 confirmed. `text` reads a note (Obsidian's cached read). With either-or chips, a note that
+ * holds a chip only by phrase choices must hold one of those phrases.
  */
 export const filterPhrases = async (
 	hits: readonly Hit[],
 	phrases: readonly string[],
 	text: (path: string) => Promise<string | null>,
+	either?: ChoicePhrases,
 ): Promise<Hit[]> => {
-	if (!phrases.length) return [...hits];
+	const chips = either?.chips.filter((c) => c.some((b) => either.phrase[b] !== undefined)) ?? [];
+	if (!phrases.length && !chips.length) return [...hits];
 	const out: Hit[] = [];
 	for (const h of hits.slice(0, PHRASE_CHECK_LIMIT)) {
 		const t = await text(h.path);
-		if (t !== null && phrases.every((p) => hasPhrase(t, p, { scanLimit: PHRASE_SCAN }))) out.push(h);
+		const holds = (p: string): boolean => t !== null && hasPhrase(t, p, { scanLimit: PHRASE_SCAN });
+		const picked = h.picked ?? 0;
+		const chipOk = (bits: number[]): boolean => {
+			const had = bits.filter((b) => (picked >>> b) & 1);
+			return (
+				!had.length ||
+				had.some((b) => {
+					const p = either?.phrase[b];
+					return p === undefined || holds(p);
+				})
+			);
+		};
+		if (t !== null && phrases.every(holds) && chips.every(chipOk)) out.push(h);
 		if (out.length >= PHRASE_CONFIRM_LIMIT) break;
 	}
 	return out;
@@ -47,7 +68,8 @@ const sequenceOf = (query: string): string | null => {
 	return phrase.split(/\s+/u).length >= 2 && tokenize(phrase).length >= 2 ? phrase : null;
 };
 
-const byRank = (a: Hit, b: Hit): number => b.matched - a.matched || b.score - a.score;
+const byRank = (a: Hit, b: Hit): number =>
+	b.matched - a.matched || (b.choices ?? 0) - (a.choices ?? 0) || b.score - a.score;
 
 /**
  * For a query of several words without quotes, notes where the words appear in order (as typed) rank

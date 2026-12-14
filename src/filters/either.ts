@@ -162,6 +162,21 @@ const orRun = (
 	return { choices, pieces, ors, from, to, next: k };
 };
 
+/** An either-or chip. */
+export type EitherChip = Extract<Filter, { kind: "either" }>;
+
+/** Whether a chip narrows the search as a filter does: any filter, or an either-or chip of filters only. */
+export const narrows = (f: Filter): boolean => f.kind !== "either" || f.choices.every((c) => "filter" in c);
+
+/** An either-or chip with a word among its choices: the index answers it, so it cannot narrow the search first. */
+export const hasWords = (f: Filter): f is EitherChip => f.kind === "either" && f.choices.some((c) => "text" in c);
+
+/** The words of a chip's choices, as plain text (search by meaning reads them so). */
+export const chipWords = (chips: readonly Filter[]): string =>
+	chips
+		.flatMap((f) => (f.kind === "either" ? f.choices.flatMap((c) => ("text" in c ? [c.text] : [])) : []))
+		.join(" ");
+
 /**
  * Chips written as a remembered search writes them, `(a or b)`, taken out of the text: a recent search
  * chosen again gets its chips back. `find` reads the filters inside.

@@ -1,14 +1,15 @@
 import { type App, type CachedMetadata, getAllTags, parseFrontMatterAliases, Platform, type TFile } from "obsidian";
 import { type JetData, frecency } from "./data";
 import { runPhrases } from "./engine/analyzer";
-import { parseQuery } from "./engine/query";
+import { parseQuery, type Query, slotCount, withEitherPaths } from "./engine/query";
 import { cutExcerpt, hasPhrase } from "./excerpt/excerpt";
-import { boostSequences, filterPhrases, PHRASE_CHECK_LIMIT, quotedPhrases } from "./rank";
+import { boostSequences, type ChoicePhrases, filterPhrases, PHRASE_CHECK_LIMIT, quotedPhrases } from "./rank";
 import { iconOf } from "./host";
 import { Cancelled, type Feeder } from "./index/feeder";
 import { yieldTask } from "./index/slice";
 import { age, crumb, titleOf } from "./modal/format";
-import { type Filter, filterLabel } from "./filters/filter";
+import { type Filter, filterLabel, filterText } from "./filters/filter";
+import { chipWords, type EitherChip, hasWords, narrows } from "./filters/either";
 import type { Entry, Sort } from "./modal/jet-modal";
 import { type MetaField, type MetaHit, MetaIndex, type MetaNote } from "./tier0/meta";
 import { type NameHit, NameIndex } from "./tier0/names";
@@ -44,7 +45,7 @@ import { answerExcerpt } from "./answers/show";
 import { contentWords, isQuestion } from "./meaning/question";
 import { joinNames, notesIn, type Where, whereAll, whereIds, wireScope } from "./scopes/where";
 import type { JetClient } from "./worker/jet-client";
-import type { QueryReply } from "./worker/protocol";
+import type { EitherWire, QueryReply } from "./worker/protocol";
 import { fail, noted, warned } from "./diag/diag";
 import { FLAG, recorder, wordCount } from "./diag/recorder";
 
@@ -96,6 +97,8 @@ const firstLine = (body: string): string | null => {
 const NAMES_SLICE_MS = 4;
 const NAMES_CHUNK = 50;
 const MAX_TITLES = 8;
+/** With either-or chips, the names are matched this many ways at most (one choice of each chip a way). */
+const NAME_WAYS = 16;
 /** Answers (experiment): notes taken from each list, by words and by meaning, for the re-rank. */
 const ANSWER_POOL = 50;
 /** Answers (experiment): how long the text rests before its answers are looked for. */
@@ -138,6 +141,8 @@ export class Search {
 		meaning?: { on: boolean; offered: boolean; both?: boolean };
 		/** The order chosen: a live refresh keeps it. */
 		order?: Sort;
+		/** With either-or chips: what a note can match (each word, each chip once). */
+		slots?: number;
 	} | null = null;
 
 	constructor(
@@ -162,7 +167,8 @@ export class Search {
 		meaning?: { on: boolean; offered: boolean; both?: boolean },
 		order: Sort = "best",
 	): void {
-		this.current = { text, paint, scope, filters, meaning, order };
+		const cur: NonNullable<Search["current"]> = { text, paint, scope, filters, meaning, order };
+		this.current = cur;
 		this.why = { scope, filters };
 		let inScope: ReadonlySet<string> | null = null;
 		const sc = this.scopes;
@@ -170,8 +176,13 @@ export class Search {
 			sc.ensure();
 			inScope = notesIn(scope, (id) => sc.membersOf(id));
 		}
-		// Filters: their notes, intersected with the scope's; "Title only" searches names alone.
-		const sets = filters.filter((f) => f.kind !== "title");
+		// Filters: their notes, intersected with the scope's; "Title only" searches names alone. An either-or chip
+		// of filters only narrows as they do; one with a word goes to the index beside the text.
+		const chips = filters.filter((f): f is EitherChip => f.kind === "either");
+		const worded = chips.filter(hasWords);
+		const sets = filters.filter((f) => f.kind !== "title" && narrows(f));
+		// Search by meaning reads a chip's words as plain text.
+		const said = worded.length ? `${chipWords(worded)} ${text}`.trim() : text;
 		const titleOnly = filters.some((f) => f.kind === "title");
 		let narrowed: Set<string> | null = null;
 		if (sets.length && this.filterNotes) {
@@ -183,7 +194,7 @@ export class Search {
 		}
 		const names = this.nameIndex();
 		const allowed: ReadonlySet<string> | null = narrowed ?? inScope;
-		if (!text.trim()) {
+		if (!text.trim() && !worded.length) {
 			// Title only with nothing typed yet: the notes it would search in, not "no notes match".
 			const every = titleOnly && !sets.length && !inScope;
 			paint(
@@ -206,13 +217,23 @@ export class Search {
 				.split(/[^\p{L}\p{N}]+/u)
 				.some((w) => w && nq.excluded.has(foldWord(w)));
 		};
+		// The chips as the worker takes them: each choice's words, or its filter's notes (the worker keeps them
+		// to the scope and the other filters, as it does every note).
+		const wire: EitherWire = chips.map((chip) =>
+			chip.choices.map((c) =>
+				"text" in c ? { text: c.text } : { paths: [...(this.filterNotes?.notes(c.filter) ?? [])] },
+			),
+		);
+		const chipQuery = wire.length ? withEitherPaths(parseQuery(text), wire).q : null;
+		if (chipQuery) cur.slots = slotCount(chipQuery);
 		// Still being built in slices (a large vault on a phone): the worker's list comes alone, and the
 		// names join it when they are ready.
-		let tier0 =
-			names?.match(nq.text, {
-				limit: 40,
-				allow: allowed || nq.excluded.size ? named : undefined,
-			}) ?? [];
+		let tier0 = worded.length
+			? this.chipNames(names, nq.text, worded, named)
+			: (names?.match(nq.text, {
+					limit: 40,
+					allow: allowed || nq.excluded.size ? named : undefined,
+				}) ?? []);
 		// Title only means names alone: headings and properties are left out too.
 		const meta = titleOnly ? [] : this.metaHits(nq.text, allowed);
 		const now = Date.now();
@@ -245,6 +266,7 @@ export class Search {
 				scope,
 				narrowed,
 				now,
+				said,
 			);
 			out = (e, st) => {
 				w = e;
@@ -253,7 +275,7 @@ export class Search {
 			};
 		} else if (meaning?.on && !titleOnly) {
 			// Search by meaning alone: its own list.
-			this.byMeaning(text, paint, scope, narrowed, now);
+			this.byMeaning(text, paint, scope, narrowed, now, said);
 			return;
 		}
 		const words = this.compose(tier0, null, now, new Map(), meta);
@@ -282,10 +304,13 @@ export class Search {
 			// Quoted phrases, and Chinese, Japanese and Thai stretches (which pairs would match across words):
 			// more candidates from the worker, kept if their text has the phrase.
 			const phrases = [...quotedPhrases(text), ...runPhrases(text)];
+			const choicePhrases = chipQuery ? phrasesOf(chipQuery) : undefined;
+			const checking = phrases.length > 0 || !!choicePhrases?.phrase.some((p) => p !== undefined);
 			let reply = await this.client.query(text, {
-				limit: phrases.length ? PHRASE_CHECK_LIMIT : 50,
+				limit: checking ? PHRASE_CHECK_LIMIT : 50,
 				...(narrowed ? {} : wireScope(scope)),
 				allow: narrowed ? [...narrowed] : undefined,
+				...(wire.length ? { either: wire } : {}),
 			});
 			if (!reply) {
 				recorder.superseded();
@@ -293,8 +318,8 @@ export class Search {
 			}
 			const t2 = performance.now();
 			if (reply.broken) void this.feeder.recover();
-			if (phrases.length) {
-				const hits = await filterPhrases(reply.hits, phrases, (p) => this.read(p));
+			if (checking) {
+				const hits = await filterPhrases(reply.hits, phrases, (p) => this.read(p), choicePhrases);
 				if (this.current?.text !== text) {
 					recorder.superseded();
 					return;
@@ -318,7 +343,7 @@ export class Search {
 			const offer = (e: Entry[]): Entry[] => (meaning?.offered ? this.offerMeaning(e) : e);
 			const first = this.compose(tier0, reply, now, new Map(), meta);
 			if (!first.length) {
-				out(offer(await this.recovery(text, scope)), this.status());
+				out(offer(await this.recovery(text, scope, chips, wire)), this.status());
 				return;
 			}
 			out(offer(first), this.status());
@@ -339,7 +364,7 @@ export class Search {
 				recorder.add(flags, chars, words, hits, t3 - t0, t1 - t0, reply.ms, t2 - t1 - reply.ms, t3 - t2, 0);
 				return;
 			}
-			const typed = typedWords(text);
+			const typed = [...typedWords(chipWords(worded)), ...typedWords(text)];
 			const excerpts = await this.excerpts(
 				first,
 				reply.terms,
@@ -366,6 +391,48 @@ export class Search {
 			this.nameIndex();
 			if (this.indexNotReady()) this.metaIndex();
 		}, 0);
+	}
+
+	/**
+	 * The names for a search with either-or chips: the names that match the text with one choice of each chip
+	 * (its words, or within its filter's notes), the best of each name kept, best first.
+	 */
+	private chipNames(
+		names: NameIndex | null,
+		text: string,
+		chips: readonly EitherChip[],
+		named: (id: number) => boolean,
+	): NameHit[] {
+		if (!names) return [];
+		let ways: Array<{ words: string[]; sets: Array<ReadonlySet<string>> }> = [{ words: [], sets: [] }];
+		for (const chip of chips) {
+			const next: typeof ways = [];
+			for (const w of ways)
+				for (const c of chip.choices) {
+					if (next.length >= NAME_WAYS) break;
+					next.push(
+						"text" in c
+							? { words: [...w.words, namesQuery(c.text).text.trim()], sets: w.sets }
+							: {
+									words: w.words,
+									sets: [...w.sets, this.filterNotes?.notes(c.filter) ?? new Set<string>()],
+								},
+					);
+				}
+			ways = next;
+		}
+		const best = new Map<number, NameHit>();
+		for (const w of ways) {
+			// The chips' words are whole; the text's last word is still being typed, unless it ends in a space.
+			const q = text.trim() ? `${w.words.join(" ")} ${text}` : `${w.words.join(" ")} `;
+			if (!q.trim()) continue;
+			const allow = (id: number): boolean => named(id) && w.sets.every((s) => s.has(this.pathOf.get(id) ?? ""));
+			for (const h of names.match(q, { limit: 40, allow })) {
+				const had = best.get(h.id);
+				if (!had || h.score > had.score) best.set(h.id, h);
+			}
+		}
+		return [...best.values()].sort((a, b) => b.score - a.score).slice(0, 40);
 	}
 
 	/** The modal closed: nothing to keep live. */
@@ -396,6 +463,8 @@ export class Search {
 		scope: Where | undefined,
 		narrowed: Set<string> | null,
 		now: number,
+		/** What is asked: the text, with the words of its chips when it has any. */
+		said = text,
 	): void {
 		const head = (n: number): Entry => ({ type: "header", label: "By meaning", count: n, mode: "meaning" });
 		paint([head(0)], this.status() || "Searching by meaning…");
@@ -416,7 +485,7 @@ export class Search {
 				return;
 			}
 			const t1 = performance.now();
-			const r = await this.client.nearest(text, {
+			const r = await this.client.nearest(said, {
 				k: 50,
 				...(narrowed ? {} : wireScope(scope)),
 				allow: narrowed ? [...narrowed] : undefined,
@@ -438,13 +507,13 @@ export class Search {
 							meaning: true,
 							excerpt: ex ? { text: ex.text, marks: ex.marks, more: 0 } : null,
 							// Its excerpt's line and the question's words, for the preview.
-							hit: { terms: contentWords(text), offset: ex?.offset },
+							hit: { terms: contentWords(said), offset: ex?.offset },
 						}),
 					);
 				}
 				return items.length
 					? [head(items.length), ...items]
-					: [{ type: "notice", title: `Nothing near “${text.trim()}” yet` }, ...this.wordsInstead()];
+					: [{ type: "notice", title: `Nothing near “${said.trim()}” yet` }, ...this.wordsInstead()];
 			};
 			const first = rows(new Map());
 			paint(first, this.status());
@@ -461,7 +530,7 @@ export class Search {
 				recorder.add(flags, chars, nWords, hits, t3 - t0, t1 - t0, r.ms, t2 - t1 - r.ms, t3 - t2, 0);
 				return;
 			}
-			const words = contentWords(text);
+			const words = contentWords(said);
 			const ex = new Map<string, Shown>();
 			await Promise.all(
 				first
@@ -632,11 +701,24 @@ export class Search {
 		if (ds.some((d) => !d.query)) left.push(...ds.map((d) => d.name));
 		else if (ds.length === 1) parts.push(ds[0]?.query as string);
 		else if (ds.length) parts.push(`(${ds.map((d) => `(${d.query})`).join(" OR ")})`);
-		for (const f of c.filters ?? [])
-			if (f.kind === "tag") parts.push(`tag:${f.tag}`);
-			else if (f.kind === "path") parts.push(`path:${q(f.prefix)}`);
-			else if (f.kind === "prop") parts.push(`[${f.key}:${q(f.value)}]`);
-			else if (f.kind !== "title") left.push(filterLabel(f).join(" ").trim());
+		// A filter in Obsidian's syntax, or null when it has none.
+		const written = (f: Filter): string | null =>
+			f.kind === "tag"
+				? `tag:${f.tag}`
+				: f.kind === "path"
+					? `path:${q(f.prefix)}`
+					: f.kind === "prop"
+						? `[${f.key}:${q(f.value)}]`
+						: null;
+		for (const f of c.filters ?? []) {
+			if (f.kind === "title") continue;
+			// An either-or chip is its choices ORed, when Obsidian can say every one of them.
+			const w =
+				f.kind === "either" ? f.choices.map((x) => ("text" in x ? x.text : written(x.filter))) : [written(f)];
+			if (w.every((x): x is string => x !== null))
+				parts.push(f.kind === "either" ? `(${w.join(" OR ")})` : (w[0] as string));
+			else left.push(filterLabel(f).join(" ").trim());
+		}
 		const query = [...parts, c.text.trim()].filter(Boolean).join(" ");
 		return {
 			type: "core",
@@ -668,7 +750,8 @@ export class Search {
 		// A question is ranked by any of its words (the worker leaves its question words out): no row is a
 		// partial one, and the score alone orders them.
 		const question = isQuestion(this.current?.text ?? "");
-		const queryWords = this.current && !question ? parseQuery(this.current.text).words.length : 0;
+		const queryWords =
+			this.current && !question ? (this.current.slots ?? parseQuery(this.current.text).words.length) : 0;
 		let sure = sureTitle ? Number.POSITIVE_INFINITY : 0;
 		for (const h of reply?.hits ?? []) if (h.edits === 0 && h.matched > sure) sure = h.matched;
 		const most = Math.max(0, ...(reply?.hits ?? []).map((h) => h.matched));
@@ -702,7 +785,10 @@ export class Search {
 		const hits = (reply?.hits ?? [])
 			.filter((h) => h.edits === 0 || !guess(h.matched))
 			.map((h) => ({ ...h, score: h.score * frecency(data, h.path, now) }))
-			.sort((a, b) => (question ? 0 : b.matched - a.matched) || b.score - a.score);
+			.sort(
+				(a, b) =>
+					(question ? 0 : b.matched - a.matched) || (b.choices ?? 0) - (a.choices ?? 0) || b.score - a.score,
+			);
 		const text: Item[] = [];
 		for (const h of hits) {
 			if (shown.has(h.path)) continue;
@@ -790,12 +876,19 @@ export class Search {
 	 * scope: also searching everywhere, with its count, and creating
 	 * the note in the scope.
 	 */
-	private async recovery(text: string, scope?: Where): Promise<Entry[]> {
+	private async recovery(
+		text: string,
+		scope?: Where,
+		chips: readonly EitherChip[] = [],
+		either: EitherWire = [],
+	): Promise<Entry[]> {
 		const s = await this.client.call({ op: "suggest", text });
 		// Typed on meanwhile: this text's recovery is not shown, so it asks nothing more.
 		if (this.current?.text !== text) return [];
 		const n = (k: number): string => `${k} note${k === 1 ? "" : "s"}`;
 		const t = text.trim();
+		// What was searched, its chips written as typed.
+		const said = [...chips.map(filterText), t].filter(Boolean).join(" ");
 		// Several scopes: named together; a note is created in the first one.
 		const ds = whereIds(scope).flatMap((id) => {
 			const x = this.scopes?.describe?.(id) ?? null;
@@ -813,15 +906,15 @@ export class Search {
 			: null;
 		// The notice, then "Try instead" and the suggestions as cards.
 		const out: Entry[] = [
-			{ type: "notice", title: d ? `No results for “${t}” in ${d.name}` : `No results for “${t}”` },
+			{ type: "notice", title: d ? `No results for “${said}” in ${d.name}` : `No results for “${said}”` },
 			{ type: "header", label: "Try instead", plain: true },
 		];
 		if (d) {
-			const all = await this.client.count(text, { limit: 50 });
+			const all = await this.client.count(text, { limit: 50, ...(either.length ? { either } : {}) });
 			const k = all?.hits.length ?? 0;
 			out.push({
 				type: "widen",
-				label: `Search everywhere for “${t}”`,
+				label: `Search everywhere for “${said}”`,
 				detail: all
 					? k
 						? `${k >= 50 ? "50+" : k} ${k === 1 ? "note" : "notes"} outside ${d.name}`
@@ -831,11 +924,13 @@ export class Search {
 		}
 		if (s.text)
 			out.push({ type: "search", query: s.text, detail: `Written that way in ${n(s.notes)}`, spelling: true });
-		out.push(
-			d
-				? { type: "create", text: t, detail: `In ${d.first} · ${d.create}` }
-				: { type: "create", text: t, detail: "A new note with this name" },
-		);
+		// A note is named after the text typed; with chips alone there is none to name it after.
+		if (t)
+			out.push(
+				d
+					? { type: "create", text: t, detail: `In ${d.first} · ${d.create}` }
+					: { type: "create", text: t, detail: "A new note with this name" },
+			);
 		return out;
 	}
 
@@ -1025,6 +1120,20 @@ export class Search {
 		this.names?.remove(id);
 	}
 }
+
+/** The phrase choices of a query's chips, by the bit each choice has in a hit's `picked`. */
+const phrasesOf = (q: Query): ChoicePhrases | undefined => {
+	const chips = q.either?.chips;
+	if (!chips) return undefined;
+	const phrase: Array<string | undefined> = [];
+	const bits = chips.map((chip) =>
+		chip.map((c) => {
+			phrase.push("phrase" in c ? c.phrase : undefined);
+			return phrase.length - 1;
+		}),
+	);
+	return { chips: bits, phrase };
+};
 
 /** The words as typed (not excluded with a minus), for the excerpt's choice of line. */
 const typedWords = (text: string): string[] =>

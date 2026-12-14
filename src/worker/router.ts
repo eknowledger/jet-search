@@ -1,7 +1,7 @@
 import { answerOrder, contentTerms, rankAnswers } from "../answers/answers";
 import { fieldsFromRaw } from "../engine/fields";
 import { JetEngine } from "../engine/jet-engine";
-import { type ChoiceIn, parseQuery, type Query, withEither } from "../engine/query";
+import { parseQuery, withEitherPaths } from "../engine/query";
 import { STEM_LANGUAGES, type StemLanguage } from "../engine/stem";
 import { docText } from "../meaning/doc";
 import { explainMeaning } from "../meaning/explain";
@@ -9,16 +9,7 @@ import { isQuestion, wordsFor } from "../meaning/question";
 import { embed, type MeaningModel, unpackModel } from "../meaning/model";
 import { Vectors } from "../meaning/vectors";
 import type { RawNote } from "../engine/fields";
-import type {
-	AnswerPoolReply,
-	AnswersReply,
-	EitherWire,
-	ExplainReply,
-	NearReply,
-	QueryReply,
-	Request,
-	Stats,
-} from "./protocol";
+import type { AnswerPoolReply, AnswersReply, ExplainReply, NearReply, QueryReply, Request, Stats } from "./protocol";
 import type { Store } from "./store";
 
 /**
@@ -281,7 +272,7 @@ export class Router {
 		// A question goes by any of its words, without its question words: the note that answers it rarely
 		// holds them all.
 		const question = isQuestion(req.text);
-		const { q, sets } = chipsOf(parseQuery(question ? wordsFor(req.text) : req.text), req.either);
+		const { q, sets } = withEitherPaths(parseQuery(question ? wordsFor(req.text) : req.text), req.either);
 		const r = this.engine.query(q, {
 			limit: req.limit,
 			now: req.now,
@@ -350,7 +341,7 @@ export class Router {
 		const keep = allow ? (p: string) => allow.has(p) : undefined;
 		if (req.mode === "words") {
 			const question = isQuestion(req.text);
-			const { q, sets } = chipsOf(parseQuery(question ? wordsFor(req.text) : req.text), req.either);
+			const { q, sets } = withEitherPaths(parseQuery(question ? wordsFor(req.text) : req.text), req.either);
 			return this.engine.explain(q, req.path, {
 				limit: req.limit,
 				now: req.now,
@@ -489,17 +480,3 @@ export class Router {
 		}
 	}
 }
-
-/** The query with its chips, and the notes of each filter they have as a choice. */
-const chipsOf = (q: Query, either: EitherWire | undefined): { q: Query; sets: string[][] } => {
-	if (!either?.length) return { q, sets: [] };
-	const sets: string[][] = [];
-	const chips = either.map((chip) =>
-		chip.map((c): ChoiceIn => {
-			if ("text" in c) return { text: c.text };
-			sets.push(c.paths);
-			return { set: sets.length - 1 };
-		}),
-	);
-	return { q: withEither(q, chips), sets };
-};
