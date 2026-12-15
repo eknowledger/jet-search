@@ -30,7 +30,7 @@ export const recentOf = (r: Row, opened: JetData["opened"]): { recent?: Recent }
 	return { recent: opened[r.path]?.[1] === undefined ? "edited" : "opened" };
 };
 
-export const NOT_INDEXED_YET = "Jet has not indexed it yet: a search for its words finds it once it has.";
+export const NOT_INDEXED_YET = "Jet has not indexed it yet: a search for its words finds it once it is indexed.";
 
 /** Why a recent note of the scope is listed, and in what order; what the index or an exclude rule says of it beside. */
 export const recentNote = (
@@ -40,11 +40,13 @@ export const recentNote = (
 	indexed: boolean,
 	n: Namer,
 ): Pick<View, "tone" | "head" | "detail" | "notes"> => {
+	// One note: in any of the scopes, or in all of them.
 	const names = c.scopeNames.map((x) => n.scope(x));
-	const scope = names.length ? `in ${joinNames(names, true)}` : "in the chosen scope";
+	const scope = names.length ? `in ${joinNames(names, c.all)}` : "in the chosen scope";
 	return {
 		tone: "ok",
-		head: `Listed as a recent note ${scope}: ${recent === "opened" ? "one you opened" : "one edited lately"}.`,
+		// Listed by its last edit, it may be an old note: not said to be edited lately.
+		head: `Listed as a recent note ${scope}${recent === "opened" ? ": one you opened." : ", by its last edit."}`,
 		detail: "No word typed: the ones you opened last come first, then the ones edited last.",
 		notes: nc.excluded
 			? ["An exclude rule in Jet's settings leaves it out of the index: a search for its words never finds it."]

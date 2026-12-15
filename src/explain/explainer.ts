@@ -52,7 +52,7 @@ export type ExplainRequest = {
 	name: string;
 	/** The heading the window lists the note under now (null: it is not listed). */
 	shown: string | null;
-	/** Listed as a recent note of the scope, nothing typed: one you opened, or one edited lately. */
+	/** Listed as a recent note of the scope, nothing typed: one you opened, or one by its last edit. */
 	recent?: Recent;
 	/** The notes the scope keeps and the notes the filters keep, with the scope's already applied (null: none). */
 	inScope: ReadonlySet<string> | null;

@@ -310,6 +310,19 @@ describe("explaining a scope's recent note", () => {
 		expect(asked.at(-1)?.recent).toBe("opened");
 	});
 
+	it("says of each row what the list did: the one you opened first, then the others by their last edit", async () => {
+		const { host, asked } = rig();
+		let rows: string[] = [];
+		host.list("", (e) => (rows = e.flatMap((x) => (x.type === "item" ? [x.path] : []))), "cobalt");
+		const said: Array<string | undefined> = [];
+		for (const path of rows) {
+			await ask(host, { path, shown: "Recent" });
+			said.push(asked.at(-1)?.recent);
+		}
+		expect(rows[0]).toBe("2.Projects/Cobalt/Old.md");
+		expect(said).toEqual(["opened", "edited", "edited"]);
+	});
+
 	it("is no recent note with a word or a filter, or when it is not listed", async () => {
 		const { host, asked } = rig();
 		await ask(host, { text: "plan", path: "2.Projects/Cobalt/Plan.md", shown: "Titles" });

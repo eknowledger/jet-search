@@ -213,8 +213,33 @@ describe("the explainer", () => {
 			}),
 		);
 		expect(x.note?.head).toBe("Listed as a recent note in Health: one you opened.");
-		expect(x.note?.notes).toEqual(["Jet has not indexed it yet: a search for its words finds it once it has."]);
+		expect(x.note?.notes).toEqual([
+			"Jet has not indexed it yet: a search for its words finds it once it is indexed.",
+		]);
 		expect(x.search.head).toBe("No word typed: the notes in Health are listed.");
+	});
+
+	it("says a recent note of scopes joined by and is in all of them, of scopes on together in any", async () => {
+		const { explainer } = rig(texts);
+		const ask = (scope: ExplainRequest["scope"]) =>
+			explainer.run(
+				req({
+					text: "",
+					scope,
+					scopeNames: ["Health", "Half Marathon"],
+					path: "Projects/Kiosk rollout.md",
+					name: "Kiosk rollout",
+					shown: "Recent",
+					recent: "edited",
+					inScope: new Set(["Projects/Kiosk rollout.md"]),
+				}),
+			);
+		expect((await ask(["health", "hm"])).note?.head).toBe(
+			"Listed as a recent note in Health or Half Marathon, by its last edit.",
+		);
+		expect((await ask({ all: ["health", "hm"] })).note?.head).toBe(
+			"Listed as a recent note in Health and Half Marathon, by its last edit.",
+		);
 	});
 
 	it("gives report lines with tags for the words and the note, and the words only when allowed", async () => {

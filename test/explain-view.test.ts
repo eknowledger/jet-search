@@ -358,9 +358,13 @@ describe("explaining a note", () => {
 		expect(v.tables).toEqual([]);
 		expect(viewLines(v).join(" ")).not.toMatch(/answers|question|not by the text/);
 		const e = noteView(ctx(health), r, nc({ shown: "Recent", inScope: true, recent: "edited" }));
-		expect(e.head).toBe("Listed as a recent note in Health: one edited lately.");
+		expect(e.head).toBe("Listed as a recent note in Health, by its last edit.");
+		// In any of several scopes, or in all of them.
 		const two = ctx({ ...health, scopeNames: ["Health", "Half Marathon"] });
 		expect(noteView(two, r, nc({ shown: "Recent", recent: "opened" })).head).toBe(
+			"Listed as a recent note in Health or Half Marathon: one you opened.",
+		);
+		expect(noteView({ ...two, all: true }, r, nc({ shown: "Recent", recent: "opened" })).head).toBe(
 			"Listed as a recent note in Health and Half Marathon: one you opened.",
 		);
 	});
@@ -377,17 +381,19 @@ describe("explaining a note", () => {
 		);
 		expect(v.tone).toBe("ok");
 		expect(v.head).toBe("Listed as a recent note in Health: one you opened.");
-		expect(v.notes).toEqual(["Jet has not indexed it yet: a search for its words finds it once it has."]);
+		expect(v.notes).toEqual(["Jet has not indexed it yet: a search for its words finds it once it is indexed."]);
 		// An exclude rule's note listed as recent: listed, the rule said beside it.
 		const x = noteView(ctx(health), r0(), nc({ shown: "Recent", recent: "edited", excluded: true }));
-		expect(x.head).toBe("Listed as a recent note in Health: one edited lately.");
+		expect(x.head).toBe("Listed as a recent note in Health, by its last edit.");
 		expect(x.notes).toEqual([
 			"An exclude rule in Jet's settings leaves it out of the index: a search for its words never finds it.",
 		]);
 		// Listed by its name, with words typed: listed so, and not said to be indexed.
 		const t = noteView(ctx(), words("walnut kiosk", "Health/New run.md"), nc({ shown: "Titles" }));
 		expect(t.head).toBe('Listed under "Titles", not by the text.');
-		expect(t.notes).toEqual(["Jet has not indexed it yet: a search for its words finds it once it has."]);
+		// No table of where each word is: the index does not have its text to look in.
+		expect(t.tables).toEqual([]);
+		expect(t.notes).toEqual(["Jet has not indexed it yet: a search for its words finds it once it is indexed."]);
 		// Not listed: still left out for it.
 		expect(noteView(ctx(health), fresh, nc({ name: "New run" })).head).toBe(
 			"Left out: Jet has not indexed this note yet.",

@@ -92,7 +92,7 @@ export type NoteContext = {
 	shown: string | null;
 	/** Pinned, or ranked lower by itself (`lower` null) or by the folder named; absent: neither. */
 	rank?: { pinned: true } | { lower: string | null };
-	/** Listed as one of the scope's recents, nothing typed: one you opened, or one edited lately; absent: not one. */
+	/** Listed as one of the scope's recents, nothing typed: one you opened, or one by its last edit; absent: not one. */
 	recent?: Recent;
 };
 
@@ -437,7 +437,8 @@ export const noteView = (
 		return out;
 	}
 	const total = r.words.length;
-	out.tables.push(inNoteTable(r, n));
+	// A note the index does not have yet (listed by its name): no text to find the words in.
+	if (note.indexed) out.tables.push(inNoteTable(r, n));
 	if (note.holdsExcluded.length) {
 		out.head = `Left out: it has ${list(note.holdsExcluded.map((w) => quoted(n, w)))}, which the search excludes.`;
 		out.detail = "A note with an excluded word is dropped, whatever else it holds.";
