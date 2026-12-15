@@ -257,20 +257,21 @@ describe("the hint for Open in background", () => {
 		expect(hints()).toEqual(["↵Open", "⌘⇧↵Background", "⌘↵New tab"]);
 	});
 
-	it("is not shown on a row that is not a result", () => {
+	it("follows Open's hint whichever row is selected, as New tab's does", () => {
 		const { m } = modal([{ type: "search", query: "kitchen tiles" }, item(KITCHEN)]);
-		expect(hints()).toEqual(["↵Open", "⌘↵New tab"]);
+		expect(hints()).toEqual(["↵Open", "⌘⇧↵Background", "⌘↵New tab"]);
 		press(m, "ArrowDown");
 		expect(hints()).toEqual(["↵Open", "⌘⇧↵Background", "⌘↵New tab"]);
 	});
 
-	it("goes when a later answer has no result to select", () => {
-		const { repaint } = modal([item(KITCHEN)]);
-		expect(hints()).toContain("⌘⇧↵Background");
+	it("leaves the footer as it is when a later answer changes which row is selected", () => {
+		const { repaint } = modal([{ type: "notice", title: "No results" }]);
+		const drawn = [...document.querySelectorAll(".jet-ht")];
+		repaint([item(KITCHEN)]);
 		repaint([{ type: "notice", title: "No results" }]);
-		expect(hints()).toEqual(["↵Open", "⌘↵New tab"]);
-		repaint([item(TILES)]);
-		expect(hints()).toContain("⌘⇧↵Background");
+		// The same hints, not drawn again: typing redraws the footer no more often than before.
+		expect([...document.querySelectorAll(".jet-ht")]).toEqual(drawn);
+		expect(drawn.every((h) => h.isConnected)).toBe(true);
 	});
 
 	it("is not shown when ⌘⇧↵ runs a key you saved for another action before", () => {

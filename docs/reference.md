@@ -125,7 +125,7 @@ Ctrl / ⌘ + K on *Budget tracker*, open in a tab. Further down the list, *Show 
 |---|---|---|
 | 1 | **✓ Opened** | Opened in a new tab behind the one you are in, which stays in front. It reads so until Jet closes; pressing again on it does nothing. |
 | 2 | **Already open** | Open in a tab before: with *Switch to opened tab* on, Ctrl / ⌘ + Shift + Enter opens no second tab for it. |
-| 3 | **Background** | Its key, right after Enter's, while a result is selected. |
+| 3 | **Background** | Its key, right after Enter's. |
 
 ### Open in a new window, or in the background
 

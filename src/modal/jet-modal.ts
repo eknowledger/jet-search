@@ -2223,8 +2223,9 @@ export class JetModal extends Modal {
 		if (!this.ac && this.host.explain && this.explainable(text))
 			hints.splice(Math.min(4, hints.length), 0, [this.lab("explain"), "Explain"]);
 		if (!this.ac) this.nth?.hint(hints, this.lab("open"));
-		// ⌘⇧↵ right after ↵, before the number keys (the bar slides when it has no room), while a result is selected.
-		if (!this.ac && this.backgroundHint && this.entries[this.selected]?.type === "item") {
+		// ⌘⇧↵ right after ↵, before the number keys (the bar slides when it has no room), as ⌘↵ is: whichever
+		// row is selected, so an answer that moves the selection draws the footer no more often than before.
+		if (!this.ac && this.backgroundHint) {
 			const open = this.lab("open");
 			const at = hints.findIndex(([k]) => k === open);
 			if (at >= 0) hints.splice(at + 1, 0, [this.lab("background"), "Background"]);
@@ -2322,10 +2323,9 @@ export class JetModal extends Modal {
 		if (!e || !el || !selectable(e)) {
 			this.selectedKey = null;
 			this.inputEl.removeAttribute("aria-activedescendant");
-			// No note selected: the preview lets go of the last one, and the footer drops the row's keys.
+			// No note selected: the preview lets go of the last one.
 			this.schedulePreview();
 			this.explainSelect();
-			if (!this.actPanel) this.footer(this.inputEl.value);
 			return;
 		}
 		this.selectedKey = keyOf(e);

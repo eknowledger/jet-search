@@ -254,7 +254,7 @@ describe("the number keys with scopes joined by and", () => {
 		expect(opened).toEqual([]);
 		expect(m.isOpen).toBe(true);
 		const h = hints();
-		expect(h.slice(0, 2)).toEqual(["↵Open", "⌃1–9Open 1–9"]);
+		expect(h.slice(0, 3)).toEqual(["↵Open", "⌘⇧↵Background", "⌃1–9Open 1–9"]);
 		expect(h).toContain("⌫Notes in either");
 		// ⌫ still makes it notes in either, and the rows it brings are counted.
 		m.inputEl.setSelectionRange(0, 0);
