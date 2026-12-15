@@ -3183,6 +3183,7 @@ table.jet-set-keys {
 .jet-qa-pick {
 	display: flex;
 	align-items: center;
+	justify-content: flex-start;
 	gap: 8px;
 	flex: 1;
 	min-width: 0;
@@ -3239,6 +3240,9 @@ table.jet-set-keys {
 .jet-qa-crumb {
 	font-size: var(--font-ui-small);
 	color: var(--text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .jet-qa-bar {
