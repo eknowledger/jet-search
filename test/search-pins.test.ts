@@ -67,7 +67,7 @@ const vault = async (lists: RankLists) => {
 	data.indexedAt = 1;
 	data.settings.excerpts = false;
 	data.settings.ranks = lists;
-	const ranks = Ranks.of(lists);
+	let ranks = Ranks.of(lists);
 	const archive = new Set(NOTES.filter((n) => n.path.startsWith("Archive/")).map((n) => n.path));
 	const s = new Search(
 		app as never,
@@ -78,7 +78,7 @@ const vault = async (lists: RankLists) => {
 		{ notes: (f: Filter) => (f.kind === "path" && f.prefix === "Archive" ? archive : new Set<string>()) },
 		() => ranks,
 	);
-	return { s, asked };
+	return { s, asked, set: (l: RankLists) => (ranks = Ranks.of(l)) };
 };
 
 const settle = async (): Promise<void> => {
@@ -143,5 +143,20 @@ describe("pins and lower ranks in a search", () => {
 			"Archive/Moving to Lisbon/First week in Lisbon.md",
 			"Archive/Moving to Lisbon/Moving to Lisbon.md",
 		]);
+	});
+
+	it("groups the rows by the lists as they are now, so a pin made after the search shows at once", async () => {
+		const { s, set } = await vault({ pinned: [], notes: [], folders: [] });
+		let last: Entry[] = [];
+		s.list("lisbon", (e) => (last = e), undefined, [{ kind: "path", prefix: "Archive" }]);
+		await settle();
+		expect(s.rankView).toBeNull();
+		set({ pinned: ["Archive/Moving to Lisbon/First week in Lisbon.md"], notes: [], folders: ["Archive"] });
+		// The search lies inside Archive: the folder ranks normally for it, the pin applies.
+		expect(s.rankView?.pinned("Archive/Moving to Lisbon/First week in Lisbon.md")).toBe(true);
+		expect(s.rankView?.group("Archive/Moving to Lisbon/Moving to Lisbon.md")).toBe(1);
+		expect(paths(rankRows(last, () => s.rankView, true))[0]).toBe(
+			"Archive/Moving to Lisbon/First week in Lisbon.md",
+		);
 	});
 });

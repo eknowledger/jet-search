@@ -167,13 +167,24 @@ export class FilesSearch {
 	private drawnLast: { entries: Entry[]; status: string } | null = null;
 	private refreshAt = -Infinity;
 	private refreshTimer: unknown = null;
-	/** The pins and lower ranks as the last search applied them to the files (the window groups its rows by them). */
-	private view: Ranks | null = null;
+	/**
+	 * What the last search lies wholly inside (a lowered folder it does ranks normally for it), and its pins
+	 * and lower ranks, worked out once for the lists in force.
+	 */
+	private within: ((prefix: string) => boolean) | null = null;
+	private viewMemo: { all: Ranks; within: ((prefix: string) => boolean) | null; view: Ranks | null } | null = null;
 
 	constructor(private readonly d: SessionDeps) {}
 
+	/** The pins and lower ranks in force, as the last search applies them to the files: read now, so a pin shows at once. */
 	get rankView(): Ranks | null {
-		return this.view;
+		const all = this.d.ranks?.() ?? null;
+		if (!all) return null;
+		const m = this.viewMemo;
+		if (m?.all === all && m.within === this.within) return m.view;
+		const view = this.within ? all.without(all.within(this.within)) : all;
+		this.viewMemo = { all, within: this.within, view };
+		return view;
 	}
 
 	get api(): FilesApi {
@@ -258,7 +269,7 @@ export class FilesSearch {
 		const ranks = this.d.ranks?.() ?? null;
 		const normal = ranks?.within(w.within) ?? [];
 		const view = ranks?.without(normal) ?? null;
-		this.view = view;
+		this.within = w.within;
 		let notesIn: Entry[] | null = w.notes ? null : [];
 		let notesStatus = "";
 		let files: FileItem[] | null = prevRows?.rows ?? null;

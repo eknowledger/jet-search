@@ -148,10 +148,13 @@ export class Search {
 	} | null = null;
 
 	/**
-	 * The pins and lower ranks of the list being composed, with the lowered folders the search lies wholly
-	 * inside ranked normally (lowering everything would change nothing); null: none.
+	 * The notes the list being composed may list (null: any): a lowered folder that holds them all ranks
+	 * normally for it, since lowering everything would change nothing. And its pins and lower ranks, worked
+	 * out once for the lists in force.
 	 */
-	private view: { ranks: Ranks | null; normal: string[] } = { ranks: null, normal: [] };
+	private allowedNow: ReadonlySet<string> | null = null;
+	private viewMemo: { all: Ranks; allowed: ReadonlySet<string> | null; view: Ranks | null } | null = null;
+	private normal: string[] = [];
 
 	constructor(
 		private readonly app: App,
@@ -164,9 +167,18 @@ export class Search {
 		private readonly ranks: () => Ranks | null = () => null,
 	) {}
 
-	/** The pins and lower ranks as the last list applied them (the window groups its rows by them). */
+	/**
+	 * The pins and lower ranks in force, as the last list applies them (the window groups its rows by them):
+	 * read now, so a pin made since shows at once.
+	 */
 	get rankView(): Ranks | null {
-		return this.view.ranks;
+		const all = this.ranks();
+		if (!all) return null;
+		const m = this.viewMemo;
+		if (m?.all === all && m.allowed === this.allowedNow) return m.view;
+		const view = all.without(all.withinNotes(this.allowedNow));
+		this.viewMemo = { all, allowed: this.allowedNow, view };
+		return view;
 	}
 
 	/**
@@ -212,7 +224,8 @@ export class Search {
 		const all = this.ranks();
 		const normal = all?.withinNotes(allowed) ?? [];
 		const view = all?.without(normal) ?? null;
-		this.view = { ranks: view, normal };
+		this.normal = normal;
+		this.allowedNow = allowed;
 		const rank = view ? (p: string): number => view.group(p) : undefined;
 		if (!text.trim() && !worded.length) {
 			// Title only with nothing typed yet: the notes it would search in, not "no notes match".
@@ -513,7 +526,7 @@ export class Search {
 				return;
 			}
 			const t1 = performance.now();
-			const normal = this.view.normal;
+			const normal = this.normal;
 			const r = await this.client.nearest(said, {
 				k: 50,
 				...(narrowed ? {} : wireScope(scope)),
