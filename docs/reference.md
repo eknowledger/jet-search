@@ -104,23 +104,6 @@ With two scopes or more on, the list also offers *Notes in all scopes* or *Notes
 | 2 | **In two tabs** | Open in two tabs or more, the icon carries the count; Enter goes to the one you used last, in this window before a pop-out. |
 | 3 | **Switch to tab** | What Enter does on the selected row. A note that is not open reads *Open*. |
 
-### The number keys
-
-Once *Open the first nine results* has a modifier (Settings → Open & keys → *Keys in Jet*), the result
-rows in view are numbered from the top, headers skipped, and each shows its key at the end of its second
-line: ⌃1, ⌃2, up to ⌃9. Scroll and the numbers follow once the list stops: ⌃1 is always the top row you can see. A row more than
-half out of view, or under the Files line, is not counted. A phone shows no numbers, as it shows no key
-hints.
-
-| Key | What it does |
-|---|---|
-| **⌃1 to ⌃9** | Opens that row as Enter does: the same tab rules, including going to the tab where it is already open, and a file at its page. The selected row stays as it was. |
-| **⌃1–9 Open 1–9** | The hint, right after Enter's, while the keys are set. |
-
-They count the same in the files' own block and in one list. In the note's actions (Ctrl / ⌘ + K) and in a
-list of values they do nothing, and a digit without the modifier types as usual. On a phone or tablet they
-work with a hardware keyboard. Search in this note keeps its lines to ↑ ↓ and Enter.
-
 ### A note's actions, when it is open in a tab
 
 Ctrl / ⌘ + K on *Budget tracker*, open in a tab. Further down the list, *Show backlinks* and *Search in this note* go to that tab too, rather than open the note again.
@@ -131,6 +114,23 @@ Ctrl / ⌘ + K on *Budget tracker*, open in a tab. Further down the list, *Show 
 |---|---|---|
 | 1 | **Switch to tab** | The first action: brings that tab forward, as it was left. |
 | 2 | **Open it again** | In a new tab (in the tab you are in, with *Open in a new tab* on), or in a pane to the right, as Ctrl / ⌘ + Enter and Ctrl / ⌘ + Alt / ⌥ + Enter do. |
+
+### The number keys
+
+Once *Open the first nine results* has a modifier (Settings → Open & keys → *Keys in Jet*), the result
+rows in view are numbered from the top, headers skipped, and each shows its key at the end of its second
+line: ⌃1, ⌃2, up to ⌃9. Scroll and the numbers follow once the list stops: ⌃1 is always the top row you
+can see. A row more than half out of view, or under the Files line, is not counted. A phone shows no
+numbers, as it shows no key hints.
+
+| Key | What it does |
+|---|---|
+| **⌃1 to ⌃9** | Opens that row as Enter does: the same tab rules, including going to the tab where it is already open, and a file at its page. The selected row stays as it was. |
+| **⌃1–9 Open 1–9** | The hint, right after Enter's, while the keys are set. |
+
+They count the same in the files' own block and in one list. In the note's actions (Ctrl / ⌘ + K) and in a
+list of values they do nothing, and a digit without the modifier types as usual. On a phone or tablet they
+work with a hardware keyboard. Search in this note keeps its lines to ↑ ↓ and Enter.
 
 ### Files in the results
 
