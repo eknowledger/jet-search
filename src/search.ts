@@ -14,7 +14,8 @@ import type { Entry, Sort } from "./modal/jet-modal";
 import { type MetaField, type MetaHit, MetaIndex, type MetaNote } from "./tier0/meta";
 import { type NameHit, NameIndex } from "./tier0/names";
 import { foldWord } from "./tier0/fold";
-import { NORMAL, rankedIn, type Ranks } from "./pins/ranks";
+import { rankedIn, type Ranks } from "./pins/ranks";
+import { correctedTexts, searchedFor } from "./corrected";
 
 /**
  * The text as names are matched against it: `-word` taken out (and names holding it
@@ -111,6 +112,23 @@ const EXCERPT_ROWS = 24;
 const MAX_META = 20;
 /** Frontmatter keys Tier 0 already covers (aliases, tags) or that say nothing (position, styling). */
 const SKIP_PROPERTIES = new Set(["aliases", "alias", "tags", "tag", "cssclasses", "cssclass", "position"]);
+
+/**
+ * Name hits of several matchings, the best of each note kept, best first; with pins and lower ranks, a note's
+ * group (`group`) first.
+ */
+const bestNames = (lists: readonly NameHit[][], group?: (h: NameHit) => number): NameHit[] => {
+	const best = new Map<number, NameHit>();
+	for (const list of lists)
+		for (const h of list) {
+			const had = best.get(h.id);
+			if (!had || h.score > had.score) best.set(h.id, h);
+		}
+	const hits = [...best.values()];
+	return (
+		group ? hits.sort((a, b) => group(a) - group(b) || b.score - a.score) : hits.sort((a, b) => b.score - a.score)
+	).slice(0, 40);
+};
 
 /** Every marked span of a name is a whole word of it ("Climate" in "Climate report", not "Clim"). */
 const wholeWords = (text: string, ranges: ReadonlyArray<readonly [number, number]>): boolean =>
@@ -263,13 +281,15 @@ export class Search {
 		if (chipQuery) cur.slots = slotCount(chipQuery);
 		// Still being built in slices (a large vault on a phone): the worker's list comes alone, and the
 		// names join it when they are ready.
-		let tier0 = worded.length
-			? this.chipNames(names, nq.text, worded, named, rank)
-			: (names?.match(nq.text, {
-					limit: 40,
-					allow: allowed || nq.excluded.size ? named : undefined,
-					...(rank ? { rank } : {}),
-				}) ?? []);
+		const namesFor = (t: string): NameHit[] =>
+			worded.length
+				? this.chipNames(names, t, worded, named, rank)
+				: (names?.match(t, {
+						limit: 40,
+						allow: allowed || nq.excluded.size ? named : undefined,
+						...(rank ? { rank } : {}),
+					}) ?? []);
+		let tier0 = namesFor(nq.text);
 		// Title only means names alone: headings and properties are left out too.
 		const meta = titleOnly ? [] : this.metaHits(nq.text, allowed);
 		const now = Date.now();
@@ -356,6 +376,9 @@ export class Search {
 			}
 			const t2 = performance.now();
 			if (reply.broken) void this.feeder.recover();
+			// A word searched as another (a wrong first letter): the names that the corrected words match too.
+			if (reply.fixes?.length)
+				tier0 = bestNames([tier0, ...correctedTexts(nq.text, reply.fixes).map(namesFor)], this.groupOf(rank));
 			if (checking) {
 				const hits = await filterPhrases(reply.hits, phrases, (p) => this.read(p), choicePhrases);
 				if (this.current?.text !== text) {
@@ -460,24 +483,22 @@ export class Search {
 				}
 			ways = next;
 		}
-		const best = new Map<number, NameHit>();
-		for (const w of ways) {
-			// The chips' words are whole; the text's last word is still being typed, unless it ends in a space.
-			const q = text.trim() ? `${w.words.join(" ")} ${text}` : `${w.words.join(" ")} `;
-			if (!q.trim()) continue;
-			const allow = (id: number): boolean => named(id) && w.sets.every((s) => s.has(this.pathOf.get(id) ?? ""));
-			for (const h of names.match(q, { limit: 40, allow, ...(rank ? { rank } : {}) })) {
-				const had = best.get(h.id);
-				if (!had || h.score > had.score) best.set(h.id, h);
-			}
-		}
-		const hits = [...best.values()];
-		const group = (h: NameHit): number => (rank ? rank(this.pathOf.get(h.id) ?? "") : NORMAL);
-		return (
-			rank
-				? hits.sort((a, b) => group(a) - group(b) || b.score - a.score)
-				: hits.sort((a, b) => b.score - a.score)
-		).slice(0, 40);
+		return bestNames(
+			ways.map((w) => {
+				// The chips' words are whole; the text's last word is still being typed, unless it ends in a space.
+				const q = text.trim() ? `${w.words.join(" ")} ${text}` : `${w.words.join(" ")} `;
+				if (!q.trim()) return [];
+				const allow = (id: number): boolean =>
+					named(id) && w.sets.every((s) => s.has(this.pathOf.get(id) ?? ""));
+				return names.match(q, { limit: 40, allow, ...(rank ? { rank } : {}) });
+			}),
+			this.groupOf(rank),
+		);
+	}
+
+	/** A name hit's group by the pins and lower ranks, when they rank the list. */
+	private groupOf(rank: ((path: string) => number) | undefined): ((h: NameHit) => number) | undefined {
+		return rank ? (h) => rank(this.pathOf.get(h.id) ?? "") : undefined;
 	}
 
 	/** Nothing to search (the window closed, or its box was emptied): nothing kept live, nothing of it kept. */
@@ -884,9 +905,11 @@ export class Search {
 				this.item(file, now, { excerpt: { text: m.field.text, marks: m.marks, more: 0 }, hit: { terms: [] } }),
 			);
 		}
+		// What the search was for, when a word was searched as another: on the first header.
+		const searched = reply?.fixes?.length ? { searched: searchedFor(this.current?.text ?? "", reply.fixes) } : {};
 		if (!titles.length)
-			return text.length ? [{ type: "header", label: "Results", count: text.length }, ...text] : [];
-		const out: Entry[] = [{ type: "header", label: "Titles", count: titles.length }, ...titles];
+			return text.length ? [{ type: "header", label: "Results", count: text.length, ...searched }, ...text] : [];
+		const out: Entry[] = [{ type: "header", label: "Titles", count: titles.length, ...searched }, ...titles];
 		if (text.length) out.push({ type: "header", label: "In text", count: text.length }, ...text);
 		return out;
 	}

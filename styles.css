@@ -1062,6 +1062,24 @@
 	color: var(--text-faint);
 }
 
+/* What the search was for, when a word was searched as another: muted, the words in normal text, cut with
+   "…" before the sort control and the count. */
+.jet-hfix {
+	flex: 0 1 auto;
+	min-width: 0;
+	margin-left: 6px;
+	overflow: hidden;
+	font-weight: 400;
+	color: var(--text-faint);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.jet-hfix-w {
+	font-weight: 500;
+	color: var(--text-normal);
+}
+
 .jet-card {
 	position: absolute;
 	top: 50px;
