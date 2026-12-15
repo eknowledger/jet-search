@@ -51,6 +51,8 @@ export class NthRows {
 	/** When the list last scrolled, and the wait for it to stop. */
 	private scrolled = 0;
 	private settle = 0;
+	/** The list went back to its top: the rows drawn next are numbered from the first. */
+	private fromTop = false;
 
 	constructor(
 		private readonly el: HTMLElement,
@@ -89,16 +91,23 @@ export class NthRows {
 		});
 	};
 
+	/** A new list starts at its top: the rows drawn next are numbered from the first, not from a scroll's. */
+	top(): void {
+		this.fromTop = true;
+	}
+
 	/**
-	 * The rows were drawn again: as many as the last count found, from the place its first was, are
-	 * numbered now (nothing is read); counted again once the frame is drawn.
+	 * The rows were drawn again: as many as the last count found, from the place its first was (or from
+	 * the first, after `top`), are numbered now (nothing is read); counted again once the frame is drawn.
 	 */
 	drawn(): void {
 		if (this.done) return;
 		const n = this.list.size();
 		const want = this.rows.length;
 		const next: number[] = [];
-		for (let i = this.rows[0] ?? 0; i < n && next.length < want; i++) if (this.list.counted(i)) next.push(i);
+		const from = this.fromTop ? 0 : (this.rows[0] ?? 0);
+		this.fromTop = false;
+		for (let i = from; i < n && next.length < want; i++) if (this.list.counted(i)) next.push(i);
 		this.rows = next;
 		this.mark();
 		this.later();

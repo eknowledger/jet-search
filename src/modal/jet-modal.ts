@@ -1150,6 +1150,7 @@ export class JetModal extends Modal {
 		const seq = ++this.listSeq;
 		// A new list starts at its top: the selected first row is in view.
 		this.listEl.scrollTop = 0;
+		this.nth?.top();
 		this.ranText = text;
 		this.ranScope = scope;
 		this.host.list(

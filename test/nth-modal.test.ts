@@ -310,6 +310,22 @@ describe("the numbers on the rows", () => {
 		expect(numbers()).toEqual(before);
 	});
 
+	it("after a scroll, the next search's rows are numbered from its top row, where the new list starts", async () => {
+		const { m } = setup(KITCHEN, "Ctrl");
+		layout(300);
+		await frame();
+		await scrolled(300, 118);
+		expect(numbers()[0]).toEqual(["Shopping list — kitchen", "⌃1"]);
+		m.inputEl.value = "kitchen r";
+		m.inputEl.dispatchEvent(new Event("input"));
+		// Drawn at its top, numbered at once: the first row is 1 before any frame.
+		expect(numbers().slice(0, 3)).toEqual([
+			["Kitchen Renovation", "⌃1"],
+			["Sharpen a kitchen knife", "⌃2"],
+			["Shopping list — kitchen", "⌃3"],
+		]);
+	});
+
 	it("are put right once the frame is drawn, when the new rows sit otherwise", async () => {
 		const { m } = setup(KITCHEN, "Ctrl");
 		layout(300);
