@@ -727,10 +727,8 @@ export class JetEngine implements SearchEngine {
 			parts,
 			size: this.size,
 			typosBelow: TYPOS_BELOW,
-			expand: (seg: Segment, word: string, isLast: boolean, typos: boolean) =>
-				expand(seg.table, word, isLast, this.config, typos, wordLimits(q, word)),
+			searched: this.searched(parts, q),
 			exactTerm: (seg: Segment, word: string) => exactTerm(seg.table, word),
-			liveNotes: (own: Array<Array<Array<{ t: number }>>>, i: number) => this.liveNotes(parts, own, i),
 			locate: (p: string) => {
 				const at = this.ids.get(p);
 				if (at) return { p: this.segs.indexOf(at.s), d: at.d };

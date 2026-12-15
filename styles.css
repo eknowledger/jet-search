@@ -2671,6 +2671,13 @@ table.jet-set-keys {
 	color: var(--color-red);
 }
 
+/* What a cell adds under its text ("a typo of its first letter"). */
+.jet-ex-cnote {
+	margin-top: 3px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
 .jet-ex-lab {
 	margin-bottom: 3px;
 	font-size: var(--font-ui-smaller);

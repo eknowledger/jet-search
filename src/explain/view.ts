@@ -156,7 +156,30 @@ const orderOf = (c: Context): string => {
 	return c.byRelevance ? "edited last first" : c.sort.toLowerCase();
 };
 
+/** "kitten, mitten, witten and 2 more": up to `max` named, the rest as a count. */
+const named = (items: string[], max: number): string =>
+	items.length <= max ? list(items) : `${items.slice(0, max).join(", ")} and ${items.length - max} more`;
+
+/** The word as the tables name it: with what it was searched as, when its first letter was tried. */
+const wordCell = (w: WordFact, n: Namer): string =>
+	w.fixed?.length
+		? `${n.word(w.word)} → ${named(
+				w.fixed.map((x) => n.word(x)),
+				3,
+			)}`
+		: n.word(w.word);
+
+/** The word quoted as the search had it: what it was searched as, for one searched with another first letter. */
+const quotedAs = (w: WordFact, n: Namer): string =>
+	w.fixed?.length
+		? named(
+				w.fixed.map((x) => quoted(n, x)),
+				3,
+			)
+		: quoted(n, w.word);
+
 const typosText = (w: WordFact): string => {
+	if (w.fixed?.length) return `${plural(w.notes.first, "note")}, by its first letter`;
 	if (!w.typos) return "not tried, found";
 	return w.notes.typo ? plural(w.notes.typo, "note") : "tried, none";
 };
@@ -166,7 +189,7 @@ const readTable = (words: WordFact[], n: Namer): Table => ({
 	head: ["Word", "Exact", "As a prefix", "Other forms", "Typos"],
 	cards: true,
 	rows: words.map((w) => [
-		w.prefix ? { text: n.word(w.word), note: "last word" } : { text: n.word(w.word) },
+		w.prefix ? { text: wordCell(w, n), note: "last word" } : { text: wordCell(w, n) },
 		{ text: plural(w.notes.exact, "note") },
 		{ text: w.prefix ? String(w.notes.prefix) : "not a prefix" },
 		{ text: String(w.notes.form) },
@@ -180,12 +203,14 @@ const where = (w: WordFact): string => {
 	const parts = [i.name ? "name" : null, i.fields ? "other fields" : null, i.body ? `body x${i.body}` : null].filter(
 		(x): x is string => x !== null,
 	);
-	const how = i.kinds.filter((k) => k !== "exact");
+	// A typo of its first letter is said under the cell.
+	const how = i.kinds.filter((k) => k !== "exact" && k !== "first");
 	const kinds: Record<WordKind, string> = {
 		exact: "",
 		prefix: "as a prefix",
 		form: "as another form",
 		typo: "as a typo",
+		first: "",
 	};
 	return `${parts.join(", ")}${how.length ? ` (${how.map((k) => kinds[k]).join(", ")})` : ""}`;
 };
@@ -194,8 +219,14 @@ const inNoteTable = (x: WordsExplanation, n: Namer): Table => ({
 	title: "Where each word is in this note",
 	head: ["Word", "In this note"],
 	rows: x.words.map((w) => [
-		{ text: n.word(w.word) },
-		w.inNote ? { text: where(w), pill: "ok" as const } : { text: "not found", pill: "no" as const },
+		{ text: wordCell(w, n) },
+		w.inNote
+			? {
+					text: where(w),
+					pill: "ok" as const,
+					...(w.inNote.kinds.includes("first") ? { note: "a typo of its first letter" } : {}),
+				}
+			: { text: "not found", pill: "no" as const },
 	]),
 });
 
@@ -278,7 +309,9 @@ export const searchView = (c: Context, r: WordsExplanation | MeaningExplanation,
 	} else if (!l.total) {
 		out.tone = "warn";
 		out.head = "No note holds these words.";
-		const lacking = r.words.filter((w) => !w.notes.exact && !w.notes.prefix && !w.notes.form && !w.notes.typo);
+		const lacking = r.words.filter(
+			(w) => !w.notes.exact && !w.notes.prefix && !w.notes.form && !w.notes.typo && !w.notes.first,
+		);
 		out.detail = lacking.length
 			? `No note has ${list(lacking.map((w) => quoted(n, w.word)))}, even as a longer word, another form or a typo.`
 			: "Each word is in some notes, but no note has the words together.";
@@ -297,12 +330,22 @@ export const searchView = (c: Context, r: WordsExplanation | MeaningExplanation,
 		out.head = `${plural(l.withAll, "note")} hold${l.withAll === 1 ? "s" : ""} every word and a choice of each chip, so only ${l.withAll === 1 ? "that one is" : "those are"} listed.`;
 		out.detail = "Notes with only some of them are listed only when no note holds them all.";
 	} else if (r.words.length === 1) {
-		out.head = `${plural(l.total, "note")} hold${l.total === 1 ? "s" : ""} ${quoted(n, r.words[0]?.word ?? "")}.`;
+		const w = r.words[0];
+		out.head = `${plural(l.total, "note")} hold${l.total === 1 ? "s" : ""} ${w ? quotedAs(w, n) : '""'}.`;
 		out.detail = l.total > l.limit ? `Jet lists the best ${l.limit}.` : null;
 	} else {
 		out.head = `${plural(l.withAll, "note")} hold${l.withAll === 1 ? "s" : ""} every word, so only ${l.withAll === 1 ? "that one is" : "those are"} listed.`;
 		out.detail = "Notes with only some of the words are listed only when no note holds them all.";
 	}
+	// A word that found nothing, searched with another first letter: what it was searched as.
+	for (const w of r.words)
+		if (w.fixed?.length)
+			out.notes.push(
+				`${n.word(w.word)} found nothing as typed, so its first letter was tried: ${named(
+					w.fixed.map((x) => n.word(x)),
+					3,
+				)}.`,
+			);
 	// Each chip: its choices, each with the notes it finds on its own.
 	(r.either ?? []).forEach((counts, i) => {
 		const said = c.either?.[i];

@@ -10,8 +10,8 @@ import type { Segment } from "./segment";
  * The words of the answer are made elsewhere.
  */
 
-/** How a typed word reached an index term. */
-export type WordKind = "exact" | "prefix" | "form" | "typo";
+/** How a typed word reached an index term (`first`: a typo of its first letter, as it found nothing else). */
+export type WordKind = "exact" | "prefix" | "form" | "typo" | "first";
 
 export type WordFact = {
 	word: string;
@@ -25,6 +25,8 @@ export type WordFact = {
 	rare: boolean;
 	/** In the asked-about note: how it reached the word, and where. Null: no note asked about, or none of it. */
 	inNote: { kinds: WordKind[]; name: boolean; fields: boolean; body: number } | null;
+	/** It found nothing, so it was searched with another first letter: as these words, most notes first. */
+	fixed?: string[];
 };
 
 export type Factors = {
@@ -87,7 +89,7 @@ export type ExplainOptions = {
 	rank?: (path: string) => number;
 };
 
-type Expansion = { t: number; w: number; e: number; m: number; w0: number };
+type Expansion = { t: number; w: number; e: number; m: number; w0: number; fix?: string };
 type Part = { seg: Segment; dead: Uint8Array | null };
 
 /** What the engine lends: its parts and the lookups the query uses, so the two read the index the same way. */
@@ -95,10 +97,9 @@ export type Kit = {
 	parts: Part[];
 	size: number;
 	typosBelow: number;
-	expand: (seg: Segment, word: string, isLast: boolean, typos: boolean) => Expansion[];
+	/** What each word is searched as, per part, as the query reads it: whether typos were tried, and the first letter. */
+	searched: { all: Expansion[][][]; typos: boolean[]; fixed: boolean[] };
 	exactTerm: (seg: Segment, word: string) => number;
-	/** In how many live notes word `i`'s own expansions occur (counted up to the typo limit). */
-	liveNotes: (own: Expansion[][][], i: number) => number;
 	/** Where a live note is: its part and its number there. */
 	locate: (path: string) => { p: number; d: number } | null;
 	query: (q: Query, opts: QueryOptions) => QueryResult;
@@ -107,6 +108,7 @@ export type Kit = {
 const DAY = 86_400_000;
 
 const kindOf = (seg: Segment, x: Expansion, exact: number, word: string, isLast: boolean): WordKind => {
+	if (x.fix !== undefined) return "first";
 	if (x.t === exact || (x.e === 0 && x.w >= 0.9)) return "exact";
 	if (x.e > 0) return "typo";
 	if (isLast && (seg.terms[x.t] as string).startsWith(word)) return "prefix";
@@ -136,6 +138,13 @@ const has = (seg: Segment, word: string, d: number, kit: Kit): boolean => {
 	return h.name || h.fields || h.body > 0;
 };
 
+/** The corrections that reached a note, the one in the most notes first (then by spelling). */
+const mostFirst = (fixes: ReadonlyMap<string, ReadonlySet<number>>): string[] =>
+	[...fixes]
+		.filter(([, notes]) => notes.size > 0)
+		.sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? -1 : 1))
+		.map(([w]) => w);
+
 /**
  * `path` null explains the search alone. The real query runs once with no cut, so the note's rank and score
  * are the ones a search gives.
@@ -145,15 +154,18 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 	const n = q.words.length;
 	const at = path !== null ? kit.locate(path) : null;
 	const isLast = (i: number): boolean => q.lastIsPrefix && i === n - 1;
-	const own = parts.map(({ seg }) => q.words.map((w, i) => kit.expand(seg, w, isLast(i), false)));
+	const { all, typos: tried, fixed } = kit.searched;
 	const words: WordFact[] = q.words.map((word, i) => {
-		const typos = kit.liveNotes(own, i) < kit.typosBelow;
+		const typos = tried[i] === true;
 		const seen: Record<WordKind, Set<number>> = {
 			exact: new Set(),
 			prefix: new Set(),
 			form: new Set(),
 			typo: new Set(),
+			first: new Set(),
 		};
+		// Searched with another first letter: the notes each correction reaches.
+		const fixes = new Map<string, Set<number>>();
 		let rareNotes = 0;
 		const found = new Set<WordKind>();
 		let name = false;
@@ -162,12 +174,16 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 		for (const [p, { seg, dead }] of parts.entries()) {
 			const exact = kit.exactTerm(seg, word);
 			if (exact >= 0) rareNotes += seg.df[exact] as number;
-			for (const x of kit.expand(seg, word, isLast(i), typos)) {
+			for (const x of all[p]?.[i] ?? []) {
 				const kind = kindOf(seg, x, exact, word, isLast(i));
 				// A language's word form counts only in notes of that language, as in the search.
 				const counts = (d: number): boolean => weightIn(x, seg.langs[d] as number) > 0;
+				let fix: Set<number> | null = null;
+				if (x.fix !== undefined) fixes.set(x.fix, (fix = fixes.get(x.fix) ?? new Set()));
 				const add = (d: number): void => {
-					if (!dead?.[d] && counts(d)) seen[kind].add(p * 0x1000000 + d);
+					if (dead?.[d] || !counts(d)) return;
+					seen[kind].add(p * 0x1000000 + d);
+					fix?.add(p * 0x1000000 + d);
 				};
 				for (let k = seg.metaOff[x.t] as number, end = seg.metaOff[x.t + 1] as number; k < end; k++)
 					add(seg.metaDocs[k] as number);
@@ -191,10 +207,12 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 				prefix: seen.prefix.size,
 				form: seen.form.size,
 				typo: seen.typo.size,
+				first: seen.first.size,
 			},
 			typos,
 			rare: rareNotes > 0 && rareNotes < kit.typosBelow,
 			inNote: at && found.size ? { kinds: [...found], name, fields, body } : null,
+			...(fixed[i] && fixes.size ? { fixed: mostFirst(fixes) } : {}),
 		};
 	});
 

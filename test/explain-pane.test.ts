@@ -74,6 +74,28 @@ describe("the explanation pane", () => {
 		expect(el.querySelectorAll(".jet-ex-pill.is-no")).toHaveLength(1);
 	});
 
+	it("draws a cell's note under its text, as the typo of a word's first letter is said", async () => {
+		const table = {
+			title: "Where each word is in this note",
+			head: ["Word", "In this note"],
+			rows: [
+				[
+					{ text: "bitchen → kitchen" },
+					{ text: "name, body x6", pill: "ok" as const, note: "a typo of its first letter" },
+				],
+			],
+		};
+		const { pane, el } = rig({
+			explain: () => Promise.resolve({ ...explained(null), note: view("Ranked 1 of 89.", { tables: [table] }) }),
+		});
+		pane.open(sel, "words", false);
+		await wait(20);
+		const cell = el.querySelectorAll("td")[1];
+		expect(cell?.querySelector(".jet-ex-pill.is-ok")?.textContent).toBe("name, body x6");
+		expect(cell?.querySelector(".jet-ex-cnote")?.textContent).toBe("a typo of its first letter");
+		expect(el.querySelectorAll("td")[0]?.textContent).toBe("bitchen → kitchen");
+	});
+
 	it("opens on the search when no note is selected, and has no tab for a note then", async () => {
 		const { pane, asked, el } = rig();
 		pane.open(null, "words", false);
