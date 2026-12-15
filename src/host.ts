@@ -15,6 +15,7 @@ import {
 	type WorkspaceLeaf,
 } from "obsidian";
 import { type JetData, groupRecents, rememberSearch } from "./data";
+import type { PinsHost } from "./pins/host-pins";
 import { age, crumb, titleOf } from "./modal/format";
 import {
 	type Completion,
@@ -446,6 +447,8 @@ export class JetHost implements ModalHost {
 
 	/** Files, while on: the window's layout and Kind menu (set by the plugin). */
 	files?: ModalHost["files"];
+	/** Pins, lower ranks and the quick actions (set by the plugin). */
+	pins?: PinsHost;
 	/** Files, while on: each search asks the files index beside the notes. */
 	filesSearch: FilesSearch | null = null;
 	filesApi: FilesApi | null = null;
@@ -454,7 +457,7 @@ export class JetHost implements ModalHost {
 	 * The ⌘K panel's actions on a file: open it, copy, reveal, explain, Never index (its name stays
 	 * searchable). `switchTab`: ↵ brings another tab forward, so the first reads as ↵'s hint does.
 	 */
-	private fileActions(switchTab: boolean): NoteAction[] {
+	private fileActions(path: string, switchTab: boolean): NoteAction[] {
 		return [
 			{ id: "open", label: openLabel(switchTab), icon: "file", key: this.lab("open"), group: 0 },
 			{
@@ -469,6 +472,7 @@ export class JetHost implements ModalHost {
 			{ id: "copy-link", label: "Copy wikilink", icon: "link", key: this.lab("copyLink"), group: 1 },
 			{ id: "copy-path", label: "Copy file path", icon: "copy", key: this.lab("copyPath"), group: 1 },
 			{ id: "reveal", label: "Reveal in file explorer", icon: "folder-open", group: 2 },
+			...(this.pins?.actions(path) ?? []),
 			...(this.explainer
 				? [
 						{
@@ -527,7 +531,7 @@ export class JetHost implements ModalHost {
 	actions(path: string, switchTab = false): NoteAction[] {
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) return [];
-		if (file.extension !== "md") return this.fileActions(switchTab);
+		if (file.extension !== "md") return this.fileActions(path, switchTab);
 		const backlinks = Object.values(this.app.metadataCache.resolvedLinks ?? {}).filter((t) => path in t).length;
 		const tab = this.newTab();
 		return [
@@ -554,6 +558,7 @@ export class JetHost implements ModalHost {
 			{ id: "reveal", label: "Reveal in file explorer", icon: "folder-open", group: 2 },
 			{ id: "move", label: "Move to scope or folder…", icon: "folder-input", group: 2 },
 			{ id: "bookmark", label: "Bookmark", icon: "bookmark", group: 2 },
+			...(this.pins?.actions(path) ?? []),
 			{ id: "backlinks", label: "Show backlinks", icon: "links-coming-in", detail: String(backlinks), group: 2 },
 			{ id: "in-note", label: "Search in this note", icon: "file-search", group: 2 },
 			...(this.explainer
@@ -574,6 +579,8 @@ export class JetHost implements ModalHost {
 	act(id: string, path: string): boolean {
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) return false;
+		// Pin and Rank lower: Jet stays open, the list in its new order.
+		if (this.pins?.run(id, path)) return false;
 		const internal = (pid: string): Record<string, unknown> | undefined =>
 			(
 				this.app as unknown as {
@@ -1108,6 +1115,12 @@ export class JetHost implements ModalHost {
 		const out: Entry[] = [];
 		const row = this.scopeRow();
 		if (row) out.push(row);
+		// The pinned notes and files, in the order they were pinned; not listed again below.
+		const pinned = (this.pins?.list() ?? []).flatMap((p) => {
+			const f = vault.getFileByPath(p);
+			return f ? [{ ...this.item(f, now), pinned: true }] : [];
+		});
+		if (pinned.length) out.push({ type: "header", label: "Pinned" }, ...pinned);
 		const searches = this.data().searches.slice(0, 3);
 		if (searches.length) {
 			out.push({ type: "header", label: "Recent searches" });
@@ -1123,9 +1136,12 @@ export class JetHost implements ModalHost {
 			(p) => p.endsWith(".md") && !!vault.getFileByPath(p),
 			now,
 		);
+		const shown = new Set(pinned.map((e) => e.path));
 		for (const g of groups) {
+			const items = g.items.filter((it) => !shown.has(it.path));
+			if (!items.length) continue;
 			out.push({ type: "header", label: g.label });
-			for (const it of g.items) {
+			for (const it of items) {
 				const f = vault.getFileByPath(it.path);
 				if (f) out.push({ ...this.item(f, now), meta: age(it.at, now) });
 			}

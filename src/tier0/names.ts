@@ -457,7 +457,9 @@ export class NameIndex {
 	private serial = 0;
 	/** The name's word scores for the entry being matched (reused for a file name equal to it). */
 	private nameScores = new Float64Array(MAX_WORDS);
-	// The best hits so far: a heap with the worst on top, as parallel arrays.
+	// The best hits so far: a heap with the worst on top, as parallel arrays. `hExact` is 1 for a name that
+	// is the text exactly; with pins and lower ranks, plus twice the group's place from the bottom (pinned
+	// 2, the rest 1, lower 0), so the group ranks first and exact names first within it.
 	private hExact = new Uint8Array(0);
 	private hScore = new Float64Array(0);
 	private hLen = new Int32Array(0);
@@ -519,8 +521,15 @@ export class NameIndex {
 		return this.entries.length;
 	}
 
-	/** Best matches for the typed text, best first. `allow` limits candidates (a scope). */
-	match(query: string, opts: { limit?: number; allow?: (id: number) => boolean } = {}): NameHit[] {
+	/**
+	 * Best matches for the typed text, best first. `allow` limits candidates (a scope). `rank`: a note's
+	 * group by the pins and lower ranks (0 pinned, 1 the rest, 2 lower), ranked first, before the best are
+	 * kept, as the search engine does; absent, the order is as it always was.
+	 */
+	match(
+		query: string,
+		opts: { limit?: number; allow?: (id: number) => boolean; rank?: (path: string) => number } = {},
+	): NameHit[] {
 		const limit = Math.min(Math.floor(opts.limit ?? DEFAULT_LIMIT), this.entries.length);
 		if (!(limit > 0)) return [];
 		const words: Word[] = [];
@@ -548,6 +557,7 @@ export class NameIndex {
 			}
 			this.heapReset(limit);
 			const allow = opts.allow;
+			const rank = opts.rank;
 			const entries = this.entries;
 			const nameScores = this.nameScores;
 			for (let i = 0; i < entries.length; i++) {
@@ -592,7 +602,8 @@ export class NameIndex {
 					field = PATH;
 					len = e.path.length;
 				}
-				if (best > -Infinity) this.offer(exact, best, len, e.id, i, field);
+				if (best > -Infinity)
+					this.offer(rank ? exact + 2 * (2 - rank(e.path)) : exact, best, len, e.id, i, field);
 			}
 			return this.collect(words, whole);
 		} finally {
@@ -765,7 +776,7 @@ export class NameIndex {
 		return order.map((h): NameHit => {
 			const e = this.entries[this.hEntry[h] as number] as Entry;
 			const field = this.hField[h] as number;
-			const exact = this.hExact[h] === 1;
+			const exact = ((this.hExact[h] as number) & 1) === 1;
 			const raw: Array<[number, number]> = [];
 			let text = e.path;
 			let near = false;

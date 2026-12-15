@@ -1,3 +1,4 @@
+import type { RankLists } from "../pins/ranks";
 import { type App, type PaneType, Platform, type TAbstractFile, TFile } from "obsidian";
 import { fail, noted } from "../diag/diag";
 import { excluder } from "../index/gather";
@@ -240,7 +241,7 @@ export class JetFiles {
 	async search(
 		text: string,
 		limit = 20,
-		opts: { meaning?: boolean; either?: string[][] } = {},
+		opts: { meaning?: boolean; either?: string[][]; normal?: string[] } = {},
 	): Promise<DocQueryReply | null> {
 		this.onActivity?.();
 		await this.ready();
@@ -315,6 +316,16 @@ export class JetFiles {
 				})
 				.catch(() => undefined);
 		}, ms);
+	}
+
+	/**
+	 * The pins and lower ranks changed: told to a worker that is open, never one started for it (a worker
+	 * that opens later gets them with its settings).
+	 */
+	setRanks(lists: RankLists): void {
+		const opened = this.client.running ? this.opened : null;
+		if (!opened) return;
+		void opened.then(() => this.client.configure({ ranks: lists })).catch(() => undefined);
 	}
 
 	/** Settings the worker follows ("Skip files larger than", the older formats, Never index). */

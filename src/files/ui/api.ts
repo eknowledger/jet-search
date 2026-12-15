@@ -301,10 +301,13 @@ export type FilesApi = {
 	state(): IndexState;
 	/** Ask the worker for its state again. */
 	refresh(): Promise<IndexState>;
-	/** `meaning: false`: by words only (the window's choice for this search). */
+	/**
+	 * `meaning: false`: by words only (the window's choice for this search); `normal`: the lowered folders
+	 * the search lies wholly inside, ranked normally for it.
+	 */
 	query(
 		text: string,
-		opts: { limit: number; kinds?: string[]; meaning?: boolean; either?: string[][] },
+		opts: { limit: number; kinds?: string[]; meaning?: boolean; either?: string[][]; normal?: string[] },
 	): Promise<DocQueryReply | null>;
 	/** One line around the words in each page asked for, with the page's own label. */
 	/** `width`: about how many characters (a line by default). */
@@ -461,13 +464,14 @@ export class FilesUiApi implements FilesApi {
 
 	async query(
 		text: string,
-		opts: { limit: number; kinds?: string[]; meaning?: boolean; either?: string[][] },
+		opts: { limit: number; kinds?: string[]; meaning?: boolean; either?: string[][]; normal?: string[] },
 	): Promise<DocQueryReply | null> {
 		const f = this.d.files();
 		if (!f) return null;
 		const r = await f.search(text, opts.limit, {
 			...(opts.meaning === false ? { meaning: false } : {}),
 			...(opts.either?.length ? { either: opts.either } : {}),
+			...(opts.normal?.length ? { normal: opts.normal } : {}),
 		});
 		void this.refresh().catch(() => undefined);
 		return r;

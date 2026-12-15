@@ -84,10 +84,96 @@
 }
 
 .jet-list {
+	position: relative; /* the quick actions bar is placed over its row, and scrolls with the list */
 	flex: 1;
 	min-width: 0;
 	overflow-y: auto;
 	padding: 6px 8px 8px;
+}
+
+/* The quick actions: one bar, at the right of the first line of the row under the pointer. Bare icons. */
+.jet-hbar {
+	position: absolute;
+	right: 18px; /* the list's padding and the row's */
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	pointer-events: none;
+}
+
+.jet-hbar.is-hidden {
+	display: none;
+}
+
+.jet-hb-in {
+	display: flex;
+	pointer-events: auto;
+	--icon-size: var(--icon-xs);
+	--icon-stroke: var(--icon-xs-stroke-width);
+}
+
+.jet-hb-in .clickable-icon {
+	padding: 4px;
+}
+
+/* An action that does not apply to this row: its icon left out, its room kept. */
+.jet-hbar.is-file .jet-hb-note,
+.jet-hbar.no-explain .jet-hb-explain {
+	visibility: hidden;
+}
+
+/* The row under the bar: its date hidden, and room at least as wide as the bar, so a long title ends in "…" before it. */
+.jet-row.has-hbar .jet-rm {
+	display: none;
+}
+
+.jet-row.has-hbar .jet-l1 {
+	padding-right: var(--jet-hbar-w, 70px);
+}
+
+/* A menu item's key, at its right (the quick actions' ⋯). */
+.jet-mkey {
+	float: right;
+	padding-left: 24px;
+	color: var(--text-faint);
+}
+
+/* A pinned row: a pin before its title. */
+.jet-pinm {
+	flex: none;
+	align-self: center;
+	display: inline-flex;
+	margin-right: -2px;
+	color: var(--text-accent);
+}
+
+.jet-pinm svg {
+	width: 14px;
+	height: 14px;
+}
+
+/* The quiet line above the results ranked lower. */
+.jet-h.jet-lower {
+	gap: 6px;
+	font-weight: 400;
+	color: var(--text-faint);
+}
+
+.jet-h.jet-lower::after {
+	content: "";
+	flex: 1;
+	height: 1px;
+	margin-left: 6px;
+	background: var(--background-modifier-border);
+}
+
+.jet-lowi {
+	display: inline-flex;
+}
+
+.jet-lowi svg {
+	width: 13px;
+	height: 13px;
 }
 
 .jet-h {

@@ -39,13 +39,15 @@ export const itemCompare = (sort: Sort): ((a: Item, b: Item) => number) | null =
  * The search's entries (words' entries, then meaning's items, which carry `meaning: true`) as `layout`
  * shows them; `expanded` names the groups whose "more" row was chosen. Rows above the results (the
  * "in Obsidian's Search" row) stay on top. Nothing found by either: the entries as they came (the
- * no-results screen).
+ * no-results screen). `groups`: the pins and lower ranks, put first and last in each group before its
+ * first few are shown.
  */
 export const layoutBoth = (
 	entries: readonly Entry[],
 	layout: BothLayout,
 	sort: Sort,
 	expanded: ReadonlySet<string>,
+	groups?: (items: readonly Item[]) => Item[],
 ): Entry[] => {
 	const items = entries.filter((e): e is Item => e.type === "item" && !e.dim);
 	if (!items.length) return [...entries];
@@ -55,7 +57,8 @@ export const layoutBoth = (
 	const inMeaning = new Set(meaning.map((i) => i.path));
 	const lead = entries.filter((e) => e.type === "core");
 	const cmp = itemCompare(sort);
-	const order = (xs: Item[]): Item[] => (cmp ? [...xs].sort(cmp) : xs);
+	const sorted = (xs: Item[]): Item[] => (cmp ? [...xs].sort(cmp) : xs);
+	const order = (xs: Item[]): Item[] => (groups ? groups(sorted(xs)) : sorted(xs));
 	const mark = (i: Item, badge: string): Item => ({ ...i, badge });
 	const group = (key: string, label: string, list: Item[]): Entry[] => {
 		if (!list.length) return [];

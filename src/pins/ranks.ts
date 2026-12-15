@@ -101,3 +101,10 @@ export class Ranks {
 		return Ranks.of({ ...this.lists, folders: this.folders.filter((f) => !folders.includes(f)) });
 	}
 }
+
+/** The items in their groups (pinned, the rest, lower), each group in the order it came. */
+export const byGroup = <T>(items: readonly T[], group: (x: T) => number): T[] => {
+	const g = items.map(group);
+	if (g.every((x) => x === NORMAL)) return [...items];
+	return [PINNED, NORMAL, LOWER].flatMap((k) => items.filter((_, i) => g[i] === k));
+};
