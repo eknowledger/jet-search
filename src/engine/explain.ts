@@ -1,6 +1,6 @@
 import { weightIn } from "./expand";
 import type { Hit, QueryOptions, QueryResult } from "./jet-engine";
-import type { Query } from "./query";
+import { type Query, slotCount } from "./query";
 import type { Segment } from "./segment";
 
 /**
@@ -71,6 +71,8 @@ export type WordsExplanation = {
 		limit: number;
 	};
 	note: NoteFact | null;
+	/** Either-or chips: per chip, the notes each of its choices finds (within the scope and filters). */
+	either?: number[][];
 };
 
 export type ExplainOptions = {
@@ -79,6 +81,8 @@ export type ExplainOptions = {
 	allow?: (path: string) => boolean;
 	/** A question: ranked by any of its words (see `QueryOptions.anyWord`). */
 	anyWord?: boolean;
+	/** The notes of the filters the query's chips have as choices (see `QueryOptions.sets`). */
+	sets?: ReadonlyArray<Iterable<string>>;
 };
 
 type Expansion = { t: number; w: number; e: number; m: number; w0: number };
@@ -194,11 +198,40 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 
 	// The real list, uncut: what a search would show, and where the note stands in it.
 	const any = !!o.anyWord;
+	const sets = o.sets ? { sets: o.sets } : {};
 	const hits: Hit[] = n
-		? kit.query(q, { limit: Math.max(1, kit.size), now: o.now, allow: o.allow, ...(any ? { anyWord: true } : {}) })
-				.hits
+		? kit.query(q, {
+				limit: Math.max(1, kit.size),
+				now: o.now,
+				allow: o.allow,
+				...(any ? { anyWord: true } : {}),
+				...sets,
+			}).hits
 		: [];
-	const withAll = hits.filter((h) => h.matched === n).length;
+	// A chip counts once, whichever of its choices a note has.
+	const slots = slotCount(q);
+	const withAll = hits.filter((h) => h.matched === slots).length;
+	// Each choice on its own: the notes with all of its words (any form, as the search reads them), or the
+	// notes of its filter that the search may list.
+	const either = q.either?.chips.map((chip) =>
+		chip.map((c) => {
+			if ("set" in c)
+				return [...(o.sets?.[c.set] ?? [])].filter((p) => kit.locate(p) && (!o.allow || o.allow(p))).length;
+			const words = c.words.map((i) => q.words[i] as string);
+			return kit
+				.query(
+					{
+						words,
+						excluded: [...q.excluded],
+						phrases: [],
+						lastIsPrefix: false,
+						...(q.forms ? { forms: q.forms } : {}),
+					},
+					{ limit: Math.max(1, kit.size), now: o.now, allow: o.allow },
+				)
+				.hits.filter((h) => h.matched === words.length).length;
+		}),
+	);
 	const list = {
 		total: hits.length,
 		withAll,
@@ -206,7 +239,7 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 		question: any,
 		limit: o.limit,
 	};
-	const base = { kind: "words" as const, words, excluded: [...q.excluded], list };
+	const base = { kind: "words" as const, words, excluded: [...q.excluded], list, ...(either ? { either } : {}) };
 	if (path === null) return { ...base, note: null };
 
 	const matched = words.filter((w) => w.inNote).length;
@@ -223,11 +256,16 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 		const { seg } = parts[at.p] as Part;
 		const typed = q.words.join(" ");
 		const name = seg.names[at.d] as string;
-		const every = words.length > 0 && words.every((w) => w.inNote?.name);
+		// With chips, as the search has it: every word to find in the name, and a choice of each chip.
+		const inName = (i: number): boolean => !!words[i]?.inNote?.name;
+		const every = q.either
+			? words.every((_, i) => i < (q.either?.lead ?? 0) || inName(i)) &&
+				q.either.chips.every((chip) => chip.some((c) => "words" in c && c.words.every(inName)))
+			: words.length > 0 && words.every((w) => w.inNote?.name);
 		const kind =
-			name === typed
+			!q.either && name === typed
 				? "exact"
-				: name.startsWith(q.lastIsPrefix ? typed : `${typed} `)
+				: !q.either && name.startsWith(q.lastIsPrefix ? typed : `${typed} `)
 					? "start"
 					: every
 						? "all"
@@ -241,7 +279,7 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 			recency: 1 + 0.2 * Math.exp(-days / 45),
 			inLinks,
 			links: 1 + 0.08 * Math.log2(1 + inLinks),
-			partial: any ? hit.matched / n : list.relaxed ? (hit.matched / n) ** 2 : 1,
+			partial: any ? hit.matched / slots : list.relaxed ? (hit.matched / slots) ** 2 : 1,
 		};
 	}
 	return {

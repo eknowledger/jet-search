@@ -5,11 +5,13 @@ import type {
 	Answer,
 	AnswerPoolReply,
 	AnswersReply,
+	EitherWire,
 	ExplainReply,
 	NearReply,
 	QueryReply,
 	Reply,
 	Request,
+	WireScope,
 } from "./protocol";
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
@@ -51,7 +53,7 @@ export class JetClient {
 	/** Ask a query; resolves with its answer, or null if a newer query was asked meanwhile. */
 	async query(
 		text: string,
-		opts: { limit?: number; allow?: string[]; scope?: string | string[] } = {},
+		opts: { limit?: number; allow?: string[]; either?: EitherWire } & WireScope = {},
 	): Promise<QueryReply | null> {
 		const seq = ++this.seq;
 		const r = await this.call({
@@ -62,6 +64,8 @@ export class JetClient {
 			now: Date.now(),
 			allow: opts.allow,
 			scope: opts.scope,
+			...(opts.scopeAll ? { scopeAll: true as const } : {}),
+			...(opts.either?.length ? { either: opts.either } : {}),
 		});
 		return r.stale || r.seq !== this.seq ? null : r;
 	}
@@ -70,41 +74,59 @@ export class JetClient {
 	 * A side count (how many notes outside a scope): answered in turn, outside latest-wins, so it never
 	 * cancels the query you typed after it.
 	 */
-	async count(text: string, opts: { limit?: number } = {}): Promise<QueryReply> {
-		return this.call({ op: "query", seq: 0, text, limit: opts.limit ?? 50, now: Date.now() });
+	async count(text: string, opts: { limit?: number; either?: EitherWire } = {}): Promise<QueryReply> {
+		return this.call({
+			op: "query",
+			seq: 0,
+			text,
+			limit: opts.limit ?? 50,
+			now: Date.now(),
+			...(opts.either?.length ? { either: opts.either } : {}),
+		});
 	}
 
 	/**
 	 * The notes nearest a question; null if a newer question was asked meanwhile. A newer query does
 	 * not cancel it (the caller drops answers for a text no longer in the box).
 	 */
-	async nearest(
-		text: string,
-		opts: { k?: number; allow?: string[]; scope?: string | string[] } = {},
-	): Promise<NearReply | null> {
+	async nearest(text: string, opts: { k?: number; allow?: string[] } & WireScope = {}): Promise<NearReply | null> {
 		const seq = ++this.nearSeq;
-		const r = await this.call({ op: "nearest", seq, text, k: opts.k ?? 50, allow: opts.allow, scope: opts.scope });
+		const r = await this.call({
+			op: "nearest",
+			seq,
+			text,
+			k: opts.k ?? 50,
+			allow: opts.allow,
+			scope: opts.scope,
+			...(opts.scopeAll ? { scopeAll: true as const } : {}),
+		});
 		return r.stale || r.seq !== this.nearSeq ? null : r;
 	}
 
 	/** Why a search lists what it does, and where one note stands in it. Asked for only; no search calls it. */
-	explain(opts: {
-		mode: "words" | "meaning";
-		text: string;
-		path: string | null;
-		limit: number;
-		allow?: string[];
-		scope?: string | string[];
-	}): Promise<ExplainReply> {
+	explain(
+		opts: {
+			mode: "words" | "meaning";
+			text: string;
+			path: string | null;
+			limit: number;
+			allow?: string[];
+			either?: EitherWire;
+		} & WireScope,
+	): Promise<ExplainReply> {
 		return this.call({ op: "explain", now: Date.now(), ...opts });
 	}
 
 	/** Answers (experiment): where the question's answer is looked for, by its words and by meaning. */
-	answerPool(
-		text: string,
-		opts: { k?: number; allow?: string[]; scope?: string | string[] } = {},
-	): Promise<AnswerPoolReply> {
-		return this.call({ op: "answers:pool", text, k: opts.k ?? 50, allow: opts.allow, scope: opts.scope });
+	answerPool(text: string, opts: { k?: number; allow?: string[] } & WireScope = {}): Promise<AnswerPoolReply> {
+		return this.call({
+			op: "answers:pool",
+			text,
+			k: opts.k ?? 50,
+			allow: opts.allow,
+			scope: opts.scope,
+			...(opts.scopeAll ? { scopeAll: true as const } : {}),
+		});
 	}
 
 	/** Answers (experiment): the notes re-ranked by their best line; null if a newer re-rank was asked. */

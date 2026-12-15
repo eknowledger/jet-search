@@ -47,6 +47,7 @@ import { Ocr } from "./files/ocr";
 import { ocrSignature } from "./files/ocr/cache";
 import { OcrRun } from "./files/ocr/run";
 import { IMAGE_EXTENSIONS } from "./files/readers/exts";
+import { whereIds } from "./scopes/where";
 
 /** The first build starts this long after the layout is ready, the first time (within 5 s). */
 const FIRST_BUILD_DELAY_MS = 3000;
@@ -860,11 +861,14 @@ export default class JetSearchPlugin extends Plugin {
 				return f ? { mtime: f.stat.mtime, ctime: f.stat.ctime, size: f.stat.size } : null;
 			},
 			scopeFolders: (where) => {
-				const ids = Array.isArray(where) ? where : where === undefined ? [] : [where];
+				const ids = whereIds(where);
 				if (!ids.length) return null;
-				return this.data.scopes
-					.filter((x) => ids.includes(x.id))
-					.flatMap((x) => x.rules.flatMap((r) => (r.kind === "folder" ? [r.path] : [])));
+				return ids.map(
+					(id) =>
+						this.data.scopes
+							.find((x) => x.id === id)
+							?.rules.flatMap((r) => (r.kind === "folder" ? [r.path] : [])) ?? [],
+				);
 			},
 			timers: { set: (fn, ms) => window.setTimeout(fn, ms), clear: (h) => window.clearTimeout(h as number) },
 			now: () => Date.now(),

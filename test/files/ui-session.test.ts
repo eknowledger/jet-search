@@ -261,13 +261,13 @@ describe("files found by meaning", () => {
 describe("what the filters say", () => {
 	it("tags and properties are about notes; folders, dates and kinds narrow the files", () => {
 		expect(wantsOf([{ kind: "tag", tag: "#a" }], null, 0).files).toBe(false);
-		expect(wantsOf([], [], 0).files).toBe(false);
+		expect(wantsOf([], [[]], 0).files).toBe(false);
 		const w = wantsOf(
 			[
 				{ kind: "path", prefix: "Finance" },
 				{ kind: "ext", value: "pdf" },
 			],
-			["Finance/2025"],
+			[["Finance/2025"]],
 			0,
 		);
 		expect(w.notes).toBe(false);
@@ -277,6 +277,57 @@ describe("what the filters say", () => {
 		const e = wantsOf([{ kind: "edited", days: 7 }], null, 10 * 86_400_000);
 		expect(e.keep("a.pdf", { mtime: 9 * 86_400_000, ctime: 0 })).toBe(true);
 		expect(e.keep("a.pdf", { mtime: 1, ctime: 0 })).toBe(false);
+	});
+
+	it("keeps a file under any scope's folders, or under every scope's when the search is in all of them", () => {
+		const folders = [["Home"], ["Home/Kitchen", "Cooking"]];
+		const any = wantsOf([], folders, 0);
+		expect(any.keep("Home/a.pdf", null)).toBe(true);
+		expect(any.keep("Cooking/b.pdf", null)).toBe(true);
+		const all = wantsOf([], folders, 0, true);
+		expect(all.keep("Home/a.pdf", null)).toBe(false);
+		expect(all.keep("Home/Kitchen/c.pdf", null)).toBe(true);
+		// A scope with no folder holds no file: in all of them, none is kept.
+		expect(wantsOf([], [["Home"], []], 0, true).files).toBe(false);
+		expect(wantsOf([], [["Home"], []], 0).files).toBe(true);
+	});
+});
+
+describe("either-or chips and the files", () => {
+	it("a chip of filters keeps a file any of them keeps; a chip of note filters leaves files out", () => {
+		const kinds = wantsOf(
+			[
+				{
+					kind: "either",
+					choices: [{ filter: { kind: "ext", value: "pdf" } }, { filter: { kind: "ext", value: "docx" } }],
+				},
+			],
+			null,
+			0,
+		);
+		expect(kinds.files).toBe(true);
+		expect(kinds.keep("a.pdf", null)).toBe(true);
+		expect(kinds.keep("a.docx", null)).toBe(true);
+		expect(kinds.keep("a.xlsx", null)).toBe(false);
+		const tags = wantsOf(
+			[
+				{
+					kind: "either",
+					choices: [{ filter: { kind: "tag", tag: "#a" } }, { filter: { kind: "tag", tag: "#b" } }],
+				},
+			],
+			null,
+			0,
+		);
+		expect(tags.files).toBe(false);
+		// A word among the choices: files are searched by it.
+		const mixed = wantsOf(
+			[{ kind: "either", choices: [{ filter: { kind: "tag", tag: "#a" } }, { text: "budget" }] }],
+			null,
+			0,
+		);
+		expect(mixed.files).toBe(true);
+		expect(mixed.keep("a.pdf", null)).toBe(true);
 	});
 });
 

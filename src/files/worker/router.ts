@@ -1,5 +1,5 @@
 import { hebrewAbbreviations, runPhrases } from "../../engine/analyzer";
-import { parseQuery } from "../../engine/query";
+import { parseQuery, withEither } from "../../engine/query";
 import { cutExcerpt, hasPhrase } from "../../excerpt/excerpt";
 import { DocEngine, type DocEngineState } from "../engine/engine";
 import { type DocFileInput, DocSegment, UnitKind } from "../engine/segment";
@@ -1255,7 +1255,13 @@ export class DocRouter {
 	 */
 	async search(
 		text: string,
-		opts: { limit?: number; kinds?: readonly string[]; seq?: number; meaning?: boolean } = {},
+		opts: {
+			limit?: number;
+			kinds?: readonly string[];
+			seq?: number;
+			meaning?: boolean;
+			either?: ReadonlyArray<readonly string[]>;
+		} = {},
 	): Promise<DocQueryReply> {
 		// A file name typed with its extension ("CITATION.bib"): the name's words, in the files with that extension.
 		const named = /^(.*[^\s."])\.([a-z0-9]{1,6})\s*$/iu.exec(text);
@@ -1325,13 +1331,25 @@ export class DocRouter {
 
 	query(
 		text: string,
-		opts: { limit?: number; kinds?: readonly string[]; seq?: number; meaning?: boolean } = {},
+		opts: {
+			limit?: number;
+			kinds?: readonly string[];
+			seq?: number;
+			meaning?: boolean;
+			/** Either-or chips: each one's words (a file has no tags or properties for a chip's filters). */
+			either?: ReadonlyArray<readonly string[]>;
+		} = {},
 	): DocQueryReply {
 		const t = this.d.now();
 		this.restLater();
 		// A question's words route leaves its stop words out.
 		const words = wordsFor(text);
-		const q = parseQuery(words);
+		const q = opts.either?.length
+			? withEither(
+					parseQuery(words),
+					opts.either.map((chip) => chip.map((w) => ({ text: w }))),
+				)
+			: parseQuery(words);
 		const mq = { text, words, limit: opts.limit ?? 50, kinds: opts.kinds, meaning: opts.meaning, seq: opts.seq };
 		const m = this.meaning.on
 			? this.meaning.query(mq, this.engine, q, (id) => this.rows.get(id), this.d.now)

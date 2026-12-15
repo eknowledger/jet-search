@@ -89,6 +89,8 @@ export type Snapshot = {
 		scopesWhenNew: string;
 		scopeMode: string;
 		scopeAnother: string;
+		/** Several scopes with no word typed between them: notes in "any" of them or in "all". */
+		scopeJoin: string;
 		persistFilters: boolean;
 		keysChanged: number;
 		recentSearches: number;
@@ -317,7 +319,7 @@ export const buildReport = (s: Snapshot): Section[] => {
 			`search: stemming ${t.stemming.length ? t.stemming.join(", ") : "none"}, ${plural(t.excludeRules, "exclude rule")}, questions by ${t.questionShows}, both shown as ${t.bothLayout}, long searches by meaning ${onOff(t.meaningLong)}, answers ${onOff(t.answers)}`,
 		),
 		ln(
-			`scopes: when new ${t.scopesWhenNew}, typing a name ${t.scopeMode}, another scope ${t.scopeAnother}, keep last scope and filters ${onOff(t.persistFilters)}`,
+			`scopes: when new ${t.scopesWhenNew}, typing a name ${t.scopeMode}, another scope ${t.scopeAnother}, notes in ${t.scopeJoin} of them, keep last scope and filters ${onOff(t.persistFilters)}`,
 		),
 		ln(
 			`kept: ${plural(t.keysChanged, "changed key")}, ${plural(t.recentSearches, "recent search", "recent searches")}, ${plural(t.openedNotes, "opened note")}`,

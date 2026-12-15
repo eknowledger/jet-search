@@ -14,7 +14,7 @@ A question, `how much was the quartz countertop?`: the list on the left, the sel
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Search box** | Names, words, filters (`#tag`, `key:value`, `path:`, `kind:`) and scopes (`in:`, `@`) as you type. |
+| 1 | **Search box** | Names, words, filters (`#tag`, `key:value`, `path:`, `kind:`) and scopes (`in:`, `@`) as you type; `or` between two terms offers one chip of either. |
 | 2 | **Clear** | Empties the box, then the scope and filters. |
 | 3 | **Filters** | The filters bar: title only, tags, properties, dates. Ctrl / ⌘ + F. |
 | 4 | **Why this list** | What Jet made of the search: here, a question, so notes come by the line that answers it. |
@@ -89,6 +89,8 @@ Ctrl / ⌘ + K on the selected note (*Shoes*). Further down the list: *Show back
 | 4 | **Reveal** | Shows the note in the file list. |
 | 5 | **Move** | Into a scope's folder or any folder. |
 | 6 | **Bookmark** | Adds it to Obsidian's bookmarks. |
+
+With two scopes or more on, the list also offers *Notes in all scopes* or *Notes in any scope*: the other join, for this search.
 
 ### Already open in a tab
 
@@ -292,6 +294,7 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 1 | **Scopes** | *Find new scopes* proposes them from your folders, links and tags: tick and add. |  |
 | 2 | **When typed, for every scope** | *Suggest*: Tab accepts. *Auto*: applied as soon as the name and a space are typed. *in: only*: only after `in:` or `@`. A scope can choose its own. | Suggest |
 | 3 | **Another scope while one is on** | *Add it*: the search covers both. *Switch to it*: the new one replaces the first. | Add it |
+|  | **When you add another scope** | Which notes a search in several scopes keeps: *Notes in any of them* or *Notes in all of them*. `and` or `or` typed between scope names chooses for one search. | Notes in any of them |
 | 4 | **When new ones appear** | After changes in your vault (a new folder that fits a pattern): *Tell me*, *Add them*, or *Do nothing*. | Tell me |
 | 5 | **Add scope** | Make one by hand: a folder, a tag, a property or a link. |  |
 | 6 | **A scope** | Its name, where it comes from, how many notes, its mode; *Edit* opens it. |  |
@@ -425,6 +428,8 @@ From the command *Report issue*, or Settings → Advanced → *Report issue* →
 | 5 | **How this search was set** | Words or meaning, where, the filters, the order and how many are listed. |
 | 6 | **Report issue** | Adds this explanation to the report and opens the Report issue window, with the lines marked. |
 
+A search with an either-or chip lists each of its choices with the notes it finds on its own: *Either word: invoice (12 notes) · receipt (9 notes)*.
+
 ---
 
 ## Configurations
@@ -549,6 +554,24 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 | 2 | **Words** | Searched in the notes the chip keeps. |
 | 3 | **The tag it has** | Why it passed the filter. |
 | 4 | **More hits** | More hits in the note than its line shows. |
+
+### Either of two words
+
+`kitchen invoice or receipt`: `or` is tinted and the box offers *Either invoice or receipt*; Tab makes the chip.
+
+- **The offer**, at the right of the box: Tab turns the words around `or` into one chip. Without Tab, `or` is a word.
+- **The chip**: *invoice or receipt*, with *or* muted; × or Backspace removes it.
+- **The rest**: `kitchen` stays text and still means and.
+- **The order**: notes with more of the choices first; with a filter among them, the notes with the word before the ones that only pass the filter.
+
+### Several scopes joined by and
+
+`Health`, Tab, then `and Half Marathon`: the offer says *Notes in both Health and Half Marathon · 4 notes*.
+
+- **The joining word**: typed before a scope's name, `and` or `or` sets how the scopes join; it shows small between the chips.
+- **The offer**: Tab adds the scope, Shift + Tab searches it alone.
+- **Where from**: *in Health and Half Marathon*, only the notes in both.
+- **None in both**: the list says *No note is in both Home and Cooking*; Backspace makes it the notes in either.
 
 ### A misspelt key
 

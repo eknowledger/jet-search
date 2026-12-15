@@ -82,6 +82,7 @@ export const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({
 		scopesWhenNew: "tell",
 		scopeMode: "suggest",
 		scopeAnother: "add",
+		scopeJoin: "any",
 		persistFilters: false,
 		keysChanged: 1,
 		recentSearches: 10,

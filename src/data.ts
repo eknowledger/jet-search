@@ -48,6 +48,8 @@ export type JetSettings = {
 	scopeMode: OwnMode;
 	/** Another scope typed or picked while one is on: added beside it, or in its place. */
 	scopeAnother: "add" | "switch";
+	/** Several scopes in one search: the notes in any of them (the default), or only those in all of them. */
+	scopeJoin: "any" | "all";
 	/** Search by meaning: off by default. */
 	meaning: boolean;
 	/**
@@ -116,6 +118,7 @@ export const DEFAULT_SETTINGS: JetSettings = {
 	scopesWhenNew: "tell",
 	scopeMode: "suggest",
 	scopeAnother: "add",
+	scopeJoin: "any",
 	meaning: false,
 	questionShows: "both",
 	bothLayout: "groups",
@@ -163,7 +166,7 @@ export type JetData = {
 	/** How often each scope was searched in and a note opened (the empty state's order). */
 	scopeUses: Record<string, number>;
 	/** The last scope and filters, kept when "Persist filters" is on. */
-	last: { scope?: string; also?: string[]; filters: Filter[] } | null;
+	last: { scope?: string; also?: string[]; filters: Filter[]; join?: "and" | "or" } | null;
 	/** Settings imported from other plugins, once each ("jade-search"). */
 	imported: string[];
 	/** The installed meaning model: its id and the packed file's size; null: not installed. */
@@ -227,6 +230,7 @@ export const normalizeData = (raw: unknown): JetData => {
 		scopesWhenNew: s.scopesWhenNew === "add" || s.scopesWhenNew === "nothing" ? s.scopesWhenNew : "tell",
 		scopeMode: s.scopeMode === "auto" || s.scopeMode === "in-only" ? s.scopeMode : "suggest",
 		scopeAnother: s.scopeAnother === "switch" ? "switch" : "add",
+		scopeJoin: s.scopeJoin === "all" ? "all" : "any",
 		meaning: s.meaning === true,
 		// Before the choice: questions by meaning (now both, the new default) or only on ⌘J (by words).
 		questionShows:
@@ -283,18 +287,21 @@ export const normalizeData = (raw: unknown): JetData => {
 	const scopeUses: Record<string, number> = {};
 	if (r.scopeUses && typeof r.scopeUses === "object")
 		for (const [k, v] of Object.entries(r.scopeUses)) if (typeof v === "number" && v > 0) scopeUses[k] = v;
-	const lastRaw = r.last as { scope?: unknown; also?: unknown; filters?: unknown } | null | undefined;
+	const lastRaw = r.last as { scope?: unknown; also?: unknown; filters?: unknown; join?: unknown } | null | undefined;
 	// The scopes added beside the first one; none without a first.
 	const also =
 		lastRaw && typeof lastRaw === "object" && typeof lastRaw.scope === "string" && Array.isArray(lastRaw.also)
 			? lastRaw.also.filter((x): x is string => typeof x === "string")
 			: [];
+	const join: "and" | "or" | undefined = lastRaw?.join === "and" ? "and" : lastRaw?.join === "or" ? "or" : undefined;
 	const last =
 		lastRaw && typeof lastRaw === "object"
 			? {
 					scope: typeof lastRaw.scope === "string" ? lastRaw.scope : undefined,
 					...(also.length ? { also } : {}),
 					filters: Array.isArray(lastRaw.filters) ? lastRaw.filters.filter(validFilter) : [],
+					// The word typed between the scopes, when one was.
+					...(also.length && join ? { join } : {}),
 				}
 			: null;
 	const opened: Record<string, Opened> = {};

@@ -64,8 +64,16 @@ export class FilterSets {
 		return f;
 	}
 
-	/** The notes the filter keeps (every note for `title`). */
+	/**
+	 * The notes the filter keeps (every note for `title`). An either-or chip: the notes any of its filters keeps
+	 * (whether a note has one of its words is the index's to say).
+	 */
 	notes(f: Filter, now = Date.now()): ReadonlySet<string> {
+		if (f.kind === "either") {
+			const out = new Set<string>();
+			for (const c of f.choices) if ("filter" in c) for (const p of this.notes(c.filter, now)) out.add(p);
+			return out;
+		}
 		// A window's notes change with the clock too: its key holds the hour.
 		const timed = f.kind === "edited" || f.kind === "created";
 		const key = timed ? `${JSON.stringify(f)}@${Math.floor(now / 3_600_000)}` : JSON.stringify(f);
@@ -78,8 +86,15 @@ export class FilterSets {
 		return set;
 	}
 
-	/** What the note has that the filter asked for, for the row's badge. */
+	/** What the note has that the filter asked for, for the row's badge (an either-or chip: its first filter that has one). */
 	reason(f: Filter, path: string): string | null {
+		if (f.kind === "either") {
+			for (const c of f.choices) {
+				const r = "filter" in c && this.notes(c.filter).has(path) ? this.reason(c.filter, path) : null;
+				if (r) return r;
+			}
+			return null;
+		}
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) return null;
 		const cache = this.app.metadataCache.getFileCache(file);

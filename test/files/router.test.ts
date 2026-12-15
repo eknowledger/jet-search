@@ -517,3 +517,19 @@ describe("figures a query must hold as written", () => {
 		expect(phrasesOf("판결 2014다22789")).toEqual(["2014다22789"]);
 	});
 });
+
+describe("doc router: either-or chips", () => {
+	it("finds the files with any of a chip's words, beside the words typed", async () => {
+		const v = new Vault()
+			.put("Docs/a.txt", "the kitchen invoice")
+			.put("Docs/b.txt", "the kitchen receipt")
+			.put("Docs/c.txt", "the kitchen plan")
+			.put("Docs/d.txt", "the bathroom receipt");
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		const hits = (await r.search("kitchen ", { either: [["invoice", "receipt"]] })).hits;
+		expect(hits.map((h) => h.path).sort()).toEqual(["Docs/a.txt", "Docs/b.txt"]);
+		expect(hits.every((h) => h.matched === 2)).toBe(true);
+	});
+});

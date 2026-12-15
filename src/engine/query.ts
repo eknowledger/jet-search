@@ -17,7 +17,106 @@ export type Query = {
 	lastIsPrefix: boolean;
 	/** What the spelling of the Arabic words says (whether each had the article), when there are any. */
 	forms?: Map<string, WordForm>;
+	/** Either-or chips: each holds when a note has any of its choices (see `withEither`). */
+	either?: Either;
 };
+
+/**
+ * One choice of an either-or chip, as the engine takes it: some of the query's words, all of them (a word, or a
+ * quoted phrase's words, `phrase` then being what the caller checks the text for), or the notes a filter keeps
+ * (`set`: its place in the query options' sets).
+ */
+export type EitherChoice = { words: readonly number[]; phrase?: string } | { set: number };
+
+/**
+ * The chips of a query. The first `lead` words are there only as choices; the words after them are the words
+ * to find, as in a search without chips. A word typed in the box and in a chip is a word to find, and the
+ * chip's choice points at it.
+ */
+export type Either = { lead: number; chips: ReadonlyArray<ReadonlyArray<EitherChoice>> };
+
+/** A chip's choice as the window gives it: as typed (`invoice`, `"floor tiles"`), or a filter's notes by its place. */
+export type ChoiceIn = { text: string } | { set: number };
+
+/** The most words the chips of one query may bring, and the most choices: each is a bit of a 32-bit mask. */
+export const EITHER_MAX = 32;
+
+/**
+ * The query with its either-or chips. Their words go before the typed ones, so the word being typed stays the
+ * last one (the only one read as the start of longer words); with nothing typed, no word is.
+ */
+export const withEither = (q: Query, chips: ReadonlyArray<ReadonlyArray<ChoiceIn>>): Query => {
+	if (!chips.length) return q;
+	const lead: string[] = [];
+	const forms = new Map(q.forms ?? []);
+	const out: EitherChoice[][] = [];
+	const at = (w: string): number => {
+		const typed = q.words.indexOf(w);
+		if (typed >= 0) return -1 - typed;
+		const i = lead.indexOf(w);
+		if (i >= 0) return i;
+		lead.push(w);
+		return lead.length - 1;
+	};
+	let choices = 0;
+	for (const chip of chips) {
+		const these: EitherChoice[] = [];
+		for (const c of chip) {
+			if (choices >= EITHER_MAX) break;
+			if ("set" in c) {
+				these.push({ set: c.set });
+				choices++;
+				continue;
+			}
+			// As typed whole: a choice is never the start of a longer word.
+			const p = parseQuery(`${c.text} `);
+			if (!p.words.length || lead.length + p.words.filter((w) => !q.words.includes(w)).length > EITHER_MAX)
+				continue;
+			for (const [k, v] of p.forms ?? []) forms.set(k, v);
+			const words = p.words.map(at);
+			// A quoted choice is a phrase: the caller keeps the notes whose text holds it.
+			const phrase = /^".*"$/su.test(c.text.trim()) ? p.phrases[0] : undefined;
+			these.push(phrase ? { words, phrase } : { words });
+			choices++;
+		}
+		if (these.length) out.push(these);
+	}
+	if (!out.length) return q;
+	// Indices of typed words were kept negative until the lead was known.
+	const fix = (i: number): number => (i < 0 ? lead.length - 1 - i : i);
+	const chipsOut = out.map((chip) => chip.map((c) => ("set" in c ? c : { ...c, words: c.words.map(fix) })));
+	return {
+		...q,
+		words: [...lead, ...q.words],
+		lastIsPrefix: q.lastIsPrefix && q.words.length > 0,
+		...(forms.size ? { forms } : {}),
+		either: { lead: lead.length, chips: chipsOut },
+	};
+};
+
+/**
+ * The query with its chips as they travel (a choice as typed, or the paths of a filter's notes), and those
+ * paths as the engine's sets.
+ */
+export const withEitherPaths = (
+	q: Query,
+	either: ReadonlyArray<ReadonlyArray<{ text: string } | { paths: readonly string[] }>> | undefined,
+): { q: Query; sets: Array<readonly string[]> } => {
+	if (!either?.length) return { q, sets: [] };
+	const sets: Array<readonly string[]> = [];
+	const chips = either.map((chip) =>
+		chip.map((c): ChoiceIn => {
+			if ("text" in c) return { text: c.text };
+			sets.push(c.paths);
+			return { set: sets.length - 1 };
+		}),
+	);
+	return { q: withEither(q, chips), sets };
+};
+
+/** What a note can match: each word to find, and each chip once. */
+export const slotCount = (q: Query): number =>
+	q.either ? q.words.length - q.either.lead + q.either.chips.length : q.words.length;
 
 export const parseQuery = (text: string): Query => {
 	const phrases: string[] = [];

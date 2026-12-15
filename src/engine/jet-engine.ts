@@ -12,14 +12,26 @@ import {
 import { type ExplainOptions, explainWords, type WordsExplanation } from "./explain";
 import type { NoteInput } from "./fields";
 import { FIELDS } from "./fields";
-import type { Query } from "./query";
+import { type Either, type Query, slotCount } from "./query";
 import { B_BODY, buildSegment, K1, type MergePart, mergeSegments, Segment } from "./segment";
 import { STEMMERS, stemmable } from "./stem";
 import { typoMatches } from "./typos";
 
 /** One result: the note, its score, how many query words it matched, and its typo edits in total. */
 /** `exact`: the query words the note holds as typed (or, typed with the article, the bare Arabic word). */
-export type Hit = { path: string; score: number; matched: number; edits: number; exact: number };
+export type Hit = {
+	path: string;
+	score: number;
+	matched: number;
+	edits: number;
+	exact: number;
+	/**
+	 * With either-or chips only: the choices the note has, a bit each in the order of the chips (`picked`), and
+	 * how they rank it (`choices`: more chips held by a word first, then more choices).
+	 */
+	picked?: number;
+	choices?: number;
+};
 export type QueryResult = {
 	hits: Hit[];
 	terms: string[];
@@ -45,6 +57,8 @@ export type QueryOptions = {
 	 * all in the note that answers them.
 	 */
 	anyWord?: boolean;
+	/** The notes of each filter an either-or chip has as a choice (`{ set }` in the query's chips). */
+	sets?: ReadonlyArray<Iterable<string>>;
 };
 
 /** What the rest of Jet sees of an engine, so the engine can be swapped. */
@@ -105,6 +119,8 @@ class Scratch {
 	readonly exp: Float32Array;
 	readonly eStamp: Uint32Array;
 	readonly xStamp: Uint32Array;
+	/** Either-or chips: per note, the chips' words it has (in any field, and in its name) and the filter choices it passes. Made on first need. */
+	bits: { words: Uint32Array; name: Uint32Array; sets: Uint32Array } | null = null;
 	q = 0;
 	w = 0;
 	e = 0;
@@ -136,6 +152,9 @@ type Candidate = {
 	exact: number;
 	score: number;
 	allInName: boolean;
+	/** Either-or chips: how the choices rank the note, and which it has (0 without chips). */
+	choices: number;
+	picked: number;
 };
 
 /** The edits-first key: more words matched, then fewer typo edits, then higher score. */
@@ -144,6 +163,15 @@ const byKey = (a: Candidate, b: Candidate): boolean =>
 /** Ranking key: more words matched, then score; typos weigh in through their weights. */
 const byScore = (a: Candidate, b: Candidate): boolean =>
 	a.matched !== b.matched ? a.matched > b.matched : a.score > b.score;
+/** With either-or chips: more words and chips matched, then the choices' rank, then score, then the newest. */
+const byChoices = (a: Candidate, b: Candidate): boolean =>
+	a.matched !== b.matched
+		? a.matched > b.matched
+		: a.choices !== b.choices
+			? a.choices > b.choices
+			: a.score !== b.score
+				? a.score > b.score
+				: (a.part.seg.mtime[a.d] as number) > (b.part.seg.mtime[b.d] as number);
 /** Any word: score alone. */
 const byScoreOnly = (a: Candidate, b: Candidate): boolean => a.score > b.score;
 
@@ -335,13 +363,16 @@ export class JetEngine implements SearchEngine {
 			}
 			return notes > 0 && notes < TYPOS_BELOW;
 		});
+		const plan = q.either ? this.eitherPlan(q.either, n, parts.length, opts.sets ?? []) : null;
 		for (const [p, part] of parts.entries()) {
 			const { seg, dead, scratch: s } = part;
 			s.q++;
 			const touchedQ: number[] = [];
+			const bits = plan ? (s.bits ??= chipBits(seg.docCount)) : null;
 			const avgBody = seg.averages[FIELDS.length] as number;
 			for (let i = 0; i < n; i++) {
 				const word = q.words[i] as string;
+				const bit = plan ? (plan.wordBit[i] as number) : 0;
 				s.w++;
 				const touchedW: number[] = [];
 				const exps = typos[i]
@@ -432,7 +463,12 @@ export class JetEngine implements SearchEngine {
 						s.inName[doc] = 0;
 						s.edits[doc] = 0;
 						s.exact[doc] = 0;
+						if (bits) clearBits(bits, doc);
 						touchedQ.push(doc);
+					}
+					if (bit && bits) {
+						bits.words[doc] = (bits.words[doc] as number) | bit;
+						if (s.wInName[doc]) bits.name[doc] = (bits.name[doc] as number) | bit;
 					}
 					if (s.wExact[doc] === s.w) s.exact[doc] = (s.exact[doc] as number) + 1;
 					if (s.wInName[doc]) s.inName[doc] = (s.inName[doc] as number) + 1;
@@ -441,6 +477,21 @@ export class JetEngine implements SearchEngine {
 					s.edits[doc] = (s.edits[doc] as number) + (s.bestEdits[doc] as number);
 				}
 			}
+			// A filter's notes, for the chips that have it as a choice: a note may pass by it alone.
+			if (plan && bits)
+				for (const [j, d] of plan.setDocs[p] ?? []) {
+					if (s.qStamp[d] !== s.q) {
+						s.qStamp[d] = s.q;
+						s.total[d] = 0;
+						s.matched[d] = 0;
+						s.inName[d] = 0;
+						s.edits[d] = 0;
+						s.exact[d] = 0;
+						clearBits(bits, d);
+						touchedQ.push(d);
+					}
+					bits.sets[d] = (bits.sets[d] as number) | (1 << j);
+				}
 			// Exclusions: notes with an excluded word are dropped.
 			// A group goes only when the note has all of its terms.
 			for (const g of q.groups ?? []) {
@@ -477,7 +528,7 @@ export class JetEngine implements SearchEngine {
 			for (const d of touchedQ) {
 				if (s.xStamp[d] === s.q) continue;
 				if (opts.allow && !opts.allow(part.path(d))) continue;
-				candidates.push({
+				const c: Candidate = {
 					part,
 					d,
 					matched: s.matched[d] as number,
@@ -485,23 +536,31 @@ export class JetEngine implements SearchEngine {
 					exact: s.exact[d] as number,
 					score: s.total[d] as number,
 					allInName: s.inName[d] === n,
-				});
+					choices: 0,
+					picked: 0,
+				};
+				if (plan && bits && !rankChoices(c, plan, s.inName[d] as number, bits, d)) continue;
+				candidates.push(c);
 			}
 		}
-		// AND first; if no note has every word, notes with some, scaled by the share matched.
-		const all = opts.any || opts.anyWord ? [] : candidates.filter((c) => c.matched === n);
+		// AND first; if no note has every word, notes with some, scaled by the share matched. A chip counts once.
+		const slots = slotCount(q);
+		const all = opts.any || opts.anyWord ? [] : candidates.filter((c) => c.matched === slots);
 		const pool = all.length ? all : candidates;
-		const typed = q.words.join(" ");
-		const top = new TopK(limit, opts.anyWord ? byScoreOnly : opts.editsFirst ? byKey : byScore);
+		// The name is compared with what was typed: with chips there is no one text, only "has every word".
+		const typed = plan ? null : q.words.join(" ");
+		const top = new TopK(limit, opts.anyWord ? byScoreOnly : plan ? byChoices : opts.editsFirst ? byKey : byScore);
 		for (const c of pool) {
 			const { seg } = c.part;
 			let score = c.score;
+			// The choices rank only notes that hold every word and chip; with none, score alone, as without chips.
+			if (plan && !all.length) c.choices = 0;
 			// Any word: scaled by the share of the words the note has; else only when no note has them all.
-			if (opts.anyWord) score *= c.matched / n;
-			else if (!all.length) score *= (c.matched / n) ** 2;
+			if (opts.anyWord) score *= c.matched / slots;
+			else if (!all.length) score *= (c.matched / slots) ** 2;
 			const name = seg.names[c.d] as string;
-			if (name === typed) score *= 2;
-			else if (name.startsWith(q.lastIsPrefix ? typed : `${typed} `)) score *= 1.5;
+			if (typed !== null && name === typed) score *= 2;
+			else if (typed !== null && name.startsWith(q.lastIsPrefix ? typed : `${typed} `)) score *= 1.5;
 			else if (c.allInName) score *= 1.4;
 			const days = Math.max(0, (now - (seg.mtime[c.d] as number)) / DAY);
 			score *= 1 + 0.2 * Math.exp(-days / 45);
@@ -516,11 +575,61 @@ export class JetEngine implements SearchEngine {
 				matched: c.matched,
 				edits: c.edits,
 				exact: c.exact,
+				...(plan ? { picked: c.picked >>> 0, choices: c.choices } : {}),
 			})),
 			terms: markTerms(q, [...terms]),
 			rare: rare.every(Boolean),
 			...(left.length ? { left } : {}),
 		};
+	}
+
+	/**
+	 * What the chips ask, laid out for the scoring loop: each chip word's bit, each choice's words as a mask
+	 * (or its filter), and, per part, the notes of each filter choice that part holds.
+	 */
+	private eitherPlan(either: Either, n: number, nParts: number, sets: ReadonlyArray<Iterable<string>>): Plan {
+		const wordBit = new Int32Array(n);
+		let next = 0;
+		const bitOf = (i: number): number => {
+			if (!wordBit[i] && next < 32) wordBit[i] = 1 << next++;
+			return wordBit[i] as number;
+		};
+		let j = 0;
+		const chips: PlanChoice[][] = either.chips.map((chip) =>
+			chip.map((c): PlanChoice => {
+				const bit = j++;
+				if ("set" in c) return { bit, mask: 0, set: c.set };
+				let mask = 0;
+				for (const i of c.words) {
+					const b = bitOf(i);
+					// A word past the last bit: the choice can never hold.
+					mask = b ? mask | b : ~0;
+				}
+				return { bit, mask, set: -1 };
+			}),
+		);
+		let leadMask = 0;
+		for (let i = 0; i < either.lead && i < n; i++) leadMask |= wordBit[i] as number;
+		const setDocs: Array<Array<[number, number]>> = Array.from({ length: nParts }, () => []);
+		const segAt = new Map(this.segs.map((sp, i) => [sp, i] as const));
+		const delta = this.delta;
+		let deltaAt: Map<string, number> | null = null;
+		for (const chip of chips)
+			for (const c of chip) {
+				if (c.set < 0) continue;
+				for (const path of sets[c.set] ?? []) {
+					const at = this.ids.get(path);
+					if (at) {
+						setDocs[segAt.get(at.s) ?? -1]?.push([c.bit, at.d]);
+						continue;
+					}
+					if (!delta || !this.pending.has(path)) continue;
+					deltaAt ??= new Map(delta.paths.map((x, d) => [x, d] as const));
+					const d = deltaAt.get(path);
+					if (d !== undefined) setDocs[this.segs.length]?.push([c.bit, d]);
+				}
+			}
+		return { wordBit, chips, leadMask, free: n - either.lead, setDocs };
 	}
 
 	/**
@@ -790,6 +899,90 @@ export class JetEngine implements SearchEngine {
 		return n;
 	}
 }
+
+/** A choice of a chip, for the scoring loop: its bit in `picked`, its words' bits, or its filter (`set` >= 0). */
+type PlanChoice = { bit: number; mask: number; set: number };
+type Plan = {
+	/** Per query word, its bit among the chips' words (0: no chip has it). */
+	wordBit: Int32Array;
+	chips: PlanChoice[][];
+	/** The bits of the words that are there only as choices. */
+	leadMask: number;
+	/** How many words are words to find (not only choices). */
+	free: number;
+	/** Per part, the notes of each filter choice: [the choice's bit, the note]. */
+	setDocs: Array<Array<[number, number]>>;
+};
+
+const chipBits = (n: number): NonNullable<Scratch["bits"]> => ({
+	words: new Uint32Array(n),
+	name: new Uint32Array(n),
+	sets: new Uint32Array(n),
+});
+
+const clearBits = (b: NonNullable<Scratch["bits"]>, d: number): void => {
+	b.words[d] = 0;
+	b.name[d] = 0;
+	b.sets[d] = 0;
+};
+
+const ones = (x: number): number => {
+	let v = x >>> 0;
+	let c = 0;
+	while (v) {
+		v &= v - 1;
+		c++;
+	}
+	return c;
+};
+
+/**
+ * A note's chips: `matched` becomes the words to find it has plus the chips it holds (each once), `choices`
+ * ranks it (chips held by a word, so a note that only passes a filter comes after, then how many choices), and
+ * `picked` says which choices. False when the note holds nothing of the search (some words of a phrase only).
+ */
+const rankChoices = (
+	c: Candidate,
+	plan: Plan,
+	inName: number,
+	bits: NonNullable<Scratch["bits"]>,
+	d: number,
+): boolean => {
+	const words = bits.words[d] as number;
+	const name = bits.name[d] as number;
+	const sets = bits.sets[d] as number;
+	let held = 0;
+	let byWord = 0;
+	let count = 0;
+	let named = 0;
+	let picked = 0;
+	for (const chip of plan.chips) {
+		let has = false;
+		let word = false;
+		let inNameToo = false;
+		for (const x of chip) {
+			const ok = x.set >= 0 ? ((sets >>> x.bit) & 1) === 1 : x.mask !== ~0 && (words & x.mask) === x.mask;
+			if (!ok) continue;
+			has = true;
+			count++;
+			picked |= 1 << x.bit;
+			if (x.set < 0) {
+				word = true;
+				if ((name & x.mask) === x.mask) inNameToo = true;
+			}
+		}
+		if (has) held++;
+		if (word) byWord++;
+		if (inNameToo) named++;
+	}
+	const matched = c.matched - ones(words & plan.leadMask) + held;
+	if (!matched) return false;
+	c.matched = matched;
+	c.choices = byWord * 64 + count;
+	c.picked = picked;
+	c.allInName = inName - ones(name & plan.leadMask) === plan.free && named === plan.chips.length;
+	return true;
+};
 
 /** Keeps the best `k` candidates by the ranking key: a small binary heap with the worst on top. */
 class TopK {

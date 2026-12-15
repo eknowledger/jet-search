@@ -274,4 +274,17 @@ describe("saved data for several scopes", () => {
 		expect(normalizeData({ last: { also: ["b"], filters: [] } }).last).toEqual({ scope: undefined, filters: [] });
 		expect(normalizeData({ settings: { scopeAnother: "both" } }).settings.scopeAnother).toBe("add");
 	});
+
+	it("reads the join of several scopes, and the word typed between them", () => {
+		expect(normalizeData(null).settings.scopeJoin).toBe("any");
+		expect(normalizeData({ settings: { scopeJoin: "all" } }).settings.scopeJoin).toBe("all");
+		expect(normalizeData({ settings: { scopeJoin: "both" } }).settings.scopeJoin).toBe("any");
+		const d = normalizeData({ last: { scope: "a", also: ["b"], filters: [], join: "and" } });
+		expect(d.last).toEqual({ scope: "a", also: ["b"], filters: [], join: "and" });
+		expect(normalizeData({ last: { scope: "a", filters: [], join: "and" } }).last).toEqual({
+			scope: "a",
+			filters: [],
+		});
+		expect(normalizeData({ last: { scope: "a", also: ["b"], filters: [], join: "x" } }).last?.join).toBeUndefined();
+	});
 });

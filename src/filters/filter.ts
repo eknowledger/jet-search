@@ -23,7 +23,15 @@ export type Filter =
 	/** `kind:pdf`, `kind:files`, `kind:note`: notes or files of one kind (the files index answers the files). */
 	| { kind: "kind"; value: KindWant }
 	/** `ext:docx`: files (or notes, `ext:md`) with one extension. */
-	| { kind: "ext"; value: string };
+	| { kind: "ext"; value: string }
+	/**
+	 * An either-or chip (`invoice or receipt`, `#home or budget`): notes with any of its choices. Made with ⇥
+	 * from text with `or` between its terms; its words are searched as words, its filters keep their notes.
+	 */
+	| { kind: "either"; choices: Choice[] };
+
+/** One choice of an either-or chip: a word or a quoted phrase as typed, or a finished filter. */
+export type Choice = { text: string } | { filter: Filter };
 
 /**
  * Whether a saved value is a filter this version can draw and test: a kept filter from a
@@ -56,6 +64,18 @@ export const validFilter = (x: unknown): x is Filter => {
 			return typeof f.value === "string" && parseKind(f.value) === f.value;
 		case "ext":
 			return typeof f.value === "string" && parseExt(f.value) === f.value;
+		case "either":
+			return (
+				Array.isArray(f.choices) &&
+				f.choices.length > 1 &&
+				f.choices.every((c: unknown) => {
+					if (!c || typeof c !== "object") return false;
+					const x = c as Record<string, unknown>;
+					if ("text" in x) return str(x.text);
+					const g = x.filter as Record<string, unknown> | undefined;
+					return !!g && g.kind !== "either" && g.kind !== "title" && validFilter(g);
+				})
+			);
 		default:
 			return false;
 	}
@@ -209,8 +229,16 @@ export const filterText = (f: Filter): string => {
 			return `kind:${f.value}`;
 		case "ext":
 			return `ext:${f.value}`;
+		case "either":
+			return `(${f.choices.map(choiceText).join(" or ")})`;
 	}
 };
+
+/** A choice as typed. */
+export const choiceText = (c: Choice): string => ("text" in c ? c.text : filterText(c.filter));
+
+/** A choice as its chip says it ("budget", "tag #home"). */
+export const choiceLabel = (c: Choice): string => ("text" in c ? c.text : filterLabel(c.filter).join(" ").trim());
 
 /** A chip's label: what it keeps. */
 export const filterLabel = (f: Filter): [head: string, value: string] => {
@@ -238,6 +266,8 @@ export const filterLabel = (f: Filter): [head: string, value: string] => {
 			return ["kind", f.value];
 		case "ext":
 			return ["ext", f.value];
+		case "either":
+			return ["", f.choices.map(choiceLabel).join(" or ")];
 	}
 };
 
@@ -307,6 +337,9 @@ export const passes = (f: Filter, n: FilterFacts, now: number): boolean => {
 			return f.value === "note";
 		case "ext":
 			return f.value === "md";
+		// By its filters only: whether a note has a word is the index's to say.
+		case "either":
+			return f.choices.some((c) => "filter" in c && passes(c.filter, n, now));
 	}
 };
 

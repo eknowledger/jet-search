@@ -73,7 +73,7 @@ Results are ranked, each with the line that matched, and the preview shows the n
 
 ### Filters become chips
 
-Type `#recipe/french`, `type:book`, `edited:7d`, `path:Journal` or `links:[[Note]]` and a space. Jet suggests keys and values as you type, and offers a fix when a key is misspelt.
+Type `#recipe/french`, `type:book`, `edited:7d`, `path:Journal` or `links:[[Note]]` and a space. Jet suggests keys and values as you type, and offers a fix when a key is misspelt. Type `or` between two words or filters (`invoice or receipt`, `#garden or #home`) and press Tab: they become one chip, and a note with either is found.
 
 ![Filters becoming chips, with autocomplete](https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/media/readme/autocomplete.webp)
 
@@ -85,7 +85,7 @@ With Files on, the words inside PDFs, Office files, ebooks, web pages and mail a
 
 ### Scopes
 
-Type a scope's name with other words and press Tab to search inside it. Jet can generate scopes from your folders, links and tags.
+Type a scope's name with other words and press Tab to search inside it. Jet can generate scopes from your folders, links and tags. Several scopes search the notes in any of them; type `and` before the next name for only the notes in all of them.
 
 ![A scope suggested while you type, Tab accepts](https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/media/readme/scope-tab.webp)
 
@@ -164,7 +164,7 @@ The first time, Jet builds its index in the background (seconds for a few hundre
 | Ctrl/Cmd + Shift + ↓ | jump to the files found |
 | Ctrl/Cmd + L | files in their own block, or in one list with the notes |
 | Ctrl/Cmd + G | next hit in the preview |
-| Tab | accept a suggested scope |
+| Tab | accept a suggested scope, or make an either-or chip of `a or b` |
 | Esc | clear the text, then the scope and filters, then close |
 
 Every key inside Jet's window can be changed in the settings. The [guide](https://github.com/eknowledger/jet-search/blob/main/docs/guide.md#keys-and-actions) has the full list.

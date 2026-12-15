@@ -8,6 +8,15 @@ import type { MeaningExplanation } from "../meaning/explain";
  * Messages between the main thread and the search worker. Every request carries
  * an id; queries also carry a `seq`, and only the latest query's answer matters.
  */
+/**
+ * A query's either-or chips: per chip, its choices as typed (`invoice`, `"floor tiles"`), or the notes a filter
+ * keeps (worked out on the main thread, as for `allow`).
+ */
+export type EitherWire = Array<Array<{ text: string } | { paths: string[] }>>;
+
+/** Where a request looks: one scope's notes, or several scopes' (any of them, or all of them with `scopeAll`). */
+export type WireScope = { scope?: string | string[]; scopeAll?: true };
+
 export type Request =
 	/** Open the vault's saved index, if any. */
 	| { op: "open"; vaultId: string; stemming: string[] }
@@ -18,7 +27,10 @@ export type Request =
 	| { op: "upsert"; notes: RawNote[] }
 	| { op: "delete"; paths: string[] }
 	| { op: "rename"; from: string; to: string }
-	/** `scope`: only that scope's notes (its set, below), or any of several scopes'; `allow`: only these paths. */
+	/**
+	 * `scope`: only that scope's notes (its set, below), or any of several scopes' (all of them with `scopeAll`);
+	 * `allow`: only these paths; `either`: the chips beside the text.
+	 */
 	| {
 			op: "query";
 			seq: number;
@@ -27,6 +39,8 @@ export type Request =
 			now: number;
 			allow?: string[];
 			scope?: string | string[];
+			scopeAll?: true;
+			either?: EitherWire;
 	  }
 	| { op: "mtimes" }
 	/** No results: the closest spelling the vault uses, and how many notes it finds. */
@@ -55,7 +69,15 @@ export type Request =
 	/** The notes whose vector is missing or older than the note. */
 	| { op: "meaning:missing" }
 	/** The notes nearest to a question, best first (`scope` / `allow` as for a query). */
-	| { op: "nearest"; seq: number; text: string; k: number; allow?: string[]; scope?: string | string[] }
+	| {
+			op: "nearest";
+			seq: number;
+			text: string;
+			k: number;
+			allow?: string[];
+			scope?: string | string[];
+			scopeAll?: true;
+	  }
 	/**
 	 * Why a search lists what it does, and why one note (`path`) is where it is or not there. Only asked for;
 	 * `scope` / `allow` as for a query, `limit` is what the window lists.
@@ -69,12 +91,21 @@ export type Request =
 			now: number;
 			allow?: string[];
 			scope?: string | string[];
+			scopeAll?: true;
+			either?: EitherWire;
 	  }
 	/**
 	 * Answers (experiment): where a question's answer is looked for: the first `k` notes by its content
 	 * words (notes with some of them too) and the first `k` by meaning (none while meaning is off).
 	 */
-	| { op: "answers:pool"; text: string; k: number; allow?: string[]; scope?: string | string[] }
+	| {
+			op: "answers:pool";
+			text: string;
+			k: number;
+			allow?: string[];
+			scope?: string | string[];
+			scopeAll?: true;
+	  }
 	/** Answers (experiment): the notes sent, re-ranked by the line that best answers the question. */
 	| { op: "answers:rank"; seq: number; text: string; notes: AnswerCandidate[]; meaning: string[] };
 

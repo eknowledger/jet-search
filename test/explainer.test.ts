@@ -3,7 +3,8 @@ import { App, TFile } from "obsidian";
 import { Explainer, type ExplainRequest } from "../src/explain/explainer";
 import { fieldsFromMarkdown, type NoteInput } from "../src/engine/fields";
 import { JetEngine } from "../src/engine/jet-engine";
-import { parseQuery } from "../src/engine/query";
+import { parseQuery, withEitherPaths } from "../src/engine/query";
+import type { EitherWire } from "../src/worker/protocol";
 import type { JetClient } from "../src/worker/jet-client";
 
 const NOW = Date.now();
@@ -30,14 +31,23 @@ const rig = (
 		Promise.resolve(texts[f.path] ?? "");
 	const asked: Array<Record<string, unknown>> = [];
 	const client = {
-		explain: (o: { text: string; path: string | null; limit: number; allow?: string[]; scope?: unknown }) => {
+		explain: (o: {
+			text: string;
+			path: string | null;
+			limit: number;
+			allow?: string[];
+			scope?: unknown;
+			either?: EitherWire;
+		}) => {
 			asked.push(o);
 			const allow = o.allow ? new Set(o.allow) : undefined;
+			const { q, sets } = withEitherPaths(parseQuery(o.text), o.either);
 			return Promise.resolve(
-				engine.explain(parseQuery(o.text), o.path, {
+				engine.explain(q, o.path, {
 					limit: o.limit,
 					now: NOW,
 					allow: allow ? (p) => allow.has(p) : undefined,
+					...(sets.length ? { sets } : {}),
 				}),
 			);
 		},
@@ -198,5 +208,21 @@ describe("the explainer", () => {
 		const lines = (await explainer.run(req())).lines(false).join("\n");
 		expect(lines).toContain("Where: everywhere");
 		expect(lines).toContain("Filters: none");
+	});
+});
+
+describe("explaining a search with either-or chips", () => {
+	it("sends the chips, says each choice's notes, and keeps the words out of the report without names", async () => {
+		const { explainer, asked } = rig(texts);
+		const chip = { kind: "either" as const, choices: [{ text: "pilot" }, { text: "shops" }] };
+		const x = await explainer.run(
+			req({ text: "kiosk ", filters: [chip], either: [[{ text: "pilot" }, { text: "shops" }]] }),
+		);
+		expect(asked[0]?.either).toEqual([[{ text: "pilot" }, { text: "shops" }]]);
+		expect(x.search.notes).toContain("Either word: pilot (1 note) · shops (1 note)");
+		const report = x.lines(false).join("\n");
+		expect(report).not.toContain("pilot");
+		expect(report).not.toContain("shops");
+		expect(report).toContain("a word or a word");
 	});
 });

@@ -302,7 +302,10 @@ export type FilesApi = {
 	/** Ask the worker for its state again. */
 	refresh(): Promise<IndexState>;
 	/** `meaning: false`: by words only (the window's choice for this search). */
-	query(text: string, opts: { limit: number; kinds?: string[]; meaning?: boolean }): Promise<DocQueryReply | null>;
+	query(
+		text: string,
+		opts: { limit: number; kinds?: string[]; meaning?: boolean; either?: string[][] },
+	): Promise<DocQueryReply | null>;
 	/** One line around the words in each page asked for, with the page's own label. */
 	/** `width`: about how many characters (a line by default). */
 	excerpts(text: string, items: ReadonlyArray<{ path: string; n: number }>, width?: number): Promise<DocExcerpt[]>;
@@ -458,11 +461,14 @@ export class FilesUiApi implements FilesApi {
 
 	async query(
 		text: string,
-		opts: { limit: number; kinds?: string[]; meaning?: boolean },
+		opts: { limit: number; kinds?: string[]; meaning?: boolean; either?: string[][] },
 	): Promise<DocQueryReply | null> {
 		const f = this.d.files();
 		if (!f) return null;
-		const r = await f.search(text, opts.limit, opts.meaning === false ? { meaning: false } : {});
+		const r = await f.search(text, opts.limit, {
+			...(opts.meaning === false ? { meaning: false } : {}),
+			...(opts.either?.length ? { either: opts.either } : {}),
+		});
 		void this.refresh().catch(() => undefined);
 		return r;
 	}

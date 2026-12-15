@@ -230,6 +230,23 @@ describe("the empty state and persisted filters", () => {
 		expect(host.restore()).toEqual({ scope: view, filters: [{ kind: "edited", days: 7 }] });
 	});
 
+	it("an either-or chip: remembered as typed, shown as one chip, kept between sessions", () => {
+		const { host, data } = setup();
+		const chip = {
+			kind: "either" as const,
+			choices: [{ text: "invoice" }, { filter: { kind: "tag" as const, tag: "#home" } }],
+		};
+		data.settings.persistFilters = true;
+		host.closed("kitchen", true, undefined, [chip]);
+		expect(data.searches[0]).toBe("(invoice or #home) kitchen");
+		const search = host.recents().find((e) => e.type === "search");
+		expect(search?.type === "search" && search.parts).toEqual([
+			{ chip: ["", "invoice or tag #home"] },
+			{ text: "kitchen" },
+		]);
+		expect(normalizeData(JSON.parse(JSON.stringify(data))).last?.filters).toEqual([chip]);
+	});
+
 	it("several scopes: remembered in order, shown as chips, restored, used counted, listed together", () => {
 		const { host, data, searched } = setup();
 		const v = (s: Scope) => ({ id: s.id, name: s.name, kind: s.kind, members: 3 });

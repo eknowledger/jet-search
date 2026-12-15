@@ -141,3 +141,57 @@ describe("typing a scope", () => {
 		expect(parseScope("Allotment beds", list).suggest?.rest).toBe("beds");
 	});
 });
+
+describe("a joining word between scope names", () => {
+	const S = [
+		scope("health", "Health"),
+		scope("hm", "Half Marathon"),
+		scope("rd", "Research and Development"),
+		scope("home", "Home"),
+		scope("cook", "Cooking"),
+	];
+
+	it("and or or right before a name, at the start of the text, says how to join it", () => {
+		const p = parseScope("and Half Marathon", S);
+		expect(ids(p.suggest?.scopes)).toEqual(["hm"]);
+		expect(p.suggest?.rest).toBe("");
+		expect(p.joined).toEqual({ op: "and", from: 0, to: 3 });
+		expect(parseScope("OR Half Marathon plan", S).joined?.op).toBe("or");
+		expect(parseScope("OR Half Marathon plan", S).suggest?.rest).toBe("plan");
+		// Anywhere else, the word is a word.
+		expect(parseScope("kitchen and Half Marathon", S).joined).toBeUndefined();
+		expect(parseScope("Half Marathon plan", S).joined).toBeUndefined();
+	});
+
+	it("reads the explicit form after it too, as a recent search writes it", () => {
+		const p = parseScope('and in:"Half Marathon" plan', S);
+		expect(p.applied?.id).toBe("hm");
+		expect(p.joined?.op).toBe("and");
+		expect(p.text).toBe("plan");
+	});
+
+	it("finds two names joined by it before either is a chip", () => {
+		const p = parseScope("Health and Half Marathon", S);
+		expect(p.pair && [ids(p.pair.first), ids(p.pair.second), p.pair.op, p.pair.rest]).toEqual([
+			["health"],
+			["hm"],
+			"and",
+			"",
+		]);
+		expect(parseScope("Home or Cooking soup", S).pair?.rest).toBe("soup");
+	});
+
+	it("never splits a name that holds a joining word", () => {
+		const p = parseScope("Research and Development", S);
+		expect(p.pair).toBeUndefined();
+		expect(p.hint?.id).toBe("rd");
+		expect(parseScope("Health and Research and Development", S).pair?.second.map((s) => s.id)).toEqual(["rd"]);
+	});
+
+	it("offers nothing for a name followed only by a joining word", () => {
+		const p = parseScope("Home and", S);
+		expect(p.suggest).toBeUndefined();
+		expect(p.hint).toBeUndefined();
+		expect(p.text).toBe("Home and");
+	});
+});

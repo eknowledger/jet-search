@@ -210,11 +210,12 @@ describe("the search does not know about the explanation", () => {
 			"score *= 2",
 			"score *= 1.5",
 			"score *= 1.4",
+			"(c.matched / slots) ** 2",
 		])
 			expect(body, lit).toContain(lit);
 		expect(explainSrc).toContain("0.2 * Math.exp(-days / 45)");
 		expect(explainSrc).toContain("0.08 * Math.log2(1 + inLinks)");
 		expect(explainSrc).toContain('kind === "exact" ? 2 : kind === "start" ? 1.5 : kind === "all" ? 1.4 : 1');
-		expect(explainSrc).toContain("(hit.matched / n) ** 2");
+		expect(explainSrc).toContain("(hit.matched / slots) ** 2");
 	});
 });

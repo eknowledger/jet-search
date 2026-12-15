@@ -237,7 +237,11 @@ export class JetFiles {
 	 * A files search. With Find files by meaning on, a question (or a long search, when those go by
 	 * meaning) is answered by words and meaning fused; `meaning: false` asks for words only.
 	 */
-	async search(text: string, limit = 20, opts: { meaning?: boolean } = {}): Promise<DocQueryReply | null> {
+	async search(
+		text: string,
+		limit = 20,
+		opts: { meaning?: boolean; either?: string[][] } = {},
+	): Promise<DocQueryReply | null> {
 		this.onActivity?.();
 		await this.ready();
 		// A change of "long searches by meaning" reaches the worker here (nothing is sent when nothing changed).

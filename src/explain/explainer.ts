@@ -3,9 +3,10 @@ import { type Filter, filterLabel } from "../filters/filter";
 import { excluder } from "../index/gather";
 import type { Progress } from "../index/feeder";
 import { filterPhrases, quotedPhrases } from "../rank";
-import { whereIds, wireWhere, type Where } from "../scopes/where";
+import { whereIds, wireScope, type Where } from "../scopes/where";
 import type { JetClient } from "../worker/jet-client";
-import type { ExplainReply } from "../worker/protocol";
+import type { EitherWire, ExplainReply } from "../worker/protocol";
+import { hasWords } from "../filters/either";
 import {
 	type Context,
 	type FilterWords,
@@ -42,6 +43,8 @@ export type ExplainRequest = {
 	/** The notes the scope keeps and the notes the filters keep, with the scope's already applied (null: none). */
 	inScope: ReadonlySet<string> | null;
 	narrowed: ReadonlySet<string> | null;
+	/** The either-or chips as the search sent them to the worker. */
+	either?: EitherWire;
 };
 
 export type Explained = {
@@ -68,6 +71,11 @@ const filterWords = (f: Filter): FilterWords => {
 	const [head, value] = filterLabel(f);
 	const text = `${head} ${value}`.trim();
 	switch (f.kind) {
+		case "either":
+			return {
+				text,
+				hidden: f.choices.map((c) => ("text" in c ? "a word" : filterWords(c.filter).hidden)).join(" or "),
+			};
 		case "prop":
 			return { text, hidden: "property" };
 		case "tag":
@@ -112,6 +120,20 @@ export class Explainer {
 			byRelevance: req.byRelevance,
 			limit: LIMIT,
 			building: this.d.progress(),
+			// The chips with a word, as the search sent them (a chip of filters only narrowed).
+			...(req.filters.some(hasWords)
+				? {
+						either: req.filters.flatMap((f) =>
+							hasWords(f)
+								? [
+										f.choices.map((c) =>
+											"text" in c ? { word: c.text } : { filter: filterWords(c.filter) },
+										),
+									]
+								: [],
+						),
+					}
+				: {}),
 		};
 		// Names only: the worker's text index is not what the window searched, so it is not asked.
 		if (ctx.titleOnly) return this.titleOnly(req, ctx);
@@ -124,7 +146,8 @@ export class Explainer {
 			path: req.path,
 			limit: LIMIT,
 			allow: req.narrowed ? [...req.narrowed] : undefined,
-			scope: req.narrowed ? undefined : wireWhere(req.scope),
+			...(req.narrowed ? {} : wireScope(req.scope)),
+			...(req.either?.length ? { either: req.either } : {}),
 		});
 		const note: NoteContext | null =
 			req.path === null
