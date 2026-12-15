@@ -367,6 +367,28 @@ the list's header.
 ### What you open comes first
 Notes you open often, and lately, rise a little in the results by text (names keep their own order).
 
+### Pin a note, or rank a folder lower
+A pinned note comes first in its section (*Titles*, *In text*, *Files*, *By meaning*) whenever it matches the
+search, however far down it would be; it never adds a note that does not match. With nothing typed, the pinned
+notes are listed under *Pinned*, above the recent searches. A note, or a whole folder such as an archive or your
+templates, can be ranked lower instead: its notes come after every other result of their section, under a quiet
+*Ranked lower: Archive* line, still found and still in their order. A pinned note in a lowered folder counts as
+pinned, and a scope or `path:` filter wholly inside a lowered folder lists its notes as usual.
+
+Pin and rank lower from a note's actions (**Ctrl / ⌘ + K**): *Pin in Jet's results*, *Rank this note lower*, and
+*Rank "Moving to Lisbon" lower* or *Rank "Archive" lower* for its own folder and its top folder; once lowered,
+*Rank normally*. The lists, with × on each, are in Settings → Results → *Pinned and ranked lower*. Sorted by date
+or name, the pinned still come first and the lowered last, unless you choose *In Best match only* there. The
+lists follow a note or folder you rename or move, and drop one you delete.
+
+### Quick actions
+Move the pointer over a result: its quick actions show at the right of the row, in place of its date, then
+**⋯**. By default they are *Open in background* and *Pin*. **⋯** offers the suggested actions that are not on the
+bar (*Open in background*, *Open in a new window*, *Pin*, *Rank lower*), then *All actions…*; with all four slots
+filled it opens the note's actions at once. Choose the four in Settings → Results → *Quick actions*; an action
+that does not apply to a row (*Insert link* on a PDF) leaves its icon out and keeps its place. After a copy, the
+icon's tooltip reads *Copied*. Nothing hovers on a phone: the note's actions are the way there.
+
 ## Preview
 
 ### Walk the hits

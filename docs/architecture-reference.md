@@ -328,7 +328,7 @@ Ranges are always into the text as the user wrote it, not into the folded form, 
 
 Every message to a worker is a request from the main thread, answered by a reply with the same id.
 
-**The notes worker** speaks first in one case only: an event that names an error it caught and carried on from (a code, the error's class and where it was thrown, never its text), which the main thread keeps for the report (6.15). There are 24 requests; 6.3 lists them with their fields and the moment each is sent.
+**The notes worker** speaks first in one case only: an event that names an error it caught and carried on from (a code, the error's class and where it was thrown, never its text), which the main thread keeps for the report (6.15). There are 25 requests; 6.3 lists them with their fields and the moment each is sent.
 
 **The doc worker** has its own 22 requests, all named `docs:` (the table in 6.16), and none is shared with the notes worker. It speaks first in two ways. A `progress` event carries its `DocStats` at most every 400 ms while the index changes, so the window and the settings follow a build without asking; an `ended` event says it cannot go on as it is (a newer version took its database, or this window may now write the index), and the window ends it; the next use starts another. Words still on their way from a worker already ended are dropped, so they never end the one running now. An `ask` (`online` or `read`, with a path) asks the main thread whether a file is stored online only, or for a file's bytes, and the main thread always answers, even when its look fails. The extraction workers talk only to the doc worker: a `hello` with the readers they carry, then one `job` at a time, answered by beats and an outcome.
 
@@ -749,7 +749,8 @@ All messages are requests from the main thread; the reply goes back with the sam
 | `upsert` | `notes` | `{ notes }` | `Feeder.flush` (coalesced changes), the catch-up, and the open note after typing pauses |
 | `delete` | `paths` | `{ notes }` | `Feeder.flush`, the catch-up for notes gone, and before a rename onto a path with a delete waiting |
 | `rename` | `from`, `to` | `{ notes }` | `Feeder.rename` for a markdown note moved while the index is live |
-| `query` | `seq`, `text`, `limit`, `now`, `allow?`, `scope?` | `QueryReply` (`seq`, `hits`, `terms`, `rare?`, `ms`, `stale?`, `broken?`) | `JetClient.query` per keystroke; `count()` with `seq` 0 |
+| `ranks` | `lists` (`pinned`, `notes`, `folders`) | `{ notes }` | `PinKeeper`, when the lists change and after the worker (re)opens, when there are any |
+| `query` | `seq`, `text`, `limit`, `now`, `allow?`, `scope?`, `normal?` | `QueryReply` (`seq`, `hits`, `terms`, `rare?`, `ms`, `stale?`, `broken?`) | `JetClient.query` per keystroke; `count()` with `seq` 0 |
 | `mtimes` | none | `[path, mtime][]` | the catch-up after loading a saved index |
 | `suggest` | `text` | `{ text, notes }` | a query returned nothing (the "did you mean" recovery) |
 | `save` | none | `{ notes }` | before the worker sleeps |
@@ -763,10 +764,10 @@ All messages are requests from the main thread; the reply goes back with the sam
 | `meaning:off` | `forget?` | `{ notes }` | meaning turned off, or its saved vectors forgotten |
 | `meaning:embed` | `notes` | `{ notes }` | vectors for notes the index has but lacks them |
 | `meaning:missing` | none | `string[]` | which notes lack a current vector |
-| `nearest` | `seq`, `text`, `k`, `allow?`, `scope?` | `NearReply` | a question, for search by meaning |
+| `nearest` | `seq`, `text`, `k`, `allow?`, `scope?`, `normal?` | `NearReply` | a question, for search by meaning |
 | `answers:pool` | `text`, `k`, `allow?`, `scope?` | `{ words, meaning }` | the first step of an answer |
 | `answers:rank` | `seq`, `text`, `notes`, `meaning` | `AnswersReply` | the re-rank by best line; may return `stale` when a newer search waits |
-| `explain` | `mode`, `text`, `path`, `limit`, `now`, `allow?`, `scope?` | `ExplainReply` (`WordsExplanation` or `MeaningExplanation`) | `Explainer.run`, when the explanation pane is open and its 120 ms rest has passed; never by a search |
+| `explain` | `mode`, `text`, `path`, `limit`, `now`, `allow?`, `scope?`, `normal?` | `ExplainReply` (`WordsExplanation` or `MeaningExplanation`) | `Explainer.run`, when the explanation pane is open and its 120 ms rest has passed; never by a search |
 
 The seven rows from `meaning:load` to `answers:rank` belong to search by meaning and answers; they are listed because they share the queue and the stale rule. `explain` has no stale rule and no counter of its own: the pane drops an answer that arrives after a newer question (6.15). `scope` filters by the sets the worker holds; a scope id the worker does not know allows nothing (never everything).
 
@@ -1103,6 +1104,16 @@ Four guards, each at a different layer, for the notes; the files path has its ow
 
 Two side effects of the design are kept out of the main sequence. `JetClient.count` (the "search everywhere" count shown on the recovery screen) sends `seq: 0`, which the worker never treats as stale and which never makes another query stale, because a shared counter once let a recovery count cancel the next keystroke's results. Questions for the meaning search count apart from queries (`nearSeq`) for the same reason: when both are asked for one search, a shared counter made the question cancel the words.
 
+#### Pins and lower ranks
+
+A pinned note comes first in its section and a note ranked lower last, by itself or by a folder it is in; neither changes what is found, and the index does not change. The lists live in the settings (`ranks`: `pinned`, `notes`, `folders`) and `PinKeeper` (`src/pins/keeper.ts`) keeps them: it follows the vault's `rename` and `delete` events, checks once a session, when the notes worker opens, for entries whose note or folder went while Obsidian was closed, and sends the lists to the notes worker (`ranks`) and the doc worker (`docs:config`) only when they change, or to a worker that opened without them. `Ranks` (`src/pins/ranks.ts`, pure) gives each path a group: 0 pinned, 1 the rest, 2 lower; one map lookup for the note, then the lowered folders by the start of its path.
+
+The group ranks first, before each engine keeps its top results: `QueryOptions.rank` in `JetEngine.query` and `DocQueryOptions.rank` in the files engine wrap their `TopK` key, so a pinned note ranked 80th is still listed and a lowered folder of thousands pushes nothing out. Without lists the option is absent and the key is the one it always was. The names tier does the same before its own cut (`NameIndex.match`'s `rank`, folded into the heap's first key), so the rows drawn from the names do not jump when the text results arrive. By meaning, every note is near in some measure, so a pin only puts a note first among the nearest, and the notes ranked lower are kept after every other note before the nearest are cut (`Vectors.nearest`, and `fuse` for files). A search that lies wholly inside a lowered folder (a scope or `path:` filter whose notes are all in it) ranks that folder normally, since lowering everything would change nothing: `Search` works it out from the notes allowed and the files search from its folders, and sends it as `normal`.
+
+The window puts the rows in their groups section by section (`rankRows` in `src/modal/ranked.ts`): the pinned first with a pin before the title, then the rest, then a quiet *Ranked lower: …* line (a plain header, so the arrows skip it and the counts stay) and the lowered rows. Sorted by date or name, the groups stay, each in that order, unless *Pins and lower ranks apply* is *In Best match only*. With nothing typed, the pinned notes are a *Pinned* section of their own above the recent searches (`JetHost.recents`).
+
+The quick actions on the row under the pointer are one element for the whole list (`HoverBar`, `src/modal/hover-bar.ts`), made at the first pointer move over a row (`JetModal.quickBar`), with this window's slots from `src/quick/pool.ts`, and moved by the list's own `mousemove` handler. On a hover only Pin or Unpin and the class that leaves out the actions that do not apply to the row change. Each icon runs the row's ⌘K action by its id, through the same `runNoteAction` as the panel; Rank lower opens its menu under its icon, and ⋯ opens a short menu (`QuickBar`, `src/modal/quick-bar.ts`) or, with every slot filled, the ⌘K panel. There is no bar on a phone.
+
 ### 6.7 The modal and the host
 
 Three objects sit between Obsidian and the pixels:
@@ -1115,7 +1126,7 @@ Three objects sit between Obsidian and the pixels:
 
 `JetModal` extends Obsidian's `Modal`, but draws its own list and does not use `SuggestModal`. The reason in the source: rows are reused across keystrokes, results are never stale, and the selection stays put, none of which a `SuggestModal` list gives. The modal talks to its surroundings only through the `ModalHost` type (declared in the same file). `JetHost` is the real implementation; `InNoteHost` (`src/innote.ts`) is a second one, for searching inside the open note. Tests drive the modal with a small fake host (`test/modal.test.ts`), which is why the boundary is a type and not a class.
 
-The modal never touches the vault, the metadata cache or the worker. The host does not touch the DOM. `ModalHost` carries optional members (`scopes`, `filters`, `meaning`, `actions`, `act`, `background`, `create`, `insertLink`, `copyLink`, `renderSettings`, `restore`, `keys`, `sortable`, `explain`, `files`, `filesHint`), and the modal turns a feature off when its member is absent. `files` is set only while Files is on: the layout and its switch, a page's text for the preview, and the Kind menu's counts. `InNoteHost` leaves out `create`, `insertLink` and `copyLink`, and the matching keys do nothing and leave the window open. It also has no `explain`: the in-note window has no explanation pane, no key hint for it and no "Why?" link (6.15).
+The modal never touches the vault, the metadata cache or the worker. The host does not touch the DOM. `ModalHost` carries optional members (`scopes`, `filters`, `meaning`, `actions`, `act`, `background`, `create`, `insertLink`, `copyLink`, `renderSettings`, `restore`, `keys`, `sortable`, `explain`, `files`, `filesHint`, `pins`), and the modal turns a feature off when its member is absent. `files` is set only while Files is on: the layout and its switch, a page's text for the preview, and the Kind menu's counts. `InNoteHost` leaves out `create`, `insertLink` and `copyLink`, and the matching keys do nothing and leave the window open. It also has no `explain`: the in-note window has no explanation pane, no key hint for it and no "Why?" link (6.15).
 
 #### A map of jet-modal.ts, by area
 

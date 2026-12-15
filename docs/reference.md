@@ -90,6 +90,8 @@ Ctrl / ⌘ + K on the selected note (*Shoes*). Further down the list: *Show back
 | 5 | **Move** | Into a scope's folder or any folder. |
 | 6 | **Bookmark** | Adds it to Obsidian's bookmarks. |
 
+Below *Bookmark*: *Pin in Jet's results* (or *Unpin*), *Rank this note lower*, and *Rank "…" lower* for the note's own folder and its top folder (one when they are the same); once lowered, *Rank normally*. A file has them after *Reveal*.
+
 With two scopes or more on, the list also offers *Notes in all scopes* or *Notes in any scope*: the other join, for this search.
 
 ### Already open in a tab
@@ -343,6 +345,9 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 3 | **Keep the last scope and filters** | Jet reopens with them; a kept chip shows a pin dot. | Off |
 | 4 | **Filters** | Typed (`status:draft`, `#tag`, `edited:7d`, `kind:pdf`) or from the bar, with keys and values suggested. |  |
 | 5 | **Fix a misspelt key** | `stauts:draft` offers *status:*; Tab fixes it. | On |
+| | **Pinned and ranked lower** | The pinned notes and files, and the notes and folders ranked lower, each with ×; *Pin a note* and *Rank a folder lower* add one. | None |
+| | **Pins and lower ranks apply** | *In every order*: sorted by date or name, the pinned still come first and the lowered last. *In Best match only*: other orders ignore them. | In every order |
+| | **Quick actions** | Four slots, left to right on the row under the pointer, then ⋯. An action in another slot reads *swap with slot N*, and picking it swaps the two; empty slots close up. With four filled, ⋯ opens the note's actions. | Open in background, Pin, None, None |
 
 ### Settings → Scopes
 
