@@ -9,6 +9,7 @@ import {
 	realNames,
 	searchView,
 	tagNames,
+	titleOnlyView,
 	viewLines,
 	type NoteContext,
 } from "../src/explain/view";
@@ -187,12 +188,23 @@ describe("explaining a search with nothing typed", () => {
 		expect(lines.join("\n")).not.toContain("Health");
 	});
 
+	it("a scope that holds no note, Title only on: says so too, not the Title only warning", () => {
+		const empty = ctx({ ...health, scopeEmpty: true, titleOnly: true });
+		const v = titleOnlyView(empty, null);
+		expect(v.tone).toBe("ok");
+		expect(v.head).toBe("No word typed: Health holds no note, so nothing is listed.");
+		expect(v.detail).toBeNull();
+		// Words typed, or a scope with notes: Title only is said as today.
+		const asToday = titleOnlyView({ ...empty, scopeEmpty: false }, null);
+		expect(asToday.tone).toBe("warn");
+		expect(asToday.head).toBe("Title only is on: only note names are searched.");
+		expect(titleOnlyView({ ...empty, text: "walnut" }, null).head).toBe(asToday.head);
+	});
+
 	it("a scope that holds no note, with words typed: as today", () => {
-		const v = searchView(
-			ctx({ ...health, text: "walnut", scopeEmpty: true }),
-			words("walnut", () => false),
-		);
-		expect(v.head).not.toMatch(/holds no note/);
+		const r = words("walnut", () => false);
+		const v = searchView(ctx({ ...health, text: "walnut", scopeEmpty: true }), r);
+		expect(v).toEqual(searchView(ctx({ ...health, text: "walnut" }), r));
 	});
 
 	it("filters alone: the notes they keep, the last edited first, or in the order chosen", () => {

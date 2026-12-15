@@ -270,4 +270,15 @@ describe("Explain from the window: a scope that holds no note", () => {
 			expect(said.where).toBe("in Walnut");
 		}
 	});
+
+	it("Title only on: says the scope holds no note too, not the Title only warning", async () => {
+		await agree(
+			"any",
+			{ scopes: ["walnut"], words: "title:only" },
+			{ tone: "ok", head: "No word typed: Walnut holds no note, so nothing is listed.", where: "in Walnut" },
+		);
+		// A scope with notes: Title only is said as before.
+		for (const said of await threeWays("any", { scopes: ["health"], words: "title:only" }))
+			expect(said.head).toBe("Title only is on: only note names are searched.");
+	});
 });

@@ -265,6 +265,18 @@ describe("the explainer", () => {
 		);
 		expect(x.search.tone).toBe("ok");
 		expect(x.search.head).toBe("No word typed: Health holds no note, so nothing is listed.");
+		// Title only on: the same, not the Title only warning.
+		const title = await explainer.run(
+			req({
+				text: "",
+				scope: "health",
+				scopeNames: ["Health"],
+				filters: [{ kind: "title" }],
+				inScope: new Set<string>(),
+			}),
+		);
+		expect(title.search.tone).toBe("ok");
+		expect(title.search.head).toBe("No word typed: Health holds no note, so nothing is listed.");
 		const both = await explainer.run(
 			req({
 				text: "",

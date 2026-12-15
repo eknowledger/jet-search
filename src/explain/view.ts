@@ -233,7 +233,7 @@ const base = (c: Context, n: Namer): Pick<View, "tables" | "notes" | "setup"> =>
 const emptyBox = (c: Context, n: Namer): View => {
 	const out: View = { tone: "ok", head: "", detail: null, ...base(c, n) };
 	if (c.scopeEmpty) {
-		out.head = `No word typed: ${noneIn(c, n)}, so nothing is listed.`;
+		out.head = noneListed(c, n);
 		return out;
 	}
 	const filters = c.filterItems.length;
@@ -253,12 +253,17 @@ const emptyBox = (c: Context, n: Namer): View => {
 	return out;
 };
 
-/** A scope with no note in it, said as the list takes the scopes: none in any of them, or none in all at once. */
-const noneIn = (c: Context, n: Namer): string => {
+/**
+ * Nothing typed in a scope with no note in it, said as the list takes the scopes: none in any of them, or none in
+ * all of them at once.
+ */
+const noneListed = (c: Context, n: Namer): string => {
 	const names = c.scopeNames.map((x) => n.scope(x));
-	if (names.length < 2) return `${names[0] ?? "the chosen scope"} holds no note`;
-	if (!c.all) return `no note is in ${scopesOf(c, n)}`;
-	return `no note is in ${names.length === 2 ? "both" : "all of"} ${scopesOf(c, n)}`;
+	const none =
+		names.length < 2
+			? `${names[0] ?? "the chosen scope"} holds no note`
+			: `no note is in ${c.all ? (names.length === 2 ? "both " : "all of ") : ""}${scopesOf(c, n)}`;
+	return `No word typed: ${none}, so nothing is listed.`;
 };
 
 /** The search alone: how it was read, and the rule that decided what is listed. */
@@ -451,6 +456,8 @@ export const titleOnlyView = (c: Context, nc: NoteContext | null, n: Namer = rea
 		tables: [],
 		notes: [],
 	};
+	// Nothing typed in a scope with no note: nothing is listed, whatever Title only would read.
+	if (!nc && c.scopeEmpty && !c.text.trim()) return { ...out, tone: "ok", head: noneListed(c, n), detail: null };
 	if (!nc) return out;
 	const outside = reasonOut(c, nc, true, true);
 	if (outside) {
