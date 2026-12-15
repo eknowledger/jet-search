@@ -133,9 +133,30 @@ describe("explaining a search with nothing typed", () => {
 		expect(set.Order).toBe("opened last first, top 50 listed");
 	});
 
-	it("names every scope searched in", () => {
-		const v = searchView(ctx({ ...health, scopeNames: ["Health", "Half Marathon"] }), words("", null));
-		expect(v.head).toBe("No word typed: the notes in Health and Half Marathon are listed.");
+	it("names every scope searched in, joined the way the list takes them", () => {
+		const two = { ...health, scopeNames: ["Health", "Half Marathon"] };
+		// On together: the notes in any of them.
+		const any = searchView(ctx(two), words("", null));
+		expect(any.head).toBe("No word typed: the notes in Health or Half Marathon are listed.");
+		expect(Object.fromEntries(any.setup).Where).toBe("in Health or Half Marathon");
+		// Joined by and: the notes in all of them.
+		const all = searchView(ctx({ ...two, all: true }), words("", null));
+		expect(all.head).toBe("No word typed: the notes in Health and Half Marathon are listed.");
+		expect(Object.fromEntries(all.setup).Where).toBe("in Health and Half Marathon");
+		const three = ctx({ ...health, scopeNames: ["Health", "Half Marathon", "Walnut"] });
+		expect(searchView(three, words("", null)).head).toBe(
+			"No word typed: the notes in Health, Half Marathon or Walnut are listed.",
+		);
+		expect(searchView({ ...three, all: true }, words("", null)).head).toBe(
+			"No word typed: the notes in Health, Half Marathon and Walnut are listed.",
+		);
+		// With a filter, and with words typed, the same join.
+		const kept = searchView(ctx({ ...two, filters: 1, filterItems: [tag] }), words("", null));
+		expect(kept.head).toBe(
+			"No word typed: the notes in Health or Half Marathon that this filter keeps are listed.",
+		);
+		const typed = searchView(ctx({ ...two, text: "kiosk", all: true }), words("kiosk", null));
+		expect(Object.fromEntries(typed.setup).Where).toBe("in Health and Half Marathon");
 	});
 
 	it("filters alone: the notes they keep, the last edited first, or in the order chosen", () => {

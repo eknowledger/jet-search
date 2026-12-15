@@ -239,6 +239,25 @@ describe("the explainer", () => {
 		expect(tagged).toContain("Filters: tag, edited past 30 days, property, in folder, links to a note");
 	});
 
+	it("joins several scopes the way the list takes them: any of them, or all when joined by and", async () => {
+		const { explainer } = rig(texts);
+		const ask = (scope: ExplainRequest["scope"]) =>
+			explainer.run(
+				req({
+					text: "",
+					scope,
+					scopeNames: ["Health", "Half Marathon"],
+					inScope: new Set(["Projects/Kiosk rollout.md"]),
+				}),
+			);
+		const any = await ask(["health", "hm"]);
+		expect(any.search.head).toBe("No word typed: the notes in Health or Half Marathon are listed.");
+		expect(any.lines(true).join("\n")).toContain("Where: in Health or Half Marathon");
+		const all = await ask({ all: ["health", "hm"] });
+		expect(all.search.head).toBe("No word typed: the notes in Health and Half Marathon are listed.");
+		expect(all.lines(true).join("\n")).toContain("Where: in Health and Half Marathon");
+	});
+
 	it("says there is no scope and no filter in so many words", async () => {
 		const { explainer } = rig(texts);
 		const lines = (await explainer.run(req())).lines(false).join("\n");

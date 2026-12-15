@@ -1,6 +1,7 @@
 import type { WordFact, WordKind, WordsExplanation } from "../engine/explain";
 import type { MeaningExplanation } from "../meaning/explain";
 import { parseQuery } from "../engine/query";
+import { joinNames } from "../scopes/where";
 
 /**
  * What the window and the report say about a search: plain sentences and small tables made from the
@@ -55,6 +56,8 @@ export type Context = {
 	scoped: boolean;
 	/** The names of the scopes searched in. */
 	scopeNames: string[];
+	/** Several scopes joined by "and": the notes in all of them (else in any). */
+	all?: boolean;
 	filters: number;
 	/** The filters, each as it is said (the title-only switch is not one of them). */
 	filterItems: FilterWords[];
@@ -124,17 +127,17 @@ const fixed = (x: number): string => x.toFixed(2);
 const days = (d: number): string =>
 	d < 1 ? "today" : d < 2 ? "yesterday" : d < 60 ? `${Math.round(d)} days ago` : `${Math.round(d / 30)} months ago`;
 
+/** The scopes searched in, joined the way the list takes them: "Health or Half Marathon", "… and …" for all. */
+const scopesOf = (c: Context, n: Namer): string =>
+	joinNames(
+		c.scopeNames.map((x) => n.scope(x)),
+		c.all,
+	);
+
 /** How the search was set, as lines for the report: the vault's own names only through the namer. */
 const setupOf = (c: Context, n: Namer): Array<[string, string]> => [
 	["Searched", `${c.mode === "words" ? "by words" : "by meaning"}${c.titleOnly ? ", note names only" : ""}`],
-	[
-		"Where",
-		c.scopeNames.length
-			? `in ${list(c.scopeNames.map((x) => n.scope(x)))}`
-			: c.scoped
-				? "in a scope"
-				: "everywhere",
-	],
+	["Where", c.scopeNames.length ? `in ${scopesOf(c, n)}` : c.scoped ? "in a scope" : "everywhere"],
 	["Filters", c.filterItems.length ? c.filterItems.map((f) => n.filter(f)).join(", ") : "none"],
 	["Order", `${orderOf(c)}, top ${c.limit} listed`],
 ];
@@ -227,7 +230,7 @@ const base = (c: Context, n: Namer): Pick<View, "tables" | "notes" | "setup"> =>
 const emptyBox = (c: Context, n: Namer): View => {
 	const out: View = { tone: "ok", head: "", detail: null, ...base(c, n) };
 	const filters = c.filterItems.length;
-	const scope = c.scopeNames.length ? `in ${list(c.scopeNames.map((x) => n.scope(x)))}` : "in the chosen scope";
+	const scope = c.scopeNames.length ? `in ${scopesOf(c, n)}` : "in the chosen scope";
 	const keep = filters === 1 ? "this filter keeps" : "these filters keep";
 	if (!filters) {
 		out.head = `No word typed: the notes ${scope} are listed.`;
