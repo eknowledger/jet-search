@@ -913,6 +913,7 @@ export default class JetSearchPlugin extends Plugin {
 			now: () => Date.now(),
 			weekStart: () => this.filterSets.clock.weekStart(),
 			ranks: () => this.pins.ranks,
+			ranksApply: () => this.data.settings.ranksApply,
 		});
 		this.host.filesSearch = search;
 		this.host.openFilesSettings = () => this.settingTab.openAt("files");

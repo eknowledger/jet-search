@@ -303,11 +303,18 @@ export type FilesApi = {
 	refresh(): Promise<IndexState>;
 	/**
 	 * `meaning: false`: by words only (the window's choice for this search); `normal`: the lowered folders
-	 * the search lies wholly inside, ranked normally for it.
+	 * the search lies wholly inside, ranked normally for it; `plain`: ranked as if nothing were pinned or lowered.
 	 */
 	query(
 		text: string,
-		opts: { limit: number; kinds?: string[]; meaning?: boolean; either?: string[][]; normal?: string[] },
+		opts: {
+			limit: number;
+			kinds?: string[];
+			meaning?: boolean;
+			either?: string[][];
+			normal?: string[];
+			plain?: true;
+		},
 	): Promise<DocQueryReply | null>;
 	/** One line around the words in each page asked for, with the page's own label. */
 	/** `width`: about how many characters (a line by default). */
@@ -464,7 +471,14 @@ export class FilesUiApi implements FilesApi {
 
 	async query(
 		text: string,
-		opts: { limit: number; kinds?: string[]; meaning?: boolean; either?: string[][]; normal?: string[] },
+		opts: {
+			limit: number;
+			kinds?: string[];
+			meaning?: boolean;
+			either?: string[][];
+			normal?: string[];
+			plain?: true;
+		},
 	): Promise<DocQueryReply | null> {
 		const f = this.d.files();
 		if (!f) return null;
@@ -472,6 +486,7 @@ export class FilesUiApi implements FilesApi {
 			...(opts.meaning === false ? { meaning: false } : {}),
 			...(opts.either?.length ? { either: opts.either } : {}),
 			...(opts.normal?.length ? { normal: opts.normal } : {}),
+			...(opts.plain ? { plain: true as const } : {}),
 		});
 		void this.refresh().catch(() => undefined);
 		return r;

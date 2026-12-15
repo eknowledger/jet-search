@@ -150,6 +150,8 @@ export type DocRequest =
 			either?: string[][];
 			/** The lowered folders the search lies wholly inside: ranked normally for it. */
 			normal?: string[];
+			/** Rank as if nothing were pinned or lowered (In Best match only, while the window sorts otherwise). */
+			plain?: true;
 	  }
 	/**
 	 * Find files by meaning: the packed meaning model (Jet's file, as the notes worker gets it) turns it

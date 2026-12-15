@@ -1265,6 +1265,7 @@ export class DocRouter {
 			meaning?: boolean;
 			either?: ReadonlyArray<readonly string[]>;
 			normal?: readonly string[];
+			plain?: true;
 		} = {},
 	): Promise<DocQueryReply> {
 		// A file name typed with its extension ("CITATION.bib"): the name's words, in the files with that extension.
@@ -1344,6 +1345,8 @@ export class DocRouter {
 			either?: ReadonlyArray<readonly string[]>;
 			/** The lowered folders the search lies wholly inside: ranked normally for it. */
 			normal?: readonly string[];
+			/** Rank as if nothing were pinned or lowered (In Best match only, while the window sorts otherwise). */
+			plain?: true;
 		} = {},
 	): DocQueryReply {
 		const t = this.d.now();
@@ -1356,7 +1359,7 @@ export class DocRouter {
 					opts.either.map((chip) => chip.map((w) => ({ text: w }))),
 				)
 			: parseQuery(words);
-		const ranks = this.ranks?.without(opts.normal ?? []) ?? null;
+		const ranks = opts.plain ? null : (this.ranks?.without(opts.normal ?? []) ?? null);
 		const rows = this.rows;
 		const rank = ranks ? (id: number) => ranks.group(rows.get(id)?.path ?? "") : undefined;
 		const mq = {

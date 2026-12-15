@@ -980,6 +980,7 @@ export class JetHost implements ModalHost {
 				(p) => this.search().list(text, p, scope, filters, meaning, order),
 				false,
 				meaning && !meaning.on ? false : undefined,
+				order,
 			);
 			return;
 		}

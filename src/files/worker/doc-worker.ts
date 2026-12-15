@@ -123,6 +123,7 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 				meaning: req.meaning,
 				...(req.either?.length ? { either: req.either } : {}),
 				...(req.normal?.length ? { normal: req.normal } : {}),
+				...(req.plain ? { plain: true as const } : {}),
 			});
 		case "docs:meaning":
 			return r.meaning.set(req.model);

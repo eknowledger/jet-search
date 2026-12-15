@@ -6,8 +6,8 @@
  */
 import { parseQuery, slotCount, withEither } from "../../engine/query";
 import { hasWords, narrows } from "../../filters/either";
-import type { Entry } from "../../modal/jet-modal";
-import { byGroup, type Ranks } from "../../pins/ranks";
+import type { Entry, Sort } from "../../modal/jet-modal";
+import { byGroup, rankedIn, type Ranks, type RanksApply } from "../../pins/ranks";
 import { type Filter, whenSpan } from "../../filters/filter";
 import { type Where, whereAll } from "../../scopes/where";
 import type { FilesApi } from "./api";
@@ -43,6 +43,8 @@ export type SessionDeps = {
 	weekStart(): number;
 	/** The pins and lower ranks in force (null or absent: nothing pinned or lowered). */
 	ranks?(): Ranks | null;
+	/** Where they apply: in every order (also when absent), or in Best match only. */
+	ranksApply?(): RanksApply;
 };
 
 /** What the filters say about this search: notes, files or both, and what the files must pass. */
@@ -152,6 +154,7 @@ type Run = {
 	paint: Paint;
 	notes: (paint: Paint) => void;
 	meaning?: boolean;
+	order: Sort;
 };
 
 export class FilesSearch {
@@ -232,13 +235,14 @@ export class FilesSearch {
 		}
 		this.refreshAt = this.d.now();
 		const r = this.last;
-		this.run(r.text, r.filters, r.scope, r.paint, r.notes, true, r.meaning);
+		this.run(r.text, r.filters, r.scope, r.paint, r.notes, true, r.meaning, r.order);
 	}
 
 	/**
 	 * A search: `notes` runs the notes search with the painter it is given; the files are asked first,
 	 * so a warm worker is already at work when the notes' first paint comes. `meaning: false`: the window
-	 * shows this search by words only (⌘J), and the files follow it.
+	 * shows this search by words only (⌘J), and the files follow it. `order`: the window's sort; in Best match
+	 * only, another order lists the plain results, as the notes do.
 	 */
 	run(
 		text: string,
@@ -248,6 +252,7 @@ export class FilesSearch {
 		notes: (paint: Paint) => void,
 		live = false,
 		meaning?: boolean,
+		order: Sort = "best",
 	): void {
 		const seq = ++this.seq;
 		const prevRows = live && this.rows ? this.rows : null;
@@ -258,7 +263,7 @@ export class FilesSearch {
 			this.drawnLast = null;
 		}
 		const prevNotes = live ? this.notesLast : null;
-		this.last = { seq, text, filters, scope, paint, notes, ...(meaning === false ? { meaning } : {}) };
+		this.last = { seq, text, filters, scope, paint, notes, order, ...(meaning === false ? { meaning } : {}) };
 		const now = this.d.now();
 		const w = wantsOf(filters, this.d.scopeFolders(scope), now, whereAll(scope), this.d.weekStart());
 		if (!w.files) {
@@ -269,6 +274,8 @@ export class FilesSearch {
 		const ranks = this.d.ranks?.() ?? null;
 		const normal = ranks?.within(w.within) ?? [];
 		const view = ranks?.without(normal) ?? null;
+		// In Best match only, another order lists the plain results: the worker ranks as if nothing were pinned.
+		const grouped = !!view && rankedIn(order, this.d.ranksApply?.() ?? "every");
 		this.within = w.within;
 		let notesIn: Entry[] | null = w.notes ? null : [];
 		let notesStatus = "";
@@ -338,6 +345,7 @@ export class FilesSearch {
 				...(meaning === false ? { meaning: false } : {}),
 				...(either.length ? { either } : {}),
 				...(normal.length ? { normal } : {}),
+				...(view && !grouped ? { plain: true as const } : {}),
 			});
 			if (!r || seq !== this.seq) return;
 			// A question goes by any of its words: no row is a partial one. A chip counts once.
@@ -355,7 +363,7 @@ export class FilesSearch {
 				return !w.nameOnly || h.units.some((u) => u.n === 0 && !u.props);
 			});
 			// Pinned files first and lowered ones last, as the worker ranked them, before the first are listed.
-			const kept = view ? byGroup(found, (h) => view.group(h.path)) : found;
+			const kept = view && grouped ? byGroup(found, (h) => view.group(h.path)) : found;
 			const make = (lines: ReadonlyMap<string, FileUnit>): FileItem[] =>
 				kept.slice(0, FILE_ROWS).flatMap((h) => {
 					const st = this.d.stat(h.path);

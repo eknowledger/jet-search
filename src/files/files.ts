@@ -245,7 +245,7 @@ export class JetFiles {
 	async search(
 		text: string,
 		limit = 20,
-		opts: { meaning?: boolean; either?: string[][]; normal?: string[] } = {},
+		opts: { meaning?: boolean; either?: string[][]; normal?: string[]; plain?: true } = {},
 	): Promise<DocQueryReply | null> {
 		this.onActivity?.();
 		await this.ready();
