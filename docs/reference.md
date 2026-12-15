@@ -358,6 +358,8 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 23 | **Jump to the files** | With *Search files* on: the first file; with files in one list, the next file. | Ctrl / ⌘ + Shift + ↓ |
 | 24 | **Files block or list** | Files in their own block under the notes, or in one list ranked with them. | Ctrl / ⌘ + L |
 | 25 | **Everywhere, and back** | Inside a scope: the same text in the whole vault. Fixed: it is the double tap. | Shift Shift |
+|  | **Help for the search syntax** | Opens or closes help for the syntax. A tap of Ctrl / ⌃, Alt / ⌥ or Shift (pressed and let go on its own), or a key with modifiers; not the key of your double tap. | A tap of Ctrl / ⌃ |
+|  | **Show a tip for the syntax at the caret** | One line above the key hints says what the piece of syntax at the caret does. | On |
 
 ### Settings → Results
 
@@ -609,6 +611,20 @@ The same scope, `pace` typed.
 |---|---|---|
 | 1 | **Why it is listed** | *Listed: this filter keeps it.*, the scope named too when one is on. |
 | 2 | **Their order** | With no word to rank by, the ones edited last come first; another sort lists in its own order. |
+
+### Help for the search syntax
+
+**A tap of Ctrl / ⌃** in Jet's window (your own key in *Keys in Jet*) puts help in the preview's place; the results stay live beside it. With the preview off, or in a narrow window, it takes the list's place.
+
+| Part | What it does |
+|---|---|
+| **Words** | Every word (the last one as you type it), `"a phrase"`, `-word`, and `invoice or receipt`, which Tab makes an either-or chip. |
+| **Filters** | `#tag`, `key:value` (with a property your notes have), `path:`, `edited:` and `created:`, `links:[[…]]`, `has:links`, `kind:` and `ext:` (while files are searched), and your scopes with `@` and joined by `and`; each with the chip it makes. A space after a filter makes it a chip. |
+| **Dates** | A time back (`edited:3d`, `created:2w`) and a day before or after (`date>2026-03-14`, `date<2026-01-01`), each with its chip. |
+| **Keys** | Your own keys, in four groups: Open, Look, Act, Explain. |
+| **Keys while it is open** | 1–4 or ← → switch tabs, ↑ ↓ move through the rows, Enter (*Try*) or a click puts the row's example in the box at the caret and runs the search. A letter, Backspace or a click in the box hands the keys back; a click in help takes them again. |
+| **Close** | The same key, Esc or *‹ Results*. Your text, results and selection stay. |
+| **The tip** | While the caret is in a piece of syntax, one line above the key hints says what it does, and ends with the help key. |
 
 ---
 
