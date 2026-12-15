@@ -198,6 +198,25 @@ describe("the explainer", () => {
 		expect(x.note?.detail).toMatch(/10 of 100/);
 	});
 
+	it("says a recent note of the scope, made since the index was read, is listed as one", async () => {
+		const { explainer } = rig(texts);
+		const x = await explainer.run(
+			req({
+				text: "",
+				scope: "health",
+				scopeNames: ["Health"],
+				path: "Health/New run.md",
+				name: "New run",
+				shown: "Recent",
+				recent: "opened",
+				inScope: new Set(["Health/New run.md"]),
+			}),
+		);
+		expect(x.note?.head).toBe("Listed as a recent note in Health: one you opened.");
+		expect(x.note?.notes).toEqual(["Jet has not indexed it yet: a search for its words finds it once it has."]);
+		expect(x.search.head).toBe("No word typed: the notes in Health are listed.");
+	});
+
 	it("gives report lines with tags for the words and the note, and the words only when allowed", async () => {
 		const { explainer } = rig(texts);
 		const x = await explainer.run(req({ path: "Projects/Kiosk rollout.md", name: "Kiosk rollout" }));

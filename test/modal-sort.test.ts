@@ -158,7 +158,7 @@ describe("sort, with only an unfinished filter in the box", () => {
 	];
 	const setup = () => {
 		const lists: Array<[string, string[], string | undefined]> = [];
-		const asked: Array<{ text: string; filters: number; sort: string }> = [];
+		const asked: Array<{ text: string; filters: number; sort: string; shown?: string | null }> = [];
 		const host: ModalHost = {
 			placeholder: "",
 			// As the host does: nothing typed and no filter lists the recents, else a search.
@@ -173,7 +173,7 @@ describe("sort, with only an unfinished filter in the box", () => {
 			setPreviewOn: () => {},
 			explain: {
 				run: (r) => {
-					asked.push({ text: r.text, filters: r.filters.length, sort: r.sort });
+					asked.push({ text: r.text, filters: r.filters.length, sort: r.sort, shown: r.shown });
 					const v = { tone: "ok" as const, head: "", detail: null, tables: [], notes: [], setup: [] };
 					return Promise.resolve({ search: v, note: null, lines: () => [] });
 				},
@@ -224,12 +224,13 @@ describe("sort, with only an unfinished filter in the box", () => {
 		expect(lists.at(-1)?.slice(0, 2)).toEqual(["", []]);
 		expect(rows()).toEqual(["Beta", "Gamma", "Alpha"]);
 		expect(document.querySelector(".jet-sort")).toBeNull();
-		// Explain is asked about the same search: nothing typed, no filter, so it says opened or edited last first.
+		// Explain is asked about the same search: nothing typed, no filter, so it says opened or edited last first,
+		// and the selected row is the scope's recent note, listed under Recent.
 		(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press("e", ["Mod", "Shift"] as Parameters<
 			Scope["register"]
 		>[0]);
 		await new Promise((r) => setTimeout(r, 30));
-		expect(asked.at(-1)).toEqual({ text: "", filters: 0, sort: "title" });
+		expect(asked.at(-1)).toEqual({ text: "", filters: 0, sort: "title", shown: "Recent" });
 	});
 
 	it("without a scope too: the recents are not sorted", () => {

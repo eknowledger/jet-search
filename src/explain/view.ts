@@ -2,6 +2,7 @@ import type { WordFact, WordKind, WordsExplanation } from "../engine/explain";
 import type { MeaningExplanation } from "../meaning/explain";
 import { parseQuery } from "../engine/query";
 import { joinNames } from "../scopes/where";
+import { NOT_INDEXED_YET, type Recent, recentNote } from "./recent";
 
 /**
  * What the window and the report say about a search: plain sentences and small tables made from the
@@ -91,6 +92,8 @@ export type NoteContext = {
 	shown: string | null;
 	/** Pinned, or ranked lower by itself (`lower` null) or by the folder named; absent: neither. */
 	rank?: { pinned: true } | { lower: string | null };
+	/** Listed as one of the scope's recents, nothing typed: one you opened, or one edited lately; absent: not one. */
+	recent?: Recent;
 };
 
 /** Why a pin or a lower rank puts the note where it is: first in its section, or in Ranked lower at the end. */
@@ -400,7 +403,8 @@ const reasonOut = (c: Context, nc: NoteContext, indexed: boolean, allowed: boole
 			"Left out: an exclude rule in Jet's settings leaves out this note.",
 			"Notes it matches are never indexed or searched.",
 		];
-	if (!indexed)
+	// A note the window lists (by its name, or as a recent note) is not left out for being new to the index.
+	if (!indexed && !nc.shown)
 		return [
 			"Left out: Jet has not indexed this note yet.",
 			c.building
@@ -424,6 +428,8 @@ export const noteView = (
 	if (!r.note) return { ...out, head: "Pick a note to explain." };
 	if (r.kind === "meaning") return meaningNote(c, r, nc, n);
 	const note = r.note;
+	// Listed as a recent note: listed, whatever the index or an exclude rule says of it.
+	if (nc.recent) return { ...out, ...recentNote(c, nc.recent, nc, note.indexed, n) };
 	const outside = reasonOut(c, nc, note.indexed, note.allowed);
 	if (outside) {
 		out.head = outside[0];
@@ -474,7 +480,8 @@ export const noteView = (
 		out.head = "Not listed, and the reason is not one of Jet's rules.";
 		out.detail = "Check that the note is saved. If this looks wrong, use Report issue to report it.";
 	}
-	if (note.rank === null) out.notes.push("The note is indexed and not excluded.");
+	if (!note.indexed) out.notes.push(NOT_INDEXED_YET);
+	else if (note.rank === null) out.notes.push("The note is indexed and not excluded.");
 	return listedRank(out, nc, n);
 };
 

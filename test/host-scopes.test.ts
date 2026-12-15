@@ -6,6 +6,7 @@ import { type HostScopes, JetHost } from "../src/host";
 import type { Entry } from "../src/modal/jet-modal";
 import type { Rule, Scope } from "../src/scopes/model";
 import type { Search } from "../src/search";
+import type { Explainer, ExplainRequest } from "../src/explain/explainer";
 
 const COBALT: Scope = {
 	id: "cobalt",
@@ -23,7 +24,7 @@ const COBALT: Scope = {
 };
 const STUDIO: Scope = { ...COBALT, id: "amb", name: "Amber Studio", aliases: [], kind: "Areas" };
 
-const setup = (scopes: Scope[] = [COBALT, STUDIO]) => {
+const setup = (scopes: Scope[] = [COBALT, STUDIO], explainer?: Explainer) => {
 	const app = new App();
 	const files = (app.vault as unknown as { files: Map<string, TFile> }).files;
 	const paths = ["2.Projects/Cobalt/Plan.md", "2.Projects/Cobalt/Notes.md", "2.Projects/Cobalt/Old.md"];
@@ -65,6 +66,7 @@ const setup = (scopes: Scope[] = [COBALT, STUDIO]) => {
 		undefined,
 		access,
 		new FilterSets(app as never),
+		explainer,
 	);
 	return { host, app, data, searched, edited, measured, amb, ensured: () => ensured };
 };
@@ -271,5 +273,50 @@ describe("the empty state and persisted filters", () => {
 		// A scope deleted since is left out when restoring.
 		data.last = { scope: "gone", also: ["amb"], filters: [] };
 		expect(host.restore()).toMatchObject({ scope: { id: "amb" } });
+	});
+});
+
+describe("explaining a scope's recent note", () => {
+	const rig = () => {
+		const asked: ExplainRequest[] = [];
+		const explainer = {
+			run: (r: ExplainRequest) => {
+				asked.push(r);
+				return Promise.resolve({ search: null, note: null, lines: () => [] });
+			},
+		} as unknown as Explainer;
+		return { ...setup([COBALT, STUDIO], explainer), asked };
+	};
+	const ask = (host: JetHost, over: { text?: string; path: string; shown: string | null; filters?: [] | ["tag"] }) =>
+		host.explain?.run({
+			text: over.text ?? "",
+			mode: "words",
+			scope: "cobalt",
+			filters: over.filters ? [{ kind: "tag", tag: "#cobalt" }] : [],
+			sort: "title",
+			path: over.path,
+			name: "",
+			shown: over.shown,
+		});
+
+	it("says it is listed as a recent note: one you opened, or one edited lately, as the list orders them", async () => {
+		const { host, asked } = rig();
+		await ask(host, { path: "2.Projects/Cobalt/Old.md", shown: "Recent" });
+		expect(asked.at(-1)?.recent).toBe("opened");
+		await ask(host, { path: "2.Projects/Cobalt/Plan.md", shown: "Recent" });
+		expect(asked.at(-1)?.recent).toBe("edited");
+		// An unfinished filter is left out of the text, so nothing is searched for: the recents, as listed.
+		await ask(host, { text: "  ", path: "2.Projects/Cobalt/Old.md", shown: "Recent" });
+		expect(asked.at(-1)?.recent).toBe("opened");
+	});
+
+	it("is no recent note with a word or a filter, or when it is not listed", async () => {
+		const { host, asked } = rig();
+		await ask(host, { text: "plan", path: "2.Projects/Cobalt/Plan.md", shown: "Titles" });
+		expect(asked.at(-1)?.recent).toBeUndefined();
+		await ask(host, { path: "2.Projects/Cobalt/Plan.md", shown: "Results", filters: ["tag"] });
+		expect(asked.at(-1)?.recent).toBeUndefined();
+		await ask(host, { path: "2.Projects/Cobalt/Plan.md", shown: null });
+		expect(asked.at(-1)?.recent).toBeUndefined();
 	});
 });
