@@ -184,6 +184,8 @@ describe("settings tab", () => {
 			"Preview",
 			"Keep the last scope and filters",
 			"Filters",
+			"Pinned and ranked lower",
+			"Quick actions",
 		]);
 		// Off by default: only its switch.
 		const meaning = goTo(tab, "meaning");

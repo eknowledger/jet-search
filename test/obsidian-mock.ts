@@ -660,6 +660,7 @@ export class Menu {
 			),
 			setIcon: (i: string) => ((it.icon = i), api),
 			setChecked: () => api,
+			setIsLabel: () => api,
 			onClick: (c: () => void) => ((it.click = c), api),
 			setSubmenu: () => {
 				const last = Menu.last;

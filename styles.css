@@ -3101,6 +3101,161 @@ table.jet-set-keys {
 }
 .fx-sk .fx-sk-toast u { color: var(--text-accent); text-decoration: none; font-weight: 600; cursor: var(--cursor); }
 
+/* Settings › Results: Pinned and ranked lower. */
+.jet-pins .jet-pin-row .setting-item-name {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	word-break: break-all;
+}
+
+.jet-pin-ic {
+	display: inline-flex;
+	flex: none;
+	color: var(--text-muted);
+}
+
+.jet-pin-ic svg {
+	width: 16px;
+	height: 16px;
+}
+
+.jet-pin-pill {
+	font-size: var(--font-ui-small);
+	padding: 1px 10px;
+	border-radius: 999px;
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+}
+
+.jet-pin-pill.is-pinned {
+	color: var(--text-accent);
+}
+
+/* Settings › Results: Quick actions, the slots on the left and a drawing of the bar on the right. */
+.jet-qa {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	column-gap: 24px;
+	align-items: center;
+}
+
+.jet-qa-slots {
+	grid-column: 1;
+}
+
+.jet-qa-note {
+	grid-column: 1;
+	padding: 8px 0 4px 34px;
+	font-size: var(--font-ui-small);
+	color: var(--text-faint);
+}
+
+.jet-qa-draw {
+	grid-column: 2;
+	grid-row: 1 / span 2;
+}
+
+.jet-qa-slot {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 6px 0;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.jet-qa-slot:last-child {
+	border-bottom: 0;
+}
+
+.jet-qa-n {
+	display: inline-grid;
+	place-items: center;
+	min-width: 20px;
+	height: 20px;
+	padding: 0 4px;
+	border-radius: 4px;
+	background: var(--background-modifier-hover);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.jet-qa-pick {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 1;
+	min-width: 0;
+	text-align: left;
+}
+
+.jet-qa-ic {
+	display: inline-flex;
+}
+
+.jet-qa-ic svg {
+	width: 16px;
+	height: 16px;
+}
+
+.jet-qa-t {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.jet-qa-cap {
+	margin-bottom: 8px;
+	font-size: var(--font-ui-small);
+	color: var(--text-faint);
+}
+
+.jet-qa-row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 10px 14px;
+	border-radius: 6px;
+	background: var(--background-modifier-hover);
+}
+
+.jet-qa-ric {
+	display: inline-flex;
+	color: var(--text-muted);
+}
+
+.jet-qa-rt {
+	flex: 1;
+	min-width: 0;
+}
+
+.jet-qa-title {
+	font-weight: 500;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.jet-qa-crumb {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.jet-qa-bar {
+	display: flex;
+	color: var(--icon-color);
+}
+
+.jet-qa-bi {
+	display: inline-flex;
+	padding: 4px;
+}
+
+.jet-qa-bi svg {
+	width: 14px;
+	height: 14px;
+}
+
 /* Phones and tablets */
 /* Everything below applies on a phone or tablet only: every selector starts with a body class Obsidian sets there. */
 
@@ -3198,4 +3353,12 @@ body.is-mobile .jet-ex-up {
 /* On a phone the settings' top padding sits under the modal's header: the tab bar sticks below it. */
 body.is-mobile .jet-set-tabs {
 	top: 0;
+}
+
+body.is-mobile .jet-qa {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+body.is-mobile .jet-qa-draw {
+	display: none;
 }

@@ -50,6 +50,8 @@ import { offerSet, runSet } from "./files/ocr/pack-set";
 import { IMAGE_EXTENSIONS } from "./files/readers/exts";
 import { excluder } from "./index/gather";
 import { FilePick } from "./files/ui/file-pick";
+import { pinsCard, QUICK, quickCard } from "./settings/pins-cards";
+import { pickSlot, type QuickId, resolveSlots } from "./quick/pool";
 
 const LANGUAGE_NAMES: Record<string, string> = {
 	en: "English",
@@ -137,6 +139,8 @@ export class JetSettingTab extends PluginSettingTab {
 			return a ? comboLabel(keyMap(s.keys)[a.id]) : undefined;
 		}
 		if (key === "traceMinutes") return String(s.traceMinutes);
+		if (key === "ranksApply") return s.ranksApply;
+		if (key.startsWith(QUICK)) return resolveSlots(s.quick)[Number(key.slice(QUICK.length)) - 1] ?? "none";
 		if (key === "traceNextStart") return s.traceNextStart;
 		if (key === "scopesWhenNew") return s.scopesWhenNew;
 		if (key === "scopeMode") return s.scopeMode;
@@ -260,6 +264,19 @@ export class JetSettingTab extends PluginSettingTab {
 			if (FAMILIES.some((f) => f.id === id)) s.filesFamilies = { ...s.filesFamilies, [id]: value === true };
 			this.owner.save();
 			this.owner.filesSettingsChanged("types");
+			return;
+		}
+		if (key === "ranksApply") {
+			s.ranksApply = value === "best" ? "best" : "every";
+			this.owner.save();
+			return;
+		}
+		if (key.startsWith(QUICK)) {
+			const slot = Number(key.slice(QUICK.length)) - 1;
+			if (slot >= 0 && slot < s.quick.length)
+				s.quick = pickSlot(s.quick, slot, value === "none" ? null : (value as QuickId));
+			this.owner.save();
+			this.redraw();
 			return;
 		}
 		if (key === "traceMinutes") {
@@ -944,6 +961,20 @@ export class JetSettingTab extends PluginSettingTab {
 			settingRow(f.opts(), "Fix a misspelt key", `“stauts:draft” offers status: with ${this.lab("accept")}.`),
 			"fixKeys",
 		);
+		const pins = {
+			app: this.app,
+			card: this.card.bind(this),
+			button: (el: HTMLElement, text: string, run: () => void) => this.button(el, text, run),
+			dropdown: this.dropdown.bind(this),
+			get: (key: string) => this.getControlValue(key),
+			set: (key: string, value: unknown) => this.setControlValue(key, value),
+			lists: () => this.owner.data.settings.ranks,
+			pins: this.owner.pins,
+			actionsKey: this.lab("actions"),
+			redraw: () => this.redraw(),
+		};
+		pinsCard(body, pins);
+		quickCard(body, pins);
 	}
 
 	// ── Scopes ──────────────────────────────────────────────────────

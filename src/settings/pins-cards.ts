@@ -1,0 +1,206 @@
+/**
+ * Settings › Results: the Pinned and ranked lower card (the lists, with × on each, and where they apply)
+ * and the Quick actions card (four slots, a drawing of the bar they give). Drawn by hand, as the other
+ * cards; every value goes through the tab's control keys or the keeper.
+ */
+import { type App, FuzzySuggestModal, Menu, setIcon, type TFile } from "obsidian";
+import type { RankLists } from "../pins/ranks";
+import { QUICK_POOL, type QuickGroup, type QuickId, quickOf, SLOTS } from "../quick/pool";
+import { pickFolder } from "./rule-pickers";
+import { settingRow } from "./scope-editor";
+
+/** Control keys of the quick action slots: `quick:<1-4>` (an action's id, or "none"). */
+export const QUICK = "quick:";
+
+type Card = { card: HTMLElement; row: HTMLElement; opts: () => HTMLElement };
+
+/** What the cards need of the settings tab. */
+export type PinsCardsHost = {
+	app: App;
+	card(parent: HTMLElement, o: { icon: string; name: string; desc: string; aliases?: string }): Card;
+	button(el: HTMLElement, text: string, run: () => void): HTMLButtonElement;
+	dropdown(el: HTMLElement, key: string, options: ReadonlyArray<readonly [string, string]>): HTMLSelectElement;
+	get(key: string): unknown;
+	set(key: string, value: unknown): void;
+	lists(): RankLists;
+	pins: {
+		pin(path: string, on: boolean): void;
+		lowerNote(path: string, on: boolean): void;
+		lowerFolder(folder: string, on: boolean): void;
+	};
+	/** The key of the note's actions in the window (⌘K). */
+	actionsKey: string;
+	redraw(): void;
+};
+
+/** Pick a note or a file to pin. */
+class PinPick extends FuzzySuggestModal<TFile> {
+	constructor(
+		app: App,
+		private readonly picked: (f: TFile) => void,
+	) {
+		super(app);
+		this.setPlaceholder("A note or file to pin");
+	}
+
+	getItems(): TFile[] {
+		return this.app.vault.getFiles();
+	}
+
+	getItemText(f: TFile): string {
+		return f.path;
+	}
+
+	onChooseItem(f: TFile): void {
+		this.picked(f);
+	}
+}
+
+export const pinsCard = (body: HTMLElement, h: PinsCardsHost): void => {
+	const c = h.card(body, {
+		icon: "pin",
+		name: "Pinned and ranked lower",
+		desc: "A pinned note comes first when it matches, and on top of the recent notes. Notes ranked lower come after the others. Neither changes what is found.",
+		aliases: "pin rank lower archive order",
+	});
+	h.button(c.row, "Pin a note", () =>
+		new PinPick(h.app, (f) => {
+			h.pins.pin(f.path, true);
+			h.redraw();
+		}).open(),
+	);
+	h.button(c.row, "Rank a folder lower", () =>
+		pickFolder(h.app, (r) => {
+			if (r?.kind !== "folder") return;
+			h.pins.lowerFolder(r.path, true);
+			h.redraw();
+		}),
+	);
+	const l = h.lists();
+	if (!l.pinned.length && !l.notes.length && !l.folders.length) return;
+	const o = c.opts();
+	o.addClass("jet-pins");
+	const line = (path: string, icon: string, pill: "Pinned" | "Lower", undo: () => void): void => {
+		const r = o.createDiv({ cls: "setting-item jet-pin-row" });
+		const info = r.createDiv({ cls: "setting-item-info" });
+		const name = info.createDiv({ cls: "setting-item-name" });
+		setIcon(name.createSpan({ cls: "jet-pin-ic" }), icon);
+		name.appendText(path.replace(/\.md$/u, ""));
+		const ctl = r.createDiv({ cls: "setting-item-control" });
+		ctl.createSpan({ cls: `jet-pin-pill${pill === "Pinned" ? " is-pinned" : ""}`, text: pill });
+		const x = ctl.createEl("button", {
+			cls: "clickable-icon",
+			attr: { "aria-label": pill === "Pinned" ? `Unpin ${path}` : `Rank ${path} normally` },
+		});
+		setIcon(x, "x");
+		x.addEventListener("click", () => {
+			undo();
+			h.redraw();
+		});
+	};
+	for (const p of l.pinned) line(p, "file", "Pinned", () => h.pins.pin(p, false));
+	for (const p of l.notes) line(p, "file", "Lower", () => h.pins.lowerNote(p, false));
+	for (const f of l.folders) line(f, "folder", "Lower", () => h.pins.lowerFolder(f, false));
+	h.dropdown(
+		settingRow(
+			o,
+			"Pins and lower ranks apply",
+			"In every order: sorted by date or name, pinned notes still come first and lowered ones last. In Best match only: other orders ignore them.",
+		),
+		"ranksApply",
+		[
+			["every", "In every order"],
+			["best", "In Best match only"],
+		],
+	);
+};
+
+const GROUPS: readonly QuickGroup[] = ["Open", "Organise", "Copy and insert", "Look"];
+
+/** A title with a quiet hint at its right ("notes only", "swap with slot 2"). */
+const hinted = (label: string, hint: string | null, slot?: number): string | DocumentFragment => {
+	if (!hint) return label;
+	const f = activeDocument.createDocumentFragment();
+	const k = activeDocument.createElement("span");
+	k.className = "jet-mkey";
+	k.textContent = hint;
+	if (slot !== undefined) {
+		const n = activeDocument.createElement("span");
+		n.className = "jet-qa-n";
+		n.textContent = String(slot);
+		k.append(" ", n);
+	}
+	f.append(label, k);
+	return f;
+};
+
+export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
+	const c = h.card(body, {
+		icon: "mouse-pointer-click",
+		name: "Quick actions",
+		desc: "The icons on the result under the pointer, left to right, then ⋯ for the other actions.",
+		aliases: "hover bar icons slots",
+	});
+	const o = c.opts();
+	o.addClass("jet-qa");
+	const slotsEl = o.createDiv({ cls: "jet-qa-slots" });
+	const now = (): Array<QuickId | null> =>
+		Array.from({ length: SLOTS }, (_, i) => {
+			const v = h.get(`${QUICK}${i + 1}`);
+			return v === "none" || typeof v !== "string" ? null : (v as QuickId);
+		});
+	const slots = now();
+	slots.forEach((id, i) => {
+		const r = slotsEl.createDiv({ cls: "jet-qa-slot" });
+		r.createSpan({ cls: "jet-qa-n", text: String(i + 1) });
+		const a = id ? quickOf(id) : undefined;
+		const b = r.createEl("button", { cls: "dropdown jet-qa-pick", attr: { "aria-label": `Slot ${i + 1}` } });
+		if (a) setIcon(b.createSpan({ cls: "jet-qa-ic" }), a.icon);
+		b.createSpan({ cls: "jet-qa-t", text: a?.label ?? "None" });
+		b.addEventListener("click", () => {
+			const m = new Menu();
+			m.addItem((x) =>
+				x
+					.setTitle("None")
+					.setChecked(!id)
+					.onClick(() => h.set(`${QUICK}${i + 1}`, "none")),
+			);
+			for (const g of GROUPS) {
+				m.addSeparator();
+				m.addItem((x) => x.setTitle(g).setIsLabel(true));
+				for (const q of QUICK_POOL.filter((x) => x.group === g)) {
+					const other = slots.indexOf(q.id);
+					const hint = other >= 0 && other !== i ? "swap with slot" : q.notesOnly ? "notes only" : null;
+					m.addItem((x) =>
+						x
+							.setTitle(hinted(q.label, hint, hint === "swap with slot" ? other + 1 : undefined))
+							.setIcon(q.icon)
+							.setChecked(q.id === id)
+							.onClick(() => h.set(`${QUICK}${i + 1}`, q.id)),
+					);
+				}
+			}
+			const rect = b.getBoundingClientRect();
+			m.showAtPosition({ x: rect.right + 4, y: rect.top });
+		});
+	});
+	o.createDiv({
+		cls: "jet-qa-note",
+		text: `With four slots filled, ⋯ opens the ${h.actionsKey} actions.`,
+	});
+	// A small drawing of the row under the pointer, with the bar these slots give.
+	const drawn = o.createDiv({ cls: "jet-qa-draw" });
+	drawn.createDiv({ cls: "jet-qa-cap", text: "Under the pointer" });
+	const row = drawn.createDiv({ cls: "jet-qa-row" });
+	setIcon(row.createSpan({ cls: "jet-qa-ric" }), "file-text");
+	const t = row.createDiv({ cls: "jet-qa-rt" });
+	t.createDiv({ cls: "jet-qa-title", text: "Moving to Lisbon" });
+	t.createDiv({ cls: "jet-qa-crumb", text: "Archive / Moving to Lisbon" });
+	const bar = row.createDiv({ cls: "jet-qa-bar" });
+	// The filled slots, in slot order: the empty ones close up.
+	for (const id of slots) {
+		const a = id ? quickOf(id) : undefined;
+		if (a) setIcon(bar.createSpan({ cls: "jet-qa-bi" }), a.icon);
+	}
+	setIcon(bar.createSpan({ cls: "jet-qa-bi" }), "more-horizontal");
+};
