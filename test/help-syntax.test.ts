@@ -14,7 +14,13 @@ import {
 	tabContent,
 } from "../src/help/syntax";
 
-const facts = (over: Partial<HelpFacts> = {}): HelpFacts => ({ property: null, scopes: [], ...over });
+const facts = (over: Partial<HelpFacts> = {}): HelpFacts => ({
+	property: null,
+	scopes: [],
+	files: true,
+	meaning: true,
+	...over,
+});
 const rows = (tab: Parameters<typeof tabContent>[0], f = facts()): Row[] =>
 	tabContent(tab, f).groups.flatMap((g) => g.rows);
 const text = (parts: readonly Part[]): string => parts.map((p) => (typeof p === "string" ? p : p.op)).join("");
@@ -98,6 +104,8 @@ describe("the syntax help's content", () => {
 		const area = prop("area");
 		expect(area?.insert).toBe("area:");
 		expect(area?.makes).toBeUndefined();
+		// Still open: Try leaves it so, for its value list.
+		expect(area?.open).toBe(true);
 	});
 
 	it("picks status when your notes have it, else the key most notes have, never one with a meaning of its own", () => {
@@ -118,6 +126,12 @@ describe("the syntax help's content", () => {
 				{ name: "due date", notes: 50 },
 			]),
 		).toBe("type");
+	});
+
+	it("filters: edited: and created: too, and the files row only while files are searched", () => {
+		expect(rows("filters").some((r) => r.insert === "edited:7d")).toBe(true);
+		expect(rows("filters").some((r) => r.insert === "kind:pdf")).toBe(true);
+		expect(rows("filters", facts({ files: false })).some((r) => r.insert === "kind:pdf")).toBe(false);
 	});
 
 	it("dates: groups of one-line rows, with only the forms this version reads", () => {

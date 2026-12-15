@@ -32,6 +32,8 @@ export type Row = {
 	alt?: Part[];
 	/** What ↵ Try puts in the box at the caret. */
 	insert: string;
+	/** The example is still open (`area:`): no space after it, and the box takes the keys, for its value list. */
+	open?: true;
 	/** A key you press after it (⇥ for an either-or chip), drawn before what it makes. */
 	key?: KeyAction;
 	makes?: Makes;
@@ -52,6 +54,10 @@ export type HelpFacts = {
 	property: string | null;
 	/** Your scopes' names, the first ones first; none: no scope rows. */
 	scopes: readonly string[];
+	/** Files are searched: the rows for files show. */
+	files: boolean;
+	/** Search by meaning can answer: its key shows. */
+	meaning: boolean;
 };
 
 /** A row made from your notes; null leaves it out. */
@@ -72,7 +78,8 @@ const property = (f: HelpFacts): Row => {
 		};
 	return {
 		typed: [{ op: `${key}:` }],
-		insert: `${quoted(key)}:`,
+		insert: `${key}:`,
+		open: true,
 		meaning: "A property of your notes. Try it: Jet lists its values.",
 	};
 };
@@ -102,6 +109,13 @@ const FILTERS: RowOf[] = [
 	property,
 	{ typed: [{ op: "path:" }, "Projects"], insert: "path:Projects", makes: "filter", meaning: "In a folder." },
 	{
+		typed: [{ op: "edited:" }, "7d"],
+		alt: [{ op: "created:" }, "2w"],
+		insert: "edited:7d",
+		makes: "filter",
+		meaning: "Edited, or made, in a time back. More under Dates.",
+	},
+	{
 		typed: [{ op: "links:" }, "[[Budget tracker]]"],
 		insert: "links:[[Budget tracker]]",
 		makes: "filter",
@@ -113,13 +127,16 @@ const FILTERS: RowOf[] = [
 		makes: "filter",
 		meaning: "Notes with at least one link.",
 	},
-	{
-		typed: [{ op: "kind:" }, "pdf"],
-		alt: [{ op: "ext:" }, "docx"],
-		insert: "kind:pdf",
-		makes: "filter",
-		meaning: "Files of one kind, or with one extension.",
-	},
+	(f) =>
+		f.files
+			? {
+					typed: [{ op: "kind:" }, "pdf"],
+					alt: [{ op: "ext:" }, "docx"],
+					insert: "kind:pdf",
+					makes: "filter",
+					meaning: "Files of one kind, or with one extension.",
+				}
+			: null,
 	(f) => {
 		const s = f.scopes[0];
 		return s
@@ -166,8 +183,11 @@ const DATES: Array<{ name: string; rows: RowOf[] }> = [
 	},
 ];
 
-/** The Keys tab: your keys in four small groups, each action with its short name. */
-export const KEY_GROUPS: ReadonlyArray<{ name: string; keys: ReadonlyArray<readonly [KeyAction, string]> }> = [
+/** The Keys tab: your keys in four small groups, each action with its short name; `meaning`: only while it can answer. */
+export const KEY_GROUPS: ReadonlyArray<{
+	name: string;
+	keys: ReadonlyArray<readonly [KeyAction, string, "meaning"?]>;
+}> = [
 	{
 		name: "Open",
 		keys: [
@@ -181,7 +201,7 @@ export const KEY_GROUPS: ReadonlyArray<{ name: string; keys: ReadonlyArray<reado
 		keys: [
 			["preview", "Preview"],
 			["nextHit", "Next hit"],
-			["meaning", "Words or meaning"],
+			["meaning", "Words or meaning", "meaning"],
 			["filters", "Filters"],
 			["sort", "Sort"],
 		],

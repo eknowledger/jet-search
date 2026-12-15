@@ -20,8 +20,8 @@ export type HelpIo = {
 	facts(): HelpFacts;
 	/** An action's key as the hints write it (your keys). */
 	key(a: KeyAction): string;
-	/** ↵ Try or a click on a row: its example in the box at the caret, and the search run. */
-	try(insert: string): void;
+	/** ↵ Try or a click on a row: its example in the box at the caret, and the search run. `open`: no space after it. */
+	try(insert: string, open: boolean): void;
 	/** ‹ Results (where help takes the list's place). */
 	back(): void;
 	/** A press anywhere in help: help has the keys again. */
@@ -55,7 +55,9 @@ export class HelpPane {
 	private rows: Row[] = [];
 	private rowEls: HTMLElement[] = [];
 	private sel = 0;
-	private facts: HelpFacts = { property: null, scopes: [] };
+	private facts: HelpFacts = { property: null, scopes: [], files: false, meaning: false };
+	/** Read out politely: the tab and the row the keys move to (the typing focus stays in the box). */
+	private readonly sayEl: HTMLElement;
 	shown = false;
 
 	constructor(
@@ -88,6 +90,7 @@ export class HelpPane {
 			el.addEventListener("click", () => this.go(t.id));
 		});
 		this.bodyEl = card.createDiv({ cls: "jet-hp-body", attr: { role: "tabpanel", id: "jet-hp-body" } });
+		this.sayEl = this.el.createSpan({ cls: "jet-sr", attr: { "aria-live": "polite" } });
 	}
 
 	/** Show it, on the tab last used, with your keys and notes as they are now. */
@@ -95,6 +98,7 @@ export class HelpPane {
 		this.shown = true;
 		this.facts = this.io.facts();
 		this.draw();
+		this.sayTab();
 	}
 
 	close(): void {
@@ -129,13 +133,14 @@ export class HelpPane {
 		const n = this.rows.length;
 		if (!n) return;
 		this.select((this.sel + by + n) % n);
+		this.say(this.rowEls[this.sel]?.getAttribute("aria-label") ?? "");
 	}
 
 	/** The selected row's example, tried; false on a tab with nothing to try (Keys). */
 	tryRow(): boolean {
 		const r = this.rows[this.sel];
 		if (!r) return false;
-		this.io.try(r.insert);
+		this.io.try(r.insert, !!r.open);
 		return true;
 	}
 
@@ -148,6 +153,7 @@ export class HelpPane {
 		if (tab === this.tab) return;
 		this.tab = tab;
 		this.draw();
+		this.sayTab();
 		this.io.tabbed(tab);
 	}
 
@@ -157,6 +163,17 @@ export class HelpPane {
 		const el = this.rowEls[i];
 		el?.addClass("is-selected");
 		el?.scrollIntoView({ block: "nearest" });
+	}
+
+	private say(text: string): void {
+		this.sayEl.setText(text);
+	}
+
+	/** The tab, how many rows it has and the first one. */
+	private sayTab(): void {
+		const name = HELP_TABS.find((t) => t.id === this.tab)?.name ?? "";
+		const first = this.rowEls[0]?.getAttribute("aria-label");
+		this.say(first ? `${name}, ${this.rows.length} examples. ${first}` : name);
 	}
 
 	/** The tabs' state, and the shown tab's rows only. */
@@ -268,7 +285,8 @@ export class HelpPane {
 				if (!g) continue;
 				this.group(c, g.name);
 				const list = c.createDiv({ attr: { role: "list" } });
-				for (const [a, what] of g.keys) {
+				for (const [a, what, when] of g.keys) {
+					if (when === "meaning" && !this.facts.meaning) continue;
 					const key = this.io.key(a);
 					const k = list.createDiv({
 						cls: "jet-hp-k",

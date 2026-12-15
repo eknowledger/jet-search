@@ -124,8 +124,9 @@ describe("help for the search syntax", () => {
 		expect(tab()).toContain("Dates");
 		press(m, "ArrowRight");
 		expect(tab()).toContain("Keys");
-		// Nothing to try on Keys.
+		// Nothing to try, or move through, on Keys.
 		expect(hints()).not.toContain("↵Try");
+		expect(hints()).not.toContain("↑↓Rows");
 		press(m, "ArrowLeft");
 		expect(tab()).toContain("Dates");
 		expect(press(m, "7")).toBe(true);
@@ -237,7 +238,10 @@ describe("help for the search syntax", () => {
 	});
 
 	it("the Keys tab shows your keys as you set them", () => {
-		const { host } = rig({ keys: () => ({ map: keyMap({ meaning: { mods: ["Mod"], key: "m" } }), tap: "⇧⇧" }) });
+		const { host } = rig({
+			keys: () => ({ map: keyMap({ meaning: { mods: ["Mod"], key: "m" } }), tap: "⇧⇧" }),
+			meaning: { available: () => true, questions: () => "both" },
+		});
 		const m = open(host);
 		m.tapped("Control");
 		press(m, "4");
@@ -285,8 +289,11 @@ describe("the tip for the syntax at the caret", () => {
 		const m = open(host);
 		type(m, "kitchen -draft");
 		const tip = $(".jet-tip");
-		expect(tip?.getAttribute("aria-live")).toBe("polite");
-		expect(tip?.textContent).toBe("-draftleaves out notes with the word draft⌃Help");
+		// The tip is read out politely, without its Help button.
+		expect(tip?.querySelector("[aria-live=polite]")?.textContent).toBe(
+			"-draft · leaves out notes with the word draft",
+		);
+		expect(tip?.textContent).toBe("-draft · leaves out notes with the word draft⌃Help");
 		expect(tip?.nextElementSibling?.classList.contains("jet-ft")).toBe(true);
 	});
 

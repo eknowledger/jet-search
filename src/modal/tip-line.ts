@@ -5,6 +5,8 @@ import { type TipFacts, tipAt } from "../help/tip";
 
 /** What the line needs of the window. */
 export type TipIo = {
+	/** Help's key as the hints write it ("" when it has none here). */
+	helpKey(): string;
 	/** An action's key as the hints write it (your keys). */
 	key(a: KeyAction): string;
 	/** Its ⌃ Help: open help. */
@@ -48,6 +50,8 @@ export class TipLine {
 		for (const x of tip.piece)
 			if (typeof x === "string") piece.appendText(x);
 			else piece.createSpan({ cls: "jet-hp-op", text: x.op });
+		// Heard between the piece and what it does; the gap shows it.
+		said.createSpan({ cls: "jet-sr", text: " · " });
 		const words = said.createSpan({ cls: "jet-tip-s" });
 		for (const x of tip.said)
 			if (typeof x === "string") words.appendText(x);
@@ -63,12 +67,14 @@ export class TipLine {
 
 	private made(): HTMLElement {
 		if (this.el) return this.el;
-		const el = createDiv({ cls: "jet-tip", attr: { role: "status", "aria-live": "polite" } });
+		const el = createDiv({ cls: "jet-tip" });
 		this.parent.insertBefore(el, this.before);
 		setIcon(el.createSpan({ cls: "jet-tip-i", attr: { "aria-hidden": "true" } }), "circle-help");
-		el.createSpan({ cls: "jet-tip-x" });
+		// Only the tip itself is read out, politely; the Help button beside it is not.
+		el.createSpan({ cls: "jet-tip-x", attr: { role: "status", "aria-live": "polite" } });
 		const end = el.createSpan({ cls: "jet-tip-end", attr: { role: "button" } });
-		end.createEl("kbd", { text: this.io.key("help") });
+		const key = this.io.helpKey();
+		if (key) end.createEl("kbd", { text: key });
 		end.appendText("Help");
 		end.addEventListener("mousedown", (e) => e.preventDefault());
 		end.addEventListener("click", () => this.io.help());

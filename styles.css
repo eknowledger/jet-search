@@ -3114,6 +3114,16 @@ table.jet-set-keys {
 	color: var(--text-normal);
 }
 
+/* Read out, not shown. */
+.jet-sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
 /* The tip for the syntax at the caret: one muted line above the hint strip; the list's view is a line shorter. */
 .jet-tip {
 	flex: none;
