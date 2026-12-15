@@ -1114,7 +1114,7 @@ Three objects sit between Obsidian and the pixels:
 
 `JetModal` extends Obsidian's `Modal`, but draws its own list and does not use `SuggestModal`. The reason in the source: rows are reused across keystrokes, results are never stale, and the selection stays put, none of which a `SuggestModal` list gives. The modal talks to its surroundings only through the `ModalHost` type (declared in the same file). `JetHost` is the real implementation; `InNoteHost` (`src/innote.ts`) is a second one, for searching inside the open note. Tests drive the modal with a small fake host (`test/modal.test.ts`), which is why the boundary is a type and not a class.
 
-The modal never touches the vault, the metadata cache or the worker. The host does not touch the DOM. `ModalHost` carries optional members (`scopes`, `filters`, `meaning`, `actions`, `act`, `create`, `insertLink`, `copyLink`, `renderSettings`, `restore`, `keys`, `sortable`, `explain`, `files`, `filesHint`), and the modal turns a feature off when its member is absent. `files` is set only while Files is on: the layout and its switch, a page's text for the preview, and the Kind menu's counts. `InNoteHost` leaves out `create`, `insertLink` and `copyLink`, and the matching keys do nothing and leave the window open. It also has no `explain`: the in-note window has no explanation pane, no key hint for it and no "Why?" link (6.15).
+The modal never touches the vault, the metadata cache or the worker. The host does not touch the DOM. `ModalHost` carries optional members (`scopes`, `filters`, `meaning`, `actions`, `act`, `background`, `create`, `insertLink`, `copyLink`, `renderSettings`, `restore`, `keys`, `sortable`, `explain`, `files`, `filesHint`), and the modal turns a feature off when its member is absent. `files` is set only while Files is on: the layout and its switch, a page's text for the preview, and the Kind menu's counts. `InNoteHost` leaves out `create`, `insertLink` and `copyLink`, and the matching keys do nothing and leave the window open. It also has no `explain`: the in-note window has no explanation pane, no key hint for it and no "Why?" link (6.15).
 
 #### A map of jet-modal.ts, by area
 
@@ -1255,7 +1255,7 @@ Why a child component per render. `MarkdownRenderer.render` takes a `Component` 
 
 #### One source for every key
 
-`src/keys/keymap.ts` is pure (it only imports a type from Obsidian). `KEY_ACTIONS` is a list of `{ id, what, key }`: 20 actions (two of them Files'), each with a default combination. `keyMap(custom)` overlays the user's saved combinations on the defaults, and returns a complete `KeyMap`. Three consumers read it and nothing else decides a key:
+`src/keys/keymap.ts` is pure (it only imports a type from Obsidian). `KEY_ACTIONS` is a list of `{ id, what, key, desktop? }`: 22 actions (two of them Files', one desktop-only), each with a default combination. `keyMap(custom)` overlays the user's saved combinations on the defaults, and returns a complete `KeyMap`. Three consumers read it and nothing else decides a key:
 
 | Consumer | How it uses the map |
 |---|---|
@@ -1265,7 +1265,7 @@ Why a child component per render. `MarkdownRenderer.render` takes a `Component` 
 
 The modal reads the map once per opening (`this.k`, from `host.keys()`), so the hints cannot differ from the bindings inside one window. Moving the list (arrows, Page Up/Down, Ctrl-N and Ctrl-P), Escape, Backspace, Left and the Alt-arrows (scroll the preview) are not in the map: `FIXED` lists them and `refusal` refuses them.
 
-Platform handling: on macOS `Mod` is Command, and `Ctrl` is a separate key. Elsewhere Obsidian maps `Mod` to Ctrl, so `norm` folds `Ctrl` into `Mod` for comparison and display (the same key is shown once). `setMac` is called once by `main.ts` from Obsidian's `Platform`. The default for `copyPath` is a getter for this reason: `Mod+Ctrl+C` on macOS would be plain Ctrl+C elsewhere, so it is `Mod+Alt+C` there.
+Platform handling: on macOS `Mod` is Command, and `Ctrl` is a separate key. Elsewhere Obsidian maps `Mod` to Ctrl, so `norm` folds `Ctrl` into `Mod` for comparison and display (the same key is shown once). `setMac` is called once by `main.ts` from Obsidian's `Platform`, and so is `setDesktop`: on a phone or tablet `keyActions()` leaves out the desktop-only action (Open in a new window), so the settings neither list it nor check it for clashes. `window` and `background` are registered after every other key: on a key saved earlier for another action, that action runs, and `keyRuns` keeps their hint and their key label in the Command-K panel off. The default for `copyPath` is a getter for this reason: `Mod+Ctrl+C` on macOS would be plain Ctrl+C elsewhere, so it is `Mod+Alt+C` there.
 
 #### Remapping
 
@@ -3389,6 +3389,8 @@ Defaults in `KEY_ACTIONS` (`Mod` is Command on macOS, Ctrl elsewhere). The setti
 | `open` | Open the selected note | Enter | Enter |
 | `openOther` | Open in a new tab (or the same, by the setting) | Cmd+Enter | Ctrl+Enter |
 | `split` | Open to the right | Cmd+Alt+Enter | Ctrl+Alt+Enter |
+| `window` | Open in a new window (desktop only) | Cmd+Alt+Shift+Enter | Ctrl+Alt+Shift+Enter |
+| `background` | Open in a new tab behind the one you are in; Jet stays open | Cmd+Shift+Enter | Ctrl+Shift+Enter |
 | `create` | Create a note named after the text | Shift+Enter | Shift+Enter |
 | `insertLink` | Insert a link to the note | Alt+Enter | Alt+Enter |
 | `copyLink` | Copy a link to the note | Cmd+C | Ctrl+C |
