@@ -235,12 +235,14 @@ describe("the number keys open the Nth result in view", () => {
 	});
 
 	it("opens its own row, not the selected one: only the selecting is skipped", () => {
-		const { m, opened } = setup(KITCHEN, "Ctrl");
-		layout();
 		const selected = () => document.querySelector(".jet-row.is-selected .jet-rt")?.textContent;
+		// The row selected at the moment the note is opened.
+		const opened: Array<[string, string | null | undefined]> = [];
+		const { m } = setup(KITCHEN, "Ctrl", { open: (path) => void opened.push([path, selected()]) });
+		layout();
 		expect(selected()).toBe("Kitchen Renovation");
 		press(m, "4", ["Ctrl"]);
-		expect(opened.map(([p]) => p)).toEqual([pathOf("Floor tiles")]);
+		expect(opened).toEqual([[pathOf("Floor tiles"), "Kitchen Renovation"]]);
 	});
 });
 
@@ -469,7 +471,7 @@ describe("the numbers on the rows", () => {
 });
 
 describe("on a phone", () => {
-	it("the rows show no numbers (nor does the footer show its hints there); a keyboard's ⌃3 still opens", async () => {
+	it("the rows show no numbers; a keyboard's ⌃3 still opens", async () => {
 		const p = Platform as { isPhone?: boolean };
 		p.isPhone = true;
 		try {

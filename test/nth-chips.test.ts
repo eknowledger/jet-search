@@ -124,7 +124,7 @@ describe("the number keys with an either-or chip", () => {
 		expect(asked.every((f) => f.length === 0)).toBe(true);
 	});
 
-	it("with the key set, a digit without the modifier still types while the offer shows", () => {
+	it("with the key set, a digit without the modifier is left to the box while the offer shows", () => {
 		const { m, opened } = eitherHost("Ctrl");
 		type(m, "invoice or rec");
 		layout();
@@ -134,7 +134,7 @@ describe("the number keys with an either-or chip", () => {
 		expect(opened).toEqual([]);
 	});
 
-	it("with the key unset, digits type while the offer shows, with a modifier or without", () => {
+	it("with the key unset, digits are left to the box while the offer shows, with a modifier or without", () => {
 		const { m, opened } = eitherHost(null);
 		type(m, "invoice or rec");
 		expect(hint()).toBe("⇥Either invoice or rec");
@@ -149,7 +149,7 @@ describe("the number keys with an either-or chip", () => {
 		expect(hints().join(" ")).not.toContain("Open 1–9");
 	});
 
-	it("the footer keeps ⌃1–9 after ↵ while the offer shows, and after the chip is made", () => {
+	it("the modal puts ⌃1–9 right after the host's ↵ while the offer shows, and after the chip is made", () => {
 		const { m } = eitherHost("Ctrl");
 		type(m, "invoice or rec");
 		expect(hints().slice(0, 2)).toEqual(["↵Open", "⌃1–9Open 1–9"]);
