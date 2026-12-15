@@ -12,7 +12,7 @@ const RACE = "Projects/Half Marathon/Race — Lisbon Half Marathon 2027.md";
 const MOVING = "Archive/Moving to Lisbon/Moving to Lisbon.md";
 const SCAN = "Projects/Kitchen/Countertop invoice.pdf";
 
-const setup = () => {
+const setup = (explainer: unknown = {}) => {
 	const app = new App();
 	const files = (app.vault as unknown as { files: Map<string, TFile> }).files;
 	for (const [i, p] of [FIX, RACE, MOVING, SCAN].entries()) {
@@ -37,7 +37,7 @@ const setup = () => {
 		undefined,
 		undefined,
 		undefined,
-		{} as never,
+		explainer as never,
 	);
 	host.pins = pinsHost({
 		keeper,
@@ -129,5 +129,26 @@ describe("a change of order", () => {
 		expect(pins.asksAgain("best", "best")).toBe(false);
 		data.settings.ranksApply = "every";
 		expect(pins.asksAgain("best", "title")).toBe(false);
+	});
+});
+
+describe("Explain in Best match only", () => {
+	it("makes Explain explain the plain results when sorted by date or name, and the ranked ones otherwise", async () => {
+		const asked: Array<{ plain?: boolean }> = [];
+		const { host, data, keeper } = setup({
+			run: (r: { plain?: boolean }) => (
+				asked.push(r),
+				Promise.resolve({ search: {}, note: null, lines: () => [] })
+			),
+		});
+		keeper.pin(FIX, true);
+		const run = (sort: "best" | "title") =>
+			host.explain?.run({ text: "boiler", filters: [], mode: "words", sort, path: null, name: "", shown: null });
+		data.settings.ranksApply = "best";
+		await run("title");
+		await run("best");
+		data.settings.ranksApply = "every";
+		await run("title");
+		expect(asked.map((r) => r.plain)).toEqual([true, false, false]);
 	});
 });

@@ -159,6 +159,7 @@ export class JetHost implements ModalHost {
 				filters: r.filters,
 				sort: SORTS.find(([k]) => k === r.sort)?.[1] ?? "Best match",
 				byRelevance: r.sort === "best",
+				plain: !!this.pins && !this.pins.rankedIn(r.sort),
 				path: r.path,
 				name: r.name,
 				shown: r.shown,

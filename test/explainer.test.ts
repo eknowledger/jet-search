@@ -105,6 +105,25 @@ describe("the explainer", () => {
 		expect(y.note?.notes.join(" ")).not.toMatch(/ranked lower/);
 	});
 
+	it("in Best match only, sorted by date or name, explains the plain results: no pin, no lower rank", async () => {
+		const ranks = Ranks.of({ pinned: ["Projects/Walnut kiosk pilot.md"], notes: [], folders: ["Private"] });
+		const { explainer, asked } = rig(texts, { ranks });
+		const x = await explainer.run(
+			req({
+				path: "Projects/Walnut kiosk pilot.md",
+				name: "Walnut kiosk pilot",
+				sort: "Last edited: newest first",
+				byRelevance: false,
+				plain: true,
+			}),
+		);
+		expect(asked[0]?.plain).toBe(true);
+		expect(x.note?.notes.join(" ")).not.toMatch(/Pinned|ranked lower/);
+		const y = await explainer.run(req({ path: "Private/Kiosk secrets.md", name: "Kiosk secrets", plain: true }));
+		expect(asked[1]?.plain).toBe(true);
+		expect(y.note?.notes.join(" ")).not.toMatch(/ranked lower/);
+	});
+
 	it("opens the index first, then asks the worker once", async () => {
 		const { explainer, asked, ensured } = rig(texts);
 		const x = await explainer.run(req());

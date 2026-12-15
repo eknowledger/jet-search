@@ -111,6 +111,7 @@ export type Request =
 			scopeAll?: true;
 			either?: EitherWire;
 			normal?: string[];
+			plain?: true;
 	  }
 	/**
 	 * Answers (experiment): where a question's answer is looked for: the first `k` notes by its content

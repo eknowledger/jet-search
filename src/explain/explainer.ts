@@ -44,6 +44,8 @@ export type ExplainRequest = {
 	/** The sort's name as the window shows it, and whether it is by relevance. */
 	sort: string;
 	byRelevance: boolean;
+	/** In Best match only, sorted otherwise: the search ranked as if nothing were pinned or lowered. */
+	plain?: boolean;
 	path: string | null;
 	/** The note's name as shown. */
 	name: string;
@@ -152,7 +154,7 @@ export class Explainer {
 		if (req.mode === "meaning") await this.d.ensureMeaning?.();
 		const { app, client } = this.d;
 		// As the search applied the pins and lower ranks: a lowered folder the search lies inside ranks normally.
-		const all = this.d.ranks?.() ?? null;
+		const all = req.plain ? null : (this.d.ranks?.() ?? null);
 		const normal = all?.withinNotes(req.narrowed ?? req.inScope) ?? [];
 		const ranks = all?.without(normal) ?? null;
 		const reply: ExplainReply = await client.explain({
@@ -164,6 +166,7 @@ export class Explainer {
 			...(req.narrowed ? {} : wireScope(req.scope)),
 			...(req.either?.length ? { either: req.either } : {}),
 			...(normal.length ? { normal } : {}),
+			...(req.plain ? { plain: true as const } : {}),
 		});
 		const note: NoteContext | null =
 			req.path === null
