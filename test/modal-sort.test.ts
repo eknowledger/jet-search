@@ -80,6 +80,7 @@ describe("sort", () => {
 
 	it("asks again in the new order when the pins say it ranks the results otherwise, else sorts what is shown", () => {
 		const asked: Sort[] = [];
+		const changes: Array<[Sort, Sort]> = [];
 		let again = true;
 		const host: ModalHost = {
 			placeholder: "",
@@ -98,7 +99,7 @@ describe("sort", () => {
 			pins: {
 				view: () => null,
 				rankedIn: () => true,
-				asksAgain: () => again,
+				asksAgain: (from: Sort, to: Sort) => (changes.push([from, to]), again),
 				quick: () => [],
 			} as unknown as PinsHost,
 		};
@@ -112,17 +113,36 @@ describe("sort", () => {
 			const menu = (Menu as unknown as { last: { items: Array<{ title: string; click: () => void }> } }).last;
 			menu.items.find((i) => i.title === title)?.click();
 		};
+		const selected = (): string | null | undefined =>
+			document.querySelector(".jet-row.is-selected .jet-rt")?.textContent;
+		// Gamma selected: asked again, it stays selected.
+		const press = (key: string, mods: unknown[]): void => {
+			(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
+		};
+		press("ArrowDown", []);
+		press("ArrowDown", []);
+		expect(selected()).toBe("Gamma");
 		pick("Title: A → Z");
 		expect(asked).toEqual(["title"]);
+		expect(changes).toEqual([["best", "title"]]);
+		expect(selected()).toBe("Gamma");
 		again = false;
 		pick("Best match");
 		expect(asked).toEqual(["title"]);
+		expect(changes.at(-1)).toEqual(["title", "best"]);
 		// Sorted where it is: the rows shown, in Best match's order again.
 		expect([...document.querySelectorAll(".jet-row .jet-rt")].map((r) => r.textContent)).toEqual([
 			"Beta",
 			"Alpha",
 			"Gamma",
 		]);
+		// Nothing typed: the recent notes, whatever the order; ⌘⇧S asks nothing again.
+		m.inputEl.value = "";
+		m.inputEl.dispatchEvent(new Event("input"));
+		asked.length = 0;
+		again = true;
+		press("s", ["Mod", "Shift"]);
+		expect(asked).toEqual([]);
 	});
 });
 

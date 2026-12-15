@@ -47,7 +47,8 @@ export const pinsHost = (d: {
 	view: (file) => (file ? d.filesView() : d.notesView()),
 	rankedIn: (order) => rankedIn(order, d.settings().ranksApply),
 	asksAgain: (from, to) =>
-		!!d.keeper.ranks && rankedIn(from, d.settings().ranksApply) !== rankedIn(to, d.settings().ranksApply),
+		(!!d.notesView() || !!d.filesView()) &&
+		rankedIn(from, d.settings().ranksApply) !== rankedIn(to, d.settings().ranksApply),
 	quick: () =>
 		resolveSlots(d.settings().quick).flatMap((id) => {
 			const a = id ? quickOf(id) : undefined;

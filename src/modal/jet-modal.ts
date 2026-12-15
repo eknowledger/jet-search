@@ -1081,16 +1081,21 @@ export class JetModal extends Modal {
 	private setSort(k: Sort): void {
 		const was = this.sort;
 		this.sort = k;
-		// Filters with no text list a window of the notes they keep, and pins in Best match only keep other
-		// results in another order: ask again in the new order.
-		if ((!this.ranText.trim() && this.ranFilters.length) || this.host.pins?.asksAgain(was, k)) {
+		// Filters with no text list a window of the notes they keep: ask again in the new order.
+		if (!this.ranText.trim() && this.ranFilters.length) {
 			this.refresh();
+			return;
+		}
+		// Pins in Best match only keep other results in another order: ask again, the same row selected.
+		if (!nothingTyped(this.ranText, this.ranFilters) && this.host.pins?.asksAgain(was, k)) {
+			this.refresh(false, true);
 			return;
 		}
 		this.paint(this.lastEntries, this.statusEl.textContent ?? "");
 	}
 
-	private refresh(final = false): void {
+	/** `keepSelection`: the same search in another order, so the selected row and the scroll stay. */
+	private refresh(final = false, keepSelection = false): void {
 		let raw = this.inputEl.value;
 		// One scope left: no join to keep (the word went with the chip).
 		if (this.where().length < 2) this.scopeJoin = null;
@@ -1209,13 +1214,15 @@ export class JetModal extends Modal {
 		this.meaningNow = this.meaningState(text);
 		this.drawScope();
 		const scope = this.whereArg();
-		this.selectedKey = null;
-		this.moved = false;
-		this.morePages.clear();
+		if (!keepSelection) {
+			this.selectedKey = null;
+			this.moved = false;
+			this.morePages.clear();
+			// A new list starts at its top: the selected first row is in view.
+			this.listEl.scrollTop = 0;
+			this.nth?.top();
+		}
 		const seq = ++this.listSeq;
-		// A new list starts at its top: the selected first row is in view.
-		this.listEl.scrollTop = 0;
-		this.nth?.top();
 		const filters = [
 			...this.filters,
 			...held.map((h) => h.filter).filter((f) => !this.filters.some((x) => sameFilter(x, f))),
