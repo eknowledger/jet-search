@@ -114,8 +114,18 @@ const setupOf = (c: Context, n: Namer): Array<[string, string]> => [
 				: "everywhere",
 	],
 	["Filters", c.filterItems.length ? c.filterItems.map((f) => n.filter(f)).join(", ") : "none"],
-	["Order", `${c.sort.toLowerCase()}, top ${c.limit} listed`],
+	["Order", `${orderOf(c)}, top ${c.limit} listed`],
 ];
+
+/**
+ * The order the window lists in. With nothing typed, a scope alone lists its recents whatever the sort, and
+ * Best match has no word to rank by, so the notes come by last edit.
+ */
+const orderOf = (c: Context): string => {
+	if (c.text.trim() || (!c.scoped && !c.filters)) return c.sort.toLowerCase();
+	if (!c.filters) return "opened or edited last first";
+	return c.byRelevance ? "edited last first" : c.sort.toLowerCase();
+};
 
 const typosText = (w: WordFact): string => {
 	if (!w.typos) return "not tried, found";
@@ -185,9 +195,34 @@ const base = (c: Context, n: Namer): Pick<View, "tables" | "notes" | "setup"> =>
 	setup: setupOf(c, n),
 });
 
+/**
+ * Nothing typed, but a scope or filters chose the list: what is listed, in the order the window lists it.
+ * A scope alone lists its recents (the notes opened last, then the ones edited last), whatever the sort;
+ * filters list the notes they keep in the sort chosen, the last edited first for Best match.
+ */
+const emptyBox = (c: Context, n: Namer): View => {
+	const out: View = { tone: "ok", head: "", detail: null, ...base(c, n) };
+	const filters = c.filterItems.length;
+	const scope = c.scopeNames.length ? `in ${list(c.scopeNames.map((x) => n.scope(x)))}` : "in the chosen scope";
+	const keep = filters === 1 ? "this filter keeps" : "these filters keep";
+	if (!filters) {
+		out.head = `No word typed: the notes ${scope} are listed.`;
+		out.detail = "The ones you opened last come first, then the ones edited last.";
+		return out;
+	}
+	out.head = c.scoped
+		? `No word typed: the notes ${scope} that ${keep} are listed.`
+		: `No word typed: the notes ${keep} are listed.`;
+	out.detail = c.byRelevance
+		? "With no word to rank by, the ones edited last come first."
+		: `In the order you chose: ${c.sort}.`;
+	return out;
+};
+
 /** The search alone: how it was read, and the rule that decided what is listed. */
 export const searchView = (c: Context, r: WordsExplanation | MeaningExplanation, n: Namer = realNames): View => {
 	if (r.kind === "meaning") return meaningSearch(c, r, n);
+	if (!r.words.length && !c.text.trim() && (c.scoped || c.filterItems.length)) return emptyBox(c, n);
 	const { list: l } = r;
 	const out: View = { tone: "ok", head: "", detail: null, ...base(c, n), tables: [readTable(r.words, n)], notes: [] };
 	if (!r.words.length) {

@@ -111,6 +111,71 @@ describe("explaining the search", () => {
 	});
 });
 
+describe("explaining a search with nothing typed", () => {
+	const health = { text: "", scoped: true, scopeNames: ["Health"] };
+	const tag = { text: "tag #walnut", hidden: "tag" };
+
+	it("a scope alone: says its notes are listed, in the order the window lists them", () => {
+		const v = searchView(ctx(health), words("", null));
+		expect(v.tone).toBe("ok");
+		expect(v.head).toBe("No word typed: the notes in Health are listed.");
+		expect(v.detail).toBe("The ones you opened last come first, then the ones edited last.");
+		// No word, so no table of how each word was read.
+		expect(v.tables).toEqual([]);
+		// The order is the recents', whatever sort is chosen.
+		const set = Object.fromEntries(searchView(ctx({ ...health, sort: "Title: A → Z" }), words("", null)).setup);
+		expect(set.Order).toBe("opened or edited last first, top 50 listed");
+	});
+
+	it("names every scope searched in", () => {
+		const v = searchView(ctx({ ...health, scopeNames: ["Health", "Half Marathon"] }), words("", null));
+		expect(v.head).toBe("No word typed: the notes in Health and Half Marathon are listed.");
+	});
+
+	it("filters alone: the notes they keep, the last edited first, or in the order chosen", () => {
+		const one = searchView(ctx({ text: "", filters: 1, filterItems: [tag] }), words("", null));
+		expect(one.tone).toBe("ok");
+		expect(one.head).toBe("No word typed: the notes this filter keeps are listed.");
+		expect(one.detail).toBe("With no word to rank by, the ones edited last come first.");
+		expect(Object.fromEntries(one.setup).Order).toBe("edited last first, top 50 listed");
+		const two = searchView(
+			ctx({
+				text: "",
+				filters: 2,
+				filterItems: [tag, { text: "edited past 30 days", hidden: "edited past 30 days" }],
+				sort: "Title: A → Z",
+				byRelevance: false,
+			}),
+			words("", null),
+		);
+		expect(two.head).toBe("No word typed: the notes these filters keep are listed.");
+		expect(two.detail).toBe("In the order you chose: Title: A → Z.");
+		expect(Object.fromEntries(two.setup).Order).toBe("title: a → z, top 50 listed");
+	});
+
+	it("a scope and filters: the scope's notes the filters keep", () => {
+		const v = searchView(ctx({ ...health, filters: 1, filterItems: [tag] }), words("", null));
+		expect(v.head).toBe("No word typed: the notes in Health that this filter keeps are listed.");
+		expect(v.detail).toBe("With no word to rank by, the ones edited last come first.");
+	});
+
+	it("keeps the scope's name out of a report", () => {
+		const lines = viewLines(searchView(ctx(health), words("", null), tagNames()));
+		expect(lines.join("\n")).toContain("No word typed: the notes in scope#1 are listed.");
+		expect(lines.join("\n")).not.toContain("Health");
+	});
+
+	it("still warns when there is truly nothing to go on", () => {
+		const none = searchView(ctx({ text: "" }), words("", null));
+		expect(none.tone).toBe("warn");
+		expect(none.head).toBe("There is no word to look for in this search.");
+		// Something typed that is no word (only an exclusion) is not the scope's list.
+		const excluded = searchView(ctx({ ...health, text: "-walnut" }), words("-walnut", null));
+		expect(excluded.tone).toBe("warn");
+		expect(excluded.head).toBe("There is no word to look for in this search.");
+	});
+});
+
 describe("explaining a note", () => {
 	it("says where a listed note ranks, and what moved it", () => {
 		const v = noteView(
