@@ -1080,6 +1080,13 @@
 	color: var(--text-normal);
 }
 
+/* The line gives way; the sort control and the count keep their room. */
+.jet-hfix ~ .jet-sort,
+.jet-hfix ~ .jet-hs {
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+
 .jet-card {
 	position: absolute;
 	top: 50px;

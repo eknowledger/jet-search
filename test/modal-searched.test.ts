@@ -121,6 +121,8 @@ describe("the Searched for line's styles", () => {
 		])
 			expect(r).toMatch(want);
 		expect(r).toMatch(/color:\s*var\(--text-faint\)/);
+		expect(rule(".jet-hfix ~ .jet-sort")).toMatch(/flex-shrink:\s*0/);
+		expect(rule(".jet-hfix ~ .jet-hs")).toMatch(/white-space:\s*nowrap/);
 		// Not the red of an error.
 		expect(rule(".jet-hfix-w")).toMatch(/color:\s*var\(--text-normal\)/);
 	});
