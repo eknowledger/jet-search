@@ -13,6 +13,7 @@
 
 import { type Modifier, Platform, type Scope } from "obsidian";
 import { nthLabel } from "../keys/nth";
+import type { Hint } from "./hint-strip";
 
 /** The window's rows, as the counting sees them. */
 export type NthList = {
@@ -131,7 +132,7 @@ export class NthRows {
 	}
 
 	/** The footer's hint, right after ↵'s (`open`): ⌃1–9 Open 1–9. Absent ↵'s, none. */
-	hint(hints: Array<[string, string]>, open: string): void {
+	hint(hints: Hint[], open: string): void {
 		const at = hints.findIndex(([k]) => k === open);
 		if (at >= 0) hints.splice(at + 1, 0, [nthLabel(this.mod, "1–9"), "Open 1–9"]);
 	}

@@ -1,3 +1,9 @@
+/**
+ * A hint: its key and what it does. No key: quiet words ("Type to search"). No words: the key sits next to
+ * the following hint's (⌃ and Esc, one Close). `run`: a click on it does that (the key's own action).
+ */
+export type Hint = readonly [key: string, label: string, run?: () => void];
+
 /** How far one frame of hovering an edge slides the hints, in pixels. */
 const STEP = 5;
 /** How far a click on an edge jumps. */
@@ -65,11 +71,17 @@ export class HintBar {
 	}
 
 	/** Show these hints. */
-	set(keys: ReadonlyArray<readonly [string, string]>): void {
-		const spans = keys.map(([key, label]) => {
-			const h = createSpan({ cls: "jet-ht" });
-			h.createEl("kbd", { text: key });
+	set(keys: ReadonlyArray<Hint>): void {
+		const spans = keys.map(([key, label, run]) => {
+			const h = createSpan({ cls: `jet-ht${key ? "" : " is-quiet"}${label ? "" : " is-joined"}` });
+			if (key) h.createEl("kbd", { text: key });
 			h.appendText(label);
+			if (run) {
+				h.setAttr("role", "button");
+				// The pointer stays in the input: the hint never takes focus.
+				h.addEventListener("mousedown", (e) => e.preventDefault());
+				h.addEventListener("click", run);
+			}
 			return h;
 		});
 		this.track.replaceChildren(...spans);

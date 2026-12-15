@@ -61,6 +61,11 @@ export class FilterSets {
 		return keys;
 	}
 
+	/** The property keys as last worked out, without working them out (null: not held now). */
+	held(): ReadonlyMap<string, PropertyKey> | null {
+		return this.keys;
+	}
+
 	known(key: string): boolean {
 		return this.propertyKeys().has(key.toLowerCase());
 	}

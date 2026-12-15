@@ -1,25 +1,20 @@
 import { type App, Menu, Modal, Platform, setIcon } from "obsidian";
-import {
-	choiceLabel,
-	cutPieces,
-	type Filter,
-	filterLabel,
-	type Found,
-	sameFilter,
-	withoutPieces,
-} from "../filters/filter";
+import { choiceLabel, cutPieces, type Filter, type Found, sameFilter, withoutPieces } from "../filters/filter";
 import { chipsIn, findOr, type OrGroup, type OrOffer } from "../filters/either";
 import { isLongSearch, isQuestion } from "../meaning/question";
 import { joinNames, noneHeldSaid, type Where } from "../scopes/where";
-import { comboLabel, type KeyAction, type KeyMap, keyMap, keyRuns, systemCopy } from "../keys/keymap";
+import { comboLabel, isTap, type KeyAction, type KeyMap, keyMap, keyRuns, systemCopy } from "../keys/keymap";
 import { type BothLayout, layoutBoth, type MeaningMode } from "./both";
 import { Preview, type PreviewAction } from "../preview/preview";
 import type { Explained } from "../explain/explainer";
-import { HintBar } from "./hint-strip";
+import { type Hint, HintBar } from "./hint-strip";
 import type { NthMod } from "../keys/nth";
 import { NthRows } from "./nth-rows";
+import { HelpPane } from "./help-pane";
+import type { HelpTab } from "../help/syntax";
 import { type Candidate, ExplainPane, type Mode as ExplainMode } from "./explain-pane";
 import { highlight } from "./format";
+import { fillChip } from "./chip";
 import { closeness } from "../answers/show";
 import { themeMark } from "./theme-mark";
 import type { Corrected, SearchedPart } from "../corrected";
@@ -405,6 +400,15 @@ export type ModalHost = {
 	 * modifier (null or absent: not set). Absent: the defaults, and ⇧⇧.
 	 */
 	keys?(): { map: KeyMap; tap: string | null; nth?: NthMod | null };
+	/** Help for the search syntax (its key); it reads only what Jet already holds. Absent (search in this note): none. */
+	help?: {
+		/** A property key your notes use, from the keys Jet already holds; null when it holds none. */
+		property(): string | null;
+		/** Your scopes' names, the first ones first. */
+		scopes(): string[];
+		/** The tab help opens on: the one last used while Obsidian runs. */
+		tab: HelpTab;
+	};
 	/** Scopes typed in the box; absent when there are none. */
 	scopes?: {
 		typed(text: string): Typed;
@@ -519,6 +523,11 @@ export class JetModal extends Modal {
 	/** Where the pointer last moved over the list, and where it was when a pin reordered the list. */
 	private pointerAt: { x: number; y: number } | null = null;
 	private pointerHeld: { x: number; y: number } | null = null;
+	/** Help for the search syntax, in the same place; made the first time it opens. */
+	private helpPane: HelpPane | null = null;
+	/** Help has the keys (1–4, ←→, ↑↓, ↵ Try); typing in the box gives them back. */
+	private helpKeys = false;
+	private readonly bodyEl: HTMLElement;
 	/** The text, scope and filters the last list was asked for: what an explanation explains. */
 	private ranText = "";
 	private ranScope: Where | undefined;
@@ -687,6 +696,7 @@ export class JetModal extends Modal {
 		this.barEl = this.contentEl.createDiv({ cls: "jet-fbar is-hidden" });
 
 		const body = this.contentEl.createDiv({ cls: "jet-body" });
+		this.bodyEl = body;
 		this.listEl = body.createDiv({ cls: "jet-list", attr: { id: "jet-list", role: "listbox" } });
 		const nth = keys?.nth;
 		this.nth = nth
@@ -735,6 +745,8 @@ export class JetModal extends Modal {
 
 		this.inputEl.addEventListener("input", () => {
 			this.bar?.hide();
+			// Typing goes to the box: the keys are its again (help stays in view).
+			if (this.helpKeys) this.helpRelease();
 			this.expanded.clear();
 			this.chipSelected = false;
 			this.filterSel = false;
@@ -743,7 +755,10 @@ export class JetModal extends Modal {
 		});
 		this.inputEl.addEventListener("scroll", () => this.placeGhost());
 		// The caret moved without typing: the list follows the piece it is in.
-		this.inputEl.addEventListener("click", () => this.updateAC());
+		this.inputEl.addEventListener("click", () => {
+			if (this.helpKeys) this.helpRelease();
+			this.updateAC();
+		});
 		this.inputEl.addEventListener("keyup", (e) => {
 			if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") this.updateAC();
 		});
@@ -898,7 +913,7 @@ export class JetModal extends Modal {
 	}
 
 	private previewShown(): boolean {
-		return this.host.previewOn() && !this.modalEl.hasClass("is-narrow");
+		return this.host.previewOn() && !this.modalEl.hasClass("is-narrow") && !this.helpPane?.shown;
 	}
 
 	/** The selection rested: render it in the preview (only when the pane is shown). */
@@ -1395,23 +1410,11 @@ export class JetModal extends Modal {
 		this.fchipsEl.empty();
 		const pinned = this.pinned();
 		this.filters.forEach((f, i) => {
-			const [head, value] = filterLabel(f);
 			const last = i === this.filters.length - 1;
 			const c = this.fchipsEl.createSpan({
 				cls: `jet-fchip${last && this.filterSel ? " is-selected" : ""}${pinned ? " is-pinned" : ""}`,
 			});
-			if (f.kind === "either")
-				// Each choice as its own chip says it, "or" between them muted.
-				f.choices.forEach((x, k) => {
-					if (k) c.createSpan({ cls: "jet-for", text: "or" });
-					const [h, v] = "filter" in x ? filterLabel(x.filter) : ["", x.text];
-					if (h) c.createSpan({ cls: "jet-fh", text: h });
-					c.createSpan({ cls: "jet-fv", text: v });
-				});
-			else {
-				if (head) c.createSpan({ cls: "jet-fh", text: head });
-				c.createSpan({ cls: "jet-fv", text: value });
-			}
+			fillChip(c, f);
 			const x = c.createSpan({ cls: "jet-chx", attr: { "aria-label": "Remove filter", role: "button" } });
 			setIcon(x, "x");
 			c.addEventListener("mousedown", (e) => e.preventDefault());
@@ -2310,11 +2313,15 @@ export class JetModal extends Modal {
 	}
 
 	private footer(text: string): void {
+		if (this.helpHasKeys()) {
+			this.footerHelp();
+			return;
+		}
 		if (this.explainPane?.shown && !this.ac && !this.actPanel) {
 			this.footerExplain();
 			return;
 		}
-		const hints: Array<[string, string]> = this.ac
+		const hints: Array<[string, string, (() => void)?]> = this.ac
 			? [
 					["↑↓", "Choose value"],
 					[this.lab("accept"), "Accept"],
@@ -2348,15 +2355,18 @@ export class JetModal extends Modal {
 			const at = hints.findIndex(([k]) => k === open);
 			if (at >= 0) hints.splice(at + 1, 0, [this.lab("background"), "Background"]);
 		}
+		// Help, last: a click on it opens it too.
+		if (!this.ac && this.host.help)
+			hints.push([this.lab("help"), this.helpPane?.shown ? "Close help" : "Help", () => this.toggleHelp()]);
 		// The same hints as already shown: nothing to draw again (and a bar that was slid stays where it is).
-		const sig = hints.map((h) => h.join("\u0000")).join("\u0001");
+		const sig = hints.map((h) => `${h[0]}\u0000${h[1]}`).join("\u0001");
 		if (sig === this.footSig) return;
 		this.footSig = sig;
 		this.showHints(hints, true);
 	}
 
 	/** Show these hints in the footer, with the settings button or without it. */
-	private showHints(keys: ReadonlyArray<readonly [string, string]>, settings: boolean): void {
+	private showHints(keys: ReadonlyArray<Hint>, settings: boolean): void {
 		this.footEl.toggleClass("no-settings", !settings);
 		this.hints.set(keys);
 	}
@@ -2562,6 +2572,11 @@ export class JetModal extends Modal {
 				if (!this.explainPane.escape()) this.closeExplain();
 				return false;
 			}
+			// Only help closes (the value list first, while the box has the keys).
+			if (this.helpPane?.shown && (this.helpKeys || !this.ac)) {
+				this.closeHelp();
+				return false;
+			}
 			if (this.ac) {
 				this.acClosedFor = this.inputEl.value.slice(this.ac.from, this.ac.to);
 				this.closeAC();
@@ -2587,6 +2602,8 @@ export class JetModal extends Modal {
 		// Your keys: each action on the key you gave it, the default otherwise.
 		const reg = (a: KeyAction, fn: (e: KeyboardEvent) => false | undefined | void): void => {
 			const combo = this.k[a];
+			// A tap of a modifier is read by the plugin's key watch (`tapped`), not the Scope.
+			if (isTap(combo)) return;
 			// On ⌘C (your default for Copy link), text you selected (in the box, the preview) is copied as usual.
 			const copy = systemCopy(combo);
 			this.scope.register(combo.mods, combo.key, (e) => (copy && this.textSelected() ? undefined : fn(e)));
@@ -2665,6 +2682,8 @@ export class JetModal extends Modal {
 		});
 		// ⌫ at the start selects the chip, then removes it; ← at the start opens its card.
 		this.scope.register([], "Backspace", (e) => {
+			// ⌫ goes to the box: the keys are its again.
+			if (this.helpKeys) this.helpRelease();
 			// In the ⌘K panel's box, ⌫ edits that box, not the search's chips.
 			if (this.actPanel || e.isComposing || !this.atStart()) return;
 			// No note in all the scopes: notes in any of them.
@@ -2708,6 +2727,10 @@ export class JetModal extends Modal {
 			return false;
 		});
 		this.scope.register([], "ArrowLeft", (e) => {
+			if (this.helpHasKeys()) {
+				this.helpPane?.cycle(-1);
+				return false;
+			}
 			if (this.actPanel || e.isComposing || !this.chip || !this.atStart()) return;
 			this.chipSelected = true;
 			this.drawScope();
@@ -2721,6 +2744,10 @@ export class JetModal extends Modal {
 				this.moveAction(1);
 				return false;
 			}
+			if (this.helpKeys) {
+				this.helpPane?.move(1);
+				return false;
+			}
 			if (this.ac) {
 				this.acIndex = (this.acIndex + 1) % this.ac.items.length;
 				this.drawAC();
@@ -2731,6 +2758,10 @@ export class JetModal extends Modal {
 			if (e.isComposing || this.findingNote(e)) return;
 			if (this.actPanel) {
 				this.moveAction(-1);
+				return false;
+			}
+			if (this.helpKeys) {
+				this.helpPane?.move(-1);
 				return false;
 			}
 			if (this.ac) {
@@ -2758,9 +2789,25 @@ export class JetModal extends Modal {
 		};
 		this.scope.register([], "PageDown", () => page(1));
 		this.scope.register([], "PageUp", () => page(-1));
+		// While help has the keys: → the next tab, a digit a tab (1–4), not a character in the box.
+		this.scope.register([], "ArrowRight", () => {
+			if (!this.helpHasKeys()) return;
+			this.helpPane?.cycle(1);
+			return false;
+		});
+		for (const d of "0123456789")
+			this.scope.register([], d, () => {
+				if (!this.helpHasKeys()) return;
+				this.helpPane?.goTo(Number(d));
+				return false;
+			});
 		reg("open", (e) => {
 			if (e.isComposing) return false;
 			if (this.findingNote(e)) return;
+			if (this.helpHasKeys() && plainEnter(e)) {
+				this.helpPane?.tryRow();
+				return false;
+			}
 			if (this.actPanel) this.runAction();
 			else if (this.ac) this.acceptAC();
 			else this.choose("default");
@@ -2779,7 +2826,8 @@ export class JetModal extends Modal {
 		if (this.k.open.key !== "Enter" || this.k.open.mods.length)
 			this.scope.register([], "Enter", (e) => {
 				if (e.isComposing) return false;
-				if (this.actPanel) this.runAction();
+				if (this.helpHasKeys()) this.helpPane?.tryRow();
+				else if (this.actPanel) this.runAction();
 				else if (this.ac) this.acceptAC();
 				else return;
 				return false;
@@ -2855,6 +2903,12 @@ export class JetModal extends Modal {
 		});
 		reg("explain", () => {
 			this.toggleExplain();
+			return false;
+		});
+		// Help's key, when it is a key (a tap is the plugin's: `tapped`).
+		reg("help", () => {
+			if (!this.host.help) return;
+			this.toggleHelp();
 			return false;
 		});
 		reg("preview", () => {
@@ -2964,6 +3018,8 @@ export class JetModal extends Modal {
 			return;
 		}
 		if (!this.explainable()) return;
+		// Explain takes help's place.
+		if (this.helpPane?.shown) this.closeHelp();
 		const e = this.entries[this.selected];
 		const { mode, both } = this.explainMode();
 		this.modalEl.addClass("is-explaining");
@@ -2991,6 +3047,118 @@ export class JetModal extends Modal {
 			["Esc", "Back"],
 		];
 		this.showHints(keys, true);
+	}
+
+	// ── Help for the search syntax (a tap of ⌃) ─────────────
+
+	/**
+	 * A modifier tapped alone, from the plugin's key watch: help opens or closes when its key is that tap.
+	 * True when it was.
+	 */
+	tapped(key: string): boolean {
+		const k = this.k.help;
+		if (!this.host.help || !isTap(k) || k.key !== key || this.actPanel) return false;
+		this.toggleHelp();
+		return true;
+	}
+
+	/** Help has the keys now (the ⌘K panel takes them while it is open). */
+	private helpHasKeys(): boolean {
+		return this.helpKeys && !!this.helpPane?.shown && !this.actPanel;
+	}
+
+	private toggleHelp(): void {
+		if (this.helpPane?.shown) this.closeHelp();
+		else this.openHelp();
+	}
+
+	private openHelp(): void {
+		const h = this.host.help;
+		if (!h) return;
+		// Help takes Explain's place; the value list would hold ↑↓ ↵.
+		if (this.explainPane?.shown) this.closeExplain();
+		this.closeAC();
+		this.helpPane ??= new HelpPane(this.bodyEl, this.helpIo(h), h.tab);
+		this.modalEl.addClass("is-helping");
+		this.helpPane.open();
+		this.helpKeys = true;
+		this.helpPane.keys(true);
+		this.footer(this.inputEl.value);
+	}
+
+	private closeHelp(): void {
+		this.helpPane?.close();
+		this.helpKeys = false;
+		this.modalEl.removeClass("is-helping");
+		// The preview comes back on the selected row.
+		this.preview.path = null;
+		this.schedulePreview();
+		this.inputEl.focus();
+		this.footer(this.inputEl.value);
+	}
+
+	/** The box has the keys again; help stays in view. */
+	private helpRelease(): void {
+		this.helpKeys = false;
+		this.helpPane?.keys(false);
+		this.footer(this.inputEl.value);
+	}
+
+	private helpIo(h: NonNullable<ModalHost["help"]>): ConstructorParameters<typeof HelpPane>[1] {
+		return {
+			facts: () => ({ property: h.property(), scopes: h.scopes() }),
+			key: (a) => this.lab(a),
+			try: (insert) => this.tryExample(insert),
+			back: () => this.closeHelp(),
+			press: () => {
+				if (this.helpKeys) return;
+				this.helpKeys = true;
+				this.helpPane?.keys(true);
+				this.footer(this.inputEl.value);
+			},
+			tabbed: (tab) => {
+				h.tab = tab;
+				this.footer(this.inputEl.value);
+			},
+		};
+	}
+
+	/**
+	 * A row's example in the box at the caret, a space after it (a filter becomes its chip), and the search
+	 * run. Help stays beside the results; where it covers the list, the results come back.
+	 */
+	private tryExample(insert: string): void {
+		const v = this.inputEl.value;
+		const from = this.inputEl.selectionStart ?? v.length;
+		const to = this.inputEl.selectionEnd ?? from;
+		const before = v.slice(0, from);
+		const lead = before && !/\s$/u.test(before) ? " " : "";
+		this.inputEl.value = `${before}${lead}${insert} ${v.slice(to).replace(/^\s+/u, "")}`;
+		const at = before.length + lead.length + insert.length + 1;
+		this.inputEl.setSelectionRange(at, at);
+		this.refresh();
+		if (!this.host.previewOn() || this.modalEl.hasClass("is-narrow")) this.closeHelp();
+		else this.inputEl.focus();
+	}
+
+	/** The hint strip while help has the keys. */
+	private footerHelp(): void {
+		const tryable = !!this.helpPane?.tryable;
+		const sig = `help\u0000${tryable}`;
+		if (this.footSig === sig) return;
+		this.footSig = sig;
+		this.showHints(
+			[
+				["1–4", "Tabs"],
+				["↑↓", "Rows"],
+				...(tryable ? [["↵", "Try"] as const] : []),
+				// The help key and Esc share one Close.
+				[this.lab("help"), ""],
+				["Esc", "Close"],
+				["", "Type to search"],
+			],
+			true,
+		);
 	}
 
 	// ── The ⌘K panel ──────────────────────────────────
@@ -3223,6 +3391,10 @@ export const scopeListLabel = (v: ScopeView): string =>
 
 /** `or` as a word, in any case: the text may hold an either-or offer. */
 const OR_WORD = /(^|\s)or(?=\s|$)/iu;
+
+/** ↵ alone (help's Try), not a key held with it. */
+const plainEnter = (e: KeyboardEvent): boolean =>
+	e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
 
 /** Keys the chip handles itself; any other key unselects it. */
 const CHIP_KEYS = new Set(["Backspace", "ArrowLeft", "Escape", "Tab", "Shift", "Meta", "Alt", "Control"]);

@@ -1,0 +1,279 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { App, type Scope } from "obsidian";
+import type { Explained } from "../src/explain/explainer";
+import { keyMap } from "../src/keys/keymap";
+import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
+
+const item = (path: string): Entry => ({
+	type: "item",
+	path,
+	title: path.replace(/\.md$/, ""),
+	titleRanges: [],
+	crumb: "",
+	meta: "",
+	icon: "file-text",
+});
+const LIST = [item("Kitchen Renovation.md"), item("Floor tiles.md"), item("Budget tracker.md")];
+
+const rig = (over: Partial<ModalHost> = {}) => {
+	const asked: string[] = [];
+	let preview = true;
+	const help = { property: () => "status", scopes: () => [] };
+	const host: ModalHost = {
+		placeholder: "Search notes…",
+		list: (t, paint) => {
+			asked.push(t);
+			paint(LIST);
+		},
+		open: () => {},
+		hints: () => [
+			["↵", "Open"],
+			["⌘↵", "New tab"],
+		],
+		closed: () => {},
+		previewOn: () => preview,
+		setPreviewOn: (on) => {
+			preview = on;
+		},
+		explain: {
+			run: () =>
+				Promise.resolve({
+					search: { tone: "ok", head: "3 notes", detail: null, tables: [], notes: [], setup: [] },
+					note: null,
+					lines: () => [],
+				} as Explained),
+			find: () => [],
+			keep: () => {},
+		},
+		help: { ...help, tab: "words" },
+		...over,
+	};
+	return { host, asked, setPreview: (on: boolean) => (preview = on) };
+};
+const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
+	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
+const type = (m: JetModal, text: string) => {
+	m.inputEl.value = text;
+	m.inputEl.setSelectionRange(text.length, text.length);
+	m.inputEl.dispatchEvent(new Event("input"));
+};
+/** A key typed in the box: the keydown the box sees, then the text it makes. */
+const typeKey = (m: JetModal, key: string) => {
+	m.inputEl.dispatchEvent(new KeyboardEvent("keydown", { key }));
+	type(m, m.inputEl.value + key);
+};
+const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
+const $$ = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
+const hints = () => $$(".jet-ft .jet-ht").map((h) => h.textContent);
+const tab = () => $(".jet-hp [role=tab][aria-selected=true]")?.textContent;
+const selectedRow = () => $(".jet-hp-r.is-selected .jet-hp-ex")?.textContent;
+const open = (host: ModalHost): JetModal => {
+	const m = new JetModal(new App() as never, host);
+	m.open();
+	return m;
+};
+const helping = () => $(".jet-modal")?.classList.contains("is-helping") ?? false;
+
+afterEach(() => document.body.replaceChildren());
+
+describe("help for the search syntax", () => {
+	it("builds nothing until it first opens: no element, and typing builds none", () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "kitchen");
+		expect($(".jet-hp")).toBeNull();
+		expect(m.tapped("Control")).toBe(true);
+		expect($(".jet-hp")).not.toBeNull();
+	});
+
+	it("a tap of ⌃ opens it in the preview's place on Words; the results stay", () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "kitchen");
+		m.tapped("Control");
+		expect(helping()).toBe(true);
+		expect(tab()).toContain("Words");
+		expect($$(".jet-list .jet-row")).toHaveLength(3);
+		expect(hints()).toEqual(["1–4Tabs", "↑↓Rows", "↵Try", "⌃", "EscClose", "Type to search"]);
+	});
+
+	it("↓ to -draft and ↵ puts it in the box, runs the search, and help stays open", () => {
+		const { host, asked } = rig();
+		const m = open(host);
+		type(m, "kitchen");
+		m.tapped("Control");
+		expect(selectedRow()).toBe("kitchen tiles");
+		press(m, "ArrowDown");
+		press(m, "ArrowDown");
+		expect(selectedRow()).toBe("-draft");
+		press(m, "Enter");
+		expect(m.inputEl.value).toBe("kitchen -draft ");
+		expect(asked.at(-1)?.trim()).toBe("kitchen -draft");
+		expect(helping()).toBe(true);
+		// The keys are still help's: ↑ moves its rows.
+		press(m, "ArrowUp");
+		expect(selectedRow()).toBe('"floor tiles"');
+	});
+
+	it("1–4 and ←→ switch tabs; a digit does not type while help has the keys", () => {
+		const { host } = rig();
+		const m = open(host);
+		m.tapped("Control");
+		expect(press(m, "3")).toBe(true);
+		expect(tab()).toContain("Dates");
+		press(m, "ArrowRight");
+		expect(tab()).toContain("Keys");
+		// Nothing to try on Keys.
+		expect(hints()).not.toContain("↵Try");
+		press(m, "ArrowLeft");
+		expect(tab()).toContain("Dates");
+		expect(press(m, "7")).toBe(true);
+		expect(m.inputEl.value).toBe("");
+	});
+
+	it("typing a letter hands the keys back: it goes in the box, ↑↓ move the list, help stays in view", () => {
+		const { host } = rig();
+		const m = open(host);
+		m.tapped("Control");
+		press(m, "3");
+		typeKey(m, "t");
+		expect(m.inputEl.value).toBe("t");
+		expect(helping()).toBe(true);
+		const before = $(".jet-list .jet-row.is-selected")?.textContent;
+		press(m, "ArrowDown");
+		expect($(".jet-list .jet-row.is-selected")?.textContent).not.toBe(before);
+		// A digit types again.
+		expect(press(m, "2")).toBe(false);
+		expect(hints()).toContain("↵Open");
+		// A click in help gives it the keys again.
+		$(".jet-hp")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+		expect(hints()).toContain("1–4Tabs");
+	});
+
+	it("Backspace or a click in the box hands the keys back too", () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "kitchen");
+		m.tapped("Control");
+		press(m, "Backspace");
+		expect(hints()).toContain("↵Open");
+		$(".jet-hp")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+		m.inputEl.dispatchEvent(new MouseEvent("click"));
+		expect(hints()).toContain("↵Open");
+	});
+
+	it("Esc closes only the help: Jet stays open with your search", () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "kitchen");
+		m.tapped("Control");
+		press(m, "Escape");
+		expect(helping()).toBe(false);
+		expect(m.shown).toBe(true);
+		expect(m.inputEl.value).toBe("kitchen");
+	});
+
+	it("the same tap closes it, and the hint strip's Help opens it", () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "kitchen");
+		const entry = $$(".jet-ft .jet-ht").find((h) => h.textContent === "⌃Help");
+		expect(entry?.getAttribute("role")).toBe("button");
+		entry?.click();
+		expect(helping()).toBe(true);
+		m.tapped("Control");
+		expect(helping()).toBe(false);
+	});
+
+	it("preview off: help takes the list's place, ‹ Results goes back, and Try goes back to the results", () => {
+		const { host, setPreview } = rig();
+		setPreview(false);
+		const m = open(host);
+		type(m, "kitchen");
+		m.tapped("Control");
+		expect(helping()).toBe(true);
+		expect($(".jet-modal")?.classList.contains("is-preview-off")).toBe(true);
+		$(".jet-hp .jet-ex-up")?.click();
+		expect(helping()).toBe(false);
+		m.tapped("Control");
+		press(m, "Enter");
+		expect(m.inputEl.value).toBe("kitchen kitchen tiles ");
+		expect(helping()).toBe(false);
+	});
+
+	it("opens on the tab you last used", () => {
+		const { host } = rig();
+		const m = open(host);
+		m.tapped("Control");
+		press(m, "2");
+		press(m, "Escape");
+		m.close();
+		open(host).tapped("Control");
+		expect(tab()).toContain("Filters");
+	});
+
+	it("Explain replaces help in that place, and the other way round", async () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "kitchen");
+		m.tapped("Control");
+		press(m, "e", ["Mod", "Shift"]);
+		expect(helping()).toBe(false);
+		expect($(".jet-modal")?.classList.contains("is-explaining")).toBe(true);
+		m.tapped("Control");
+		expect(helping()).toBe(true);
+		expect($(".jet-modal")?.classList.contains("is-explaining")).toBe(false);
+	});
+
+	it("your own key: ⌘/ opens it and a tap of ⌃ does nothing", () => {
+		const { host } = rig({ keys: () => ({ map: keyMap({ help: { mods: ["Mod"], key: "/" } }), tap: "⇧⇧" }) });
+		const m = open(host);
+		expect(m.tapped("Control")).toBe(false);
+		expect(helping()).toBe(false);
+		press(m, "/", ["Mod"]);
+		expect(helping()).toBe(true);
+		expect(hints()).toContain("⌘/");
+	});
+
+	it("the Keys tab shows your keys as you set them", () => {
+		const { host } = rig({ keys: () => ({ map: keyMap({ meaning: { mods: ["Mod"], key: "m" } }), tap: "⇧⇧" }) });
+		const m = open(host);
+		m.tapped("Control");
+		press(m, "4");
+		const keys = $$(".jet-hp-k").map((k) => k.textContent);
+		expect(keys).toContain("⌘MWords or meaning");
+		expect(keys).toContain("⌘⇧EWhy these results");
+	});
+
+	it("filters draw the chip Jet makes, and the property row uses your key", () => {
+		const { host } = rig();
+		const m = open(host);
+		m.tapped("Control");
+		press(m, "2");
+		const chips = $$(".jet-hp .jet-fchip").map((c) => c.textContent);
+		// As the box draws a tag chip: with its #.
+		expect(chips).toContain("tag#recipe");
+		expect(chips).toContain("statusdraft");
+		expect(chips).toContain("in folderProjects");
+		expect($(".jet-hp-note")?.textContent).toBe("Spaceafter a filter makes it a chip.");
+	});
+
+	it("reads out as a tab list, with each tab's rows a list of example and meaning", () => {
+		const { host } = rig();
+		const m = open(host);
+		m.tapped("Control");
+		expect($(".jet-hp [role=tablist]")?.querySelectorAll("[role=tab]")).toHaveLength(4);
+		const list = $(".jet-hp [role=tabpanel] [role=list]");
+		const rows = list?.querySelectorAll("[role=listitem]") ?? [];
+		expect(rows.length).toBe(4);
+		expect(rows[2]?.getAttribute("aria-label")).toBe("-draft: Leaves out notes with the word.");
+	});
+
+	it("a host with no help (search in this note): no key, no hint", () => {
+		const { host } = rig({ help: undefined });
+		const m = open(host);
+		type(m, "kitchen");
+		expect(m.tapped("Control")).toBe(false);
+		expect(hints().some((h) => h?.endsWith("Help"))).toBe(false);
+	});
+});

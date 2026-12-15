@@ -45,6 +45,7 @@ import { goneFrom, holdsNote, joinNames, notesIn, type Where, whereAll, whereIds
 import type { Join } from "./modal/jet-modal";
 import { comboLabel, type KeyAction, type KeyMap, keyMap, keyRuns, tapLabel } from "./keys/keymap";
 import { nthMod } from "./keys/nth";
+import { pickProperty } from "./help/syntax";
 import { MODE_LABEL } from "./settings/scopes-page";
 import { TRACE_MINUTES, trace } from "./diag/trace";
 import { leftText } from "./diag/trace-ui";
@@ -124,6 +125,19 @@ const ruleLine = (r: Rule): { icon: string; text: string } => {
 /** What the modal shows: recents and recent searches with no text, else the search's answers. */
 export class JetHost implements ModalHost {
 	readonly placeholder = "Search notes…";
+
+	/**
+	 * Help for the search syntax: from what Jet already holds (the property keys as last worked out, the
+	 * scopes), never a new pass over the vault. The tab it was last on is kept while Obsidian runs.
+	 */
+	readonly help: NonNullable<ModalHost["help"]> = {
+		property: () => {
+			const keys = this.filterSets?.held();
+			return keys ? pickProperty(keys.values()) : null;
+		},
+		scopes: () => (this.scopeAccess?.all() ?? []).map((s) => s.name),
+		tab: "words",
+	};
 
 	constructor(
 		private readonly app: App,

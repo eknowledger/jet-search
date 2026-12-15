@@ -110,4 +110,35 @@ describe("the key hints bar", () => {
 		foot.querySelector(".jet-fedge.is-left")?.dispatchEvent(e);
 		expect(e.defaultPrevented).toBe(true);
 	});
+
+	it("a hint with no key is quiet words; a key with no words sits next to the following hint", () => {
+		const { bar, track } = rig();
+		bar.set([
+			["⌃", ""],
+			["Esc", "Close"],
+			["", "Type to search"],
+		]);
+		const hs = [...track.querySelectorAll<HTMLElement>(".jet-ht")];
+		expect(hs.map((h) => h.textContent)).toEqual(["⌃", "EscClose", "Type to search"]);
+		expect(hs[0]?.classList.contains("is-joined")).toBe(true);
+		expect(hs[2]?.querySelector("kbd")).toBeNull();
+		expect(hs[2]?.classList.contains("is-quiet")).toBe(true);
+	});
+
+	it("a hint that does something is a button that keeps the typing focus", () => {
+		const { bar, track } = rig();
+		const run = vi.fn();
+		bar.set([
+			["↵", "Open"],
+			["⌃", "Help", run],
+		]);
+		const help = track.querySelectorAll<HTMLElement>(".jet-ht")[1];
+		expect(help?.getAttribute("role")).toBe("button");
+		const down = new MouseEvent("mousedown", { cancelable: true, bubbles: true });
+		help?.dispatchEvent(down);
+		expect(down.defaultPrevented).toBe(true);
+		help?.click();
+		expect(run).toHaveBeenCalledOnce();
+		expect(track.querySelectorAll<HTMLElement>(".jet-ht")[0]?.getAttribute("role")).toBeNull();
+	});
 });
