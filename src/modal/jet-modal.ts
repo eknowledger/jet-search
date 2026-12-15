@@ -2322,9 +2322,10 @@ export class JetModal extends Modal {
 		if (!e || !el || !selectable(e)) {
 			this.selectedKey = null;
 			this.inputEl.removeAttribute("aria-activedescendant");
-			// No note selected: the preview lets go of the last one.
+			// No note selected: the preview lets go of the last one, and the footer drops the row's keys.
 			this.schedulePreview();
 			this.explainSelect();
+			if (!this.actPanel) this.footer(this.inputEl.value);
 			return;
 		}
 		this.selectedKey = keyOf(e);

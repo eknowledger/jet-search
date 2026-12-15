@@ -264,6 +264,15 @@ describe("the hint for Open in background", () => {
 		expect(hints()).toEqual(["↵Open", "⌘⇧↵Background", "⌘↵New tab"]);
 	});
 
+	it("goes when a later answer has no result to select", () => {
+		const { repaint } = modal([item(KITCHEN)]);
+		expect(hints()).toContain("⌘⇧↵Background");
+		repaint([{ type: "notice", title: "No results" }]);
+		expect(hints()).toEqual(["↵Open", "⌘↵New tab"]);
+		repaint([item(TILES)]);
+		expect(hints()).toContain("⌘⇧↵Background");
+	});
+
 	it("is not shown when ⌘⇧↵ runs a key you saved for another action before", () => {
 		modal([item(KITCHEN)], { keys: { create: { mods: ["Mod", "Shift"], key: "Enter" } } });
 		expect(hints()).toEqual(["↵Open", "⌘↵New tab"]);
