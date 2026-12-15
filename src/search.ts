@@ -48,6 +48,7 @@ import type { JetClient } from "./worker/jet-client";
 import type { EitherWire, QueryReply } from "./worker/protocol";
 import { fail, noted, warned } from "./diag/diag";
 import { FLAG, recorder, wordCount } from "./diag/recorder";
+import { nothingTyped } from "./empty-box";
 
 type Item = Extract<Entry, { type: "item" }>;
 
@@ -439,7 +440,8 @@ export class Search {
 	/** Notes changed while the modal is open: run its text again (the selection stays). */
 	refresh(): void {
 		const c = this.current;
-		if (c?.text.trim() || c?.filters?.length) this.list(c.text, c.paint, c.scope, c.filters, c.meaning, c.order);
+		if (c && !nothingTyped(c.text, c.filters ?? []))
+			this.list(c.text, c.paint, c.scope, c.filters, c.meaning, c.order);
 	}
 
 	/** A question searched by words: the first header offers By meaning (⌘J). */

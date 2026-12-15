@@ -34,6 +34,7 @@ import {
 } from "../files/ui/layout";
 import type { Kind, KindWant } from "../files/ui/kinds";
 import type { OpenTabs } from "../tabs/watch";
+import { nothingTyped } from "../empty-box";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
 
@@ -475,9 +476,10 @@ export class JetModal extends Modal {
 	private readonly preview: Preview;
 	/** The explanation, in the preview's place (⌘⇧E); null when the host has none. */
 	private readonly explainPane: ExplainPane | null = null;
-	/** The text and scope the last list was asked for: what an explanation explains. */
+	/** The text, scope and filters the last list was asked for: what an explanation explains. */
 	private ranText = "";
 	private ranScope: Where | undefined;
+	private ranFilters: readonly Filter[] = [];
 	private previewKey: string | null = null;
 	private previewTimer: number | null = null;
 	private resize: ResizeObserver | null = null;
@@ -932,8 +934,9 @@ export class JetModal extends Modal {
 				? "everywhere"
 				: "";
 		const note = [where, n ? `${n} filter${n === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") || undefined;
-		// Sorting is for a search (text or filters), not the recents with nothing typed.
-		const searching = !!this.inputEl.value.trim() || this.filters.length > 0;
+		// Sorting is for a search (text or filters), not the recents with nothing typed (an unfinished filter is not
+		// searched for, so it lists the recents too).
+		const searching = !nothingTyped(this.ranText, this.ranFilters);
 		// By words and by meaning at once: grouped as you chose (each group in the order chosen).
 		// Answers (experiment): one list, in the order of the lines that answer the question.
 		const answers = entries.some((e) => e.type === "header" && e.answers);
@@ -1018,7 +1021,7 @@ export class JetModal extends Modal {
 	private setSort(k: Sort): void {
 		this.sort = k;
 		// Filters with no text list a window of the notes they keep: ask again in the new order.
-		if (!this.inputEl.value.trim() && this.filters.length) {
+		if (!this.ranText.trim() && this.ranFilters.length) {
 			this.refresh();
 			return;
 		}
@@ -1151,15 +1154,20 @@ export class JetModal extends Modal {
 		// A new list starts at its top: the selected first row is in view.
 		this.listEl.scrollTop = 0;
 		this.nth?.top();
+		const filters = [
+			...this.filters,
+			...held.map((h) => h.filter).filter((f) => !this.filters.some((x) => sameFilter(x, f))),
+		];
 		this.ranText = text;
 		this.ranScope = scope;
+		this.ranFilters = filters;
 		this.host.list(
 			text,
 			(entries, status) => {
 				if (seq === this.listSeq) this.paint(entries, status);
 			},
 			scope,
-			[...this.filters, ...held.map((h) => h.filter).filter((f) => !this.filters.some((x) => sameFilter(x, f)))],
+			filters,
 			this.host.meaning
 				? { on: this.meaningNow.on, offered: this.meaningNow.offered, both: this.meaningNow.mode === "both" }
 				: undefined,

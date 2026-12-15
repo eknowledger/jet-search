@@ -59,6 +59,7 @@ import type { View } from "./explain/view";
 import { chooseTab } from "./tabs/choose";
 import { hereOf, tabFacts } from "./tabs/leaves";
 import { type OpenTabs, TabWatch } from "./tabs/watch";
+import { nothingTyped } from "./empty-box";
 
 /** The icon for a note, by its `type` property: email, project, otherwise a page. */
 export const iconOf = (app: App, file: TFile): string => {
@@ -917,7 +918,7 @@ export class JetHost implements ModalHost {
 				return;
 			}
 		}
-		if (!text.trim() && !filters.length) {
+		if (nothingTyped(text, filters)) {
 			paint(whereIds(scope).length ? this.scopeRecents(scope as Where) : this.recents());
 			this.search().warm();
 			// Files' worker starts as the window opens, so the first files answer does not wait for it.
