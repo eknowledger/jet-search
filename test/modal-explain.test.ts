@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, type Scope } from "obsidian";
 import type { Explained } from "../src/explain/explainer";
 import type { View } from "../src/explain/view";
-import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
+import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
 
 const item = (path: string, over: Partial<Extract<Entry, { type: "item" }>> = {}): Entry => ({
 	type: "item",
@@ -17,7 +17,14 @@ const item = (path: string, over: Partial<Extract<Entry, { type: "item" }>> = {}
 const view = (head: string): View => ({ tone: "ok", head, detail: null, tables: [], notes: [], setup: [] });
 const wait = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-type Asked = { text: string; mode: string; path: string | null; name: string; shown: string | null };
+type Asked = {
+	text: string;
+	mode: string;
+	path: string | null;
+	name: string;
+	shown: string | null;
+	scope?: string | string[];
+};
 const rig = (entries: Entry[], over: Partial<ModalHost> = {}) => {
 	const asked: Asked[] = [];
 	const kept: Explained[] = [];
@@ -31,7 +38,7 @@ const rig = (entries: Entry[], over: Partial<ModalHost> = {}) => {
 		setPreviewOn: () => {},
 		explain: {
 			run: (r) => {
-				asked.push({ text: r.text, mode: r.mode, path: r.path, name: r.name, shown: r.shown });
+				asked.push({ text: r.text, mode: r.mode, path: r.path, name: r.name, shown: r.shown, scope: r.scope });
 				return Promise.resolve({
 					search: view("2 notes hold every word."),
 					note: r.path ? view(`Ranked 1 of 2 (${r.name}).`) : null,
@@ -61,6 +68,29 @@ const open = (host: ModalHost): JetModal => {
 };
 
 afterEach(() => document.body.replaceChildren());
+
+const SCOPES: ScopeView[] = [
+	{ id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 },
+	{ id: "atlas", name: "Atlas", kind: "Projects", members: 12 },
+];
+/** A tiny stand-in for the parser: `in:cobalt` and `in:atlas` anywhere, applied once a space follows. */
+const typed = (text: string): Typed => {
+	const ex = /(^|\s)in:(\S+)(\s|$)/i.exec(text);
+	const scope = ex && SCOPES.find((s) => s.id === ex[2]?.toLowerCase());
+	if (!ex || !scope) return {};
+	const rest = (text.slice(0, ex.index) + (ex[1] ?? "") + text.slice(ex.index + ex[0].length)).trim();
+	return { applied: { scope, text: rest, complete: ex[3] !== "" } };
+};
+/** A host with scopes, whose chips are typed as `in:name `. */
+const scoped = (over: Partial<ModalHost> = {}) =>
+	rig([item("Pilot.md"), item("Other.md")], {
+		scopes: {
+			typed,
+			card: () => ({ name: "Cobalt", kind: "Projects", mode: "Suggest", rules: [], total: 34, aliases: [] }),
+			edit: () => {},
+		},
+		...over,
+	});
 
 describe("explaining from the dialog", () => {
 	it("shows the key in the footer once there is a search, and not before", () => {
@@ -242,6 +272,75 @@ describe("explaining from the dialog", () => {
 		await wait(40);
 		expect(document.querySelectorAll(".jet-ex-mode")).toHaveLength(2);
 		expect(asked.at(-1)?.mode).toMatch(/words|meaning/);
+	});
+
+	it("explains a scope with nothing typed: the key opens the pane with the scope, and the footer shows it", async () => {
+		const { host, asked } = scoped();
+		const m = open(host);
+		type(m, "in:cobalt ");
+		expect(m.inputEl.value).toBe("");
+		expect($(".jet-chip")?.textContent).toContain("Cobalt");
+		expect(hints().some((h) => h?.endsWith("Explain"))).toBe(true);
+		press(m, "e", ["Mod", "Shift"]);
+		await wait();
+		expect($(".jet-modal")?.classList.contains("is-explaining")).toBe(true);
+		expect(asked.at(-1)).toMatchObject({ text: "", scope: "cobalt", path: "Pilot.md" });
+	});
+
+	it("once the scope's chip is removed, with nothing typed, there is nothing to explain again", async () => {
+		const { host, asked } = scoped();
+		const m = open(host);
+		type(m, "in:cobalt ");
+		expect(hints().some((h) => h?.endsWith("Explain"))).toBe(true);
+		$(".jet-chip .jet-chx")?.click();
+		expect(m.inputEl.value).toBe("");
+		expect($(".jet-chip:not(.is-hidden)")).toBeNull();
+		expect(hints().join(" ")).not.toContain("Explain");
+		press(m, "e", ["Mod", "Shift"]);
+		await wait();
+		expect(asked).toHaveLength(0);
+		expect($(".jet-modal")?.classList.contains("is-explaining")).toBe(false);
+	});
+
+	it("explains two scopes with nothing typed, both of them", async () => {
+		const { host, asked } = scoped();
+		const m = open(host);
+		type(m, "in:cobalt ");
+		type(m, "in:atlas ");
+		expect(document.querySelectorAll(".jet-chip")).toHaveLength(2);
+		press(m, "e", ["Mod", "Shift"]);
+		await wait();
+		expect(asked.at(-1)?.scope).toEqual(["cobalt", "atlas"]);
+	});
+
+	it("explains a scope with nothing typed from the ⌘K actions too", async () => {
+		const { host, asked } = scoped({
+			actions: () => [{ id: "explain", label: "Explain this result", icon: "circle-help" }],
+		});
+		const m = open(host);
+		type(m, "in:cobalt ");
+		press(m, "k", ["Mod"]);
+		const input = $(".jet-actq") as HTMLInputElement;
+		input.dispatchEvent(new Event("input"));
+		press(m, "Enter");
+		await wait();
+		expect($(".jet-modal")?.classList.contains("is-explaining")).toBe(true);
+		expect(asked.at(-1)).toMatchObject({ text: "", scope: "cobalt" });
+	});
+
+	it("with no scope, no filter and nothing typed, the ⌘K action asks for nothing either", async () => {
+		const { host, asked } = scoped({
+			actions: () => [{ id: "explain", label: "Explain this result", icon: "circle-help" }],
+		});
+		const m = open(host);
+		expect(hints().join(" ")).not.toContain("Explain");
+		press(m, "k", ["Mod"]);
+		const input = $(".jet-actq") as HTMLInputElement | null;
+		input?.dispatchEvent(new Event("input"));
+		press(m, "Enter");
+		await wait();
+		expect(asked).toHaveLength(0);
+		expect($(".jet-modal")?.classList.contains("is-explaining")).toBe(false);
 	});
 
 	it("a host with no explanation has no key, no hint and no link", () => {

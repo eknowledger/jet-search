@@ -1887,7 +1887,7 @@ export class JetModal extends Modal {
 				{ words: "By meaning", meaning: "Both", both: "By words" }[this.meaningNow.mode],
 			]);
 		// ⌘⇧E, whenever there is a search to explain.
-		if (!this.ac && this.host.explain && (text.trim() || this.filters.length))
+		if (!this.ac && this.host.explain && this.explainable(text))
 			hints.splice(Math.min(4, hints.length), 0, [this.lab("explain"), "Explain"]);
 		// The same hints as already shown: nothing to draw again (and a bar that was slid stays where it is).
 		const sig = hints.map((h) => h.join("\u0000")).join("\u0001");
@@ -2402,6 +2402,14 @@ export class JetModal extends Modal {
 		if (!this.explainPane?.shown) this.toggleExplain();
 	}
 
+	/**
+	 * There is a search to explain: words in the box, a filter, or a scope the list ran in (a scope alone lists
+	 * its notes). The key, the ⌘K action and the footer's hint all ask this; it reads state the window already has.
+	 */
+	private explainable(text: string): boolean {
+		return !!text.trim() || this.filters.length > 0 || this.ranScope !== undefined;
+	}
+
 	private toggleExplain(): void {
 		const pane = this.explainPane;
 		if (!pane) return;
@@ -2409,8 +2417,7 @@ export class JetModal extends Modal {
 			this.closeExplain();
 			return;
 		}
-		// Nothing searched, nothing to explain.
-		if (!this.inputEl.value.trim() && !this.filters.length) return;
+		if (!this.explainable(this.inputEl.value)) return;
 		const e = this.entries[this.selected];
 		const { mode, both } = this.explainMode();
 		this.modalEl.addClass("is-explaining");
