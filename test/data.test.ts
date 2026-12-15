@@ -39,6 +39,24 @@ describe("Jet data", () => {
 		expect([mb(7), mb("1024"), mb(-1)]).toEqual([200, 200, 200]);
 	});
 
+	it("has nothing pinned or ranked lower, in every order, and the quick actions on Jet's defaults, until saved otherwise", () => {
+		const s = normalizeData(null).settings;
+		expect(s.ranks).toEqual({ pinned: [], notes: [], folders: [] });
+		expect(s.ranksApply).toBe("every");
+		expect(s.quick).toEqual([null, null, null, null]);
+		const t = normalizeData({
+			settings: {
+				ranks: { pinned: ["a.md"], notes: [], folders: ["Archive"] },
+				ranksApply: "best",
+				quick: ["pin", "none", "copy-link", "bogus"],
+			},
+		}).settings;
+		expect(t.ranks).toEqual({ pinned: ["a.md"], notes: [], folders: ["Archive"] });
+		expect(t.ranksApply).toBe("best");
+		expect(t.quick).toEqual(["pin", "none", "copy-link", null]);
+		expect(normalizeData({ settings: { ranksApply: "sometimes" } }).settings.ranksApply).toBe("every");
+	});
+
 	it("decays opens with a 30-day half-life and boosts by frecency", () => {
 		const d = normalizeData(null);
 		recordOpen(d, "a.md", 0);
