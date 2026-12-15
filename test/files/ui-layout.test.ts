@@ -166,6 +166,26 @@ describe("where files appear", () => {
 		expect(out[1]).toMatchObject({ label: "Results", count: 4 });
 	});
 
+	it("keeps the notes' Searched for line on the first notes header, in a list and in blocks", () => {
+		const searched = [{ text: "kitchen", fix: true as const }];
+		const with2: Entry[] = [
+			{ type: "header", label: "Titles", count: 1, searched },
+			{ ...note("A"), near: true },
+			{ type: "header", label: "In text", count: 1 },
+			note("B"),
+		];
+		const list = composeResults({ notes: with2, files, layout: "list", phase: "ready", filesOnly: false });
+		expect(list[1]).toMatchObject({ label: "Results", searched });
+		// A file holds the word as typed: the guessed title row goes, and its header with it; the line moves on.
+		const typed = [{ ...file("x.pdf"), asTyped: true }];
+		const block = composeResults({ notes: with2, files: typed, layout: "block", phase: "ready", filesOnly: false });
+		const heads = block.filter((e) => e.type === "header");
+		expect(heads.map((h) => [h.type === "header" && h.label, h.type === "header" && !!h.searched])).toEqual([
+			["In text", true],
+			["Files", false],
+		]);
+	});
+
 	it("files only: one Results block, no Files line; searching and none said in the list", () => {
 		expect(keys(composeResults({ notes: [], files, layout: "block", phase: "ready", filesOnly: true }))).toEqual([
 			"header",

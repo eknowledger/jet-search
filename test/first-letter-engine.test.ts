@@ -37,8 +37,8 @@ describe("a word that finds nothing, tried with another first letter", () => {
 		);
 		expect(r.fixes).toEqual([{ word: "bitchen", to: ["kitchen"] }]);
 		expect(r.terms).toContain("kitchen");
-		// The correction is said in the list, so its notes are not guesses: no edits counted for it.
-		expect(r.hits.every((h) => h.edits === 0 && h.exact === 0)).toBe(true);
+		// Counted as a typo: one edit, and no word held as typed.
+		expect(r.hits.every((h) => h.edits === 1 && h.exact === 0)).toBe(true);
 	});
 
 	it("finds a missing, an extra and a swapped first letter", () => {
@@ -99,6 +99,34 @@ describe("a word that finds nothing, tried with another first letter", () => {
 			note("f.md", "witten"),
 		]);
 		expect(run(e, "bitten ").fixes).toEqual([{ word: "bitten", to: ["mitten", "kitten", "witten"] }]);
+	});
+
+	it("names only the corrections the listed notes hold, each note once", () => {
+		const e = engine([
+			note("a.md", "kitten"),
+			note("b.md", "kitten"),
+			note("c.md", "kitten"),
+			note("d.md", "mitten mittens mittenish"),
+			note("e.md", "mitten mittens"),
+			note("f.md", "witten tiles"),
+		]);
+		// Each note once, for the correction it holds best: kitten in three, mitten in two.
+		expect(run(e, "bitten").fixes).toEqual([{ word: "bitten", to: ["kitten", "mitten", "witten"] }]);
+		// Inside a scope, without an excluded word, with every word: only what is listed.
+		const inScope = e.query(parseQuery("bitten "), { now: 0, allow: (p) => ["a.md", "b.md"].includes(p) });
+		expect(inScope.fixes).toEqual([{ word: "bitten", to: ["kitten"] }]);
+		expect(run(e, "bitten -kitten -mitten ").fixes).toEqual([{ word: "bitten", to: ["witten"] }]);
+		expect(run(e, "bitten tiles ").fixes).toEqual([{ word: "bitten", to: ["witten"] }]);
+	});
+
+	it("keeps an ordinary typo of another word beside it", () => {
+		const e = engine([note("K.md", "kitchen sink"), note("T.md", "tiles"), note("T2.md", "tiles")]);
+		const r = run(e, "bitchen tilse ");
+		expect(r.hits.map((h) => [h.path, h.edits]).sort()).toEqual([
+			["K.md", 1],
+			["T.md", 1],
+			["T2.md", 1],
+		]);
 	});
 
 	it("ranks the corrected word like a typo, below a word found as typed", () => {

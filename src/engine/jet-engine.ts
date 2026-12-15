@@ -382,8 +382,8 @@ export class JetEngine implements SearchEngine {
 			return notes > 0 && notes < TYPOS_BELOW;
 		});
 		const plan = q.either ? this.eitherPlan(q.either, n, parts.length, opts.sets ?? []) : null;
-		// Per word searched with another first letter: how many notes each correction's terms are in.
-		const fixCounts: Array<Map<string, number> | undefined> = [];
+		// Per word searched with another first letter, per part: the correction each note holds best.
+		const fixAt: Array<Map<Part, Map<number, string>> | undefined> = [];
 		for (const [p, part] of parts.entries()) {
 			const { seg, dead, scratch: s } = part;
 			s.q++;
@@ -395,7 +395,8 @@ export class JetEngine implements SearchEngine {
 				s.w++;
 				const touchedW: number[] = [];
 				const exps = words[p]?.[i] ?? [];
-				const fixes = fixed[i] ? (fixCounts[i] ??= new Map<string, number>()) : null;
+				let fixes: Map<number, string> | null = null;
+				if (fixed[i]) (fixAt[i] ??= new Map()).set(part, (fixes = new Map()));
 				for (const x of exps) {
 					const term = seg.terms[x.t] as string;
 					const df = (seg.df[x.t] as number) + this.otherDf(seg, term);
@@ -407,8 +408,6 @@ export class JetEngine implements SearchEngine {
 					const outside = gate === 0 ? 0 : rare[i] && x.w0 < 0.9 && x.e === 0 ? x.w0 * RARE_OTHERS : x.w0;
 					const langs = seg.langs;
 					const asTyped = x.w >= EXACT_MIN && x.e === 0;
-					// A first-letter correction is said in the list, so its notes are not guesses: its edits are not counted.
-					const edits = fixes ? 0 : x.e;
 					s.e++;
 					const touchedE: number[] = [];
 					for (let k = seg.metaOff[x.t] as number, end = seg.metaOff[x.t + 1] as number; k < end; k++) {
@@ -422,7 +421,7 @@ export class JetEngine implements SearchEngine {
 							if (s.wStamp[d] !== s.w) {
 								s.wStamp[d] = s.w;
 								s.best[d] = 0;
-								s.bestEdits[d] = edits;
+								s.bestEdits[d] = x.e;
 								touchedW.push(d);
 							}
 							s.wInName[d] = 1;
@@ -453,8 +452,6 @@ export class JetEngine implements SearchEngine {
 						}
 					}
 					if (touchedE.length) terms.add(term);
-					if (fixes && x.fix !== undefined && touchedE.length)
-						fixes.set(x.fix, (fixes.get(x.fix) ?? 0) + touchedE.length);
 					if (asTyped) for (const doc of touchedE) s.wExact[doc] = s.w;
 					// Max over a word's expansions: forty "exp…" words do not add up.
 					for (const doc of touchedE) {
@@ -467,12 +464,14 @@ export class JetEngine implements SearchEngine {
 						if (s.wStamp[doc] !== s.w) {
 							s.wStamp[doc] = s.w;
 							s.best[doc] = c;
-							s.bestEdits[doc] = edits;
+							s.bestEdits[doc] = x.e;
 							s.wInName[doc] = 0;
 							touchedW.push(doc);
+							if (fixes && x.fix !== undefined) fixes.set(doc, x.fix);
 						} else if (c > (s.best[doc] as number)) {
 							s.best[doc] = c;
-							s.bestEdits[doc] = edits;
+							s.bestEdits[doc] = x.e;
+							if (fixes && x.fix !== undefined) fixes.set(doc, x.fix);
 						}
 					}
 				}
@@ -597,7 +596,7 @@ export class JetEngine implements SearchEngine {
 			if (rank) c.group = rank(c.part.path(c.d));
 			top.push(c);
 		}
-		const fixes = fixList(q.words, fixCounts);
+		const fixes = fixList(q.words, fixAt, pool);
 		return {
 			hits: top.sorted().map((c) => ({
 				path: c.part.path(c.d),
@@ -1014,12 +1013,26 @@ const clearBits = (b: NonNullable<Scratch["bits"]>, d: number): void => {
 	b.sets[d] = 0;
 };
 
-/** The corrections that found notes, per word in the query's order, the one in the most notes first. */
-const fixList = (words: readonly string[], counts: ReadonlyArray<ReadonlyMap<string, number> | undefined>): Fix[] => {
+/**
+ * The corrections the listed notes hold, per word in the query's order, the one held by the most notes first
+ * (each note counted once, for the correction it holds best). Notes left out (excluded, outside the scope,
+ * without every word when some note has them all) do not count.
+ */
+const fixList = (
+	words: readonly string[],
+	fixAt: ReadonlyArray<ReadonlyMap<Part, ReadonlyMap<number, string>> | undefined>,
+	pool: readonly Candidate[],
+): Fix[] => {
 	const out: Fix[] = [];
-	for (const [i, m] of counts.entries()) {
-		if (!m?.size) continue;
-		const to = [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([t]) => t);
+	for (const [i, byPart] of fixAt.entries()) {
+		if (!byPart) continue;
+		const counts = new Map<string, number>();
+		for (const c of pool) {
+			const fix = byPart.get(c.part)?.get(c.d);
+			if (fix !== undefined) counts.set(fix, (counts.get(fix) ?? 0) + 1);
+		}
+		if (!counts.size) continue;
+		const to = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([t]) => t);
 		out.push({ word: words[i] as string, to });
 	}
 	return out;

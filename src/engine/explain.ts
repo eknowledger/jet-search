@@ -1,5 +1,5 @@
 import { weightIn } from "./expand";
-import type { Hit, QueryOptions, QueryResult } from "./jet-engine";
+import type { Fix, Hit, QueryOptions, QueryResult } from "./jet-engine";
 import { type Query, slotCount } from "./query";
 import type { Segment } from "./segment";
 
@@ -97,8 +97,8 @@ export type Kit = {
 	parts: Part[];
 	size: number;
 	typosBelow: number;
-	/** What each word is searched as, per part, as the query reads it: whether typos were tried, and the first letter. */
-	searched: { all: Expansion[][][]; typos: boolean[]; fixed: boolean[] };
+	/** What each word is searched as, per part, as the query reads it, and whether typos were tried. */
+	searched: { all: Expansion[][][]; typos: boolean[] };
 	exactTerm: (seg: Segment, word: string) => number;
 	/** Where a live note is: its part and its number there. */
 	locate: (path: string) => { p: number; d: number } | null;
@@ -138,12 +138,11 @@ const has = (seg: Segment, word: string, d: number, kit: Kit): boolean => {
 	return h.name || h.fields || h.body > 0;
 };
 
-/** The corrections that reached a note, the one in the most notes first (then by spelling). */
-const mostFirst = (fixes: ReadonlyMap<string, ReadonlySet<number>>): string[] =>
-	[...fixes]
-		.filter(([, notes]) => notes.size > 0)
-		.sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? -1 : 1))
-		.map(([w]) => w);
+/** What the search's list says a word was searched as, when it was searched with another first letter. */
+const fixedAs = (fixes: readonly Fix[] | undefined, word: string): { fixed?: string[] } => {
+	const to = fixes?.find((f) => f.word === word)?.to;
+	return to?.length ? { fixed: [...to] } : {};
+};
 
 /**
  * `path` null explains the search alone. The real query runs once with no cut, so the note's rank and score
@@ -154,7 +153,22 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 	const n = q.words.length;
 	const at = path !== null ? kit.locate(path) : null;
 	const isLast = (i: number): boolean => q.lastIsPrefix && i === n - 1;
-	const { all, typos: tried, fixed } = kit.searched;
+	const { all, typos: tried } = kit.searched;
+	// The real list, uncut: what a search would show, and where the note stands in it; and what the words that
+	// found nothing were searched as, as the list says it.
+	const any = !!o.anyWord;
+	const sets = o.sets ? { sets: o.sets } : {};
+	const result = n
+		? kit.query(q, {
+				limit: Math.max(1, kit.size),
+				now: o.now,
+				allow: o.allow,
+				...(any ? { anyWord: true } : {}),
+				...sets,
+				...(o.rank ? { rank: o.rank } : {}),
+			})
+		: null;
+	const hits: Hit[] = result?.hits ?? [];
 	const words: WordFact[] = q.words.map((word, i) => {
 		const typos = tried[i] === true;
 		const seen: Record<WordKind, Set<number>> = {
@@ -164,8 +178,6 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 			typo: new Set(),
 			first: new Set(),
 		};
-		// Searched with another first letter: the notes each correction reaches.
-		const fixes = new Map<string, Set<number>>();
 		let rareNotes = 0;
 		const found = new Set<WordKind>();
 		let name = false;
@@ -178,12 +190,8 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 				const kind = kindOf(seg, x, exact, word, isLast(i));
 				// A language's word form counts only in notes of that language, as in the search.
 				const counts = (d: number): boolean => weightIn(x, seg.langs[d] as number) > 0;
-				let fix: Set<number> | null = null;
-				if (x.fix !== undefined) fixes.set(x.fix, (fix = fixes.get(x.fix) ?? new Set()));
 				const add = (d: number): void => {
-					if (dead?.[d] || !counts(d)) return;
-					seen[kind].add(p * 0x1000000 + d);
-					fix?.add(p * 0x1000000 + d);
+					if (!dead?.[d] && counts(d)) seen[kind].add(p * 0x1000000 + d);
 				};
 				for (let k = seg.metaOff[x.t] as number, end = seg.metaOff[x.t + 1] as number; k < end; k++)
 					add(seg.metaDocs[k] as number);
@@ -212,23 +220,10 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 			typos,
 			rare: rareNotes > 0 && rareNotes < kit.typosBelow,
 			inNote: at && found.size ? { kinds: [...found], name, fields, body } : null,
-			...(fixed[i] && fixes.size ? { fixed: mostFirst(fixes) } : {}),
+			...fixedAs(result?.fixes, word),
 		};
 	});
 
-	// The real list, uncut: what a search would show, and where the note stands in it.
-	const any = !!o.anyWord;
-	const sets = o.sets ? { sets: o.sets } : {};
-	const hits: Hit[] = n
-		? kit.query(q, {
-				limit: Math.max(1, kit.size),
-				now: o.now,
-				allow: o.allow,
-				...(any ? { anyWord: true } : {}),
-				...sets,
-				...(o.rank ? { rank: o.rank } : {}),
-			}).hits
-		: [];
 	// A chip counts once, whichever of its choices a note has.
 	const slots = slotCount(q);
 	const withAll = hits.filter((h) => h.matched === slots).length;

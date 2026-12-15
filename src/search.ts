@@ -15,7 +15,7 @@ import { type MetaField, type MetaHit, MetaIndex, type MetaNote } from "./tier0/
 import { type NameHit, NameIndex } from "./tier0/names";
 import { foldWord } from "./tier0/fold";
 import { rankedIn, type Ranks } from "./pins/ranks";
-import { correctedTexts, searchedFor } from "./corrected";
+import { correctedChip, correctedTexts, searchedFor } from "./corrected";
 
 /**
  * The text as names are matched against it: `-word` taken out (and names holding it
@@ -281,9 +281,9 @@ export class Search {
 		if (chipQuery) cur.slots = slotCount(chipQuery);
 		// Still being built in slices (a large vault on a phone): the worker's list comes alone, and the
 		// names join it when they are ready.
-		const namesFor = (t: string): NameHit[] =>
+		const namesFor = (t: string, choices: readonly EitherChip[] = worded): NameHit[] =>
 			worded.length
-				? this.chipNames(names, t, worded, named, rank)
+				? this.chipNames(names, t, choices, named, rank)
 				: (names?.match(t, {
 						limit: 40,
 						allow: allowed || nq.excluded.size ? named : undefined,
@@ -376,9 +376,18 @@ export class Search {
 			}
 			const t2 = performance.now();
 			if (reply.broken) void this.feeder.recover();
-			// A word searched as another (a wrong first letter): the names that the corrected words match too.
-			if (reply.fixes?.length)
-				tier0 = bestNames([tier0, ...correctedTexts(nq.text, reply.fixes).map(namesFor)], this.groupOf(rank));
+			// A word searched as another (a wrong first letter): the names the corrected words match too, guesses
+			// the list names (so kept with the names, not marked as typed).
+			if (reply.fixes?.length) {
+				const fixes = reply.fixes;
+				const chipsFixed = worded.map((c) => correctedChip(c, fixes));
+				const fixedNames = (t: string): NameHit[] =>
+					namesFor(t, chipsFixed).map((h): NameHit => ({ ...h, near: true, fixed: true }));
+				const texts = correctedTexts(nq.text, fixes);
+				// Only a chip's choice corrected: the text as typed, with the corrected chips.
+				if (!texts.length && worded.length) texts.push(nq.text);
+				tier0 = bestNames([tier0, ...texts.map(fixedNames)], this.groupOf(rank));
+			}
 			if (checking) {
 				const hits = await filterPhrases(reply.hits, phrases, (p) => this.read(p), choicePhrases);
 				if (this.current?.text !== text) {
@@ -836,7 +845,7 @@ export class Search {
 		const later: NameHit[] = [];
 		for (const h of tier0) {
 			// A title that is a guess (scattered letters, a near spelling) goes after the text rows.
-			if ((reply?.rare && !h.exact) || (h.near && (reply?.hits.length ?? 0) > 0)) {
+			if ((reply?.rare && !h.exact) || (h.near && !h.fixed && (reply?.hits.length ?? 0) > 0)) {
 				later.push(h);
 				continue;
 			}

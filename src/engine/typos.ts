@@ -73,14 +73,15 @@ export const typoMatches = (
 	const maxBudget = Math.max(budget, pBudget);
 	if (maxBudget <= 0) return out;
 	const limit = opts.limit ?? 500;
+	// Another first letter: every term outside the range the walk with it fixed reads (by code unit, as that does).
+	const other = opts.firstLetter === "other";
 	const [from, to] = prefixRange(terms, word[0] as string);
-	const ranges: Array<[number, number]> =
-		opts.firstLetter === "other"
-			? [
-					[0, from],
-					[to, terms.size],
-				]
-			: [[from, to]];
+	const ranges: Array<[number, number]> = other
+		? [
+				[0, from],
+				[to, terms.size],
+			]
+		: [[from, to]];
 	// A term's code units past this many are never read: row r + 1 is at least r + 1 - m everywhere, so by
 	// row m + maxBudget + 1 every value is over budget and the walk has left the term.
 	const reach = m + maxBudget + 1;

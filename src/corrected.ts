@@ -1,5 +1,6 @@
 import { tokenize } from "./engine/analyzer";
 import type { Fix } from "./engine/jet-engine";
+import type { EitherChip } from "./filters/either";
 
 /**
  * A search whose words were searched as others (a word that found nothing, tried with another first letter:
@@ -125,3 +126,9 @@ export const correctedTexts = (text: string, fixes: readonly Fix[], ways = NAME_
 		parts.map((p) => (p.fix ? p.text.replace(WORD_RUN, () => m.get(p.fix?.word ?? "") ?? "") : p.text)).join(""),
 	);
 };
+
+/** An either-or chip with each corrected choice word as its correction in the most notes (for the names). */
+export const correctedChip = (chip: EitherChip, fixes: readonly Fix[]): EitherChip => ({
+	...chip,
+	choices: chip.choices.map((c) => ("text" in c ? { ...c, text: correctedTexts(c.text, fixes, 1)[0] ?? c.text } : c)),
+});

@@ -164,4 +164,27 @@ describe("a word searched with another first letter, in the list", () => {
 		).toEqual(["Projects/Budget.md", "Projects/Floor tiles.md"]);
 		expect(line(e)).toBe("**kitchen** tiles");
 	});
+
+	it("lists a chip's corrected choice under the names too", async () => {
+		const { s } = await vault(NOTES);
+		const chip: Filter = { kind: "either", choices: [{ text: "bitchen" }, { text: "garage" }] } as Filter;
+		const [titles] = sections(await settled(s, "renovation", [chip]));
+		expect(titles).toEqual(["Titles", ["Projects/Kitchen Renovation.md"]]);
+	});
+
+	it("keeps a row with an ordinary typo of another word, and marks no corrected row as typed", async () => {
+		const { s } = await vault([
+			{ path: "Kitchen.md", text: "kitchen sink" },
+			{ path: "T.md", text: "tiles" },
+			{ path: "T2.md", text: "tiles" },
+		]);
+		const e = await settled(s, "bitchen tilse", []);
+		const rows = e.filter((x): x is Item => x.type === "item");
+		expect(rows.map((r) => r.path).sort()).toEqual(["Kitchen.md", "T.md", "T2.md"]);
+		const k = await settled(s, "bitchen", []);
+		const named = k.filter((x): x is Item => x.type === "item");
+		expect(named.map((r) => r.path)).toEqual(["Kitchen.md"]);
+		expect(named.every((r) => r.asTyped !== true && r.near === true)).toBe(true);
+		expect(sections(k)[0]?.[0]).toBe("Titles");
+	});
 });
