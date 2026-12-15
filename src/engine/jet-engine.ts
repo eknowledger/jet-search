@@ -2,8 +2,10 @@ import { noTypos } from "./analyzer";
 import {
 	COMPOUND_LANGS,
 	type EngineConfig,
+	type Expansion,
 	exactTerm,
 	expand,
+	expandFirstLetter,
 	markTerms,
 	rootGroup,
 	weightIn,
@@ -15,7 +17,7 @@ import { FIELDS } from "./fields";
 import { type Either, type Query, slotCount } from "./query";
 import { B_BODY, buildSegment, K1, type MergePart, mergeSegments, Segment } from "./segment";
 import { STEMMERS, stemmable } from "./stem";
-import { typoMatches } from "./typos";
+import { firstLetterTypos, typoMatches } from "./typos";
 
 /** One result: the note, its score, how many query words it matched, and its typo edits in total. */
 /** `exact`: the query words the note holds as typed (or, typed with the article, the bare Arabic word). */
@@ -39,7 +41,15 @@ export type QueryResult = {
 	left?: string[];
 	/** Every word of the query is spelled exactly in only one or two notes (those notes come first). */
 	rare?: boolean;
+	/**
+	 * The words that found nothing and were searched with another first letter instead, in the query's order:
+	 * what each was searched as (the corrected word, or the corrected start of the word being typed), the one
+	 * in the most notes first. Only corrections that found a note.
+	 */
+	fixes?: Fix[];
 };
+/** A word searched as other words: `bitchen` as kitchen. */
+export type Fix = { word: string; to: string[] };
 export type QueryOptions = {
 	limit?: number;
 	now?: number;
@@ -362,12 +372,7 @@ export class JetEngine implements SearchEngine {
 		const terms = new Set<string>();
 		const candidates: Candidate[] = [];
 		const left: string[] = [];
-		// Each word's own expansions in every part, and in how many notes they occur (for TYPOS_BELOW).
-		const isLast = (i: number): boolean => q.lastIsPrefix && i === n - 1;
-		const own = parts.map((part) =>
-			q.words.map((w, i) => expand(part.seg.table, w, isLast(i), this.config, false, wordLimits(q, w))),
-		);
-		const typos = q.words.map((_, i) => this.liveNotes(parts, own, i) < TYPOS_BELOW);
+		const { all: words, fixed } = this.searched(parts, q);
 		const rare = q.words.map((w) => {
 			let notes = 0;
 			for (const { seg } of parts) {
@@ -377,6 +382,8 @@ export class JetEngine implements SearchEngine {
 			return notes > 0 && notes < TYPOS_BELOW;
 		});
 		const plan = q.either ? this.eitherPlan(q.either, n, parts.length, opts.sets ?? []) : null;
+		// Per word searched with another first letter: how many notes each correction's terms are in.
+		const fixCounts: Array<Map<string, number> | undefined> = [];
 		for (const [p, part] of parts.entries()) {
 			const { seg, dead, scratch: s } = part;
 			s.q++;
@@ -384,13 +391,11 @@ export class JetEngine implements SearchEngine {
 			const bits = plan ? (s.bits ??= chipBits(seg.docCount)) : null;
 			const avgBody = seg.averages[FIELDS.length] as number;
 			for (let i = 0; i < n; i++) {
-				const word = q.words[i] as string;
 				const bit = plan ? (plan.wordBit[i] as number) : 0;
 				s.w++;
 				const touchedW: number[] = [];
-				const exps = typos[i]
-					? expand(seg.table, word, isLast(i), this.config, true, wordLimits(q, word))
-					: (own[p]?.[i] ?? []);
+				const exps = words[p]?.[i] ?? [];
+				const fixes = fixed[i] ? (fixCounts[i] ??= new Map<string, number>()) : null;
 				for (const x of exps) {
 					const term = seg.terms[x.t] as string;
 					const df = (seg.df[x.t] as number) + this.otherDf(seg, term);
@@ -402,6 +407,8 @@ export class JetEngine implements SearchEngine {
 					const outside = gate === 0 ? 0 : rare[i] && x.w0 < 0.9 && x.e === 0 ? x.w0 * RARE_OTHERS : x.w0;
 					const langs = seg.langs;
 					const asTyped = x.w >= EXACT_MIN && x.e === 0;
+					// A first-letter correction is said in the list, so its notes are not guesses: its edits are not counted.
+					const edits = fixes ? 0 : x.e;
 					s.e++;
 					const touchedE: number[] = [];
 					for (let k = seg.metaOff[x.t] as number, end = seg.metaOff[x.t + 1] as number; k < end; k++) {
@@ -415,7 +422,7 @@ export class JetEngine implements SearchEngine {
 							if (s.wStamp[d] !== s.w) {
 								s.wStamp[d] = s.w;
 								s.best[d] = 0;
-								s.bestEdits[d] = x.e;
+								s.bestEdits[d] = edits;
 								touchedW.push(d);
 							}
 							s.wInName[d] = 1;
@@ -446,6 +453,8 @@ export class JetEngine implements SearchEngine {
 						}
 					}
 					if (touchedE.length) terms.add(term);
+					if (fixes && x.fix !== undefined && touchedE.length)
+						fixes.set(x.fix, (fixes.get(x.fix) ?? 0) + touchedE.length);
 					if (asTyped) for (const doc of touchedE) s.wExact[doc] = s.w;
 					// Max over a word's expansions: forty "exp…" words do not add up.
 					for (const doc of touchedE) {
@@ -458,12 +467,12 @@ export class JetEngine implements SearchEngine {
 						if (s.wStamp[doc] !== s.w) {
 							s.wStamp[doc] = s.w;
 							s.best[doc] = c;
-							s.bestEdits[doc] = x.e;
+							s.bestEdits[doc] = edits;
 							s.wInName[doc] = 0;
 							touchedW.push(doc);
 						} else if (c > (s.best[doc] as number)) {
 							s.best[doc] = c;
-							s.bestEdits[doc] = x.e;
+							s.bestEdits[doc] = edits;
 						}
 					}
 				}
@@ -588,6 +597,7 @@ export class JetEngine implements SearchEngine {
 			if (rank) c.group = rank(c.part.path(c.d));
 			top.push(c);
 		}
+		const fixes = fixList(q.words, fixCounts);
 		return {
 			hits: top.sorted().map((c) => ({
 				path: c.part.path(c.d),
@@ -600,7 +610,54 @@ export class JetEngine implements SearchEngine {
 			terms: markTerms(q, [...terms]),
 			rare: rare.every(Boolean),
 			...(left.length ? { left } : {}),
+			...(fixes.length ? { fixes } : {}),
 		};
+	}
+
+	/**
+	 * What each word is searched as, per part: its own expansions (exact, prefixes, word forms, compounds),
+	 * with typos when it is in fewer than TYPOS_BELOW notes, and, when even those find no note, its typos with
+	 * another first letter (`fixed`). The query and the explanation read words through here alike.
+	 */
+	private searched(parts: Part[], q: Query): { all: Expansion[][][]; typos: boolean[]; fixed: boolean[] } {
+		const n = q.words.length;
+		const isLast = (i: number): boolean => q.lastIsPrefix && i === n - 1;
+		// Each word's own expansions in every part, and in how many notes they occur (for TYPOS_BELOW).
+		const all = parts.map((part) =>
+			q.words.map((w, i) => expand(part.seg.table, w, isLast(i), this.config, false, wordLimits(q, w))),
+		);
+		const typos = q.words.map((_, i) => this.liveNotes(parts, all, i) < TYPOS_BELOW);
+		const fixed = q.words.map(() => false);
+		for (const [i, w] of q.words.entries()) {
+			if (!typos[i]) continue;
+			for (const [p, part] of parts.entries())
+				(all[p] as Expansion[][])[i] = expand(
+					part.seg.table,
+					w,
+					isLast(i),
+					this.config,
+					true,
+					wordLimits(q, w),
+				);
+			// Found nothing in any of those ways: its first letter may be the typo.
+			if (!firstLetterTypos(w) || this.finds(parts, all, i)) continue;
+			fixed[i] = true;
+			for (const [p, part] of parts.entries())
+				(all[p] as Expansion[][])[i] = expandFirstLetter(part.seg.table, w, isLast(i));
+		}
+		return { all, typos, fixed };
+	}
+
+	/** Whether word `i`'s expansions reach a live note where they count (a word form only in its languages). */
+	private finds(parts: Part[], all: Expansion[][][], i: number): boolean {
+		for (const [p, { seg, dead }] of parts.entries())
+			for (const x of all[p]?.[i] ?? []) {
+				const counts = (d: number): boolean => !dead?.[d] && weightIn(x, seg.langs[d] as number) > 0;
+				for (let k = seg.metaOff[x.t] as number, end = seg.metaOff[x.t + 1] as number; k < end; k++)
+					if (counts(seg.metaDocs[k] as number)) return true;
+				if (seg.someBody(x.t, counts)) return true;
+			}
+		return false;
 	}
 
 	/**
@@ -957,6 +1014,17 @@ const clearBits = (b: NonNullable<Scratch["bits"]>, d: number): void => {
 	b.words[d] = 0;
 	b.name[d] = 0;
 	b.sets[d] = 0;
+};
+
+/** The corrections that found notes, per word in the query's order, the one in the most notes first. */
+const fixList = (words: readonly string[], counts: ReadonlyArray<ReadonlyMap<string, number> | undefined>): Fix[] => {
+	const out: Fix[] = [];
+	for (const [i, m] of counts.entries()) {
+		if (!m?.size) continue;
+		const to = [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([t]) => t);
+		out.push({ word: words[i] as string, to });
+	}
+	return out;
 };
 
 const ones = (x: number): number => {
