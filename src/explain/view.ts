@@ -72,6 +72,8 @@ export type Context = {
 	building: { done: number; total: number } | null;
 	/** Either-or chips: each one's choices, a word as typed or a filter as said. */
 	either?: Array<Array<{ word: string } | { filter: FilterWords }>>;
+	/** The scope holds no note (several: none is in any of them, or in all of them when joined by "and"). */
+	scopeEmpty?: boolean;
 };
 
 export type NoteContext = {
@@ -225,10 +227,15 @@ const base = (c: Context, n: Namer): Pick<View, "tables" | "notes" | "setup"> =>
 /**
  * Nothing typed, but a scope or filters chose the list: what is listed, in the order the window lists it.
  * A scope alone lists its recents (the notes opened last, then the ones edited last), whatever the sort;
- * filters list the notes they keep in the sort chosen, the last edited first for Best match.
+ * filters list the notes they keep in the sort chosen, the last edited first for Best match. A scope with no
+ * note lists nothing, whatever the filters.
  */
 const emptyBox = (c: Context, n: Namer): View => {
 	const out: View = { tone: "ok", head: "", detail: null, ...base(c, n) };
+	if (c.scopeEmpty) {
+		out.head = `No word typed: ${noneIn(c, n)}, so nothing is listed.`;
+		return out;
+	}
 	const filters = c.filterItems.length;
 	const scope = c.scopeNames.length ? `in ${scopesOf(c, n)}` : "in the chosen scope";
 	const keep = filters === 1 ? "this filter keeps" : "these filters keep";
@@ -244,6 +251,14 @@ const emptyBox = (c: Context, n: Namer): View => {
 		? "With no word to rank by, the ones edited last come first."
 		: `In the order you chose: ${c.sort}.`;
 	return out;
+};
+
+/** A scope with no note in it, said as the list takes the scopes: none in any of them, or none in all at once. */
+const noneIn = (c: Context, n: Namer): string => {
+	const names = c.scopeNames.map((x) => n.scope(x));
+	if (names.length < 2) return `${names[0] ?? "the chosen scope"} holds no note`;
+	if (!c.all) return `no note is in ${scopesOf(c, n)}`;
+	return `no note is in ${names.length === 2 ? "both" : "all of"} ${scopesOf(c, n)}`;
 };
 
 /** The search alone: how it was read, and the rule that decided what is listed. */

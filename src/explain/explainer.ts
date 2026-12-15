@@ -134,6 +134,8 @@ export class Explainer {
 			byRelevance: req.byRelevance,
 			limit: LIMIT,
 			building: this.d.progress(),
+			// The notes the scope keeps, as joined: none, so nothing typed lists nothing.
+			...(req.inScope?.size === 0 ? { scopeEmpty: true } : {}),
 			// The chips with a word, as the search sent them (a chip of filters only narrowed).
 			...(req.filters.some(hasWords)
 				? {

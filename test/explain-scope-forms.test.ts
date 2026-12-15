@@ -13,8 +13,8 @@ import type { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
 
 /**
- * Explain from the window, over the real host and explainer: the scopes joined as the list takes them, the same
- * whether the search was typed key by key, pasted at once, or recalled from the recents.
+ * Explain from the window, over the real host and explainer: the scopes joined as the list takes them, and a scope
+ * with no note, the same whether the search was typed key by key, pasted at once, or recalled from the recents.
  */
 const scope = (id: string, name: string): Scope => ({
 	id,
@@ -223,5 +223,51 @@ describe("Explain from the window: several scopes, joined as the list takes them
 		expect((await explain(two.m, two.said))?.head).toBe(
 			"No word typed: the notes in Health and Half Marathon are listed.",
 		);
+	});
+});
+
+describe("Explain from the window: a scope that holds no note", () => {
+	it("one scope: says it holds no note, as a search that is fine", async () => {
+		await agree(
+			"any",
+			{ scopes: ["walnut"] },
+			{ tone: "ok", head: "No word typed: Walnut holds no note, so nothing is listed.", where: "in Walnut" },
+		);
+	});
+
+	it("two scopes with no note in either, joined by or", async () => {
+		await agree(
+			"any",
+			{ scopes: ["walnut", "hazel"], join: "or" },
+			{
+				tone: "ok",
+				head: "No word typed: no note is in Walnut or Hazel, so nothing is listed.",
+				where: "in Walnut or Hazel",
+			},
+		);
+	});
+
+	it("two scopes joined by and with no note in both: as the list says it", async () => {
+		await agree(
+			"any",
+			{ scopes: ["home", "cook"], join: "and" },
+			{
+				tone: "ok",
+				head: "No word typed: no note is in both Home and Cooking, so nothing is listed.",
+				where: "in Home and Cooking",
+			},
+		);
+	});
+
+	it("an empty scope beside one with notes, joined by or: the other's notes are listed", async () => {
+		for (const said of await threeWays("any", { scopes: ["walnut", "health"], join: "or" }))
+			expect(said.head).toBe("No word typed: the notes in Walnut or Health are listed.");
+	});
+
+	it("an empty scope with a word typed: explained as any search", async () => {
+		for (const said of await threeWays("any", { scopes: ["walnut"], words: "pace" })) {
+			expect(said.head).not.toMatch(/holds no note/);
+			expect(said.where).toBe("in Walnut");
+		}
 	});
 });

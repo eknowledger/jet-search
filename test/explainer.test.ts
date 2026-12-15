@@ -258,6 +258,26 @@ describe("the explainer", () => {
 		expect(all.lines(true).join("\n")).toContain("Where: in Health and Half Marathon");
 	});
 
+	it("says a scope that holds no note holds none", async () => {
+		const { explainer } = rig(texts);
+		const x = await explainer.run(
+			req({ text: "", scope: "health", scopeNames: ["Health"], inScope: new Set<string>() }),
+		);
+		expect(x.search.tone).toBe("ok");
+		expect(x.search.head).toBe("No word typed: Health holds no note, so nothing is listed.");
+		const both = await explainer.run(
+			req({
+				text: "",
+				scope: { all: ["health", "hm"] },
+				scopeNames: ["Health", "Half Marathon"],
+				inScope: new Set<string>(),
+			}),
+		);
+		expect(both.search.head).toBe(
+			"No word typed: no note is in both Health and Half Marathon, so nothing is listed.",
+		);
+	});
+
 	it("says there is no scope and no filter in so many words", async () => {
 		const { explainer } = rig(texts);
 		const lines = (await explainer.run(req())).lines(false).join("\n");
