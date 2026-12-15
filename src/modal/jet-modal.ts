@@ -11,7 +11,7 @@ import {
 import { chipsIn, findOr, type OrGroup, type OrOffer } from "../filters/either";
 import { isLongSearch, isQuestion } from "../meaning/question";
 import { joinNames, type Where } from "../scopes/where";
-import { comboLabel, type KeyAction, type KeyMap, keyMap, systemCopy } from "../keys/keymap";
+import { comboLabel, type KeyAction, type KeyMap, keyMap, keyRuns, systemCopy } from "../keys/keymap";
 import { type BothLayout, layoutBoth, type MeaningMode } from "./both";
 import { Preview, type PreviewAction } from "../preview/preview";
 import type { Explained } from "../explain/explainer";
@@ -578,6 +578,8 @@ export class JetModal extends Modal {
 	private measureCtx: CanvasRenderingContext2D | null | undefined;
 	/** Your keys, read once per opening: every hint in the window writes them. */
 	private readonly k: KeyMap;
+	/** Open in background is offered and its key runs it (not a key you saved for another action before). */
+	private readonly backgroundHint: boolean;
 	/** The double tap as the hints write it (⇧⇧), or null when you turned it off. */
 	private readonly tap: string | null;
 	/** The number keys (⌃1 to ⌃9 open the rows in view), while they are set. */
@@ -594,6 +596,7 @@ export class JetModal extends Modal {
 		super(app);
 		const keys = host.keys?.();
 		this.k = keys?.map ?? keyMap();
+		this.backgroundHint = !!host.background && keyRuns(this.k, "background");
 		this.tap = keys ? keys.tap : "⇧⇧";
 		this.modalEl.addClass("jet-modal");
 		this.modalEl.setAttr("aria-label", "Jet Search");
@@ -2221,7 +2224,7 @@ export class JetModal extends Modal {
 			hints.splice(Math.min(4, hints.length), 0, [this.lab("explain"), "Explain"]);
 		if (!this.ac) this.nth?.hint(hints, this.lab("open"));
 		// ⌘⇧↵ right after ↵, before the number keys (the bar slides when it has no room), while a result is selected.
-		if (!this.ac && this.host.background && this.entries[this.selected]?.type === "item") {
+		if (!this.ac && this.backgroundHint && this.entries[this.selected]?.type === "item") {
 			const open = this.lab("open");
 			const at = hints.findIndex(([k]) => k === open);
 			if (at >= 0) hints.splice(at + 1, 0, [this.lab("background"), "Background"]);
@@ -2452,8 +2455,9 @@ export class JetModal extends Modal {
 				this.hideCard();
 				this.drawScope();
 				this.footer(this.inputEl.value);
-				// Results opened in the background: Esc closes, the search kept as it is (it is remembered).
-			} else if (this.behind.size) this.close();
+			}
+			// Results opened in the background: Esc closes, the search kept as it is (it is remembered).
+			else if (this.behind.size) this.close();
 			else if (this.inputEl.value || this.chip || this.filters.length) this.clearAll();
 			else this.close();
 			return false;

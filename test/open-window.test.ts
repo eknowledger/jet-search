@@ -189,6 +189,15 @@ describe("Open in a new window in the ⌘K panel", () => {
 		expect(asked).toEqual(["getLeaf window"]);
 	});
 
+	it("shows no key when its key runs a key you saved for another action before", () => {
+		const { host } = setup([], null, { keys: { copyPath: { mods: ["Mod", "Alt", "Shift"], key: "Enter" } } });
+		for (const path of [KITCHEN, MANUAL]) {
+			const row = host.actions(path).find((a) => a.id === "window");
+			expect(row?.label).toBe("Open in a new window");
+			expect(row?.key).toBeUndefined();
+		}
+	});
+
 	it("is not offered on a phone or tablet", () => {
 		platform.isDesktopApp = false;
 		const { host } = setup([], null);

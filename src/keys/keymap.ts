@@ -167,6 +167,17 @@ export const clashes = (map: KeyMap): Array<[KeyAction, KeyAction]> => {
 		for (const b of all.slice(i + 1)) if (sameCombo(map[a.id], map[b.id])) out.push([a.id, b.id]);
 	return out;
 };
+
+/**
+ * Actions Jet registers after all the others, as they became defaults later: on a key you had saved for
+ * another action, that action runs, and no hint or key label offers these there.
+ */
+const LATE: ReadonlySet<KeyAction> = new Set<KeyAction>(["window", "background"]);
+
+/** The action's key runs it: false only for a late action on a key another action has too. */
+export const keyRuns = (map: KeyMap, a: KeyAction): boolean =>
+	!LATE.has(a) || !keyActions().some((x) => x.id !== a && sameCombo(map[x.id], map[a]));
+
 export const setMac = (on: boolean): void => {
 	mac = on;
 };

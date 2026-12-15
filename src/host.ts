@@ -42,7 +42,7 @@ import { fold } from "./scopes/names";
 import { parseScope } from "./scopes/parse";
 import { joinNames, notesIn, type Where, whereAll, whereIds } from "./scopes/where";
 import type { Join } from "./modal/jet-modal";
-import { comboLabel, type KeyAction, type KeyMap, keyMap, tapLabel } from "./keys/keymap";
+import { comboLabel, type KeyAction, type KeyMap, keyMap, keyRuns, tapLabel } from "./keys/keymap";
 import { nthMod } from "./keys/nth";
 import { MODE_LABEL } from "./settings/scopes-page";
 import { TRACE_MINUTES, trace } from "./diag/trace";
@@ -494,10 +494,12 @@ export class JetHost implements ModalHost {
 	}
 
 	/**
-	 * Open in a new window (the desktop app only) and Open in background. The window runs the second
-	 * itself (it marks the row and stays open), not `act`.
+	 * Open in a new window (the desktop app only) and Open in background. Jet's window runs Open in background
+	 * itself (it marks the row and stays open), not `act`. Each shows its key only when the key runs it.
 	 */
 	private openAway(): NoteAction[] {
+		const keys = keyMap(this.data().settings.keys);
+		const key = (a: KeyAction): { key?: string } => (keyRuns(keys, a) ? { key: comboLabel(keys[a]) } : {});
 		return [
 			...(Platform.isDesktopApp
 				? [
@@ -505,7 +507,7 @@ export class JetHost implements ModalHost {
 							id: "window",
 							label: "Open in a new window",
 							icon: "picture-in-picture-2",
-							key: this.lab("window"),
+							...key("window"),
 							group: 0,
 						},
 					]
@@ -514,7 +516,7 @@ export class JetHost implements ModalHost {
 				id: "background",
 				label: "Open in background",
 				icon: "square-arrow-down-right",
-				key: this.lab("background"),
+				...key("background"),
 				group: 0,
 			},
 		];

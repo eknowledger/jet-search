@@ -263,6 +263,11 @@ describe("the hint for Open in background", () => {
 		press(m, "ArrowDown");
 		expect(hints()).toEqual(["↵Open", "⌘⇧↵Background", "⌘↵New tab"]);
 	});
+
+	it("is not shown when ⌘⇧↵ runs a key you saved for another action before", () => {
+		modal([item(KITCHEN)], { keys: { create: { mods: ["Mod", "Shift"], key: "Enter" } } });
+		expect(hints()).toEqual(["↵Open", "⌘↵New tab"]);
+	});
 });
 
 describe("Open in background in the ⌘K panel", () => {
@@ -402,6 +407,15 @@ describe("Open in background in the ⌘K actions", () => {
 				key: "⌘⇧↵",
 				group: 0,
 			});
+		}
+	});
+
+	it("shows no key when its key runs a key you saved for another action before", () => {
+		const { host } = setup([], null, { keys: { create: { mods: ["Mod", "Shift"], key: "Enter" } } });
+		for (const path of [KITCHEN, MANUAL]) {
+			const row = host.actions(path).find((a) => a.id === "background");
+			expect(row?.label).toBe("Open in background");
+			expect(row?.key).toBeUndefined();
 		}
 	});
 });
