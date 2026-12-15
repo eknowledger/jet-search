@@ -503,6 +503,9 @@ export class JetModal extends Modal {
 	private readonly explainPane: ExplainPane | null = null;
 	/** The quick actions on the row under the pointer: made at the first move over a row; null: none here. */
 	private bar: QuickBar | null | undefined;
+	/** Where the pointer last moved over the list, and where it was when a pin reordered the list. */
+	private pointerAt: { x: number; y: number } | null = null;
+	private pointerHeld: { x: number; y: number } | null = null;
 	/** The text, scope and filters the last list was asked for: what an explanation explains. */
 	private ranText = "";
 	private ranScope: Where | undefined;
@@ -802,6 +805,12 @@ export class JetModal extends Modal {
 			this.choose(e.metaKey || e.ctrlKey ? "other" : "default");
 		});
 		this.listEl.addEventListener("mousemove", (e) => {
+			// After a pin reorders the list, a move the browser makes up where the pointer already was (the
+			// rows moved under it) keeps the selection on the pinned note.
+			const held = this.pointerHeld;
+			if (held && e.clientX === held.x && e.clientY === held.y) return;
+			this.pointerHeld = null;
+			this.pointerAt = { x: e.clientX, y: e.clientY };
 			const row = (e.target as HTMLElement).closest<HTMLElement>(".jet-row");
 			if (row && Number(row.dataset.index) !== this.selected) {
 				this.moved = true;
@@ -3034,9 +3043,23 @@ export class JetModal extends Modal {
 		const e = this.entries.find((x) => x.type === "item" && x.path === path);
 		if (e) this.selectedKey = keyOf(e);
 		this.moved = true;
+		this.pointerHeld = this.pointerAt;
 		// The order changed on purpose: no file is held below the selection.
 		this.paintedSeq = -1;
-		this.paint(this.lastEntries, this.statusEl.textContent ?? "");
+		// A search's rows are grouped again; the empty box is listed again (its Pinned section).
+		if (this.inputEl.value.trim() || this.filters.length)
+			this.paint(this.lastEntries, this.statusEl.textContent ?? "");
+		else {
+			const seq = this.listSeq;
+			this.host.list(
+				"",
+				(e, st) => seq === this.listSeq && this.paint(e, st),
+				this.whereArg(),
+				[],
+				undefined,
+				this.sort,
+			);
+		}
 		const el = this.pool[this.selected];
 		if (!el) return;
 		el.scrollIntoView({ block: "nearest" });

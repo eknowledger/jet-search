@@ -77,7 +77,6 @@ export const pinsCard = (body: HTMLElement, h: PinsCardsHost): void => {
 		}),
 	);
 	const l = h.lists();
-	if (!l.pinned.length && !l.notes.length && !l.folders.length) return;
 	const o = c.opts();
 	o.addClass("jet-pins");
 	const line = (path: string, icon: string, pill: "Pinned" | "Lower", undo: () => void): void => {

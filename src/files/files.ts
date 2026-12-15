@@ -61,6 +61,8 @@ export class JetFiles {
 	private meaningSent = "";
 	/** A worker opened its index (scan and image search starts then, when it is on). */
 	onOpened: (() => void) | null = null;
+	/** The pins and lower ranks, sent with the open (then by `setRanks` when they change). */
+	ranks: (() => RankLists) | null = null;
 	/** A files search: the user is busy (scan and image search waits). */
 	onActivity: (() => void) | null = null;
 	private readonly adapter: {
@@ -156,8 +158,10 @@ export class JetFiles {
 		// The last open failed: until its wait is over, a use fails as it did, and no worker starts.
 		if (this.openError && Date.now() < this.retryAt) return Promise.reject(this.openError);
 		const lastResort = this.openFailures >= OPEN_RETRY_MS.length;
+		const ranks = this.ranks?.() ?? null;
 		const config = {
 			...this.config(),
+			...(ranks && (ranks.pinned.length || ranks.notes.length || ranks.folders.length) ? { ranks } : {}),
 			...(this.blockStat ? { onlineOnly: true } : {}),
 			...(lastResort ? { lastResort: true } : {}),
 		};

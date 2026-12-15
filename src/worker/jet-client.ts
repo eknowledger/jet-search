@@ -68,6 +68,7 @@ export class JetClient {
 			...(opts.scopeAll ? { scopeAll: true as const } : {}),
 			...(opts.either?.length ? { either: opts.either } : {}),
 			...(opts.normal?.length ? { normal: opts.normal } : {}),
+			...(opts.plain ? { plain: true as const } : {}),
 		});
 		return r.stale || r.seq !== this.seq ? null : r;
 	}
@@ -105,6 +106,7 @@ export class JetClient {
 			scope: opts.scope,
 			...(opts.scopeAll ? { scopeAll: true as const } : {}),
 			...(opts.normal?.length ? { normal: opts.normal } : {}),
+			...(opts.plain ? { plain: true as const } : {}),
 		});
 		return r.stale || r.seq !== this.nearSeq ? null : r;
 	}

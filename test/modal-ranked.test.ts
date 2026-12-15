@@ -82,6 +82,18 @@ describe("the rows in their groups", () => {
 		]);
 	});
 
+	it("draws the line over a section whose results are all lowered when another section has others", () => {
+		const es = [head("Titles"), row("a.md"), head("In text"), row("Archive/b.md"), row("Archive/c.md")];
+		expect(shape(rankRows(es, view({ folders: ["Archive"] }), true))).toEqual([
+			"# Titles",
+			"a.md",
+			"# In text",
+			"# Ranked lower: Archive",
+			"Archive/b.md",
+			"Archive/c.md",
+		]);
+	});
+
 	it("keeps the three groups in another order, each in that order", () => {
 		const es = [
 			head("Titles", 3),

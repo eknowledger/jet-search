@@ -23,10 +23,12 @@ export const rankRows = (entries: Entry[], view: RankView, grouped: boolean): En
 	const files = view(true);
 	if (!notes && !files) return entries;
 	const ranksOf = (e: Item): Ranks | null => (e.file ? files : notes);
+	// Every result ranked lower: no line anywhere, as lowering all of them changes nothing.
+	const others = entries.some((e) => ranked(e) && ranksOf(e)?.group(e.path) !== LOWER);
 	const out: Entry[] = [];
 	let section: Entry[] = [];
 	const flush = (): void => {
-		out.push(...(grouped ? order(section, ranksOf) : section.map((e) => mark(e, ranksOf))));
+		out.push(...(grouped ? order(section, ranksOf, others) : section.map((e) => mark(e, ranksOf))));
 		section = [];
 	};
 	for (const e of entries) {
@@ -42,7 +44,7 @@ export const rankRows = (entries: Entry[], view: RankView, grouped: boolean): En
 const mark = (e: Entry, ranksOf: (e: Item) => Ranks | null): Entry =>
 	ranked(e) && ranksOf(e)?.pinned(e.path) ? { ...e, pinned: true } : e;
 
-const order = (section: Entry[], ranksOf: (e: Item) => Ranks | null): Entry[] => {
+const order = (section: Entry[], ranksOf: (e: Item) => Ranks | null, others: boolean): Entry[] => {
 	const places: number[] = [];
 	const top: Item[] = [];
 	const rest: Item[] = [];
@@ -63,8 +65,7 @@ const order = (section: Entry[], ranksOf: (e: Item) => Ranks | null): Entry[] =>
 		}
 	});
 	if (!top.length && !low.length) return section;
-	// Every result here ranked lower: no line, as lowering all of them changes nothing.
-	const line = low.length && top.length + rest.length ? places[top.length + rest.length] : -1;
+	const line = low.length && others ? places[top.length + rest.length] : -1;
 	const rows = [...top, ...rest, ...low];
 	const out: Entry[] = [];
 	let k = 0;

@@ -78,7 +78,7 @@ const vault = async (lists: RankLists) => {
 		{ notes: (f: Filter) => (f.kind === "path" && f.prefix === "Archive" ? archive : new Set<string>()) },
 		() => ranks,
 	);
-	return { s, asked, set: (l: RankLists) => (ranks = Ranks.of(l)) };
+	return { s, asked, data, set: (l: RankLists) => (ranks = Ranks.of(l)) };
 };
 
 const settle = async (): Promise<void> => {
@@ -158,5 +158,24 @@ describe("pins and lower ranks in a search", () => {
 		expect(paths(rankRows(last, () => s.rankView, true))[0]).toBe(
 			"Archive/Moving to Lisbon/First week in Lisbon.md",
 		);
+	});
+
+	it("ranks plainly in Best match only when the window sorts otherwise, and by the groups in Best match", async () => {
+		const { s, asked, data } = await vault({
+			pinned: ["Resources/Earthquake.md"],
+			notes: [],
+			folders: ["Archive"],
+		});
+		data.settings.ranksApply = "best";
+		s.list("lisbon", () => {}, undefined, [], undefined, "edited-new");
+		await settle();
+		expect(asked.at(-1)?.plain).toBe(true);
+		s.list("lisbon", () => {}, undefined, [], undefined, "best");
+		await settle();
+		expect(asked.at(-1)?.plain).toBeUndefined();
+		data.settings.ranksApply = "every";
+		s.list("lisbon", () => {}, undefined, [], undefined, "edited-new");
+		await settle();
+		expect(asked.at(-1)?.plain).toBeUndefined();
 	});
 });

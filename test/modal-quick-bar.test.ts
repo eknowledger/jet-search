@@ -28,6 +28,7 @@ const fakeHost = (quick: Array<string | null> = [null, null, null, null]) => {
 		lists: () => data.settings.ranks,
 		save: (l) => (data.settings.ranks = l),
 		send: () => {},
+		reopened: () => {},
 		exists: { file: () => true, folder: () => true },
 	});
 	const pins = pinsHost({
@@ -122,7 +123,8 @@ describe("the quick actions on the row under the pointer", () => {
 		hover(rowOf("Moving to Lisbon"));
 		expect(bar()?.hasClass("is-hidden")).toBe(false);
 		m.inputEl.dispatchEvent(new Event("input"));
-		expect(bar()?.hasClass("is-hidden")).toBe(true);
+		// Hidden, or taken out with the row it was on as the list is drawn again.
+		expect(bar()?.hasClass("is-hidden") ?? true).toBe(true);
 	});
 
 	it("stays hidden over a header, and is never made on a phone", () => {
@@ -277,5 +279,60 @@ describe("the quick actions on the row under the pointer", () => {
 		expect(document.querySelector(".jet-h .jet-hs")?.textContent ?? "4").toContain("4");
 		for (let k = 0; k < 3; k++) press(m, "ArrowDown");
 		expect(document.querySelector(".jet-row.is-selected .jet-rt")?.textContent).toBe("Moving to Lisbon");
+	});
+
+	it("reads Rank normally in ⋯ once the note is lowered, and runs it", () => {
+		const { host, keeper } = fakeHost();
+		keeper.lowerFolder("Archive", true);
+		open(host);
+		hover(rowOf("Moving to Lisbon"));
+		click(icons().at(-1));
+		const menu = Menu.last as Menu;
+		expect(menu.items.map((i) => i.title)).toContain("Rank “Archive” normally");
+		menu.items.find((i) => i.title === "Rank “Archive” normally")?.click?.();
+		menu.hide();
+		expect(document.querySelector(".jet-h.jet-lower")).toBeNull();
+	});
+
+	it("pins and unpins on the empty box: the Pinned section follows, the selection stays", () => {
+		const { host, keeper } = fakeHost();
+		const recents = (): Entry[] => {
+			const pinned = keeper.ranks?.pinned(QUAKE) ?? false;
+			return [
+				...(pinned ? [{ type: "header", label: "Pinned" } as Entry, item(QUAKE, { pinned: true })] : []),
+				{ type: "header", label: "Today" },
+				...(pinned ? [] : [item(QUAKE)]),
+				item(RACE),
+			];
+		};
+		const list = host.list;
+		host.list = (t, paint, ...rest) => (t.trim() ? list(t, paint, ...rest) : paint(recents()));
+		open(host, "");
+		hover(rowOf("A short history of the Lisbon earthquake of 1755"));
+		click(icon("pin"));
+		expect(titles()[0]).toBe("📌 A short history of the Lisbon earthquake of 1755");
+		expect(document.querySelector(".jet-h")?.textContent).toBe("Pinned");
+		expect(document.querySelector(".jet-row.is-selected .jet-rt")?.textContent).toBe(
+			"A short history of the Lisbon earthquake of 1755",
+		);
+		click(icon("pin"));
+		expect(document.querySelector(".jet-h")?.textContent).toBe("Today");
+	});
+
+	it("keeps the selection on the pinned note when the browser makes up a move where the pointer was", () => {
+		const { host } = fakeHost();
+		open(host);
+		const quake = rowOf("A short history of the Lisbon earthquake of 1755");
+		quake.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 500, clientY: 500 }));
+		click(icon("pin"));
+		// The rows moved under the still pointer: another row is there now.
+		rows()[2]?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 500, clientY: 500 }));
+		expect(document.querySelector(".jet-row.is-selected .jet-rt")?.textContent).toBe(
+			"A short history of the Lisbon earthquake of 1755",
+		);
+		rows()[2]?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 501, clientY: 520 }));
+		expect(document.querySelector(".jet-row.is-selected .jet-rt")?.textContent).not.toBe(
+			"A short history of the Lisbon earthquake of 1755",
+		);
 	});
 });

@@ -28,6 +28,8 @@ describe("Settings › Results: Pinned and ranked lower", () => {
 		expect(buttonNamed(c, "Pin a note")).not.toBeNull();
 		expect(buttonNamed(c, "Rank a folder lower")).not.toBeNull();
 		expect(c.querySelector(".jet-pin-row")).toBeNull();
+		// Where they apply can be chosen before anything is pinned.
+		expect(rowNamed(c, "Pins and lower ranks apply")).not.toBeNull();
 		plugin.pins.pin("Areas/Home/Things to fix.md", true);
 		plugin.pins.lowerFolder("Archive", true);
 		c = card(goTo(tab, "results"), "Pinned and ranked lower");

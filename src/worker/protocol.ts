@@ -22,7 +22,11 @@ export type WireScope = { scope?: string | string[]; scopeAll?: true };
  * The lowered folders a search lies wholly inside (a scope or `path:` filter within one): ranked normally
  * for it, since lowering everything would change nothing. Sent only when there are some.
  */
-export type WireNormal = { normal?: string[] };
+export type WireNormal = {
+	normal?: string[];
+	/** Rank as if nothing were pinned or lowered (In Best match only, while the window sorts otherwise). */
+	plain?: true;
+};
 
 export type Request =
 	/** Open the vault's saved index, if any. */
@@ -51,6 +55,7 @@ export type Request =
 			scopeAll?: true;
 			either?: EitherWire;
 			normal?: string[];
+			plain?: true;
 	  }
 	| { op: "mtimes" }
 	/** No results: the closest spelling the vault uses, and how many notes it finds. */
@@ -88,6 +93,7 @@ export type Request =
 			scope?: string | string[];
 			scopeAll?: true;
 			normal?: string[];
+			plain?: true;
 	  }
 	/**
 	 * Why a search lists what it does, and why one note (`path`) is where it is or not there. Only asked for;

@@ -21,6 +21,8 @@ export type PinsHost = {
 	/** The Rank lower rows alone (the bar's ⤓ menu). */
 	lower(path: string): NoteAction[];
 	pinned(path: string): boolean;
+	/** Ranked lower, by itself or by its folder (and not pinned). */
+	lowered(path: string): boolean;
 	/** The pinned notes and files, in the order they were pinned (the empty box lists them). */
 	list(): readonly string[];
 	/** Run a Pin or Rank lower action; false for any other. */
@@ -49,6 +51,7 @@ export const pinsHost = (d: {
 	actions: (path) => rankActions(d.keeper.ranks, path, isNote(path)),
 	lower: (path) => lowerActions(d.keeper.ranks, path, isNote(path)),
 	pinned: (path) => d.keeper.ranks?.pinned(path) ?? false,
+	lowered: (path) => !!d.keeper.ranks?.lowerOf(path),
 	list: () => d.settings().ranks.pinned,
 	run: (id, path) => RANK_ACTIONS.has(id) && runRankAction(d.keeper, d.keeper.ranks, id, path),
 });

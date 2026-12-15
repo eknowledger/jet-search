@@ -78,6 +78,12 @@ export class Ranks {
 		return i < 0 ? null : { folder: this.folders[i] as string };
 	}
 
+	/** The first lowered folder holding a note, pinned or not; null when none does. */
+	folderHolding(path: string): string | null {
+		const i = this.prefixes.findIndex((p) => path.startsWith(p));
+		return i < 0 ? null : (this.folders[i] as string);
+	}
+
 	/**
 	 * The lowered folders that hold everything a search can list, as `inside` says of each folder's prefix
 	 * ("Archive/"): lowering all of it would change nothing, so the search ranks them normally.

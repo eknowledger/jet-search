@@ -65,9 +65,29 @@ describe("lower ranks in the fusion by meaning", () => {
 	it("keeps the files ranked lower only after every other file", () => {
 		const words = { files: 5, scores: new Map<number, number>() };
 		const s = scan({ 1: 0.9, 2: 0.8, 3: 0.5, 4: 0.4, 5: 0.1 });
+		const low = (id: number) => (id <= 2 ? 2 : 1);
 		expect(fuse(words, s, 2).map((f) => f.fileId)).toEqual([1, 2]);
-		expect(fuse(words, s, 2, { lower: (id) => id <= 2 }).map((f) => f.fileId)).toEqual([3, 4]);
-		expect(fuse(words, s, 5, { lower: (id) => id <= 2 }).map((f) => f.fileId)).toEqual([3, 4, 5, 1, 2]);
-		expect(fuse(words, s, 5, { lower: () => false })).toEqual(fuse(words, s, 5));
+		expect(fuse(words, s, 2, { group: low }).map((f) => f.fileId)).toEqual([3, 4]);
+		expect(fuse(words, s, 5, { group: low }).map((f) => f.fileId)).toEqual([3, 4, 5, 1, 2]);
+		expect(fuse(words, s, 5, { group: () => 1 })).toEqual(fuse(words, s, 5));
+	});
+
+	it("keeps a pinned file the words found, first, and never adds one by meaning alone", () => {
+		const words = {
+			files: 5,
+			scores: new Map([
+				[1, 3],
+				[2, 3],
+				[5, 0.01],
+			]),
+		};
+		const s = scan({ 1: 0.9, 2: 0.8, 3: 0.5, 4: 0.4, 5: 0.1 });
+		expect(fuse(words, s, 2).map((f) => f.fileId)).not.toContain(5);
+		expect(fuse(words, s, 2, { group: (id) => (id === 5 ? 0 : 1) }).map((f) => f.fileId)).toEqual([5, 1]);
+		expect(fuse(words, s, 2).map((f) => f.fileId)).toEqual([1, 2]);
+		// Pinned but not found by its words: no place kept for it.
+		expect(fuse(words, s, 2, { group: (id) => (id === 4 ? 0 : 1) }).map((f) => f.fileId)).toEqual(
+			fuse(words, s, 2).map((f) => f.fileId),
+		);
 	});
 });

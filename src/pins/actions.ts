@@ -17,12 +17,19 @@ export const RANK_ACTIONS: ReadonlySet<string> = new Set([
 /** The Rank lower actions of a row (no Pin), for the bar's menu and ⋯. */
 export const lowerActions = (ranks: Ranks | null, path: string, note: boolean): NoteAction[] => {
 	const why = ranks?.lowerOf(path) ?? null;
-	if (why) {
-		const label = "note" in why ? "Rank normally" : `Rank “${folderName(why.folder)}” normally`;
-		return [{ id: "lower-normal", label, menu: label, icon: "arrow-up-from-line", group: 2 }];
-	}
+	const normal = (label: string): NoteAction => ({
+		id: "lower-normal",
+		label,
+		menu: label,
+		icon: "arrow-up-from-line",
+		group: 2,
+	});
+	if (why) return [normal("note" in why ? "Rank normally" : `Rank “${folderName(why.folder)}” normally`)];
+	// A pinned note in a lowered folder: that folder can come back, and lowering it or a folder inside it does nothing.
+	const held = ranks?.folderHolding(path) ?? null;
 	const own = folderOf(path);
 	const top = topFolder(path);
+	const lowerable = (f: string): boolean => !!f && !(held && (f === held || f.startsWith(`${held}/`)));
 	const folder = (id: string, f: string): NoteAction => ({
 		id,
 		label: `Rank “${folderName(f)}” lower`,
@@ -39,8 +46,9 @@ export const lowerActions = (ranks: Ranks | null, path: string, note: boolean): 
 			group: 2,
 		},
 		// The note's own folder, then its top folder; one when they are the same, none at the vault's top.
-		...(own ? [folder("lower-folder", own)] : []),
-		...(top && top !== own ? [folder("lower-top", top)] : []),
+		...(lowerable(own) ? [folder("lower-folder", own)] : []),
+		...(lowerable(top) && top !== own ? [folder("lower-top", top)] : []),
+		...(held ? [normal(`Rank “${folderName(held)}” normally`)] : []),
 	];
 };
 
@@ -82,7 +90,8 @@ export const runRankAction = (keeper: RankChanges, ranks: Ranks | null, id: stri
 			keeper.lowerFolder(topFolder(path), true);
 			return true;
 		case "lower-normal": {
-			const why = ranks?.lowerOf(path) ?? null;
+			const held = ranks?.folderHolding(path) ?? null;
+			const why = ranks?.lowerOf(path) ?? (held ? { folder: held } : null);
 			if (why && "note" in why) keeper.lowerNote(path, false);
 			else if (why) keeper.lowerFolder(why.folder, false);
 			return true;

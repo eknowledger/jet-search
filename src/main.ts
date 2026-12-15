@@ -161,6 +161,8 @@ export default class JetSearchPlugin extends Plugin {
 					void this.client.call({ op: "ranks", lists: l }).catch((e: unknown) => noted("pins.send", e));
 				this.files?.setRanks(l);
 			},
+			reopened: (l) =>
+				void this.client.call({ op: "ranks", lists: l }).catch((e: unknown) => noted("pins.send", e)),
 			exists: {
 				file: (p) => !!this.app.vault.getFileByPath(p),
 				folder: (p) => !!this.app.vault.getFolderByPath(p),
@@ -722,6 +724,8 @@ export default class JetSearchPlugin extends Plugin {
 				(s().filesOcr && IMAGE_EXTENSIONS.has(ext)),
 		);
 		files.config = () => this.filesConfig();
+		// The pins and lower ranks go with the open, then only when they change.
+		files.ranks = () => this.data.settings.ranks;
 		// Scan and image search starts with the worker (never at Obsidian's start: a files search or Files turned on).
 		files.onOpened = () => this.startOcr();
 		// Find files by meaning: only with search by meaning on and its model installed.
@@ -811,7 +815,6 @@ export default class JetSearchPlugin extends Plugin {
 			legacy: s.filesFamilies.legacy === true,
 			never: s.filesNever.map((r) => r.path),
 			stemming: STEM_LANGUAGES.filter((l) => s.stemming.includes(l)),
-			ranks: s.ranks,
 		};
 	}
 

@@ -155,6 +155,8 @@ export class Search {
 	private allowedNow: ReadonlySet<string> | null = null;
 	private viewMemo: { all: Ranks; allowed: ReadonlySet<string> | null; view: Ranks | null } | null = null;
 	private normal: string[] = [];
+	/** In Best match only, sorted otherwise: the engines rank as if nothing were pinned. */
+	private plainNow = false;
 
 	constructor(
 		private readonly app: App,
@@ -224,9 +226,12 @@ export class Search {
 		const all = this.ranks();
 		const normal = all?.withinNotes(allowed) ?? [];
 		const view = all?.without(normal) ?? null;
+		// In Best match only, another order lists the plain results: the engines rank as if nothing were pinned.
+		const grouped = order === "best" || this.data().settings.ranksApply === "every";
 		this.normal = normal;
+		this.plainNow = !!view && !grouped;
 		this.allowedNow = allowed;
-		const rank = view ? (p: string): number => view.group(p) : undefined;
+		const rank = view && grouped ? (p: string): number => view.group(p) : undefined;
 		if (!text.trim() && !worded.length) {
 			// Title only with nothing typed yet: the notes it would search in, not "no notes match".
 			const every = titleOnly && !sets.length && !inScope;
@@ -236,7 +241,7 @@ export class Search {
 						? new Set(this.app.vault.getMarkdownFiles().map((f) => f.path))
 						: (allowed ?? new Set<string>()),
 					order,
-					rank && (order === "best" || this.data().settings.ranksApply === "every") ? rank : undefined,
+					rank,
 				),
 				this.status(),
 			);
@@ -343,6 +348,7 @@ export class Search {
 				allow: narrowed ? [...narrowed] : undefined,
 				...(wire.length ? { either: wire } : {}),
 				...(normal.length ? { normal } : {}),
+				...(view && !rank ? { plain: true as const } : {}),
 			});
 			if (!reply) {
 				recorder.superseded();
@@ -532,6 +538,7 @@ export class Search {
 				...(narrowed ? {} : wireScope(scope)),
 				allow: narrowed ? [...narrowed] : undefined,
 				...(normal.length ? { normal } : {}),
+				...(this.plainNow ? { plain: true as const } : {}),
 			});
 			if (!r || this.current?.text !== text) {
 				recorder.superseded();

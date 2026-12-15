@@ -43,6 +43,22 @@ describe("Pin and Rank lower as actions", () => {
 		]);
 	});
 
+	it("offers a pinned note in a lowered folder that folder back, not a lower rank that would do nothing", () => {
+		const r = ranks({ pinned: ["Archive/Moving to Lisbon/x.md"], folders: ["Archive"] });
+		expect(labels(lowerActions(r, "Archive/Moving to Lisbon/x.md", true))).toEqual([
+			"Rank this note lower",
+			"Rank “Archive” normally",
+		]);
+		const calls: string[] = [];
+		const keeper = {
+			pin: () => {},
+			lowerNote: () => {},
+			lowerFolder: (f: string, on: boolean) => calls.push(`folder ${f} ${on}`),
+		};
+		runRankAction(keeper, r, "lower-normal", "Archive/Moving to Lisbon/x.md");
+		expect(calls).toEqual(["folder Archive false"]);
+	});
+
 	it("runs them through the keeper", () => {
 		const calls: string[] = [];
 		const keeper = {

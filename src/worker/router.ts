@@ -318,7 +318,8 @@ export class Router {
 	 * Each note's group by the pins and lower ranks, with the lowered folders the search lies inside ranked
 	 * normally; undefined when nothing is pinned or lowered (the search then ranks as it always did).
 	 */
-	private rankOf(req: { normal?: string[] }): ((path: string) => number) | undefined {
+	private rankOf(req: { normal?: string[]; plain?: true }): ((path: string) => number) | undefined {
+		if (req.plain) return undefined;
 		const r = this.ranks?.without(req.normal ?? []) ?? null;
 		return r ? (p) => r.group(p) : undefined;
 	}

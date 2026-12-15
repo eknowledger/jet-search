@@ -74,6 +74,16 @@ describe("pins and lower ranks in the search worker", () => {
 		).toEqual(["Archive/First week in Lisbon.md", "Archive/Moving to Lisbon.md"]);
 	});
 
+	it("ranks plainly when asked to (In Best match only, sorted otherwise)", async () => {
+		const r = await router();
+		const plain = await ask(r, "lisbon");
+		await r.handle({
+			op: "ranks",
+			lists: { pinned: ["Resources/Earthquake.md"], notes: [], folders: ["Archive"] },
+		});
+		expect(await ask(r, "lisbon", { plain: true })).toEqual(plain);
+	});
+
 	it("follows a renamed note in the lists it holds only through the next lists sent", async () => {
 		const r = await router();
 		await r.handle({ op: "ranks", lists: { pinned: ["Projects/Race Lisbon.md"], notes: [], folders: [] } });

@@ -14,6 +14,7 @@ const keeper = (start: RankLists = NO_LISTS, files = new Set<string>(), folders 
 			saved.push(l);
 		},
 		send: (l) => sent.push(l),
+		reopened: (l) => sent.push(l),
 		exists: { file: (p) => files.has(p), folder: (p) => folders.has(p) },
 	});
 	return { k, saved, sent, lists: () => lists };
@@ -46,6 +47,7 @@ describe("the pin keeper", () => {
 		const t = keeper({ pinned: ["a.md", "gone.md"], notes: [], folders: ["Old"] }, new Set(["a.md"]));
 		t.k.opened();
 		expect(t.lists()).toEqual({ pinned: ["a.md"], notes: [], folders: [] });
+		// The lists changed: sent to every worker that runs (the files worker may hold the old ones).
 		expect(t.sent).toEqual([{ pinned: ["a.md"], notes: [], folders: [] }]);
 		// The worker slept and opened again: the lists again, not checked again.
 		t.k.opened();

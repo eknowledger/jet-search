@@ -25,6 +25,7 @@ const setup = () => {
 		lists: () => data.settings.ranks,
 		save: (l) => (data.settings.ranks = l),
 		send: () => {},
+		reopened: () => {},
 		exists: { file: () => true, folder: () => true },
 	});
 	const host = new JetHost(

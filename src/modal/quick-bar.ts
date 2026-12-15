@@ -82,7 +82,7 @@ export class QuickBar {
 		const p = this.w.pins;
 		return {
 			pinned: p.pinned(e.path),
-			lowered: p.lower(e.path)[0]?.id === "lower-normal",
+			lowered: p.lowered(e.path),
 			file: !!e.file,
 			noExplain: !this.w.explainable(),
 		};
@@ -129,6 +129,14 @@ export class QuickBar {
 			const a = quickOf(id);
 			if (!a) continue;
 			if (id === "lower") {
+				// Once lowered it reads Rank normally, and runs it.
+				const back = this.w.pins
+					.lower(e.path)
+					.find((x) => x.id === "lower-normal" && !this.w.pins.pinned(e.path));
+				if (back) {
+					m.addItem((x) => this.item(x, back, e.path));
+					continue;
+				}
 				m.addItem((x) => {
 					x.setTitle(a.label).setIcon(a.icon);
 					// Its menu beside it; where this Obsidian has no submenus, it opens at ⋯.

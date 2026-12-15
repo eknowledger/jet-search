@@ -11,8 +11,10 @@ export type KeeperDeps = {
 	lists(): RankLists;
 	/** New lists: saved with the settings. */
 	save(next: RankLists): void;
-	/** New lists, or a worker that opened without them: to the workers that run. */
+	/** New lists: to the workers that run. */
 	send(lists: RankLists): void;
+	/** The lists to the notes worker, which opened without them. */
+	reopened(lists: RankLists): void;
 	/** Whether a note or file, or a folder, is in the vault. */
 	exists: { file(path: string): boolean; folder(path: string): boolean };
 };
@@ -61,9 +63,12 @@ export class PinKeeper {
 			this.checkedOnce = true;
 			const was = this.d.lists();
 			const now = checked(was, this.d.exists);
-			if (now !== was) this.d.save(now);
+			if (now !== was) {
+				this.set(now);
+				return;
+			}
 		}
-		if (this.ranks) this.d.send(this.d.lists());
+		if (this.ranks) this.d.reopened(this.d.lists());
 	}
 
 	private set(next: RankLists): void {
