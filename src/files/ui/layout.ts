@@ -176,11 +176,12 @@ const turns = (notes: readonly Item[], files: readonly Item[], out: Item[]): voi
 export const fuse = (notes: readonly Item[], files: readonly Item[]): Item[] => {
 	const out: Item[] = [];
 	const typed = (e: Item): boolean => e.asTyped === true;
-	// Rows found without a guess: the word as typed, or one of its forms (столом for стол).
-	const sure = notes.some((e) => !e.near) || files.some((e) => !e.near);
 	// A row with only some of the words goes when a note or file has them all ("do thi": not every To-do note).
 	const full = notes.some((e) => !e.partial) || files.some((e) => !e.partial);
 	const keep = (e: Item): boolean => !(full && e.partial === true);
+	// Rows found without a guess: the word as typed, or one of its forms (столом for стол). A row that goes for
+	// holding only some of the words makes no other a guess.
+	const sure = notes.some((e) => !e.near && keep(e)) || files.some((e) => !e.near && keep(e));
 	const not = (e: Item): boolean => e.asTyped !== true && !(sure && e.near === true);
 	turns(
 		notes.filter((e) => typed(e) && keep(e)),
@@ -252,8 +253,10 @@ export const composeResults = (c: Compose): Entry[] => {
 	}
 	// Rows found only by a near spelling go when a note or file holds the words as typed (as in `fuse`).
 	const typed = (e: Entry): boolean => e.type === "item" && e.asTyped === true;
-	const sure = c.notes.some((e) => e.type === "item" && !e.dim && !e.near) || files.some((e) => !e.near);
 	const full = c.notes.some((e) => e.type === "item" && !e.dim && !e.partial) || files.some((e) => !e.partial);
+	// A row that goes for holding only some of the words makes no other a guess.
+	const kept1 = (e: { near?: boolean; partial?: boolean }): boolean => !e.near && !(full && e.partial === true);
+	const sure = c.notes.some((e) => e.type === "item" && !e.dim && kept1(e)) || files.some(kept1);
 	const near = (e: Entry): boolean =>
 		e.type === "item" && !e.dim && ((sure && e.near === true) || (full && e.partial === true));
 	// A header left with no row goes, and the notes' Searched for line moves to the next.

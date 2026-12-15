@@ -187,4 +187,15 @@ describe("a word searched with another first letter, in the list", () => {
 		expect(named.every((r) => r.asTyped !== true && r.near === true)).toBe(true);
 		expect(sections(k)[0]?.[0]).toBe("Titles");
 	});
+
+	it("ranks a name the correction matches best first, beside names the typed letters match", async () => {
+		const { s } = await vault([
+			{ path: "Projects/Kitchen Renovation/Kitchen Renovation.md", text: "A kitchen we can cook in." },
+			{ path: "Projects/Kitchen Renovation/Renovation log.md", text: "What was done each week." },
+			{ path: "Projects/Kitchen Renovation/Floor tiles.md", text: "Terracotta, kept." },
+		]);
+		const [titles] = sections(await settled(s, "itchen renovation", []));
+		expect(titles?.[0]).toBe("Titles");
+		expect(titles?.[1][0]).toBe("Projects/Kitchen Renovation/Kitchen Renovation.md");
+	});
 });

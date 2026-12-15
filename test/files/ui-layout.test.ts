@@ -186,6 +186,19 @@ describe("where files appear", () => {
 		]);
 	});
 
+	it("keeps the guessed notes when the only row as typed is a file with some of the words", () => {
+		const guessed: Entry[] = [
+			{ type: "header", label: "Results", count: 2 },
+			{ ...note("A"), near: true },
+			{ ...note("B"), near: true },
+		];
+		const some = [{ ...file("x.pdf"), asTyped: true, partial: true }];
+		for (const layout of ["block", "list"] as const) {
+			const out = composeResults({ notes: guessed, files: some, layout, phase: "ready", filesOnly: false });
+			expect([layout, keys(out).filter((k) => k.startsWith("n:"))]).toEqual([layout, ["n:A.md", "n:B.md"]]);
+		}
+	});
+
 	it("files only: one Results block, no Files line; searching and none said in the list", () => {
 		expect(keys(composeResults({ notes: [], files, layout: "block", phase: "ready", filesOnly: true }))).toEqual([
 			"header",

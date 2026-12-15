@@ -113,21 +113,30 @@ const MAX_META = 20;
 /** Frontmatter keys Tier 0 already covers (aliases, tags) or that say nothing (position, styling). */
 const SKIP_PROPERTIES = new Set(["aliases", "alias", "tags", "tag", "cssclasses", "cssclass", "position"]);
 
+/** Name hits by score alone. */
+const byScore = (a: NameHit, b: NameHit): number => b.score - a.score;
+
+/** Name hits in the names' own order: the name or alias as typed first, then score, the shorter text, the lower id. */
+const nameOrder = (a: NameHit, b: NameHit): number =>
+	Number(b.exact) - Number(a.exact) || b.score - a.score || a.text.length - b.text.length || a.id - b.id;
+
 /**
- * Name hits of several matchings, the best of each note kept, best first; with pins and lower ranks, a note's
- * group (`group`) first.
+ * Name hits of several matchings, the best of each note kept (by `order`), best first; with pins and lower
+ * ranks, a note's group (`group`) first.
  */
-const bestNames = (lists: readonly NameHit[][], group?: (h: NameHit) => number): NameHit[] => {
+const bestNames = (
+	lists: readonly NameHit[][],
+	order: (a: NameHit, b: NameHit) => number,
+	group?: (h: NameHit) => number,
+): NameHit[] => {
 	const best = new Map<number, NameHit>();
 	for (const list of lists)
 		for (const h of list) {
 			const had = best.get(h.id);
-			if (!had || h.score > had.score) best.set(h.id, h);
+			if (!had || order(h, had) < 0) best.set(h.id, h);
 		}
 	const hits = [...best.values()];
-	return (
-		group ? hits.sort((a, b) => group(a) - group(b) || b.score - a.score) : hits.sort((a, b) => b.score - a.score)
-	).slice(0, 40);
+	return hits.sort(group ? (a, b) => group(a) - group(b) || order(a, b) : order).slice(0, 40);
 };
 
 /** Every marked span of a name is a whole word of it ("Climate" in "Climate report", not "Clim"). */
@@ -381,12 +390,16 @@ export class Search {
 			if (reply.fixes?.length) {
 				const fixes = reply.fixes;
 				const chipsFixed = worded.map((c) => correctedChip(c, fixes));
+				// A name the letters as typed match too keeps that (it is no guess), with the correction's better score.
+				const sure = new Set(tier0.filter((h) => !h.near).map((h) => h.id));
 				const fixedNames = (t: string): NameHit[] =>
-					namesFor(t, chipsFixed).map((h): NameHit => ({ ...h, near: true, fixed: true }));
+					namesFor(t, chipsFixed).map((h): NameHit =>
+						sure.has(h.id) ? h : { ...h, near: true, fixed: true },
+					);
 				const texts = correctedTexts(nq.text, fixes);
 				// Only a chip's choice corrected: the text as typed, with the corrected chips.
 				if (!texts.length && worded.length) texts.push(nq.text);
-				tier0 = bestNames([tier0, ...texts.map(fixedNames)], this.groupOf(rank));
+				tier0 = bestNames([tier0, ...texts.map(fixedNames)], nameOrder, this.groupOf(rank));
 			}
 			if (checking) {
 				const hits = await filterPhrases(reply.hits, phrases, (p) => this.read(p), choicePhrases);
@@ -501,6 +514,7 @@ export class Search {
 					named(id) && w.sets.every((s) => s.has(this.pathOf.get(id) ?? ""));
 				return names.match(q, { limit: 40, allow, ...(rank ? { rank } : {}) });
 			}),
+			byScore,
 			this.groupOf(rank),
 		);
 	}
