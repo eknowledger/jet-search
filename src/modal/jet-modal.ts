@@ -984,10 +984,11 @@ export class JetModal extends Modal {
 			this.drawBanner();
 		}
 		const both = searching && this.meaningNow.mode === "both" && !answers;
-		// Pins and lower ranks: in every order, or in Best match only.
+		// Pins and lower ranks, when there are some: in every order, or in Best match only.
 		const pins = searching ? this.host.pins : undefined;
-		const grouped = !!pins && (this.sort === "best" || pins.everyOrder());
 		const view = (file: boolean) => pins?.view(file) ?? null;
+		const ranked = !!pins && (!!view(false) || !!view(true));
+		const grouped = ranked && (this.sort === "best" || !!pins?.everyOrder());
 		if (both)
 			entries = layoutBoth(
 				entries,
@@ -997,7 +998,7 @@ export class JetModal extends Modal {
 				grouped ? (xs) => inGroups(xs, view) : undefined,
 			);
 		else if (searching && this.host.sortable !== false) entries = sortEntries(entries, this.sort);
-		if (pins) entries = rankRows(entries, view, grouped);
+		if (ranked) entries = rankRows(entries, view, grouped);
 		const h = entries.findIndex((e) => e.type === "header" && !e.plain);
 		const first = entries[h];
 		if (note && first?.type === "header") entries = entries.map((e, i) => (i === h ? { ...first, note } : e));
