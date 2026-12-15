@@ -3,17 +3,17 @@
  * a row's actions, and running them through the keeper.
  */
 import type { JetSettings } from "../data";
-import type { NoteAction } from "../modal/jet-modal";
+import type { NoteAction, Sort } from "../modal/jet-modal";
 import { type QuickAction, quickOf, resolveSlots } from "../quick/pool";
 import { lowerActions, rankActions, RANK_ACTIONS, runRankAction } from "./actions";
 import type { PinKeeper } from "./keeper";
-import type { Ranks } from "./ranks";
+import { rankedIn, type Ranks } from "./ranks";
 
 export type PinsHost = {
 	/** The pins and lower ranks as the last search applied them: to a note (`file` false) or to a file. */
 	view(file: boolean): Ranks | null;
-	/** Pins and lower ranks in every order (else in Best match only). */
-	everyOrder(): boolean;
+	/** A search in this order ranks by the pins and lower ranks (else it gives the plain results). */
+	rankedIn(order: Sort): boolean;
 	/** The quick actions, slot by slot, the empty slots closed up. */
 	quick(): QuickAction[];
 	/** Pin, then Rank lower: ⌘K's rows for them. */
@@ -40,7 +40,7 @@ export const pinsHost = (d: {
 	windows: boolean;
 }): PinsHost => ({
 	view: (file) => (file ? d.filesView() : d.notesView()),
-	everyOrder: () => d.settings().ranksApply === "every",
+	rankedIn: (order) => rankedIn(order, d.settings().ranksApply),
 	quick: () =>
 		resolveSlots(d.settings().quick).flatMap((id) => {
 			const a = id ? quickOf(id) : undefined;

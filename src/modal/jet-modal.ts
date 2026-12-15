@@ -997,7 +997,7 @@ export class JetModal extends Modal {
 		const pins = searching ? this.host.pins : undefined;
 		const view = (file: boolean) => pins?.view(file) ?? null;
 		const ranked = !!pins && (!!view(false) || !!view(true));
-		const grouped = ranked && (this.sort === "best" || !!pins?.everyOrder());
+		const grouped = ranked && !!pins?.rankedIn(this.sort);
 		if (both)
 			entries = layoutBoth(
 				entries,

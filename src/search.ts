@@ -14,7 +14,7 @@ import type { Entry, Sort } from "./modal/jet-modal";
 import { type MetaField, type MetaHit, MetaIndex, type MetaNote } from "./tier0/meta";
 import { type NameHit, NameIndex } from "./tier0/names";
 import { foldWord } from "./tier0/fold";
-import { NORMAL, type Ranks } from "./pins/ranks";
+import { NORMAL, rankedIn, type Ranks } from "./pins/ranks";
 
 /**
  * The text as names are matched against it: `-word` taken out (and names holding it
@@ -227,7 +227,7 @@ export class Search {
 		const normal = all?.withinNotes(allowed) ?? [];
 		const view = all?.without(normal) ?? null;
 		// In Best match only, another order lists the plain results: the engines rank as if nothing were pinned.
-		const grouped = order === "best" || this.data().settings.ranksApply === "every";
+		const grouped = rankedIn(order, this.data().settings.ranksApply);
 		this.normal = normal;
 		this.plainNow = !!view && !grouped;
 		this.allowedNow = allowed;

@@ -11,6 +11,16 @@ export type RankLists = {
 	readonly folders: readonly string[];
 };
 
+/** Where pins and lower ranks apply: in every order (the default), or in Best match only. */
+export type RanksApply = "every" | "best";
+
+/**
+ * Whether a search in this order (the window's sort, "best" for Best match) ranks by the pins and lower
+ * ranks: always in Best match, in another order only when they apply in every order (else it gives the
+ * plain results, with no groups). The workers never see the setting: a search they rank plainly says so.
+ */
+export const rankedIn = (order: string, apply: RanksApply): boolean => order === "best" || apply === "every";
+
 /** A result's group in its section, in the order they are listed. */
 export const PINNED = 0;
 export const NORMAL = 1;

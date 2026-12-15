@@ -7,7 +7,7 @@ import { DEFAULT_TRACE_MINUTES, TRACE_MINUTES } from "./diag/trace";
 import { FAMILIES, type FamilyId, parseExts } from "./files/ui/families";
 import { HARD_MAX_FILE_MB } from "./files/pool/budget";
 import { NO_LISTS, validLists } from "./pins/lists";
-import type { RankLists } from "./pins/ranks";
+import type { RankLists, RanksApply } from "./pins/ranks";
 import { validSlots } from "./quick/pool";
 
 /**
@@ -110,7 +110,7 @@ export type JetSettings = {
 	/** Notes and files pinned first in the results, and notes and folders ranked lower. */
 	ranks: RankLists;
 	/** Pins and lower ranks in every order (the default), or in Best match only. */
-	ranksApply: "every" | "best";
+	ranksApply: RanksApply;
 	/** The quick actions on the row under the pointer, slots 1 to 4: an action, "none", or null for Jet's default. */
 	quick: Array<string | null>;
 };
