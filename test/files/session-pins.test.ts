@@ -77,8 +77,11 @@ const LISTS: RankLists = { pinned: ["Docs/d24.pdf"], notes: [], folders: ["Archi
 
 describe("files with pins and lower ranks in Best match only", () => {
 	it("keeps exactly the files the plain search keeps when sorted by date or name, and asks the worker plainly", async () => {
-		const plain = await search(null, () => "best").run("edited-new");
+		const none = search(null, () => "best");
+		const plain = await none.run("edited-new");
 		expect(plain).toEqual(HITS.slice(0, FILE_ROWS));
+		// Nothing pinned or lowered: asked as it always was.
+		expect(none.asked.at(-1)).not.toHaveProperty("plain");
 		for (const order of ["edited-new", "created-old", "title"] as const) {
 			const { run, asked } = search(LISTS, () => "best");
 			expect(await run(order)).toEqual(plain);
