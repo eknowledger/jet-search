@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
 import { findFilters } from "../src/filters/filter";
-import { type Entry, JetModal, type ModalHost, sortEntries } from "../src/modal/jet-modal";
+import { type Entry, JetModal, type ModalHost, type Sort, sortEntries } from "../src/modal/jet-modal";
+import type { PinsHost } from "../src/pins/host-pins";
 
 const item = (path: string, mtime: number, ctime: number, reasons?: string[]): Entry => ({
 	type: "item",
@@ -75,6 +76,53 @@ describe("sort", () => {
 		>[0]);
 		expect(document.querySelector(".jet-sort")?.textContent).toBe("Best match");
 		expect(document.querySelector(".jet-rsn")?.textContent).toBe("type = status-report");
+	});
+
+	it("asks again in the new order when the pins say it ranks the results otherwise, else sorts what is shown", () => {
+		const asked: Sort[] = [];
+		let again = true;
+		const host: ModalHost = {
+			placeholder: "",
+			list: (_t, paint, _s, _f, _m, order) => {
+				asked.push(order ?? "best");
+				paint(LIST);
+			},
+			open: () => {},
+			hints: () => [],
+			closed: () => {},
+			previewOn: () => false,
+			setPreviewOn: () => {},
+			copyLink: () => {},
+			insertLink: () => {},
+			create: () => {},
+			pins: {
+				view: () => null,
+				rankedIn: () => true,
+				asksAgain: () => again,
+				quick: () => [],
+			} as unknown as PinsHost,
+		};
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		m.inputEl.value = "x";
+		m.inputEl.dispatchEvent(new Event("input"));
+		asked.length = 0;
+		const pick = (title: string): void => {
+			document.querySelector<HTMLElement>(".jet-sort")?.click();
+			const menu = (Menu as unknown as { last: { items: Array<{ title: string; click: () => void }> } }).last;
+			menu.items.find((i) => i.title === title)?.click();
+		};
+		pick("Title: A → Z");
+		expect(asked).toEqual(["title"]);
+		again = false;
+		pick("Best match");
+		expect(asked).toEqual(["title"]);
+		// Sorted where it is: the rows shown, in Best match's order again.
+		expect([...document.querySelectorAll(".jet-row .jet-rt")].map((r) => r.textContent)).toEqual([
+			"Beta",
+			"Alpha",
+			"Gamma",
+		]);
 	});
 });
 

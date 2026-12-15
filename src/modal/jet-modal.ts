@@ -1079,9 +1079,11 @@ export class JetModal extends Modal {
 	}
 
 	private setSort(k: Sort): void {
+		const was = this.sort;
 		this.sort = k;
-		// Filters with no text list a window of the notes they keep: ask again in the new order.
-		if (!this.ranText.trim() && this.ranFilters.length) {
+		// Filters with no text list a window of the notes they keep, and pins in Best match only keep other
+		// results in another order: ask again in the new order.
+		if ((!this.ranText.trim() && this.ranFilters.length) || this.host.pins?.asksAgain(was, k)) {
 			this.refresh();
 			return;
 		}

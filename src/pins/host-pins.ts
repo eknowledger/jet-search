@@ -14,6 +14,11 @@ export type PinsHost = {
 	view(file: boolean): Ranks | null;
 	/** A search in this order ranks by the pins and lower ranks (else it gives the plain results). */
 	rankedIn(order: Sort): boolean;
+	/**
+	 * A change of order ranks the results otherwise (pins or lower ranks in force, in Best match only, to or
+	 * from Best match): the search is asked again, since the plain results can keep other notes and files.
+	 */
+	asksAgain(from: Sort, to: Sort): boolean;
 	/** The quick actions, slot by slot, the empty slots closed up. */
 	quick(): QuickAction[];
 	/** Pin, then Rank lower: ⌘K's rows for them. */
@@ -41,6 +46,8 @@ export const pinsHost = (d: {
 }): PinsHost => ({
 	view: (file) => (file ? d.filesView() : d.notesView()),
 	rankedIn: (order) => rankedIn(order, d.settings().ranksApply),
+	asksAgain: (from, to) =>
+		!!d.keeper.ranks && rankedIn(from, d.settings().ranksApply) !== rankedIn(to, d.settings().ranksApply),
 	quick: () =>
 		resolveSlots(d.settings().quick).flatMap((id) => {
 			const a = id ? quickOf(id) : undefined;

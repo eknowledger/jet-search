@@ -114,3 +114,20 @@ describe("pins on the empty box and in ⌘K", () => {
 		expect(host.actions(MOVING).map((a) => a.label)).toContain("Rank “Archive” normally");
 	});
 });
+
+describe("a change of order", () => {
+	it("asks again only when it changes how the results rank: lists in force, in Best match only, to or from Best match", () => {
+		const { host, data, keeper } = setup();
+		const pins = host.pins as NonNullable<typeof host.pins>;
+		data.settings.ranksApply = "best";
+		// Nothing pinned or lowered: every order ranks the same.
+		expect(pins.asksAgain("best", "title")).toBe(false);
+		keeper.pin(FIX, true);
+		expect(pins.asksAgain("best", "title")).toBe(true);
+		expect(pins.asksAgain("edited-new", "best")).toBe(true);
+		expect(pins.asksAgain("edited-new", "title")).toBe(false);
+		expect(pins.asksAgain("best", "best")).toBe(false);
+		data.settings.ranksApply = "every";
+		expect(pins.asksAgain("best", "title")).toBe(false);
+	});
+});
