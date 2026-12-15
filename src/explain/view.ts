@@ -369,7 +369,8 @@ export const noteView = (
 	if (note.holdsExcluded.length) {
 		out.head = `Left out: it has ${list(note.holdsExcluded.map((w) => quoted(n, w)))}, which the search excludes.`;
 		out.detail = "A note with an excluded word is dropped, whatever else it holds.";
-	} else if (note.rank === null && nc.shown) {
+	} else if (nc.shown && (note.rank === null || note.rank > r.list.limit)) {
+		// Listed by its name: under the text's cut (ranked lower, say) it is still on screen.
 		out.tone = "ok";
 		out.head = `Listed under "${nc.shown}", not by the text.`;
 		out.detail =

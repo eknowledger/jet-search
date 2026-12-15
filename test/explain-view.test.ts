@@ -209,6 +209,11 @@ describe("explaining a note", () => {
 		expect(noteView(ctx(), r, nc({ rank: { lower: null } })).notes[0]).toBe(
 			"Ranked lower: it comes after the other results.",
 		);
+		// Listed by its name while the text ranks it under the cut (it is lowered): listed, and why it is low.
+		const far = { ...r, note: r.note ? { ...r.note, rank: 64 } : null };
+		const named = noteView(ctx(), far, nc({ shown: "Titles", rank: { lower: "Archive" } }));
+		expect(named.head).toBe('Listed under "Titles", not by the text.');
+		expect(named.notes[0]).toBe("In Archive, ranked lower: it comes after the other results.");
 		// Not listed: nothing said of the pin.
 		const out = noteView(ctx(), words("walnut kiosk", "Journal/Lunch.md"), nc({ rank: { pinned: true } }));
 		expect(out.notes.join(" ")).not.toMatch(/Pinned/);
