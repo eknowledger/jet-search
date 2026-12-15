@@ -55,6 +55,7 @@ describe("Open in background on a row found through an either-or chip", () => {
 		const lists: Array<{ text: string; filters: Filter[] }> = [];
 		const asked: Array<[string, OpenAt | undefined]> = [];
 		const closed: Array<{ text: string; opened: boolean; filters: Filter[] }> = [];
+		const opened: Array<[string, string]> = [];
 		const host: ModalHost = {
 			placeholder: "Search notes…",
 			list: (text, paint, _scope, filters = []) => {
@@ -65,7 +66,7 @@ describe("Open in background on a row found through an either-or chip", () => {
 					item("Grout receipt.md"),
 				]);
 			},
-			open: () => {},
+			open: (p, how) => void opened.push([p, how]),
 			hints: () => [
 				["↵", "Open"],
 				["⌘↵", "New tab"],
@@ -95,7 +96,7 @@ describe("Open in background on a row found through an either-or chip", () => {
 		};
 		const m = new JetModal(new App() as never, host);
 		m.open();
-		return { m, lists, asked, closed };
+		return { m, lists, asked, closed, opened };
 	};
 	const EITHER: Filter = { kind: "either", choices: [{ text: "invoice" }, { text: "receipt" }] };
 
@@ -142,6 +143,43 @@ describe("Open in background on a row found through an either-or chip", () => {
 		expect(chips()).toEqual([]);
 		expect(lists.at(-1)?.filters).toEqual([]);
 		expect(mark("Tiler invoice")).toBe("Opened");
+	});
+
+	it("still makes a chip with ⇥ after a row was opened in the background", () => {
+		const { m, lists } = rig();
+		type(m, "kitchen");
+		background(m);
+		type(m, "kitchen invoice or receipt");
+		press(m, "Tab");
+		expect(chips()).toEqual(["invoiceorreceipt"]);
+		expect(lists.at(-1)?.filters).toEqual([EITHER]);
+		expect(mark("Tiler invoice")).toBe("Opened");
+	});
+
+	it("lets the first Esc let go of a selected chip, and the next one close", () => {
+		const { m } = rig();
+		type(m, "kitchen invoice or receipt");
+		press(m, "Tab");
+		background(m);
+		m.inputEl.setSelectionRange(0, 0);
+		press(m, "Backspace");
+		expect($(".jet-fchip")?.hasClass("is-selected")).toBe(true);
+		press(m, "Escape");
+		expect(m.isOpen).toBe(true);
+		expect($(".jet-fchip")?.hasClass("is-selected")).toBe(false);
+		expect(chips()).toEqual(["invoiceorreceipt"]);
+		press(m, "Escape");
+		expect(m.isOpen).toBe(false);
+	});
+
+	it("opens a row in a new window with the chip on: Jet closes and remembers the chip", () => {
+		const { m, opened, closed } = rig();
+		type(m, "kitchen invoice or receipt");
+		press(m, "Tab");
+		press(m, "Enter", ["Mod", "Alt", "Shift"]);
+		expect(opened).toEqual([["Tiler invoice.md", "window"]]);
+		expect(m.isOpen).toBe(false);
+		expect(closed.at(-1)).toEqual({ text: "kitchen", opened: true, filters: [EITHER] });
 	});
 
 	it("shows the Background hint right after Open while the box offers another chip", () => {
@@ -323,6 +361,17 @@ describe("Open in background on a search of a scope alone, with nothing typed", 
 		h = hints();
 		expect(h).toContain("⌘⇧↵Background");
 		expect(h).toContain("⌘⇧EExplain");
+	});
+
+	it("marks the row with the explanation open, which stays open on it", async () => {
+		const { m, behind } = rig();
+		press(m, "e", ["Mod", "Shift"]);
+		await wait();
+		expect($(".jet-modal")?.classList.contains("is-explaining")).toBe(true);
+		background(m);
+		expect(behind).toEqual(["Pilot.md"]);
+		expect(mark("Pilot")).toBe("Opened");
+		expect($(".jet-modal")?.classList.contains("is-explaining")).toBe(true);
 	});
 
 	it("still explains the scope from ⌘K after a row was opened in the background", async () => {
