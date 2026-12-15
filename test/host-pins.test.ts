@@ -152,3 +152,17 @@ describe("Explain in Best match only", () => {
 		expect(asked.map((r) => r.plain)).toEqual([true, false, false]);
 	});
 });
+
+describe("the order the window sorts by, in Best match only", () => {
+	it("reaches the files search, so it can ask plainly", () => {
+		const { host } = setup();
+		const orders: unknown[] = [];
+		host.filesSearch = {
+			api: { on: () => true },
+			run: (...args: unknown[]) => orders.push(args[7]),
+		} as never;
+		host.list("boiler", () => {}, undefined, [], undefined, "title");
+		host.list("boiler", () => {}, undefined, [], undefined, "best");
+		expect(orders).toEqual(["title", "best"]);
+	});
+});
