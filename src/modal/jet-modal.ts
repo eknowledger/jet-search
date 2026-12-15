@@ -2335,7 +2335,7 @@ export class JetModal extends Modal {
 			this.footerExplain();
 			return;
 		}
-		const hints: Array<[string, string, (() => void)?]> = this.ac
+		const hints: Array<[string, string]> = this.ac
 			? [
 					["↑↓", "Choose value"],
 					[this.lab("accept"), "Accept"],
@@ -2370,18 +2370,18 @@ export class JetModal extends Modal {
 			if (at >= 0) hints.splice(at + 1, 0, [this.lab("background"), "Background"]);
 		}
 		// Help, last: a click on it opens it too.
-		if (!this.ac && this.help) hints.push([...this.help.entry()]);
+		const entry = !this.ac ? this.help?.entry() : undefined;
 		// The same hints as already shown: nothing to draw again (and a bar that was slid stays where it is).
-		const sig = hints.map((h) => `${h[0]}\u0000${h[1]}`).join("\u0001");
+		const sig = [...hints, ...(entry ? [entry] : [])].map((h) => `${h[0]}\u0000${h[1]}`).join("\u0001");
 		if (sig === this.footSig) return;
 		this.footSig = sig;
-		this.showHints(hints, true);
+		this.showHints(hints, true, entry);
 	}
 
 	/** Show these hints in the footer, with the settings button or without it. */
-	private showHints(keys: ReadonlyArray<Hint>, settings: boolean): void {
+	private showHints(keys: ReadonlyArray<Hint>, settings: boolean, last?: Hint): void {
 		this.footEl.toggleClass("no-settings", !settings);
-		this.hints.set(keys);
+		this.hints.set(keys, last);
 	}
 
 	/** The footer's settings button and its popover, after the key hints (made once). */

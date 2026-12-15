@@ -141,4 +141,18 @@ describe("the key hints bar", () => {
 		expect(run).toHaveBeenCalledOnce();
 		expect(track.querySelectorAll<HTMLElement>(".jet-ht")[0]?.getAttribute("role")).toBeNull();
 	});
+
+	it("keeps the last hint from one set to the next: made once, its words changed in place", () => {
+		const { bar, track } = rig();
+		const run = vi.fn();
+		bar.set([["↵", "Open"]], ["⌃", "Help", run]);
+		const help = track.lastElementChild;
+		bar.set([["⌘↵", "New tab"]], ["⌃", "Close help", run]);
+		expect(track.lastElementChild).toBe(help);
+		expect(help?.textContent).toBe("⌃Close help");
+		(help as HTMLElement).click();
+		expect(run).toHaveBeenCalledOnce();
+		bar.set([["Esc", "Close"]]);
+		expect([...track.children]).not.toContain(help);
+	});
 });
