@@ -1,3 +1,5 @@
+import { LOWER, PINNED } from "../pins/ranks";
+
 /**
  * Note vectors in the worker: one int8 vector per note (unit length × 127), its mtime, and a flat
  * scan for the nearest (1,500 notes × 256 numbers: well under a millisecond). Kept with the index in
@@ -62,8 +64,13 @@ export class Vectors {
 		this.dirty = true;
 	}
 
-	/** The `k` nearest notes to a unit vector, best first; only `allow`ed notes when given. */
-	nearest(q: Float32Array, k: number, allow?: (path: string) => boolean): Near[] {
+	/**
+	 * The `k` nearest notes to a unit vector, best first; only `allow`ed notes when given. `rank`: each note's
+	 * group by the pins and lower ranks (0 pinned, 2 lower). Every note is near a question in some measure,
+	 * so a pin only puts a note first among the nearest, never adds one; the notes ranked lower come after
+	 * every other note, so they leave the room to the others before the nearest are kept.
+	 */
+	nearest(q: Float32Array, k: number, allow?: (path: string) => boolean, rank?: (path: string) => number): Near[] {
 		const all: Near[] = [];
 		for (const [path, { v }] of this.byPath) {
 			if (!v || (allow && !allow(path))) continue;
@@ -71,7 +78,13 @@ export class Vectors {
 			for (let j = 0; j < this.dim; j++) s += (q[j] ?? 0) * (v[j] ?? 0);
 			all.push({ path, score: s / 127 });
 		}
-		return all.sort((a, b) => b.score - a.score).slice(0, k);
+		if (!rank) return all.sort((a, b) => b.score - a.score).slice(0, k);
+		const group = new Map(all.map((n) => [n, rank(n.path)] as const));
+		const g = (n: Near): number => group.get(n) as number;
+		const kept = all
+			.sort((a, b) => Number(g(a) === LOWER) - Number(g(b) === LOWER) || b.score - a.score)
+			.slice(0, k);
+		return [...kept.filter((n) => g(n) === PINNED), ...kept.filter((n) => g(n) !== PINNED)];
 	}
 
 	save(): SavedVectors {

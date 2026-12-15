@@ -36,7 +36,8 @@ export const fuse = (
 	words: WordScores,
 	scan: Scan,
 	limit: number,
-	opts: { weight?: number; allow?: (fileId: number) => boolean } = {},
+	/** `lower`: a file ranked lower, kept only after every other file (a pin only reorders what is kept). */
+	opts: { weight?: number; allow?: (fileId: number) => boolean; lower?: (fileId: number) => boolean } = {},
 ): Fused[] => {
 	const w = opts.weight ?? MEANING_WEIGHT;
 	const N = Math.max(1, words.files, words.scores.size);
@@ -51,24 +52,31 @@ export const fuse = (
 	const sm = scan.sd || 1;
 	const closeness = scan.scoreOf ?? ((id: number) => scan.of(id)?.score);
 	// The best `limit`, kept sorted (worst last); only they are looked at in full.
-	const top: Array<{ id: number; score: number }> = [];
+	const top: Array<{ id: number; score: number; low: boolean }> = [];
 	const seen = new Set<number>();
+	const lower = opts.lower;
 	const consider = (id: number): void => {
 		if (seen.has(id)) return;
 		seen.add(id);
 		const ws = words.scores.get(id) ?? 0;
 		const c = closeness(id);
 		const score = (ws - mw) / sw + (c === undefined ? 0 : (w * (c - scan.mean)) / sm);
+		const low = lower ? lower(id) : false;
 		const worst = top[top.length - 1];
-		if (top.length >= limit && worst && (score < worst.score || (score === worst.score && id > worst.id))) return;
+		if (
+			top.length >= limit &&
+			worst &&
+			(low !== worst.low ? low : score < worst.score || (score === worst.score && id > worst.id))
+		)
+			return;
 		if (opts.allow && !opts.allow(id)) return;
 		let i = top.length;
 		while (i > 0) {
-			const x = top[i - 1] as { id: number; score: number };
-			if (x.score > score || (x.score === score && x.id < id)) break;
+			const x = top[i - 1] as { id: number; score: number; low: boolean };
+			if (x.low !== low ? !x.low : x.score > score || (x.score === score && x.id < id)) break;
 			i--;
 		}
-		top.splice(i, 0, { id, score });
+		top.splice(i, 0, { id, score, low });
 		if (top.length > limit) top.pop();
 	};
 	for (const id of words.scores.keys()) consider(id);

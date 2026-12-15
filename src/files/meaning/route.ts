@@ -5,6 +5,7 @@
  * a query, the stats, and a clear.
  */
 import type { Query } from "../../engine/query";
+import { LOWER } from "../../pins/ranks";
 import { type MeaningModel, unpackModel } from "../../meaning/model";
 import type { DocEngine, DocHit, DocQueryOptions } from "../engine/engine";
 import { kindCode, kindName } from "../readers/kinds";
@@ -27,6 +28,8 @@ export type MeaningQuery = {
 	/** false: words only. */
 	meaning?: boolean;
 	seq?: number;
+	/** Pins and lower ranks: a file's group (2: ranked lower, kept after every other file before the cut). */
+	rank?: (fileId: number) => number;
 };
 
 export class MeaningRoute {
@@ -162,7 +165,11 @@ export class MeaningRoute {
 			? engine.query(parsed, opts)
 			: { hits: [] as DocHit[], terms: [] as string[] };
 		const byId = new Map(words.hits.map((h) => [h.fileId, h] as const));
-		const fused = fuse({ files: engine.size, scores }, scan, q.limit, { allow });
+		const rank = q.rank;
+		const fused = fuse({ files: engine.size, scores }, scan, q.limit, {
+			allow,
+			...(rank ? { lower: (id: number) => rank(id) === LOWER } : {}),
+		});
 		const hits: DocHitOut[] = [];
 		let last: number | null = null;
 		for (const f of fused) {

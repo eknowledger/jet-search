@@ -94,6 +94,7 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 			if (req.config.legacy !== undefined) await r.setLegacy(req.config.legacy);
 			if (req.config.never !== undefined) await r.setNever(req.config.never);
 			if (req.config.stemming !== undefined) r.engine.configure({ stemming: req.config.stemming });
+			if (req.config.ranks !== undefined) r.setRanks(req.config.ranks);
 			return { ok: true };
 		case "docs:skipped":
 			return r.skipped();
@@ -121,6 +122,7 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 				seq: req.seq,
 				meaning: req.meaning,
 				...(req.either?.length ? { either: req.either } : {}),
+				...(req.normal?.length ? { normal: req.normal } : {}),
 			});
 		case "docs:meaning":
 			return r.meaning.set(req.model);

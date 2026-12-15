@@ -3,6 +3,7 @@ import type { RawNote } from "../engine/fields";
 import type { WordsExplanation } from "../engine/explain";
 import type { Hit } from "../engine/jet-engine";
 import type { MeaningExplanation } from "../meaning/explain";
+import type { RankLists } from "../pins/ranks";
 
 /**
  * Messages between the main thread and the search worker. Every request carries
@@ -17,6 +18,12 @@ export type EitherWire = Array<Array<{ text?: string; paths?: string[] }>>;
 /** Where a request looks: one scope's notes, or several scopes' (any of them, or all of them with `scopeAll`). */
 export type WireScope = { scope?: string | string[]; scopeAll?: true };
 
+/**
+ * The lowered folders a search lies wholly inside (a scope or `path:` filter within one): ranked normally
+ * for it, since lowering everything would change nothing. Sent only when there are some.
+ */
+export type WireNormal = { normal?: string[] };
+
 export type Request =
 	/** Open the vault's saved index, if any. */
 	| { op: "open"; vaultId: string; stemming: string[] }
@@ -27,6 +34,8 @@ export type Request =
 	| { op: "upsert"; notes: RawNote[] }
 	| { op: "delete"; paths: string[] }
 	| { op: "rename"; from: string; to: string }
+	/** The pinned notes and the notes and folders ranked lower: sent when they change, and when the worker opens. */
+	| { op: "ranks"; lists: RankLists }
 	/**
 	 * `scope`: only that scope's notes (its set, below), or any of several scopes' (all of them with `scopeAll`);
 	 * `allow`: only these paths; `either`: the chips beside the text.
@@ -41,6 +50,7 @@ export type Request =
 			scope?: string | string[];
 			scopeAll?: true;
 			either?: EitherWire;
+			normal?: string[];
 	  }
 	| { op: "mtimes" }
 	/** No results: the closest spelling the vault uses, and how many notes it finds. */
@@ -77,6 +87,7 @@ export type Request =
 			allow?: string[];
 			scope?: string | string[];
 			scopeAll?: true;
+			normal?: string[];
 	  }
 	/**
 	 * Why a search lists what it does, and why one note (`path`) is where it is or not there. Only asked for;
@@ -93,6 +104,7 @@ export type Request =
 			scope?: string | string[];
 			scopeAll?: true;
 			either?: EitherWire;
+			normal?: string[];
 	  }
 	/**
 	 * Answers (experiment): where a question's answer is looked for: the first `k` notes by its content

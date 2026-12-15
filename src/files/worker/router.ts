@@ -34,6 +34,7 @@ import { FIRST_SCRIPT_LETTER, type FoundLang, LanguageCount } from "../ocr/detec
 import { MeaningRoute } from "../meaning/route";
 import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackText } from "./textstore";
 import { timers, wait } from "./timers";
+import { Ranks, type RankLists } from "../../pins/ranks";
 
 /**
  * The doc worker's logic, without the Worker object (tests drive it directly): the files table and
@@ -217,6 +218,8 @@ const statOf = (row: FileRow) => ({ fileId: row.id, path: row.path, kind: row.ki
 export class DocRouter {
 	readonly engine = new DocEngine();
 	private readonly rows = new Map<number, FileRow>();
+	/** The pins and lower ranks the window sent; null: nothing pinned or lowered. */
+	private ranks: Ranks | null = null;
 	private readonly byPath = new Map<string, FileRow>();
 	private readonly urls = new Map<string, string>();
 	private manifest: Manifest = { version: DOC_INDEX_VERSION, segments: [], dead: [], nextFile: 1, nextSegment: 1 };
@@ -1261,6 +1264,7 @@ export class DocRouter {
 			seq?: number;
 			meaning?: boolean;
 			either?: ReadonlyArray<readonly string[]>;
+			normal?: readonly string[];
 		} = {},
 	): Promise<DocQueryReply> {
 		// A file name typed with its extension ("CITATION.bib"): the name's words, in the files with that extension.
@@ -1338,6 +1342,8 @@ export class DocRouter {
 			meaning?: boolean;
 			/** Either-or chips: each one's words (a file has no tags or properties for a chip's filters). */
 			either?: ReadonlyArray<readonly string[]>;
+			/** The lowered folders the search lies wholly inside: ranked normally for it. */
+			normal?: readonly string[];
 		} = {},
 	): DocQueryReply {
 		const t = this.d.now();
@@ -1350,7 +1356,18 @@ export class DocRouter {
 					opts.either.map((chip) => chip.map((w) => ({ text: w }))),
 				)
 			: parseQuery(words);
-		const mq = { text, words, limit: opts.limit ?? 50, kinds: opts.kinds, meaning: opts.meaning, seq: opts.seq };
+		const ranks = this.ranks?.without(opts.normal ?? []) ?? null;
+		const rows = this.rows;
+		const rank = ranks ? (id: number) => ranks.group(rows.get(id)?.path ?? "") : undefined;
+		const mq = {
+			text,
+			words,
+			limit: opts.limit ?? 50,
+			kinds: opts.kinds,
+			meaning: opts.meaning,
+			seq: opts.seq,
+			...(rank ? { rank } : {}),
+		};
 		const m = this.meaning.on
 			? this.meaning.query(mq, this.engine, q, (id) => this.rows.get(id), this.d.now)
 			: null;
@@ -1361,6 +1378,7 @@ export class DocRouter {
 			limit: opts.limit ?? 50,
 			...(kinds ? { kinds } : {}),
 			...(isQuestion(text) ? { anyWord: true } : {}),
+			...(rank ? { rank } : {}),
 		});
 		const hits: DocHitOut[] = [];
 		for (const h of r.hits) {
@@ -1597,6 +1615,11 @@ export class DocRouter {
 		for (const r of this.rows.values())
 			if (r.state !== "queued" && r.state !== "reading") out.push([r.path, r.mtime]);
 		return out;
+	}
+
+	/** The pins and lower ranks the window keeps: the next search ranks by them. */
+	setRanks(lists: RankLists): void {
+		this.ranks = Ranks.of(lists);
 	}
 
 	/**
