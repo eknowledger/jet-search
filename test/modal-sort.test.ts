@@ -22,6 +22,8 @@ const LIST: Entry[] = [
 	item("Alpha.md", 1, 3, ["type = status-report"]),
 	item("Gamma.md", 2, 2),
 ];
+const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
+	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const titles = (e: Entry[]) => e.filter((x) => x.type === "item").map((x) => (x as { title: string }).title);
 
 describe("sort", () => {
@@ -178,6 +180,27 @@ describe("sort, with only an unfinished filter in the box", () => {
 		>[0]);
 		expect(lists.length).toBe(asked + 1);
 		expect(lists.at(-1)).toEqual(["", ["prop"], "best"]);
+	});
+
+	it("without a scope, an unfinished filter alone has nothing to explain, as an empty box has not", async () => {
+		const { m, type, asked } = setup();
+		type("tag:wal");
+		const hints = () => [...document.querySelectorAll(".jet-ft .jet-ht")].map((h) => h.textContent).join(" ");
+		expect(hints()).not.toContain("Explain");
+		press(m, "e", ["Mod", "Shift"]);
+		await new Promise((r) => setTimeout(r, 30));
+		expect(asked).toHaveLength(0);
+		type("tag:wal budget");
+		expect(hints()).toContain("Explain");
+	});
+
+	it("explains the filters the list ran with, those still held as text for the or offer too", async () => {
+		const { m, type, lists, asked } = setup();
+		type("#garden or #home budget");
+		expect(lists.at(-1)?.slice(0, 2)).toEqual(["or budget", ["tag", "tag"]]);
+		press(m, "e", ["Mod", "Shift"]);
+		await new Promise((r) => setTimeout(r, 30));
+		expect(asked.at(-1)).toMatchObject({ text: "or budget", filters: 2 });
 	});
 
 	it("a word typed is a search: sorted as chosen", () => {

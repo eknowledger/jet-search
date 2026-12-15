@@ -668,7 +668,7 @@ export class JetModal extends Modal {
 						text: this.ranText,
 						mode,
 						scope: this.ranScope,
-						filters: [...this.filters],
+						filters: [...this.ranFilters],
 						sort: this.sort,
 						path: note?.path ?? null,
 						name: note?.name ?? "",
@@ -2217,7 +2217,7 @@ export class JetModal extends Modal {
 				{ words: "By meaning", meaning: "Both", both: "By words" }[this.meaningNow.mode],
 			]);
 		// ⌘⇧E, whenever there is a search to explain.
-		if (!this.ac && this.host.explain && this.explainable(text))
+		if (!this.ac && this.host.explain && this.explainable())
 			hints.splice(Math.min(4, hints.length), 0, [this.lab("explain"), "Explain"]);
 		if (!this.ac) this.nth?.hint(hints, this.lab("open"));
 		// The same hints as already shown: nothing to draw again (and a bar that was slid stays where it is).
@@ -2763,11 +2763,12 @@ export class JetModal extends Modal {
 	}
 
 	/**
-	 * There is a search to explain: words in the box, a filter, or a scope the list ran in (a scope alone lists
-	 * its notes). The key, the ⌘K action and the footer's hint all ask this; it reads state the window already has.
+	 * There is a search to explain: words or a filter the list ran with, or a scope it ran in (a scope alone lists
+	 * its notes). An unfinished filter alone is nothing typed, as the list has it. The key, the ⌘K action and the
+	 * footer's hint all ask this; it reads state the window already has.
 	 */
-	private explainable(text: string): boolean {
-		return !!text.trim() || this.filters.length > 0 || this.ranScope !== undefined;
+	private explainable(): boolean {
+		return !nothingTyped(this.ranText, this.ranFilters) || this.ranScope !== undefined;
 	}
 
 	private toggleExplain(): void {
@@ -2777,7 +2778,7 @@ export class JetModal extends Modal {
 			this.closeExplain();
 			return;
 		}
-		if (!this.explainable(this.inputEl.value)) return;
+		if (!this.explainable()) return;
 		const e = this.entries[this.selected];
 		const { mode, both } = this.explainMode();
 		this.modalEl.addClass("is-explaining");
