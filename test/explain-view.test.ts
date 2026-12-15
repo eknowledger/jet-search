@@ -197,6 +197,23 @@ describe("explaining a note", () => {
 		expect(moved?.rows.map((r) => r[0]?.text)).toContain("Edited 3 days ago");
 	});
 
+	it("says why a listed note sits where it does: pinned, or ranked lower by its folder or by itself", () => {
+		const r = words("walnut kiosk", "Projects/Walnut kiosk pilot.md");
+		const pinned = noteView(ctx(), r, nc({ name: "Walnut kiosk pilot", rank: { pinned: true } }));
+		expect(pinned.notes[0]).toBe("Pinned: it comes first in its section.");
+		const low = noteView(ctx(), r, nc({ name: "Walnut kiosk pilot", rank: { lower: "Archive" } }));
+		expect(low.notes[0]).toBe("In Archive, ranked lower: it comes after the other results.");
+		expect(viewLines(noteView(ctx(), r, nc({ rank: { lower: "Archive" } }), tagNames()))).toContain(
+			"In folder#1, ranked lower: it comes after the other results.",
+		);
+		expect(noteView(ctx(), r, nc({ rank: { lower: null } })).notes[0]).toBe(
+			"Ranked lower: it comes after the other results.",
+		);
+		// Not listed: nothing said of the pin.
+		const out = noteView(ctx(), words("walnut kiosk", "Journal/Lunch.md"), nc({ rank: { pinned: true } }));
+		expect(out.notes.join(" ")).not.toMatch(/Pinned/);
+	});
+
 	it("says a note with only some of the words is left out because others hold them all", () => {
 		const v = noteView(ctx(), words("walnut kiosk", "Projects/Kiosk rollout.md"), nc());
 		expect(v.tone).toBe("warn");

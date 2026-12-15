@@ -254,6 +254,7 @@ export default class JetSearchPlugin extends Plugin {
 				ensureMeaning: () => this.feeder.ensureMeaning(),
 				progress: () => this.feeder.progress,
 				excluded: () => this.data.settings.exclude,
+				ranks: () => this.pins.ranks,
 			}),
 		);
 		this.host.inNote = () => this.openInNote("");
