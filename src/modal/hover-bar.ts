@@ -27,10 +27,12 @@ const ICON_PX = 22;
 
 /**
  * The quick actions at the right of the result row under the pointer, then ⋯. One element for the whole
- * list, its icons made once (when the window opens with these quick actions) and moved over the row; on
- * a hover only what differs from row to row changes (Pin or Unpin, and the actions that do not apply,
- * hidden with one class). Absolute in the list, so it scrolls with it. It shows only after the pointer
- * really moves, and anything else that takes over hides it.
+ * list, its icons made once (when the window opens with these quick actions) and moved into the first line
+ * of the row under the pointer, where CSS places it: nothing is measured, so a move never makes the browser
+ * lay the list out. On a hover only what differs from row to row changes (Pin or Unpin, and the actions
+ * that do not apply, hidden with one class). A repaint refills the row and takes the bar out with it; it
+ * comes back on the next move. It shows only after the pointer really moves, and anything else that
+ * takes over hides it.
  */
 export class HoverBar {
 	readonly el: HTMLElement;
@@ -54,7 +56,9 @@ export class HoverBar {
 		private readonly act: BarActions,
 		moreLabel: string,
 	) {
+		// Made in the list's own document (a pop-out's), and held apart until a row takes it.
 		this.el = list.createDiv({ cls: "jet-hbar is-hidden" });
+		this.el.remove();
 		// The row under the bar keeps this much room for it.
 		list.style.setProperty("--jet-hbar-w", `${(slots.length + 1) * ICON_PX + 4}px`);
 		const icons = this.el.createDiv({ cls: "jet-hb-in", attr: { role: "toolbar", "aria-label": "Quick actions" } });
@@ -93,17 +97,13 @@ export class HoverBar {
 	show(row: HTMLElement, i: number, r: BarRow): void {
 		const l1 = row.querySelector<HTMLElement>(".jet-l1");
 		if (!l1) return;
-		// Read before the row's room changes: its first line, where the icons go.
-		const top = l1.offsetTop;
-		const height = l1.offsetHeight;
 		if (this.row !== row) {
 			this.row?.removeClass("has-hbar");
 			row.addClass("has-hbar");
 		}
 		this.row = row;
 		this.i = i;
-		this.el.style.top = `${top}px`;
-		this.el.style.height = `${height}px`;
+		if (this.el.parentElement !== l1) l1.append(this.el);
 		const was = this.drawn;
 		if (this.pin && was?.pinned !== r.pinned) {
 			setIcon(this.pin, r.pinned ? "pin-off" : "pin");

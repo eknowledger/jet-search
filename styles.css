@@ -84,17 +84,18 @@
 }
 
 .jet-list {
-	position: relative; /* the quick actions bar is placed over its row, and scrolls with the list */
 	flex: 1;
 	min-width: 0;
 	overflow-y: auto;
 	padding: 6px 8px 8px;
 }
 
-/* The quick actions: one bar, at the right of the first line of the row under the pointer. Bare icons. */
+/* The quick actions: one bar, in the first line of the row under the pointer, at its right. Bare icons. */
 .jet-hbar {
 	position: absolute;
-	right: 18px; /* the list's padding and the row's */
+	top: 0;
+	right: 0;
+	bottom: 0;
 	z-index: 2;
 	display: flex;
 	align-items: center;
@@ -128,6 +129,7 @@
 }
 
 .jet-row.has-hbar .jet-l1 {
+	position: relative;
 	padding-right: var(--jet-hbar-w, 70px);
 }
 
