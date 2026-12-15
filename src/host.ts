@@ -127,15 +127,17 @@ export class JetHost implements ModalHost {
 	readonly placeholder = "Search notes…";
 
 	/**
-	 * Help for the search syntax: from what Jet already holds (the property keys as last worked out, the
-	 * scopes), never a new pass over the vault. The tab it was last on is kept while Obsidian runs.
+	 * Help for the search syntax and the tip: from what Jet already holds (the property keys as last worked
+	 * out, the scopes), never a new pass over the vault. The tab it was last on is kept while Obsidian runs.
 	 */
 	readonly help: NonNullable<ModalHost["help"]> = {
 		property: () => {
 			const keys = this.filterSets?.held();
 			return keys ? pickProperty(keys.values()) : null;
 		},
+		known: (key) => this.filterSets?.held()?.has(key.toLowerCase()) ?? false,
 		scopes: () => (this.scopeAccess?.all() ?? []).map((s) => s.name),
+		tip: () => this.data().settings.syntaxTip,
 		tab: "words",
 	};
 

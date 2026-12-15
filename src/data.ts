@@ -74,6 +74,8 @@ export type JetSettings = {
 	persistFilters: boolean;
 	/** Offer the property key a misspelt one is close to; on by default. */
 	fixKeys: boolean;
+	/** A tip above the key hints for the piece of search syntax at the caret; on by default. */
+	syntaxTip: boolean;
 	/** How long a trace runs (minutes), for the button, the command and the next start. */
 	traceMinutes: number;
 	/** Record a trace from the next time Obsidian starts (it clears itself when that has started). */
@@ -136,6 +138,7 @@ export const DEFAULT_SETTINGS: JetSettings = {
 	answers: true,
 	persistFilters: false,
 	fixKeys: true,
+	syntaxTip: true,
 	traceMinutes: DEFAULT_TRACE_MINUTES,
 	traceNextStart: false,
 	files: false,
@@ -257,6 +260,7 @@ export const normalizeData = (raw: unknown): JetData => {
 		answers: s.answers !== false,
 		persistFilters: typeof s.persistFilters === "boolean" ? s.persistFilters : DEFAULT_SETTINGS.persistFilters,
 		fixKeys: s.fixKeys !== false,
+		syntaxTip: s.syntaxTip !== false,
 		traceMinutes: (TRACE_MINUTES as readonly unknown[]).includes(s.traceMinutes)
 			? (s.traceMinutes as number)
 			: DEFAULT_TRACE_MINUTES,

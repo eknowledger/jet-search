@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App, TFile } from "obsidian";
 import JetSearchPlugin from "../src/main";
-import { goTo, tabOf } from "./settings-ui";
+import { normalizeData } from "../src/data";
+import { goTo, rowNamed, tabOf } from "./settings-ui";
 
 const tabs: Array<{ hide(): void }> = [];
 afterEach(() => {
@@ -71,5 +72,21 @@ describe("the help key in Keys in Jet", () => {
 		expect([...el.querySelectorAll(".jet-set-keymsg")].map((m) => m.textContent).join(" ")).toContain(
 			"A tap of ⌃ is also your double tap",
 		);
+	});
+});
+
+describe("the tip setting", () => {
+	it("is on by default, kept off once turned off", () => {
+		expect(normalizeData(null).settings.syntaxTip).toBe(true);
+		expect(normalizeData({ settings: { syntaxTip: false } }).settings.syntaxTip).toBe(false);
+	});
+
+	it("is a switch in Keys in Jet, next to the keys the hints show", async () => {
+		const { plugin, tab } = await loaded();
+		const row = rowNamed(goTo(tab, "open"), "Show a tip for the syntax at the caret");
+		const sw = row?.querySelector<HTMLElement>('[data-key="syntaxTip"]');
+		expect(sw?.classList.contains("is-enabled")).toBe(true);
+		sw?.click();
+		expect(plugin.data.settings.syntaxTip).toBe(false);
 	});
 });

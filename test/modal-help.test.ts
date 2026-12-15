@@ -18,7 +18,7 @@ const LIST = [item("Kitchen Renovation.md"), item("Floor tiles.md"), item("Budge
 const rig = (over: Partial<ModalHost> = {}) => {
 	const asked: string[] = [];
 	let preview = true;
-	const help = { property: () => "status", scopes: () => [] };
+	const help = { property: () => "status", known: (k: string) => k === "status", scopes: () => [], tip: () => true };
 	const host: ModalHost = {
 		placeholder: "Search notes…",
 		list: (t, paint) => {
@@ -82,6 +82,7 @@ describe("help for the search syntax", () => {
 		const m = open(host);
 		type(m, "kitchen");
 		expect($(".jet-hp")).toBeNull();
+		expect($(".jet-tip")).toBeNull();
 		expect(m.tapped("Control")).toBe(true);
 		expect($(".jet-hp")).not.toBeNull();
 	});
@@ -275,5 +276,46 @@ describe("help for the search syntax", () => {
 		type(m, "kitchen");
 		expect(m.tapped("Control")).toBe(false);
 		expect(hints().some((h) => h?.endsWith("Help"))).toBe(false);
+	});
+});
+
+describe("the tip for the syntax at the caret", () => {
+	it("says what the piece at the caret does, above the hint strip, and ends with ⌃ Help", () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "kitchen -draft");
+		const tip = $(".jet-tip");
+		expect(tip?.getAttribute("aria-live")).toBe("polite");
+		expect(tip?.textContent).toBe("-draftleaves out notes with the word draft⌃Help");
+		expect(tip?.nextElementSibling?.classList.contains("jet-ft")).toBe(true);
+	});
+
+	it("goes on a plain word and comes back in a piece of syntax", () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "kitchen -draft");
+		m.inputEl.setSelectionRange(3, 3);
+		m.inputEl.dispatchEvent(new MouseEvent("click"));
+		expect($(".jet-tip")?.classList.contains("is-hidden")).toBe(true);
+		m.inputEl.setSelectionRange(10, 10);
+		m.inputEl.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight" }));
+		expect($(".jet-tip")?.classList.contains("is-hidden")).toBe(false);
+	});
+
+	it("turned off: no tip, and nothing is looked up", () => {
+		let looked = 0;
+		const { host } = rig();
+		host.help = {
+			...(host.help as NonNullable<ModalHost["help"]>),
+			known: () => {
+				looked++;
+				return false;
+			},
+			tip: () => false,
+		};
+		const m = open(host);
+		type(m, "status:dr");
+		expect($(".jet-tip")).toBeNull();
+		expect(looked).toBe(0);
 	});
 });

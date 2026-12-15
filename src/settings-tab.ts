@@ -186,6 +186,8 @@ export class JetSettingTab extends PluginSettingTab {
 				return s.persistFilters;
 			case "fixKeys":
 				return s.fixKeys;
+			case "syntaxTip":
+				return s.syntaxTip;
 			case "exclude":
 				return s.exclude.join("\n");
 			default:
@@ -381,6 +383,9 @@ export class JetSettingTab extends PluginSettingTab {
 				break;
 			case "fixKeys":
 				s.fixKeys = value === true;
+				break;
+			case "syntaxTip":
+				s.syntaxTip = value === true;
 				break;
 			case "files":
 				s.files = value === true;
@@ -795,7 +800,7 @@ export class JetSettingTab extends PluginSettingTab {
 			icon: "keyboard",
 			name: "Keys in Jet",
 			desc: "The keys inside the search window. Click a key to change it; ↺ puts its default back. A key another action already uses is refused, with which one. The hints in the window follow.",
-			aliases: "shortcut hotkey keyboard help syntax",
+			aliases: "shortcut hotkey keyboard help syntax tip",
 		});
 		this.button(c.row, "Reset all", () => {
 			s.keys = {};
@@ -859,6 +864,14 @@ export class JetSettingTab extends PluginSettingTab {
 				cls: "jet-set-keymsg",
 				text: `A tap of ${comboLabel(map.help)} is also your double tap (${tapLabel(s.tapKey) ?? ""}), so help opens only from the hint strip. Change one of them.`,
 			});
+		this.toggle(
+			settingRow(
+				o,
+				"Show a tip for the syntax at the caret",
+				`One line above the hints says what the piece at the caret does (-draft, #tag, edited:7d), with ${keyText(map.help)} for help.`,
+			),
+			"syntaxTip",
+		);
 	}
 
 	/**

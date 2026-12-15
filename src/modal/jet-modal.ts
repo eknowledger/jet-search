@@ -11,6 +11,7 @@ import { type Hint, HintBar } from "./hint-strip";
 import type { NthMod } from "../keys/nth";
 import { NthRows } from "./nth-rows";
 import { HelpPane } from "./help-pane";
+import { TipLine } from "./tip-line";
 import type { HelpTab } from "../help/syntax";
 import { type Candidate, ExplainPane, type Mode as ExplainMode } from "./explain-pane";
 import { highlight } from "./format";
@@ -400,12 +401,19 @@ export type ModalHost = {
 	 * modifier (null or absent: not set). Absent: the defaults, and ⇧⇧.
 	 */
 	keys?(): { map: KeyMap; tap: string | null; nth?: NthMod | null };
-	/** Help for the search syntax (its key); it reads only what Jet already holds. Absent (search in this note): none. */
+	/**
+	 * Help for the search syntax (its key) and the tip for the syntax at the caret. Each reads only what Jet
+	 * already holds. Absent (search in this note): neither.
+	 */
 	help?: {
 		/** A property key your notes use, from the keys Jet already holds; null when it holds none. */
 		property(): string | null;
+		/** Whether your notes use this property key (from the keys Jet already holds). */
+		known(key: string): boolean;
 		/** Your scopes' names, the first ones first. */
 		scopes(): string[];
+		/** The tip under the list is on (your setting). */
+		tip(): boolean;
 		/** The tab help opens on: the one last used while Obsidian runs. */
 		tab: HelpTab;
 	};
@@ -527,6 +535,8 @@ export class JetModal extends Modal {
 	private helpPane: HelpPane | null = null;
 	/** Help has the keys (1–4, ←→, ↑↓, ↵ Try); typing in the box gives them back. */
 	private helpKeys = false;
+	/** The tip for the syntax at the caret, above the hint strip; its line is made at the first tip. */
+	private tipLine: TipLine | null = null;
 	private readonly bodyEl: HTMLElement;
 	/** The text, scope and filters the last list was asked for: what an explanation explains. */
 	private ranText = "";
@@ -1290,6 +1300,7 @@ export class JetModal extends Modal {
 		const f = this.host.filters;
 		const v = this.inputEl.value;
 		const caret = this.inputEl.selectionStart ?? v.length;
+		this.tipNow(v, caret);
 		const c = f ? f.complete(v, caret, this.whereArg(), this.filters) : null;
 		const piece = c ? v.slice(c.from, c.to) : null;
 		if (!c || piece === this.acClosedFor) {
@@ -1521,9 +1532,8 @@ export class JetModal extends Modal {
 	private placeTints(): void {
 		const o = this.orOffer;
 		// The joining word of a scope offer is tinted too.
-		const t = this.typing;
-		const op = t.op && ((this.chip && t.suggest?.join) || t.pair) ? [t.op] : [];
-		const at = [...(o?.tints ?? []), ...op];
+		const op = this.scopeOp();
+		const at = [...(o?.tints ?? []), ...(op ? [op] : [])];
 		const raw = this.inputEl.value;
 		at.forEach(([from, to], i) => {
 			let el = this.tintEls[i];
@@ -1537,6 +1547,12 @@ export class JetModal extends Modal {
 			el.style.width = `${this.textWidth(raw.slice(from, to)) + 6}px`;
 		});
 		for (let i = at.length; i < this.tintEls.length; i++) this.tintEls[i]?.addClass("is-hidden");
+	}
+
+	/** Where the word joining scopes is in the text, while one is offered (it is tinted, as an operator). */
+	private scopeOp(): [number, number] | null {
+		const t = this.typing;
+		return t.op && ((this.chip && t.suggest?.join) || t.pair) ? t.op : null;
 	}
 
 	/** ⌘F or the filter icon: the bar (Title only, In, Type, Tags, Edited, + Filter, Clear). */
@@ -3159,6 +3175,21 @@ export class JetModal extends Modal {
 			],
 			true,
 		);
+	}
+
+	/** The tip for the piece at the caret, when it is on. */
+	private tipNow(text: string, caret: number): void {
+		const h = this.host.help;
+		if (!h) return;
+		if (!h.tip()) {
+			this.tipLine?.hide();
+			return;
+		}
+		this.tipLine ??= new TipLine(this.contentEl, this.footEl, {
+			key: (a) => this.lab(a),
+			help: () => this.toggleHelp(),
+		});
+		this.tipLine.update(text, caret, { known: (k) => h.known(k), scopeOp: this.scopeOp() });
 	}
 
 	// ── The ⌘K panel ──────────────────────────────────

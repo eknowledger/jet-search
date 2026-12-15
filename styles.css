@@ -3017,7 +3017,8 @@ table.jet-set-keys {
 .jet-hp-ex kbd,
 .jet-hp-try kbd,
 .jet-hp-note kbd,
-.jet-hp-k kbd {
+.jet-hp-k kbd,
+.jet-tip kbd {
 	display: inline-grid;
 	place-items: center;
 	box-sizing: border-box;
@@ -3110,6 +3111,67 @@ table.jet-set-keys {
 }
 
 .jet-ht[role="button"]:hover {
+	color: var(--text-normal);
+}
+
+/* The tip for the syntax at the caret: one muted line above the hint strip; the list's view is a line shorter. */
+.jet-tip {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 30px;
+	padding: 0 14px 0 18px;
+	border-top: 1px solid var(--background-modifier-border);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.jet-tip.is-hidden {
+	display: none;
+}
+
+.jet-tip-i {
+	display: inline-flex;
+	color: var(--text-faint);
+}
+
+.jet-tip-i svg {
+	width: 13px;
+	height: 13px;
+}
+
+.jet-tip-x {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.jet-tip-p {
+	font-size: 13px;
+	color: var(--text-normal);
+}
+
+.jet-tip-s b {
+	font-weight: 500;
+	color: var(--text-normal);
+}
+
+.jet-tip-end {
+	margin-left: auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	color: var(--text-faint);
+	cursor: pointer;
+}
+
+.jet-tip-end:hover {
 	color: var(--text-normal);
 }
 
