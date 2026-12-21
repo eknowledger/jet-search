@@ -45,10 +45,14 @@ export type ChoiceIn = { text?: string; set?: number };
 /** The most words the chips of one query may bring, and the most choices: each is a bit of a 32-bit mask. */
 export const EITHER_MAX = 32;
 
-/** The phrases a choice's text quotes, closed quotes only, as `parseQuery` trims them. */
+/**
+ * The phrases a choice's text quotes, closed quotes only, as `parseQuery` trims them; a " inside a Hebrew
+ * abbreviation (דו"ח) is part of the word, as `parseQuery` reads it.
+ */
 const quoted = (text: string): string[] => {
 	const out: string[] = [];
-	for (const m of text.matchAll(/"([^"]*)"/gu)) {
+	if (!text.includes('"')) return out;
+	for (const m of hebrewAbbreviations(text).matchAll(/"([^"]*)"/gu)) {
 		const p = (m[1] ?? "").trim();
 		if (p) out.push(p);
 	}
