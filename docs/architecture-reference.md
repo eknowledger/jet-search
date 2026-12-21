@@ -1300,7 +1300,7 @@ If `open` is moved off Enter, the modal also registers a plain Enter that only r
 * **Counting.** The rows counted are the result rows (`item` entries) at least half in view, from the top, nine at most. The Files line at the top of the list is `pinned`: what scrolls under it is out of view. The first row in view is found by halving the range, as the rows are in order.
 * **Numbers.** Each counted row's `.jet-l2` gets `data-nth` (`⌃3`); the stylesheet draws it as a keycap at the end of the line (`::after`), with `+N more` and *Already open* kept beside it. A phone shows none, as it shows no hints; the keys still work there with a keyboard.
 * **When it counts.** Rows drawn again are numbered at once from the last count, with nothing read, so the numbers come in the frame that draws the rows. After that frame, when the window is idle (`requestIdleCallback`, 150 ms at the latest), it reads the rows' places in one pass and writes only the numbers that changed. A scroll is counted once it has stopped (no scroll for 90 ms), a change of size through a `ResizeObserver`, and the banner coming or going on its own. A new search starts from the top. A key press counts first, so it opens what is in view at that moment.
-* **The hint.** `⌃1–9 Open 1–9`, right after Open's hint, except while a value list is open.
+* **The hint.** `⌃1–9 Open 1–9`, after Open's hint (and Background's, when it shows), except while a value list is open.
 
 #### The double-tap detector
 

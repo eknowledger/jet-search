@@ -149,7 +149,7 @@ Ctrl / ⌘ + K on *Kitchen Renovation*.
 | 1 | **Its key** | ⌃1 opens the top result in view as Enter does: the same tab rules, including going to the tab where it is already open, and a file at its page. ⌃2 opens the next, up to ⌃9. The selected row stays as it was. |
 | 2 | **Not counted** | Headers and the Files line have no number: ⌃1 is the first result under them. |
 | 3 | **The last in view** | ⌃8 here: the next row is more than half out of view, so it has no number. Scroll and the numbers follow once the list stops: ⌃1 is always the top row you can see, and a row gone under the Files line is not counted. |
-| 4 | **⌃1–9 Open 1–9** | The hint, right after Open's, while the keys are set; not while a list of values is open. |
+| 4 | **⌃1–9 Open 1–9** | The hint, after Open's (and Background's), while the keys are set; not while a list of values is open. |
 
 They count the same in the files' own block and in one list. In the note's actions (Ctrl / ⌘ + K) and in a
 list of values they do nothing, and a digit without the modifier types as usual. On a phone or tablet they
