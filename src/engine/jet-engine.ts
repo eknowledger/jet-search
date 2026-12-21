@@ -493,7 +493,7 @@ export class JetEngine implements SearchEngine {
 					bits.sets[d] = (bits.sets[d] as number) | (1 << j);
 				}
 			// The notes of a choice with words: only the notes its words may already hold.
-			if (plan && bits)
+			if (plan?.withDocs && bits)
 				for (const [j, d] of plan.withDocs[p] ?? [])
 					if (s.qStamp[d] === s.q) bits.sets[d] = (bits.sets[d] as number) | (1 << j);
 			// Exclusions: notes with an excluded word are dropped.
@@ -616,7 +616,11 @@ export class JetEngine implements SearchEngine {
 		let leadMask = 0;
 		for (let i = 0; i < either.lead && i < n; i++) leadMask |= wordBit[i] as number;
 		const setDocs: Array<Array<[number, number]>> = Array.from({ length: nParts }, () => []);
-		const withDocs: Array<Array<[number, number]>> = Array.from({ length: nParts }, () => []);
+		const withDocs: Array<Array<[number, number]>> | null = chips.some((chip) =>
+			chip.some((c) => c.words && c.set >= 0),
+		)
+			? Array.from({ length: nParts }, () => [])
+			: null;
 		const segAt = new Map(this.segs.map((sp, i) => [sp, i] as const));
 		const delta = this.delta;
 		let deltaAt: Map<string, number> | null = null;
@@ -624,7 +628,7 @@ export class JetEngine implements SearchEngine {
 			for (const c of chip) {
 				if (c.set < 0) continue;
 				// A choice with words: its notes only mark what the words found.
-				const to = c.words ? withDocs : setDocs;
+				const to = c.words && withDocs ? withDocs : setDocs;
 				for (const path of sets[c.set] ?? []) {
 					const at = this.ids.get(path);
 					if (at) {
@@ -923,8 +927,8 @@ type Plan = {
 	free: number;
 	/** Per part, the notes of each choice without words: [the choice's bit, the note]. */
 	setDocs: Array<Array<[number, number]>>;
-	/** Per part, the notes of each choice with words: [the choice's bit, the note]. */
-	withDocs: Array<Array<[number, number]>>;
+	/** Per part, the notes of each choice with words: [the choice's bit, the note] (null: no such choice). */
+	withDocs: Array<Array<[number, number]>> | null;
 };
 
 const chipBits = (n: number): NonNullable<Scratch["bits"]> => ({
