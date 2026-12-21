@@ -117,6 +117,11 @@ describe("what full boolean search does not run", () => {
 		expect(plan(`${typed} (${typed} ${words(27)} or zz)`)).toBe("too-many");
 	});
 
+	it("is not too large when choices only share their words", () => {
+		const shared = Array.from({ length: 20 }, (_, i) => `w${i}x`).join(" ");
+		expect(plan(`kiosk or (${shared} (hazel or walnut))`).startsWith("text")).toBe(true);
+	});
+
 	it("puts no limit on a chip of filters only, which the window works out", () => {
 		const tags = Array.from({ length: 40 }, (_, i) => `#t${i}`).join(" or ");
 		expect(plan(`kitchen (${tags})`).startsWith('text "kitchen "')).toBe(true);

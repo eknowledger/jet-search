@@ -90,7 +90,9 @@ export const withEither = (q: Query, chips: ReadonlyArray<ReadonlyArray<ChoiceIn
 				choices++;
 				continue;
 			}
-			if (lead.length + p.words.filter((w) => !q.words.includes(w)).length > EITHER_MAX) continue;
+			// Each word counts once: a word typed, or brought by a choice before, takes no new place.
+			if (lead.length + p.words.filter((w) => !q.words.includes(w) && !lead.includes(w)).length > EITHER_MAX)
+				continue;
 			for (const [k, v] of p.forms ?? []) forms.set(k, v);
 			const words = p.words.map(at);
 			// A quoted phrase in a choice: the caller keeps the notes whose text holds it.

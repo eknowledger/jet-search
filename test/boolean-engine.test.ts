@@ -104,10 +104,19 @@ describe("a choice of words and notes", () => {
 			new Set(["All.md", "Lamp.md"]),
 		);
 	});
+
 	it("reads a quote inside a Hebrew abbreviation as part of the word, not a phrase", () => {
 		const q = withEither(parseQuery(""), [[{ text: 'דו"ח מע"מ' }, { text: "lamp" }]]);
 		expect(q.either?.chips[0]?.[0]?.phrases).toBeUndefined();
 		const r = withEither(parseQuery(""), [[{ text: 'דו"ח "floor tiles"' }, { text: "lamp" }]]);
 		expect(r.either?.chips[0]?.[0]?.phrases).toEqual(["floor tiles"]);
+	});
+
+	it("counts a word once against the limit, however many choices share it", () => {
+		const shared = Array.from({ length: 20 }, (_, i) => `w${i}x`).join(" ");
+		const q = withEither(parseQuery(""), [
+			[{ text: "x" }, { text: `${shared} b` }, { text: `${shared} c` }, { text: `${shared} d` }],
+		]);
+		expect(q.either?.chips[0]).toHaveLength(3);
 	});
 });
