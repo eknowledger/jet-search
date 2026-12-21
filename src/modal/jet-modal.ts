@@ -1052,7 +1052,8 @@ export class JetModal extends Modal {
 					: [e],
 			);
 		// After a search's first paint, a file never lands above the selected row: it joins below it.
-		if (this.paintedSeq === this.listSeq) entries = keepBelowSelection(entries, this.entries, this.selectedKey);
+		const later = this.paintedSeq === this.listSeq;
+		if (later) entries = keepBelowSelection(entries, this.entries, this.selectedKey);
 		this.paintedSeq = this.listSeq;
 		this.entries = entries;
 		this.statusEl.setText(status);
@@ -1060,7 +1061,9 @@ export class JetModal extends Modal {
 		let sel = this.selectedKey ? entries.findIndex((e) => keyOf(e) === this.selectedKey) : -1;
 		if (sel < 0) sel = entries.findIndex(selectable);
 		this.render();
-		this.select(sel, false);
+		// Only under the Ranked lower line can a late file land above the selected row (it stays above the
+		// line): the row, moved down, is kept in view.
+		this.select(sel, later && underLowerLine(entries, sel));
 	}
 
 	/**
@@ -3203,6 +3206,15 @@ export const keyOf = (e: Entry): string | null =>
 						: e.type === "more"
 							? `m:${e.group}`
 							: null;
+
+/** The row at `i` is under the Ranked lower line. */
+const underLowerLine = (entries: readonly Entry[], i: number): boolean => {
+	for (let k = i - 1; k >= 0; k--) {
+		const e = entries[k];
+		if (e?.type === "header" && e.lower) return true;
+	}
+	return false;
+};
 
 /** A header's count as drawn: "3", "3 files", "2 so far". */
 const countWords = (n: number, unit?: "file" | "so far"): string =>

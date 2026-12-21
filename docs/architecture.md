@@ -293,7 +293,7 @@ The order of the list:
 * Rows already on screen are the same rows in the same order in the next paint; new rows go below. Excerpts arrive as a second paint of the same rows.
 * The selection is a key (the note's path, or a file's path and page), not a row number, so the same row is selected again after a paint.
 * If you moved the selection, a later paint does not take it back to the first row.
-* After a search's first paint, a file row may sit above the selected row only if it was there already (`keepBelowSelection`), and a row never crosses the *Ranked lower* line at the end.
+* After a search's first paint, a file row may sit above the selected row only if it was there already (`keepBelowSelection`), and a row never crosses the *Ranked lower* line at the end. So with a lowered row selected, a late file that is not lowered lands above the line, above the row; the row is then kept in view.
 
 **Stale answers are dropped at several layers.** Each worker skips a query when a newer one is queued. Each client returns `null` unless the reply is for its latest sequence number. `Search` checks that the box still holds the same text after any slow side path (phrase reads, meaning, answers), and the files search drops an answer for an older run. The modal ignores a paint from an older `list()` call, or after it closed. Each guards a different timing; none is the only one.
 
@@ -470,7 +470,7 @@ A rule is only a rule if something fails when it breaks. The ones that matter mo
 | A keystroke paints the names before it asks the notes worker, and the files never hold that paint more than 6 ms | `Search.list`, `JOIN_MS`; a same-frame search test, the "notes' first paint and the files" tests |
 | A note appears once in a list | the `shown` set; a search test |
 | Only the newest query's reply is painted | `seq` in each worker, each client, `Search`, the files search and the modal |
-| The selection follows the row, not the row number, and no file lands above it after the first paint, nor across the *Ranked lower* line | `selectedKey`, `keepBelowSelection`; modal tests, two random-paint layout tests |
+| The selection follows the row, not the row number; after the first paint no file lands above it (one under the *Ranked lower* line excepted, kept in view), and none crosses that line | `selectedKey`, `keepBelowSelection`; modal tests, two random-paint layout tests |
 | Nothing at Obsidian start: no read, no worker, no listener; with Files off nothing for files at all | `main.test.ts` |
 | No network except the model and OCR downloads, and only after you confirm | `MeaningConfirm` and `OcrConfirm` before their installs; only the two `install.ts` files call `requestUrl` |
 | A downloaded OCR pack is the pinned one | `checkManifest`, `checkFile`; the packs tests |

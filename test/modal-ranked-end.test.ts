@@ -225,13 +225,21 @@ describe("the Ranked lower section, at the end of Jet's window", () => {
 		state.layout = "list";
 		put(m, "shopping");
 		while (selected() !== "Old shopping") press(m, "ArrowDown");
+		const scrolled: string[] = [];
+		const was = HTMLElement.prototype.scrollIntoView;
+		HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+			scrolled.push(this.querySelector(".jet-rt")?.textContent ?? "");
+		};
 		state.files = [file(PLAN), file(RECEIPT)];
 		draw();
+		HTMLElement.prototype.scrollIntoView = was;
 		const got = list();
 		const line = got.findIndex((r) => r.startsWith("# Ranked lower"));
 		expect(got.indexOf("Floor plan")).toBeLessThan(line);
 		expect(got.indexOf("Receipt")).toBeGreaterThan(got.indexOf("Old shopping"));
 		expect(selected()).toBe("Old shopping");
+		// Pushed down by the file above the line, the selected row is kept in view.
+		expect(scrolled).toEqual(["Old shopping"]);
 	});
 
 	it("the number keys count the rows in view, the line skipped", () => {
