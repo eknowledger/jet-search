@@ -445,6 +445,8 @@ describe("the tip for the syntax at the caret", () => {
 		const m = open(host);
 		expect($(".jet-tip-say")).toBeNull();
 		expect($(".jet-tip")).toBeNull();
+		// Not even the object that will draw it: the box is still empty.
+		expect((m as unknown as { help: { tip: unknown } }).help.tip).toBeNull();
 		type(m, "k");
 		expect($(".jet-tip-say")?.textContent).toBe("");
 		expect($(".jet-tip")).toBeNull();

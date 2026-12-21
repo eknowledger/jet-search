@@ -238,6 +238,8 @@ export class HelpControl {
 			this.tip?.hide();
 			return;
 		}
+		// Nothing typed yet (Jet just opened): nothing to make.
+		if (!this.tip && !text) return;
 		this.tip ??= new TipLine(this.w.content, this.w.foot, {
 			helpKey: () => this.w.helpKey(),
 			key: (a) => this.w.key(a),
