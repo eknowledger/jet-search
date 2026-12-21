@@ -424,6 +424,16 @@ describe("the tip for the syntax at the caret", () => {
 		expect(said()).toBe("-draft · leaves out notes with the word draft");
 	});
 
+	it("opening Jet makes nothing for the tip; the first keystroke makes its status line, empty", () => {
+		const { host } = rig();
+		const m = open(host);
+		expect($(".jet-tip-say")).toBeNull();
+		expect($(".jet-tip")).toBeNull();
+		type(m, "k");
+		expect($(".jet-tip-say")?.textContent).toBe("");
+		expect($(".jet-tip")).toBeNull();
+	});
+
 	it("other kinds of words in the same piece: drawn again, and right", () => {
 		const { host } = rig();
 		const m = open(host);

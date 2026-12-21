@@ -62,10 +62,11 @@ export class TipLine {
 	private pieceW: Words | null = null;
 	private saidW: Words | null = null;
 	/**
-	 * Read out politely: what the tip says, when it is new. It is made empty with the line's first use and never
-	 * hidden, so a screen reader hears the first tip, and a tip that comes back after a plain word.
+	 * Read out politely: what the tip says, when it is new. It is made empty at the first keystroke (nothing is
+	 * made when Jet opens) and never hidden, so a screen reader hears the first tip, and a tip that comes back
+	 * after a plain word.
 	 */
-	private readonly sayEl: HTMLElement;
+	private sayEl: HTMLElement | null = null;
 	private shown = false;
 	/** The piece last looked up (where it starts, its text and what the tip depends on). */
 	private last: string | null = null;
@@ -77,13 +78,14 @@ export class TipLine {
 		/** The line goes right before this (the hint strip). */
 		private readonly before: HTMLElement,
 		private readonly io: TipIo,
-	) {
-		this.sayEl = createSpan({ cls: "jet-sr jet-tip-say", attr: { role: "status", "aria-live": "polite" } });
-		parent.insertBefore(this.sayEl, before);
-	}
+	) {}
 
 	/** The caret is at `caret` in `text`, in the piece `at`; `scopeOp` is where a word joining scopes is. */
 	update(text: string, caret: number, at: Piece, scopeOp: readonly [number, number] | null): void {
+		if (!this.sayEl && text) {
+			this.sayEl = createSpan({ cls: "jet-sr jet-tip-say", attr: { role: "status", "aria-live": "polite" } });
+			this.parent.insertBefore(this.sayEl, this.before);
+		}
 		if (!mayTip(at.piece, text)) {
 			this.hide();
 			return;
@@ -116,7 +118,7 @@ export class TipLine {
 		this.said = null;
 		if (!this.shown) return;
 		this.el?.addClass("is-hidden");
-		this.sayEl.setText("");
+		this.sayEl?.setText("");
 		this.shown = false;
 	}
 
@@ -128,7 +130,7 @@ export class TipLine {
 		if (about === this.said) return;
 		this.said = about;
 		const words = (runs: readonly Run[]): string => runs.map((r) => r[1]).join("");
-		this.sayEl.setText(`${words(piece)} · ${words(said)}`);
+		this.sayEl?.setText(`${words(piece)} · ${words(said)}`);
 	}
 
 	private made(): void {
