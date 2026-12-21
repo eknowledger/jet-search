@@ -3064,10 +3064,10 @@ export class JetModal extends Modal {
 		this.pointerHeld = this.pointerAt;
 		// The order changed on purpose: no file is held below the selection.
 		this.paintedSeq = -1;
-		// A search's rows are grouped again; the empty box is listed again (its Pinned section).
-		if (this.inputEl.value.trim() || this.filters.length)
+		// A search's rows are grouped again; the recents (nothing to search for) are listed again (their Pinned section).
+		if (!nothingTyped(this.ranText, this.ranFilters)) {
 			this.paint(this.lastEntries, this.statusEl.textContent ?? "");
-		else {
+		} else {
 			const seq = this.listSeq;
 			this.host.list(
 				"",

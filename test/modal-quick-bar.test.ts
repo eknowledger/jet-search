@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, Platform, type Scope, tooltips } from "obsidian";
+import { findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import { normalizeData } from "../src/data";
 import { PinKeeper } from "../src/pins/keeper";
@@ -331,6 +332,47 @@ describe("the quick actions on the row under the pointer", () => {
 		expect(document.querySelector(".jet-row.is-selected .jet-rt")?.textContent).toBe(
 			"A short history of the Lisbon earthquake of 1755",
 		);
+		click(icon("pin"));
+		expect(document.querySelector(".jet-h")?.textContent).toBe("Today");
+	});
+
+	it("pins on the recents an unfinished filter lists: the Pinned section follows, as on the empty box", () => {
+		const { host, keeper } = fakeHost();
+		const recents = (): Entry[] => {
+			const pinned = keeper.ranks?.pinned(QUAKE) ?? false;
+			return [
+				...(pinned ? [{ type: "header", label: "Pinned" } as Entry, item(QUAKE, { pinned: true })] : []),
+				{ type: "header", label: "Today" },
+				...(pinned ? [] : [item(QUAKE)]),
+				item(RACE),
+			];
+		};
+		const asked: string[] = [];
+		const list = host.list;
+		host.list = (t, paint, ...rest) => {
+			asked.push(t);
+			return t.trim() ? list(t, paint, ...rest) : paint(recents());
+		};
+		host.filters = {
+			find: (t) => findFilters(t, () => true),
+			values: () => [],
+			tags: () => [],
+			keys: () => [],
+			scopes: () => [],
+			complete: () => null,
+			fix: () => null,
+			preview: () => [],
+		};
+		const m = open(host, "");
+		// An unfinished filter is not searched for: the box lists the recents.
+		m.inputEl.value = "tag:wal";
+		m.inputEl.setSelectionRange(7, 7);
+		m.inputEl.dispatchEvent(new Event("input"));
+		expect(asked.at(-1)).toBe("");
+		hover(rowOf("A short history of the Lisbon earthquake of 1755"));
+		click(icon("pin"));
+		expect(titles()[0]).toBe("📌 A short history of the Lisbon earthquake of 1755");
+		expect(document.querySelector(".jet-h")?.textContent).toBe("Pinned");
 		click(icon("pin"));
 		expect(document.querySelector(".jet-h")?.textContent).toBe("Today");
 	});
