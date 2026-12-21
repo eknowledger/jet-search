@@ -248,6 +248,11 @@ describe("joiners", () => {
 		expect(tree("#x -a or b")).toBe("or(and([#x], -a), b)");
 	});
 
+	it("are not turned on by a piece still being typed", () => {
+		expect(tokens("to be or not to be #h", CTX, { from: 21, to: 21 })).toBe("to be or:offer not to be …[#h]");
+		expect(tokens("to be or not to be #h")).toBe("to be or:on not to be [#h]");
+	});
+
 	it("inside quotes, are words", () => {
 		expect(tokens('"rock and roll" #home')).toBe('"rock and roll" [#home]');
 	});

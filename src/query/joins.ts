@@ -21,7 +21,8 @@ export const settle = (tokens: Token[]): void => {
 	for (const t of tokens) {
 		if (t.t === "close") depth = Math.max(0, depth - 1);
 		t.depth = depth;
-		if (depth === 0 && (t.t === "piece" || t.t === "open")) structured = true;
+		// A piece still being typed is nothing yet: it turns no joiner on.
+		if (depth === 0 && ((t.t === "piece" && t.finished) || t.t === "open")) structured = true;
 		if (t.t === "open") depth++;
 	}
 	for (let k = 0; k < tokens.length; k++) {
