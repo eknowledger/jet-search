@@ -1,0 +1,152 @@
+/**
+ * How Jet reads the search, for the line under the box, pure: what must hold, then the words that only rank. One
+ * model for both styles of the line, the icons and the sentence, so they always agree; the sentence is drawn
+ * here, the icons by the box. Also the words alone, for search by meaning and the preview.
+ */
+import { filterLabel } from "../filters/filter";
+import type { Node, Read, Reading } from "./types";
+
+/** The kinds of term, each with its own icon. */
+export type TermKind = "scope" | "tag" | "date" | "property" | "word" | "path" | "link" | "title" | "kind" | "ext";
+
+/**
+ * One term: its kind, the key word the sentence says (`tagged`, `in`, `edited`, `status`), and its value. An icon
+ * says the kind; `keyOnIcon`: the key is still needed beside it (edited or created, which property).
+ */
+export type Term = {
+	t: "term";
+	kind: TermKind;
+	key: string;
+	value: string;
+	keyOnIcon: boolean;
+	/** A word as typed: a phrase keeps its quotes here, not in `value`. */
+	text?: string;
+	phrase?: true;
+	/** An `and`/`or` read as a word, until ⇥ joins with it. */
+	offer?: true;
+};
+
+export type Say = Term | { t: "and" | "or"; items: Say[] };
+
+/**
+ * `must`: what a note must have, joined by and; `ranked`: the words at the top, which only rank. `whole`: the search
+ * is one or-choice or group, so `must` is a single part not joined to anything.
+ */
+export type Readout = { must: Say[]; ranked: Term[]; whole: boolean };
+
+const termOf = (r: Reading): Term => {
+	if (r.t === "scope")
+		return { t: "term", kind: "scope", key: "in", value: r.scopes[0]?.name ?? "", keyOnIcon: false };
+	const f = r.filter;
+	const [head, value] = filterLabel(f);
+	switch (f.kind) {
+		case "tag":
+			return { t: "term", kind: "tag", key: "tagged", value, keyOnIcon: false };
+		case "edited":
+		case "created":
+			return { t: "term", kind: "date", key: head, value, keyOnIcon: true };
+		case "prop":
+			return { t: "term", kind: "property", key: head, value, keyOnIcon: true };
+		case "path":
+			return { t: "term", kind: "path", key: head, value, keyOnIcon: false };
+		case "links":
+		case "haslink":
+			return { t: "term", kind: "link", key: head, value, keyOnIcon: false };
+		case "title":
+			return { t: "term", kind: "title", key: head, value, keyOnIcon: false };
+		case "kind":
+		case "ext":
+			return { t: "term", kind: f.kind, key: head, value, keyOnIcon: false };
+		default:
+			return { t: "term", kind: "property", key: head, value, keyOnIcon: true };
+	}
+};
+
+const wordTerm = (n: Extract<Node, { t: "word" }>): Term => {
+	const phrase = n.text.startsWith('"');
+	return {
+		t: "term",
+		kind: "word",
+		key: "",
+		value: phrase ? n.text.replace(/^"|"$/gu, "") : n.text,
+		keyOnIcon: false,
+		text: n.text,
+		...(phrase ? { phrase: true as const } : {}),
+		...(n.offer ? { offer: true as const } : {}),
+	};
+};
+
+const sayOf = (n: Node): Say => {
+	switch (n.t) {
+		case "word":
+			return wordTerm(n);
+		case "piece":
+			return termOf(n.read);
+		case "group":
+			return sayOf(n.e);
+		case "and":
+			return { t: "and", items: n.all.map(sayOf) };
+		case "or":
+			return { t: "or", items: n.alts.map(sayOf) };
+	}
+};
+
+export const readout = (r: Read): Readout | null => {
+	const tree = r.tree;
+	if (!tree) return null;
+	if (tree.t === "or" || tree.t === "group") return { must: [sayOf(tree)], ranked: [], whole: true };
+	const must: Say[] = [];
+	const ranked: Term[] = [];
+	for (const n of tree.t === "and" ? tree.all : [tree]) {
+		if (n.t === "word") ranked.push(wordTerm(n));
+		else must.push(sayOf(n));
+	}
+	return { must, ranked, whole: false };
+};
+
+/** A part in words; inside an and an or is in brackets, and inside an or an and. */
+const words = (s: Say, within?: "and" | "or"): string => {
+	if (s.t === "term") return s.kind === "word" ? `“${s.value}”` : `${s.key} ${s.value}`.trim();
+	const joined = s.items.map((x) => words(x, s.t)).join(` ${s.t} `);
+	return within && within !== s.t ? `(${joined})` : joined;
+};
+
+/** What the first finished miss says, and the fix ⇥ would write. */
+export const missOf = (r: Read): { says: string; fix?: string } | null => {
+	for (const t of r.tokens) {
+		if (t.t !== "piece" || !t.finished || t.read.t !== "miss") continue;
+		const typed = r.text.slice(t.from, t.to).replace(/\s+/gu, " ");
+		const says = t.read.of === "scope" ? `“${typed}” isn't a scope` : `“${typed}” isn't a date Jet reads`;
+		return t.read.fix ? { says, fix: t.read.fix.text } : { says };
+	}
+	return null;
+};
+
+/**
+ * The line in words: *Reads as tagged #home and (status draft or edited 2025) · the words tiles*, with *typing…*
+ * while a piece is typed; a miss instead, when there is one. Null when there is nothing to say.
+ */
+export const sentence = (r: Read): string | null => {
+	const miss = missOf(r);
+	if (miss) return miss.says;
+	const o = readout(r);
+	const parts: string[] = [];
+	if (o?.must.length) parts.push(o.must.map((s) => words(s, o.whole ? undefined : "and")).join(" and "));
+	if (o?.ranked.length) parts.push(`the words ${o.ranked.map((t) => t.text ?? t.value).join(" ")}`);
+	const typing = r.typing ? "typing…" : "";
+	if (!parts.length) return typing || null;
+	return `Reads as ${parts.join(" · ")}${typing ? ` · ${typing}` : ""}`;
+};
+
+/** The words of the search in the order typed, for search by meaning and the preview: no pieces, no joiners. */
+export const searchWords = (r: Read): string => {
+	const out: string[] = [];
+	const walk = (n: Node): void => {
+		if (n.t === "word") out.push(n.text);
+		else if (n.t === "group") walk(n.e);
+		else if (n.t === "and") n.all.forEach(walk);
+		else if (n.t === "or") n.alts.forEach(walk);
+	};
+	if (r.tree) walk(r.tree);
+	return out.join(" ");
+};

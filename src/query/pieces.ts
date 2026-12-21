@@ -1,0 +1,174 @@
+/**
+ * The pieces among the words, pure: filters, dates and scopes, read longest first over each run of words between
+ * brackets (a piece never takes a bracket). A word is read whole: `#home#x` is a word, not a tag and text. What is
+ * no piece is a word, or an `and`/`or` whose part is settled once every piece is known.
+ */
+import { bracketFilter, type Filter, keyFilter } from "../filters/filter";
+import { whenText } from "../filters/dates";
+import { datey, readDateWords } from "./dates";
+import { explicitAt, foldWord, nameAt, type ScopeTable } from "./scopes";
+import type { Raw } from "./tokens";
+import type { Miss, Reading, Span, Suggestion, Token } from "./types";
+
+export type PieceContext = { readonly known: (key: string) => boolean; readonly table: ScopeTable };
+
+/** A tag as the box reads one: a letter in it, and the marks after it that end a sentence left out. */
+const TAG = /^#((?=[\p{L}\p{N}_\-/]*[\p{L}_\-/])[\p{L}\p{N}_\-/]+)[,;.!?)]*$/u;
+const BRACKETED = /^\[([^\]:\s][^\]:]*):([^\]]*)\]$/u;
+const KEY_VALUE = /^([^\s:"[\]#@]+):("[^"]*"?|\[\[[^\]]*(?:\]\])?|\S*)$/u;
+const DATE_KEY = /^(edited|created):/iu;
+const DATE_GLUED = /^date[<>]/iu;
+const EXPLICIT = /^(?:in:|@)/iu;
+
+/** The words after `date` that make it a date filter, whatever follows them. */
+const DATE_LEADS = new Set(["before", "after", "over", "since", "past", "between"]);
+/** The words after `date` that make it a near miss, when what follows reads once fixed. */
+const NEAR_LEADS = new Set(["from", "until", "till", "older", "newer"]);
+/** A date takes its key's word and at most this many more. */
+const DATE_WORDS = 6;
+
+/** A piece starting at a word: how many words it takes, and what it reads as. */
+type Found = { n: number; read: Reading | Miss; head?: { n: number; read: Reading }; date?: true };
+
+const filter = (f: Filter): Reading => ({ t: "filter", filter: f });
+
+/** A word a scope's name may take: not quoted, not left out. */
+const nameable = (w: string): boolean => !w.startsWith('"') && !(w.length > 1 && w.startsWith("-"));
+
+export const readPieces = (
+	text: string,
+	raws: readonly Raw[],
+	ctx: PieceContext,
+	open?: Span,
+): { tokens: Token[]; suggest: Suggestion[] } => {
+	const n = raws.length;
+	const words: string[] = [];
+	for (const r of raws) words.push(r.t === "word" ? text.slice(r.from, r.to) : "");
+	const table = ctx.table;
+	const folded = table.byName.size ? words.map((w) => (w && nameable(w) ? foldWord(w) : "")) : null;
+	const tokens: Token[] = [];
+	const suggest: Suggestion[] = [];
+	const end = (k: number): number => (raws[k] as Raw).to;
+
+	/** A date's value from the word at `at` (its first word `first`, what follows the key), up to `stop`. */
+	const date = (kind: "edited" | "created", lead: number, at: number, first: string, stop: number): Found => {
+		const quoted = first.startsWith('"');
+		const ws = quoted
+			? [first.replace(/^"|"$/gu, "")]
+			: [first, ...words.slice(at + 1, Math.min(stop, at + DATE_WORDS))];
+		const r = readDateWords(ws);
+		const taken = at - lead + r.n;
+		if (r.ok) {
+			const head = r.shorter && {
+				n: at - lead + r.shorter.n,
+				read: filter({ kind, when: whenText(r.shorter.when) }),
+			};
+			return { n: taken, read: filter({ kind, when: whenText(r.when) }), ...(head ? { head } : {}), date: true };
+		}
+		const valueFrom = end(at) - first.length;
+		const fix = r.fix && { from: valueFrom, to: end(at + r.fix.n - 1), text: r.fix.text };
+		return { n: taken, read: { t: "miss", of: "date", ...(fix ? { fix } : {}) }, date: true };
+	};
+
+	/** The piece starting at word `i`, in the run of words up to `stop`; null when it is a word. */
+	const pieceAt = (i: number, stop: number): Found | null => {
+		const w = words[i] as string;
+		if (w.startsWith('"') || (w.length > 1 && w.startsWith("-"))) return null;
+		const explicit = table.size ? EXPLICIT.exec(w) : null;
+		if (explicit) {
+			const hit = explicitAt(table, w.slice(explicit[0].length), words.slice(i + 1, stop));
+			return hit
+				? { n: 1 + hit.n, read: { t: "scope", scopes: hit.scopes, how: "in" } }
+				: { n: 1, read: { t: "miss", of: "scope" } };
+		}
+		if (folded) {
+			const hit = nameAt(table, folded, i, stop);
+			const autos = hit?.scopes.filter((s) => s.mode === "auto");
+			if (hit && autos?.length) return { n: hit.n, read: { t: "scope", scopes: autos, how: "name" } };
+			const offered = hit?.scopes.filter((s) => s.mode === "suggest");
+			const last = suggest.at(-1);
+			if (hit && offered?.length && (!last || last.to <= (raws[i] as Raw).from))
+				suggest.push({ from: (raws[i] as Raw).from, to: end(i + hit.n - 1), scopes: offered });
+		}
+		const key = DATE_KEY.exec(w);
+		if (key)
+			return date((key[1] as string).toLowerCase() as "edited" | "created", i, i, w.slice(key[0].length), stop);
+		if (DATE_GLUED.test(w)) return date("created", i, i, w.slice(4), stop);
+		if (w.toLowerCase() === "date" && i + 1 < stop) {
+			const lead = (words[i + 1] as string).toLowerCase();
+			const up = lead === "up" && words[i + 2]?.toLowerCase() === "to";
+			if (DATE_LEADS.has(lead) || up) return date("created", i, i + 1, words[i + 1] as string, stop);
+			if (NEAR_LEADS.has(lead)) {
+				const d = date("created", i, i + 1, words[i + 1] as string, stop);
+				return d.read.t !== "miss" || d.read.fix ? d : null;
+			}
+		}
+		const b = BRACKETED.exec(w);
+		if (b) {
+			const f = bracketFilter(b[1] as string, b[2] as string);
+			return f ? { n: 1, read: filter(f) } : null;
+		}
+		const tag = TAG.exec(w);
+		if (tag) return { n: 1, read: filter({ kind: "tag", tag: `#${tag[1] as string}` }) };
+		const kv = KEY_VALUE.exec(w);
+		if (kv && kv[2]) {
+			const f = keyFilter(kv[1] as string, kv[2], ctx.known);
+			return f ? { n: 1, read: filter(f) } : null;
+		}
+		return null;
+	};
+
+	let stop = 0;
+	for (let i = 0; i < n;) {
+		const r = raws[i] as Raw;
+		if (r.t !== "word") {
+			tokens.push({ t: r.t, from: r.from, to: r.to, depth: 0 });
+			i++;
+			continue;
+		}
+		if (stop <= i) for (stop = i; stop < n && (raws[stop] as Raw).t === "word";) stop++;
+		const p = pieceAt(i, stop);
+		if (!p) {
+			const w = words[i] as string;
+			const op = w.length <= 3 ? w.toLowerCase() : "";
+			if (op === "and" || op === "or")
+				tokens.push({ t: "join", op, state: "dangling", from: r.from, to: r.to, depth: 0 });
+			else tokens.push({ t: "word", text: w, from: r.from, to: r.to, depth: 0 });
+			i++;
+			continue;
+		}
+		let last = i + p.n - 1;
+		let finished = !touches(open, r.from, end(last));
+		// A date miss being typed: the words typed after it that may still make it a date are part of it.
+		if (open && p.date && p.read.t === "miss") {
+			let j = last;
+			while (
+				j + 1 < stop &&
+				j + 1 <= i + DATE_WORDS &&
+				(raws[j + 1] as Raw).from < open.to &&
+				datey(words[j + 1] as string)
+			)
+				j++;
+			if (touches(open, r.from, end(j))) {
+				last = j;
+				finished = false;
+			}
+		}
+		const head = !finished && p.head ? { to: end(i + p.head.n - 1), read: p.head.read } : undefined;
+		tokens.push({
+			t: "piece",
+			read: p.read,
+			finished,
+			...(head ? { head } : {}),
+			from: r.from,
+			to: end(last),
+			depth: 0,
+		});
+		i = last + 1;
+	}
+	return { tokens, suggest };
+};
+
+/** Whether the span being typed is in a piece or at its end (not just before it). */
+const touches = (open: Span | undefined, from: number, to: number): boolean =>
+	!!open && open.to > from && open.from <= to;

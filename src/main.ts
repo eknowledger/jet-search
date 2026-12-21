@@ -872,6 +872,7 @@ export default class JetSearchPlugin extends Plugin {
 			},
 			timers: { set: (fn, ms) => window.setTimeout(fn, ms), clear: (h) => window.clearTimeout(h as number) },
 			now: () => Date.now(),
+			weekStart: () => this.filterSets.clock.weekStart(),
 		});
 		this.host.filesSearch = search;
 		this.host.openFilesSettings = () => this.settingTab.openAt("files");

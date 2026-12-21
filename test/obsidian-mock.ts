@@ -178,7 +178,11 @@ export abstract class SettingPage {
 	hide(): void {}
 }
 
-export const moment = Object.assign(() => ({}), { locale: () => "en" });
+// English, as moment has it: weeks start on Sunday.
+export const moment = Object.assign(() => ({}), {
+	locale: () => "en",
+	localeData: () => ({ firstDayOfWeek: () => 0 }),
+});
 
 /** Obsidian's picker with suggestions computed per query (tests read `getSuggestions`). */
 export class SuggestModal<T> extends Modal {

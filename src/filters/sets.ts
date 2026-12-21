@@ -4,17 +4,32 @@
  * the index format is unchanged, and the worker gets the result as the query's allowed paths.
  * One pass over the notes per new filter (a few ms at 1,500 notes), then a lookup.
  */
-import { type App, getAllTags, type TFile } from "obsidian";
-import { createdAt, type Filter, type FilterFacts, passes } from "./filter";
+import { type App, getAllTags, moment, type TFile } from "obsidian";
+import { createdAt, type Filter, type FilterFacts, isWhen, passes, type WhenFilter, whenSpan } from "./filter";
+import { type Clock, dayOf, type Span } from "./dates";
 import { fold } from "../scopes/names";
+
+/** Now, and the first day of the week in Obsidian's language setting. */
+export const obsidianClock: Clock = {
+	now: () => Date.now(),
+	weekStart: () => moment.localeData().firstDayOfWeek(),
+};
 
 export type PropertyKey = { name: string; notes: number };
 
 export class FilterSets {
 	private readonly sets = new Map<string, Set<string>>();
 	private keys: Map<string, PropertyKey> | null = null;
+	/**
+	 * Each date filter's span, and its set's key, for the day and first day of the week it was worked out with: a
+	 * search later that day reuses it.
+	 */
+	private spans = new WeakMap<Filter, { day: Span; weekStart: number; span: Span; key: string }>();
 
-	constructor(private readonly app: App) {}
+	constructor(
+		private readonly app: App,
+		readonly clock: Clock = obsidianClock,
+	) {}
 
 	/** The vault changed: sets and keys are worked out again when next asked. */
 	invalidate(): void {
@@ -68,12 +83,13 @@ export class FilterSets {
 	 * The notes the filter keeps (every note for `title`). An either-or chip: the notes any of its filters keeps
 	 * (whether a note has one of its words is the index's to say).
 	 */
-	notes(f: Filter, now = Date.now()): ReadonlySet<string> {
+	notes(f: Filter, now = this.clock.now()): ReadonlySet<string> {
 		if (f.kind === "either") {
 			const out = new Set<string>();
 			for (const c of f.choices) if ("filter" in c) for (const p of this.notes(c.filter, now)) out.add(p);
 			return out;
 		}
+		if (isWhen(f)) return this.dated(f, now);
 		// A window's notes change with the clock too: its key holds the hour.
 		const timed = f.kind === "edited" || f.kind === "created";
 		const key = timed ? `${JSON.stringify(f)}@${Math.floor(now / 3_600_000)}` : JSON.stringify(f);
@@ -83,6 +99,33 @@ export class FilterSets {
 		for (const file of this.app.vault.getMarkdownFiles())
 			if (passes(f, this.facts(file, f), now)) set.add(file.path);
 		this.sets.set(key, set);
+		return set;
+	}
+
+	/**
+	 * A date filter's notes: its span is worked out from now (spans are whole days, so once a day: *today* moves at
+	 * midnight), and its notes are kept by that span; checking a note is then two comparisons.
+	 */
+	private dated(f: WhenFilter, now: number): ReadonlySet<string> {
+		let s = this.spans.get(f);
+		const weekStart = this.clock.weekStart();
+		if (!s || now < s.day.lo || now >= s.day.hi || s.weekStart !== weekStart) {
+			const span = whenSpan(f, now, weekStart);
+			s = { day: dayOf(now), weekStart, span, key: `${f.kind}@${span.lo}:${span.hi}` };
+			this.spans.set(f, s);
+		}
+		const hit = this.sets.get(s.key);
+		if (hit) return hit;
+		const { lo, hi } = s.span;
+		const set = new Set<string>();
+		const edited = f.kind === "edited";
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			const t = edited
+				? file.stat.mtime
+				: createdAt(this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}, file.stat.ctime);
+			if (t >= lo && t < hi) set.add(file.path);
+		}
+		this.sets.set(s.key, set);
 		return set;
 	}
 
