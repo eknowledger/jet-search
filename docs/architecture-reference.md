@@ -180,6 +180,10 @@ jet-search/
 │   │   ├── jet-modal.ts            the view, the keys, the state
 │   │   ├── both.ts, format.ts      the "both" layouts, row text
 │   │   ├── explain-pane.ts         the explanation, drawn in the preview's place
+│   │   ├── help-control.ts         help for the search syntax and the tip: who has the keys, made when first needed
+│   │   ├── help-pane.ts            help's tabs and rows, drawn in the preview's place
+│   │   ├── tip-line.ts             the tip for the syntax at the caret, above the key hints
+│   │   ├── chip.ts                 a filter chip's words, as the box draws them (help draws its chips with it)
 │   │   ├── hint-strip.ts           the footer's key hints on one line that slides
 │   │   ├── nth-rows.ts             the number keys: the rows in view, counted and numbered
 │   │   └── theme-mark.ts           the highlight colours measured from the theme
@@ -187,6 +191,8 @@ jet-search/
 │   ├── excerpt/, preview/          the line under a hit, and the preview pane (file-picture.ts: a PDF page or an image)
 │   ├── keys/keymap.ts              every key binding, in one place
 │   ├── keys/nth.ts                 the number keys' modifier, its label and its refusals
+│   ├── keys/tap.ts                 one tap of a modifier alone (help's key), read by the plugin's key watch
+│   ├── help/                       what help says (syntax.ts: tabs, rows, key groups) and the tip's table (tip.ts); pure
 │   ├── filters/                    typed pieces, chips, completion, dates in plain words (dates.ts)
 │   ├── query/                      the reader: the box's whole text to tokens, a tree, its line and its search (pure)
 │   ├── scopes/                     rules, the generator, the keeper, the watcher
@@ -336,7 +342,7 @@ Every message to a worker is a request from the main thread, answered by a reply
 
 ### 5.6 The window's host
 
-`JetModal` knows nothing about the vault, the metadata cache or the workers. It talks to its surroundings through one type, `ModalHost`, and turns a feature off when the matching member is absent. `JetHost` is the real implementation; `InNoteHost` (search in this note) is a second one; tests use a small fake. That one boundary is why a view of about 3,300 lines can be tested with no Obsidian (6.7). Files reaches the window through the same host: `filesSearch`, `filesApi` and a `files` member (the layout switch, a page's text for the preview, the Kind menu's counts), each absent while Files is off.
+`JetModal` knows nothing about the vault, the metadata cache or the workers. It talks to its surroundings through one type, `ModalHost`, and turns a feature off when the matching member is absent. `JetHost` is the real implementation; `InNoteHost` (search in this note) is a second one; tests use a small fake. That one boundary is why a view of about 3,450 lines can be tested with no Obsidian (6.7). Files reaches the window through the same host: `filesSearch`, `filesApi` and a `files` member (the layout switch, a page's text for the preview, the Kind menu's counts), each absent while Files is off.
 
 ### 5.7 What is stored where
 
@@ -1142,7 +1148,7 @@ The modal never touches the vault, the metadata cache or the worker. The host do
 
 #### A map of jet-modal.ts, by area
 
-The file is about 3,300 lines. It is one class, plus the entry types and the row renderer. The areas, in file order:
+The file is about 3,450 lines. It is one class, plus the entry types and the row renderer. The areas, in file order:
 
 | Area | What it holds | Main members |
 |---|---|---|
@@ -1158,10 +1164,11 @@ The file is about 3,300 lines. It is one class, plus the entry types and the row
 | Scopes | The chip, the kept chips, Auto, the banner, the hover card, widening | `applyChip`, `removeKept`, `removeChip`, `cycle`, `widen`, `drawScope`, `drawKept`, `drawBanner`, `showCard` |
 | Meaning | Words, meaning, both | `meaningState`, `toggleMeaning`, `setMeaningMode` |
 | Files | The Files line and its switch, file rows and their pages, the jump key, the Kind menu, the hint while Files is off | entry types `files` and `files-hint`, `FileInfo` on an item, `morePages` (⇥), `toggleFilesLayout`, `keepBelowSelection` in `paint`, `preview.showFile` |
-| Footer | The hint bar | `footer`, `hintState`, `lab` |
+| Footer | The hint bar; help's entry kept at its end, and help's own hints while it has the keys | `footer`, `hintState`, `lab`, `showHints` |
 | Explain | The explanation pane in the preview's place (6.15) | `explainMode`, `sectionOf`, `explainSelect`, `explainNow`, `toggleExplain`, `closeExplain`, `footerExplain`; the pane itself is `ExplainPane` in `explain-pane.ts` |
+| Help | Help for the search syntax in the preview's place, and the tip at the caret (6.7, below) | `help` (a `HelpControl`, made only when the host has `help`), `helpWindow`, `helpKey`, `helpHasKeys`, `tapped` |
 | Selection | Move, choose | `select`, `move`, `choose` (the selected row, or row `i` for the number keys), `selectable`, `keyOf` |
-| Keys | Every key binding | `keys()`: Escape, then `reg(action, fn)` for each mapped action, then fixed keys (arrows, Backspace, PageUp/PageDown, Ctrl-N/P, Alt-arrows); the number keys, while set, through `nth.register` (6.9) |
+| Keys | Every key binding | `keys()`: Escape, then `reg(action, fn)` for each mapped action, then fixed keys (arrows, Backspace, PageUp/PageDown, Ctrl-N/P, Alt-arrows, and 0 to 9 for help's tabs, which act only while help has the keys); the number keys, while set, through `nth.register` (6.9) |
 | The action panel | Command-K panel | `openActions`, `closeActions`, `filterActions`, `runAction`, `drawActions` |
 
 State is a set of fields and booleans, not a state machine: `entries`, `selected`, `selectedKey`, `moved`, `chip`, `kept`, `choices`, `chipSelected`, `autoUndo`, `autoPrev`, `autoName`, `widened`, `suppressAuto`, `filters`, `filterSel`, `pinnedKey`, `meaningPick`, `meaningNow`, `expanded`, `sort`, `ac`, `fix`, `actPanel`, `previewKey`. The transitions between them are spread across the handlers. This is the file's main cost to change (see limitations).
@@ -1204,6 +1211,25 @@ The window uses Obsidian's variables (appendix) and defines two of its own, `--j
 #### Accessibility, as far as it exists
 
 The input is a `combobox` (`aria-controls="jet-list"`, `aria-autocomplete="list"`, `aria-expanded="true"`, `aria-activedescendant` set by `select`), the list a `listbox`, result rows `option`s with `aria-selected`, and headers, notices and the scopes row have `role` removed. Icon buttons carry `aria-label`s; the keys appear in the labels (`Sort (⌘⇧S)` on macOS, `Sort (Ctrl+Shift+S)` elsewhere). All navigation is by keyboard. There is no `aria-live` region, so a screen reader is not told when results arrive or how many there are. See the limitations.
+
+
+#### Help for the search syntax and the tip
+
+`ModalHost.help` holds what help needs from Jet: `property()` (a property key your notes use, picked by `pickProperty` from the keys `FilterSets` already holds, `held()`, never worked out again), `known(key)` for the tip, `scopes()`, `tip()` (the setting) and `tab`, the tab last used, kept on `JetHost` while Obsidian runs. `InNoteHost` has none, so search in this note has no help, no tip and no hint for them.
+
+| Piece | What it does |
+|---|---|
+| `help/syntax.ts` | The tabs (`HELP_TABS`), each tab's rows as data (what you type, what it inserts, the chip it makes, what it keeps) and the Keys tab's groups (`KEY_GROUPS`). Only syntax this version reads has a row: a later feature adds rows, not code. The property row and the scope rows are made from `HelpFacts` |
+| `HelpControl` | One per window. Makes the pane at help's first opening and the tip line at the first tip, and holds who has the keys (`keys`): help on opening and on a press in it, the box again after a letter, Backspace or a click there. Tries a row (`tryExample`: the example at the caret, a space after it unless it is still open, like `status:`, then the search) and closes help after Try where it covers the list |
+| `HelpPane` | Draws help in the preview's slot (`.is-helping` on the window), or in the list's place with *‹ Results* when the preview is off or the window narrow. Only the tab shown is drawn; a row's chip is drawn by `fillChip`, read from the example by Jet's own parser, so it is the chip the box makes |
+| `TipLine` | One muted line inserted before the hint strip. It looks the piece up again only when the piece at the caret changes (`pieceAt`, then `tipAt`), and hides on a plain word; it takes its height from the list's view, so no row moves |
+| `help/tip.ts` | `tipAt`: one table of what each kind of piece does (`SAYS`), for `-word`, a phrase, `or`, `and`/`or` between scopes, the filter keys, a property your notes have and `date>`/`date<` |
+
+**The key.** Help is the action `help` in `KEY_ACTIONS`, a tap of Control by default (6.9). A tap is read by the plugin's existing key watch in `main.ts`, which feeds the same events to the double tap and to a `OneTap`, and calls `JetModal.tapped(key)` while the window is shown; the window's `Scope` never sees it. A tap of the double tap's key is left to the double tap. A key with modifiers (⌘/) is registered with `reg` as any other.
+
+**Keys while help has them.** 1–4 and ← → switch tabs, ↑ ↓ (and Ctrl-N/P) move through the rows, Enter (or `open` and a plain Enter, when Open is moved off it) tries a row, Esc closes help. The Command-K panel takes the keys while it is open, and opening help closes the value list. Explain and help share the preview's slot: opening one closes the other.
+
+**What it costs.** Nothing is made at Obsidian start. When the window opens, only the Help hint at the end of the key hints is made; help's pane and text wait for its first opening, and the tip line for a first tip. Help is drawn from fixed text and your key settings in the frame it opens; a tab switch draws that tab. The Help hint is kept from one keystroke to the next (`HelpControl.entry` gives the same hint back, `HintBar.set(keys, last)` keeps its element), and only its words change. The tip is looked up again only when the piece at the caret changes, in place or in text (a phrase is read across the whole text); on a plain word it costs the one `pieceAt` call.
 
 ### 6.8 Excerpts, preview and in-note search
 
@@ -1279,7 +1305,7 @@ Why a child component per render. `MarkdownRenderer.render` takes a `Component` 
 
 #### One source for every key
 
-`src/keys/keymap.ts` is pure (it only imports a type from Obsidian). `KEY_ACTIONS` is a list of `{ id, what, key, desktop? }`: 22 actions (two of them Files', one desktop-only), each with a default combination. `keyMap(custom)` overlays the user's saved combinations on the defaults, and returns a complete `KeyMap`. Three consumers read it and nothing else decides a key:
+`src/keys/keymap.ts` is pure (it only imports a type from Obsidian). `KEY_ACTIONS` is a list of `{ id, what, key, desktop? }`: 23 actions (two of them Files', one desktop-only), each with a default combination. `keyMap(custom)` overlays the user's saved combinations on the defaults, and returns a complete `KeyMap`. Three consumers read it and nothing else decides a key:
 
 | Consumer | How it uses the map |
 |---|---|
@@ -1302,10 +1328,15 @@ The settings page records a key by listening to `keydown` in capture mode on the
 | macOS types a character for it | Option with a letter (Option-L is a symbol), where the window would never see the key |
 | Enter or Tab alone belongs to another action | Only `open` may take Enter alone, only `accept` may take Tab alone: the lists in the window need them |
 | Another action has it | Named in the message |
+| A tap of a modifier alone | Only `help` takes one, and only of Control, Alt or Shift; not of the key whose double tap opens Jet (`doubleTap`, the setting) |
 
 Only keys that differ from the default are saved (`sameCombo` deletes the entry). `validKeys` in `src/data.ts` drops saved entries for unknown actions or with unknown modifiers when the data is loaded, so a hand-edited `data.json` cannot break the window. `clashes(map)` reports two actions on one key (an old saved key meeting a newer default), and the settings page says so. One special case, `systemCopy`: when an action is on Mod+C, the registered handler lets the system copy through while text is selected in the box or the preview.
 
-If `open` is moved off Enter, the modal also registers a plain Enter that only runs the Command-K panel action or takes a value from the list.
+If `open` is moved off Enter, the modal also registers a plain Enter that only runs the Command-K panel action, takes a value from the list or tries help's row.
+
+#### A tap of one modifier
+
+Help's key can be a tap: Control, Alt or Shift pressed and let go on its own. It is kept as a combination with no modifiers whose key is the modifier's name (`{ mods: [], key: "Control" }`; `isTap`, `tapOf`). `OneTap` (`src/keys/tap.ts`) is pure, like `DoubleTap`: a tap is the key down then up within `shiftInterval`, with no other key, no other modifier, no key repeat and no mouse press between, so ⌃1 and ⌃-click are no tap. The settings page records one with its own `OneTap` on `keyup`, for the help row only. `tapClash` reports a help tap that meets a double tap chosen since: the double tap wins, and help opens only from the hint strip until one of them changes.
 
 #### The number keys
 
@@ -1667,6 +1698,7 @@ The shapes the engine took before, timed with `--today` against the engine befor
 | `settings.answers` | boolean | true | Answers re-rank |
 | `settings.persistFilters` | boolean | false | Reopen with the last scope and filters |
 | `settings.fixKeys` | boolean | true | Offer the key a misspelt one is close to |
+| `settings.syntaxTip` | boolean | true | The tip above the key hints for the piece of search syntax at the caret |
 | `settings.traceMinutes` | one of `TRACE_MINUTES` (5, 10, 15, 30, 60) | 15 | How long a trace runs: for the Record button, the command and the next start |
 | `settings.traceNextStart` | boolean | false | Record a trace from the next Obsidian start. `onload` clears it and saves at once, so it records once |
 | `settings.files` | boolean | false | Files on |
@@ -2702,6 +2734,9 @@ A rule is only a rule if something fails when it is broken. Each row names the c
 | The preview renders off the page and lays out once | Style reads on the live page force a layout each | `fresh` element and `replaceWith` in `Preview.show`; read-all-then-write in `Preview.mark`; `test/preview-ticks.test.ts` |
 | A preview render that lost the race shows nothing | Two notes rendering at once must not leave the first one on screen | `token` in `Preview.show`; `test/preview-ticks.test.ts` ("shows nothing of an older note when a newer one has been chosen") |
 | Every hint in the window comes from the key map | A hint that disagrees with the binding is worse than none | `lab()` in `JetModal`/`JetHost`, `KEY_ACTIONS`; `test/keys.test.ts` ("the window follows your keys") |
+| Help is made only when it first opens | Help and the tip are for the few searches that need them; typing must not pay for them | `HelpControl` makes the pane and the tip line on first need; `test/modal-help.test.ts` ("builds nothing until it first opens"), ("turned off: no tip, and nothing is looked up") |
+| Help promises only what this version reads | A row for missing syntax would teach a search that finds nothing | the rows are data in `help/syntax.ts`, each filter row read by Jet's own parser; `test/help-syntax.test.ts` ("only promises filters this version makes") |
+| A modifier held with another key or a click is no tap | ⌃1 or ⌃-click must not open help | `OneTap`; `test/help-key.test.ts` ("a tap of one modifier") |
 | No two actions share a key, and reserved keys cannot be taken | A shared key runs one action silently; Enter or Tab alone are used by the lists | `refusal`, `clashes`, and for the number keys `nthRefusal`, `nthTaken`; `test/keys.test.ts`, `test/nth-keys.test.ts`, `test/nth-settings.test.ts` |
 | Hit loops step over whole characters | A step of one code unit inside a surrogate pair matched the same character again for ever | `nextChar` in `excerpt.ts`; `test/qa2-text.test.ts` |
 | A match is never cut inside a character | An emoji cut in half shows as a replacement character | `clusterStart`, `clusterEnd`; `test/excerpt.test.ts` ("never split a surrogate pair..."), `test/qa-search.test.ts` (in-note rows) |
@@ -2946,7 +2981,7 @@ Recipes for the changes people make most. Each says which files to touch, which 
 
 ### 10.8 Add a key binding
 
-- Files: `src/keys/keymap.ts` (add the id to `KeyAction` and an entry to `KEY_ACTIONS` with a default), `src/modal/jet-modal.ts` (`reg("id", fn)` in `keys()`, and `this.lab("id")` wherever it is shown), `src/host.ts` (`hints`, if it belongs in the footer). The settings page lists `KEY_ACTIONS` by itself, and `validKeys` accepts the new id by itself.
+- Files: `src/keys/keymap.ts` (add the id to `KeyAction` and an entry to `KEY_ACTIONS` with a default), `src/modal/jet-modal.ts` (`reg("id", fn)` in `keys()`, and `this.lab("id")` wherever it is shown), `src/host.ts` (`hints`, if it belongs in the footer). The settings page lists `KEY_ACTIONS` by itself, and `validKeys` accepts the new id by itself. Add it to `KEY_GROUPS` in `src/help/syntax.ts` if help's Keys tab should list it.
 - Test first: `test/keys.test.ts`, as "an action moved to another key runs there and no longer on its default".
 - Trap: check the default against `refusal` and `clashes` (a default that equals another action's default). On macOS, Option with a letter does not reach the window. Return `false` from the handler when the key is handled, so Obsidian does not also act on it. Return nothing when it is not handled, so the key falls through (in the in-note window an action the host does not provide must fall through). Do not use Enter or Tab alone.
 
@@ -3460,6 +3495,7 @@ Defaults in `KEY_ACTIONS` (`Mod` is Command on macOS, Ctrl elsewhere). The setti
 | `filters` | The filters bar | Cmd+F | Ctrl+F |
 | `sort` | Next sort order | Cmd+Shift+S | Ctrl+Shift+S |
 | `explain` | Explain why the results are what they are | Cmd+Shift+E | Ctrl+Shift+E |
+| `help` | Help for the search syntax | a tap of Control | a tap of Ctrl |
 | `nextHit` | Next hit in the preview | Cmd+G | Ctrl+G |
 | `prevHit` | Previous hit in the preview | Cmd+Shift+G | Ctrl+Shift+G |
 | `accept` | Take the suggestion (scope, value, fix), or the next scope | Tab | Tab |
@@ -3468,6 +3504,8 @@ Defaults in `KEY_ACTIONS` (`Mod` is Command on macOS, Ctrl elsewhere). The setti
 | `filesLayout` | Files in their own block or in one list | Cmd+L | Ctrl+L |
 
 The number keys (`openNth`, *Open the first nine results*) come after `split` in the settings and have no default: a modifier with 1 to 9, Ctrl, Cmd or Alt on macOS and Ctrl or Alt elsewhere.
+
+`help` alone may be a tap of one modifier (Control, Alt or Shift), or any key with modifiers that the rules allow. While help has the keys, 1 to 4 and Left and Right switch its tabs and Up and Down move its rows.
 
 Keys kept by Jet (`FIXED`, not remappable): Escape (clear, then close), Up and Down, Left (the chip's card), Backspace (remove a chip), Page Up, Page Down, Ctrl+N, Ctrl+P, Alt+Up and Alt+Down (scroll the preview).
 
@@ -3515,7 +3553,7 @@ What `normalizeData` accepts, and the value used when it does not.
 | `settings.meaning`, `meaningLong` | `=== true` | false |
 | `settings.questionShows` | `both`, `meaning`, `words`; else from `meaningQuestions` | `both` |
 | `settings.bothLayout` | `first`, `ranked`, else `groups` | `groups` |
-| `settings.answers`, `fixKeys` | `!== false` | true |
+| `settings.answers`, `fixKeys`, `syntaxTip` | `!== false` | true |
 | `settings.traceMinutes` | a number in `TRACE_MINUTES` (5, 10, 15, 30, 60) | 15 |
 | `settings.traceNextStart` | `=== true` | false |
 | `opened` | path to `[score >= 0, finite time]` | `{}` |

@@ -503,22 +503,29 @@ reference](reference.md#the-number-keys).
 ![Actions](media/actions.webp)
 
 ### Help for the search syntax
+![A tap of Ctrl opens help beside the results; Enter tries a row](media/syntax-help.webp)
+
 Tap **Ctrl / ⌃** on its own: help takes the preview's place, beside the results, with a tab each for
 **Words**, **Filters**, **Dates** and **Keys**. Each row is what you type, the chip Jet makes of it and what it
 keeps. **1–4** or **← →** switch tabs, **↑ ↓** move through the rows, and **Enter** (*Try*) or a click puts the
-row's example in the box at the caret and runs the search; help stays open, so you see what it found. Type a
+row's example in the box at the caret and runs the search; help stays open, so you see what it found. While
+help has the keys, a digit switches tabs: type a letter or click the box first to type a number. Type a
 letter, press Backspace or click the box and the keys are the box's again; a click in help gives them back
 to it. **Esc**, or the tap again, closes only the help. With the preview off, or in a narrow window, help
-takes the list's place and *‹ Results* goes back. The *Help* hint at the end of the key hints opens it too.
+takes the list's place and *‹ Results* goes back; there, *Try* goes back to the results too. The *Help* hint
+at the end of the key hints opens it too.
 
 Help lists only what this version can do. The property row uses a property your notes have, and the scope
 rows your own scopes. Ctrl held with another key, or with a click, is no tap. Another key for it, or a tap
-of Alt / ⌥ or Shift instead, is set in *Keys in Jet*.
+of Alt / ⌥ or Shift instead, is set in *Keys in Jet*. The Keys tab shows your own keys, the number keys
+too once you choose them. Each part, numbered: [the reference](reference.md#help-for-the-search-syntax).
 
 ### The tip under the list
 While the caret is in a piece of syntax, one muted line above the key hints says what it does, for
 example *-draft · leaves out notes with the word draft*, and ends with the help key. A plain word has no
-tip. Turn it off in Settings → Jet → Open & keys → Keys in Jet → *Show a tip for the syntax at the caret*.
+tip. The rows stay where they are; the list shows one line less while the tip is there. Click its *Help* to
+open help. Turn it off in Settings → Jet → Open & keys → Keys in Jet → *Show a tip for the syntax at the
+caret*.
 
 ### Your keys
 Settings → Jet → Open & keys → *Keys in Jet*: click a key and press the new one. A key already used is
