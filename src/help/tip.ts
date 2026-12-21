@@ -135,6 +135,7 @@ export const mayTip = (piece: string, text: string): boolean => {
 	const c = piece[0];
 	if (c === "#" || c === "@" || c === "-" || piece.includes(":") || text.includes('"')) return true;
 	if (piece.startsWith("date<") || piece.startsWith("date>")) return true;
+	if (piece.length > 3) return false;
 	const w = piece.toLowerCase();
 	return w === "or" || w === "and";
 };

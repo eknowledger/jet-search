@@ -70,36 +70,29 @@ describe("the tip for the syntax at the caret", () => {
 		expect(at("kitchen |")).toBeNull();
 	});
 
-	it("a plain word can have no tip: it is told apart before anything is looked up", () => {
-		const cases = [
-			"kitch|en",
-			"kitchen |",
-			"|",
-			"kitchen -dr|aft",
-			"-|",
-			'a "floor ti|les" b',
-			'a "floor tiles" b|',
-			"invoice o|r receipt",
-			"Cobalt an|d Atlas",
-			"#rec|ipe",
-			"@cob|alt",
-			"status:dr|aft",
-			"10:3|0",
-			"date>2026|",
-			"dated|",
-			"or|der",
-		];
-		for (const marked of cases) {
-			const caret = marked.indexOf("|");
-			const text = marked.replace("|", "");
-			const { piece } = pieceAt(text, caret);
-			// Whenever it says no tip can be, the full lookup finds none either.
-			if (!mayTip(piece, text)) expect(tipAt(text, caret, { known, scopeOp: [7, 10] }), marked).toBeNull();
-		}
-		expect(mayTip("kitchen", "kitchen")).toBe(false);
-		expect(mayTip("order", "order")).toBe(false);
-		expect(mayTip("-draft", "kitchen -draft")).toBe(true);
-		expect(mayTip("tiles", 'a "floor tiles')).toBe(true);
+	it("a plain word is told apart before any lookup; any piece of syntax is not", () => {
+		// The tips above all pass this check (tipAt makes it first), so none is lost to it.
+		for (const [piece, text] of [
+			["kitchen", "kitchen"],
+			["order", "order"],
+			["dated", "dated"],
+			["oregano", "salt oregano"],
+			["", "kitchen "],
+		])
+			expect(mayTip(piece as string, text as string), piece).toBe(false);
+		for (const [piece, text] of [
+			["-draft", "kitchen -draft"],
+			["tiles", 'a "floor tiles'],
+			["quartz", '"floor tiles" quartz'],
+			["#rec", "#rec"],
+			["@cob", "@cob"],
+			["status:dr", "status:dr"],
+			["10:30", "10:30"],
+			["date>2026", "date>2026"],
+			["OR", "invoice OR"],
+			["and", "Cobalt and"],
+		])
+			expect(mayTip(piece as string, text as string), piece).toBe(true);
 	});
 
 	it("the piece the window already read gives the same tip", () => {
