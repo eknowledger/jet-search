@@ -129,7 +129,11 @@ const hinted = (label: string, hint: string | null, slot?: number): string | Doc
 		n.textContent = String(slot);
 		k.append(" ", n);
 	}
-	f.append(label, k);
+	// The name and the hint in one row, the hint at its right.
+	const row = activeDocument.createElement("span");
+	row.className = "jet-mt";
+	row.append(label, k);
+	f.append(row);
 	return f;
 };
 
@@ -179,8 +183,11 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 					);
 				}
 			}
+			// Drawn by Obsidian, in the settings' own window: a native menu shows only a title's text, so
+			// "notes only" would be glued to the name.
+			m.setUseNativeMenu(false);
 			const rect = b.getBoundingClientRect();
-			m.showAtPosition({ x: rect.right + 4, y: rect.top });
+			m.showAtPosition({ x: rect.right + 4, y: rect.top }, b.ownerDocument);
 		});
 	});
 	o.createDiv({

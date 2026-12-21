@@ -69,6 +69,17 @@ describe("Settings › Results: Quick actions", () => {
 		expect(c.querySelector(".jet-qa-note")?.textContent).toBe("With four slots filled, ⋯ opens the ⌘K actions.");
 	});
 
+	it("draws a slot's menu itself, in the settings' window, notes only a hint apart from the name", async () => {
+		const { tab } = await loaded();
+		const c = card(goTo(tab, "results"), "Quick actions");
+		const b = c.querySelectorAll<HTMLElement>(".jet-qa-pick")[2] as HTMLElement;
+		b.click();
+		const menu = Menu.last as Menu;
+		expect(menu.native).toBe(false);
+		expect(menu.doc).toBe(b.ownerDocument);
+		expect(menu.items.find((i) => i.label === "Bookmark")?.hint).toBe("notes only");
+	});
+
 	it("lists the actions by group, marks those for notes only and those in another slot, and swaps on a pick", async () => {
 		const { plugin, tab } = await loaded();
 		let c = card(goTo(tab, "results"), "Quick actions");

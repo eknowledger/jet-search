@@ -167,6 +167,22 @@ describe("the quick actions on the row under the pointer", () => {
 		expect(m.isOpen).toBe(true);
 	});
 
+	it("⋯ draws its menu itself, in Jet's window, each key a hint apart from its action", () => {
+		const { host } = fakeHost();
+		open(host);
+		hover(rowOf("Moving to Lisbon"));
+		click(icons().at(-1));
+		const menu = Menu.last as Menu;
+		// A native menu shows a title's text only, the key glued to the name: this one is drawn by Obsidian.
+		expect(menu.native).toBe(false);
+		expect(menu.doc).toBe(document);
+		expect(menu.items.map((i) => [i.label, i.hint])).toEqual([
+			["Open in a new window", "⌘⌥⇧↵"],
+			["Rank lower", null],
+			["All actions…", "⌘K"],
+		]);
+	});
+
 	it("⋯ with fewer than four: the suggested actions not on the bar, Rank lower with its menu, then All actions", () => {
 		const { host } = fakeHost();
 		open(host);

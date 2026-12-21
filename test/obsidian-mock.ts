@@ -622,11 +622,20 @@ export class Menu {
 	static last: Menu | null = null;
 	readonly items: Array<{
 		title: string;
+		/** The title without its hint, and the hint (a quiet span at its right), when it has one. */
+		label: string;
+		hint: string | null;
 		icon: string | null;
 		click: (() => void) | null;
 		/** Its submenu, when it has one. */
 		sub: Menu | null;
+		checked: boolean | null;
+		isLabel: boolean;
 	}> = [];
+	/** Set by setUseNativeMenu: null when the menu follows Obsidian's setting. */
+	native: boolean | null = null;
+	/** The document it was shown in (showAtPosition's second argument). */
+	doc: Document | null = null;
 	/** Separators, by the number of items before each. */
 	readonly separators: number[] = [];
 	/** Where the menu was last shown, and what runs when it hides. */
@@ -649,18 +658,25 @@ export class Menu {
 	): this {
 		const it = {
 			title: "",
+			label: "",
+			hint: null as string | null,
 			icon: null as string | null,
 			click: null as (() => void) | null,
 			sub: null as Menu | null,
+			checked: null as boolean | null,
+			isLabel: false,
 		};
 		const api = {
-			setTitle: (t: string | DocumentFragment) => (
-				(it.title = typeof t === "string" ? t : (t.textContent ?? "")),
-				api
-			),
+			setTitle: (t: string | DocumentFragment) => {
+				it.title = typeof t === "string" ? t : (t.textContent ?? "");
+				const k = typeof t === "string" ? null : t.querySelector(".jet-mkey");
+				it.hint = k?.textContent ?? null;
+				it.label = k ? it.title.slice(0, it.title.length - (it.hint?.length ?? 0)) : it.title;
+				return api;
+			},
 			setIcon: (i: string) => ((it.icon = i), api),
-			setChecked: () => api,
-			setIsLabel: () => api,
+			setChecked: (c: boolean) => ((it.checked = c), api),
+			setIsLabel: (l: boolean) => ((it.isLabel = l), api),
 			onClick: (c: () => void) => ((it.click = c), api),
 			setSubmenu: () => {
 				const last = Menu.last;
@@ -678,8 +694,13 @@ export class Menu {
 		this.hidden = cb;
 		return this;
 	}
-	showAtPosition(p: { x: number; y: number }): void {
+	setUseNativeMenu(native: boolean): this {
+		this.native = native;
+		return this;
+	}
+	showAtPosition(p: { x: number; y: number }, doc?: Document): void {
 		this.at = p;
+		this.doc = doc ?? null;
 	}
 	/** Close it, as a click outside does. */
 	hide(): void {

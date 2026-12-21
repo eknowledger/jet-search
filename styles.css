@@ -133,10 +133,18 @@
 	padding-right: var(--jet-hbar-w, 70px);
 }
 
-/* A menu item's key, at its right (the quick actions' ⋯). */
+/* A menu item's key or hint, at its right (the quick actions' ⋯, a slot's menu), clear of its name. */
+.jet-mt {
+	display: flex;
+	align-items: baseline;
+	width: 100%;
+}
+
 .jet-mkey {
-	float: right;
+	flex: none;
+	margin-left: auto;
 	padding-left: 24px;
+	font-size: var(--font-ui-smaller);
 	color: var(--text-faint);
 }
 

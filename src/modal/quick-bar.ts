@@ -31,11 +31,15 @@ const resultAt = (w: BarWindow, i: number): Item | null => {
 /** A menu item's title with the key that runs it, at its right (as ⌘K writes it). */
 const titled = (label: string, key: string | null): string | DocumentFragment => {
 	if (!key) return label;
+	// The name and the key in one row, the key at its right.
 	const f = activeDocument.createDocumentFragment();
+	const row = activeDocument.createElement("span");
+	row.className = "jet-mt";
 	const k = activeDocument.createElement("span");
 	k.className = "jet-mkey";
 	k.textContent = key;
-	f.append(label, k);
+	row.append(label, k);
+	f.append(row);
 	return f;
 };
 
@@ -166,11 +170,15 @@ export class QuickBar {
 		this.showUnder(m, at);
 	}
 
-	/** A menu under its icon, the bar kept on its row while it is open. */
+	/**
+	 * A menu under its icon, the bar kept on its row while it is open. Drawn by Obsidian, not as a native
+	 * menu: a native menu shows only a title's text, so a key hint would be glued to the action's name.
+	 */
 	private showUnder(m: Menu, at: HTMLElement): void {
 		const r = at.getBoundingClientRect();
 		const release = this.bar.hold(at);
 		m.onHide(release);
-		m.showAtPosition({ x: r.left, y: r.bottom + 4 });
+		m.setUseNativeMenu(false);
+		m.showAtPosition({ x: r.left, y: r.bottom + 4 }, at.ownerDocument);
 	}
 }
