@@ -15,9 +15,9 @@ import type { Node } from "../src/query/types";
 import { unionOf } from "../src/scopes/where";
 import { read } from "./query-fixture";
 
-type Spec = { path: string; text: string; tags: string[]; scopes: string[] };
+type Sample = { path: string; text: string; tags: string[]; scopes: string[] };
 
-const SPECS: Spec[] = [
+const SAMPLES: Sample[] = [
 	{ path: "Kitchen invoice.md", text: "The kitchen invoice from the carpenter.", tags: ["home"], scopes: ["atlas"] },
 	{ path: "Bathroom receipt.md", text: "A receipt for the bathroom tiles.", tags: ["home"], scopes: [] },
 	{ path: "Kitchen receipt.md", text: "The kitchen receipt, and the invoice too.", tags: [], scopes: ["cobalt"] },
@@ -26,16 +26,16 @@ const SPECS: Spec[] = [
 	{ path: "Kitchen plan.md", text: "Where the kitchen cabinets and tiles go.", tags: ["home"], scopes: ["cobalt"] },
 ];
 
-const build = (specs: readonly Spec[]): JetEngine => {
+const build = (samples: readonly Sample[]): JetEngine => {
 	const e = new JetEngine();
-	e.build(specs.map((s): NoteInput => ({ path: s.path, mtime: 0, ...fieldsFromMarkdown(s.path, s.text) })));
+	e.build(samples.map((s): NoteInput => ({ path: s.path, mtime: 0, ...fieldsFromMarkdown(s.path, s.text) })));
 	return e;
 };
 
-const lookups = (specs: readonly Spec[]): NoteLookups => ({
+const lookups = (samples: readonly Sample[]): NoteLookups => ({
 	notes: (f) =>
-		new Set(f.kind === "tag" ? specs.filter((s) => s.tags.includes(f.tag.slice(1))).map((s) => s.path) : []),
-	members: (id) => new Set(specs.filter((s) => s.scopes.includes(id)).map((s) => s.path)),
+		new Set(f.kind === "tag" ? samples.filter((s) => s.tags.includes(f.tag.slice(1))).map((s) => s.path) : []),
+	members: (id) => new Set(samples.filter((s) => s.scopes.includes(id)).map((s) => s.path)),
 });
 
 const intersect = (sets: ReadonlyArray<ReadonlySet<string>>): ReadonlySet<string> | null => {
@@ -81,8 +81,8 @@ const home: Filter = { kind: "tag", tag: "#home" };
 const cobalt: Filter = { kind: "tag", tag: "#cobalt" };
 
 describe("today's either-or searches through full boolean search", () => {
-	const e = build(SPECS);
-	const look = lookups(SPECS);
+	const e = build(SAMPLES);
+	const look = lookups(SAMPLES);
 	it.each<[string, string, Filter[]]>([
 		[
 			"kitchen (invoice or receipt)",
@@ -129,7 +129,7 @@ const WORDS = ["kiosk", "walnut", "hazel", "moonbridge"];
 const ATOMS = [...WORDS, "#home", "#cobalt", "in:atlas", "in:cobalt"];
 
 /** Random notes: each holds some of the words, tags and scopes. */
-const randomSpecs = (next: () => number): Spec[] =>
+const randomSamples = (next: () => number): Sample[] =>
 	Array.from({ length: 30 }, (_, i) => {
 		const pick = (xs: readonly string[]): string[] => xs.filter(() => next() < 0.5);
 		return {
@@ -147,7 +147,7 @@ const expr = (next: () => number, depth: number): string => {
 	return `(${parts.reduce((a, b) => `${a}${[" or ", " and ", " "][Math.floor(next() * 3)] as string}${b}`)})`;
 };
 
-const holds = (s: Spec, n: Node): boolean => {
+const holds = (s: Sample, n: Node): boolean => {
 	switch (n.t) {
 		case "word":
 			return s.text.split(" ").includes(n.text);
@@ -170,9 +170,9 @@ describe("random searches through the engine", () => {
 		const bad: string[] = [];
 		let ran = 0;
 		for (let v = 0; v < 6; v++) {
-			const specs = randomSpecs(next);
-			const e = build(specs);
-			const look = lookups(specs);
+			const samples = randomSamples(next);
+			const e = build(samples);
+			const look = lookups(samples);
 			for (let k = 0; k < 60; k++) {
 				const text = expr(next, 3);
 				const r = read(text);
@@ -183,12 +183,12 @@ describe("random searches through the engine", () => {
 					continue;
 				}
 				const tree = r.tree;
-				const want = specs.filter((s) => holds(s, tree)).map((s) => s.path);
+				const want = samples.filter((s) => holds(s, tree)).map((s) => s.path);
 				// With no word, the window lists the notes the filters, scopes and chips of notes keep.
 				const x = boolean(e, look, p.query);
 				const got = x.asked
 					? x.hits.filter((h) => h.matched === x.slots).map((h) => h.path)
-					: [...(x.allow ?? specs.map((s) => s.path))];
+					: [...(x.allow ?? samples.map((s) => s.path))];
 				if (JSON.stringify([...got].sort()) !== JSON.stringify([...want].sort()))
 					bad.push(`${text}: got ${[...got].sort().join(" ")}; want ${want.join(" ")}`);
 				ran++;
