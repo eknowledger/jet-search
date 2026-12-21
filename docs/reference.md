@@ -117,20 +117,33 @@ Ctrl / ⌘ + K on *Budget tracker*, open in a tab. Further down the list, *Show 
 
 ### The number keys
 
-Once *Open the first nine results* has a modifier (Settings → Open & keys → *Keys in Jet*), the result
-rows in view are numbered from the top, headers skipped, and each shows its key at the end of its second
-line: ⌃1, ⌃2, up to ⌃9. Scroll and the numbers follow once the list stops: ⌃1 is always the top row you
-can see. A row more than half out of view, or under the Files line, is not counted. A phone shows no
-numbers, as it shows no key hints.
+`kitchen`, with *Open the first nine results* on ⌃ (Settings → Open & keys → *Keys in Jet*). The result rows in view are numbered from the top, each with its key at the end of its second line.
 
-| Key | What it does |
-|---|---|
-| **⌃1 to ⌃9** | Opens that row as Enter does: the same tab rules, including going to the tab where it is already open, and a file at its page. The selected row stays as it was. |
-| **⌃1–9 Open 1–9** | The hint, right after Enter's, while the keys are set. |
+![The number keys](media/ref-nth-keys.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Its key** | ⌃1 opens the top result in view as Enter does: the same tab rules, including going to the tab where it is already open, and a file at its page. ⌃2 opens the next, up to ⌃9. The selected row stays as it was. |
+| 2 | **Not counted** | Headers and the Files line have no number: ⌃1 is the first result under them. |
+| 3 | **The last in view** | ⌃8 here: the next row is more than half out of view, so it has no number. Scroll and the numbers follow once the list stops: ⌃1 is always the top row you can see, and a row gone under the Files line is not counted. |
+| 4 | **⌃1–9 Open 1–9** | The hint, right after Enter's, while the keys are set. |
 
 They count the same in the files' own block and in one list. In the note's actions (Ctrl / ⌘ + K) and in a
 list of values they do nothing, and a digit without the modifier types as usual. On a phone or tablet they
-work with a hardware keyboard. Search in this note keeps its lines to ↑ ↓ and Enter.
+work with a hardware keyboard; a phone shows no numbers, as it shows no key hints. Search in this note keeps
+its lines to ↑ ↓ and Enter.
+
+### Open the first nine results, on ⌘
+
+Settings → Open & keys → *Keys in Jet*, with ⌘ chosen.
+
+![Open the first nine results, on ⌘](media/ref-nth-keys-setting.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **The keys** | The modifier with 1 to 9. Click them and press ⌃, ⌘ or ⌥ (Ctrl or Alt elsewhere), alone or with a digit. A modifier another key already uses with a digit is refused, with which one. |
+| 2 | **Obsidian's tab keys** | With ⌘ (Ctrl elsewhere), Jet's window takes ⌘1–9 while it is open, so Obsidian's tabs do not move. |
+| 3 | **↺ Off** | Turns the number keys off again, the default. |
 
 ### Files in the results
 
