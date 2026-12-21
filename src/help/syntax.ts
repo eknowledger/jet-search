@@ -58,6 +58,8 @@ export type HelpFacts = {
 	files: boolean;
 	/** Search by meaning can answer: its key shows. */
 	meaning: boolean;
+	/** The number keys as the hints write them (⌃1–9), under Open; null or absent while they are not set. */
+	nth?: string | null;
 };
 
 /** A row made from your notes; null leaves it out. */

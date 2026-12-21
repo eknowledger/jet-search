@@ -31,8 +31,11 @@ export type HelpWindow = {
 	key(a: KeyAction): string;
 	/** Help's own key as the hints write it; "" when it has none here (its tap is the double tap's). */
 	helpKey(): string;
-	/** Files are searched, and search by meaning can answer: the rows and keys for them show. */
-	has(): { files: boolean; meaning: boolean };
+	/**
+	 * Files are searched, search by meaning can answer, and the number keys (as the hints write them, or
+	 * null): the rows and keys for them show.
+	 */
+	has(): { files: boolean; meaning: boolean; nth: string | null };
 	/** The box's text changed: its search runs (and its value list follows the caret). */
 	refresh(): void;
 	/** The hints, drawn again for whoever has the keys now. */

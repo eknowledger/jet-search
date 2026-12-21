@@ -3100,7 +3100,11 @@ export class JetModal extends Modal {
 			input: this.inputEl,
 			key: (a) => this.lab(a),
 			helpKey: () => this.helpKey(),
-			has: () => ({ files: !!this.host.files, meaning: !!this.host.meaning?.available() }),
+			has: () => ({
+				files: !!this.host.files,
+				meaning: !!this.host.meaning?.available(),
+				nth: this.nth?.keys ?? null,
+			}),
 			refresh: () => this.refresh(),
 			footer: () => this.footer(this.inputEl.value),
 			opening: () => {

@@ -287,15 +287,17 @@ export class HelpPane {
 				const list = c.createDiv({ attr: { role: "list" } });
 				for (const [a, what, when] of g.keys) {
 					if (when === "meaning" && !this.facts.meaning) continue;
-					const key = this.io.key(a);
-					const k = list.createDiv({
-						cls: "jet-hp-k",
-						attr: { role: "listitem", "aria-label": `${key}: ${what}` },
-					});
-					k.createEl("kbd", { text: key });
-					k.createSpan({ text: what });
+					this.keyRow(list, this.io.key(a), what);
+					// The number keys, right after ↵, as the hint strip has them.
+					if (a === "open" && this.facts.nth) this.keyRow(list, this.facts.nth, "Open 1–9");
 				}
 			}
 		}
+	}
+
+	private keyRow(list: HTMLElement, key: string, what: string): void {
+		const k = list.createDiv({ cls: "jet-hp-k", attr: { role: "listitem", "aria-label": `${key}: ${what}` } });
+		k.createEl("kbd", { text: key });
+		k.createSpan({ text: what });
 	}
 }

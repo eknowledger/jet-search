@@ -47,6 +47,8 @@ export class NthRows {
 	private readonly win: Window;
 	/** The key for each place, as the hints write it (⌃1 … ⌃9). */
 	private readonly labels: readonly string[];
+	/** All nine as the hints write them: ⌃1–9. */
+	readonly keys: string;
 	private readonly shown = !Platform.isPhone;
 	private done = false;
 	/** When the list last scrolled, and the wait for it to stop. */
@@ -61,6 +63,7 @@ export class NthRows {
 		private readonly list: NthList,
 	) {
 		this.labels = Array.from({ length: MAX }, (_, k) => nthLabel(mod, k + 1));
+		this.keys = nthLabel(mod, "1–9");
 		this.win = el.win;
 		el.addEventListener("scroll", this.onScroll, { passive: true });
 		const RO = (this.win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
@@ -134,7 +137,7 @@ export class NthRows {
 	/** The footer's hint, right after ↵'s (`open`): ⌃1–9 Open 1–9. Absent ↵'s, none. */
 	hint(hints: Hint[], open: string): void {
 		const at = hints.findIndex(([k]) => k === open);
-		if (at >= 0) hints.splice(at + 1, 0, [nthLabel(this.mod, "1–9"), "Open 1–9"]);
+		if (at >= 0) hints.splice(at + 1, 0, [this.keys, "Open 1–9"]);
 	}
 
 	/** The row the Nth key opens (an index into the list), or -1: none in view there. Counted now. */

@@ -250,6 +250,22 @@ describe("help for the search syntax", () => {
 		expect(keys).toContain("⌘⇧EWhy these results");
 	});
 
+	it("the Keys tab shows the number keys under Open while they are set", () => {
+		const m = open(rig({ keys: () => ({ map: keyMap({}), tap: "⇧⇧", nth: "Ctrl" }) }).host);
+		m.tapped("Control");
+		press(m, "4");
+		const keys = $$(".jet-hp-k");
+		expect(keys.slice(0, 2).map((k) => k.textContent)).toEqual(["↵Open", "⌃1–9Open 1–9"]);
+		expect(keys[1]?.getAttribute("aria-label")).toBe("⌃1–9: Open 1–9");
+	});
+
+	it("the Keys tab leaves the number keys out while they are not set", () => {
+		const m = open(rig({ keys: () => ({ map: keyMap({}), tap: "⇧⇧" }) }).host);
+		m.tapped("Control");
+		press(m, "4");
+		expect($$(".jet-hp-k").some((k) => k.textContent?.includes("1–9"))).toBe(false);
+	});
+
 	it("filters draw the chip Jet makes, and the property row uses your key", () => {
 		const { host } = rig();
 		const m = open(host);
