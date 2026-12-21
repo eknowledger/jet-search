@@ -40,6 +40,13 @@ describe("explaining a search with either-or chips", () => {
 		expect(x.list.withAll).toBe(4);
 	});
 
+	it("counts a choice of words and notes by the notes of it that have its words", () => {
+		const q = withEither(parseQuery(""), [[{ text: "receipt", set: 0 }, { text: "lamp" }]]);
+		const x = engine().explain(q, null, { limit: 50, now: NOW, sets: [["b.md", "d.md"]] });
+		expect(x.either).toEqual([[1, 1]]);
+		expect(x.list.total).toBe(2);
+	});
+
 	it("lists each choice with its count, the words through the namer", () => {
 		const q = withEither(parseQuery(""), [[{ text: "invoice" }, { text: "receipt" }]]);
 		const x = engine().explain(q, null, { limit: 50, now: NOW });

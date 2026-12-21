@@ -22,14 +22,14 @@ export const quotedPhrases = (text: string): string[] =>
 
 /**
  * The phrases of either-or chips: per chip, its choices' bits (as a hit's `picked` has them), and per bit the
- * phrase that choice is (undefined: a word or a filter).
+ * phrases that choice quotes (undefined: none, only words or notes).
  */
-export type ChoicePhrases = { chips: number[][]; phrase: Array<string | undefined> };
+export type ChoicePhrases = { chips: number[][]; phrases: Array<readonly string[] | undefined> };
 
 /**
  * Keep the hits whose text contains every quoted phrase, in rank order, checking at most 500 notes and
  * stopping at 50 confirmed. `text` reads a note (Obsidian's cached read). With either-or chips, a note that
- * holds a chip only by phrase choices must hold one of those phrases.
+ * holds a chip only by choices with phrases must hold every phrase of one of them.
  */
 export const filterPhrases = async (
 	hits: readonly Hit[],
@@ -37,7 +37,7 @@ export const filterPhrases = async (
 	text: (path: string) => Promise<string | null>,
 	either?: ChoicePhrases,
 ): Promise<Hit[]> => {
-	const chips = either?.chips.filter((c) => c.some((b) => either.phrase[b] !== undefined)) ?? [];
+	const chips = either?.chips.filter((c) => c.some((b) => either.phrases[b] !== undefined)) ?? [];
 	if (!phrases.length && !chips.length) return [...hits];
 	const out: Hit[] = [];
 	for (const h of hits.slice(0, PHRASE_CHECK_LIMIT)) {
@@ -49,8 +49,8 @@ export const filterPhrases = async (
 			return (
 				!had.length ||
 				had.some((b) => {
-					const p = either?.phrase[b];
-					return p === undefined || holds(p);
+					const ps = either?.phrases[b];
+					return ps === undefined || ps.every(holds);
 				})
 			);
 		};

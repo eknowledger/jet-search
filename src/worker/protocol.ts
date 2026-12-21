@@ -9,10 +9,10 @@ import type { MeaningExplanation } from "../meaning/explain";
  * an id; queries also carry a `seq`, and only the latest query's answer matters.
  */
 /**
- * A query's either-or chips: per chip, its choices as typed (`invoice`, `"floor tiles"`), or the notes a filter
- * keeps (worked out on the main thread, as for `allow`).
+ * A query's either-or chips: per chip, its choices: words as typed (`invoice`, `"floor tiles"`), the notes it is
+ * kept to (a filter's, or a choice's filters and scopes; worked out on the main thread, as for `allow`), or both.
  */
-export type EitherWire = Array<Array<{ text: string } | { paths: string[] }>>;
+export type EitherWire = Array<Array<{ text?: string; paths?: string[] }>>;
 
 /** Where a request looks: one scope's notes, or several scopes' (any of them, or all of them with `scopeAll`). */
 export type WireScope = { scope?: string | string[]; scopeAll?: true };

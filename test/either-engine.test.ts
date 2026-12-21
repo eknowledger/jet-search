@@ -39,7 +39,7 @@ describe("withEither", () => {
 	it("keeps a phrase's words together as one choice, and a word typed too as a word to find", () => {
 		const q = withEither(parseQuery("tiles "), [[{ text: '"floor tiles"' }, { text: "countertop" }]]);
 		expect(q.words).toEqual(["floor", "countertop", "tiles"]);
-		expect(q.either?.chips[0]).toEqual([{ words: [0, 2], phrase: "floor tiles" }, { words: [1] }]);
+		expect(q.either?.chips[0]).toEqual([{ words: [0, 2], phrases: ["floor tiles"] }, { words: [1] }]);
 		expect(q.phrases).toEqual([]);
 	});
 

@@ -211,13 +211,14 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 	// A chip counts once, whichever of its choices a note has.
 	const slots = slotCount(q);
 	const withAll = hits.filter((h) => h.matched === slots).length;
-	// Each choice on its own: the notes with all of its words (any form, as the search reads them), or the
-	// notes of its filter that the search may list.
+	// Each choice on its own: the notes with all of its words (any form, as the search reads them) among its notes,
+	// or the notes it is kept to that the search may list.
 	const either = q.either?.chips.map((chip) =>
 		chip.map((c) => {
-			if ("set" in c)
-				return [...(o.sets?.[c.set] ?? [])].filter((p) => kit.locate(p) && (!o.allow || o.allow(p))).length;
+			const set = c.set === undefined ? null : new Set(o.sets?.[c.set] ?? []);
+			if (set && !c.words.length) return [...set].filter((p) => kit.locate(p) && (!o.allow || o.allow(p))).length;
 			const words = c.words.map((i) => q.words[i] as string);
+			const allow = set ? (p: string) => set.has(p) && (!o.allow || o.allow(p)) : o.allow;
 			return kit
 				.query(
 					{
@@ -227,7 +228,7 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 						lastIsPrefix: false,
 						...(q.forms ? { forms: q.forms } : {}),
 					},
-					{ limit: Math.max(1, kit.size), now: o.now, allow: o.allow },
+					{ limit: Math.max(1, kit.size), now: o.now, allow },
 				)
 				.hits.filter((h) => h.matched === words.length).length;
 		}),

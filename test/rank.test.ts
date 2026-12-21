@@ -22,6 +22,16 @@ describe("phrases", () => {
 		expect((await filterPhrases(hits, [], read)).map((h) => h.path)).toEqual(["a.md", "b.md", "c.md"]);
 	});
 
+	it("keeps a note held by a choice of several phrases only when it has them all", async () => {
+		// One chip: ("garden plan" "by scenario") or world; a and c hold only the word, b both phrases.
+		const either = { chips: [[0, 1]], phrases: [["garden plan", "by scenario"], undefined] };
+		const picked = (path: string, bits: number): Hit => ({ ...hit(path, 1), picked: bits });
+		const hits = [picked("a.md", 0b10), picked("b.md", 0b01), picked("c.md", 0b01)];
+		expect((await filterPhrases(hits, [], read, either)).map((h) => h.path)).toEqual(["a.md", "b.md"]);
+		const half = { chips: [[0]], phrases: [["garden plan", "world model"]] };
+		expect((await filterPhrases([picked("b.md", 0b1)], [], read, half)).map((h) => h.path)).toEqual([]);
+	});
+
 	it("ranks notes with the words in order above notes that only contain them", async () => {
 		const hits = [hit("a.md", 3), hit("b.md", 2.5), hit("c.md", 1)];
 		expect((await boostSequences(hits, "garden plan", read)).map((h) => h.path)).toEqual(["b.md", "a.md", "c.md"]);

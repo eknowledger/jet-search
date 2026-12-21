@@ -22,11 +22,12 @@ export type Query = {
 };
 
 /**
- * One choice of an either-or chip, as the engine takes it: some of the query's words, all of them (a word, or a
- * quoted phrase's words, `phrase` then being what the caller checks the text for), or the notes a filter keeps
- * (`set`: its place in the query options' sets).
+ * One choice of an either-or chip, as the engine takes it: words that must all be there (a word, several words, or
+ * a quoted phrase's words; `phrases` then being what the caller checks the text for), and the notes it is kept to
+ * (`set`: its place in the query options' sets). A choice holds for a note with all its words among its notes; one
+ * without words holds for each of its notes.
  */
-export type EitherChoice = { words: readonly number[]; phrase?: string } | { set: number };
+export type EitherChoice = { words: readonly number[]; phrases?: readonly string[]; set?: number };
 
 /**
  * The chips of a query. The first `lead` words are there only as choices; the words after them are the words
@@ -35,11 +36,24 @@ export type EitherChoice = { words: readonly number[]; phrase?: string } | { set
  */
 export type Either = { lead: number; chips: ReadonlyArray<ReadonlyArray<EitherChoice>> };
 
-/** A chip's choice as the window gives it: as typed (`invoice`, `"floor tiles"`), or a filter's notes by its place. */
-export type ChoiceIn = { text: string } | { set: number };
+/**
+ * A chip's choice as the window gives it: words as typed (`invoice`, `"floor tiles"`, `kitchen "grey grout"`), and
+ * the notes it is kept to, by their place among the sets (a filter's, or the notes of a choice's filters and scopes).
+ */
+export type ChoiceIn = { text?: string; set?: number };
 
 /** The most words the chips of one query may bring, and the most choices: each is a bit of a 32-bit mask. */
 export const EITHER_MAX = 32;
+
+/** The phrases a choice's text quotes, closed quotes only, as `parseQuery` trims them. */
+const quoted = (text: string): string[] => {
+	const out: string[] = [];
+	for (const m of text.matchAll(/"([^"]*)"/gu)) {
+		const p = (m[1] ?? "").trim();
+		if (p) out.push(p);
+	}
+	return out;
+};
 
 /**
  * The query with its either-or chips. Their words go before the typed ones, so the word being typed stays the
@@ -63,20 +77,25 @@ export const withEither = (q: Query, chips: ReadonlyArray<ReadonlyArray<ChoiceIn
 		const these: EitherChoice[] = [];
 		for (const c of chip) {
 			if (choices >= EITHER_MAX) break;
-			if ("set" in c) {
-				these.push({ set: c.set });
+			// As typed whole: a choice is never the start of a longer word.
+			const text = c.text;
+			const p = text === undefined ? null : parseQuery(`${text} `);
+			if (!p?.words.length || text === undefined) {
+				if (c.set === undefined) continue;
+				these.push({ words: [], set: c.set });
 				choices++;
 				continue;
 			}
-			// As typed whole: a choice is never the start of a longer word.
-			const p = parseQuery(`${c.text} `);
-			if (!p.words.length || lead.length + p.words.filter((w) => !q.words.includes(w)).length > EITHER_MAX)
-				continue;
+			if (lead.length + p.words.filter((w) => !q.words.includes(w)).length > EITHER_MAX) continue;
 			for (const [k, v] of p.forms ?? []) forms.set(k, v);
 			const words = p.words.map(at);
-			// A quoted choice is a phrase: the caller keeps the notes whose text holds it.
-			const phrase = /^".*"$/su.test(c.text.trim()) ? p.phrases[0] : undefined;
-			these.push(phrase ? { words, phrase } : { words });
+			// A quoted phrase in a choice: the caller keeps the notes whose text holds it.
+			const phrases = quoted(text);
+			these.push({
+				words,
+				...(phrases.length ? { phrases } : {}),
+				...(c.set === undefined ? {} : { set: c.set }),
+			});
 			choices++;
 		}
 		if (these.length) out.push(these);
@@ -84,7 +103,7 @@ export const withEither = (q: Query, chips: ReadonlyArray<ReadonlyArray<ChoiceIn
 	if (!out.length) return q;
 	// Indices of typed words were kept negative until the lead was known.
 	const fix = (i: number): number => (i < 0 ? lead.length - 1 - i : i);
-	const chipsOut = out.map((chip) => chip.map((c) => ("set" in c ? c : { ...c, words: c.words.map(fix) })));
+	const chipsOut = out.map((chip) => chip.map((c) => (c.words.length ? { ...c, words: c.words.map(fix) } : c)));
 	return {
 		...q,
 		words: [...lead, ...q.words],
@@ -95,20 +114,20 @@ export const withEither = (q: Query, chips: ReadonlyArray<ReadonlyArray<ChoiceIn
 };
 
 /**
- * The query with its chips as they travel (a choice as typed, or the paths of a filter's notes), and those
- * paths as the engine's sets.
+ * The query with its chips as they travel (a choice's words as typed, and the paths of the notes it is kept to),
+ * and those paths as the engine's sets.
  */
 export const withEitherPaths = (
 	q: Query,
-	either: ReadonlyArray<ReadonlyArray<{ text: string } | { paths: readonly string[] }>> | undefined,
+	either: ReadonlyArray<ReadonlyArray<{ text?: string; paths?: readonly string[] }>> | undefined,
 ): { q: Query; sets: Array<readonly string[]> } => {
 	if (!either?.length) return { q, sets: [] };
 	const sets: Array<readonly string[]> = [];
 	const chips = either.map((chip) =>
 		chip.map((c): ChoiceIn => {
-			if ("text" in c) return { text: c.text };
+			if (!c.paths) return { text: c.text };
 			sets.push(c.paths);
-			return { set: sets.length - 1 };
+			return { ...(c.text === undefined ? {} : { text: c.text }), set: sets.length - 1 };
 		}),
 	);
 	return { q: withEither(q, chips), sets };
