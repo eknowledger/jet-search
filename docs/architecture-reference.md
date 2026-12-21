@@ -332,7 +332,7 @@ Every message to a worker is a request from the main thread, answered by a reply
 
 ### 5.6 The window's host
 
-`JetModal` knows nothing about the vault, the metadata cache or the workers. It talks to its surroundings through one type, `ModalHost`, and turns a feature off when the matching member is absent. `JetHost` is the real implementation; `InNoteHost` (search in this note) is a second one; tests use a small fake. That one boundary is why a view of about 2,800 lines can be tested with no Obsidian (6.7). Files reaches the window through the same host: `filesSearch`, `filesApi` and a `files` member (the layout switch, a page's text for the preview, the Kind menu's counts), each absent while Files is off.
+`JetModal` knows nothing about the vault, the metadata cache or the workers. It talks to its surroundings through one type, `ModalHost`, and turns a feature off when the matching member is absent. `JetHost` is the real implementation; `InNoteHost` (search in this note) is a second one; tests use a small fake. That one boundary is why a view of about 3,300 lines can be tested with no Obsidian (6.7). Files reaches the window through the same host: `filesSearch`, `filesApi` and a `files` member (the layout switch, a page's text for the preview, the Kind menu's counts), each absent while Files is off.
 
 ### 5.7 What is stored where
 
@@ -1117,7 +1117,7 @@ The modal never touches the vault, the metadata cache or the worker. The host do
 
 #### A map of jet-modal.ts, by area
 
-The file is about 2,800 lines. It is one class, plus the entry types and the row renderer. The areas, in file order:
+The file is about 3,300 lines. It is one class, plus the entry types and the row renderer. The areas, in file order:
 
 | Area | What it holds | Main members |
 |---|---|---|
