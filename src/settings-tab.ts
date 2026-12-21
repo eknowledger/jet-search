@@ -51,7 +51,7 @@ import { IMAGE_EXTENSIONS } from "./files/readers/exts";
 import { excluder } from "./index/gather";
 import { FilePick } from "./files/ui/file-pick";
 import { pinsCard, QUICK, quickCard } from "./settings/pins-cards";
-import { pickSlot, type QuickId, resolveSlots } from "./quick/pool";
+import { moveSlot, pickSlot, type QuickId, resolveSlots } from "./quick/pool";
 
 const LANGUAGE_NAMES: Record<string, string> = {
 	en: "English",
@@ -971,6 +971,11 @@ export class JetSettingTab extends PluginSettingTab {
 			lists: () => this.owner.data.settings.ranks,
 			pins: this.owner.pins,
 			actionsKey: this.lab("actions"),
+			moveSlot: (from: number, to: number) => {
+				const s = this.owner.data.settings;
+				s.quick = moveSlot(s.quick, from, to);
+				this.owner.save();
+			},
 			redraw: () => this.redraw(),
 		};
 		pinsCard(body, pins);

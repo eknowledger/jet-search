@@ -3151,97 +3151,56 @@ table.jet-set-keys {
 	color: var(--text-accent);
 }
 
-/* Settings › Results: Quick actions, the slots on the left and a drawing of the bar on the right. */
+/* Settings › Results: Quick actions, a preview of the row under the pointer on top, then the slots. */
 .jet-qa {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-	column-gap: 24px;
-	align-items: center;
-}
-
-.jet-qa-slots {
-	grid-column: 1;
-}
-
-.jet-qa-note {
-	grid-column: 1;
-	padding: 8px 0 4px 34px;
-	font-size: var(--font-ui-small);
-	color: var(--text-faint);
-}
-
-.jet-qa-draw {
-	grid-column: 2;
-	grid-row: 1 / span 2;
-}
-
-.jet-qa-slot {
 	display: flex;
-	align-items: center;
-	gap: 12px;
-	padding: 6px 0;
-	border-bottom: 1px solid var(--background-modifier-border);
-}
-
-.jet-qa-slot:last-child {
-	border-bottom: 0;
-}
-
-.jet-qa-n {
-	display: inline-grid;
-	place-items: center;
-	min-width: 20px;
-	height: 20px;
-	padding: 0 4px;
-	border-radius: 4px;
-	background: var(--background-modifier-hover);
-	font-size: var(--font-ui-smaller);
-	color: var(--text-muted);
-}
-
-.jet-qa-pick {
-	display: flex;
-	align-items: center;
-	justify-content: flex-start;
-	gap: 8px;
-	flex: 1;
-	min-width: 0;
-	text-align: left;
-}
-
-.jet-qa-ic {
-	display: inline-flex;
-}
-
-.jet-qa-ic svg {
-	width: 16px;
-	height: 16px;
-}
-
-.jet-qa-t {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	flex-direction: column;
 }
 
 .jet-qa-cap {
 	margin-bottom: 8px;
 	font-size: var(--font-ui-small);
-	color: var(--text-faint);
+	font-weight: var(--font-medium);
+	color: var(--text-muted);
 }
 
-.jet-qa-row {
+/* The preview reads as a result: the hovered row with its bar, a quieter row under it. */
+.jet-qa-prev {
+	padding: 6px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+	background: var(--background-primary);
+}
+
+.jet-qa-row,
+.jet-qa-row2 {
 	display: flex;
 	align-items: center;
 	gap: 12px;
-	padding: 10px 14px;
-	border-radius: 6px;
+	padding: 9px 12px;
+	border-radius: 7px;
+}
+
+.jet-qa-row {
 	background: var(--background-modifier-hover);
+}
+
+.jet-qa-row2 {
+	color: var(--text-faint);
+}
+
+.jet-qa-row2 .jet-qa-title {
+	color: var(--text-muted);
 }
 
 .jet-qa-ric {
 	display: inline-flex;
 	color: var(--text-muted);
+}
+
+.jet-qa-ric svg {
+	width: 18px;
+	height: 18px;
 }
 
 .jet-qa-rt {
@@ -3264,19 +3223,156 @@ table.jet-set-keys {
 	text-overflow: ellipsis;
 }
 
+.jet-qa-date {
+	flex: none;
+	font-size: var(--font-ui-small);
+}
+
 .jet-qa-bar {
 	display: flex;
+	gap: 2px;
 	color: var(--icon-color);
 }
 
 .jet-qa-bi {
-	display: inline-flex;
-	padding: 4px;
+	display: inline-grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 6px;
+	transition:
+		background-color 0.12s,
+		color 0.12s;
 }
 
 .jet-qa-bi svg {
-	width: 14px;
-	height: 14px;
+	width: 16px;
+	height: 16px;
+}
+
+/* The icon of the slot under the pointer. */
+.jet-qa-bi.is-lit {
+	background: hsla(var(--interactive-accent-hsl), 0.28);
+	color: var(--text-normal);
+}
+
+.jet-qa-slots {
+	position: relative;
+	margin-top: 16px;
+}
+
+.jet-qa-slot {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 5px 0;
+}
+
+.jet-qa-slot.is-dragging {
+	opacity: 0.35;
+}
+
+/* The handle: drag it, or focus it and press ↑ ↓. */
+.jet-qa-grip {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 22px;
+	height: 30px;
+	border-radius: 5px;
+	color: var(--text-faint);
+	cursor: grab;
+	touch-action: none;
+}
+
+.jet-qa-grip:hover,
+.jet-qa-grip:focus-visible {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+	outline: none;
+}
+
+.jet-qa-grip:focus-visible {
+	box-shadow: 0 0 0 2px hsla(var(--interactive-accent-hsl), 0.7);
+}
+
+.jet-qa-grip svg {
+	width: 16px;
+	height: 16px;
+}
+
+/* Where a dragged slot will land. */
+.jet-qa-drop.is-hidden {
+	display: none;
+}
+
+.jet-qa-drop {
+	position: absolute;
+	left: 32px;
+	right: 0;
+	height: 2px;
+	margin-top: -1px;
+	border-radius: 2px;
+	background: var(--interactive-accent);
+	pointer-events: none;
+}
+
+.jet-qa-n {
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	min-width: 22px;
+	height: 22px;
+	padding: 0 4px;
+	border-radius: 5px;
+	background: var(--background-modifier-hover);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.jet-qa-pick {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 9px;
+	flex: 1;
+	min-width: 0;
+	text-align: left;
+}
+
+.jet-qa-ic {
+	display: inline-flex;
+}
+
+.jet-qa-ic svg {
+	width: 16px;
+	height: 16px;
+}
+
+.jet-qa-t {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.jet-qa-pick.is-none .jet-qa-t {
+	color: var(--text-faint);
+}
+
+.jet-qa-note {
+	margin: 10px 0 4px 64px;
+	font-size: var(--font-ui-small);
+	color: var(--text-faint);
+}
+
+/* "Moved to slot 2", for a screen reader only. */
+.jet-qa-live {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 
 /* Phones and tablets */
@@ -3378,10 +3474,12 @@ body.is-mobile .jet-set-tabs {
 	top: 0;
 }
 
-body.is-mobile .jet-qa {
-	grid-template-columns: minmax(0, 1fr);
+/* Nothing is under a pointer on a phone or tablet: no preview of the bar there. */
+body.is-mobile .jet-qa-cap,
+body.is-mobile .jet-qa-prev {
+	display: none;
 }
 
-body.is-mobile .jet-qa-draw {
-	display: none;
+body.is-mobile .jet-qa-slots {
+	margin-top: 0;
 }

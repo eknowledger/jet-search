@@ -1,7 +1,7 @@
 /**
  * Settings › Results: the Pinned and ranked lower card (the lists, with × on each, and where they apply)
- * and the Quick actions card (four slots, a drawing of the bar they give). Drawn by hand, as the other
- * cards; every value goes through the tab's control keys or the keeper.
+ * and the Quick actions card (a preview of the bar, then four slots to fill and reorder). Drawn by hand,
+ * as the other cards; every value goes through the tab's control keys or the keeper.
  */
 import { type App, FuzzySuggestModal, Menu, setIcon, type TFile } from "obsidian";
 import type { RankLists } from "../pins/ranks";
@@ -30,6 +30,8 @@ export type PinsCardsHost = {
 	};
 	/** The key of the note's actions in the window (⌘K). */
 	actionsKey: string;
+	/** A quick action slot moved to another place, saved; the page is not drawn again. */
+	moveSlot(from: number, to: number): void;
 	redraw(): void;
 };
 
@@ -140,68 +142,156 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 	});
 	const o = c.opts();
 	o.addClass("jet-qa");
-	const slotsEl = o.createDiv({ cls: "jet-qa-slots" });
 	const now = (): Array<QuickId | null> =>
 		Array.from({ length: SLOTS }, (_, i) => {
 			const v = h.get(`${QUICK}${i + 1}`);
 			return v === "none" || typeof v !== "string" ? null : (v as QuickId);
 		});
-	const slots = now();
-	slots.forEach((id, i) => {
-		const r = slotsEl.createDiv({ cls: "jet-qa-slot" });
-		r.createSpan({ cls: "jet-qa-n", text: String(i + 1) });
-		const a = id ? quickOf(id) : undefined;
-		const b = r.createEl("button", { cls: "dropdown jet-qa-pick", attr: { "aria-label": `Slot ${i + 1}` } });
-		if (a) setIcon(b.createSpan({ cls: "jet-qa-ic" }), a.icon);
-		b.createSpan({ cls: "jet-qa-t", text: a?.label ?? "None" });
-		b.addEventListener("click", () => {
-			const m = new Menu();
-			m.addItem((x) =>
-				x
-					.setTitle("None")
-					.setChecked(!id)
-					.onClick(() => h.set(`${QUICK}${i + 1}`, "none")),
-			);
-			// Only the actions in no other slot: an action is on the bar once. A group with none left is not shown.
-			const free = new Set(freeFor(slots, i));
-			for (const g of GROUPS) {
-				const offered = QUICK_POOL.filter((x) => x.group === g && free.has(x.id));
-				if (!offered.length) continue;
-				m.addSeparator();
-				m.addItem((x) => x.setTitle(g).setIsLabel(true));
-				for (const q of offered)
-					m.addItem((x) =>
-						x
-							.setTitle(hinted(q.label, q.notesOnly ? "notes only" : null))
-							.setIcon(q.icon)
-							.setChecked(q.id === id)
-							.onClick(() => h.set(`${QUICK}${i + 1}`, q.id)),
-					);
-			}
-			// Drawn by Obsidian, in the settings' own window: a native menu shows only a title's text, so
-			// "notes only" would be glued to the name.
-			m.setUseNativeMenu(false);
-			const rect = b.getBoundingClientRect();
-			m.showAtPosition({ x: rect.right + 4, y: rect.top }, b.ownerDocument);
-		});
-	});
-	o.createDiv({
-		cls: "jet-qa-note",
-		text: `With four slots filled, ⋯ opens the ${h.actionsKey} actions.`,
-	});
-	// A small drawing of the row under the pointer, with the bar these slots give.
-	const drawn = o.createDiv({ cls: "jet-qa-draw" });
-	drawn.createDiv({ cls: "jet-qa-cap", text: "Under the pointer" });
-	const row = drawn.createDiv({ cls: "jet-qa-row" });
+	// The preview: the row under the pointer with the bar these slots give, and a quieter row under it.
+	o.createDiv({ cls: "jet-qa-cap", text: "Preview" });
+	const prev = o.createDiv({ cls: "jet-qa-prev" });
+	const row = prev.createDiv({ cls: "jet-qa-row" });
 	setIcon(row.createSpan({ cls: "jet-qa-ric" }), "file-text");
 	const t = row.createDiv({ cls: "jet-qa-rt" });
 	t.createDiv({ cls: "jet-qa-title", text: "Moving to Lisbon" });
 	t.createDiv({ cls: "jet-qa-crumb", text: "Archive / Moving to Lisbon" });
 	const bar = row.createDiv({ cls: "jet-qa-bar" });
-	// The filled slots, in slot order: the empty ones close up.
-	for (const id of slots) {
-		const a = id ? quickOf(id) : undefined;
-		if (a) setIcon(bar.createSpan({ cls: "jet-qa-bi" }), a.icon);
-	}
-	setIcon(bar.createSpan({ cls: "jet-qa-bi" }), "more-horizontal");
+	const quiet = prev.createDiv({ cls: "jet-qa-row2" });
+	setIcon(quiet.createSpan({ cls: "jet-qa-ric" }), "file-text");
+	const qt = quiet.createDiv({ cls: "jet-qa-rt" });
+	qt.createDiv({ cls: "jet-qa-title", text: "Lisbon flat viewing notes" });
+	qt.createDiv({ cls: "jet-qa-crumb", text: "Inbox" });
+	quiet.createSpan({ cls: "jet-qa-date", text: "Oct 12" });
+	const list = o.createDiv({ cls: "jet-qa-slots" });
+	o.createDiv({ cls: "jet-qa-note", text: `With four slots filled, ⋯ opens the ${h.actionsKey} actions.` });
+	const live = o.createDiv({ cls: "jet-qa-live", attr: { "aria-live": "polite" } });
+
+	/** Slot `from` moved to `to`: saved, drawn again, the focus on its handle, and said. */
+	const move = (from: number, to: number, focus: boolean): void => {
+		if (to < 0 || to >= SLOTS || to === from) return;
+		h.moveSlot(from, to);
+		draw();
+		if (focus) list.querySelectorAll<HTMLElement>(".jet-qa-grip")[to]?.focus();
+		live.setText(`Moved to slot ${to + 1}`);
+	};
+
+	const draw = (): void => {
+		const slots = now();
+		// The filled slots, in slot order: the empty ones close up.
+		bar.empty();
+		slots.forEach((id, i) => {
+			const a = id ? quickOf(id) : undefined;
+			if (a) setIcon(bar.createSpan({ cls: "jet-qa-bi", attr: { "data-slot": String(i) } }), a.icon);
+		});
+		setIcon(bar.createSpan({ cls: "jet-qa-bi" }), "more-horizontal");
+		list.empty();
+		const drop = list.createDiv({ cls: "jet-qa-drop is-hidden" });
+		slots.forEach((id, i) => {
+			const r = list.createDiv({ cls: "jet-qa-slot" });
+			const grip = r.createSpan({
+				cls: "jet-qa-grip",
+				attr: { tabindex: "0", role: "button", "aria-label": `Move slot ${i + 1}. ↑ and ↓ move it.` },
+			});
+			setIcon(grip, "grip-vertical");
+			grip.addEventListener("keydown", (e) => {
+				if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+				e.preventDefault();
+				move(i, e.key === "ArrowUp" ? i - 1 : i + 1, true);
+			});
+			dragging(grip, r, i, drop);
+			r.createSpan({ cls: "jet-qa-n", text: String(i + 1) });
+			const a = id ? quickOf(id) : undefined;
+			const b = r.createEl("button", {
+				cls: `dropdown jet-qa-pick${a ? "" : " is-none"}`,
+				attr: { "aria-label": `Slot ${i + 1}` },
+			});
+			if (a) setIcon(b.createSpan({ cls: "jet-qa-ic" }), a.icon);
+			b.createSpan({ cls: "jet-qa-t", text: a?.label ?? "None" });
+			b.addEventListener("click", () => slotMenu(b, slots, i));
+			// The pointer over a slot lights its icon in the preview.
+			r.addEventListener("mouseenter", () =>
+				bar.querySelector(`.jet-qa-bi[data-slot="${i}"]`)?.addClass("is-lit"),
+			);
+			r.addEventListener("mouseleave", () => bar.querySelector(".jet-qa-bi.is-lit")?.removeClass("is-lit"));
+		});
+	};
+
+	/**
+	 * Drag a slot by its handle, with pointer events (a mouse, a pen or a finger): a line shows where it
+	 * lands, between the slots, and letting go moves it there.
+	 */
+	const dragging = (grip: HTMLElement, r: HTMLElement, from: number, drop: HTMLElement): void => {
+		let to = -1;
+		const place = (y: number): void => {
+			const rows = [...list.querySelectorAll<HTMLElement>(".jet-qa-slot")];
+			const rects = rows.map((x) => x.getBoundingClientRect());
+			// Where it goes: before the first slot whose middle is below the pointer.
+			let at = rects.findIndex((x) => y < x.top + x.height / 2);
+			if (at < 0) at = rects.length;
+			to = at > from ? at - 1 : at;
+			const top = at < rects.length ? (rects[at]?.top ?? 0) : (rects.at(-1)?.bottom ?? 0);
+			drop.style.top = `${top - list.getBoundingClientRect().top}px`;
+			drop.toggleClass("is-hidden", to === from);
+		};
+		const over = (e: PointerEvent): void => place(e.clientY);
+		const up = (e: PointerEvent): void => end(e, true);
+		const cancel = (e: PointerEvent): void => end(e, false);
+		const end = (e: PointerEvent, done: boolean): void => {
+			if (grip.hasPointerCapture?.(e.pointerId)) grip.releasePointerCapture(e.pointerId);
+			r.removeClass("is-dragging");
+			drop.addClass("is-hidden");
+			grip.removeEventListener("pointermove", over);
+			grip.removeEventListener("pointerup", up);
+			grip.removeEventListener("pointercancel", cancel);
+			const at = to;
+			to = -1;
+			if (done && at >= 0 && at !== from) move(from, at, true);
+		};
+		grip.addEventListener("pointerdown", (e) => {
+			if (e.button !== 0) return;
+			e.preventDefault();
+			// Every move and the release come to the handle, even off it.
+			grip.setPointerCapture?.(e.pointerId);
+			r.addClass("is-dragging");
+			to = from;
+			grip.addEventListener("pointermove", over);
+			grip.addEventListener("pointerup", up);
+			grip.addEventListener("pointercancel", cancel);
+		});
+	};
+
+	/** A slot's menu: None, then by group the actions in no other slot (an action is on the bar once). */
+	const slotMenu = (b: HTMLElement, slots: ReadonlyArray<QuickId | null>, i: number): void => {
+		const id = slots[i] ?? null;
+		const m = new Menu();
+		m.addItem((x) =>
+			x
+				.setTitle("None")
+				.setChecked(!id)
+				.onClick(() => h.set(`${QUICK}${i + 1}`, "none")),
+		);
+		// A group with none left is not shown.
+		const free = new Set(freeFor(slots, i));
+		for (const g of GROUPS) {
+			const offered = QUICK_POOL.filter((x) => x.group === g && free.has(x.id));
+			if (!offered.length) continue;
+			m.addSeparator();
+			m.addItem((x) => x.setTitle(g).setIsLabel(true));
+			for (const q of offered)
+				m.addItem((x) =>
+					x
+						.setTitle(hinted(q.label, q.notesOnly ? "notes only" : null))
+						.setIcon(q.icon)
+						.setChecked(q.id === id)
+						.onClick(() => h.set(`${QUICK}${i + 1}`, q.id)),
+				);
+		}
+		// Drawn by Obsidian, in the settings' own window: a native menu shows only a title's text, so
+		// "notes only" would be glued to the name.
+		m.setUseNativeMenu(false);
+		const rect = b.getBoundingClientRect();
+		m.showAtPosition({ x: rect.right + 4, y: rect.top }, b.ownerDocument);
+	};
+
+	draw();
 };

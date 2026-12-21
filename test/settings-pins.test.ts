@@ -57,16 +57,120 @@ describe("Settings › Results: Pinned and ranked lower", () => {
 describe("Settings › Results: Quick actions", () => {
 	const slots = (c: HTMLElement) => [...c.querySelectorAll(".jet-qa-pick .jet-qa-t")].map((t) => t.textContent);
 
-	it("shows four slots, Open in background and Pin first, a drawing of the bar, and what ⋯ does with four", async () => {
+	it("shows the preview on top, then four slots with a handle, Open in background and Pin first", async () => {
 		const { tab } = await loaded();
 		const c = card(goTo(tab, "results"), "Quick actions");
-		expect(slots(c)).toEqual(["Open in background", "Pin / Unpin", "None", "None"]);
+		const o = c.querySelector(".jet-qa") as HTMLElement;
+		expect([...o.children].map((e) => e.className)).toEqual([
+			"jet-qa-cap",
+			"jet-qa-prev",
+			"jet-qa-slots",
+			"jet-qa-note",
+			"jet-qa-live",
+		]);
+		expect(o.querySelector(".jet-qa-cap")?.textContent).toBe("Preview");
+		// The row under the pointer, with the bar these slots give; a quieter row under it shows its date.
+		const row = o.querySelector(".jet-qa-prev .jet-qa-row") as HTMLElement;
+		expect(row.querySelector(".jet-qa-title")?.textContent).toBe("Moving to Lisbon");
+		expect(row.querySelector(".jet-qa-crumb")?.textContent).toBe("Archive / Moving to Lisbon");
 		expect([...c.querySelectorAll(".jet-qa-bar .jet-qa-bi")].map((i) => i.getAttribute("data-icon"))).toEqual([
 			"square-arrow-down-right",
 			"pin",
 			"more-horizontal",
 		]);
+		expect(o.querySelector(".jet-qa-prev .jet-qa-row2 .jet-qa-date")?.textContent).toBe("Oct 12");
+		expect(slots(c)).toEqual(["Open in background", "Pin / Unpin", "None", "None"]);
+		const grips = [...c.querySelectorAll<HTMLElement>(".jet-qa-slot .jet-qa-grip")];
+		expect(grips.map((g) => [g.tabIndex, g.getAttribute("data-icon")])).toEqual(
+			Array.from({ length: 4 }, () => [0, "grip-vertical"]),
+		);
+		expect(grips[0]?.getAttribute("aria-label")).toBe("Move slot 1. ↑ and ↓ move it.");
+		expect([...c.querySelectorAll(".jet-qa-slot .jet-qa-n")].map((n) => n.textContent)).toEqual([
+			"1",
+			"2",
+			"3",
+			"4",
+		]);
 		expect(c.querySelector(".jet-qa-note")?.textContent).toBe("With four slots filled, ⋯ opens the ⌘K actions.");
+		expect(c.querySelector(".jet-qa-live")?.getAttribute("aria-live")).toBe("polite");
+	});
+
+	it("moves a slot with ↑ and ↓ on its handle, the focus staying on it, and says where", async () => {
+		const { plugin, tab } = await loaded();
+		const el = goTo(tab, "results");
+		document.body.append(el);
+		const c = card(el, "Quick actions");
+		const grip = (i: number) => c.querySelectorAll<HTMLElement>(".jet-qa-grip")[i] as HTMLElement;
+		const key = (g: HTMLElement, k: string) =>
+			g.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+		grip(0).focus();
+		key(grip(0), "ArrowUp");
+		expect(slots(c)).toEqual(["Open in background", "Pin / Unpin", "None", "None"]);
+		key(grip(0), "ArrowDown");
+		expect(slots(c)).toEqual(["Pin / Unpin", "Open in background", "None", "None"]);
+		expect(document.activeElement).toBe(grip(1));
+		expect(c.querySelector(".jet-qa-live")?.textContent).toBe("Moved to slot 2");
+		key(grip(1), "ArrowDown");
+		key(grip(2), "ArrowDown");
+		expect(slots(c)).toEqual(["Pin / Unpin", "None", "None", "Open in background"]);
+		expect(document.activeElement).toBe(grip(3));
+		expect(plugin.data.settings.quick).toEqual(["pin", "none", null, "background"]);
+		// The preview follows: the bar's icons in slot order.
+		expect([...c.querySelectorAll(".jet-qa-bar .jet-qa-bi")].map((i) => i.getAttribute("data-icon"))).toEqual([
+			"pin",
+			"square-arrow-down-right",
+			"more-horizontal",
+		]);
+	});
+
+	it("moves a slot by dragging its handle, with a line where it will land", async () => {
+		const { plugin, tab } = await loaded();
+		const el = goTo(tab, "results");
+		document.body.append(el);
+		const c = card(el, "Quick actions");
+		const list = c.querySelector(".jet-qa-slots") as HTMLElement;
+		const rows = [...c.querySelectorAll<HTMLElement>(".jet-qa-slot")];
+		const rect = (top: number, h: number) => ({ top, bottom: top + h, height: h, left: 0, right: 400 }) as DOMRect;
+		list.getBoundingClientRect = () => rect(100, 160);
+		rows.forEach((r, i) => (r.getBoundingClientRect = () => rect(100 + i * 40, 40)));
+		const grip = rows[0]?.querySelector(".jet-qa-grip") as HTMLElement;
+		const ev = (type: string, y: number) =>
+			new MouseEvent(type, { clientX: 10, clientY: y, button: 0, bubbles: true }) as PointerEvent;
+		grip.dispatchEvent(ev("pointerdown", 120));
+		expect(rows[0]?.hasClass("is-dragging")).toBe(true);
+		// Past the middle of slot 3: it will land after it.
+		grip.dispatchEvent(ev("pointermove", 205));
+		const line = c.querySelector<HTMLElement>(".jet-qa-drop");
+		expect(line?.hasClass("is-hidden")).toBe(false);
+		expect(line?.style.top).toBe("120px");
+		grip.dispatchEvent(ev("pointerup", 205));
+		expect(slots(c)).toEqual(["Pin / Unpin", "None", "Open in background", "None"]);
+		expect(plugin.data.settings.quick).toEqual(["pin", "none", "background", null]);
+		expect(c.querySelector(".jet-qa-live")?.textContent).toBe("Moved to slot 3");
+		expect(c.querySelector(".jet-qa-slot.is-dragging")).toBeNull();
+		// Let go where it started: nothing changes.
+		const g2 = c.querySelectorAll<HTMLElement>(".jet-qa-grip")[1] as HTMLElement;
+		[...c.querySelectorAll<HTMLElement>(".jet-qa-slot")].forEach(
+			(r, i) => (r.getBoundingClientRect = () => rect(100 + i * 40, 40)),
+		);
+		g2.dispatchEvent(ev("pointerdown", 160));
+		g2.dispatchEvent(ev("pointermove", 165));
+		g2.dispatchEvent(ev("pointerup", 165));
+		expect(slots(c)).toEqual(["Pin / Unpin", "None", "Open in background", "None"]);
+	});
+
+	it("lights a slot's icon in the preview while the pointer is over the slot", async () => {
+		const { tab } = await loaded();
+		const c = card(goTo(tab, "results"), "Quick actions");
+		const lit = () => [...c.querySelectorAll(".jet-qa-bi.is-lit")].map((i) => i.getAttribute("data-icon"));
+		const row = c.querySelectorAll<HTMLElement>(".jet-qa-slot")[1] as HTMLElement;
+		row.dispatchEvent(new MouseEvent("mouseenter"));
+		expect(lit()).toEqual(["pin"]);
+		row.dispatchEvent(new MouseEvent("mouseleave"));
+		expect(lit()).toEqual([]);
+		// An empty slot has no icon to light.
+		c.querySelectorAll<HTMLElement>(".jet-qa-slot")[3]?.dispatchEvent(new MouseEvent("mouseenter"));
+		expect(lit()).toEqual([]);
 	});
 
 	it("draws a slot's menu itself, in the settings' window, notes only a hint apart from the name", async () => {
