@@ -37,7 +37,7 @@ const lisbon = (): Entry[] => [
 ];
 
 describe("the rows in their groups", () => {
-	it("puts the pinned first in each section and the lowered last, under one quiet line, the count unchanged", () => {
+	it("puts the pinned first in each section and the lowered in one section at the end, under one quiet line", () => {
 		const got = rankRows(
 			lisbon(),
 			view({ pinned: ["Projects/Race — Lisbon Half Marathon 2027.md"], folders: ["Archive"] }),
@@ -47,18 +47,29 @@ describe("the rows in their groups", () => {
 			"# Titles",
 			"📌 Projects/Race — Lisbon Half Marathon 2027.md",
 			"Resources/A short history of the Lisbon earthquake of 1755.md",
-			"# Ranked lower: Archive",
-			"Archive/Moving to Lisbon/Moving to Lisbon.md",
-			"Archive/Moving to Lisbon/First week in Lisbon.md",
 			"# In text",
 			"Areas/Languages/Deutsch.md",
 			"# Ranked lower: Archive",
+			"Archive/Moving to Lisbon/Moving to Lisbon.md",
+			"Archive/Moving to Lisbon/First week in Lisbon.md",
 			"Archive/Moving to Lisbon/Movers quotes.md",
 			"create",
 		]);
-		const line = got.find((e) => e.type === "header" && e.lower);
-		expect(line).toMatchObject({ plain: true, lower: true });
-		expect(got.find((e) => e.type === "header" && e.label === "Titles")).toMatchObject({ count: 8 });
+		const lines = got.filter((e) => e.type === "header" && e.lower);
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toMatchObject({ plain: true, lower: true });
+		// Each section counts the rows it still lists.
+		expect(got.find((e) => e.type === "header" && e.label === "Titles")).toMatchObject({ count: 6 });
+		expect(got.find((e) => e.type === "header" && e.label === "In text")).toMatchObject({ count: 41 });
+	});
+
+	it("keeps each lowered row as it is, saying which section it came from", () => {
+		const text = row("Archive/b.md", 0, { excerpt: { text: "the b line", marks: [], more: 0 } });
+		const es = [head("Titles", 2), row("Archive/a.md"), row("x.md"), head("In text", 1), text];
+		const got = rankRows(es, view({ folders: ["Archive"] }), true);
+		expect(shape(got)).toEqual(["# Titles", "x.md", "# Ranked lower: Archive", "Archive/a.md", "Archive/b.md"]);
+		expect(got[3]).toMatchObject({ path: "Archive/a.md", under: "Titles" });
+		expect(got[4]).toMatchObject({ excerpt: { text: "the b line" }, under: "In text" });
 	});
 
 	it("names every lowered folder, and a note lowered by itself by its title", () => {
@@ -73,24 +84,104 @@ describe("the rows in their groups", () => {
 		expect(got[2]).toMatchObject({ label: "Ranked lower: Archive, Templates, Old idea" });
 	});
 
-	it("draws no line when every result of a section is lowered", () => {
-		const es = [head("Results"), row("Archive/a.md"), row("Archive/b.md")];
+	it("names each reason once, across the sections", () => {
+		const es = [head("Titles"), row("a.md"), row("Archive/b.md"), head("In text"), row("Archive/c.md")];
+		const got = rankRows(es, view({ folders: ["Archive"] }), true);
+		expect(got.filter((e) => e.type === "header" && e.lower)).toEqual([
+			{ type: "header", label: "Ranked lower: Archive", plain: true, lower: true },
+		]);
+	});
+
+	it("draws no line when every result is lowered", () => {
+		const es = [head("Titles"), row("Archive/a.md"), head("In text"), row("Archive/b.md")];
 		expect(shape(rankRows(es, view({ folders: ["Archive"] }), true))).toEqual([
-			"# Results",
+			"# Titles",
 			"Archive/a.md",
+			"# In text",
 			"Archive/b.md",
 		]);
 	});
 
-	it("draws the line over a section whose results are all lowered when another section has others", () => {
-		const es = [head("Titles"), row("a.md"), head("In text"), row("Archive/b.md"), row("Archive/c.md")];
+	it("drops a section all of whose results are lowered", () => {
+		const es = [head("Titles", 1), row("Archive/a.md"), head("In text", 2), row("b.md"), row("Archive/c.md")];
 		expect(shape(rankRows(es, view({ folders: ["Archive"] }), true))).toEqual([
-			"# Titles",
-			"a.md",
 			"# In text",
+			"b.md",
+			"# Ranked lower: Archive",
+			"Archive/a.md",
+			"Archive/c.md",
+		]);
+	});
+
+	it("comes after the files' own block and after the notes found by meaning", () => {
+		const file = (p: string) => row(p, 0, { file: { kind: "pdf", pages: 1, page: 0, units: [] } as never });
+		const es: Entry[] = [
+			{ type: "files", line: { n: "2 found", text: "below the notes", cls: "", key: "", list: false } },
+			head("Titles", 2),
+			row("Archive/a.md"),
+			row("b.md"),
+			head("By meaning", 2),
+			row("Archive/m.md", 0, { meaning: true }),
+			row("n.md", 0, { meaning: true }),
+			{ type: "header", label: "Files", plain: true, countText: "2 files" },
+			file("Archive/scan.pdf"),
+			file("plan.pdf"),
+			{ type: "files-hint", lead: "", rest: "" },
+		];
+		expect(shape(rankRows(es, view({ folders: ["Archive"] }), true))).toEqual([
+			"files",
+			"# Titles",
+			"b.md",
+			"# By meaning",
+			"n.md",
+			"# Files",
+			"plan.pdf",
+			"# Ranked lower: Archive",
+			"Archive/a.md",
+			"Archive/m.md",
+			"Archive/scan.pdf",
+			"files-hint",
+		]);
+	});
+
+	it("in one list, comes after every file", () => {
+		const file = (p: string) => row(p, 0, { file: { kind: "pdf", pages: 1, page: 0, units: [] } as never });
+		const es: Entry[] = [
+			head("Results", 4),
+			row("Archive/a.md"),
+			file("x.pdf"),
+			row("b.md"),
+			file("Archive/y.pdf"),
+			file("z.pdf"),
+		];
+		expect(shape(rankRows(es, view({ folders: ["Archive"] }), true))).toEqual([
+			"# Results",
+			"x.pdf",
+			"b.md",
+			"z.pdf",
+			"# Ranked lower: Archive",
+			"Archive/a.md",
+			"Archive/y.pdf",
+		]);
+	});
+
+	it("leaves a group's more row in its group", () => {
+		const es: Entry[] = [
+			head("By words", 7),
+			row("a.md"),
+			row("Archive/b.md"),
+			{ type: "more", group: "words", n: 5, label: "By words" },
+			head("By meaning", 1),
+			row("m.md", 0, { meaning: true }),
+		];
+		expect(shape(rankRows(es, view({ folders: ["Archive"] }), true))).toEqual([
+			"# By words",
+			"a.md",
+			"more",
+			"# By meaning",
+			"m.md",
 			"# Ranked lower: Archive",
 			"Archive/b.md",
-			"Archive/c.md",
 		]);
 	});
 
@@ -141,6 +232,11 @@ describe("the rows in their groups", () => {
 			"Archive/a.md",
 			"x.md",
 		]);
+	});
+
+	it("gives the same list back when nothing it lists is pinned or lowered", () => {
+		const es = [head("Titles", 1), row("a.md"), head("In text", 1), row("b.md")];
+		expect(rankRows(es, view({ folders: ["Archive"] }), true)).toBe(es);
 	});
 
 	it("ranks a file by the files search's view and a note by the notes search's", () => {

@@ -88,14 +88,14 @@ export type NoteContext = {
 	rank?: { pinned: true } | { lower: string | null };
 };
 
-/** Why a pin or a lower rank puts the note where it is in its section. */
+/** Why a pin or a lower rank puts the note where it is: first in its section, or in Ranked lower at the end. */
 const rankNote = (nc: NoteContext, n: Namer): string | null => {
 	const r = nc.rank;
 	if (!r) return null;
 	if ("pinned" in r) return "Pinned: it comes first in its section.";
 	return r.lower === null
-		? "Ranked lower: it comes after the other results."
-		: `In ${n.folder(r.lower)}, ranked lower: it comes after the other results.`;
+		? "Ranked lower: it is listed at the end, after every other result."
+		: `In ${n.folder(r.lower)}, ranked lower: it is listed at the end, after every other result.`;
 };
 
 /** `note` is said beside the text, in smaller type ("last word"). */

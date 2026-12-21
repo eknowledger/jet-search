@@ -202,18 +202,18 @@ describe("explaining a note", () => {
 		const pinned = noteView(ctx(), r, nc({ name: "Walnut kiosk pilot", rank: { pinned: true } }));
 		expect(pinned.notes[0]).toBe("Pinned: it comes first in its section.");
 		const low = noteView(ctx(), r, nc({ name: "Walnut kiosk pilot", rank: { lower: "Archive" } }));
-		expect(low.notes[0]).toBe("In Archive, ranked lower: it comes after the other results.");
+		expect(low.notes[0]).toBe("In Archive, ranked lower: it is listed at the end, after every other result.");
 		expect(viewLines(noteView(ctx(), r, nc({ rank: { lower: "Archive" } }), tagNames()))).toContain(
-			"In folder#1, ranked lower: it comes after the other results.",
+			"In folder#1, ranked lower: it is listed at the end, after every other result.",
 		);
 		expect(noteView(ctx(), r, nc({ rank: { lower: null } })).notes[0]).toBe(
-			"Ranked lower: it comes after the other results.",
+			"Ranked lower: it is listed at the end, after every other result.",
 		);
 		// Listed by its name while the text ranks it under the cut (it is lowered): listed, and why it is low.
 		const far = { ...r, note: r.note ? { ...r.note, rank: 64 } : null };
 		const named = noteView(ctx(), far, nc({ shown: "Titles", rank: { lower: "Archive" } }));
 		expect(named.head).toBe('Listed under "Titles", not by the text.');
-		expect(named.notes[0]).toBe("In Archive, ranked lower: it comes after the other results.");
+		expect(named.notes[0]).toBe("In Archive, ranked lower: it is listed at the end, after every other result.");
 		// Not listed: nothing said of the pin.
 		const out = noteView(ctx(), words("walnut kiosk", "Journal/Lunch.md"), nc({ rank: { pinned: true } }));
 		expect(out.notes.join(" ")).not.toMatch(/Pinned/);

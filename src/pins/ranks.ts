@@ -1,7 +1,7 @@
 /**
  * Notes pinned first in Jet's results, and notes and folders ranked lower. A pin or a lower rank never
- * changes what is found, only where it sits in its section: the pinned first, then the rest, then the ones
- * ranked lower. Pure: the search worker, the files worker and the window all read results through it.
+ * changes what is found, only where it is listed: the pinned first in their section, the ones ranked lower
+ * in one section at the end. Pure: the search worker, the files worker and the window all read results through it.
  */
 
 /** The lists as kept in the settings: note and file paths, and folder paths (never the vault's root). */
@@ -21,7 +21,7 @@ export type RanksApply = "every" | "best";
  */
 export const rankedIn = (order: string, apply: RanksApply): boolean => order === "best" || apply === "every";
 
-/** A result's group in its section, in the order they are listed. */
+/** A result's group, in the order they are listed. */
 export const PINNED = 0;
 export const NORMAL = 1;
 export const LOWER = 2;

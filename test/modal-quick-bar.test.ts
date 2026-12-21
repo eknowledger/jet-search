@@ -271,12 +271,12 @@ describe("the quick actions on the row under the pointer", () => {
 		);
 	});
 
-	it("skips the Ranked lower line with the arrow keys, and keeps the result count", () => {
+	it("skips the Ranked lower line with the arrow keys, and counts the rows each section still lists", () => {
 		const { host, keeper } = fakeHost();
 		keeper.lowerFolder("Archive", true);
 		const m = open(host);
 		expect(document.querySelector(".jet-h.jet-lower")?.textContent).toBe("Ranked lower: Archive");
-		expect(document.querySelector(".jet-h .jet-hs")?.textContent ?? "4").toContain("4");
+		expect(document.querySelector(".jet-h .jet-hs")?.textContent).toContain("3");
 		for (let k = 0; k < 3; k++) press(m, "ArrowDown");
 		expect(document.querySelector(".jet-row.is-selected .jet-rt")?.textContent).toBe("Moving to Lisbon");
 	});

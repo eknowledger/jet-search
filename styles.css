@@ -171,6 +171,15 @@
 
 .jet-lowi {
 	display: inline-flex;
+	flex: none;
+}
+
+/* Its reasons, cut with "…" when they do not fit. */
+.jet-lowl {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .jet-lowi svg {

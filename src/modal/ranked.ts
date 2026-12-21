@@ -1,8 +1,9 @@
 /**
- * The rows in their groups, section by section (the rows between two headers): the pinned first, then
- * the rest, then the ones ranked lower under a quiet "Ranked lower: …" line. Rows that are not results
- * (more, create, a dimmed fix, a file's other pages) keep their places; the results move among the places
- * results had. Pure.
+ * The rows in their groups: in each section (the rows between two headers) the pinned first, then the
+ * rest; the ones ranked lower leave their sections for one section at the end of the list, under a quiet
+ * "Ranked lower: …" line, in the order they came (so by section, then by rank). Rows that are not results
+ * (more, a dimmed fix, a file's other pages) keep their places; the rows under the list (create, widen,
+ * Obsidian's Search, the files hint) stay under it, after the lowered ones. Pure.
  */
 import type { Entry } from "./jet-modal";
 import { byGroup, folderName, LOWER, NORMAL, PINNED, type Ranks } from "../pins/ranks";
@@ -14,70 +15,117 @@ export type RankView = (file: boolean) => Ranks | null;
 
 const ranked = (e: Entry): e is Item => e.type === "item" && !e.dim && !e.file?.sub;
 
+/** Rows under the whole list, not in a section of results: the lowered section goes above them. */
+const belowList = (e: Entry): boolean =>
+	e.type === "create" ||
+	e.type === "widen" ||
+	e.type === "core" ||
+	e.type === "files-hint" ||
+	e.type === "notice" ||
+	e.type === "search" ||
+	e.type === "join-empty" ||
+	(e.type === "item" && !!e.dim);
+
 /**
- * Each section in its groups, or (`grouped` false: In Best match only, sorted otherwise) in the order it
- * came; a pinned row is marked either way. Nothing pinned or lowered: the same array back.
+ * The list in its groups, or (`grouped` false: In Best match only, sorted otherwise) in the order it came;
+ * a pinned row is marked either way. Nothing pinned or lowered in the list: the same array back.
  */
 export const rankRows = (entries: Entry[], view: RankView, grouped: boolean): Entry[] => {
 	const notes = view(false);
 	const files = view(true);
 	if (!notes && !files) return entries;
 	const ranksOf = (e: Item): Ranks | null => (e.file ? files : notes);
-	// Every result ranked lower: no line anywhere, as lowering all of them changes nothing.
-	const others = entries.some((e) => ranked(e) && ranksOf(e)?.group(e.path) !== LOWER);
+	if (!grouped) {
+		let marked = false;
+		const out = entries.map((e) => {
+			if (!ranked(e) || !ranksOf(e)?.pinned(e.path)) return e;
+			marked = true;
+			return { ...e, pinned: true };
+		});
+		return marked ? out : entries;
+	}
+	// One pass: each row's group, and whether any result is not lowered.
+	const groups: Array<number | null> = [];
+	let others = false;
+	let changed = false;
+	entries.forEach((e, i) => {
+		if (!ranked(e)) {
+			groups[i] = null;
+			return;
+		}
+		const g = ranksOf(e)?.group(e.path) ?? NORMAL;
+		groups[i] = g;
+		if (g !== LOWER) others = true;
+		if (g !== NORMAL) changed = true;
+	});
+	if (!changed) return entries;
 	const out: Entry[] = [];
+	const low: Item[] = [];
+	const names: string[] = [];
+	let label: string | null = null;
 	let section: Entry[] = [];
+	let head: Extract<Entry, { type: "header" }> | null = null;
+	let gone = 0;
 	const flush = (): void => {
-		out.push(...(grouped ? order(section, ranksOf, others) : section.map((e) => mark(e, ranksOf))));
+		if (head) {
+			// A section left with nothing goes; one that lost rows counts those it still lists.
+			if (gone && !section.length) head = null;
+			else if (gone && head.count !== undefined) head = { ...head, count: Math.max(0, head.count - gone) };
+			if (head) out.push(head);
+		}
+		out.push(...pinnedFirst(section));
 		section = [];
+		head = null;
+		gone = 0;
 	};
-	for (const e of entries) {
+	entries.forEach((e, i) => {
 		if (e.type === "header") {
 			flush();
-			out.push(e);
-		} else section.push(e);
-	}
+			head = e;
+			label = e.label;
+			return;
+		}
+		const g = groups[i];
+		// Every result ranked lower: no section, as lowering all of them changes nothing.
+		if (g === LOWER && others) {
+			const it = e as Item;
+			const why = ranksOf(it)?.lowerOf(it.path);
+			const name = why && "folder" in why ? folderName(why.folder) : it.title;
+			if (!names.includes(name)) names.push(name);
+			low.push(label ? { ...it, under: label } : it);
+			gone++;
+			return;
+		}
+		section.push(g === PINNED ? { ...(e as Item), pinned: true } : e);
+	});
 	flush();
+	if (!low.length) return out;
+	let end = out.length;
+	while (end > 0 && belowList(out[end - 1] as Entry)) end--;
+	out.splice(
+		end,
+		0,
+		{ type: "header", label: `Ranked lower: ${names.join(", ")}`, plain: true, lower: true },
+		...low,
+	);
 	return out;
 };
 
-const mark = (e: Entry, ranksOf: (e: Item) => Ranks | null): Entry =>
-	ranked(e) && ranksOf(e)?.pinned(e.path) ? { ...e, pinned: true } : e;
-
-const order = (section: Entry[], ranksOf: (e: Item) => Ranks | null, others: boolean): Entry[] => {
+/** A section's results with the pinned first, in the places results had; other rows keep theirs. */
+const pinnedFirst = (section: Entry[]): Entry[] => {
+	if (!section.some((e) => e.type === "item" && e.pinned)) return section;
 	const places: number[] = [];
-	const top: Item[] = [];
-	const rest: Item[] = [];
-	const low: Item[] = [];
-	const names: string[] = [];
+	const top: Entry[] = [];
+	const rest: Entry[] = [];
 	section.forEach((e, i) => {
 		if (!ranked(e)) return;
 		places.push(i);
-		const r = ranksOf(e);
-		const g = r?.group(e.path);
-		if (g === PINNED) top.push({ ...e, pinned: true });
-		else if (g !== LOWER) rest.push(e);
-		else {
-			low.push(e);
-			const why = r?.lowerOf(e.path);
-			const name = why && "folder" in why ? folderName(why.folder) : e.title;
-			if (!names.includes(name)) names.push(name);
-		}
+		(e.pinned ? top : rest).push(e);
 	});
-	if (!top.length && !low.length) return section;
-	const line = low.length && others ? places[top.length + rest.length] : -1;
-	const rows = [...top, ...rest, ...low];
-	const out: Entry[] = [];
-	let k = 0;
-	section.forEach((e, i) => {
-		if (i !== places[k]) {
-			out.push(e);
-			return;
-		}
-		if (i === line)
-			out.push({ type: "header", label: `Ranked lower: ${names.join(", ")}`, plain: true, lower: true });
-		out.push(rows[k] as Entry);
-		k++;
+	const rows = [...top, ...rest];
+	const out = [...section];
+	places.forEach((at, k) => {
+		out[at] = rows[k] as Entry;
 	});
 	return out;
 };

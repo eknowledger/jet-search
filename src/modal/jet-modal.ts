@@ -106,6 +106,8 @@ export type Entry =
 			file?: FileInfo;
 			/** Set by the window: pinned in Jet's results, with a pin before its title. */
 			pinned?: boolean;
+			/** Set by the window: ranked lower, listed at the end; the heading of the section it came from. */
+			under?: string;
 	  }
 	/** The Files line at the top of the results: drawn in the first paint; only its words change after. */
 	| { type: "files"; line: LineView }
@@ -2860,12 +2862,12 @@ export class JetModal extends Modal {
 		return { mode: e?.type === "item" && e.meaning ? "meaning" : "words", both: true };
 	}
 
-	/** The heading a note is listed under now, or null when it is not in the list. */
+	/** The heading a note is listed under now (one ranked lower: its own section's), or null when it is not listed. */
 	private sectionOf(path: string): string | null {
 		let label: string | null = null;
 		for (const e of this.entries) {
 			if (e.type === "header" && !e.lower) label = e.label;
-			else if (e.type === "item" && e.path === path) return e.dim ? null : label;
+			else if (e.type === "item" && e.path === path) return e.dim ? null : (e.under ?? label);
 		}
 		return null;
 	}
@@ -3208,8 +3210,11 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 		el.className = e.lower ? "jet-h jet-lower" : "jet-h";
 		el.removeAttribute("role");
 		// The quiet line above the results ranked lower.
-		if (e.lower) setIcon(el.createSpan({ cls: "jet-lowi" }), "arrow-down-to-line");
-		el.createSpan({ text: e.label });
+		if (e.lower) {
+			setIcon(el.createSpan({ cls: "jet-lowi" }), "arrow-down-to-line");
+			// Several reasons end in "…" when they do not fit; the whole line on hover.
+			el.createSpan({ cls: "jet-lowl", text: e.label, attr: { title: e.label } });
+		} else el.createSpan({ text: e.label });
 		if (e.note) el.createSpan({ cls: "jet-hscope", text: `· ${e.note}` });
 		if (e.switch) {
 			// Words, meaning or both, one click away; ⌘J (your key) moves to the next.
