@@ -63,6 +63,16 @@ describe("a date filter read in plain words", () => {
 		expect(kept(today, now, sets)).toEqual([]);
 	});
 
+	it("is worked out again when the first day of the week changes", () => {
+		const week = { start: MONDAY };
+		const sets = new FilterSets(vault() as never, { now: () => NOW, weekStart: () => week.start });
+		const f: Filter = { kind: "edited", when: "last-week" };
+		expect([...sets.notes(f)]).toEqual(["Shopping list kitchen.md"]);
+		// Weeks from Sunday: last week is 6–12 Dec.
+		week.start = 0;
+		expect([...sets.notes(f)].sort()).toEqual(["Budget.md", "Kitchen tiles.md"]);
+	});
+
 	it("passes one note as the set does, the week starting on the day given", () => {
 		const note = {
 			path: "a.md",

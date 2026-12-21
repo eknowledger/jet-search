@@ -20,8 +20,11 @@ export type PropertyKey = { name: string; notes: number };
 export class FilterSets {
 	private readonly sets = new Map<string, Set<string>>();
 	private keys: Map<string, PropertyKey> | null = null;
-	/** Each date filter's span, and its set's key, for the day it was worked out on: a search later that day reuses it. */
-	private spans = new WeakMap<Filter, { day: Span; span: Span; key: string }>();
+	/**
+	 * Each date filter's span, and its set's key, for the day and first day of the week it was worked out with: a
+	 * search later that day reuses it.
+	 */
+	private spans = new WeakMap<Filter, { day: Span; weekStart: number; span: Span; key: string }>();
 
 	constructor(
 		private readonly app: App,
@@ -105,9 +108,10 @@ export class FilterSets {
 	 */
 	private dated(f: WhenFilter, now: number): ReadonlySet<string> {
 		let s = this.spans.get(f);
-		if (!s || now < s.day.lo || now >= s.day.hi) {
-			const span = whenSpan(f, now, this.clock.weekStart());
-			s = { day: dayOf(now), span, key: `${f.kind}@${span.lo}:${span.hi}` };
+		const weekStart = this.clock.weekStart();
+		if (!s || now < s.day.lo || now >= s.day.hi || s.weekStart !== weekStart) {
+			const span = whenSpan(f, now, weekStart);
+			s = { day: dayOf(now), weekStart, span, key: `${f.kind}@${span.lo}:${span.hi}` };
 			this.spans.set(f, s);
 		}
 		const hit = this.sets.get(s.key);
