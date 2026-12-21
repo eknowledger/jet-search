@@ -1,9 +1,9 @@
 /**
  * The tip under the list: what the piece of syntax at the caret does, in one line. The piece is read as
  * the autocomplete reads it (`pieceAt`), then looked up in one table by its kind. A plain word, or nothing
- * typed, has no tip. Pure.
+ * typed, has no tip, and is told apart before any lookup (`mayTip`). Pure.
  */
-import { pieceAt } from "../filters/complete";
+import { type Piece, pieceAt } from "../filters/complete";
 import { type Filter, filterLabel, findFilters } from "../filters/filter";
 import type { KeyAction } from "../keys/keymap";
 import type { Part } from "./syntax";
@@ -126,9 +126,26 @@ const phraseAt = (text: string, caret: number): [number, number] | null => {
 	return open >= 0 && caret > open ? [open, text.length] : null;
 };
 
-/** What the piece of syntax at the caret does, or null for a plain word or nothing. */
-export const tipAt = (text: string, caret: number, facts: TipFacts): Tip | null => {
-	const { from, to, piece } = pieceAt(text, caret);
+/**
+ * Whether the piece at the caret can have a tip at all. A plain word, the piece most typed, cannot: it is told
+ * apart by its first letters, before anything is looked up.
+ */
+export const mayTip = (piece: string, text: string): boolean => {
+	if (!piece) return false;
+	const c = piece[0];
+	if (c === "#" || c === "@" || c === "-" || piece.includes(":") || text.includes('"')) return true;
+	if (piece.startsWith("date<") || piece.startsWith("date>")) return true;
+	const w = piece.toLowerCase();
+	return w === "or" || w === "and";
+};
+
+/**
+ * What the piece of syntax at the caret does, or null for a plain word or nothing. `at` is the piece as the
+ * window already read it, if it did.
+ */
+export const tipAt = (text: string, caret: number, facts: TipFacts, at: Piece = pieceAt(text, caret)): Tip | null => {
+	const { from, to, piece } = at;
+	if (!mayTip(piece, text)) return null;
 	const f = filterTip(piece, (k) => facts.known(k));
 	if (f) {
 		const filter = findFilters(`${piece} `, (k) => KEYS[k.toLowerCase()] !== undefined || facts.known(k))[0];

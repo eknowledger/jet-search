@@ -32,7 +32,7 @@ import {
 	type Typed,
 	scopeListLabel,
 } from "./modal/jet-modal";
-import { findFix, pieceAt, wantOf } from "./filters/complete";
+import { findFix, type Piece, pieceAt, wantOf } from "./filters/complete";
 import { type Filter, filterLabel, filterText, findFilters, withoutPieces } from "./filters/filter";
 import type { FilterSets } from "./filters/sets";
 import { chipsIn, hasWords, narrows, wireChips } from "./filters/either";
@@ -265,7 +265,7 @@ export class JetHost implements ModalHost {
 				(a?.all() ?? [])
 					.map((s) => ({ id: s.id, name: s.name, kind: s.kind, members: a?.count(s.id) ?? 0 }))
 					.sort((x, y) => y.members - x.members),
-			complete: (text, caret, scope, filters) => this.complete(f, text, caret, scope, filters),
+			complete: (text, caret, scope, filters, at) => this.complete(f, text, caret, scope, filters, at),
 			fix: (text) => {
 				// Off in the settings (Results → Filters): no fix offered.
 				if (!this.data().settings.fixKeys) return null;
@@ -293,8 +293,9 @@ export class JetHost implements ModalHost {
 		caret: number,
 		scope?: Where,
 		filters?: readonly Filter[],
+		at: Piece = pieceAt(text, caret),
 	): Completion | null {
-		const { from, to, piece } = pieceAt(text, caret);
+		const { from, to, piece } = at;
 		const want = wantOf(piece, (k) => f.known(k));
 		if (!want) return null;
 		const starts = (v: string, prefix: string): boolean => !prefix || fold(v).startsWith(fold(prefix));

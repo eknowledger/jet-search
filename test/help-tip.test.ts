@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type Said, type Tip, tipAt } from "../src/help/tip";
+import { pieceAt } from "../src/filters/complete";
+import { mayTip, type Said, type Tip, tipAt } from "../src/help/tip";
 
 const known = (k: string): boolean => ["status", "area"].includes(k.toLowerCase());
 /** The tip with the caret at `|`. */
@@ -67,5 +68,43 @@ describe("the tip for the syntax at the caret", () => {
 		expect(at("kitch|en")).toBeNull();
 		expect(at("|")).toBeNull();
 		expect(at("kitchen |")).toBeNull();
+	});
+
+	it("a plain word can have no tip: it is told apart before anything is looked up", () => {
+		const cases = [
+			"kitch|en",
+			"kitchen |",
+			"|",
+			"kitchen -dr|aft",
+			"-|",
+			'a "floor ti|les" b',
+			'a "floor tiles" b|',
+			"invoice o|r receipt",
+			"Cobalt an|d Atlas",
+			"#rec|ipe",
+			"@cob|alt",
+			"status:dr|aft",
+			"10:3|0",
+			"date>2026|",
+			"dated|",
+			"or|der",
+		];
+		for (const marked of cases) {
+			const caret = marked.indexOf("|");
+			const text = marked.replace("|", "");
+			const { piece } = pieceAt(text, caret);
+			// Whenever it says no tip can be, the full lookup finds none either.
+			if (!mayTip(piece, text)) expect(tipAt(text, caret, { known, scopeOp: [7, 10] }), marked).toBeNull();
+		}
+		expect(mayTip("kitchen", "kitchen")).toBe(false);
+		expect(mayTip("order", "order")).toBe(false);
+		expect(mayTip("-draft", "kitchen -draft")).toBe(true);
+		expect(mayTip("tiles", 'a "floor tiles')).toBe(true);
+	});
+
+	it("the piece the window already read gives the same tip", () => {
+		const text = "kitchen status:dr";
+		const p = pieceAt(text, 15);
+		expect(tipAt(text, 15, { known }, p)).toEqual(tipAt(text, 15, { known }));
 	});
 });

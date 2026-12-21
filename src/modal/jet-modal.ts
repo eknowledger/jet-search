@@ -1,6 +1,7 @@
 import { type App, Menu, Modal, Platform, setIcon } from "obsidian";
 import { choiceLabel, cutPieces, type Filter, type Found, sameFilter, withoutPieces } from "../filters/filter";
 import { chipsIn, findOr, type OrGroup, type OrOffer } from "../filters/either";
+import { type Piece, pieceAt } from "../filters/complete";
 import { isLongSearch, isQuestion } from "../meaning/question";
 import { joinNames, noneHeldSaid, type Where } from "../scopes/where";
 import {
@@ -459,7 +460,14 @@ export type ModalHost = {
 		/** Every scope, for the bar's In menu. */
 		scopes(): ScopeView[];
 		/** What to list for the piece at the caret, counted inside the scope and filters. */
-		complete(text: string, caret: number, scope?: Where, filters?: readonly Filter[]): Completion | null;
+		/** `at` is the piece at the caret, when the window has read it already. */
+		complete(
+			text: string,
+			caret: number,
+			scope?: Where,
+			filters?: readonly Filter[],
+			at?: Piece,
+		): Completion | null;
 		/** An unknown key a used key is two edits from (`stauts:draft`). */
 		fix(text: string): FixView | null;
 		/** The notes the fixed filter would keep, as rows (shown dimmed under the results). */
@@ -1294,8 +1302,10 @@ export class JetModal extends Modal {
 		const f = this.host.filters;
 		const v = this.inputEl.value;
 		const caret = this.inputEl.selectionStart ?? v.length;
-		this.help?.tipAt(v, caret);
-		const c = f ? f.complete(v, caret, this.whereArg(), this.filters) : null;
+		// The piece at the caret is read once, for the value list and the tip.
+		const at = f || this.help ? pieceAt(v, caret) : null;
+		if (at) this.help?.tipAt(v, caret, at);
+		const c = f && at ? f.complete(v, caret, this.whereArg(), this.filters, at) : null;
 		const piece = c ? v.slice(c.from, c.to) : null;
 		if (!c || piece === this.acClosedFor) {
 			this.closeAC();

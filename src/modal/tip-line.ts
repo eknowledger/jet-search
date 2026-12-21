@@ -1,7 +1,7 @@
 import { setIcon } from "obsidian";
-import { pieceAt } from "../filters/complete";
+import type { Piece } from "../filters/complete";
 import type { KeyAction } from "../keys/keymap";
-import { type TipFacts, tipAt } from "../help/tip";
+import { mayTip, type Tip, tipAt } from "../help/tip";
 
 /** What the line needs of the window. */
 export type TipIo = {
@@ -11,17 +11,63 @@ export type TipIo = {
 	key(a: KeyAction): string;
 	/** Its ⌃ Help: open help. */
 	help(): void;
+	/** A property key your notes use (from what Jet holds). */
+	known: (key: string) => boolean;
 };
+
+/** One run of a tip's words: plain, an operator, in bold, or a key. */
+type Run = readonly [kind: "t" | "op" | "b" | "kbd", text: string];
+
+/**
+ * Words drawn into one element, kept from one tip to the next: while the runs keep their kinds (a value typed
+ * on, `#rec` then `#reci`), only the words that changed are written, into the same text nodes.
+ */
+class Words {
+	private shape = "";
+	private nodes: Text[] = [];
+
+	constructor(private readonly el: HTMLElement) {}
+
+	set(runs: readonly Run[]): void {
+		const shape = runs.map((r) => r[0]).join(" ");
+		if (shape === this.shape) {
+			runs.forEach(([, text], i) => {
+				const n = this.nodes[i];
+				if (n && n.data !== text) n.data = text;
+			});
+			return;
+		}
+		this.shape = shape;
+		this.el.empty();
+		const doc = this.el.ownerDocument;
+		this.nodes = runs.map(([kind, text]) => {
+			const t = doc.createTextNode(text);
+			if (kind === "t") this.el.append(t);
+			else if (kind === "op") this.el.createSpan({ cls: "jet-hp-op" }).append(t);
+			else this.el.createEl(kind).append(t);
+			return t;
+		});
+	}
+}
 
 /**
  * One muted line above the hint strip: what the piece of syntax at the caret does, ending with the help key.
- * It is made the first time there is a tip; it is looked up again only when the caret is in another piece,
- * and hidden on a plain word. It takes its height from the list's view, so no row moves.
+ * It is made the first time there is a tip. On each keystroke a plain word is told apart first and costs
+ * nothing; another piece is looked up, and only the words that changed are written. What it says is read out
+ * when the tip is new (another piece, or other words); a value typed on inside the same piece is not read out
+ * again. It takes its height from the list's view, so no row moves.
  */
 export class TipLine {
 	private el: HTMLElement | null = null;
-	/** The piece last looked up (where it starts, and its text). */
+	private pieceW: Words | null = null;
+	private saidW: Words | null = null;
+	/** Read out politely: what the tip says, when it is new. */
+	private sayEl: HTMLElement | null = null;
+	private shown = false;
+	/** The piece last looked up (where it starts, its text and what the tip depends on). */
 	private last: string | null = null;
+	/** What the tip last read out is about: where its piece starts, and its words without the values typed. */
+	private said: string | null = null;
 
 	constructor(
 		private readonly parent: HTMLElement,
@@ -30,48 +76,64 @@ export class TipLine {
 		private readonly io: TipIo,
 	) {}
 
-	/** The caret is at `caret` in `text`. */
-	update(text: string, caret: number, facts: TipFacts): void {
-		const p = pieceAt(text, caret);
-		const op = facts.scopeOp;
-		const key = `${p.from}\u0000${p.piece}\u0000${op ? op.join(":") : ""}\u0000${text.includes('"') ? text : ""}`;
-		if (key === this.last) return;
-		this.last = key;
-		const tip = p.piece ? tipAt(text, caret, facts) : null;
-		if (!tip) {
-			this.el?.addClass("is-hidden");
+	/** The caret is at `caret` in `text`, in the piece `at`; `scopeOp` is where a word joining scopes is. */
+	update(text: string, caret: number, at: Piece, scopeOp: readonly [number, number] | null): void {
+		if (!mayTip(at.piece, text)) {
+			this.hide();
 			return;
 		}
-		const el = this.made();
-		el.removeClass("is-hidden");
-		const said = el.querySelector(".jet-tip-x") as HTMLElement;
-		said.empty();
-		const piece = said.createSpan({ cls: "jet-tip-p" });
-		for (const x of tip.piece)
-			if (typeof x === "string") piece.appendText(x);
-			else piece.createSpan({ cls: "jet-hp-op", text: x.op });
-		// Heard between the piece and what it does; the gap shows it.
-		said.createSpan({ cls: "jet-sr", text: " · " });
-		const words = said.createSpan({ cls: "jet-tip-s" });
-		for (const x of tip.said)
-			if (typeof x === "string") words.appendText(x);
-			else if ("b" in x) words.createEl("b", { text: x.b });
-			else words.createEl("kbd", { text: this.io.key(x.kbd) });
+		const key = `${at.from}\u0000${at.piece}\u0000${scopeOp ? scopeOp.join(":") : ""}\u0000${text.includes('"') ? text : ""}`;
+		if (key === this.last) return;
+		this.last = key;
+		const tip = tipAt(text, caret, { known: this.io.known, scopeOp }, at);
+		if (!tip) {
+			this.hide();
+			return;
+		}
+		this.made();
+		const piece: Run[] = tip.piece.map((x) => (typeof x === "string" ? ["t", x] : ["op", x.op]));
+		const said: Run[] = tip.said.map((x) =>
+			typeof x === "string" ? ["t", x] : "b" in x ? ["b", x.b] : ["kbd", this.io.key(x.kbd)],
+		);
+		this.pieceW?.set(piece);
+		this.saidW?.set(said);
+		if (!this.shown) {
+			this.el?.removeClass("is-hidden");
+			this.shown = true;
+		}
+		this.say(tip, piece, said);
 	}
 
-	/** No tip (turned off). */
+	/** No tip: a plain word, nothing typed, or turned off. The next tip is read out. */
 	hide(): void {
-		this.el?.addClass("is-hidden");
 		this.last = null;
+		this.said = null;
+		if (!this.shown) return;
+		this.el?.addClass("is-hidden");
+		this.shown = false;
 	}
 
-	private made(): HTMLElement {
-		if (this.el) return this.el;
-		const el = createDiv({ cls: "jet-tip" });
+	/** Read out when what the tip is about changed: another piece, or other words than the values in bold. */
+	private say(tip: Tip, piece: readonly Run[], said: readonly Run[]): void {
+		const about = `${tip.from}\u0000${piece.map((r) => (r[0] === "op" ? r[1] : "")).join("\u0001")}\u0000${said
+			.map((r) => (r[0] === "b" ? "" : r[1]))
+			.join("\u0001")}`;
+		if (about === this.said) return;
+		this.said = about;
+		const words = (runs: readonly Run[]): string => runs.map((r) => r[1]).join("");
+		this.sayEl?.setText(`${words(piece)} · ${words(said)}`);
+	}
+
+	private made(): void {
+		if (this.el) return;
+		const el = createDiv({ cls: "jet-tip is-hidden" });
 		this.parent.insertBefore(el, this.before);
 		setIcon(el.createSpan({ cls: "jet-tip-i", attr: { "aria-hidden": "true" } }), "circle-help");
-		// Only the tip itself is read out, politely; the Help button beside it is not.
-		el.createSpan({ cls: "jet-tip-x", attr: { role: "status", "aria-live": "polite" } });
+		// What shows is not read out as it changes; the line below it is, politely, when the tip is new.
+		const x = el.createSpan({ cls: "jet-tip-x", attr: { "aria-hidden": "true" } });
+		this.pieceW = new Words(x.createSpan({ cls: "jet-tip-p" }));
+		this.saidW = new Words(x.createSpan({ cls: "jet-tip-s" }));
+		this.sayEl = el.createSpan({ cls: "jet-sr", attr: { role: "status", "aria-live": "polite" } });
 		const end = el.createSpan({ cls: "jet-tip-end", attr: { role: "button" } });
 		const key = this.io.helpKey();
 		if (key) end.createEl("kbd", { text: key });
@@ -79,6 +141,5 @@ export class TipLine {
 		end.addEventListener("mousedown", (e) => e.preventDefault());
 		end.addEventListener("click", () => this.io.help());
 		this.el = el;
-		return el;
 	}
 }

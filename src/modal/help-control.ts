@@ -1,3 +1,4 @@
+import type { Piece } from "../filters/complete";
 import type { KeyAction } from "../keys/keymap";
 import type { HelpTab } from "../help/syntax";
 import { HelpPane } from "./help-pane";
@@ -199,8 +200,8 @@ export class HelpControl {
 		return this.hint;
 	}
 
-	/** The tip for the piece at the caret, when it is on. */
-	tipAt(text: string, caret: number): void {
+	/** The tip for the piece at the caret (`at`, as the window read it), when it is on. */
+	tipAt(text: string, caret: number, at: Piece): void {
 		const s = this.w.source;
 		if (!s.tip()) {
 			this.tip?.hide();
@@ -210,7 +211,8 @@ export class HelpControl {
 			helpKey: () => this.w.helpKey(),
 			key: (a) => this.w.key(a),
 			help: () => this.toggle(),
+			known: (k) => s.known(k),
 		});
-		this.tip.update(text, caret, { known: (k) => s.known(k), scopeOp: this.w.scopeOp() });
+		this.tip.update(text, caret, at, this.w.scopeOp());
 	}
 }
