@@ -134,7 +134,7 @@ With the preview off, or in a window under 760 px, help takes the list's place.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **The tip** | What the piece of syntax at the caret does: a left-out word, a phrase, `or`, a filter, a date. A plain word, or nothing typed, has none. Read out politely. |
+| 1 | **The tip** | What the piece of syntax at the caret does: a left-out word, a phrase, `or`, a filter, a date. A plain word, or nothing typed, has none. Read out politely when it is new: another piece, or other words; not again for each letter of a value you type on. |
 | 2 | **Help** | Help's key; a click opens help. |
 | 3 | **One line less** | The rows stay where they are: the list shows one line less while the tip is there. |
 
