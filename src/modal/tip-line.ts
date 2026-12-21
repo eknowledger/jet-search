@@ -52,7 +52,7 @@ class Words {
 
 /**
  * One muted line above the hint strip: what the piece of syntax at the caret does, ending with the help key.
- * It is made the first time there is a tip. On each keystroke a plain word is told apart first and costs
+ * It is made the first time there is a tip (its status line, empty, at the first keystroke). On each keystroke a plain word is told apart first and costs
  * nothing; another piece is looked up, and only the words that changed are written. What it says is read out
  * when the tip is new (another piece, or other words); a value typed on inside the same piece is not read out
  * again. It takes its height from the list's view, so no row moves.
@@ -61,8 +61,11 @@ export class TipLine {
 	private el: HTMLElement | null = null;
 	private pieceW: Words | null = null;
 	private saidW: Words | null = null;
-	/** Read out politely: what the tip says, when it is new. */
-	private sayEl: HTMLElement | null = null;
+	/**
+	 * Read out politely: what the tip says, when it is new. It is made empty with the line's first use and never
+	 * hidden, so a screen reader hears the first tip, and a tip that comes back after a plain word.
+	 */
+	private readonly sayEl: HTMLElement;
 	private shown = false;
 	/** The piece last looked up (where it starts, its text and what the tip depends on). */
 	private last: string | null = null;
@@ -74,7 +77,10 @@ export class TipLine {
 		/** The line goes right before this (the hint strip). */
 		private readonly before: HTMLElement,
 		private readonly io: TipIo,
-	) {}
+	) {
+		this.sayEl = createSpan({ cls: "jet-sr jet-tip-say", attr: { role: "status", "aria-live": "polite" } });
+		parent.insertBefore(this.sayEl, before);
+	}
 
 	/** The caret is at `caret` in `text`, in the piece `at`; `scopeOp` is where a word joining scopes is. */
 	update(text: string, caret: number, at: Piece, scopeOp: readonly [number, number] | null): void {
@@ -110,6 +116,7 @@ export class TipLine {
 		this.said = null;
 		if (!this.shown) return;
 		this.el?.addClass("is-hidden");
+		this.sayEl.setText("");
 		this.shown = false;
 	}
 
@@ -121,7 +128,7 @@ export class TipLine {
 		if (about === this.said) return;
 		this.said = about;
 		const words = (runs: readonly Run[]): string => runs.map((r) => r[1]).join("");
-		this.sayEl?.setText(`${words(piece)} · ${words(said)}`);
+		this.sayEl.setText(`${words(piece)} · ${words(said)}`);
 	}
 
 	private made(): void {
@@ -129,11 +136,10 @@ export class TipLine {
 		const el = createDiv({ cls: "jet-tip is-hidden" });
 		this.parent.insertBefore(el, this.before);
 		setIcon(el.createSpan({ cls: "jet-tip-i", attr: { "aria-hidden": "true" } }), "circle-help");
-		// What shows is not read out as it changes; the line below it is, politely, when the tip is new.
+		// What shows is not read out as it changes; the status line is, when the tip is new.
 		const x = el.createSpan({ cls: "jet-tip-x", attr: { "aria-hidden": "true" } });
 		this.pieceW = new Words(x.createSpan({ cls: "jet-tip-p" }));
 		this.saidW = new Words(x.createSpan({ cls: "jet-tip-s" }));
-		this.sayEl = el.createSpan({ cls: "jet-sr", attr: { role: "status", "aria-live": "polite" } });
 		const end = el.createSpan({ cls: "jet-tip-end", attr: { role: "button" } });
 		const key = this.io.helpKey();
 		if (key) end.createEl("kbd", { text: key });

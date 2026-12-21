@@ -316,15 +316,15 @@ describe("help for the search syntax", () => {
 describe("the tip for the syntax at the caret", () => {
 	/** The tip as it shows: its piece, then what it does. */
 	const shownTip = () => `${$(".jet-tip-p")?.textContent} · ${$(".jet-tip-s")?.textContent}`;
+	/** What the tip's status line holds: read out politely when it changes. */
+	const said = () => $(".jet-tip-say[aria-live=polite]")?.textContent;
 	it("says what the piece at the caret does, above the hint strip, and ends with ⌃ Help", () => {
 		const { host } = rig();
 		const m = open(host);
 		type(m, "kitchen -draft");
 		const tip = $(".jet-tip");
 		// The tip is read out politely, without its Help button.
-		expect(tip?.querySelector("[aria-live=polite]")?.textContent).toBe(
-			"-draft · leaves out notes with the word draft",
-		);
+		expect(said()).toBe("-draft · leaves out notes with the word draft");
 		expect(shownTip()).toBe("-draft · leaves out notes with the word draft");
 		expect(tip?.querySelector(".jet-tip-end")?.textContent).toBe("⌃Help");
 		expect(tip?.nextElementSibling?.classList.contains("jet-ft")).toBe(true);
@@ -348,7 +348,6 @@ describe("the tip for the syntax at the caret", () => {
 		if (el) mo.observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
 		return { count: () => mo.takeRecords().length };
 	};
-	const said = () => $(".jet-tip [aria-live=polite]")?.textContent;
 
 	it("the same tip on the next keystroke: nothing is drawn again, and nothing is read out again", () => {
 		const { host } = rig();
@@ -417,11 +416,47 @@ describe("the tip for the syntax at the caret", () => {
 		const m = open(host);
 		type(m, "-draft");
 		type(m, "-draft kitchen");
-		const changes = watch($(".jet-tip [aria-live=polite]"));
+		const changes = watch($(".jet-tip-say"));
 		m.inputEl.setSelectionRange(2, 2);
 		m.inputEl.dispatchEvent(new MouseEvent("click"));
 		expect($(".jet-tip")?.classList.contains("is-hidden")).toBe(false);
 		expect(changes.count()).toBeGreaterThan(0);
+		expect(said()).toBe("-draft · leaves out notes with the word draft");
+	});
+
+	it("other kinds of words in the same piece: drawn again, and right", () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "#");
+		expect(shownTip()).toBe("# · a tag, and the tags under it");
+		type(m, "#r");
+		expect(shownTip()).toBe("#r · notes with the tag #r, and the tags under it");
+		expect(said()).toBe("#r · notes with the tag #r, and the tags under it");
+		type(m, "#");
+		expect(shownTip()).toBe("# · a tag, and the tags under it");
+	});
+
+	it("or between words: the key it names is yours", () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "invoice or");
+		expect(shownTip()).toBe("or · either word; ⇥ makes an either-or chip");
+		expect($(".jet-tip-s kbd")?.textContent).toBe("⇥");
+	});
+
+	it("turned off and on again: the tip comes back, and is read out", () => {
+		let on = true;
+		const { host } = rig();
+		host.help = { ...(host.help as NonNullable<ModalHost["help"]>), tip: () => on };
+		const m = open(host);
+		type(m, "-draft");
+		on = false;
+		type(m, "-draft");
+		expect($(".jet-tip")?.classList.contains("is-hidden")).toBe(true);
+		expect(said()).toBe("");
+		on = true;
+		type(m, "-draft");
+		expect($(".jet-tip")?.classList.contains("is-hidden")).toBe(false);
 		expect(said()).toBe("-draft · leaves out notes with the word draft");
 	});
 
