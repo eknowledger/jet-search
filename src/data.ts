@@ -1,6 +1,7 @@
 import { type Filter, validFilter } from "./filters/filter";
 import { normalizeScopes, type OwnMode, type Scope } from "./scopes/model";
 import { type Combo, KEY_ACTIONS, TAP_KEYS, type TapKey } from "./keys/keymap";
+import { NTH } from "./keys/nth";
 import type { BothLayout, MeaningMode } from "./modal/both";
 import { DEFAULT_TRACE_MINUTES, TRACE_MINUTES } from "./diag/trace";
 import { FAMILIES, type FamilyId, parseExts } from "./files/ui/families";
@@ -178,11 +179,11 @@ const MAX_OPENED = 2000;
 export const MAX_SEARCHES = 10;
 
 const MODS = new Set(["Mod", "Ctrl", "Meta", "Shift", "Alt"]);
-/** Your changed keys, for actions Jet knows, each a key with known modifiers (a hand-edited file stays safe). */
+/** Your changed keys (and the number keys), for actions Jet knows, each a key with known modifiers (a hand-edited file stays safe). */
 const validKeys = (raw: unknown): Partial<Record<string, Combo>> => {
 	const out: Partial<Record<string, Combo>> = {};
 	if (!raw || typeof raw !== "object") return out;
-	const known = new Set<string>(KEY_ACTIONS.map((a) => a.id));
+	const known = new Set<string>([...KEY_ACTIONS.map((a) => a.id), NTH]);
 	for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
 		const c = v as { mods?: unknown; key?: unknown } | null;
 		if (!known.has(id) || !c || typeof c.key !== "string" || !c.key || !Array.isArray(c.mods)) continue;

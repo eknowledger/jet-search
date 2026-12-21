@@ -123,9 +123,9 @@ const typesText = (c: Combo): boolean =>
 
 /**
  * Why `combo` cannot be given to `action`, or null when it can: another action has it (named), Jet keeps
- * it, or it would type text.
+ * it, or it would type text. A key for no action in the map (null) is held to the same rules.
  */
-export const refusal = (map: KeyMap, action: KeyAction, combo: Combo): string | null => {
+export const refusal = (map: KeyMap, action: KeyAction | null, combo: Combo): string | null => {
 	for (const [c, what] of FIXED) if (sameCombo(c, combo)) return `${comboLabel(combo)} is kept for ${what}.`;
 	if (typesText(combo)) return "That key is for typing in the search box. Use it with ⌘, Ctrl or ⌥.";
 	// macOS types a character for ⌥ and a letter (⌥L is ¬), and the window sees that character: it never fires.
@@ -157,6 +157,7 @@ export const clashes = (map: KeyMap): Array<[KeyAction, KeyAction]> => {
 export const setMac = (on: boolean): void => {
 	mac = on;
 };
+export const onMac = (): boolean => mac;
 
 const KEY_NAMES: Record<string, string> = {
 	Enter: "↵",

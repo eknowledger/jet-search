@@ -180,10 +180,12 @@ jet-search/
 │   │   ├── both.ts, format.ts      the "both" layouts, row text
 │   │   ├── explain-pane.ts         the explanation, drawn in the preview's place
 │   │   ├── hint-strip.ts           the footer's key hints on one line that slides
+│   │   ├── nth-rows.ts             the number keys: the rows in view, counted and numbered
 │   │   └── theme-mark.ts           the highlight colours measured from the theme
 │   ├── types/worker.d.ts           the type of a `lazy-worker:` import (a worker's source, read when called)
 │   ├── excerpt/, preview/          the line under a hit, and the preview pane (file-picture.ts: a PDF page or an image)
 │   ├── keys/keymap.ts              every key binding, in one place
+│   ├── keys/nth.ts                 the number keys' modifier, its label and its refusals
 │   ├── filters/                    typed pieces, chips, completion
 │   ├── scopes/                     rules, the generator, the keeper, the watcher
 │   ├── meaning/                    the model, its install, vectors, the question rule, explain.ts
@@ -330,7 +332,7 @@ Every message to a worker is a request from the main thread, answered by a reply
 
 ### 5.6 The window's host
 
-`JetModal` knows nothing about the vault, the metadata cache or the workers. It talks to its surroundings through one type, `ModalHost`, and turns a feature off when the matching member is absent. `JetHost` is the real implementation; `InNoteHost` (search in this note) is a second one; tests use a small fake. That one boundary is why a view of about 2,800 lines can be tested with no Obsidian (6.7). Files reaches the window through the same host: `filesSearch`, `filesApi` and a `files` member (the layout switch, a page's text for the preview, the Kind menu's counts), each absent while Files is off.
+`JetModal` knows nothing about the vault, the metadata cache or the workers. It talks to its surroundings through one type, `ModalHost`, and turns a feature off when the matching member is absent. `JetHost` is the real implementation; `InNoteHost` (search in this note) is a second one; tests use a small fake. That one boundary is why a view of about 3,300 lines can be tested with no Obsidian (6.7). Files reaches the window through the same host: `filesSearch`, `filesApi` and a `files` member (the layout switch, a page's text for the preview, the Kind menu's counts), each absent while Files is off.
 
 ### 5.7 What is stored where
 
@@ -1115,7 +1117,7 @@ The modal never touches the vault, the metadata cache or the worker. The host do
 
 #### A map of jet-modal.ts, by area
 
-The file is about 2,800 lines. It is one class, plus the entry types and the row renderer. The areas, in file order:
+The file is about 3,300 lines. It is one class, plus the entry types and the row renderer. The areas, in file order:
 
 | Area | What it holds | Main members |
 |---|---|---|
@@ -1133,8 +1135,8 @@ The file is about 2,800 lines. It is one class, plus the entry types and the row
 | Files | The Files line and its switch, file rows and their pages, the jump key, the Kind menu, the hint while Files is off | entry types `files` and `files-hint`, `FileInfo` on an item, `morePages` (⇥), `toggleFilesLayout`, `keepBelowSelection` in `paint`, `preview.showFile` |
 | Footer | The hint bar | `footer`, `hintState`, `lab` |
 | Explain | The explanation pane in the preview's place (6.15) | `explainMode`, `sectionOf`, `explainSelect`, `explainNow`, `toggleExplain`, `closeExplain`, `footerExplain`; the pane itself is `ExplainPane` in `explain-pane.ts` |
-| Selection | Move, choose | `select`, `move`, `choose`, `selectable`, `keyOf` |
-| Keys | Every key binding | `keys()`: Escape, then `reg(action, fn)` for each mapped action, then fixed keys (arrows, Backspace, PageUp/PageDown, Ctrl-N/P, Alt-arrows) |
+| Selection | Move, choose | `select`, `move`, `choose` (the selected row, or row `i` for the number keys), `selectable`, `keyOf` |
+| Keys | Every key binding | `keys()`: Escape, then `reg(action, fn)` for each mapped action, then fixed keys (arrows, Backspace, PageUp/PageDown, Ctrl-N/P, Alt-arrows); the number keys, while set, through `nth.register` (6.9) |
 | The action panel | Command-K panel | `openActions`, `closeActions`, `filterActions`, `runAction`, `drawActions` |
 
 State is a set of fields and booleans, not a state machine: `entries`, `selected`, `selectedKey`, `moved`, `chip`, `kept`, `choices`, `chipSelected`, `autoUndo`, `autoPrev`, `autoName`, `widened`, `suppressAuto`, `filters`, `filterSel`, `pinnedKey`, `meaningPick`, `meaningNow`, `expanded`, `sort`, `ac`, `fix`, `actPanel`, `previewKey`. The transitions between them are spread across the handlers. This is the file's main cost to change (see limitations).
@@ -1279,6 +1281,25 @@ The settings page records a key by listening to `keydown` in capture mode on the
 Only keys that differ from the default are saved (`sameCombo` deletes the entry). `validKeys` in `src/data.ts` drops saved entries for unknown actions or with unknown modifiers when the data is loaded, so a hand-edited `data.json` cannot break the window. `clashes(map)` reports two actions on one key (an old saved key meeting a newer default), and the settings page says so. One special case, `systemCopy`: when an action is on Mod+C, the registered handler lets the system copy through while text is selected in the box or the preview.
 
 If `open` is moved off Enter, the modal also registers a plain Enter that only runs the Command-K panel action or takes a value from the list.
+
+#### The number keys
+
+*Open the first nine results* is not in `KEY_ACTIONS`: it is nine keys that share one modifier, off by default. `src/keys/nth.ts` is pure. It keeps the choice with the other keys, under the id `openNth` (`NTH`), as the modifier with `1`; `validKeys` accepts that id. `nthMod(keys)` reads the modifier back, or `null`: not set, or not one Jet makes (⌃, ⌘ or ⌥ on macOS; Ctrl, which is `Mod` there, or Alt elsewhere; Shift with a digit types a character).
+
+| Piece | What it does |
+|---|---|
+| `nthPress` | The settings page records the modifier with it: a modifier pressed alone stands for it with 1, a digit is read by its place |
+| `nthRefusal(map, combo)` | Refuses a press that is not one of those modifiers, then runs `refusal(map, null, …)` for each of the nine, so a key Jet keeps or another action has is named |
+| `nthTaken(keys, combo)` | While the number keys are set, another action moved onto one of the nine is refused, and an old saved key that meets them is reported as a clash |
+| `nthNote` | With `Mod`, the setting says that Jet's window takes ⌘1–9 (Ctrl+1–9 elsewhere), which are Obsidian's tab keys, while it is open |
+
+`JetHost.keys()` adds `nth`, the modifier or `null`; `InNoteHost` always gives `null`, so search in this note has none. With a modifier, `JetModal` makes an `NthRows` (`src/modal/nth-rows.ts`) on its list:
+
+* **Keys.** It registers the nine on the modal's `Scope`. A press opens row `at(n)` with `choose("default", i)`, the path Enter takes, without moving the selection. It does nothing while the Command-K panel or a value list is open, or while a composition is going on, and lets the key through to the explanation's find box.
+* **Counting.** The rows counted are the result rows (`item` entries) at least half in view, from the top, nine at most. The Files line at the top of the list is `pinned`: what scrolls under it is out of view. The first row in view is found by halving the range, as the rows are in order.
+* **Numbers.** Each counted row's `.jet-l2` gets `data-nth` (`⌃3`); the stylesheet draws it as a keycap at the end of the line (`::after`), with `+N more` and *Already open* kept beside it. A phone shows none, as it shows no hints; the keys still work there with a keyboard.
+* **When it counts.** Rows drawn again are numbered at once from the last count, with nothing read, so the numbers come in the frame that draws the rows. After that frame, when the window is idle (`requestIdleCallback`, 150 ms at the latest), it reads the rows' places in one pass and writes only the numbers that changed. A scroll is counted once it has stopped (no scroll for 90 ms), a change of size through a `ResizeObserver`, and the banner coming or going on its own. A new search starts from the top. A key press counts first, so it opens what is in view at that moment.
+* **The hint.** `⌃1–9 Open 1–9`, right after Open's hint, except while a value list is open.
 
 #### The double-tap detector
 
@@ -1568,7 +1589,7 @@ A typed string is read in three passes, each by a different file.
 |---|---|---|---|
 | `settings.tapKey` | `Shift`, `Control`, `Alt`, `Meta`, `off` | `Shift` | Key whose double tap opens Jet. Migrates `doubleShift` (false is `off`) |
 | `settings.shiftInterval` | number 150 to 1000 | 350 | Most ms between two taps |
-| `settings.keys` | map action id to `{mods, key}` | `{}` | Keys you changed. Unknown actions and bad mods are dropped |
+| `settings.keys` | map action id to `{mods, key}` | `{}` | Keys you changed, and `openNth`, the number keys' modifier with `1`. Unknown actions and bad mods are dropped |
 | `settings.newTab` | boolean | false | Open in a new tab by default |
 | `settings.preview` | boolean | true | Show the preview pane |
 | `settings.excerpts` | boolean | true | Excerpt under text hits |
@@ -2615,7 +2636,7 @@ A rule is only a rule if something fails when it is broken. Each row names the c
 | The preview renders off the page and lays out once | Style reads on the live page force a layout each | `fresh` element and `replaceWith` in `Preview.show`; read-all-then-write in `Preview.mark`; `test/preview-ticks.test.ts` |
 | A preview render that lost the race shows nothing | Two notes rendering at once must not leave the first one on screen | `token` in `Preview.show`; `test/preview-ticks.test.ts` ("shows nothing of an older note when a newer one has been chosen") |
 | Every hint in the window comes from the key map | A hint that disagrees with the binding is worse than none | `lab()` in `JetModal`/`JetHost`, `KEY_ACTIONS`; `test/keys.test.ts` ("the window follows your keys") |
-| No two actions share a key, and reserved keys cannot be taken | A shared key runs one action silently; Enter or Tab alone are used by the lists | `refusal`, `clashes`; `test/keys.test.ts` |
+| No two actions share a key, and reserved keys cannot be taken | A shared key runs one action silently; Enter or Tab alone are used by the lists | `refusal`, `clashes`, and for the number keys `nthRefusal`, `nthTaken`; `test/keys.test.ts`, `test/nth-keys.test.ts`, `test/nth-settings.test.ts` |
 | Hit loops step over whole characters | A step of one code unit inside a surrogate pair matched the same character again for ever | `nextChar` in `excerpt.ts`; `test/qa2-text.test.ts` |
 | A match is never cut inside a character | An emoji cut in half shows as a replacement character | `clusterStart`, `clusterEnd`; `test/excerpt.test.ts` ("never split a surrogate pair..."), `test/qa-search.test.ts` (in-note rows) |
 | The double tap needs two clean taps of one key | Typing a capital must not open the window | `DoubleTap`; `test/shift.test.ts` |
@@ -3372,6 +3393,8 @@ Defaults in `KEY_ACTIONS` (`Mod` is Command on macOS, Ctrl elsewhere). The setti
 | `jumpFiles` | Jump to the files (the next file in one list) | Cmd+Shift+Down | Ctrl+Shift+Down |
 | `filesLayout` | Files in their own block or in one list | Cmd+L | Ctrl+L |
 
+The number keys (`openNth`, *Open the first nine results*) come after `split` in the settings and have no default: a modifier with 1 to 9, Ctrl, Cmd or Alt on macOS and Ctrl or Alt elsewhere.
+
 Keys kept by Jet (`FIXED`, not remappable): Escape (clear, then close), Up and Down, Left (the chip's card), Backspace (remove a chip), Page Up, Page Down, Ctrl+N, Ctrl+P, Alt+Up and Alt+Down (scroll the preview).
 
 The double tap: `tapKey` Shift, Control, Alt, Meta or off (default Shift), `shiftInterval` 350 ms by default, 150 to 1000 allowed.
@@ -3409,7 +3432,7 @@ What `normalizeData` accepts, and the value used when it does not.
 |---|---|---|
 | `settings.tapKey` | `Shift`, `Control`, `Alt`, `Meta`, `off`; else from `doubleShift` | `Shift` |
 | `settings.shiftInterval` | number from 150 to 1000 | 350 |
-| `settings.keys` | action ids Jet knows, each `{mods: Mod, Ctrl, Meta, Shift, Alt; key: non-empty string}` | `{}` |
+| `settings.keys` | action ids Jet knows and `openNth`, each `{mods: Mod, Ctrl, Meta, Shift, Alt; key: non-empty string}` | `{}` |
 | `settings.newTab`, `preview`, `excerpts`, `persistFilters` | boolean | false, true, true, false |
 | `settings.exclude`, `stemming` | array of strings | `[]`, `["en"]` |
 | `settings.scopesWhenNew` | `add`, `nothing`, else `tell` | `tell` |

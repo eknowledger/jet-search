@@ -218,6 +218,39 @@
 	margin-left: 6px;
 }
 
+/*
+ * The number keys, while set: the key that opens the row (⌃1 … ⌃9), last on its second line. An empty
+ * item before +N more and Already open takes the free room, so those two stay next to the key.
+ */
+.jet-l2[data-nth]::before {
+	content: "";
+	order: 1;
+	margin-left: auto;
+}
+
+.jet-l2[data-nth] > .jet-more,
+.jet-l2[data-nth] > .jet-open {
+	order: 1;
+	margin-left: 0;
+}
+
+.jet-l2[data-nth] > .jet-more + .jet-open {
+	margin-left: 6px;
+}
+
+.jet-l2[data-nth]::after {
+	content: attr(data-nth);
+	order: 1;
+	flex: none;
+	padding: 0 5px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 4px;
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+	font-size: 11px;
+	line-height: 16px;
+}
+
 .jet-open.has-count {
 	gap: 10px;
 }
@@ -1972,6 +2005,11 @@ table.jet-set-keys {
 	width: 1%;
 	text-align: right;
 	white-space: nowrap;
+}
+.jet-set-keynote {
+	margin-top: 2px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
 }
 .jet-set-keymsg {
 	margin: 6px 0 8px;

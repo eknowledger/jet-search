@@ -4,6 +4,7 @@ import {
 	FuzzySuggestModal,
 	getAllTags,
 	MarkdownView,
+	type Modifier,
 	normalizePath,
 	Notice,
 	TFile,
@@ -39,6 +40,7 @@ import { parseScope } from "./scopes/parse";
 import { joinNames, notesIn, type Where, whereAll, whereIds } from "./scopes/where";
 import type { Join } from "./modal/jet-modal";
 import { comboLabel, type KeyAction, type KeyMap, keyMap, tapLabel } from "./keys/keymap";
+import { nthMod } from "./keys/nth";
 import { MODE_LABEL } from "./settings/scopes-page";
 import { TRACE_MINUTES, trace } from "./diag/trace";
 import { leftText } from "./diag/trace-ui";
@@ -1242,10 +1244,10 @@ export class JetHost implements ModalHost {
 			.catch((e: unknown) => fail("file.open", "Jet Search: the file could not be opened", e));
 	}
 
-	/** Your keys in the window and the double tap as hints write it (null: off). */
-	keys(): { map: KeyMap; tap: string | null } {
+	/** Your keys in the window, the double tap as hints write it (null: off), and the number keys' modifier. */
+	keys(): { map: KeyMap; tap: string | null; nth: Modifier | null } {
 		const st = this.data().settings;
-		return { map: keyMap(st.keys), tap: tapLabel(st.tapKey) };
+		return { map: keyMap(st.keys), tap: tapLabel(st.tapKey), nth: nthMod(st.keys) };
 	}
 
 	/** An action's key as the hints write it (your keys). */

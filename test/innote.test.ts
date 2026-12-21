@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { App, TFile } from "obsidian";
 import { InNoteHost } from "../src/innote";
+import { keyMap } from "../src/keys/keymap";
 import type { Entry } from "../src/modal/jet-modal";
 
 const view = (text: string) => {
@@ -50,5 +51,17 @@ describe("search in this note", () => {
 		const { v } = view(text);
 		const h = new InNoteHost(new App() as never, v.file, v as never);
 		expect(list(h, "zebra")).toEqual([{ type: "notice", title: "No lines with “zebra” in this note" }]);
+	});
+
+	it("passes your keys on without the number keys: they are for Jet's results, not a note's lines", () => {
+		const { v } = view(text);
+		const map = keyMap({ open: { mods: ["Mod"], key: "o" } });
+		const h = new InNoteHost(new App() as never, v.file, v as never, undefined, () => ({
+			map,
+			tap: "⇧⇧",
+			nth: "Ctrl",
+		}));
+		expect(h.keys?.()).toEqual({ map, tap: "⇧⇧", nth: null });
+		expect(h.hints()[0]).toEqual(["⌘O", "Jump"]);
 	});
 });
