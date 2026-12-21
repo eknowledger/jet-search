@@ -5,7 +5,7 @@
  */
 import { type App, FuzzySuggestModal, Menu, setIcon, type TFile } from "obsidian";
 import type { RankLists } from "../pins/ranks";
-import { QUICK_POOL, type QuickGroup, type QuickId, quickOf, SLOTS } from "../quick/pool";
+import { freeFor, QUICK_POOL, type QuickGroup, type QuickId, quickOf, SLOTS } from "../quick/pool";
 import { pickFolder } from "./rule-pickers";
 import { settingRow } from "./scope-editor";
 
@@ -116,19 +116,13 @@ export const pinsCard = (body: HTMLElement, h: PinsCardsHost): void => {
 
 const GROUPS: readonly QuickGroup[] = ["Open", "Organise", "Copy and insert", "Look"];
 
-/** A title with a quiet hint at its right ("notes only", "swap with slot 2"). */
-const hinted = (label: string, hint: string | null, slot?: number): string | DocumentFragment => {
+/** A title with a quiet hint at its right ("notes only"). */
+const hinted = (label: string, hint: string | null): string | DocumentFragment => {
 	if (!hint) return label;
 	const f = activeDocument.createDocumentFragment();
 	const k = activeDocument.createElement("span");
 	k.className = "jet-mkey";
 	k.textContent = hint;
-	if (slot !== undefined) {
-		const n = activeDocument.createElement("span");
-		n.className = "jet-qa-n";
-		n.textContent = String(slot);
-		k.append(" ", n);
-	}
 	// The name and the hint in one row, the hint at its right.
 	const row = activeDocument.createElement("span");
 	row.className = "jet-mt";
@@ -168,20 +162,21 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 					.setChecked(!id)
 					.onClick(() => h.set(`${QUICK}${i + 1}`, "none")),
 			);
+			// Only the actions in no other slot: an action is on the bar once. A group with none left is not shown.
+			const free = new Set(freeFor(slots, i));
 			for (const g of GROUPS) {
+				const offered = QUICK_POOL.filter((x) => x.group === g && free.has(x.id));
+				if (!offered.length) continue;
 				m.addSeparator();
 				m.addItem((x) => x.setTitle(g).setIsLabel(true));
-				for (const q of QUICK_POOL.filter((x) => x.group === g)) {
-					const other = slots.indexOf(q.id);
-					const hint = other >= 0 && other !== i ? "swap with slot" : q.notesOnly ? "notes only" : null;
+				for (const q of offered)
 					m.addItem((x) =>
 						x
-							.setTitle(hinted(q.label, hint, hint === "swap with slot" ? other + 1 : undefined))
+							.setTitle(hinted(q.label, q.notesOnly ? "notes only" : null))
 							.setIcon(q.icon)
 							.setChecked(q.id === id)
 							.onClick(() => h.set(`${QUICK}${i + 1}`, q.id)),
 					);
-				}
 			}
 			// Drawn by Obsidian, in the settings' own window: a native menu shows only a title's text, so
 			// "notes only" would be glued to the name.

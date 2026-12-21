@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { pickSlot, QUICK_POOL, quickOf, resolveSlots, shortMenu, validSlots } from "../src/quick/pool";
+import {
+	freeFor,
+	moveSlot,
+	pickSlot,
+	QUICK_POOL,
+	quickOf,
+	resolveSlots,
+	shortMenu,
+	validSlots,
+} from "../src/quick/pool";
 
 describe("quick actions", () => {
 	it("offers a fixed list in four groups, each action once, pointing at a ⌘K action", () => {
@@ -48,14 +57,42 @@ describe("quick actions", () => {
 		expect(resolveSlots([null, null, "background", null])).toEqual([null, "pin", "background", null]);
 	});
 
-	it("swaps two slots when the action picked is in another one", () => {
-		const s = pickSlot([null, null, null, null], 2, "background");
-		expect(resolveSlots(s)).toEqual([null, "pin", "background", null]);
-		const t = pickSlot([null, null, "copy-link", null], 0, "copy-link");
-		expect(resolveSlots(t)).toEqual(["copy-link", "pin", "background", null]);
+	it("puts the action picked in its slot; one already in another slot leaves that slot empty", () => {
+		expect(resolveSlots(pickSlot([null, null, null, null], 2, "copy-link"))).toEqual([
+			"background",
+			"pin",
+			"copy-link",
+			null,
+		]);
+		expect(resolveSlots(pickSlot([null, null, null, null], 2, "background"))).toEqual([
+			null,
+			"pin",
+			"background",
+			null,
+		]);
 		// Back to a slot's default: it follows Jet's defaults again.
 		expect(pickSlot([null, "none", null, null], 1, "pin")).toEqual([null, null, null, null]);
 		expect(resolveSlots(pickSlot([null, null, null, null], 0, null))).toEqual([null, "pin", null, null]);
+	});
+
+	it("moves a slot to another place, the others closing up around it", () => {
+		const four = ["background", "pin", "copy-path", "explain"];
+		expect(resolveSlots(moveSlot(four, 0, 2))).toEqual(["pin", "copy-path", "background", "explain"]);
+		expect(resolveSlots(moveSlot(four, 3, 0))).toEqual(["explain", "background", "pin", "copy-path"]);
+		// An empty slot moves too; Jet's defaults where they land are saved as they are.
+		expect(resolveSlots(moveSlot([null, null, null, null], 0, 2))).toEqual(["pin", null, "background", null]);
+		expect(moveSlot([null, null, null, null], 1, 0)).toEqual(["pin", "background", null, null]);
+		// Out of range, or to its own place: nothing changes.
+		expect(moveSlot(four, 0, 0)).toEqual(four);
+		expect(moveSlot(four, 0, 4)).toEqual(four);
+	});
+
+	it("offers in a slot's menu only the actions in no other slot", () => {
+		const offered = freeFor(["background", "pin", null, "explain"], 1);
+		expect(offered).toContain("pin");
+		expect(offered).not.toContain("background");
+		expect(offered).not.toContain("explain");
+		expect(offered).toHaveLength(QUICK_POOL.length - 2);
 	});
 
 	it("reads saved slots, keeping only known actions", () => {

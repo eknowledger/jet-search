@@ -104,22 +104,37 @@ export const resolveSlots = (saved: ReadonlyArray<string | null>): Array<QuickId
 	});
 };
 
+/** Slots as resolved, saved back: Jet's default where a slot holds it, "none" for an empty one. */
+const saved = (slots: ReadonlyArray<QuickId | null>): Array<string | null> =>
+	slots.map((x, i) => (x === (QUICK_DEFAULTS[i] ?? null) ? null : (x ?? "none")));
+
 /**
- * `pick` (null: None) put in `slot`. An action already in another slot swaps places with what was in
- * this one. A slot set back to its default follows Jet's defaults again.
+ * `pick` (null: None) put in `slot`. An action is in one slot only: one already in another slot leaves
+ * that slot empty (a slot's menu offers only the actions in no other slot). A slot set back to its
+ * default follows Jet's defaults again.
  */
 export const pickSlot = (
-	saved: ReadonlyArray<string | null>,
+	slots: ReadonlyArray<string | null>,
 	slot: number,
 	pick: QuickId | null,
 ): Array<string | null> => {
-	const now = resolveSlots(saved);
-	const next = [...now];
-	const other = pick === null ? -1 : now.indexOf(pick);
-	if (other >= 0 && other !== slot) next[other] = now[slot] ?? null;
+	const next = resolveSlots(slots).map((x, i) => (i !== slot && x === pick ? null : x));
 	next[slot] = pick;
-	return next.map((x, i) => (x === (QUICK_DEFAULTS[i] ?? null) ? null : (x ?? "none")));
+	return saved(next);
 };
+
+/** The slot at `from` moved to `to`, the others closing up around it, as a drag or ↑ ↓ on its handle does. */
+export const moveSlot = (slots: ReadonlyArray<string | null>, from: number, to: number): Array<string | null> => {
+	if (from === to || from < 0 || to < 0 || from >= SLOTS || to >= SLOTS) return [...slots];
+	const next = resolveSlots(slots);
+	const [x] = next.splice(from, 1);
+	next.splice(to, 0, x ?? null);
+	return saved(next);
+};
+
+/** The actions a slot's menu offers: its own and those in no other slot. */
+export const freeFor = (slots: ReadonlyArray<QuickId | null>, slot: number): QuickId[] =>
+	QUICK_POOL.filter((a) => !slots.some((x, i) => i !== slot && x === a.id)).map((a) => a.id);
 
 /** ⋯'s short menu: the suggested actions not on the bar, in their order (a new window only where there is one). */
 export const shortMenu = (onBar: readonly QuickId[], window = true): QuickId[] =>

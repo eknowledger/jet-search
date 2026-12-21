@@ -80,35 +80,40 @@ describe("Settings › Results: Quick actions", () => {
 		expect(menu.items.find((i) => i.label === "Bookmark")?.hint).toBe("notes only");
 	});
 
-	it("lists the actions by group, marks those for notes only and those in another slot, and swaps on a pick", async () => {
+	it("lists by group only the actions in no other slot, marks those for notes only, and puts one in on a pick", async () => {
 		const { plugin, tab } = await loaded();
 		let c = card(goTo(tab, "results"), "Quick actions");
-		c.querySelectorAll<HTMLElement>(".jet-qa-pick")[2]?.click();
-		const titles = (Menu.last as Menu).items.map((i) => i.title);
-		expect(titles.slice(0, 6)).toEqual([
-			"None",
-			"Open",
-			"Open in backgroundswap with slot 1",
-			"Open in new tab",
-			"Open to the right",
-			"Open in a new window",
+		c.querySelectorAll<HTMLElement>(".jet-qa-pick")[1]?.click();
+		let items = (Menu.last as Menu).items;
+		expect(items.slice(0, 5).map((i) => [i.label, i.isLabel, i.checked])).toEqual([
+			["None", false, false],
+			["Open", true, null],
+			["Open in new tab", false, false],
+			["Open to the right", false, false],
+			["Open in a new window", false, false],
 		]);
-		expect(titles).toContain("Bookmarknotes only");
-		expect(titles).toContain("Pin / Unpinswap with slot 2");
-		// Picking the action in slot 1 for slot 3 swaps the two.
-		(Menu.last as Menu).items.find((i) => i.title.startsWith("Open in background"))?.click?.();
+		// Its own action is listed and checked; slot 1's is not offered, nor any swap.
+		expect(items.find((i) => i.label === "Pin / Unpin")?.checked).toBe(true);
+		expect(items.some((i) => i.label === "Open in background")).toBe(false);
+		expect(items.some((i) => /swap/iu.test(i.title))).toBe(false);
+		expect(items.find((i) => i.label === "Bookmark")?.hint).toBe("notes only");
+		expect(items.filter((i) => i.hint).every((i) => i.hint === "notes only")).toBe(true);
+		(Menu.last as Menu).items.find((i) => i.label === "Copy wikilink")?.click?.();
 		c = card(goTo(tab, "results"), "Quick actions");
-		expect(slots(c)).toEqual(["None", "Pin / Unpin", "Open in background", "None"]);
-		c.querySelectorAll<HTMLElement>(".jet-qa-pick")[0]?.click();
-		(Menu.last as Menu).items.find((i) => i.title === "Copy wikilink")?.click?.();
+		expect(slots(c)).toEqual(["Open in background", "Copy wikilink", "None", "None"]);
+		expect(plugin.data.settings.quick).toEqual([null, "copy-link", null, null]);
+		plugin.data.settings.quick = ["background", "split", "window", null];
 		c = card(goTo(tab, "results"), "Quick actions");
-		expect(slots(c)).toEqual(["Copy wikilink", "Pin / Unpin", "Open in background", "None"]);
-		expect(plugin.data.settings.quick).toEqual(["copy-link", null, "background", null]);
+		c.querySelectorAll<HTMLElement>(".jet-qa-pick")[3]?.click();
+		items = (Menu.last as Menu).items;
+		expect(items.filter((i) => !i.isLabel && i.label.startsWith("Open")).map((i) => i.label)).toEqual([
+			"Open in new tab",
+		]);
 		// The drawing follows, empty slots closed up.
 		expect([...c.querySelectorAll(".jet-qa-bar .jet-qa-bi")].map((i) => i.getAttribute("data-icon"))).toEqual([
-			"link",
-			"pin",
 			"square-arrow-down-right",
+			"columns-2",
+			"picture-in-picture-2",
 			"more-horizontal",
 		]);
 	});
