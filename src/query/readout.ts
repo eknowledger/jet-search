@@ -115,7 +115,7 @@ const words = (s: Say, within?: "and" | "or"): string => {
 export const missOf = (r: Read): { says: string; fix?: string } | null => {
 	for (const t of r.tokens) {
 		if (t.t !== "piece" || !t.finished || t.read.t !== "miss") continue;
-		const typed = r.text.slice(t.from, t.to);
+		const typed = r.text.slice(t.from, t.to).replace(/\s+/gu, " ");
 		const says = t.read.of === "scope" ? `“${typed}” isn't a scope` : `“${typed}” isn't a date Jet reads`;
 		return t.read.fix ? { says, fix: t.read.fix.text } : { says };
 	}

@@ -46,6 +46,7 @@ describe("the line under the box, in words", () => {
 		expect(say("#ho", { from: 3, to: 3 })).toBe("typing…");
 		expect(say("date past 2024 or date past 2025")).toBe("“date past 2024” isn't a date Jet reads");
 		expect(say("kitchen in:zzz")).toBe("“in:zzz” isn't a scope");
+		expect(say("date  past\t2024")).toBe("“date past 2024” isn't a date Jet reads");
 		expect(say("")).toBeNull();
 		expect(say("or")).toBeNull();
 	});
