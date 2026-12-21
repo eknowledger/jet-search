@@ -152,6 +152,13 @@ const filterOf = (key: string, value: string, known: (key: string) => boolean): 
 	return { kind: "prop", key, value: v.replace(/^"|"$/g, "") };
 };
 
+/** `key:value` as a filter: for a key the syntax gives a meaning of its own, or one your notes use. */
+export const keyFilter = (key: string, value: string, known: (key: string) => boolean): Filter | null =>
+	filterOf(key, value, (k) => BUILT_IN.has(k.toLowerCase()) || known(k));
+
+/** `[key:value]` as a filter: any key, since the brackets say it is one. */
+export const bracketFilter = (key: string, value: string): Filter | null => filterOf(key, value, () => true);
+
 /** `key:value` (value quoted, or `[[a link]]`), `[key:value]`, `#tag`, `date>…` / `date<…`, at a word start. */
 const PIECE =
 	/(^|\s)(?:\[([^\]:\s][^\]:]*):([^\]]*)\]|#((?=[\p{L}\p{N}_\-/]*[\p{L}_\-/])[\p{L}\p{N}_\-/]+)[,;.!?)]*|date([<>])(\d{4}-\d{2}-\d{2})|([^\s:"[\]#@]+):("[^"]*"?|\[\[[^\]]*(?:\]\])?|[^\s]*))/gu;
@@ -167,7 +174,7 @@ export const findFilters = (input: string, known: (key: string) => boolean): Fou
 		let filter: Filter | null = null;
 		let complete = spaced;
 		if (m[2] !== undefined) {
-			filter = filterOf(m[2], m[3] ?? "", () => true);
+			filter = bracketFilter(m[2], m[3] ?? "");
 			complete = true;
 		} else if (m[4] !== undefined) filter = { kind: "tag", tag: `#${m[4]}` };
 		else if (m[5] !== undefined && m[6] !== undefined) filter = { kind: "date", op: m[5] as "<" | ">", date: m[6] };
@@ -176,7 +183,7 @@ export const findFilters = (input: string, known: (key: string) => boolean): Fou
 			if (!value) continue;
 			if ((value.startsWith('"') && value.length > 1 && value.endsWith('"')) || value.endsWith("]]"))
 				complete = true;
-			filter = filterOf(m[7], value, (k) => BUILT_IN.has(k.toLowerCase()) || known(k));
+			filter = keyFilter(m[7], value, known);
 		}
 		if (filter) out.push({ filter, from, to, complete });
 	}
