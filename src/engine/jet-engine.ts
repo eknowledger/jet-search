@@ -603,12 +603,14 @@ export class JetEngine implements SearchEngine {
 			chip.map((c): PlanChoice => {
 				const bit = j++;
 				let mask = 0;
+				// A word past the last bit: the choice can never hold.
+				let never = false;
 				for (const i of c.words) {
 					const b = bitOf(i);
-					// A word past the last bit: the choice can never hold.
-					mask = b ? mask | b : ~0;
+					if (b) mask |= b;
+					else never = true;
 				}
-				return { bit, mask, set: c.set ?? -1 };
+				return { bit, mask, set: c.set ?? -1, never, words: c.words.length > 0 };
 			}),
 		);
 		let leadMask = 0;
@@ -622,7 +624,7 @@ export class JetEngine implements SearchEngine {
 			for (const c of chip) {
 				if (c.set < 0) continue;
 				// A choice with words: its notes only mark what the words found.
-				const to = c.mask ? withDocs : setDocs;
+				const to = c.words ? withDocs : setDocs;
 				for (const path of sets[c.set] ?? []) {
 					const at = this.ids.get(path);
 					if (at) {
@@ -906,8 +908,11 @@ export class JetEngine implements SearchEngine {
 	}
 }
 
-/** A choice of a chip, for the scoring loop: its bit in `picked`, its words' bits, and its notes (`set` >= 0). */
-type PlanChoice = { bit: number; mask: number; set: number };
+/**
+ * A choice of a chip, for the scoring loop: its bit in `picked`, its words' bits, and its notes (`set` >= 0).
+ * `never`: a word of it is past the last bit. `words`: it has words.
+ */
+type PlanChoice = { bit: number; mask: number; set: number; never: boolean; words: boolean };
 type Plan = {
 	/** Per query word, its bit among the chips' words (0: no chip has it). */
 	wordBit: Int32Array;
@@ -969,12 +974,12 @@ const rankChoices = (
 		let word = false;
 		let inNameToo = false;
 		for (const x of chip) {
-			const ok = (x.set < 0 || ((sets >>> x.bit) & 1) === 1) && x.mask !== ~0 && (words & x.mask) === x.mask;
+			const ok = (x.set < 0 || ((sets >>> x.bit) & 1) === 1) && !x.never && (words & x.mask) === x.mask;
 			if (!ok) continue;
 			has = true;
 			count++;
 			picked |= 1 << x.bit;
-			if (x.mask) {
+			if (x.words) {
 				word = true;
 				if ((name & x.mask) === x.mask) inNameToo = true;
 			}

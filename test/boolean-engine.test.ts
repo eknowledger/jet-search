@@ -92,4 +92,16 @@ describe("a choice of words and notes", () => {
 			"Cobalt hall.md",
 		);
 	});
+
+	it("holds a choice whose words take all 32 bits", () => {
+		const words = Array.from(
+			{ length: 32 },
+			(_, i) => `zq${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`,
+		);
+		const e = engine([note("All.md", words.join(" ")), note("Lamp.md", "a lamp")]);
+		// The lamp is a filter's note: its choice takes no word of its own.
+		expect(new Set(find(e, "", [[{ text: words.join(" ") }, { set: 0 }]], [["Lamp.md"]]))).toEqual(
+			new Set(["All.md", "Lamp.md"]),
+		);
+	});
 });
