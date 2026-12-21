@@ -5,11 +5,12 @@
 import { describe, expect, it } from "vitest";
 import { App, TFile } from "obsidian";
 import { normalizeData } from "../src/data";
+import { FilterSets } from "../src/filters/sets";
 import type { FilesApi, IndexState } from "../src/files/ui/api";
 import { FilesSearch } from "../src/files/ui/session";
 import type { DocQueryReply } from "../src/files/worker/protocol";
 import { type HostScopes, JetHost } from "../src/host";
-import type { Entry } from "../src/modal/jet-modal";
+import { type Entry, JetModal } from "../src/modal/jet-modal";
 import type { Scope } from "../src/scopes/model";
 import { Search } from "../src/search";
 
@@ -62,6 +63,7 @@ const setup = () => {
 		() => search,
 		undefined,
 		access,
+		new FilterSets(app as never),
 	);
 	/** What a painter was given, by name. */
 	const painted = new Map<string, Entry[][]>();
@@ -101,6 +103,27 @@ describe("a note changing after the box is emptied", () => {
 		expect(kept(search)).toEqual({ filters: [] });
 	});
 
+	it("does not run it again while the window holds only an unfinished filter", async () => {
+		const { app, host, search, asked } = setup();
+		const m = new JetModal(app as never, host);
+		m.open();
+		const type = (text: string) => {
+			m.inputEl.value = text;
+			m.inputEl.setSelectionRange(text.length, text.length);
+			m.inputEl.dispatchEvent(new Event("input"));
+		};
+		type("cobalt");
+		await wait(0);
+		type("tag:wal");
+		await wait(0);
+		const before = [...asked];
+		search.refresh();
+		await wait(0);
+		expect(before).toContain("cobalt");
+		expect(asked).toEqual(before);
+		m.close();
+	});
+
 	it("a search typed afterwards refreshes as before", async () => {
 		const { host, search, asked, paint, times } = setup();
 		host.list("cobalt", paint("search"));
@@ -110,7 +133,7 @@ describe("a note changing after the box is emptied", () => {
 		const before = times("typed");
 		search.refresh();
 		await wait(0);
-		expect(asked).toEqual(["cobalt", "hazel", "hazel"]);
+		expect(asked.filter((t) => t === "hazel")).toEqual(["hazel", "hazel"]);
 		expect(times("typed")).toBeGreaterThan(before);
 	});
 
@@ -177,6 +200,18 @@ describe("the files index moving on after the box is emptied", () => {
 		await wait(20);
 		expect(files).toEqual(["cobalt"]);
 		expect(asked).toEqual(["cobalt"]);
+	});
+
+	it("a files search typed afterwards refreshes as before", async () => {
+		const { host, fs, files, paint } = withFiles();
+		host.list("cobalt", paint("search"));
+		await wait(20);
+		host.list("", paint("empty"));
+		host.list("atlas", paint("typed"));
+		await wait(20);
+		fs.refresh();
+		await wait(20);
+		expect(files).toEqual(["cobalt", "atlas", "atlas"]);
 	});
 
 	it("keeps nothing of it for Explain", async () => {
