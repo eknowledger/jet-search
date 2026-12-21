@@ -170,10 +170,11 @@ export class FilesSearch {
 		return this.d.api.on() && wantsOf(filters, this.d.scopeFolders(scope), this.d.now(), whereAll(scope)).files;
 	}
 
-	/** The window closed: nothing is drawn for it any more. */
+	/** The window closed, or its box was emptied: nothing is drawn for it any more, nothing of it kept. */
 	idle(): void {
 		this.seq++;
 		this.last = null;
+		this.facts = new Map();
 		this.rows = null;
 		this.lines = new Map();
 		this.notesLast = null;
