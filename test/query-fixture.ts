@@ -4,6 +4,8 @@
  */
 import type { Filter } from "../src/filters/filter";
 import { filterText } from "../src/filters/filter";
+import type { HostPlan } from "../src/query/host-query";
+import type { HostChoice } from "../src/query/normal";
 import { readSearch, readerContext, type ReaderContext } from "../src/query/read";
 import type { ScopeName } from "../src/query/scopes";
 import type { Node, Read, Reading, Span, Token } from "../src/query/types";
@@ -78,3 +80,21 @@ export const treeText = (n: Node | null): string => {
 
 export const tree = (text: string, ctx: ReaderContext = CTX, open?: Span): string =>
 	treeText(read(text, ctx, open).tree);
+
+/**
+ * What the search runs, short: the ranked text, the scopes (`any`/`all`), each filter as typed, and each chip as
+ * `either(…)` with its choices `|`-joined, a choice being its words, filters and `in:` scopes; or why not.
+ */
+export const planText = (p: HostPlan): string => {
+	if (p.t !== "query") return p.t === "unsupported" ? `unsupported: ${p.why}` : p.t;
+	const q = p.query;
+	const names = (s: readonly ScopeName[]): string => s.map((x) => x.name).join("|");
+	const choice = (c: HostChoice): string =>
+		[...c.words, ...c.filters.map(said), ...c.scopes.map((s) => `in:${names(s)}`)].join(" ");
+	return [
+		`text ${JSON.stringify(q.text)}`,
+		...(q.scopes.length ? [`${q.scopeAll ? "all" : "any"} ${q.scopes.map(names).join(", ")}`] : []),
+		...q.filters.map(said),
+		...q.chips.map((chip) => `either(${chip.map(choice).join(" | ")})`),
+	].join(" · ");
+};
