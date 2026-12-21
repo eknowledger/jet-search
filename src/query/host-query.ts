@@ -7,7 +7,7 @@
  */
 import { EITHER_MAX, parseQuery, withEither, type ChoiceIn } from "../engine/query";
 import type { Filter } from "../filters/filter";
-import { type Chip, normal, type Unsupported } from "./normal";
+import { type Chip, normal, notesOnly, type Unsupported } from "./normal";
 import type { ScopeName } from "./scopes";
 import type { Node, Read } from "./types";
 
@@ -47,9 +47,6 @@ const altsOf = (alts: readonly Node[], out: Node[] = []): Node[] => {
 	}
 	return out;
 };
-
-/** A chip of filters and scopes alone: the window works its notes out, and the engine never sees it. */
-export const notesOnly = (chip: Chip): boolean => chip.every((c) => !c.words.length);
 
 /**
  * Whether the engine takes every choice of the chips: it holds so many words and choices, and no more. A word of

@@ -17,6 +17,9 @@ import type { Node } from "./types";
 export type HostChoice = { words: string[]; filters: Filter[]; scopes: Array<readonly ScopeName[]> };
 export type Chip = HostChoice[];
 
+/** A chip of filters and scopes alone: the window works its notes out, and the engine never sees it. */
+export const notesOnly = (chip: Chip): boolean => chip.every((c) => !c.words.length);
+
 /** What full boolean search does not run: `(a or -b)` and `title:only or #home`. */
 export type Unsupported = "left-out word in a choice" | "title in a choice";
 
