@@ -76,7 +76,8 @@ describe("what today's engine cannot run", () => {
 		["#x -a or b", "mixed choice"],
 		["title:only or #home", "title in a choice"],
 		['("rock and roll" guitar) or jazz', "mixed choice"],
-		["in:atlas in:cobalt in:nebula and in:research", "scopes joined both ways"],
+		["in:atlas in:cobalt in:nebula and in:research", "several scope groups"],
+		["in:atlas in:cobalt (in:research or in:nebula)", "several scope groups"],
 	])("%s needs full boolean search", (text, why) => expect(plan(text)).toBe(`boolean: ${why}`));
 
 	it("a finished miss is not run", () => {

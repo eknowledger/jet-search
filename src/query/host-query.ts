@@ -20,14 +20,18 @@ export type HostQuery = {
 	filters: Filter[];
 };
 
-/** Why the search needs full boolean search. */
+/**
+ * Why the search needs full boolean search: a choice with words and a filter, two filters, or a phrase and words
+ * (`mixed choice`); an or inside a choice (`nested`); a scope, a left-out word or Title only as part of a choice;
+ * scopes in more than one group (`several scope groups`: some any, some all, or two groups of any).
+ */
 export type BooleanWhy =
 	| "mixed choice"
 	| "nested"
 	| "scope in a choice"
 	| "left-out word in a choice"
 	| "title in a choice"
-	| "scopes joined both ways";
+	| "several scope groups";
 
 export type HostPlan =
 	| { t: "query"; query: HostQuery }
@@ -168,7 +172,7 @@ export const hostPlan = (r: Read): HostPlan => {
 	// Scopes all side by side, each on its own (all of them), or one choice of several (any of them).
 	const ones = scopes.flatMap((s) => ("one" in s ? [s.one] : []));
 	const first = scopes[0];
-	if (ones.length < scopes.length && scopes.length > 1) return { t: "boolean", why: "scopes joined both ways" };
+	if (ones.length < scopes.length && scopes.length > 1) return { t: "boolean", why: "several scope groups" };
 	const scopeList = first && "any" in first ? first.any : ones;
 	const scopeAll = ones.length > 1;
 
