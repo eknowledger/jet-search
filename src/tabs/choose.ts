@@ -19,13 +19,14 @@ export type TabFact<L> = {
 /** The tab you are in (none in an empty workspace) and its window. */
 export type Here<L> = { leaf: L | null; win: unknown };
 
-/** How a result is being opened: ↵, ⌘↵ or ⌘⌥↵. */
-export type OpenKind = "default" | "other" | "split";
+/** How a result is being opened: ↵, ⌘↵, ⌘⌥↵ or in a new window. */
+export type OpenKind = "default" | "other" | "split" | "window";
 
 /**
  * The tab ↵ goes to for `path`, or null to open as usual: the current tab when it shows the note,
  * else one in the current window before one in a pop-out, the most recently used first. Sidebars are
- * left out. ⌘↵ and ⌘⌥↵ ask for another view, so they never switch; nor does anything with `on` false.
+ * left out. ⌘↵, ⌘⌥↵ and a new window ask for another view, so they never switch; nor does anything with
+ * `on` false.
  */
 export const chooseTab = <L>(
 	tabs: readonly TabFact<L>[],

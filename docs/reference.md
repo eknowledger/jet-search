@@ -84,7 +84,7 @@ Ctrl / ⌘ + K on the selected note (*Shoes*). Further down the list: *Show back
 | # | Part | What it does |
 |---|---|---|
 | 1 | **Find an action** | Type to narrow the list; Enter runs the selected one, Esc goes back. |
-| 2 | **Open** | Open, in a new tab, to the right, or insert a link where you are writing; each with its key. *Switch to tab* first when the note is open in a tab. |
+| 2 | **Open** | Open, in a new tab, to the right, in a new window (desktop), in the background (Jet stays open), or insert a link where you are writing; each with its key. *Switch to tab* first when the note is open in a tab. |
 | 3 | **Copy** | A wikilink, the `obsidian://` URL, or the file path. |
 | 4 | **Reveal** | Shows the note in the file list. |
 | 5 | **Move** | Into a scope's folder or any folder. |
@@ -115,6 +115,29 @@ Ctrl / ⌘ + K on *Budget tracker*, open in a tab. Further down the list, *Show 
 | 1 | **Switch to tab** | The first action: brings that tab forward, as it was left. |
 | 2 | **Open it again** | In a new tab (in the tab you are in, with *Open in a new tab* on), or in a pane to the right, as Ctrl / ⌘ + Enter and Ctrl / ⌘ + Alt / ⌥ + Enter do. |
 
+### Opened in the background
+
+`kitchen`, with *Kitchen Renovation* open in a tab: Ctrl / ⌘ + Shift + Enter on *Floor tiles*, then on *Budget tracker*; the selection has moved on.
+
+![Opened in the background](media/ref-open-background.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **✓ Opened** | Opened in a new tab behind the one you are in, which stays in front. It reads so until Jet closes; pressing again on it does nothing. |
+| 2 | **Already open** | Open in a tab before: with *Switch to opened tab* on, Ctrl / ⌘ + Shift + Enter opens no second tab for it. |
+| 3 | **Background** | Its key, right after Enter's. |
+
+### Open in a new window, or in the background
+
+Ctrl / ⌘ + K on *Kitchen Renovation*.
+
+![Open in a new window, or in the background](media/ref-open-elsewhere-actions.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Open in a new window** | In a new Obsidian window, and Jet closes. On the desktop only. |
+| 2 | **Open in background** | In a new tab behind the one you are in; Jet stays open and the row reads ✓ Opened. |
+
 ### The number keys
 
 `kitchen`, with *Open the first nine results* on ⌃ (Settings → Open & keys → *Keys in Jet*). The result rows in view are numbered from the top, each with its key at the end of its second line.
@@ -126,7 +149,7 @@ Ctrl / ⌘ + K on *Budget tracker*, open in a tab. Further down the list, *Show 
 | 1 | **Its key** | ⌃1 opens the top result in view as Enter does: the same tab rules, including going to the tab where it is already open, and a file at its page. ⌃2 opens the next, up to ⌃9. The selected row stays as it was. |
 | 2 | **Not counted** | Headers and the Files line have no number: ⌃1 is the first result under them. |
 | 3 | **The last in view** | ⌃8 here: the next row is more than half out of view, so it has no number. Scroll and the numbers follow once the list stops: ⌃1 is always the top row you can see, and a row gone under the Files line is not counted. |
-| 4 | **⌃1–9 Open 1–9** | The hint, right after Open's, while the keys are set; not while a list of values is open. |
+| 4 | **⌃1–9 Open 1–9** | The hint, after Open's (and Background's), while the keys are set; not while a list of values is open. |
 
 They count the same in the files' own block and in one list. In the note's actions (Ctrl / ⌘ + K) and in a
 list of values they do nothing, and a digit without the modifier types as usual. On a phone or tablet they
@@ -273,7 +296,7 @@ Settings → Jet Search. The top of every page: its status, a search over all se
 | 6 | **Double tap** | Two quick taps of one key, alone, open Jet: Shift, Ctrl, Alt / Option, ⌘, or off. | Shift |
 | 7 | **Double tap window** | How quickly the two taps must come. | 350 ms |
 | 8 | **Open in a new tab** | Enter opens in a new tab, and Ctrl / ⌘ + Enter in the same tab. | Off |
-| 9 | **Switch to opened tab** | If a result is already open in a tab, Enter switches to that tab. Ctrl / ⌘ + Enter still opens a new tab, or in the same tab when *Open in a new tab* is on. | On |
+| 9 | **Switch to opened tab** | If a result is already open in a tab, Enter switches to that tab. Ctrl / ⌘ + Enter still opens a new tab, or in the same tab when *Open in a new tab* is on. Open in background opens no second tab for it. | On |
 
 ### Settings → Open & keys → Keys in Jet
 
@@ -287,25 +310,27 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 2 | **Open** | Open the selected note, or switch to the tab it is open in. | Enter |
 | 3 | **Open in a new tab** | In a new tab (or the same tab, if *Open in a new tab* is on). | Ctrl / ⌘ + Enter |
 | 4 | **Open to the right** | In a new pane to the right. | Ctrl / ⌘ + Alt / ⌥ + Enter |
-| 5 | **Open the first nine results** | A modifier with 1 to 9 opens the result at that place among the rows in view, as Enter does. Click its key (*Off*) and press the modifier: Ctrl (⌃), ⌘ or Option (⌥) on a Mac, Ctrl or Alt elsewhere. A modifier another key already uses with a digit is refused, with which one. With ⌘ (Ctrl elsewhere), Jet's window takes Obsidian's tab keys while it is open. | Off |
-| 6 | **Create a note** | Named after the text (in the scope's folder, if one is on). | Shift + Enter |
-| 7 | **Insert a link** | A link to the note, where you are writing. | Alt / ⌥ + Enter |
-| 8 | **Copy a link** | A wikilink to the note (text you selected still copies as text). | Ctrl / ⌘ + C |
-| 9 | **Copy the URL** | The note's `obsidian://` URL. | Ctrl / ⌘ + Shift + C |
-| 10 | **Copy the path** | The note's full path on disk. | ⌘ + Ctrl + C on a Mac, Ctrl + Alt + C elsewhere |
-| 11 | **Preview** | Show or hide the preview. | Ctrl / ⌘ + . |
-| 12 | **Actions** | The note's actions. | Ctrl / ⌘ + K |
-| 13 | **Words or meaning** | Words, meaning or both. | Ctrl / ⌘ + J |
-| 14 | **Filters bar** | Show or hide the filters bar. | Ctrl / ⌘ + F |
-| 15 | **Sort** | The next sort order. | Ctrl / ⌘ + Shift + S |
-| 16 | **Explain** | Why the results are what they are: the preview turns into the explanation. | Ctrl / ⌘ + Shift + E |
-| 17 | **Next hit** | The next hit in the preview. | Ctrl / ⌘ + G |
-| 18 | **Previous hit** | The previous hit in the preview. | Ctrl / ⌘ + Shift + G |
-| 19 | **Take the suggestion** | A scope, a value or a fix; or the next scope. | Tab |
-| 20 | **The other choice** | The other scope of a name, or the previous scope. | Shift + Tab |
-| 21 | **Jump to the files** | With *Search files* on: the first file; with files in one list, the next file. | Ctrl / ⌘ + Shift + ↓ |
-| 22 | **Files block or list** | Files in their own block under the notes, or in one list ranked with them. | Ctrl / ⌘ + L |
-| 23 | **Everywhere, and back** | Inside a scope: the same text in the whole vault. Fixed: it is the double tap. | Shift Shift |
+| 5 | **Open in a new window** | In a new Obsidian window; Jet closes. On the desktop only. | Ctrl / ⌘ + Alt / ⌥ + Shift + Enter |
+| 6 | **Open in background** | In a new tab behind the one you are in; Jet stays open, the row reads ✓ Opened. | Ctrl / ⌘ + Shift + Enter |
+| 7 | **Open the first nine results** | A modifier with 1 to 9 opens the result at that place among the rows in view, as Enter does. Click its key (*Off*) and press the modifier: Ctrl (⌃), ⌘ or Option (⌥) on a Mac, Ctrl or Alt elsewhere. A modifier another key already uses with a digit is refused, with which one. With ⌘ (Ctrl elsewhere), Jet's window takes Obsidian's tab keys while it is open. | Off |
+| 8 | **Create a note** | Named after the text (in the scope's folder, if one is on). | Shift + Enter |
+| 9 | **Insert a link** | A link to the note, where you are writing. | Alt / ⌥ + Enter |
+| 10 | **Copy a link** | A wikilink to the note (text you selected still copies as text). | Ctrl / ⌘ + C |
+| 11 | **Copy the URL** | The note's `obsidian://` URL. | Ctrl / ⌘ + Shift + C |
+| 12 | **Copy the path** | The note's full path on disk. | ⌘ + Ctrl + C on a Mac, Ctrl + Alt + C elsewhere |
+| 13 | **Preview** | Show or hide the preview. | Ctrl / ⌘ + . |
+| 14 | **Actions** | The note's actions. | Ctrl / ⌘ + K |
+| 15 | **Words or meaning** | Words, meaning or both. | Ctrl / ⌘ + J |
+| 16 | **Filters bar** | Show or hide the filters bar. | Ctrl / ⌘ + F |
+| 17 | **Sort** | The next sort order. | Ctrl / ⌘ + Shift + S |
+| 18 | **Explain** | Why the results are what they are: the preview turns into the explanation. | Ctrl / ⌘ + Shift + E |
+| 19 | **Next hit** | The next hit in the preview. | Ctrl / ⌘ + G |
+| 20 | **Previous hit** | The previous hit in the preview. | Ctrl / ⌘ + Shift + G |
+| 21 | **Take the suggestion** | A scope, a value or a fix; or the next scope. | Tab |
+| 22 | **The other choice** | The other scope of a name, or the previous scope. | Shift + Tab |
+| 23 | **Jump to the files** | With *Search files* on: the first file; with files in one list, the next file. | Ctrl / ⌘ + Shift + ↓ |
+| 24 | **Files block or list** | Files in their own block under the notes, or in one list ranked with them. | Ctrl / ⌘ + L |
+| 25 | **Everywhere, and back** | Inside a scope: the same text in the whole vault. Fixed: it is the double tap. | Shift Shift |
 
 ### Settings → Results
 

@@ -1,4 +1,4 @@
-import { type App, Menu, Modal, setIcon } from "obsidian";
+import { type App, Menu, Modal, Platform, setIcon } from "obsidian";
 import {
 	choiceLabel,
 	cutPieces,
@@ -11,7 +11,7 @@ import {
 import { chipsIn, findOr, type OrGroup, type OrOffer } from "../filters/either";
 import { isLongSearch, isQuestion } from "../meaning/question";
 import { joinNames, type Where } from "../scopes/where";
-import { comboLabel, type KeyAction, type KeyMap, keyMap, systemCopy } from "../keys/keymap";
+import { comboLabel, type KeyAction, type KeyMap, keyMap, keyRuns, systemCopy } from "../keys/keymap";
 import { type BothLayout, layoutBoth, type MeaningMode } from "./both";
 import { Preview, type PreviewAction } from "../preview/preview";
 import type { Explained } from "../explain/explainer";
@@ -261,7 +261,7 @@ export const sortEntries = (entries: Entry[], sort: Sort): Entry[] => {
  */
 type MeaningNow = { on: boolean; mode: MeaningMode; offered: boolean; auto: "question" | "long" | null };
 
-export type OpenHow = "default" | "other" | "split";
+export type OpenHow = "default" | "other" | "split" | "window";
 
 /** Where in the note: a line of the open note (search in this note), or a character offset in its text. */
 export type OpenAt = { line: number; ch: number; len: number } | { offset: number; len: number } | { page: number };
@@ -305,6 +305,12 @@ export type ModalHost = {
 		layout?(): BothLayout;
 	};
 	open(path: string, how: OpenHow, at?: OpenAt): void;
+	/**
+	 * ⌘⇧↵: open in a new tab behind the one you are in (a document in the system's app), Jet staying open.
+	 * True when it was opened; false when nothing was (already open in a tab, gone, a file Jet does not
+	 * open). Absent (search in this note): the key is left alone.
+	 */
+	background?(path: string, at?: OpenAt): boolean;
 	/** Footer hints for the current text and scope state. */
 	hints(text: string, state?: HintState): Array<[key: string, label: string]>;
 	/**
@@ -486,6 +492,8 @@ export class JetModal extends Modal {
 	/** The open tabs while the window is open (Switch to opened tab), and how to stop following them. */
 	private tabs: OpenTabs | null = null;
 	private stopTabs: (() => void) | null = null;
+	/** The results opened in the background from this window: marked ✓ Opened, and not opened again. */
+	private readonly behind = new Set<string>();
 	/** The footer's key hints: built once, then only their hints change. */
 	private hints!: HintBar;
 	/** What the footer shows now, so that the same hints are not drawn again. */
@@ -572,6 +580,8 @@ export class JetModal extends Modal {
 	private measureCtx: CanvasRenderingContext2D | null | undefined;
 	/** Your keys, read once per opening: every hint in the window writes them. */
 	private readonly k: KeyMap;
+	/** Open in background is offered and its key runs it (not a key you saved for another action before). */
+	private readonly backgroundHint: boolean;
 	/** The double tap as the hints write it (⇧⇧), or null when you turned it off. */
 	private readonly tap: string | null;
 	/** The number keys (⌃1 to ⌃9 open the rows in view), while they are set. */
@@ -588,6 +598,7 @@ export class JetModal extends Modal {
 		super(app);
 		const keys = host.keys?.();
 		this.k = keys?.map ?? keyMap();
+		this.backgroundHint = !!host.background && keyRuns(this.k, "background");
 		this.tap = keys ? keys.tap : "⇧⇧";
 		this.modalEl.addClass("jet-modal");
 		this.modalEl.setAttr("aria-label", "Jet Search");
@@ -2079,7 +2090,7 @@ export class JetModal extends Modal {
 		if (!tabs) return;
 		this.entries.forEach((e, i) => {
 			const el = this.pool[i];
-			if (el && e.type === "item") openMark(el, e, tabs.count(e.path));
+			if (el && e.type === "item") this.markRow(el, e);
 		});
 		const a = this.actPanel;
 		if (!a) {
@@ -2220,6 +2231,13 @@ export class JetModal extends Modal {
 		if (!this.ac && this.host.explain && this.explainable())
 			hints.splice(Math.min(4, hints.length), 0, [this.lab("explain"), "Explain"]);
 		if (!this.ac) this.nth?.hint(hints, this.lab("open"));
+		// ⌘⇧↵ right after ↵, before the number keys (the bar slides when it has no room), as ⌘↵ is: whichever
+		// row is selected, so an answer that moves the selection draws the footer no more often than before.
+		if (!this.ac && this.backgroundHint) {
+			const open = this.lab("open");
+			const at = hints.findIndex(([k]) => k === open);
+			if (at >= 0) hints.splice(at + 1, 0, [this.lab("background"), "Background"]);
+		}
 		// The same hints as already shown: nothing to draw again (and a bar that was slid stays where it is).
 		const sig = hints.map((h) => h.join("\u0000")).join("\u0001");
 		if (sig === this.footSig) return;
@@ -2281,6 +2299,7 @@ export class JetModal extends Modal {
 	private render(): void {
 		const list = this.listEl;
 		const tabs = this.tabs;
+		const behind = this.behind;
 		this.entries.forEach((e, i) => {
 			let el = this.pool[i];
 			if (!el) {
@@ -2289,8 +2308,12 @@ export class JetModal extends Modal {
 			} else if (el.parentElement !== list) list.append(el);
 			fillRow(el, e, i, this.rowKeys);
 			// One lookup per row; a row filled anew has no mark to take away.
-			const n = tabs && e.type === "item" ? tabs.count(e.path) : 0;
-			if (n && e.type === "item") openMark(el, e, n);
+			if (e.type !== "item") return;
+			if (behind.size && behind.has(e.path)) openedMark(el);
+			else if (tabs) {
+				const n = tabs.count(e.path);
+				if (n) openMark(el, e, n);
+			}
 		});
 		// Rows beyond this list are kept for reuse, detached.
 		for (let i = this.entries.length; i < this.pool.length; i++) this.pool[i]?.remove();
@@ -2383,6 +2406,33 @@ export class JetModal extends Modal {
 		this.close();
 	}
 
+	/**
+	 * The selected result opened in the background, at its hit; Jet stays as it is (text, results, selection,
+	 * scroll) for the next one. Its rows read ✓ Opened until Jet closes, and pressing again on one does
+	 * nothing. One the host did not open (already open in a tab) stays as it was.
+	 */
+	private openBehind(path?: string): void {
+		const sel = this.entries[this.selected];
+		// From the ⌘K panel: its note, which a later answer may have moved off the selected row.
+		const e =
+			path === undefined || (sel?.type === "item" && sel.path === path)
+				? sel
+				: this.entries.find((x) => x.type === "item" && x.path === path);
+		if (e?.type !== "item" || this.behind.has(e.path) || !this.host.background?.(e.path, openAt(e))) return;
+		this.opened = true;
+		this.behind.add(e.path);
+		this.entries.forEach((x, i) => {
+			const el = this.pool[i];
+			if (el && x.type === "item" && x.path === e.path) this.markRow(el, x);
+		});
+	}
+
+	/** A row's mark at the end of its second line: ✓ Opened (from this window), else Already open. */
+	private markRow(el: HTMLElement, e: Extract<Entry, { type: "item" }>): void {
+		if (this.behind.has(e.path)) openedMark(el);
+		else openMark(el, e, this.tabs?.count(e.path) ?? 0);
+	}
+
 	private keys(): void {
 		// Our Escape replaces the Modal's: it clears the text first, then closes.
 		const scope = this.scope as unknown as { keys?: Array<{ key: string | null }>; unregister(h: unknown): void };
@@ -2414,7 +2464,10 @@ export class JetModal extends Modal {
 				this.hideCard();
 				this.drawScope();
 				this.footer(this.inputEl.value);
-			} else if (this.inputEl.value || this.chip || this.filters.length) this.clearAll();
+			}
+			// Results opened in the background: Esc closes, the search kept as it is (it is remembered).
+			else if (this.behind.size) this.close();
+			else if (this.inputEl.value || this.chip || this.filters.length) this.clearAll();
 			else this.close();
 			return false;
 		});
@@ -2718,6 +2771,22 @@ export class JetModal extends Modal {
 			this.close();
 			return false;
 		});
+		// Registered last: a key you saved for another action before it was one of these defaults still runs
+		// that action (the settings show the clash). A new window: the desktop app only.
+		if (Platform.isDesktopApp)
+			reg("window", () => {
+				this.choose("window");
+				return false;
+			});
+		if (this.host.background)
+			reg("background", () => {
+				// With the ⌘K panel open, its note, as its own Open in background.
+				const panel = this.actPanel?.path;
+				if (panel === undefined && this.entries[this.selected]?.type !== "item") return;
+				if (this.actPanel) this.closeActions();
+				this.openBehind(panel);
+				return false;
+			});
 	}
 
 	// ── Explain (⌘⇧E) ────────────────────────────────
@@ -2897,6 +2966,12 @@ export class JetModal extends Modal {
 			this.closeActions();
 			this.scopeJoin = this.joinAll() ? "or" : "and";
 			this.refresh();
+			return;
+		}
+		// As ⌘⇧↵: the row is marked here, and Jet stays open.
+		if (x.id === "background") {
+			this.closeActions();
+			this.openBehind(a.path);
 			return;
 		}
 		const close = this.host.act?.(x.id, a.path) ?? false;
@@ -3262,6 +3337,16 @@ const openMark = (el: HTMLElement, e: Extract<Entry, { type: "item" }>, n: numbe
 	setIcon(ico, "app-window");
 	if (n > 1) ico.createSpan({ cls: "jet-open-n", text: n > 99 ? "99+" : String(n) });
 	m.createSpan({ cls: "jet-open-t", text: "Already open" });
+};
+
+/** A result opened in the background from this window: ✓ Opened where Already open goes, on any of its rows. */
+const openedMark = (el: HTMLElement): void => {
+	const l2 = el.querySelector<HTMLElement>(".jet-l2");
+	l2?.querySelector(".jet-open")?.remove();
+	if (!l2) return;
+	const m = l2.createSpan({ cls: "jet-open is-opened", attr: { "aria-label": "Opened in the background" } });
+	setIcon(m.createSpan({ cls: "jet-open-ico" }), "check");
+	m.createSpan({ cls: "jet-open-t", text: "Opened" });
 };
 
 /**

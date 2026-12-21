@@ -16,6 +16,7 @@ import {
 	comboLabel,
 	KEY_ACTIONS,
 	type KeyAction,
+	keyActions,
 	keyMap,
 	comboOf,
 	refusal,
@@ -780,7 +781,7 @@ export class JetSettingTab extends PluginSettingTab {
 		});
 		const o = c.opts();
 		const table = o.createEl("table", { cls: "jet-set-keys" });
-		for (const a of KEY_ACTIONS) {
+		for (const a of keyActions()) {
 			// The number keys, after the other ways to open.
 			if (a.id === "create") this.nthRow(table);
 			const tr = table.createEl("tr", { attr: { "data-action": a.id } });
@@ -822,7 +823,7 @@ export class JetSettingTab extends PluginSettingTab {
 				cls: "jet-set-keymsg",
 				text: `${comboLabel(map[x])} is on two actions: ${what(x)}, and ${what(y)}. Change one of them.`,
 			});
-		for (const a of KEY_ACTIONS)
+		for (const a of keyActions())
 			if (nthTaken(s.keys, map[a.id]))
 				o.createDiv({
 					cls: "jet-set-keymsg",

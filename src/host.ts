@@ -7,6 +7,9 @@ import {
 	type Modifier,
 	normalizePath,
 	Notice,
+	type OpenViewState,
+	type PaneType,
+	Platform,
 	TFile,
 	TFolder,
 	type WorkspaceLeaf,
@@ -39,7 +42,7 @@ import { fold } from "./scopes/names";
 import { parseScope } from "./scopes/parse";
 import { joinNames, notesIn, type Where, whereAll, whereIds } from "./scopes/where";
 import type { Join } from "./modal/jet-modal";
-import { comboLabel, type KeyAction, type KeyMap, keyMap, tapLabel } from "./keys/keymap";
+import { comboLabel, type KeyAction, type KeyMap, keyMap, keyRuns, tapLabel } from "./keys/keymap";
 import { nthMod } from "./keys/nth";
 import { MODE_LABEL } from "./settings/scopes-page";
 import { TRACE_MINUTES, trace } from "./diag/trace";
@@ -462,6 +465,7 @@ export class JetHost implements ModalHost {
 				group: 0,
 			},
 			{ id: "split", label: "Open to the right", icon: "columns-2", key: this.lab("split"), group: 0 },
+			...this.openAway(),
 			{ id: "copy-link", label: "Copy wikilink", icon: "link", key: this.lab("copyLink"), group: 1 },
 			{ id: "copy-path", label: "Copy file path", icon: "copy", key: this.lab("copyPath"), group: 1 },
 			{ id: "reveal", label: "Reveal in file explorer", icon: "folder-open", group: 2 },
@@ -490,6 +494,35 @@ export class JetHost implements ModalHost {
 		];
 	}
 
+	/**
+	 * Open in a new window (the desktop app only) and Open in background. Jet's window runs Open in background
+	 * itself (it marks the row and stays open), not `act`. Each shows its key only when the key runs it.
+	 */
+	private openAway(): NoteAction[] {
+		const keys = keyMap(this.data().settings.keys);
+		const key = (a: KeyAction): { key?: string } => (keyRuns(keys, a) ? { key: comboLabel(keys[a]) } : {});
+		return [
+			...(Platform.isDesktopApp
+				? [
+						{
+							id: "window",
+							label: "Open in a new window",
+							icon: "picture-in-picture-2",
+							...key("window"),
+							group: 0,
+						},
+					]
+				: []),
+			{
+				id: "background",
+				label: "Open in background",
+				icon: "square-arrow-down-right",
+				...key("background"),
+				group: 0,
+			},
+		];
+	}
+
 	/** The ⌘K panel's actions on a note, with their keys; `switchTab` as for a file's. */
 	actions(path: string, switchTab = false): NoteAction[] {
 		const file = this.app.vault.getFileByPath(path);
@@ -507,6 +540,7 @@ export class JetHost implements ModalHost {
 				group: 0,
 			},
 			{ id: "split", label: "Open to the right", icon: "columns-2", key: this.lab("split"), group: 0 },
+			...this.openAway(),
 			{
 				id: "insert",
 				label: "Insert link at cursor",
@@ -550,6 +584,7 @@ export class JetHost implements ModalHost {
 			case "open":
 			case "other":
 			case "split":
+			case "window":
 				this.open(path, id === "open" ? "default" : id);
 				return true;
 			case "insert":
@@ -1108,14 +1143,12 @@ export class JetHost implements ModalHost {
 	}
 
 	open(path: string, how: OpenHow, at?: OpenAt): void {
-		const file = this.app.vault.getFileByPath(path);
-		// Deleted or moved since it was listed: say so, rather than closing with nothing opened.
-		if (!file) {
-			new Notice(`“${titleOf(path)}” is no longer in the vault.`);
-			return;
-		}
+		// Deleted or moved since it was listed: said, rather than closing with nothing opened.
+		const file = this.inVault(path);
+		if (!file) return;
 		const ws = this.app.workspace;
-		const where = how === "split" ? "split" : (how === "other") !== this.newTab() ? "tab" : false;
+		const where: PaneType | false =
+			how === "split" || how === "window" ? how : (how === "other") !== this.newTab() ? "tab" : false;
 		// Already open in a tab (Switch to opened tab): ↵ goes to that tab, and to the hit there.
 		const { tab, forward } = this.openTab(path, how);
 		const page = at && "page" in at ? at.page : 0;
@@ -1133,40 +1166,94 @@ export class JetHost implements ModalHost {
 		const leaf = tab ?? (how === "split" ? ws.getLeaf("split") : ws.getLeaf(where));
 		void (async () => {
 			await forward();
-			// At the hit, as Obsidian's own search opens a match: the line scrolled to, then selected.
-			let pos: { line: number; ch: number; len: number } | null = at && "line" in at ? at : null;
-			if (at && "page" in at) pos = null;
-			if (at && "offset" in at) {
-				// A tab that shows the note: its editor's text, newer than the saved file while you type.
-				const shown =
-					tab?.view instanceof MarkdownView && tab.view.file?.path === file.path
-						? tab.view.editor.getValue()
-						: null;
-				const text = shown ?? (await this.app.vault.cachedRead(file));
-				const before = text.slice(0, Math.min(at.offset, text.length));
-				pos = {
-					line: before.split("\n").length - 1,
-					ch: before.length - (before.lastIndexOf("\n") + 1),
-					len: at.len,
-				};
-			}
-			// A tab that already shows the note, with no hit to go to: it stays as it is.
-			if (tab && !pos) return;
-			await leaf.openFile(file, pos ? { eState: { line: pos.line } } : undefined);
-			const view = leaf.view as unknown as {
-				getMode?: () => string;
-				editor?: {
-					setSelection(a: EditorPosition, b: EditorPosition): void;
-					scrollIntoView(r: unknown, center?: boolean): void;
-				};
-			};
-			if (pos && view.editor && view.getMode?.() !== "preview") {
-				const from = { line: pos.line, ch: pos.ch };
-				const to = { line: pos.line, ch: pos.ch + pos.len };
-				view.editor.setSelection(from, to);
-				view.editor.scrollIntoView({ from, to }, true);
-			}
+			await this.atHit(leaf, file, at, tab);
 		})().catch((e: unknown) => fail("note.open", "Jet Search: the note could not be opened", e));
+	}
+
+	/**
+	 * Open in a new tab behind the one you are in (it stays in front), at the hit; a document in the system's
+	 * app. True when it was opened. False when nothing was: it is already open in a tab (Switch to opened
+	 * tab: no second one, its row says so already), it is gone, or it is a file Jet does not open.
+	 */
+	background(path: string, at?: OpenAt): boolean {
+		const file = this.inVault(path);
+		if (!file) return false;
+		if (this.openTab(path, "default").tab) return false;
+		if (file.extension !== "md") return this.openFile(file, "tab", at && "page" in at ? at.page : 0, false);
+		void this.atHit(this.behindLeaf(), file, at, null, false).catch((e: unknown) =>
+			fail("note.open", "Jet Search: the note could not be opened", e),
+		);
+		return true;
+	}
+
+	/**
+	 * A new tab next to the one you are in, as Obsidian opens one in the background. With Always focus new
+	 * tabs on (Obsidian's default), making it makes it the active tab: the tab you were in is made the active
+	 * one again at once, in the same task (no frame shows the new tab), and focus stays where it is.
+	 */
+	private behindLeaf(): WorkspaceLeaf {
+		const ws = this.app.workspace;
+		const here = ws.getMostRecentLeaf();
+		const leaf = ws.getLeaf("tab");
+		if (here && ws.getMostRecentLeaf() !== here) ws.setActiveLeaf(here, { focus: false });
+		return leaf;
+	}
+
+	/** The note or file at `path`; gone (deleted or moved since it was listed), it says so. */
+	private inVault(path: string): TFile | null {
+		const file = this.app.vault.getFileByPath(path);
+		if (!file) new Notice(`“${titleOf(path)}” is no longer in the vault.`);
+		return file;
+	}
+
+	/**
+	 * The note opened in `leaf` at the hit, as Obsidian's own search opens a match: the line scrolled to, then
+	 * selected. `tab`: a tab that already shows the note (its text is read; with no hit it stays as it is).
+	 * `active` false: the leaf is not made the active one (a tab in the background).
+	 */
+	private async atHit(
+		leaf: WorkspaceLeaf,
+		file: TFile,
+		at: OpenAt | undefined,
+		tab: WorkspaceLeaf | null,
+		active = true,
+	): Promise<void> {
+		let pos: { line: number; ch: number; len: number } | null = at && "line" in at ? at : null;
+		if (at && "page" in at) pos = null;
+		if (at && "offset" in at) {
+			// A tab that shows the note: its editor's text, newer than the saved file while you type.
+			const shown =
+				tab?.view instanceof MarkdownView && tab.view.file?.path === file.path
+					? tab.view.editor.getValue()
+					: null;
+			const text = shown ?? (await this.app.vault.cachedRead(file));
+			const before = text.slice(0, Math.min(at.offset, text.length));
+			pos = {
+				line: before.split("\n").length - 1,
+				ch: before.length - (before.lastIndexOf("\n") + 1),
+				len: at.len,
+			};
+		}
+		// A tab that already shows the note, with no hit to go to: it stays as it is.
+		if (tab && !pos) return;
+		const state: OpenViewState = {
+			...(pos ? { eState: { line: pos.line } } : {}),
+			...(active ? {} : { active: false }),
+		};
+		await leaf.openFile(file, pos || !active ? state : undefined);
+		const view = leaf.view as unknown as {
+			getMode?: () => string;
+			editor?: {
+				setSelection(a: EditorPosition, b: EditorPosition): void;
+				scrollIntoView(r: unknown, center?: boolean): void;
+			};
+		};
+		if (pos && view.editor && view.getMode?.() !== "preview") {
+			const from = { line: pos.line, ch: pos.ch };
+			const to = { line: pos.line, ch: pos.ch + pos.len };
+			view.editor.setSelection(from, to);
+			view.editor.scrollIntoView({ from, to }, true);
+		}
 	}
 
 	/**
@@ -1206,9 +1293,9 @@ export class JetHost implements ModalHost {
 	/**
 	 * A file: a PDF at its page (`#page=`), a picture or canvas in Obsidian's own view, a document in the
 	 * system's app; anything else (a script, a program) is never handed to the system: it is shown in the
-	 * file explorer.
+	 * file explorer, and false says nothing was opened. `active` false: a tab in the background.
 	 */
-	private openFile(file: TFile, where: "split" | "tab" | false, page: number): void {
+	private openFile(file: TFile, where: PaneType | false, page: number, active = true): boolean {
 		const ws = this.app.workspace;
 		const way = openWay(file.path);
 		if (way === "reveal") {
@@ -1221,7 +1308,7 @@ export class JetHost implements ModalHost {
 			).internalPlugins?.getPluginById("file-explorer")?.instance;
 			fe?.revealInFolder?.(file);
 			new Notice(`Jet does not open ${file.name}: it is shown in the file explorer.`);
-			return;
+			return false;
 		}
 		if (way === "system") {
 			const system = (this.app as unknown as { openWithDefaultApp?: (p: string) => Promise<void> | void })
@@ -1230,19 +1317,28 @@ export class JetHost implements ModalHost {
 				void Promise.resolve(system.call(this.app, file.path)).catch((e: unknown) =>
 					fail("file.open", "Jet Search: the file could not be opened", e),
 				);
-				return;
+				return true;
 			}
 		}
-		if (way === "view" && file.extension.toLowerCase() === "pdf" && page > 0) {
+		const atPage = way === "view" && file.extension.toLowerCase() === "pdf" && page > 0;
+		if (!active) {
+			const state: OpenViewState = { ...(atPage ? { eState: { subpath: `#page=${page}` } } : {}), active: false };
+			void this.behindLeaf()
+				.openFile(file, state)
+				.catch((e: unknown) => fail("file.open", "Jet Search: the file could not be opened", e));
+			return true;
+		}
+		if (atPage) {
 			void Promise.resolve(ws.openLinkText(`${file.path}#page=${page}`, "", where)).catch((e: unknown) =>
 				fail("file.open", "Jet Search: the file could not be opened", e),
 			);
-			return;
+			return true;
 		}
 		void ws
 			.getLeaf(where)
 			.openFile(file)
 			.catch((e: unknown) => fail("file.open", "Jet Search: the file could not be opened", e));
+		return true;
 	}
 
 	/** Your keys in the window, the double tap as hints write it (null: off), and the number keys' modifier. */

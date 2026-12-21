@@ -660,4 +660,8 @@ export class TFile extends TAbstractFile {
 	get extension(): string {
 		return this.path.split(".").pop() ?? "";
 	}
+
+	get name(): string {
+		return this.path.split("/").pop() ?? this.path;
+	}
 }
