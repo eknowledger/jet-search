@@ -33,7 +33,11 @@ describe("cutting the text into words and brackets", () => {
 		expect(toks("( a )")).toEqual(["(", "a", ")"]);
 		expect(toks('("rock and roll")')).toEqual(["(", '"rock and roll"', ")"]);
 		expect(toks("f(x")).toEqual(["f(x"]);
-		expect(toks("a)b")).toEqual(["a)b"]);
+		// A `)` that closes nothing in its word ends it.
+		expect(toks("a)b")).toEqual(["a", ")", "b"]);
+		expect(toks("(#a or #b)(#c or #d)")).toEqual(["(", "#a", "or", "#b", ")", "(", "#c", "or", "#d", ")"]);
+		expect(toks("(a)(b)")).toEqual(["(", "a", ")", "(", "b", ")"]);
+		expect(toks(")a")).toEqual([")", "a"]);
 	});
 
 	it("keeps a link and a bracketed filter whole, spaces and all", () => {
@@ -47,6 +51,7 @@ describe("cutting the text into words and brackets", () => {
 
 	it("reads a Hebrew abbreviation's quote mark as part of its word", () => {
 		expect(toks('דו"ח or x')).toEqual(['דו"ח', "or", "x"]);
+		expect(toks('(דו"ח)')).toEqual(["(", 'דו"ח', ")"]);
 	});
 
 	it("gives each token where it is", () => {

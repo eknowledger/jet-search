@@ -1,7 +1,7 @@
 /**
  * The search box's text cut into words and brackets, pure. Quotes come first: `"…"` is one word, spaces and
  * brackets inside it included, and a quote never closed runs to the end. Brackets are then split off a word's
- * edges (`(#home` is `(` and `#home`, `cobalt)` is `cobalt` and `)`), but a bracket inside a word stays in it
+ * edges (`(#home` is `(` and `#home`, `cobalt)` is `cobalt` and `)`), but a bracket pair inside a word stays in it
  * (`f(x)`). Whitespace splits the rest. A link (`links:[[A note]]`) and a bracketed filter (`[status: in
  * progress]`) are one word too, so the spaces in them never cut them.
  */
@@ -34,12 +34,14 @@ const hebrewPoint = (c: number): boolean => c >= 0x591 && c <= 0x5c7;
 /** A `[key:value]` filter, from its `[`. */
 const BRACKETED = /\[[^\]:\s][^\]:]*:[^\]]*\]/y;
 
-/** Where the run of text starting at `i` (a word with any brackets on its edges) ends. */
-const chunkEnd = (text: string, i: number): number => {
+/**
+ * Where the word starting at `i` ends: at whitespace, or at a `)` that closes no `(` of its own (`f(x)` is one
+ * word, `#b)` is `#b` and `)`). Quotes, a link's `[[…]]` and a `[key:value]` at its start are taken whole.
+ */
+const wordEnd = (text: string, i: number): number => {
 	const n = text.length;
+	let depth = 0;
 	let j = i;
-	// Only brackets so far: a `[` here starts the word itself.
-	let start = true;
 	while (j < n) {
 		const c = text.charCodeAt(j);
 		if (isSpace(c)) break;
@@ -49,55 +51,30 @@ const chunkEnd = (text: string, i: number): number => {
 			if (!((hebrewLetter(before) || hebrewPoint(before)) && hebrewLetter(text.charCodeAt(j + 1)))) {
 				const end = text.indexOf('"', j + 1);
 				j = end < 0 ? n : end + 1;
-				start = false;
 				continue;
 			}
 		} else if (c === SQUARE) {
-			if (text.charCodeAt(j + 1) === SQUARE) {
-				const end = text.indexOf("]]", j + 2);
-				if (end >= 0) {
-					j = end + 2;
-					start = false;
-					continue;
-				}
-			} else if (start) {
+			const double = text.charCodeAt(j + 1) === SQUARE;
+			const end = double ? text.indexOf("]]", j + 2) : -1;
+			if (end >= 0) {
+				j = end + 2;
+				continue;
+			}
+			if (!double && j === i) {
 				BRACKETED.lastIndex = j;
 				if (BRACKETED.test(text)) {
 					j = BRACKETED.lastIndex;
-					start = false;
 					continue;
 				}
 			}
+		} else if (c === OPEN) depth++;
+		else if (c === CLOSE) {
+			if (depth === 0) break;
+			depth--;
 		}
-		if (c !== OPEN) start = false;
 		j++;
 	}
 	return j;
-};
-
-/** Where the word in `text[a, b)` ends once the `)` that close no `(` of its own are taken off its end. */
-const wordEnd = (text: string, a: number, b: number): number => {
-	let depth = 0;
-	// The first of the `)` at the end that close nothing in the word.
-	let tail = b;
-	for (let k = a; k < b; k++) {
-		const c = text.charCodeAt(k);
-		if (c === QUOTE) {
-			const end = text.indexOf('"', k + 1);
-			if (end < 0 || end >= b) return b;
-			k = end;
-			tail = b;
-			continue;
-		}
-		if (c === OPEN) depth++;
-		else if (c === CLOSE && depth > 0) depth--;
-		else if (c === CLOSE) {
-			if (tail === b) tail = k;
-			continue;
-		}
-		tail = b;
-	}
-	return tail;
 };
 
 export const tokenize = (text: string): Raw[] => {
@@ -105,20 +82,16 @@ export const tokenize = (text: string): Raw[] => {
 	const n = text.length;
 	let i = 0;
 	while (i < n) {
-		if (isSpace(text.charCodeAt(i))) {
+		const c = text.charCodeAt(i);
+		if (isSpace(c)) i++;
+		else if (c === OPEN || c === CLOSE) {
+			out.push({ t: c === OPEN ? "open" : "close", from: i, to: i + 1 });
 			i++;
-			continue;
+		} else {
+			const j = wordEnd(text, i);
+			out.push({ t: "word", from: i, to: j });
+			i = j;
 		}
-		const j = chunkEnd(text, i);
-		let a = i;
-		while (a < j && text.charCodeAt(a) === OPEN) {
-			out.push({ t: "open", from: a, to: a + 1 });
-			a++;
-		}
-		const b = a < j ? wordEnd(text, a, j) : j;
-		if (a < b) out.push({ t: "word", from: a, to: b });
-		for (let k = b; k < j; k++) out.push({ t: "close", from: k, to: k + 1 });
-		i = j;
 	}
 	return out;
 };
