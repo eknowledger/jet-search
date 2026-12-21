@@ -100,7 +100,7 @@ The source tree follows the picture:
 | `src/search.ts` | `Search`: asks both tiers, merges with `composeHits`. |
 | `src/modal/`, `src/host.ts` | The window and the one type it talks through. |
 | `src/excerpt/`, `src/preview/` | The line under a hit, and the preview pane (a note, or a file's page). |
-| `src/filters/`, `src/query/`, `src/scopes/` | Typed pieces and chips; the reader, which reads the box's whole text into a tree of filters, dates, scopes, `and`, `or` and brackets (not used by the window yet); named sets of notes and the generator that proposes them. |
+| `src/filters/`, `src/query/`, `src/scopes/` | Typed pieces and chips; the reader, which reads the box's whole text into a tree of filters, dates, scopes, `and`, `or` and brackets, and the search it runs, an and of either-or chips whose choices mix words, filters and scopes (not used by the window yet); named sets of notes and the generator that proposes them. |
 | `src/meaning/`, `src/answers/` | The on-device model, note vectors, and the best line for a question. |
 | `src/files/files.ts`, `src/files/open.ts` | `JetFiles`, the plugin's handle on Files; opening a file at its page. |
 | `src/files/discovery/` | The files feeder, and the check for a file stored online only. |
