@@ -9,13 +9,19 @@
 import type { NoteFacts } from "../scopes/members";
 import { fold } from "../scopes/names";
 import { type KindWant, parseExt, parseKind } from "../files/ui/kinds";
+import { readWhen, type Span, spanOf, whenLabel } from "./dates";
 
 export type Filter =
 	| { kind: "prop"; key: string; value: string; target?: string }
 	| { kind: "tag"; tag: string }
 	| { kind: "path"; prefix: string }
-	| { kind: "edited"; days: number }
-	| { kind: "created"; days: number }
+	/** `edited:7d`: notes changed or made in the past 7 × 24 hours, as the box reads it. */
+	| { kind: "edited" | "created"; days: number }
+	/**
+	 * `edited:last week`, `created:2026-01..2026-03`: notes changed or made then, by calendar day. `when` is the
+	 * value as one word (`last-week`), read again on every search, so *today* and *last week* are never frozen.
+	 */
+	| { kind: "edited" | "created"; when: string }
 	| { kind: "date"; op: "<" | ">"; date: string }
 	| { kind: "links"; name: string; target?: string }
 	| { kind: "haslink" }
@@ -52,6 +58,7 @@ export const validFilter = (x: unknown): x is Filter => {
 			return str(f.prefix);
 		case "edited":
 		case "created":
+			if (f.when !== undefined) return typeof f.when === "string" && readWhen(f.when) !== null;
 			return typeof f.days === "number" && Number.isFinite(f.days) && f.days > 0;
 		case "date":
 			return (f.op === "<" || f.op === ">") && typeof f.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(f.date);
@@ -79,6 +86,17 @@ export const validFilter = (x: unknown): x is Filter => {
 		default:
 			return false;
 	}
+};
+
+/** A date filter read in plain words. */
+export type WhenFilter = Extract<Filter, { when: string }>;
+
+export const isWhen = (f: Filter): f is WhenFilter => (f.kind === "edited" || f.kind === "created") && "when" in f;
+
+/** The times a date filter keeps now (a saved value no longer read keeps nothing). */
+export const whenSpan = (f: WhenFilter, now: number, weekStart: number): Span => {
+	const w = readWhen(f.when);
+	return w ? spanOf(w, now, weekStart) : { lo: Infinity, hi: -Infinity };
 };
 
 /** What filters need to know about a note, beyond scope facts. */
@@ -216,7 +234,7 @@ export const filterText = (f: Filter): string => {
 			return `path:${q(f.prefix)}`;
 		case "edited":
 		case "created":
-			return `${f.kind}:${f.days}d`;
+			return "when" in f ? `${f.kind}:${f.when}` : `${f.kind}:${f.days}d`;
 		case "date":
 			return `date${f.op}${f.date}`;
 		case "links":
@@ -251,9 +269,11 @@ export const filterLabel = (f: Filter): [head: string, value: string] => {
 		case "path":
 			return ["in folder", f.prefix];
 		case "edited":
-			return ["edited", days(f.days)];
-		case "created":
-			return ["created", days(f.days)];
+		case "created": {
+			if (!("when" in f)) return [f.kind, days(f.days)];
+			const w = readWhen(f.when);
+			return [f.kind, w ? whenLabel(w) : f.when];
+		}
 		case "date":
 			return ["date", `${f.op === ">" ? "after" : "before"} ${f.date}`];
 		case "links":
@@ -296,8 +316,17 @@ export const createdAt = (props: Record<string, unknown>, ctime: number): number
 	return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() : ctime;
 };
 
-/** Whether the note passes the filter (`title` passes everything: it limits what is searched, not which notes). */
-export const passes = (f: Filter, n: FilterFacts, now: number): boolean => {
+/**
+ * Whether the note passes the filter (`title` passes everything: it limits what is searched, not which notes).
+ * `weekStart` (0 Sunday … 6 Saturday) places *this week* and *last week*. For one note: a pass over many works a
+ * date's span out once (`whenSpan`).
+ */
+export const passes = (f: Filter, n: FilterFacts, now: number, weekStart = 0): boolean => {
+	if (isWhen(f)) {
+		const s = whenSpan(f, now, weekStart);
+		const t = f.kind === "edited" ? n.mtime : createdAt(n.props, n.ctime);
+		return t >= s.lo && t < s.hi;
+	}
 	switch (f.kind) {
 		case "prop": {
 			if (f.target && (n.links[lower(f.key)] ?? []).includes(f.target)) return true;
@@ -339,7 +368,7 @@ export const passes = (f: Filter, n: FilterFacts, now: number): boolean => {
 			return f.value === "md";
 		// By its filters only: whether a note has a word is the index's to say.
 		case "either":
-			return f.choices.some((c) => "filter" in c && passes(c.filter, n, now));
+			return f.choices.some((c) => "filter" in c && passes(c.filter, n, now, weekStart));
 	}
 };
 

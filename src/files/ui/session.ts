@@ -7,7 +7,7 @@
 import { parseQuery, slotCount, withEither } from "../../engine/query";
 import { hasWords, narrows } from "../../filters/either";
 import type { Entry } from "../../modal/jet-modal";
-import type { Filter } from "../../filters/filter";
+import { type Filter, whenSpan } from "../../filters/filter";
 import { type Where, whereAll } from "../../scopes/where";
 import type { FilesApi } from "./api";
 import { kindKeeps } from "./kinds";
@@ -54,13 +54,15 @@ const DAY = 86_400_000;
 
 /**
  * Which side a search is for, by its filters and scope (pure). `folders`: each scope's folders; a file is kept
- * under any of them, or with `all` under one of every scope's.
+ * under any of them, or with `all` under one of every scope's. `weekStart` (0 Sunday … 6 Saturday) places a date
+ * filter's *this week*.
  */
 export const wantsOf = (
 	filters: readonly Filter[],
 	folders: ReadonlyArray<readonly string[]> | null,
 	now: number,
 	all = false,
+	weekStart = 0,
 ): Wants => {
 	const kinds = filters.flatMap((f) => (f.kind === "kind" ? [f.value] : []));
 	const exts = filters.flatMap((f) => (f.kind === "ext" ? [f.value] : []));
@@ -92,7 +94,7 @@ export const wantsOf = (
 	// chip with a word is searched by its words, which is the files index's to say.
 	const chips = filters.flatMap((f) =>
 		f.kind === "either" && narrows(f)
-			? [f.choices.flatMap((c) => ("filter" in c ? [wantsOf([c.filter], null, now)] : []))]
+			? [f.choices.flatMap((c) => ("filter" in c ? [wantsOf([c.filter], null, now, false, weekStart)] : []))]
 			: [],
 	);
 	for (const c of chips) {
@@ -109,8 +111,15 @@ export const wantsOf = (
 		const inScope = (f: readonly string[]): boolean => f.some((x) => under(low, x.toLowerCase()));
 		if (folders && !(all ? folders.every(inScope) : folders.some(inScope))) return false;
 		for (const f of filters) {
-			if (f.kind === "edited" && (!st || st.mtime < now - f.days * DAY)) return false;
-			if (f.kind === "created" && (!st || st.ctime < now - f.days * DAY)) return false;
+			if (f.kind !== "edited" && f.kind !== "created") continue;
+			if (!st) return false;
+			const t = f.kind === "edited" ? st.mtime : st.ctime;
+			if (!("when" in f)) {
+				if (t < now - f.days * DAY) return false;
+				continue;
+			}
+			const span = whenSpan(f, now, weekStart);
+			if (t < span.lo || t >= span.hi) return false;
 		}
 		return chips.every((c) => c.some((x) => x.files && x.keep(path, st)));
 	};
