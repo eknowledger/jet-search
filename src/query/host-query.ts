@@ -49,6 +49,13 @@ const altsOf = (alts: readonly Node[], out: Node[] = []): Node[] => {
 };
 
 /**
+ * A chip with a choice that reads as no word (`&`, a letter alone) and keeps no notes holds for every note, as such
+ * a word asks nothing at the top: the chip is left out.
+ */
+const always = (chip: Chip): boolean =>
+	chip.some((c) => !c.filters.length && !c.scopes.length && !parseQuery(`${c.words.join(" ")} `).words.length);
+
+/**
  * Whether the engine takes every choice of the chips: it holds so many words and choices, and no more. A word of
  * a chip that is a ranked word too takes a bit as well. Chips of notes alone are not the engine's.
  */
@@ -111,7 +118,7 @@ export const hostPlan = (r: Read): HostPlan => {
 				const o = normal(n);
 				if ("why" in o) return { t: "unsupported", why: o.why };
 				if ("tooMany" in o) return { t: "too-many" };
-				chips.push(...o.chips);
+				chips.push(...o.chips.filter((chip) => !always(chip)));
 				return null;
 			}
 		}

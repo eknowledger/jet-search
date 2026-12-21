@@ -26,9 +26,12 @@ describe("the search today's engine runs", () => {
 		['("rock and roll" guitar)', 'text "" · either("rock and roll") · either(guitar)'],
 		["kitchen -draft", 'text "kitchen -draft"'],
 		["(kitchen -draft)", 'text "-draft " · either(kitchen)'],
-		["kitchen (#home or status:draft) (a or b)", 'text "kitchen " · either(#home | status:draft) · either(a | b)'],
-		["a or (b or c)", 'text "" · either(a | b | c)'],
-		["((a b)) or c", 'text "" · either(a b | c)'],
+		[
+			"kitchen (#home or status:draft) (alder or birch)",
+			'text "kitchen " · either(#home | status:draft) · either(alder | birch)',
+		],
+		["alder or (birch or cedar)", 'text "" · either(alder | birch | cedar)'],
+		["((alder birch)) or cedar", 'text "" · either(alder birch | cedar)'],
 		["title:only kitchen", 'text "kitchen" · title:only'],
 	])("%s", (text, want) => expect(plan(text)).toBe(want));
 
@@ -59,7 +62,7 @@ describe("full boolean search", () => {
 
 	it.each([
 		["in:cobalt or #home", 'text "" · either(in:Cobalt | #home)'],
-		["(in:cobalt kitchen) or b", 'text "" · either(kitchen in:Cobalt | b)'],
+		["(in:cobalt kitchen) or birch", 'text "" · either(kitchen in:Cobalt | birch)'],
 		["in:atlas or in:cobalt tiles", 'text "" · either(in:Atlas | tiles in:Cobalt)'],
 		["kitchen or (tiles (in:atlas or in:cobalt))", 'text "" · either(kitchen | tiles in:Atlas|Cobalt)'],
 		[
@@ -73,10 +76,13 @@ describe("full boolean search", () => {
 	])("scopes in a group: %s", (text, want) => expect(plan(text)).toBe(want));
 
 	it.each([
-		["a or (b (c or d))", 'text "" · either(a | b c | b d)'],
-		["x or (a b)", 'text "" · either(x | a b)'],
-		["(a or b) (c or d)", 'text "" · either(a | b) · either(c | d)'],
-		["x or ((a or b) (c or d))", 'text "" · either(x | a c | a d | b c | b d)'],
+		["alder or (birch (cedar or dogwood))", 'text "" · either(alder | birch cedar | birch dogwood)'],
+		["kiosk or (alder birch)", 'text "" · either(kiosk | alder birch)'],
+		["(alder or birch) (cedar or dogwood)", 'text "" · either(alder | birch) · either(cedar | dogwood)'],
+		[
+			"kiosk or ((alder or birch) (cedar or dogwood))",
+			'text "" · either(kiosk | alder cedar | alder dogwood | birch cedar | birch dogwood)',
+		],
 	])("an or inside a choice spreads over it: %s", (text, want) => expect(plan(text)).toBe(want));
 });
 
@@ -96,14 +102,18 @@ describe("what full boolean search does not run", () => {
 	});
 
 	it("spreads an or the way that makes fewer choices", () => {
-		const six = (w: string): string => [...w].join(" or ");
-		expect(plan(`x or ((${six("abcdef")}) (${six("ghijkl")}))`)).toBe(
-			'text "" · either(x | a | b | c | d | e | f) · either(x | g | h | i | j | k | l)',
+		const six = (w: string): string => w.split(" ").join(" or ");
+		expect(
+			plan(
+				`kiosk or ((${six("alder birch cedar dogwood elm fir")}) (${six("gum hazel ivy juniper larch maple")}))`,
+			),
+		).toBe(
+			'text "" · either(kiosk | alder | birch | cedar | dogwood | elm | fir) · either(kiosk | gum | hazel | ivy | juniper | larch | maple)',
 		);
 	});
 
 	it("stops spreading at the engine's limit, before making the choices", () => {
-		const pair = "((a or b) (c or d))";
+		const pair = "((alder or birch) (cedar or dogwood))";
 		expect(plan(Array.from({ length: 8 }, () => pair).join(" or ")).startsWith("text")).toBe(true);
 		expect(plan(Array.from({ length: 9 }, () => pair).join(" or "))).toBe("too-many");
 		// Either way of spreading this makes more than two to the power of forty choices.
@@ -120,6 +130,11 @@ describe("what full boolean search does not run", () => {
 	it("is not too large when choices only share their words", () => {
 		const shared = Array.from({ length: 20 }, (_, i) => `w${i}x`).join(" ");
 		expect(plan(`kiosk or (${shared} (hazel or walnut))`).startsWith("text")).toBe(true);
+	});
+
+	it("leaves out a chip with a choice that reads as no word, as the top leaves the word out", () => {
+		expect(plan("kitchen (invoice or &)")).toBe('text "kitchen "');
+		expect(plan("kitchen (invoice or & #home)")).toBe('text "kitchen " · either(invoice | & #home)');
 	});
 
 	it("puts no limit on a chip of filters only, which the window works out", () => {
