@@ -118,11 +118,13 @@ const setupOf = (c: Context, n: Namer): Array<[string, string]> => [
 ];
 
 /**
- * The order the window lists in. With nothing typed, a scope alone lists its recents whatever the sort, and
- * Best match has no word to rank by, so the notes come by last edit.
+ * The order the window lists in. With nothing typed, no scope and no filter it lists the notes opened last; a
+ * scope alone lists its recents whatever the sort, and Best match has no word to rank by, so the notes come by
+ * last edit.
  */
 const orderOf = (c: Context): string => {
-	if (c.text.trim() || (!c.scoped && !c.filters)) return c.sort.toLowerCase();
+	if (c.text.trim()) return c.sort.toLowerCase();
+	if (!c.scoped && !c.filters) return "opened last first";
 	if (!c.filters) return "opened or edited last first";
 	return c.byRelevance ? "edited last first" : c.sort.toLowerCase();
 };
