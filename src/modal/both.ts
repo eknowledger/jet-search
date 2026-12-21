@@ -40,7 +40,8 @@ export const itemCompare = (sort: Sort): ((a: Item, b: Item) => number) | null =
  * shows them; `expanded` names the groups whose "more" row was chosen. Rows above the results (the
  * "in Obsidian's Search" row) stay on top. Nothing found by either: the entries as they came (the
  * no-results screen). `groups`: the pins and lower ranks, put first and last in each group before its
- * first few are shown.
+ * first few are shown; `lowered`: the rows ranked lower, which the cut leaves out, all shown (the window
+ * lists them at the end), unless every row is lowered.
  */
 export const layoutBoth = (
 	entries: readonly Entry[],
@@ -48,6 +49,7 @@ export const layoutBoth = (
 	sort: Sort,
 	expanded: ReadonlySet<string>,
 	groups?: (items: readonly Item[]) => Item[],
+	lowered?: (item: Item) => boolean,
 ): Entry[] => {
 	const items = entries.filter((e): e is Item => e.type === "item" && !e.dim);
 	if (!items.length) return [...entries];
@@ -60,14 +62,18 @@ export const layoutBoth = (
 	const sorted = (xs: Item[]): Item[] => (cmp ? [...xs].sort(cmp) : xs);
 	const order = (xs: Item[]): Item[] => (groups ? groups(sorted(xs)) : sorted(xs));
 	const mark = (i: Item, badge: string): Item => ({ ...i, badge });
+	// Every row lowered: they rank as usual, cut as usual.
+	const low = lowered && items.some((i) => !lowered(i)) ? lowered : null;
 	const group = (key: string, label: string, list: Item[]): Entry[] => {
 		if (!list.length) return [];
-		const sorted = order(list);
+		const all = order(list);
+		const sorted = low ? all.filter((i) => !low(i)) : all;
+		const down = low ? all.filter(low) : [];
 		// One row more than the cap is shown rather than a "1 more" row.
 		const open = expanded.has(key) || sorted.length <= BOTH_SHOWN + 1;
 		const shown = open ? sorted : sorted.slice(0, BOTH_SHOWN);
 		const more: Entry[] = open ? [] : [{ type: "more", group: key, n: sorted.length - shown.length, label }];
-		return [{ type: "header", label, count: list.length }, ...shown, ...more];
+		return [{ type: "header", label, count: list.length }, ...shown, ...more, ...down];
 	};
 	const onlyMeaning = meaning.filter((i) => !inWords.has(i.path));
 	if (layout === "groups")

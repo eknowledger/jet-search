@@ -39,6 +39,7 @@ import type { PinsHost } from "../pins/host-pins";
 import { inGroups, rankRows } from "./ranked";
 import { QuickBar } from "./quick-bar";
 import { RANK_ACTIONS } from "../pins/actions";
+import { LOWER } from "../pins/ranks";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
 
@@ -1007,6 +1008,7 @@ export class JetModal extends Modal {
 				this.sort,
 				this.expanded,
 				grouped ? (xs) => inGroups(xs, view) : undefined,
+				grouped ? (i) => view(!!i.file)?.group(i.path) === LOWER : undefined,
 			);
 		else if (searching && this.host.sortable !== false) entries = sortEntries(entries, this.sort);
 		if (ranked) entries = rankRows(entries, view, grouped);

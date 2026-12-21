@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type Entry, sortEntries } from "../src/modal/jet-modal";
 import { rankRows } from "../src/modal/ranked";
+import { layoutBoth } from "../src/modal/both";
 import { Ranks } from "../src/pins/ranks";
 
 const row = (path: string, mtime = 0, extra: Partial<Extract<Entry, { type: "item" }>> = {}): Entry => ({
@@ -290,5 +291,51 @@ describe("the rows in their groups", () => {
 			"# Ranked lower: Archive",
 			"Archive/note.md",
 		]);
+	});
+});
+
+describe("words and meaning at once, with lowered rows", () => {
+	const archive = Ranks.of({ pinned: [], notes: [], folders: ["Archive"] });
+	const low = (e: Extract<Entry, { type: "item" }>) => archive?.group(e.path) === 2;
+	const both = (words: string[]) =>
+		rankRows(
+			layoutBoth(
+				words.map((p) => row(p)),
+				"groups",
+				"best",
+				new Set(),
+				(xs) => [...xs.filter((x) => !low(x)), ...xs.filter(low)],
+				low,
+			),
+			() => archive,
+			true,
+		);
+
+	it("cuts a group on the rows that are not lowered; the lowered ones all go to the end", () => {
+		const got = both(["a.md", "b.md", "c.md", ...Array.from({ length: 6 }, (_, i) => `Archive/${i}.md`)]);
+		expect(shape(got)).toEqual([
+			"# By words",
+			"a.md",
+			"b.md",
+			"c.md",
+			"# Ranked lower: Archive",
+			...Array.from({ length: 6 }, (_, i) => `Archive/${i}.md`),
+		]);
+		expect(got[0]).toMatchObject({ count: 3 });
+	});
+
+	it("keeps the more row for the hidden rows that are not lowered, and counts only those", () => {
+		const normal = Array.from({ length: 8 }, (_, i) => `n${i}.md`);
+		const got = both([...normal, "Archive/x.md", "Archive/y.md"]);
+		expect(shape(got)).toEqual([
+			"# By words",
+			...normal.slice(0, 5),
+			"more",
+			"# Ranked lower: Archive",
+			"Archive/x.md",
+			"Archive/y.md",
+		]);
+		expect(got[0]).toMatchObject({ count: 8 });
+		expect(got.find((e) => e.type === "more")).toMatchObject({ n: 3 });
 	});
 });
