@@ -1,5 +1,5 @@
-// Bundles one of the engine benchmarks (bench/run.spec.ts, bench/mem.spec.ts, bench/order.spec.ts, bench/diag.spec.ts, bench/explain.spec.ts, bench/files.spec.ts, bench/files-worker.spec.ts or bench/reader.spec.ts) and runs it with the arguments that follow.
-//   node scripts/bench.mjs run|mem|order|diag|explain|files|files-worker|reader [arguments]
+// Bundles one of the engine benchmarks (bench/run.spec.ts, bench/mem.spec.ts, bench/order.spec.ts, bench/diag.spec.ts, bench/explain.spec.ts, bench/files.spec.ts, bench/files-worker.spec.ts, bench/reader.spec.ts or bench/choices.spec.ts) and runs it with the arguments that follow.
+//   node scripts/bench.mjs run|mem|order|diag|explain|files|files-worker|reader|choices [arguments]
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -8,7 +8,7 @@ import { build } from "esbuild";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const [which, ...args] = process.argv.slice(2);
-const BENCHES = ["run", "mem", "order", "diag", "explain", "files", "files-worker", "reader"];
+const BENCHES = ["run", "mem", "order", "diag", "explain", "files", "files-worker", "reader", "choices"];
 if (!BENCHES.includes(which)) {
 	console.error(`usage: node scripts/bench.mjs ${BENCHES.join("|")} [arguments]`);
 	process.exit(2);
