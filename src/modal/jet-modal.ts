@@ -49,8 +49,8 @@ export type Entry =
 			type: "header";
 			label: string;
 			count?: number;
-			/** The count in words ("3 files", "2 so far"), in place of `count`. */
-			countText?: string;
+			/** The count in words: "3 files" (`file`), "2 so far" (`so far`); a plain number when absent. */
+			unit?: "file" | "so far";
 			note?: string;
 			sort?: string;
 			/** A label only (the suggestions' "Try instead"): no scope note, no sort control. */
@@ -3202,6 +3202,10 @@ export const keyOf = (e: Entry): string | null =>
 							? `m:${e.group}`
 							: null;
 
+/** A header's count as drawn: "3", "3 files", "2 so far". */
+const countWords = (n: number, unit?: "file" | "so far"): string =>
+	unit === "file" ? `${n} file${n === 1 ? "" : "s"}` : unit === "so far" ? `${n} so far` : String(n);
+
 /** Fill a pooled row element for an entry (rebuilt each time: rows are few and small). */
 const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 	el.replaceChildren();
@@ -3237,8 +3241,7 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 			s.appendText(e.sort);
 			setIcon(s.createSpan({ cls: "jet-sorti" }), "chevron-down");
 		}
-		if (e.countText !== undefined || e.count !== undefined)
-			el.createSpan({ cls: "jet-hs", text: e.countText ?? String(e.count) });
+		if (e.count !== undefined) el.createSpan({ cls: "jet-hs", text: countWords(e.count, e.unit) });
 		return;
 	}
 	if (e.type === "scopes") {

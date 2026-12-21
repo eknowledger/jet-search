@@ -211,8 +211,8 @@ export type Compose = {
 const filesHeader = (c: Compose, n: number): Entry => {
 	const total = c.total ?? n;
 	return c.phase === "building"
-		? { type: "header", label: "Files · still reading", plain: true, countText: `${total} so far` }
-		: { type: "header", label: "Files", plain: true, countText: `${total} file${total === 1 ? "" : "s"}` };
+		? { type: "header", label: "Files · still reading", plain: true, count: total, unit: "so far" }
+		: { type: "header", label: "Files", plain: true, count: total, unit: "file" };
 };
 
 /** The window's entries for a search with Files on. */

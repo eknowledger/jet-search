@@ -113,6 +113,45 @@ describe("the rows in their groups", () => {
 		]);
 	});
 
+	it("drops a section all of whose results are lowered when rows under the list follow it", () => {
+		for (const under of [
+			{ type: "files-hint", lead: "", rest: "" },
+			{ type: "core", query: "q" },
+			{ type: "create", text: "q" },
+		] as Entry[]) {
+			const es = [
+				head("Titles", 1),
+				row("a.md"),
+				head("In text", 2),
+				row("Archive/b.md"),
+				row("Archive/c.md"),
+				under,
+			];
+			expect(shape(rankRows(es, view({ folders: ["Archive"] }), true))).toEqual([
+				"# Titles",
+				"a.md",
+				"# Ranked lower: Archive",
+				"Archive/b.md",
+				"Archive/c.md",
+				under.type,
+			]);
+		}
+	});
+
+	it("counts the files a Files block still lists", () => {
+		const file = (p: string) => row(p, 0, { file: { kind: "pdf", pages: 1, page: 0, units: [] } as never });
+		const es: Entry[] = [
+			head("Titles", 1),
+			row("a.md"),
+			{ type: "header", label: "Files", plain: true, count: 3, unit: "file" },
+			file("Archive/x.pdf"),
+			file("y.pdf"),
+			file("z.pdf"),
+		];
+		const got = rankRows(es, view({ folders: ["Archive"] }), true);
+		expect(got.find((e) => e.type === "header" && e.label === "Files")).toMatchObject({ count: 2, unit: "file" });
+	});
+
 	it("comes after the files' own block and after the notes found by meaning", () => {
 		const file = (p: string) => row(p, 0, { file: { kind: "pdf", pages: 1, page: 0, units: [] } as never });
 		const es: Entry[] = [
@@ -123,7 +162,7 @@ describe("the rows in their groups", () => {
 			head("By meaning", 2),
 			row("Archive/m.md", 0, { meaning: true }),
 			row("n.md", 0, { meaning: true }),
-			{ type: "header", label: "Files", plain: true, countText: "2 files" },
+			{ type: "header", label: "Files", plain: true, count: 2, unit: "file" },
 			file("Archive/scan.pdf"),
 			file("plan.pdf"),
 			{ type: "files-hint", lead: "", rest: "" },

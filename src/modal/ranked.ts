@@ -68,8 +68,8 @@ export const rankRows = (entries: Entry[], view: RankView, grouped: boolean): En
 	let gone = 0;
 	const flush = (): void => {
 		if (head) {
-			// A section left with nothing goes; one that lost rows counts those it still lists.
-			if (gone && !section.length) head = null;
+			// A section left with no result goes (its other rows stay); one that lost rows counts those it still lists.
+			if (gone && !section.some((e) => e.type === "item" || e.type === "more")) head = null;
 			else if (gone && head.count !== undefined) head = { ...head, count: Math.max(0, head.count - gone) };
 			if (head) out.push(head);
 		}

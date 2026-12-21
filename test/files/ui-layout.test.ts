@@ -152,12 +152,12 @@ describe("where files appear", () => {
 	it("their own block: the line, the notes unchanged, then Files with its count", () => {
 		const out = composeResults({ notes, files, layout: "block", phase: "ready", filesOnly: false });
 		expect(keys(out)).toEqual(["LINE", "header", "n:A.md", "n:B.md", "header", "n:x.pdf", "n:y.docx"]);
-		expect(out[4]).toMatchObject({ label: "Files", countText: "2 files" });
+		expect(out[4]).toMatchObject({ label: "Files", count: 2, unit: "file" });
 	});
 
 	it("while the first build reads: the block says still reading and how many so far", () => {
 		const out = composeResults({ notes, files, layout: "block", phase: "building", filesOnly: false });
-		expect(out[4]).toMatchObject({ label: "Files · still reading", countText: "2 so far" });
+		expect(out[4]).toMatchObject({ label: "Files · still reading", count: 2, unit: "so far" });
 	});
 
 	it("one list: the line, one Results header, notes and files taking turns", () => {
