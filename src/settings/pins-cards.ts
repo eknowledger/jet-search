@@ -172,7 +172,8 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 		h.moveSlot(from, to);
 		draw();
 		if (focus) list.querySelectorAll<HTMLElement>(".jet-qa-grip")[to]?.focus();
-		live.setText(`Moved to slot ${to + 1}`);
+		// The action in the words, so two moves to the same slot are each heard.
+		live.setText(`${slotName(now()[to] ?? null)} moved to slot ${to + 1}`);
 	};
 
 	const draw = (): void => {
@@ -190,7 +191,11 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 			const r = list.createDiv({ cls: "jet-qa-slot" });
 			const grip = r.createSpan({
 				cls: "jet-qa-grip",
-				attr: { tabindex: "0", role: "button", "aria-label": `Move slot ${i + 1}. ↑ and ↓ move it.` },
+				attr: {
+					tabindex: "0",
+					role: "button",
+					"aria-label": `Move ${id ? `${slotName(id)}, slot ${i + 1}` : `the empty slot ${i + 1}`}. ↑ and ↓ move it.`,
+				},
 			});
 			setIcon(grip, "grip-vertical");
 			grip.addEventListener("keydown", (e) => {
@@ -235,17 +240,21 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 		};
 		const over = (e: PointerEvent): void => place(e.clientY);
 		const up = (e: PointerEvent): void => end(e, true);
+		// Cancelled, or the capture lost (the window let go of the pointer): nothing moves.
 		const cancel = (e: PointerEvent): void => end(e, false);
 		const end = (e: PointerEvent, done: boolean): void => {
-			if (grip.hasPointerCapture?.(e.pointerId)) grip.releasePointerCapture(e.pointerId);
-			r.removeClass("is-dragging");
-			drop.addClass("is-hidden");
+			// Once: letting go of the capture below fires lostpointercapture, which ends here again.
+			const at = to;
+			if (at < 0) return;
+			to = -1;
 			grip.removeEventListener("pointermove", over);
 			grip.removeEventListener("pointerup", up);
 			grip.removeEventListener("pointercancel", cancel);
-			const at = to;
-			to = -1;
-			if (done && at >= 0 && at !== from) move(from, at, true);
+			grip.removeEventListener("lostpointercapture", cancel);
+			if (grip.hasPointerCapture?.(e.pointerId)) grip.releasePointerCapture(e.pointerId);
+			r.removeClass("is-dragging");
+			drop.addClass("is-hidden");
+			if (done && at !== from) move(from, at, true);
 		};
 		grip.addEventListener("pointerdown", (e) => {
 			if (e.button !== 0) return;
@@ -257,6 +266,7 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 			grip.addEventListener("pointermove", over);
 			grip.addEventListener("pointerup", up);
 			grip.addEventListener("pointercancel", cancel);
+			grip.addEventListener("lostpointercapture", cancel);
 		});
 	};
 
@@ -268,7 +278,7 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 			x
 				.setTitle("None")
 				.setChecked(!id)
-				.onClick(() => h.set(`${QUICK}${i + 1}`, "none")),
+				.onClick(() => pick(i, "none")),
 		);
 		// A group with none left is not shown.
 		const free = new Set(freeFor(slots, i));
@@ -283,7 +293,7 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 						.setTitle(hinted(q.label, q.notesOnly ? "notes only" : null))
 						.setIcon(q.icon)
 						.setChecked(q.id === id)
-						.onClick(() => h.set(`${QUICK}${i + 1}`, q.id)),
+						.onClick(() => pick(i, q.id)),
 				);
 		}
 		// Drawn by Obsidian, in the settings' own window: a native menu shows only a title's text, so
@@ -293,5 +303,21 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 		m.showAtPosition({ x: rect.right + 4, y: rect.top }, b.ownerDocument);
 	};
 
+	/** A pick: saved and the page drawn again, the focus back on the slot's button. */
+	const pick = (i: number, id: string): void => {
+		refocus = i;
+		h.set(`${QUICK}${i + 1}`, id);
+	};
+
 	draw();
+	if (refocus !== null) {
+		list.querySelectorAll<HTMLElement>(".jet-qa-pick")[refocus]?.focus();
+		refocus = null;
+	}
 };
+
+/** The slot whose button takes the focus when the card is drawn again after a pick. */
+let refocus: number | null = null;
+
+/** A slot's action by name, for a screen reader. */
+const slotName = (id: QuickId | null): string => (id ? (quickOf(id)?.label ?? id) : "An empty slot");

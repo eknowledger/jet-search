@@ -84,7 +84,8 @@ describe("Settings › Results: Quick actions", () => {
 		expect(grips.map((g) => [g.tabIndex, g.getAttribute("data-icon")])).toEqual(
 			Array.from({ length: 4 }, () => [0, "grip-vertical"]),
 		);
-		expect(grips[0]?.getAttribute("aria-label")).toBe("Move slot 1. ↑ and ↓ move it.");
+		expect(grips[0]?.getAttribute("aria-label")).toBe("Move Open in background, slot 1. ↑ and ↓ move it.");
+		expect(grips[2]?.getAttribute("aria-label")).toBe("Move the empty slot 3. ↑ and ↓ move it.");
 		expect([...c.querySelectorAll(".jet-qa-slot .jet-qa-n")].map((n) => n.textContent)).toEqual([
 			"1",
 			"2",
@@ -109,7 +110,7 @@ describe("Settings › Results: Quick actions", () => {
 		key(grip(0), "ArrowDown");
 		expect(slots(c)).toEqual(["Pin / Unpin", "Open in background", "None", "None"]);
 		expect(document.activeElement).toBe(grip(1));
-		expect(c.querySelector(".jet-qa-live")?.textContent).toBe("Moved to slot 2");
+		expect(c.querySelector(".jet-qa-live")?.textContent).toBe("Open in background moved to slot 2");
 		key(grip(1), "ArrowDown");
 		key(grip(2), "ArrowDown");
 		expect(slots(c)).toEqual(["Pin / Unpin", "None", "None", "Open in background"]);
@@ -146,7 +147,7 @@ describe("Settings › Results: Quick actions", () => {
 		grip.dispatchEvent(ev("pointerup", 205));
 		expect(slots(c)).toEqual(["Pin / Unpin", "None", "Open in background", "None"]);
 		expect(plugin.data.settings.quick).toEqual(["pin", "none", "background", null]);
-		expect(c.querySelector(".jet-qa-live")?.textContent).toBe("Moved to slot 3");
+		expect(c.querySelector(".jet-qa-live")?.textContent).toBe("Open in background moved to slot 3");
 		expect(c.querySelector(".jet-qa-slot.is-dragging")).toBeNull();
 		// Let go where it started: nothing changes.
 		const g2 = c.querySelectorAll<HTMLElement>(".jet-qa-grip")[1] as HTMLElement;
@@ -157,6 +158,42 @@ describe("Settings › Results: Quick actions", () => {
 		g2.dispatchEvent(ev("pointermove", 165));
 		g2.dispatchEvent(ev("pointerup", 165));
 		expect(slots(c)).toEqual(["Pin / Unpin", "None", "Open in background", "None"]);
+	});
+
+	it("ends a drag the window lets go of, as a cancel: nothing moves and the row is not left dimmed", async () => {
+		const { tab } = await loaded();
+		const el = goTo(tab, "results");
+		document.body.append(el);
+		const c = card(el, "Quick actions");
+		const rows = [...c.querySelectorAll<HTMLElement>(".jet-qa-slot")];
+		const rect = (top: number, h: number) => ({ top, bottom: top + h, height: h, left: 0, right: 400 }) as DOMRect;
+		(c.querySelector(".jet-qa-slots") as HTMLElement).getBoundingClientRect = () => rect(100, 160);
+		rows.forEach((r, i) => (r.getBoundingClientRect = () => rect(100 + i * 40, 40)));
+		const grip = rows[0]?.querySelector(".jet-qa-grip") as HTMLElement;
+		const ev = (type: string, y: number) =>
+			new MouseEvent(type, { clientX: 10, clientY: y, button: 0, bubbles: true }) as PointerEvent;
+		for (const end of ["pointercancel", "lostpointercapture"]) {
+			grip.dispatchEvent(ev("pointerdown", 120));
+			grip.dispatchEvent(ev("pointermove", 205));
+			grip.dispatchEvent(ev(end, 205));
+			expect(rows[0]?.hasClass("is-dragging")).toBe(false);
+			expect(c.querySelector(".jet-qa-drop")?.hasClass("is-hidden")).toBe(true);
+			// A move after it changes nothing; a release does not drop it either.
+			grip.dispatchEvent(ev("pointermove", 245));
+			grip.dispatchEvent(ev("pointerup", 245));
+			expect(slots(c)).toEqual(["Open in background", "Pin / Unpin", "None", "None"]);
+		}
+	});
+
+	it("gives the focus back to a slot's button after a pick from its menu", async () => {
+		const { tab } = await loaded();
+		const el = goTo(tab, "results");
+		document.body.append(el);
+		let c = card(el, "Quick actions");
+		c.querySelectorAll<HTMLElement>(".jet-qa-pick")[2]?.click();
+		(Menu.last as Menu).items.find((i) => i.label === "Copy wikilink")?.click?.();
+		c = card(tab.containerEl, "Quick actions");
+		expect(document.activeElement).toBe(c.querySelectorAll(".jet-qa-pick")[2]);
 	});
 
 	it("lights a slot's icon in the preview while the pointer is over the slot", async () => {
