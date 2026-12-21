@@ -2,8 +2,8 @@
  * The tokens joined into a tree, pure. `and` binds closer than `or`, and a space is `and`: everything before an
  * `or`, back to a bracket or the start, is one side, and everything after it, up to a bracket or the end, the
  * other. Brackets group, and an unclosed one runs to the end. An offered joiner is a word; a dangling one, a piece
- * being typed and a miss are left out. Scopes side by side with no `and` typed between them join as the setting
- * says: any of them (merged into one choice), or all.
+ * being typed and a miss are left out. Scopes side by side with no `and` typed between them (words may be) join as
+ * the setting says: any of them (merged into one choice), or all.
  */
 import type { Node, Token } from "./types";
 
@@ -61,7 +61,8 @@ export const treeOf = (text: string, tokens: readonly Token[], scopeJoin: "any" 
 				parts.push(a);
 				if (isScope(a)) scopeAt = parts.length - 1;
 			}
-			typedAnd = false;
+			// An and typed anywhere between two scopes joins them by and.
+			if (isScope(a)) typedAnd = false;
 		}
 		return parts;
 	};

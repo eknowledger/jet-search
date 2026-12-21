@@ -268,5 +268,9 @@ describe("scopes side by side", () => {
 		expect(tree("in:atlas in:cobalt tiles", ALL)).toBe("and([in Atlas], [in Cobalt], tiles)");
 		expect(tree("in:atlas and in:cobalt tiles")).toBe("and([in Atlas], [in Cobalt], tiles)");
 		expect(tree("in:atlas or in:cobalt", ALL)).toBe("or([in Atlas], [in Cobalt])");
+		// An and typed anywhere between two scopes joins them by and.
+		expect(tree("@cobalt and plan @atlas")).toBe("and([in Cobalt], plan, [in Atlas])");
+		expect(tree("@cobalt plan and @atlas")).toBe("and([in Cobalt], plan, [in Atlas])");
+		expect(tree("@cobalt plan @atlas")).toBe("and(any([in Cobalt], [in Atlas]), plan)");
 	});
 });
