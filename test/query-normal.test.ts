@@ -42,7 +42,7 @@ const holds = (note: Note, n: Node): boolean => {
 		case "piece":
 			return n.read.t === "scope"
 				? n.read.scopes.some((s) => note.has(`in:${s.id}`))
-				: n.read.filter.kind === "tag" && note.has(`#${n.read.filter.tag}`);
+				: n.read.filter.kind === "tag" && note.has(n.read.filter.tag);
 		case "group":
 			return holds(note, n.e);
 		case "and":
@@ -54,7 +54,7 @@ const holds = (note: Note, n: Node): boolean => {
 
 const choiceHolds = (note: Note, c: HostChoice): boolean =>
 	c.words.every((w) => note.has(w)) &&
-	c.filters.every((f) => f.kind === "tag" && note.has(`#${f.tag}`)) &&
+	c.filters.every((f) => f.kind === "tag" && note.has(f.tag)) &&
 	c.scopes.every((s) => s.some((x) => note.has(`in:${x.id}`)));
 
 const planHolds = (note: Note, q: HostQuery): boolean =>
@@ -62,7 +62,7 @@ const planHolds = (note: Note, q: HostQuery): boolean =>
 		.split(/\s+/u)
 		.filter(Boolean)
 		.every((w) => note.has(w)) &&
-	q.filters.every((f) => f.kind === "tag" && note.has(`#${f.tag}`)) &&
+	q.filters.every((f) => f.kind === "tag" && note.has(f.tag)) &&
 	(q.scopes.length === 0 ||
 		(q.scopeAll ? q.scopes.every : q.scopes.some).call(q.scopes, (s: readonly { id: string }[]) =>
 			s.some((x) => note.has(`in:${x.id}`)),
