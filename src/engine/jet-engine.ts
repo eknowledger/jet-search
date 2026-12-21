@@ -492,6 +492,10 @@ export class JetEngine implements SearchEngine {
 					}
 					bits.sets[d] = (bits.sets[d] as number) | (1 << j);
 				}
+			// The notes of a choice with words: only the notes its words may already hold.
+			if (plan?.withDocs && bits)
+				for (const [j, d] of plan.withDocs[p] ?? [])
+					if (s.qStamp[d] === s.q) bits.sets[d] = (bits.sets[d] as number) | (1 << j);
 			// Exclusions: notes with an excluded word are dropped.
 			// A group goes only when the note has all of its terms.
 			for (const g of q.groups ?? []) {
@@ -598,38 +602,46 @@ export class JetEngine implements SearchEngine {
 		const chips: PlanChoice[][] = either.chips.map((chip) =>
 			chip.map((c): PlanChoice => {
 				const bit = j++;
-				if ("set" in c) return { bit, mask: 0, set: c.set };
 				let mask = 0;
+				// A word past the last bit: the choice can never hold.
+				let never = false;
 				for (const i of c.words) {
 					const b = bitOf(i);
-					// A word past the last bit: the choice can never hold.
-					mask = b ? mask | b : ~0;
+					if (b) mask |= b;
+					else never = true;
 				}
-				return { bit, mask, set: -1 };
+				return { bit, mask, set: c.set ?? -1, never, words: c.words.length > 0 };
 			}),
 		);
 		let leadMask = 0;
 		for (let i = 0; i < either.lead && i < n; i++) leadMask |= wordBit[i] as number;
 		const setDocs: Array<Array<[number, number]>> = Array.from({ length: nParts }, () => []);
+		const withDocs: Array<Array<[number, number]>> | null = chips.some((chip) =>
+			chip.some((c) => c.words && c.set >= 0),
+		)
+			? Array.from({ length: nParts }, () => [])
+			: null;
 		const segAt = new Map(this.segs.map((sp, i) => [sp, i] as const));
 		const delta = this.delta;
 		let deltaAt: Map<string, number> | null = null;
 		for (const chip of chips)
 			for (const c of chip) {
 				if (c.set < 0) continue;
+				// A choice with words: its notes only mark what the words found.
+				const to = c.words && withDocs ? withDocs : setDocs;
 				for (const path of sets[c.set] ?? []) {
 					const at = this.ids.get(path);
 					if (at) {
-						setDocs[segAt.get(at.s) ?? -1]?.push([c.bit, at.d]);
+						to[segAt.get(at.s) ?? -1]?.push([c.bit, at.d]);
 						continue;
 					}
 					if (!delta || !this.pending.has(path)) continue;
 					deltaAt ??= new Map(delta.paths.map((x, d) => [x, d] as const));
 					const d = deltaAt.get(path);
-					if (d !== undefined) setDocs[this.segs.length]?.push([c.bit, d]);
+					if (d !== undefined) to[this.segs.length]?.push([c.bit, d]);
 				}
 			}
-		return { wordBit, chips, leadMask, free: n - either.lead, setDocs };
+		return { wordBit, chips, leadMask, free: n - either.lead, setDocs, withDocs };
 	}
 
 	/**
@@ -900,8 +912,11 @@ export class JetEngine implements SearchEngine {
 	}
 }
 
-/** A choice of a chip, for the scoring loop: its bit in `picked`, its words' bits, or its filter (`set` >= 0). */
-type PlanChoice = { bit: number; mask: number; set: number };
+/**
+ * A choice of a chip, for the scoring loop: its bit in `picked`, its words' bits, and its notes (`set` >= 0).
+ * `never`: a word of it is past the last bit. `words`: it has words.
+ */
+type PlanChoice = { bit: number; mask: number; set: number; never: boolean; words: boolean };
 type Plan = {
 	/** Per query word, its bit among the chips' words (0: no chip has it). */
 	wordBit: Int32Array;
@@ -910,8 +925,10 @@ type Plan = {
 	leadMask: number;
 	/** How many words are words to find (not only choices). */
 	free: number;
-	/** Per part, the notes of each filter choice: [the choice's bit, the note]. */
+	/** Per part, the notes of each choice without words: [the choice's bit, the note]. */
 	setDocs: Array<Array<[number, number]>>;
+	/** Per part, the notes of each choice with words: [the choice's bit, the note] (null: no such choice). */
+	withDocs: Array<Array<[number, number]>> | null;
 };
 
 const chipBits = (n: number): NonNullable<Scratch["bits"]> => ({
@@ -961,12 +978,12 @@ const rankChoices = (
 		let word = false;
 		let inNameToo = false;
 		for (const x of chip) {
-			const ok = x.set >= 0 ? ((sets >>> x.bit) & 1) === 1 : x.mask !== ~0 && (words & x.mask) === x.mask;
+			const ok = (x.set < 0 || ((sets >>> x.bit) & 1) === 1) && !x.never && (words & x.mask) === x.mask;
 			if (!ok) continue;
 			has = true;
 			count++;
 			picked |= 1 << x.bit;
-			if (x.set < 0) {
+			if (x.words) {
 				word = true;
 				if ((name & x.mask) === x.mask) inNameToo = true;
 			}

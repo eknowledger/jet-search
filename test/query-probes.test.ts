@@ -3,25 +3,11 @@
  * what today's engine is given.
  */
 import { describe, expect, it } from "vitest";
-import { choiceText, filterText } from "../src/filters/filter";
 import { hostPlan } from "../src/query/host-query";
 import { sentence } from "../src/query/readout";
-import { read, tokens, tree } from "./query-fixture";
+import { planText, read, tokens, tree } from "./query-fixture";
 
-const plan = (text: string): string => {
-	const p = hostPlan(read(text));
-	if (p.t !== "query") return p.t === "boolean" ? `boolean: ${p.why}` : p.t;
-	const q = p.query;
-	return [
-		`text ${JSON.stringify(q.text)}`,
-		...(q.scopes.length
-			? [`${q.scopeAll ? "all" : "any"} ${q.scopes.map((s) => s.map((x) => x.name).join("|")).join(", ")}`]
-			: []),
-		...q.filters.map((f) =>
-			f.kind === "either" ? `either(${f.choices.map(choiceText).join(" | ")})` : filterText(f),
-		),
-	].join(" · ");
-};
+const plan = (text: string): string => planText(hostPlan(read(text)));
 
 type Probe = { text: string; tokens: string; tree: string; says: string; runs: string };
 
@@ -73,21 +59,21 @@ const PROBES: Probe[] = [
 		tokens: "kitchen [edited:2025] or:on [created:2024]",
 		tree: "or(and(kitchen, [edited:2025]), [created:2024])",
 		says: "Reads as (“kitchen” and edited 2025) or created 2024",
-		runs: "boolean: mixed choice",
+		runs: 'text "" · either(kitchen edited:2025 | created:2024)',
 	},
 	{
 		text: "#home or #cobalt status:draft",
 		tokens: "[#home] or:on [#cobalt] [status:draft]",
 		tree: "or([#home], and([#cobalt], [status:draft]))",
 		says: "Reads as tagged #home or (tagged #cobalt and status draft)",
-		runs: "boolean: mixed choice",
+		runs: 'text "" · either(#home | #cobalt status:draft)',
 	},
 	{
 		text: "(#home and kitchen) or #cobalt",
 		tokens: "( [#home] and:on kitchen ) or:on [#cobalt]",
 		tree: "or(g(and([#home], kitchen)), [#cobalt])",
 		says: "Reads as (tagged #home and “kitchen”) or tagged #cobalt",
-		runs: "boolean: mixed choice",
+		runs: 'text "" · either(kitchen #home | #cobalt)',
 	},
 	{
 		text: "in:atlas in:cobalt tiles",
@@ -115,7 +101,7 @@ const PROBES: Probe[] = [
 		tokens: "[in Cobalt] or:on [#home]",
 		tree: "or([in Cobalt], [#home])",
 		says: "Reads as in Cobalt or tagged #home",
-		runs: "boolean: scope in a choice",
+		runs: 'text "" · either(in:Cobalt | #home)',
 	},
 	{
 		text: "date past 2024 or date past 2025",

@@ -302,7 +302,7 @@ export class Search {
 			// more candidates from the worker, kept if their text has the phrase.
 			const phrases = [...quotedPhrases(text), ...runPhrases(text)];
 			const choicePhrases = chipQuery ? phrasesOf(chipQuery) : undefined;
-			const checking = phrases.length > 0 || !!choicePhrases?.phrase.some((p) => p !== undefined);
+			const checking = phrases.length > 0 || !!choicePhrases?.phrases.some((p) => p !== undefined);
 			let reply = await this.client.query(text, {
 				limit: checking ? PHRASE_CHECK_LIMIT : 50,
 				...(narrowed ? {} : wireScope(scope)),
@@ -1124,14 +1124,14 @@ export class Search {
 const phrasesOf = (q: Query): ChoicePhrases | undefined => {
 	const chips = q.either?.chips;
 	if (!chips) return undefined;
-	const phrase: Array<string | undefined> = [];
+	const phrases: Array<readonly string[] | undefined> = [];
 	const bits = chips.map((chip) =>
 		chip.map((c) => {
-			phrase.push("phrase" in c ? c.phrase : undefined);
-			return phrase.length - 1;
+			phrases.push(c.phrases);
+			return phrases.length - 1;
 		}),
 	);
-	return { chips: bits, phrase };
+	return { chips: bits, phrases };
 };
 
 /** The words as typed (not excluded with a minus), for the excerpt's choice of line. */

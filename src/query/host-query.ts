@@ -1,11 +1,13 @@
 /**
- * The tree as today's search takes it, pure: the words to rank by (as text, for `parseQuery`), the scopes and how
- * they join, the filters, and an and of either-or chips whose every choice is a word, a phrase, words that must all
- * be there, or one filter. A tree that does not fit that shape (a choice that mixes words and filters, an or inside
- * a choice, a scope inside a choice) is said to need full boolean search, and is never run as something else.
+ * The tree as the search takes it, pure: the words to rank by (as text, for `parseQuery`), the scopes and how they
+ * join, the filters, and an and of either-or chips whose every choice is words that must all be there and the
+ * filters and scopes that keep its notes (`normal.ts`). A search with no `or` and no brackets is read as before
+ * them. A left-out word or Title only as part of a choice is said not to run, and so is a search with more words
+ * and choices than the engine holds: it is never run as something else.
  */
-import { parseQuery, withEither, type ChoiceIn } from "../engine/query";
-import type { Choice, Filter } from "../filters/filter";
+import { EITHER_MAX, parseQuery, withEither, type ChoiceIn } from "../engine/query";
+import type { Filter } from "../filters/filter";
+import { type Chip, normal, notesOnly, type Unsupported } from "./normal";
 import type { ScopeName } from "./scopes";
 import type { Node, Read } from "./types";
 
@@ -16,34 +18,19 @@ export type HostQuery = {
 	scopes: Array<readonly ScopeName[]>;
 	/** A note must be in every scope, not any. */
 	scopeAll: boolean;
-	/** The filters, and the either-or chips, all of which a note must pass. */
+	/** The filters, all of which a note must pass. */
 	filters: Filter[];
+	/** The either-or chips, all of which a note must hold, each by any of its choices. */
+	chips: Chip[];
 };
-
-/**
- * Why the search needs full boolean search: a choice with words and a filter, two filters, or a phrase and words
- * (`mixed choice`); an or inside a choice (`nested`); a scope, a left-out word or Title only as part of a choice;
- * scopes in more than one group (`several scope groups`: some any, some all, or two groups of any).
- */
-export type BooleanWhy =
-	| "mixed choice"
-	| "nested"
-	| "scope in a choice"
-	| "left-out word in a choice"
-	| "title in a choice"
-	| "several scope groups";
 
 export type HostPlan =
 	| { t: "query"; query: HostQuery }
-	| { t: "boolean"; why: BooleanWhy }
+	| { t: "unsupported"; why: Unsupported }
 	/** A finished miss: nothing is searched until it is fixed. */
 	| { t: "miss" }
 	/** More words and choices than the engine's either-or search holds. */
 	| { t: "too-many" };
-
-/** A choice cannot be one of today's: why. */
-type Cannot = { why: BooleanWhy };
-const cannot = (why: BooleanWhy): Cannot => ({ why });
 
 type ScopePart = { one: readonly ScopeName[] } | { any: Array<readonly ScopeName[]> };
 
@@ -61,60 +48,35 @@ const altsOf = (alts: readonly Node[], out: Node[] = []): Node[] => {
 	return out;
 };
 
-/** An and's parts with brackets around an and taken off. */
-const partsOf = (all: readonly Node[], out: Node[] = []): Node[] => {
-	for (const a of all) {
-		let x = a;
-		while (x.t === "group") x = x.e;
-		if (x.t === "and") partsOf(x.all, out);
-		else out.push(x);
-	}
-	return out;
-};
+/**
+ * A chip with a choice that reads as no word (`&`, a letter alone) and keeps no notes holds for every note, as such
+ * a word asks nothing at the top: the chip is left out.
+ */
+const always = (chip: Chip): boolean =>
+	chip.some((c) => !c.filters.length && !c.scopes.length && !parseQuery(`${c.words.join(" ")} `).words.length);
 
-const choiceOf = (alt: Node): Choice | Cannot => {
-	switch (alt.t) {
-		case "word":
-			return alt.text.startsWith("-") ? cannot("left-out word in a choice") : { text: alt.text };
-		case "piece":
-			if (alt.read.t === "scope") return cannot("scope in a choice");
-			return alt.read.filter.kind === "title" ? cannot("title in a choice") : { filter: alt.read.filter };
-		case "and": {
-			const words: string[] = [];
-			for (const p of partsOf(alt.all)) {
-				if (p.t === "or") return cannot(p.scopes ? "scope in a choice" : "nested");
-				if (p.t === "piece" && p.read.t === "scope") return cannot("scope in a choice");
-				if (p.t === "word" && p.text.startsWith("-")) return cannot("left-out word in a choice");
-				// Words that must all be there; a phrase among them, or a filter, is more than one choice holds.
-				if (p.t !== "word" || p.text.startsWith('"')) return cannot("mixed choice");
-				words.push(p.text);
-			}
-			return { text: words.join(" ") };
-		}
-		case "or":
-			return cannot(alt.scopes ? "scope in a choice" : "nested");
-		case "group":
-			return choiceOf(alt.e);
-	}
-};
-
-/** Whether the engine takes every choice of the chips: it holds so many words and choices, and no more. */
-const fits = (text: string, chips: ReadonlyArray<readonly Choice[]>): boolean => {
+/**
+ * Whether the engine takes every choice of the chips: it holds so many words and choices, and no more. A word of
+ * a chip that is a ranked word too takes a bit as well. Chips of notes alone are not the engine's.
+ */
+const fits = (text: string, chips: readonly Chip[]): boolean => {
 	let sets = 0;
 	let wanted = 0;
-	const wire: ChoiceIn[][] = chips.map((chip) =>
-		chip.map((c): ChoiceIn => {
-			if ("filter" in c) {
-				wanted++;
-				return { set: sets++ };
-			}
-			if (parseQuery(`${c.text} `).words.length) wanted++;
-			return { text: c.text };
-		}),
-	);
-	const q = withEither(parseQuery(text), wire);
-	const got = q.either?.chips.reduce((n, c) => n + c.length, 0) ?? 0;
-	return got >= wanted;
+	const wire: ChoiceIn[][] = chips
+		.filter((chip) => !notesOnly(chip))
+		.map((chip) =>
+			chip.map((c): ChoiceIn => {
+				const words = c.words.join(" ");
+				const set = c.filters.length || c.scopes.length ? sets++ : undefined;
+				if (set !== undefined || parseQuery(`${words} `).words.length) wanted++;
+				return { ...(words ? { text: words } : {}), ...(set === undefined ? {} : { set }) };
+			}),
+		);
+	if (!wire.length) return true;
+	const kept = withEither(parseQuery(text), wire).either?.chips ?? [];
+	const got = kept.reduce((n, c) => n + c.length, 0);
+	const bits = new Set(kept.flatMap((chip) => chip.flatMap((c) => c.words))).size;
+	return got >= wanted && bits <= EITHER_MAX;
 };
 
 export const hostPlan = (r: Read): HostPlan => {
@@ -122,16 +84,17 @@ export const hostPlan = (r: Read): HostPlan => {
 	const spans: Array<{ from: number; to: number }> = [];
 	const must: string[] = [];
 	const filters: Filter[] = [];
-	const chips: Choice[][] = [];
+	const chips: Chip[] = [];
 	const scopes: ScopePart[] = [];
+	const word = (w: string): Chip => [{ words: [w], filters: [], scopes: [] }];
 
-	/** Takes the node's words, filters, scopes and chips; why not, when today's search cannot run it. */
-	const collect = (n: Node, inGroup: boolean): BooleanWhy | null => {
+	/** Takes the node's words, filters, scopes and chips; why not, when the search cannot run it. */
+	const collect = (n: Node, inGroup: boolean): Exclude<HostPlan, { t: "query" }> | null => {
 		switch (n.t) {
 			case "word":
 				// A left-out word keeps a note out wherever it is in an and: it goes with the words.
 				if (!inGroup || n.text.startsWith("-")) spans.push(n);
-				else if (n.text.startsWith('"')) chips.push([{ text: n.text }]);
+				else if (n.text.startsWith('"')) chips.push(word(n.text));
 				else must.push(n.text);
 				return null;
 			case "piece":
@@ -142,38 +105,36 @@ export const hostPlan = (r: Read): HostPlan => {
 				return collect(n.e, true);
 			case "and":
 				for (const x of n.all) {
-					const why = collect(x, inGroup);
-					if (why) return why;
+					const stop = collect(x, inGroup);
+					if (stop) return stop;
 				}
 				return null;
 			case "or": {
-				const alts = altsOf(n.alts);
-				const all = alts.map(scopesOf);
+				const all = altsOf(n.alts).map(scopesOf);
 				if (n.scopes || all.every(Boolean)) {
 					scopes.push({ any: all.filter((s): s is readonly ScopeName[] => !!s) });
 					return null;
 				}
-				const choices: Choice[] = [];
-				for (const a of alts) {
-					const c = choiceOf(a);
-					if ("why" in c) return c.why;
-					choices.push(c);
-				}
-				chips.push(choices);
+				const o = normal(n);
+				if ("why" in o) return { t: "unsupported", why: o.why };
+				if ("tooMany" in o) return { t: "too-many" };
+				chips.push(...o.chips.filter((chip) => !always(chip)));
 				return null;
 			}
 		}
 	};
 
-	const why = r.tree ? collect(r.tree, false) : null;
-	if (why) return { t: "boolean", why };
-	if (must.length) chips.push([{ text: must.join(" ") }]);
+	const stop = r.tree ? collect(r.tree, false) : null;
+	if (stop) return stop;
+	if (must.length) chips.push([{ words: must, filters: [], scopes: [] }]);
 
-	// Scopes all side by side, each on its own (all of them), or one choice of several (any of them).
+	// Scopes all side by side, each on its own (all of them), or one choice of several (any of them). Several
+	// groups: each scope on its own is kept as before, and each group of any is a chip of its scopes.
 	const ones = scopes.flatMap((s) => ("one" in s ? [s.one] : []));
-	const first = scopes[0];
-	if (ones.length < scopes.length && scopes.length > 1) return { t: "boolean", why: "several scope groups" };
-	const scopeList = first && "any" in first ? first.any : ones;
+	const anys = scopes.flatMap((s) => ("any" in s ? [s.any] : []));
+	const today = anys.length === 0 || (anys.length === 1 && scopes.length === 1);
+	const scopeList = today && anys[0] ? anys[0] : ones;
+	if (!today) for (const any of anys) chips.push(any.map((s) => ({ words: [], filters: [], scopes: [s] })));
 	const scopeAll = ones.length > 1;
 
 	spans.sort((a, b) => a.from - b.from);
@@ -183,6 +144,5 @@ export const hostPlan = (r: Read): HostPlan => {
 	const typing = !!last && last.t === "word" && last.to === r.text.length && spans.at(-1)?.from === last.from;
 	if (text && !typing) text += " ";
 	if (chips.length && !fits(text, chips)) return { t: "too-many" };
-	for (const choices of chips) filters.push({ kind: "either", choices });
-	return { t: "query", query: { text, scopes: scopeList, scopeAll, filters } };
+	return { t: "query", query: { text, scopes: scopeList, scopeAll, filters, chips } };
 };

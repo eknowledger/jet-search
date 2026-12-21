@@ -16,6 +16,7 @@
 		"bench:explain": "node scripts/bench.mjs explain",
 		"bench:files": "node scripts/bench.mjs files",
 		"bench:reader": "node scripts/bench.mjs reader",
+		"bench:choices": "node scripts/bench.mjs choices",
 		"format": "oxfmt src test bench vitest.config.mts",
 		"format:check": "oxfmt --check src test bench vitest.config.mts",
 		"lint": "oxlint src test bench vitest.config.mts && eslint src package.json",

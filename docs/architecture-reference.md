@@ -188,7 +188,7 @@ jet-search/
 │   ├── keys/keymap.ts              every key binding, in one place
 │   ├── keys/nth.ts                 the number keys' modifier, its label and its refusals
 │   ├── filters/                    typed pieces, chips, completion, dates in plain words (dates.ts)
-│   ├── query/                      the reader: the box's whole text to tokens, a tree, its line and today's query (pure)
+│   ├── query/                      the reader: the box's whole text to tokens, a tree, its line and its search (pure)
 │   ├── scopes/                     rules, the generator, the keeper, the watcher
 │   ├── meaning/                    the model, its install, vectors, the question rule, explain.ts
 │   ├── answers/                    the best line for a question
@@ -1586,9 +1586,35 @@ A typed string is read in three passes, each by a different file.
 - `pieces.ts` finds the filters (`keyFilter` and `bracketFilter`, the same rules as `findFilters`), the dates and the scope names among the words, longest first, never across a bracket. `dates.ts` reads a date over the words typed after its key, with the near misses that offer the form that reads (`older than 3 months` offers *over 3 months ago*); `scopes.ts` looks names up in a table made from the scopes.
 - `joins.ts` says how each `and` and `or` acts: inside brackets, or beside a filter, a scope or a group, it joins at once; between plain words only it stays a word and is offered; with nothing on one side it dangles.
 - `tree.ts` joins the tokens, `and` closer than `or`; scopes side by side join as the setting says.
-- `readout.ts` says how the search reads, for the line under the box, and gives its words alone; `host-query.ts` maps the tree to what today's search runs (the ranked words, the scopes, the filters and either-or chips), or says why it cannot: it needs full boolean search, holds a date still being typed, or has more choices than the engine keeps. It never runs a different search instead.
+- `readout.ts` says how the search reads, for the line under the box, and gives its words alone; `host-query.ts` maps the tree to the search (`HostQuery`): the ranked words, the scopes, the filters and an and of either-or chips. It says when it cannot: a finished date that does not read (`miss`), more words and choices than the engine holds (`too-many`), or a left-out word or Title only as part of a choice (`unsupported`). It never runs a different search instead. A search with no `or` and no brackets maps as it did before full boolean search.
+- `normal.ts` turns each `or` of the tree into chips (below); `chip-notes.ts` works out on the main thread the notes each choice keeps and what goes to the worker.
 
-Measured with `npm run bench:reader` on searches of about 200 characters: 8 to 15 µs to read one, 11 to 19 µs with its line and query; the context for 100 scopes takes about 0.2 ms, once.
+**Full boolean search.** A choice of an either-or chip is words that must all be in the note and the notes it is kept to; a note holds the choice when it has every word and is among those notes. The notes are the intersection of the choice's filters and scopes (a scope piece that names several scopes: any of them), worked out on the main thread as the filters' notes are (`choiceNotes`, from `FilterSets.notes` and the scopes' members). The tree is normalised to an and of such chips, the shape the engine's plan runs:
+
+- `and` binds closer than `or`. Words at the top rank as before; words inside a group, or on one side of an `or`, are a choice's words, so the note must have them.
+- An and inside a choice makes one choice of its parts: `(#home and kitchen) or #cobalt` is one chip of two choices. An or of scopes alone is one scope set.
+- An or inside a choice is spread over the choices around it, whichever way makes fewer choices. Into one chip, each alternative multiplied out: `x or (a (b or c))` is *x*, *a b* or *a c*. Or into a chip for each way of taking one chip from every alternative: `x or ((a or b or c) (d or e or f))` is (*x* or *a* or *b* or *c*) and (*x* or *d* or *e* or *f*). Both counts are worked out before anything is made and kept below 33, so a spread that would pass the engine's limit stops there and the search is `too-many`; forty alternatives of `((a or b) (c or d))`, which spread into a chip for each way would make 2⁴⁰ chips, are answered at once.
+- A chip of filters and scopes alone never goes to the worker: the notes any of its choices keeps narrow the search on the main thread, as a chip of filters always did. A chip with words goes to the worker beside the text, each choice as `{ text?, paths? }` (`EitherWire`).
+- Groups of scopes that the old shape cannot hold (`in:atlas in:cobalt and in:nebula`, two groups of any) keep the single scopes as the search's scopes and make each group of any a chip of scopes.
+- A chip with a choice that reads as no word (`&`, a letter alone) and keeps no notes is left out: that choice holds for every note, as such a word asks nothing at the top.
+- Not run: `(a or -b)` (a choice of left-out words alone would hold for every note the words did not touch) and Title only inside a choice. Both are `unsupported`.
+
+In the engine (`withEither`, `eitherPlan`, `rankChoices` in `jet-engine.ts`), a choice is `{ words, phrases?, set? }`: each word a bit of a 32-bit mask, its quoted phrases for the main thread's phrase check (`filterPhrases` keeps a note held by a choice only when it holds all of that choice's phrases), and its notes by their place in the query's sets. A choice holds when `(words & mask) === mask` and, with a set, the note is in it. A choice of words alone or of notes alone runs as before. The notes of a choice with words only mark notes its words already found (`withDocs`), so they bring no note into the list; a choice of notes alone still brings its notes (`setDocs`). `EITHER_MAX` (32) bounds both the words of the chips (a chip's word that is also a ranked word takes a bit too) and the choices; `host-query.ts` checks a search against the engine's own encoding and answers `too-many` rather than send one past it.
+
+Measured with `npm run bench:reader` on searches of about 200 characters: 8 to 15 µs to read one, 11 to 19 µs with its line and query; the context for 100 scopes takes about 0.2 ms, once. A search of groups costs about 30 µs with its line and its search, since its ors are made into chips (`fits` reads each choice again as the engine will).
+
+`npm run bench:choices -- demo-vault` times the engine on each shape of choice (median per search, on vaults made from the demo vault's lines):
+
+| Shape | 1,000 notes | 10,000 notes |
+|---|---|---|
+| two words | 0.074 ms | 0.42 ms |
+| a word, and a word or a word | 0.13 ms | 0.73 ms |
+| a word, and a filter or a word | 0.091 ms | 0.61 ms |
+| a word, and (a word and a filter's notes) or a word | 0.11 ms | 0.75 ms |
+| a word, and (two words in a scope) or two words | 0.13 ms | 1.2 ms |
+| `x or (a (b or c))`, spread into three choices | 0.12 ms | 1.0 ms |
+
+The shapes the engine took before, timed with `--today` against the engine before full boolean search (six runs of each, in the order old, new, new, old): at 10,000 notes within 1 % (two words 0.40 against 0.40 ms, a word or a word 0.69 against 0.69, a filter or a word 0.58 against 0.58); at 1,000 notes two words alike, and a word or a word and a filter or a word 0.005 ms slower (0.111 against 0.116 ms and 0.086 against 0.091), a difference the worker's own time for the same chips in Obsidian did not show.
 
 **Completion and the fix-it** (`filters/complete.ts`). `pieceAt` finds the piece at the caret; `wantOf` says what to list (tags, a key's values, keys, time windows, folders, scopes). `findFix` offers the nearest real key for an unknown one within two edits (`editDistance`), only for keys of 4 letters or more, never for `-key:`, never for Jet's own or Obsidian Search's keys, and only when `fixKeys` is on.
 
@@ -2986,6 +3012,7 @@ Recipes for the changes people make most. Each says which files to touch, which 
 | `bench:files`, `bench:order` | The same script with `files` (the files engine on 10 million words of invented text, `docs/benchmarks.md`) or `order` (the words-in-order boost) |
 | `diagrams` | `docs/diagrams/render.mjs`: the architecture pictures (needs Google Chrome; `docs/diagrams/README.md`) |
 | `bench:reader` | The same script with `reader`: the reader on searches of about 200 characters against 100 scopes and 40 property keys (`bench/reader.spec.ts`) |
+| `bench:choices` | The same script with `choices`: the engine on plain words, today's either-or chips and the choices of full boolean search, on vaults made from the demo vault's lines (`bench/choices.spec.ts`, `npm run bench:choices -- demo-vault [sizes] [--today]`; `--today` runs only the shapes an older engine takes) |
 | `bench:diag`, `bench:explain` | The same script with `diag` or `explain`: what the report's counters, the recorder and a trace cost per call (`bench/diag.spec.ts`), and what explaining costs next to the search it explains on a vault you name (`bench/explain.spec.ts`, `npm run bench:explain -- <vault dir>`) |
 
 ### 11.2 esbuild and the lazy workers
@@ -3092,6 +3119,8 @@ Numbers marked "bench" come from `docs/benchmarks.md` (Apple M3 Pro, Obsidian 1.
 | Scope generation | under 1 s for a 15,000-note vault with many nested tags (it runs on the main thread) | was 5.4 s before the rule index | test: `qa2-generate.test.ts` |
 | Stemmers | 50,000 words under 0.5 s per language | | test: `stem.test.ts` |
 | Reading the box's text | none asserted | 8 to 15 µs for 200 characters; its context 0.2 ms for 100 scopes, made once | bench: `npm run bench:reader` |
+| Either-or choices in the engine | none asserted; a search with more than 32 words and choices is not run | 0.074 to 0.13 ms per search at 1,000 notes, 0.42 to 1.2 ms at 10,000, by shape |  bench: `npm run bench:choices -- demo-vault` |
+| Full boolean search, typing | within noise of the build before it | until on screen per keystroke, old against new, mean over 8 sessions: plain words 21.4 / 21.3 ms, a scope and words 16.9 / 17.0 ms, an either-or chip and words 21.3 / 21.5 ms; the keystroke handler 1.8 / 1.8, 1.8 / 1.8 and 2.4 / 2.4 ms; the worker's query 0.33 / 0.34, 0.37 / 0.37 and 0.42 / 0.41 ms. None past noise (paired t under 1.5) | paired A/B in Obsidian, 8 sessions, after a first round of 8 |
 | Meaning: vector scan | none asserted | median 0.37 ms (p95 0.84 ms) at 1,500 notes; 3.9 ms at 15,000 | `bench/meaning-memory.spec.ts`, run while writing this |
 | Meaning: embed a note | none asserted | 0.29 ms per note | same |
 | Meaning memory | packed model under 8.5 MB | model 9.6 MB in memory; vectors 1.2 MB at 1,500 notes, 8.7 MB at 15,000 | test: `meaning.test.ts`; same bench |
