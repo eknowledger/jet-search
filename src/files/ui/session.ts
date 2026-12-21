@@ -102,6 +102,12 @@ export const wantsOf = (
 		notes &&= c.some((x) => x.notes);
 	}
 	const paths = filters.flatMap((f) => (f.kind === "path" ? [f.prefix.toLowerCase()] : []));
+	// The times each date filter keeps, worked out once for every file.
+	const dated = filters.flatMap((f) => {
+		if (f.kind !== "edited" && f.kind !== "created") return [];
+		const span = "when" in f ? whenSpan(f, now, weekStart) : { lo: now - f.days * DAY, hi: Infinity };
+		return [{ edited: f.kind === "edited", ...span }];
+	});
 	const under = (p: string, pre: string): boolean => p === pre || p.startsWith(`${pre.replace(/\/+$/u, "")}/`);
 	const keep = (path: string, st: { mtime: number; ctime: number } | null): boolean => {
 		const low = path.toLowerCase();
@@ -110,16 +116,10 @@ export const wantsOf = (
 		if (paths.length && !paths.every((p) => under(low, p))) return false;
 		const inScope = (f: readonly string[]): boolean => f.some((x) => under(low, x.toLowerCase()));
 		if (folders && !(all ? folders.every(inScope) : folders.some(inScope))) return false;
-		for (const f of filters) {
-			if (f.kind !== "edited" && f.kind !== "created") continue;
+		for (const d of dated) {
 			if (!st) return false;
-			const t = f.kind === "edited" ? st.mtime : st.ctime;
-			if (!("when" in f)) {
-				if (t < now - f.days * DAY) return false;
-				continue;
-			}
-			const span = whenSpan(f, now, weekStart);
-			if (t < span.lo || t >= span.hi) return false;
+			const t = d.edited ? st.mtime : st.ctime;
+			if (t < d.lo || t >= d.hi) return false;
 		}
 		return chips.every((c) => c.some((x) => x.files && x.keep(path, st)));
 	};
