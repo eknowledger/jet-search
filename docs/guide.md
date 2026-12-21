@@ -416,14 +416,15 @@ opened tab*. Each part, numbered: [the reference](reference.md#already-open-in-a
 ### Open the first nine results
 ![Ctrl + 3 opens the third result](media/nth-keys.webp)
 
-Give the results number keys in Settings → Jet → Open & keys → *Keys in Jet*: click *Open the first nine
-results* and press a modifier (Ctrl, ⌘ or Option on a Mac; Ctrl or Alt elsewhere). It is off until you do.
-The rows in view are then numbered from the top, headers skipped, the key at the end of each row's second
-line, and the footer adds **⌃1–9 Open 1–9**. Type `kitchen` and press **⌃3**: the third row, *Shopping
-list — kitchen*, opens as Enter would open it, in the tab it is already open in if it is. Scroll and the
-numbers follow once the list stops, so **⌃1** is always the top row you can see. With ⌘, Jet's window takes
-⌘1–9 while it is open, so Obsidian's tabs do not move. A digit without the modifier types as usual. Each
-part, numbered: [the reference](reference.md#the-number-keys).
+Give the results number keys in Settings → Jet → Open & keys → *Keys in Jet*: click the key of *Open the
+first nine results* (it reads *Off*) and press a modifier (Ctrl, ⌘ or Alt / ⌥ on a Mac; Ctrl or Alt
+elsewhere). The rows in view are then numbered from the top, headers skipped, the key at the end of each
+row's second line, and the footer adds *Open 1–9*. With Ctrl, type `kitchen` and press **Ctrl + 3**: the
+third row, *Shopping list — kitchen*, opens as Enter would open it, in the tab it is already open in if it
+is (with *Switch to opened tab* on). Scroll and the numbers follow once the list stops, so **Ctrl + 1** is
+always the top row you can see. With ⌘, Jet's window takes ⌘1–9 while it is open, so Obsidian's tabs do not
+move. A digit without the modifier types as usual. Each part, numbered: [the
+reference](reference.md#the-number-keys).
 
 ### Insert a link
 ![Insert a link](media/insert-link.webp)
@@ -596,7 +597,7 @@ Jet works on Obsidian mobile, with the same search, but mobile is not officially
 
 What is ready:
 
-- **A phone layout.** On a phone the window drops the line of key hints, the small buttons (clear, filter, sort, scope chips) have a touch area of 44 px, and the options in the settings are drawn as plain rows.
+- **A phone layout.** On a phone the window drops the line of key hints and the number keys' numbers on the rows, the small buttons (clear, filter, sort, scope chips) have a touch area of 44 px, and the options in the settings are drawn as plain rows.
 - **A warning before the download.** On a phone or tablet, the confirmation for Search by meaning adds "Use Wi-Fi: it counts against mobile data".
 - **A floor.** Jet needs iOS 15.4 or Android WebView 98. On anything older it shows a notice and stays off instead of failing halfway.
 - **No work in the background.** The first build reads notes in slices of at most 8 ms, and Jet pauses while the app is hidden.

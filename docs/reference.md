@@ -126,7 +126,7 @@ Ctrl / ⌘ + K on *Budget tracker*, open in a tab. Further down the list, *Show 
 | 1 | **Its key** | ⌃1 opens the top result in view as Enter does: the same tab rules, including going to the tab where it is already open, and a file at its page. ⌃2 opens the next, up to ⌃9. The selected row stays as it was. |
 | 2 | **Not counted** | Headers and the Files line have no number: ⌃1 is the first result under them. |
 | 3 | **The last in view** | ⌃8 here: the next row is more than half out of view, so it has no number. Scroll and the numbers follow once the list stops: ⌃1 is always the top row you can see, and a row gone under the Files line is not counted. |
-| 4 | **⌃1–9 Open 1–9** | The hint, right after Enter's, while the keys are set. |
+| 4 | **⌃1–9 Open 1–9** | The hint, right after Open's, while the keys are set; not while a list of values is open. |
 
 They count the same in the files' own block and in one list. In the note's actions (Ctrl / ⌘ + K) and in a
 list of values they do nothing, and a digit without the modifier types as usual. On a phone or tablet they
@@ -287,7 +287,7 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 2 | **Open** | Open the selected note, or switch to the tab it is open in. | Enter |
 | 3 | **Open in a new tab** | In a new tab (or the same tab, if *Open in a new tab* is on). | Ctrl / ⌘ + Enter |
 | 4 | **Open to the right** | In a new pane to the right. | Ctrl / ⌘ + Alt / ⌥ + Enter |
-| 5 | **Open the first nine results** | A modifier with 1 to 9 opens the result at that place among the rows in view, as Enter does. Click it and press the modifier: Ctrl (⌃), ⌘ or Option (⌥) on a Mac, Ctrl or Alt elsewhere. A modifier another key already uses with a digit is refused, with which one. With ⌘ (Ctrl elsewhere), Jet's window takes Obsidian's tab keys while it is open. | Off |
+| 5 | **Open the first nine results** | A modifier with 1 to 9 opens the result at that place among the rows in view, as Enter does. Click its key (*Off*) and press the modifier: Ctrl (⌃), ⌘ or Option (⌥) on a Mac, Ctrl or Alt elsewhere. A modifier another key already uses with a digit is refused, with which one. With ⌘ (Ctrl elsewhere), Jet's window takes Obsidian's tab keys while it is open. | Off |
 | 6 | **Create a note** | Named after the text (in the scope's folder, if one is on). | Shift + Enter |
 | 7 | **Insert a link** | A link to the note, where you are writing. | Alt / ⌥ + Enter |
 | 8 | **Copy a link** | A wikilink to the note (text you selected still copies as text). | Ctrl / ⌘ + C |
