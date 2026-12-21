@@ -65,7 +65,7 @@ These hold everywhere in the code, for notes and files alike. A change that brea
 | 5 | **No network.** | Notes and files stay on the device. The two exceptions are the optional meaning model and the optional OCR packs, downloaded only after you confirm, each file checked against a SHA-256 pinned in the code. Reporting a problem opens a page in your browser when you click a link; Jet makes no request and posts nothing. |
 | 6 | **Pure where possible.** | Analysis, ranking, filters, scopes, the double-tap detector, the file readers, the files engine and the Files layout take plain values and return plain values. They run in tests with no Obsidian. |
 
-Rule 6 shapes the folders. Anything that can be pure lives under `engine/`, `scopes/generate.ts`, `filters/`, `keys/`, `excerpt/`, `files/readers/`, `files/engine/` or `files/ui/layout.ts` and imports nothing from Obsidian. Anything that touches Obsidian is in a small file next to it (`gather.ts`, `host.ts`, `snapshot-obsidian.ts`, `files/files.ts`). That is why most of the test suite runs without Obsidian.
+Rule 6 shapes the folders. Anything that can be pure lives under `engine/`, `scopes/generate.ts`, `filters/`, `query/`, `keys/`, `excerpt/`, `files/readers/`, `files/engine/` or `files/ui/layout.ts` and imports nothing from Obsidian. Anything that touches Obsidian is in a small file next to it (`gather.ts`, `host.ts`, `snapshot-obsidian.ts`, `files/files.ts`). That is why most of the test suite runs without Obsidian.
 
 Deeper: [the six rules](architecture-reference.md#31-the-six-rules), [invariants and their tests](architecture-reference.md#8-invariants-and-where-they-are-enforced).
 
@@ -100,7 +100,7 @@ The source tree follows the picture:
 | `src/search.ts` | `Search`: asks both tiers, merges with `composeHits`. |
 | `src/modal/`, `src/host.ts` | The window and the one type it talks through. |
 | `src/excerpt/`, `src/preview/` | The line under a hit, and the preview pane (a note, or a file's page). |
-| `src/filters/`, `src/scopes/` | Typed pieces and chips; named sets of notes and the generator that proposes them. |
+| `src/filters/`, `src/query/`, `src/scopes/` | Typed pieces and chips; the reader, which reads the box's whole text into a tree of filters, dates, scopes, `and`, `or` and brackets (not used by the window yet); named sets of notes and the generator that proposes them. |
 | `src/meaning/`, `src/answers/` | The on-device model, note vectors, and the best line for a question. |
 | `src/files/files.ts`, `src/files/open.ts` | `JetFiles`, the plugin's handle on Files; opening a file at its page. |
 | `src/files/discovery/` | The files feeder, and the check for a file stored online only. |

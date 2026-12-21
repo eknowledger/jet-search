@@ -186,7 +186,8 @@ jet-search/
 │   ├── excerpt/, preview/          the line under a hit, and the preview pane (file-picture.ts: a PDF page or an image)
 │   ├── keys/keymap.ts              every key binding, in one place
 │   ├── keys/nth.ts                 the number keys' modifier, its label and its refusals
-│   ├── filters/                    typed pieces, chips, completion
+│   ├── filters/                    typed pieces, chips, completion, dates in plain words (dates.ts)
+│   ├── query/                      the reader: the box's whole text to tokens, a tree, its line and today's query (pure)
 │   ├── scopes/                     rules, the generator, the keeper, the watcher
 │   ├── meaning/                    the model, its install, vectors, the question rule, explain.ts
 │   ├── answers/                    the best line for a question
@@ -367,7 +368,7 @@ The parts, in the order a keystroke meets them, then the features around them, t
 | 6.10 Search by meaning | `src/meaning/` | An on-device model, opt in. |
 | 6.11 Answers | `src/answers/` | The line that answers a question. |
 | 6.12 Scopes | `src/scopes/` | Named sets of notes, generated from the vault. |
-| 6.13 Query syntax and filters | `src/filters/`, `src/engine/query.ts` | Typed pieces, chips. |
+| 6.13 Query syntax and filters | `src/filters/`, `src/query/`, `src/engine/query.ts` | Typed pieces, chips, and the reader. |
 | 6.14 Settings and saved data | `src/data.ts`, `src/settings*` | What is saved and how it is read back. |
 | 6.15 Support: the report, Explain and the trace | `src/diag/`, `src/explain/`, `src/engine/explain.ts`, `src/meaning/explain.ts`, `src/modal/explain-pane.ts`, `src/files/ui/explain-file.ts` | What Jet can say about itself, and why a note or a file is found or not. |
 | 6.16 Files | `src/files/` | The vault's other files: discovery, readers, the extraction pool, the doc worker, the files engine, OCR, meaning, the window's parts. |
@@ -1562,6 +1563,7 @@ A typed string is read in three passes, each by a different file.
 | `key:value` | property filter | only for a key your notes use (see below) |
 | `path:Folder` | folder filter | the folder and what is inside, not a sibling that starts the same |
 | `edited:7d`, `created:2w` | time window | units d, w, m (30 days), y (365). `edited:0d` stays text |
+| `edited:last week`, `edited:5 weeks ago`, `created:2026-01..2026-03` | date by calendar day | read by the reader only (below). Saved as `{ kind, when }`, `when` one word (`last-week`, `5w`, `2026-01..2026-03`), worked out again on every search; *this week* starts on the first day of the week of Obsidian's language, for notes and files alike |
 | `date>YYYY-MM-DD`, `date<...` | date filter | the `date` property, else creation day |
 | `links:[[X]]`, `has:link` | link filters | resolved to the note `X` opens |
 | `title:only` | "Title only" | searches names alone: no worker, no headings, no meaning; a file is kept by its name |
@@ -1575,7 +1577,17 @@ A typed string is read in three passes, each by a different file.
 
 **`query.ts` against `filters/`.** `parseQuery` is the engine's, simple, and runs in the worker. It still reads `#tag` and `key:value` as their value word, which is what the search sees if a piece was not turned into a chip. `filters/` is the UI model: chips, completion, labels, round-trip back to text (`filterText`), and the test `passes` for each kind. The two are kept apart so the index format does not need a field per property.
 
-**How filters reach the worker.** They do not. The main thread works them out. `FilterSets.notes(filter)` makes one pass over `getMarkdownFiles()` with `passes` and caches the set by the filter's JSON (time windows by the hour too). `Search.list` intersects every filter's set with the scope's members into `narrowed`, and sends it as the query's `allow` paths (without `scope`). Tier 0 gets the same set. The worker applies `allow` as a predicate while collecting hits. Filters with no text list the 50 newest matches (`FILTERED_LIST`), sorted before the cut so "oldest first" shows the oldest. A saved filter from a newer version, or one missing fields, is dropped by `validFilter` at load.
+**How filters reach the worker.** They do not. The main thread works them out. `FilterSets.notes(filter)` makes one pass over `getMarkdownFiles()` with `passes` and caches the set by the filter's JSON (time windows by the hour too; a date in words by the span it keeps, worked out again when the day or the first day of the week changes). `Search.list` intersects every filter's set with the scope's members into `narrowed`, and sends it as the query's `allow` paths (without `scope`). Tier 0 gets the same set. The worker applies `allow` as a predicate while collecting hits. Filters with no text list the 50 newest matches (`FILTERED_LIST`), sorted before the cut so "oldest first" shows the oldest. A saved filter from a newer version, or one missing fields, is dropped by `validFilter` at load.
+
+**The reader** (`src/query/`, pure; the window does not use it yet, and the box still reads with `findFilters`). It reads the whole text in one pass into tokens in text order and the tree they join into, from a context made once when the keys, scopes or settings change, so a keystroke never builds a table.
+
+- `tokens.ts` cuts the text into words and brackets, quotes first; a link or a bracketed filter is one word.
+- `pieces.ts` finds the filters (`keyFilter` and `bracketFilter`, the same rules as `findFilters`), the dates and the scope names among the words, longest first, never across a bracket. `dates.ts` reads a date over the words typed after its key, with the near misses that offer the form that reads (`older than 3 months` offers *over 3 months ago*); `scopes.ts` looks names up in a table made from the scopes.
+- `joins.ts` says how each `and` and `or` acts: inside brackets, or beside a filter, a scope or a group, it joins at once; between plain words only it stays a word and is offered; with nothing on one side it dangles.
+- `tree.ts` joins the tokens, `and` closer than `or`; scopes side by side join as the setting says.
+- `readout.ts` says how the search reads, for the line under the box, and gives its words alone; `host-query.ts` maps the tree to what today's search runs (the ranked words, the scopes, the filters and either-or chips), or says why it cannot: it needs full boolean search, holds a date still being typed, or has more choices than the engine keeps. It never runs a different search instead.
+
+Measured with `npm run bench:reader` on searches of about 200 characters: 8 to 15 µs to read one, 11 to 19 µs with its line and query; the context for 100 scopes takes about 0.2 ms, once.
 
 **Completion and the fix-it** (`filters/complete.ts`). `pieceAt` finds the piece at the caret; `wantOf` says what to list (tags, a key's values, keys, time windows, folders, scopes). `findFix` offers the nearest real key for an unknown one within two edits (`editDistance`), only for keys of 4 letters or more, never for `-key:`, never for Jet's own or Obsidian Search's keys, and only when `fixKeys` is on.
 
@@ -2972,6 +2984,7 @@ Recipes for the changes people make most. Each says which files to touch, which 
 | `bench:engine`, `bench:mem` | `scripts/bench.mjs run` or `mem`: bundles `bench/run.spec.ts` or `bench/mem.spec.ts` to `bench/.out` (untracked) and runs it with `--expose-gc` |
 | `bench:files`, `bench:order` | The same script with `files` (the files engine on 10 million words of invented text, `docs/benchmarks.md`) or `order` (the words-in-order boost) |
 | `diagrams` | `docs/diagrams/render.mjs`: the architecture pictures (needs Google Chrome; `docs/diagrams/README.md`) |
+| `bench:reader` | The same script with `reader`: the reader on searches of about 200 characters against 100 scopes and 40 property keys (`bench/reader.spec.ts`) |
 | `bench:diag`, `bench:explain` | The same script with `diag` or `explain`: what the report's counters, the recorder and a trace cost per call (`bench/diag.spec.ts`), and what explaining costs next to the search it explains on a vault you name (`bench/explain.spec.ts`, `npm run bench:explain -- <vault dir>`) |
 
 ### 11.2 esbuild and the lazy workers
@@ -3077,6 +3090,7 @@ Numbers marked "bench" come from `docs/benchmarks.md` (Apple M3 Pro, Obsidian 1.
 | Changes merged and saved | after `IDLE_MS` (2 s) of quiet | | `router.ts` constant |
 | Scope generation | under 1 s for a 15,000-note vault with many nested tags (it runs on the main thread) | was 5.4 s before the rule index | test: `qa2-generate.test.ts` |
 | Stemmers | 50,000 words under 0.5 s per language | | test: `stem.test.ts` |
+| Reading the box's text | none asserted | 8 to 15 µs for 200 characters; its context 0.2 ms for 100 scopes, made once | bench: `npm run bench:reader` |
 | Meaning: vector scan | none asserted | median 0.37 ms (p95 0.84 ms) at 1,500 notes; 3.9 ms at 15,000 | `bench/meaning-memory.spec.ts`, run while writing this |
 | Meaning: embed a note | none asserted | 0.29 ms per note | same |
 | Meaning memory | packed model under 8.5 MB | model 9.6 MB in memory; vectors 1.2 MB at 1,500 notes, 8.7 MB at 15,000 | test: `meaning.test.ts`; same bench |
