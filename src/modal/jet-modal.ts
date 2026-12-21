@@ -34,6 +34,7 @@ import {
 } from "../files/ui/layout";
 import type { Kind, KindWant } from "../files/ui/kinds";
 import type { OpenTabs } from "../tabs/watch";
+import { nothingTyped } from "../empty-box";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
 
@@ -475,9 +476,10 @@ export class JetModal extends Modal {
 	private readonly preview: Preview;
 	/** The explanation, in the preview's place (⌘⇧E); null when the host has none. */
 	private readonly explainPane: ExplainPane | null = null;
-	/** The text and scope the last list was asked for: what an explanation explains. */
+	/** The text, scope and filters the last list was asked for: what an explanation explains. */
 	private ranText = "";
 	private ranScope: Where | undefined;
+	private ranFilters: readonly Filter[] = [];
 	private previewKey: string | null = null;
 	private previewTimer: number | null = null;
 	private resize: ResizeObserver | null = null;
@@ -666,7 +668,7 @@ export class JetModal extends Modal {
 						text: this.ranText,
 						mode,
 						scope: this.ranScope,
-						filters: [...this.filters],
+						filters: [...this.ranFilters],
 						sort: this.sort,
 						path: note?.path ?? null,
 						name: note?.name ?? "",
@@ -932,8 +934,9 @@ export class JetModal extends Modal {
 				? "everywhere"
 				: "";
 		const note = [where, n ? `${n} filter${n === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") || undefined;
-		// Sorting is for a search (text or filters), not the recents with nothing typed.
-		const searching = !!this.inputEl.value.trim() || this.filters.length > 0;
+		// Sorting is for a search (text or filters), not the recents with nothing typed (an unfinished filter is not
+		// searched for, so it lists the recents too).
+		const searching = !nothingTyped(this.ranText, this.ranFilters);
 		// By words and by meaning at once: grouped as you chose (each group in the order chosen).
 		// Answers (experiment): one list, in the order of the lines that answer the question.
 		const answers = entries.some((e) => e.type === "header" && e.answers);
@@ -1018,7 +1021,7 @@ export class JetModal extends Modal {
 	private setSort(k: Sort): void {
 		this.sort = k;
 		// Filters with no text list a window of the notes they keep: ask again in the new order.
-		if (!this.inputEl.value.trim() && this.filters.length) {
+		if (!this.ranText.trim() && this.ranFilters.length) {
 			this.refresh();
 			return;
 		}
@@ -1151,15 +1154,20 @@ export class JetModal extends Modal {
 		// A new list starts at its top: the selected first row is in view.
 		this.listEl.scrollTop = 0;
 		this.nth?.top();
+		const filters = [
+			...this.filters,
+			...held.map((h) => h.filter).filter((f) => !this.filters.some((x) => sameFilter(x, f))),
+		];
 		this.ranText = text;
 		this.ranScope = scope;
+		this.ranFilters = filters;
 		this.host.list(
 			text,
 			(entries, status) => {
 				if (seq === this.listSeq) this.paint(entries, status);
 			},
 			scope,
-			[...this.filters, ...held.map((h) => h.filter).filter((f) => !this.filters.some((x) => sameFilter(x, f)))],
+			filters,
 			this.host.meaning
 				? { on: this.meaningNow.on, offered: this.meaningNow.offered, both: this.meaningNow.mode === "both" }
 				: undefined,
@@ -2209,7 +2217,7 @@ export class JetModal extends Modal {
 				{ words: "By meaning", meaning: "Both", both: "By words" }[this.meaningNow.mode],
 			]);
 		// ⌘⇧E, whenever there is a search to explain.
-		if (!this.ac && this.host.explain && this.explainable(text))
+		if (!this.ac && this.host.explain && this.explainable())
 			hints.splice(Math.min(4, hints.length), 0, [this.lab("explain"), "Explain"]);
 		if (!this.ac) this.nth?.hint(hints, this.lab("open"));
 		// The same hints as already shown: nothing to draw again (and a bar that was slid stays where it is).
@@ -2755,11 +2763,12 @@ export class JetModal extends Modal {
 	}
 
 	/**
-	 * There is a search to explain: words in the box, a filter, or a scope the list ran in (a scope alone lists
-	 * its notes). The key, the ⌘K action and the footer's hint all ask this; it reads state the window already has.
+	 * There is a search to explain: words or a filter the list ran with, or a scope it ran in (a scope alone lists
+	 * its notes). An unfinished filter alone is nothing typed, as the list has it. The key, the ⌘K action and the
+	 * footer's hint all ask this; it reads state the window already has.
 	 */
-	private explainable(text: string): boolean {
-		return !!text.trim() || this.filters.length > 0 || this.ranScope !== undefined;
+	private explainable(): boolean {
+		return !nothingTyped(this.ranText, this.ranFilters) || this.ranScope !== undefined;
 	}
 
 	private toggleExplain(): void {
@@ -2769,7 +2778,7 @@ export class JetModal extends Modal {
 			this.closeExplain();
 			return;
 		}
-		if (!this.explainable(this.inputEl.value)) return;
+		if (!this.explainable()) return;
 		const e = this.entries[this.selected];
 		const { mode, both } = this.explainMode();
 		this.modalEl.addClass("is-explaining");

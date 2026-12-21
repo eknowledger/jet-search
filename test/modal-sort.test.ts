@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
+import { findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, sortEntries } from "../src/modal/jet-modal";
 
 const item = (path: string, mtime: number, ctime: number, reasons?: string[]): Entry => ({
@@ -21,6 +22,8 @@ const LIST: Entry[] = [
 	item("Alpha.md", 1, 3, ["type = status-report"]),
 	item("Gamma.md", 2, 2),
 ];
+const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
+	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const titles = (e: Entry[]) => e.filter((x) => x.type === "item").map((x) => (x as { title: string }).title);
 
 describe("sort", () => {
@@ -72,5 +75,137 @@ describe("sort", () => {
 		>[0]);
 		expect(document.querySelector(".jet-sort")?.textContent).toBe("Best match");
 		expect(document.querySelector(".jet-rsn")?.textContent).toBe("type = status-report");
+	});
+});
+
+describe("sort, with only an unfinished filter in the box", () => {
+	afterEach(() => document.body.replaceChildren());
+
+	const HEALTH = { id: "health", name: "Health", kind: "", members: 3 };
+	const RECENT: Entry[] = [
+		{ type: "header", label: "Recent", count: 3 },
+		item("Beta.md", 3, 1),
+		item("Gamma.md", 2, 2),
+		item("Alpha.md", 1, 3),
+	];
+	const setup = () => {
+		const lists: Array<[string, string[], string | undefined]> = [];
+		const asked: Array<{ text: string; filters: number; sort: string }> = [];
+		const host: ModalHost = {
+			placeholder: "",
+			// As the host does: nothing typed and no filter lists the recents, else a search.
+			list: (text, paint, _scope, filters = [], _meaning, order) => {
+				lists.push([text, filters.map((f) => f.kind), order]);
+				paint(!text.trim() && !filters.length ? RECENT : LIST);
+			},
+			open: () => {},
+			hints: () => [],
+			closed: () => {},
+			previewOn: () => false,
+			setPreviewOn: () => {},
+			explain: {
+				run: (r) => {
+					asked.push({ text: r.text, filters: r.filters.length, sort: r.sort });
+					const v = { tone: "ok" as const, head: "", detail: null, tables: [], notes: [], setup: [] };
+					return Promise.resolve({ search: v, note: null, lines: () => [] });
+				},
+				find: () => [],
+				keep: () => {},
+			},
+			scopes: {
+				typed: (t) =>
+					/^in:health\s/.test(t)
+						? { applied: { scope: HEALTH, text: t.replace(/^in:health\s*/, ""), complete: true } }
+						: {},
+				card: () => ({ name: "", kind: "", mode: "", rules: [], total: 0, aliases: [] }),
+				edit: () => {},
+			},
+			filters: {
+				find: (t) => findFilters(t, () => true),
+				values: () => [],
+				tags: () => [],
+				keys: () => [],
+				scopes: () => [HEALTH],
+				complete: () => null,
+				fix: () => null,
+				preview: () => [],
+			},
+		};
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		const type = (text: string) => {
+			m.inputEl.value = text;
+			m.inputEl.setSelectionRange(text.length, text.length);
+			m.inputEl.dispatchEvent(new Event("input"));
+		};
+		// Title: A → Z, chosen on a search.
+		type("x");
+		document.querySelector<HTMLElement>(".jet-sort")?.click();
+		const menu = (Menu as unknown as { last: { items: Array<{ title: string; click: () => void }> } }).last;
+		menu.items.find((i) => i.title === "Title: A → Z")?.click();
+		return { m, type, lists, asked };
+	};
+	const rows = () => [...document.querySelectorAll(".jet-row .jet-rt")].map((r) => r.textContent);
+
+	it("a scope's recents stay in their own order, as Explain says, and offer no sort", async () => {
+		const { m, type, lists, asked } = setup();
+		type("in:health ");
+		expect(rows()).toEqual(["Beta", "Gamma", "Alpha"]);
+		type("tag:wal");
+		// The search had nothing to search for: the host listed the recents.
+		expect(lists.at(-1)?.slice(0, 2)).toEqual(["", []]);
+		expect(rows()).toEqual(["Beta", "Gamma", "Alpha"]);
+		expect(document.querySelector(".jet-sort")).toBeNull();
+		// Explain is asked about the same search: nothing typed, no filter, so it says opened or edited last first.
+		(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press("e", ["Mod", "Shift"] as Parameters<
+			Scope["register"]
+		>[0]);
+		await new Promise((r) => setTimeout(r, 30));
+		expect(asked.at(-1)).toEqual({ text: "", filters: 0, sort: "title" });
+	});
+
+	it("without a scope too: the recents are not sorted", () => {
+		const { type } = setup();
+		type("tag:wal");
+		expect(rows()).toEqual(["Beta", "Gamma", "Alpha"]);
+	});
+
+	it("a filter chip and an unfinished one: a new sort asks the host again, in that order", () => {
+		const { m, type, lists } = setup();
+		type("status:draft ");
+		type("tag:wal");
+		const asked = lists.length;
+		(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press("s", ["Mod", "Shift"] as Parameters<
+			Scope["register"]
+		>[0]);
+		expect(lists.length).toBe(asked + 1);
+		expect(lists.at(-1)).toEqual(["", ["prop"], "best"]);
+	});
+
+	it("without a scope, an unfinished filter alone has nothing to explain, as an empty box has not", async () => {
+		const { m, type, asked } = setup();
+		type("tag:wal");
+		const hints = () => [...document.querySelectorAll(".jet-ft .jet-ht")].map((h) => h.textContent).join(" ");
+		expect(hints()).not.toContain("Explain");
+		press(m, "e", ["Mod", "Shift"]);
+		await new Promise((r) => setTimeout(r, 30));
+		expect(asked).toHaveLength(0);
+		type("tag:wal budget");
+		expect(hints()).toContain("Explain");
+	});
+
+	it("explains the filters the list ran with, those still held as text for the or offer too", async () => {
+		const { m, type, lists, asked } = setup();
+		type("#garden or #home budget");
+		expect(lists.at(-1)?.slice(0, 2)).toEqual(["or budget", ["tag", "tag"]]);
+		press(m, "e", ["Mod", "Shift"]);
+		await new Promise((r) => setTimeout(r, 30));
+		expect(asked.at(-1)).toMatchObject({ text: "or budget", filters: 2 });
+	});
+
+	it("a word typed is a search: sorted as chosen", () => {
+		const { type } = setup();
+		type("in:health beta");
+		expect(rows()).toEqual(["Alpha", "Beta", "Gamma"]);
 	});
 });

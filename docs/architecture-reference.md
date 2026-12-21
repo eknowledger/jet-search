@@ -143,6 +143,7 @@ jet-search/
 │   ├── main.ts                     the plugin: onload, commands, events, the worker's sleep timer, the trace's light, Files on and off
 │   ├── host.ts                     what the modal asks the plugin for (lists, hints, open, create)
 │   ├── search.ts                   Search: asks both tiers, composeHits merges them
+│   ├── empty-box.ts                nothingTyped: the one rule for an empty box (pure)
 │   ├── rank.ts                     quoted-phrase confirmation, and the boost for words in order
 │   ├── data.ts                     saved data: shape, defaults, normalizeData, frecency
 │   ├── internals.ts                every private Obsidian API Jet touches, each guarded
@@ -1144,7 +1145,7 @@ State is a set of fields and booleans, not a state machine: `entries`, `selected
 
 #### What the host does
 
-`JetHost.list` is the only entry for text. With nothing typed and no filters it paints the recents (`recents()`: the scopes row, up to three recent searches, then groups of recently opened notes) or a scope's recents (`scopeRecents`), then calls `search().warm()`. Otherwise it calls `Search.list`. Every call to the `search` getter first calls the plugin's `wake()`, which keeps the worker awake and arms the ten-minute sleep (`SLEEP_AFTER_MS`).
+`JetHost.list` is the only entry for text. With nothing typed and no filters (`nothingTyped` in `src/empty-box.ts`: no word once the unfinished filters are left out of the text, and no filter) it paints the recents (`recents()`: the scopes row, up to three recent searches, then groups of recently opened notes) or a scope's recents (`scopeRecents`), then calls `search().warm()`. Otherwise it calls `Search.list`. The window asks the same rule about the text and filters the list last ran with, for its sort control and for whether Explain opens, and `Search.refresh` asks it too. So an unfinished filter alone (`tag:wal`) lists the recents in their own order, offers no sort, and has nothing to explain without a scope; an Explain pane already open says the order the recents are listed in. Every call to the `search` getter first calls the plugin's `wake()`, which keeps the worker awake and arms the ten-minute sleep (`SLEEP_AFTER_MS`).
 
 Other host duties:
 

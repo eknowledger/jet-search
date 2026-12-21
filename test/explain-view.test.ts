@@ -127,6 +127,12 @@ describe("explaining a search with nothing typed", () => {
 		expect(set.Order).toBe("opened or edited last first, top 50 listed");
 	});
 
+	it("nothing at all, as when only an unfinished filter is typed: the recents' order, whatever the sort", () => {
+		// The window lists the notes opened last with no word, scope or filter, so the order line says so.
+		const set = Object.fromEntries(searchView(ctx({ text: "", sort: "Title: A → Z" }), words("", null)).setup);
+		expect(set.Order).toBe("opened last first, top 50 listed");
+	});
+
 	it("names every scope searched in", () => {
 		const v = searchView(ctx({ ...health, scopeNames: ["Health", "Half Marathon"] }), words("", null));
 		expect(v.head).toBe("No word typed: the notes in Health and Half Marathon are listed.");
