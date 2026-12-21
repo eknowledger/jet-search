@@ -2379,6 +2379,8 @@ export class JetModal extends Modal {
 		// Rows beyond this list are kept for reuse, detached.
 		for (let i = this.entries.length; i < this.pool.length; i++) this.pool[i]?.remove();
 		if (!this.entries.length) list.scrollTop = 0;
+		// The Files line stays at the top as the list scrolls: a row scrolled to stops below it.
+		list.toggleClass("has-strip", this.entries[0]?.type === "files");
 		this.nth?.drawn();
 	}
 

@@ -124,6 +124,18 @@ describe("Files in the window", () => {
 		expect(h.opened).toEqual([["x.pdf", { page: 7 }]]);
 	});
 
+	it("keeps a row the list scrolls to clear of the Files line, which stays at the top", () => {
+		const h = fakeHost();
+		const m = new JetModal(new App() as never, h.host);
+		m.open();
+		const list = document.querySelector(".jet-list") as HTMLElement;
+		expect(list.hasClass("has-strip")).toBe(false);
+		typed(m, "tax");
+		expect(list.hasClass("has-strip")).toBe(true);
+		typed(m, "");
+		expect(list.hasClass("has-strip")).toBe(false);
+	});
+
 	it("the switch, ⌘L and ⌘K move the files into one list and back", () => {
 		const h = fakeHost();
 		h.state.files = [file("x.pdf")];

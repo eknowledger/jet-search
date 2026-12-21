@@ -90,6 +90,12 @@
 	padding: 6px 8px 8px;
 }
 
+/* The Files line stays at the top: a row the list scrolls to (the arrows, a pin) stops below it. The line
+   sticks under the list's 6px padding and is 30px tall, with 4px under it. */
+.jet-list.has-strip {
+	scroll-padding-top: 40px;
+}
+
 /* The quick actions: one bar, in the first line of the row under the pointer, at its right. Bare icons. */
 .jet-hbar {
 	position: absolute;
