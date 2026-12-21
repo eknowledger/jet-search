@@ -372,7 +372,7 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 5 | **Fix a misspelt key** | `stauts:draft` offers *status:*; Tab fixes it. | On |
 | 6 | **Pinned and ranked lower** | The pinned notes and files, and the notes and folders ranked lower, each with ×; *Pin a note* and *Rank a folder lower* add one. A pinned note comes first in its section; the ones ranked lower are listed in one section at the end. | None |
 | 7 | **Pins and lower ranks apply** | *In every order*: sorted by date or name, the pinned still come first and the lowered last. *In Best match only*: other orders ignore them. | In every order |
-| 8 | **Quick actions** | A preview of the bar, then four slots, left to right on the row under the pointer, then ⋯. Drag a slot's handle, or press ↑ ↓ on it, to move it; a slot's menu offers the actions in no other slot. With four filled, ⋯ opens the note's actions. | Open in background, Pin, None, None |
+| 8 | **Quick actions** | A preview of the bar, then four slots, left to right on the row under the pointer, then ⋯. Drag a slot's handle, press ↑ ↓ on it, or click it for its moves, to move it; a slot's menu offers the actions in no other slot. With four filled, ⋯ opens the note's actions. | Open in background, Pin, None, None |
 
 ### Settings → Results → Quick actions
 
@@ -384,7 +384,7 @@ The pointer over slot 2.
 |---|---|---|
 | 1 | **Preview** | The row under the pointer with the bar your slots give, then ⋯; a quieter row under it, with its date. |
 | 2 | **The slot under the pointer** | Its icon lights in the preview. |
-| 3 | **Handle** | Drag it to move the slot, with a line where it will land (a finger works too); or focus it and press ↑ or ↓, and a screen reader hears where it went. |
+| 3 | **Handle** | Drag it to move the slot, with a line where it will land (a finger works too); focus it and press ↑ or ↓; or click it, or press Enter, for Move up, Move down, Move to the top and Move to the bottom. A screen reader hears where it went. |
 | 4 | **Slot** | Left to right on the bar; an empty slot closes up. |
 | 5 | **Its action** | Click to choose it from the slot's menu. |
 | 6 | **With four filled** | ⋯ opens the note's actions (Ctrl / ⌘ + K) at once. |

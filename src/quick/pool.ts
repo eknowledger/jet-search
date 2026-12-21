@@ -123,7 +123,7 @@ export const pickSlot = (
 	return saved(next);
 };
 
-/** The slot at `from` moved to `to`, the others closing up around it, as a drag or ↑ ↓ on its handle does. */
+/** The slot at `from` moved to `to`, the others closing up around it, as a drag, ↑ ↓ or the moves on its handle do. */
 export const moveSlot = (slots: ReadonlyArray<string | null>, from: number, to: number): Array<string | null> => {
 	if (from === to || from < 0 || to < 0 || from >= SLOTS || to >= SLOTS) return [...slots];
 	const next = resolveSlots(slots);

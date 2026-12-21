@@ -398,8 +398,8 @@ phone: the note's actions are the way there.
 Choose them in Settings → Results → *Quick actions*. A preview on top shows the row under the pointer with the bar
 your slots give. Under it, each of the four slots has a handle (⋮⋮), its number and its menu. A slot's menu lists
 *None* and, by group, the actions in no other slot, *notes only* beside those a file does not have. Drag a
-handle to move its slot, or focus it and press **↑** or **↓**; the pointer over a slot lights its icon in the
-preview. Each part, numbered: [the reference](reference.md#quick-actions).
+handle to move its slot, focus it and press **↑** or **↓**, or click it (or press **Enter**) for its moves; the
+pointer over a slot lights its icon in the preview. Each part, numbered: [the reference](reference.md#quick-actions).
 
 ## Preview
 

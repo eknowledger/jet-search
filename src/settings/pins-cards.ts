@@ -193,17 +193,29 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 				cls: "jet-qa-grip",
 				attr: {
 					tabindex: "0",
+					// A button that opens the moves: a screen reader in browse mode keeps the arrows, but it
+					// can press a button.
 					role: "button",
-					"aria-label": `Move ${id ? `${slotName(id)}, slot ${i + 1}` : `the empty slot ${i + 1}`}. ↑ and ↓ move it.`,
+					"aria-haspopup": "menu",
+					"aria-expanded": "false",
+					"aria-label": `Move ${id ? `${slotName(id)}, slot ${i + 1}` : `the empty slot ${i + 1}`}. ↑ and ↓ move it; Enter opens the moves.`,
 				},
 			});
 			setIcon(grip, "grip-vertical");
 			grip.addEventListener("keydown", (e) => {
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					movesMenu(grip, i);
+					return;
+				}
 				if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
 				e.preventDefault();
 				move(i, e.key === "ArrowUp" ? i - 1 : i + 1, true);
 			});
-			dragging(grip, r, i, drop);
+			const dragged = dragging(grip, r, i, drop);
+			grip.addEventListener("click", () => {
+				if (!dragged()) movesMenu(grip, i);
+			});
 			r.createSpan({ cls: "jet-qa-n", text: String(i + 1) });
 			const a = id ? quickOf(id) : undefined;
 			const b = r.createEl("button", {
@@ -221,12 +233,39 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 		});
 	};
 
+	/** A handle's moves: up, down, to the top and to the bottom, each only when it goes somewhere. */
+	const movesMenu = (grip: HTMLElement, i: number): void => {
+		const last = SLOTS - 1;
+		const moves: Array<[string, string, number, boolean]> = [
+			["Move up", "arrow-up", i - 1, i > 0],
+			["Move down", "arrow-down", i + 1, i < last],
+			["Move to the top", "arrow-up-to-line", 0, i > 1],
+			["Move to the bottom", "arrow-down-to-line", last, i < last - 1],
+		];
+		const m = new Menu();
+		for (const [title, icon, to, shown] of moves)
+			if (shown)
+				m.addItem((x) =>
+					x
+						.setTitle(title)
+						.setIcon(icon)
+						.onClick(() => move(i, to, true)),
+				);
+		m.onHide(() => grip.setAttribute("aria-expanded", "false"));
+		grip.setAttribute("aria-expanded", "true");
+		const rect = grip.getBoundingClientRect();
+		m.showAtPosition({ x: rect.left, y: rect.bottom + 4 }, grip.ownerDocument);
+	};
+
 	/**
 	 * Drag a slot by its handle, with pointer events (a mouse, a pen or a finger): a line shows where it
-	 * lands, between the slots, and letting go moves it there.
+	 * lands, between the slots, and letting go moves it there. It gives back whether the last press was a
+	 * drag, so the click after one does not open the moves.
 	 */
-	const dragging = (grip: HTMLElement, r: HTMLElement, from: number, drop: HTMLElement): void => {
+	const dragging = (grip: HTMLElement, r: HTMLElement, from: number, drop: HTMLElement): (() => boolean) => {
 		let to = -1;
+		let y0 = 0;
+		let moved = false;
 		const place = (y: number): void => {
 			const rows = [...list.querySelectorAll<HTMLElement>(".jet-qa-slot")];
 			const rects = rows.map((x) => x.getBoundingClientRect());
@@ -238,7 +277,11 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 			drop.style.top = `${top - list.getBoundingClientRect().top}px`;
 			drop.toggleClass("is-hidden", to === from);
 		};
-		const over = (e: PointerEvent): void => place(e.clientY);
+		const over = (e: PointerEvent): void => {
+			// A few pixels of a shaking hand are still a click.
+			if (Math.abs(e.clientY - y0) > 3) moved = true;
+			place(e.clientY);
+		};
 		const up = (e: PointerEvent): void => end(e, true);
 		// Cancelled, or the capture lost (the window let go of the pointer): nothing moves.
 		const cancel = (e: PointerEvent): void => end(e, false);
@@ -263,11 +306,14 @@ export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {
 			grip.setPointerCapture?.(e.pointerId);
 			r.addClass("is-dragging");
 			to = from;
+			y0 = e.clientY;
+			moved = false;
 			grip.addEventListener("pointermove", over);
 			grip.addEventListener("pointerup", up);
 			grip.addEventListener("pointercancel", cancel);
 			grip.addEventListener("lostpointercapture", cancel);
 		});
+		return () => moved;
 	};
 
 	/** A slot's menu: None, then by group the actions in no other slot (an action is on the bar once). */

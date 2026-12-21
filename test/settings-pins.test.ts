@@ -84,8 +84,15 @@ describe("Settings › Results: Quick actions", () => {
 		expect(grips.map((g) => [g.tabIndex, g.getAttribute("data-icon")])).toEqual(
 			Array.from({ length: 4 }, () => [0, "grip-vertical"]),
 		);
-		expect(grips[0]?.getAttribute("aria-label")).toBe("Move Open in background, slot 1. ↑ and ↓ move it.");
-		expect(grips[2]?.getAttribute("aria-label")).toBe("Move the empty slot 3. ↑ and ↓ move it.");
+		expect(grips.map((g) => [g.getAttribute("role"), g.getAttribute("aria-haspopup")])).toEqual(
+			Array.from({ length: 4 }, () => ["button", "menu"]),
+		);
+		expect(grips[0]?.getAttribute("aria-label")).toBe(
+			"Move Open in background, slot 1. ↑ and ↓ move it; Enter opens the moves.",
+		);
+		expect(grips[2]?.getAttribute("aria-label")).toBe(
+			"Move the empty slot 3. ↑ and ↓ move it; Enter opens the moves.",
+		);
 		expect([...c.querySelectorAll(".jet-qa-slot .jet-qa-n")].map((n) => n.textContent)).toEqual([
 			"1",
 			"2",
@@ -121,6 +128,71 @@ describe("Settings › Results: Quick actions", () => {
 			"pin",
 			"square-arrow-down-right",
 			"more-horizontal",
+		]);
+	});
+
+	it("opens the moves from a slot's handle with Enter, Space or a press, and moves the slot from there", async () => {
+		const { plugin, tab } = await loaded();
+		const el = goTo(tab, "results");
+		document.body.append(el);
+		const c = card(el, "Quick actions");
+		const grip = (i: number) => c.querySelectorAll<HTMLElement>(".jet-qa-grip")[i] as HTMLElement;
+		const key = (g: HTMLElement, k: string) =>
+			g.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+		const labels = () => (Menu.last as Menu).items.map((i) => i.label);
+		Menu.last = null;
+		grip(0).focus();
+		key(grip(0), "Enter");
+		// Only the moves that go somewhere.
+		expect(labels()).toEqual(["Move down", "Move to the bottom"]);
+		expect(grip(0).getAttribute("aria-expanded")).toBe("true");
+		(Menu.last as Menu).hide();
+		expect(grip(0).getAttribute("aria-expanded")).toBe("false");
+		Menu.last = null;
+		key(grip(1), " ");
+		expect(labels()).toEqual(["Move up", "Move down", "Move to the bottom"]);
+		Menu.last = null;
+		// A screen reader presses a button with a click.
+		grip(3).click();
+		expect(labels()).toEqual(["Move up", "Move to the top"]);
+		(Menu.last as Menu).items.find((i) => i.label === "Move to the top")?.click?.();
+		expect(slots(c)).toEqual(["None", "Open in background", "Pin / Unpin", "None"]);
+		expect(plugin.data.settings.quick).toEqual(["none", "background", "pin", null]);
+		expect(document.activeElement).toBe(grip(0));
+		expect(c.querySelector(".jet-qa-live")?.textContent).toBe("An empty slot moved to slot 1");
+		grip(0).click();
+		(Menu.last as Menu).items.find((i) => i.label === "Move to the bottom")?.click?.();
+		expect(slots(c)).toEqual(["Open in background", "Pin / Unpin", "None", "None"]);
+		expect(document.activeElement).toBe(grip(3));
+	});
+
+	it("opens no menu when a press on a handle was a drag", async () => {
+		const { tab } = await loaded();
+		const el = goTo(tab, "results");
+		document.body.append(el);
+		const c = card(el, "Quick actions");
+		const rows = [...c.querySelectorAll<HTMLElement>(".jet-qa-slot")];
+		const rect = (top: number, h: number) => ({ top, bottom: top + h, height: h, left: 0, right: 400 }) as DOMRect;
+		(c.querySelector(".jet-qa-slots") as HTMLElement).getBoundingClientRect = () => rect(100, 160);
+		rows.forEach((r, i) => (r.getBoundingClientRect = () => rect(100 + i * 40, 40)));
+		const grip = rows[1]?.querySelector(".jet-qa-grip") as HTMLElement;
+		const ev = (type: string, y: number) =>
+			new MouseEvent(type, { clientX: 10, clientY: y, button: 0, bubbles: true }) as PointerEvent;
+		Menu.last = null;
+		// Dragged a little and let go in its own place: nothing moves, and the click after it opens nothing.
+		grip.dispatchEvent(ev("pointerdown", 160));
+		grip.dispatchEvent(ev("pointermove", 166));
+		grip.dispatchEvent(ev("pointerup", 166));
+		grip.dispatchEvent(ev("click", 166));
+		expect(Menu.last).toBeNull();
+		// A press that stays put is a click: the moves open.
+		grip.dispatchEvent(ev("pointerdown", 160));
+		grip.dispatchEvent(ev("pointerup", 160));
+		grip.dispatchEvent(ev("click", 160));
+		expect((Menu.last as Menu | null)?.items.map((i) => i.label)).toEqual([
+			"Move up",
+			"Move down",
+			"Move to the bottom",
 		]);
 	});
 
