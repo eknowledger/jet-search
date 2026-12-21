@@ -432,9 +432,10 @@ export class Search {
 		return [...best.values()].sort((a, b) => b.score - a.score).slice(0, 40);
 	}
 
-	/** The modal closed: nothing to keep live. */
+	/** Nothing to search (the window closed, or its box was emptied): nothing kept live, nothing of it kept. */
 	idle(): void {
 		this.current = null;
+		this.why = { filters: [] };
 	}
 
 	/** Notes changed while the modal is open: run its text again (the selection stays). */

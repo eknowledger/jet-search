@@ -949,11 +949,13 @@ export class JetHost implements ModalHost {
 			a.ensure();
 			if (!notesIn(scope, (id) => a.membersOf(id)).size) {
 				const names = whereIds(scope).flatMap((id) => a.all().find((s) => s.id === id)?.name ?? []);
+				this.nothingToSearch();
 				paint([{ type: "join-empty", names }]);
 				return;
 			}
 		}
 		if (nothingTyped(text, filters)) {
+			this.nothingToSearch();
 			paint(whereIds(scope).length ? this.scopeRecents(scope as Where) : this.recents());
 			this.search().warm();
 			// Files' worker starts as the window opens, so the first files answer does not wait for it.
@@ -976,6 +978,12 @@ export class JetHost implements ModalHost {
 		}
 		const hint = this.filesHintEntry();
 		this.search().list(text, hint ? (e, st) => paint([...e, hint], st) : paint, scope, filters, meaning, order);
+	}
+
+	/** The box has nothing to search for: the last search, notes and files, is let go, so no change runs it again. */
+	private nothingToSearch(): void {
+		this.search().idle();
+		this.filesSearch?.idle();
 	}
 
 	/** Files is off: the window says once per session how many PDFs and Office files are not searched. */
