@@ -414,13 +414,16 @@ opened tab*. Each part, numbered: [the reference](reference.md#already-open-in-a
 ![Open to the right](media/open-split.webp)
 
 ### Open the first nine results
+![Ctrl + 3 opens the third result](media/nth-keys.webp)
+
 Give the results number keys in Settings → Jet → Open & keys → *Keys in Jet*: click *Open the first nine
 results* and press a modifier (Ctrl, ⌘ or Option on a Mac; Ctrl or Alt elsewhere). It is off until you do.
 The rows in view are then numbered from the top, headers skipped, the key at the end of each row's second
-line. Type `kitchen` and press **⌃3**: the third row opens, as Enter would open it, in the tab it is
-already open in if it is. Scroll and the numbers follow once the list stops, so **⌃1** is always the top
-row you can see. With ⌘, Jet's window takes ⌘1–9 while it is open, so Obsidian's tabs do not move. A digit
-without the modifier types as usual.
+line, and the footer adds **⌃1–9 Open 1–9**. Type `kitchen` and press **⌃3**: the third row, *Shopping
+list — kitchen*, opens as Enter would open it, in the tab it is already open in if it is. Scroll and the
+numbers follow once the list stops, so **⌃1** is always the top row you can see. With ⌘, Jet's window takes
+⌘1–9 while it is open, so Obsidian's tabs do not move. A digit without the modifier types as usual. Each
+part, numbered: [the reference](reference.md#the-number-keys).
 
 ### Insert a link
 ![Insert a link](media/insert-link.webp)
