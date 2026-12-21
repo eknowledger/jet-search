@@ -97,6 +97,9 @@ describe("reading a date value", () => {
 		expect(text("since last week")).toBe("last-week..");
 		expect(text("since 3 months")).toBe("3m");
 		expect(text("since 3 months ago")).toBe("3m");
+		// A time back typed with ago, as said aloud (*edited 5 weeks ago*): the time back itself.
+		expect(text("5 weeks ago")).toBe("5w");
+		expect(text("a week ago")).toBe("1w");
 		expect(text("after 3 months ago")).toBe("3m");
 		expect(text("up to 2026-03")).toBe("..2026-03");
 		expect(text("up to 3 months ago")).toBe("<3m");
@@ -133,7 +136,7 @@ describe("reading a date value", () => {
 			"this",
 			"over",
 			"over lunch",
-			"3 months ago", // ago only after a word that bounds it
+			"ago",
 			"<3m ago", // a kept search writes `<3m`: a word after it stays a word
 			">3 months ago",
 			"before 2026 ago",

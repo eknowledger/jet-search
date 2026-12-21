@@ -59,6 +59,8 @@ describe("dates: every form, longest first, and misses", () => {
 		["edited:5w", "[edited:5w]"],
 		["edited:5 weeks", "[edited:5w]"],
 		["edited:a week", "[edited:1w]"],
+		["edited:5 weeks ago", "[edited:5w]"],
+		["edited:a week ago kitchen", "[edited:1w] kitchen"],
 		["edited:past week", "[edited:1w]"],
 		["edited:past 5 weeks", "[edited:5w]"],
 		["edited:last 5 weeks", "[edited:5w]"],

@@ -1,7 +1,7 @@
 /**
  * The value of a `created:` or `edited:` filter, pure: read from what was typed (`5w`, `3 months`, `last week`,
  * `2026-03`, `2026-01..2026-03`, `between 2026-01 and 2026-03`, `before 3 months`, and what a chip says:
- * `over 3 months ago`, `past week`, `since 2026-01`), written back as one word
+ * `over 3 months ago`, `past week`, `since 2026-01`) and as said aloud (`5 weeks ago`), written back as one word
  * (`5w`, `last-week`, `2026-01..2026-03`, `<3m`), said in plain words, and worked out into the times it keeps
  * for a given now and first day of the week. Words like *today* are kept as words and worked out again on
  * every search. Local time, by calendar day, so a change of clocks moves nothing.
@@ -191,7 +191,8 @@ export const readWhen = (value: string): When | null => {
 		if ((a && !from) || (b && !to)) return null;
 		return range(from, to);
 	}
-	const back = backOf(w);
+	// `5 weeks ago`, as said aloud: the time back itself, so `ago` is never left over as a word to search.
+	const back = backOf(w.length > 1 && w.at(-1) === "ago" ? w.slice(0, -1) : w);
 	if (back) return { t: "back", back };
 	const mark = markOf(w);
 	return mark ? { t: "at", mark } : null;

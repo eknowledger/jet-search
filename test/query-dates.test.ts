@@ -56,7 +56,8 @@ describe("a date value, read longest first", () => {
 		expect(read("2026 kitchen")).toBe("2026 /1");
 		expect(read("last week kitchen")).toBe("last-week /2");
 		expect(read("2026 year review")).toBe("2026 /1");
-		expect(read("3 months ago")).toBe("3m /2");
+		expect(read("3 months ago")).toBe("3m /3");
+		expect(read("5 weeks ago kitchen")).toBe("5w /3");
 		expect(read("over 3 months ago kitchen")).toBe("<3m /4");
 	});
 
