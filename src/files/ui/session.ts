@@ -38,6 +38,8 @@ export type SessionDeps = {
 	scopeFolders(scope: Where | undefined): string[][] | null;
 	timers: { set(fn: () => void, ms: number): unknown; clear(h: unknown): void };
 	now(): number;
+	/** The first day of the week (0 Sunday … 6 Saturday), as the notes' date filters have it. */
+	weekStart(): number;
 };
 
 /** What the filters say about this search: notes, files or both, and what the files must pass. */
@@ -224,7 +226,7 @@ export class FilesSearch {
 		const prevNotes = live ? this.notesLast : null;
 		this.last = { seq, text, filters, scope, paint, notes, ...(meaning === false ? { meaning } : {}) };
 		const now = this.d.now();
-		const w = wantsOf(filters, this.d.scopeFolders(scope), now, whereAll(scope));
+		const w = wantsOf(filters, this.d.scopeFolders(scope), now, whereAll(scope), this.d.weekStart());
 		if (!w.files) {
 			notes(paint);
 			return;

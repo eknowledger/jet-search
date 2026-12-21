@@ -66,6 +66,7 @@ const session = (api: FilesApi, c: ReturnType<typeof clock>) =>
 		scopeFolders: () => null,
 		timers: { set: c.set, clear: c.clear },
 		now: c.now,
+		weekStart: () => 0,
 	});
 
 const later = (c: ReturnType<typeof clock>, ms: number, v: DocQueryReply) =>
@@ -466,5 +467,37 @@ describe("the open search while a build runs", () => {
 		const n = asked();
 		await c.to(10000);
 		expect(asked()).toBe(n);
+	});
+});
+
+describe("a date filter on the files", () => {
+	it("places this week by the first day of the week it is given, as the notes do", async () => {
+		// Sunday 13 Dec 2026; the file was edited on Thursday 10 Dec.
+		const NOW = new Date(2026, 11, 13, 15).getTime();
+		const edited = new Date(2026, 11, 10, 12).getTime();
+		const shown = async (weekStart: number): Promise<boolean> => {
+			const c = clock();
+			const paints: Entry[][] = [];
+			const s = new FilesSearch({
+				api: fakeApi({ warm: true, answer: () => later(c, 3, reply(["x.pdf"])) }),
+				layout: () => "block",
+				stat: () => ({ mtime: edited, ctime: 0, size: 1 }),
+				scopeFolders: () => null,
+				timers: { set: c.set, clear: c.clear },
+				now: () => NOW + c.now(),
+				weekStart: () => weekStart,
+			});
+			s.run(
+				"tax",
+				[{ kind: "edited", when: "this-week" }],
+				undefined,
+				(e) => paints.push(e),
+				(p) => p(NOTES),
+			);
+			await c.to(3);
+			return paints.some((e) => e.some((x) => x.type === "item" && x.path === "x.pdf"));
+		};
+		expect(await shown(1)).toBe(true);
+		expect(await shown(0)).toBe(false);
 	});
 });
