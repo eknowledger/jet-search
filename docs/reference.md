@@ -274,22 +274,25 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 2 | **Open** | Open the selected note, or switch to the tab it is open in. | Enter |
 | 3 | **Open in a new tab** | In a new tab (or the same tab, if *Open in a new tab* is on). | Ctrl / ⌘ + Enter |
 | 4 | **Open to the right** | In a new pane to the right. | Ctrl / ⌘ + Alt / ⌥ + Enter |
-|  | **Open the first nine results** | A modifier with 1 to 9 opens the result at that place among the rows in view, as Enter does. Click it and press the modifier: Ctrl (⌃), ⌘ or Option (⌥) on a Mac, Ctrl or Alt elsewhere. A modifier another key already uses with a digit is refused, with which one. With ⌘ (Ctrl elsewhere), Jet's window takes Obsidian's tab keys while it is open. | Off |
-| 5 | **Create a note** | Named after the text (in the scope's folder, if one is on). | Shift + Enter |
-| 6 | **Insert a link** | A link to the note, where you are writing. | Alt / ⌥ + Enter |
-| 7 | **Copy a link** | A wikilink to the note (text you selected still copies as text). | Ctrl / ⌘ + C |
-| 8 | **Copy the URL** | The note's `obsidian://` URL. | Ctrl / ⌘ + Shift + C |
-| 9 | **Copy the path** | The note's full path on disk. | ⌘ + Ctrl + C on a Mac, Ctrl + Alt + C elsewhere |
-| 10 | **Preview** | Show or hide the preview. | Ctrl / ⌘ + . |
-| 11 | **Actions** | The note's actions. | Ctrl / ⌘ + K |
-| 12 | **Words or meaning** | Words, meaning or both. | Ctrl / ⌘ + J |
-| 13 | **Filters bar** | Show or hide the filters bar. | Ctrl / ⌘ + F |
-| 14 | **Sort** | The next sort order. | Ctrl / ⌘ + Shift + S |
-| 15 | **Next hit** | The next hit in the preview. | Ctrl / ⌘ + G |
-| 16 | **Previous hit** | The previous hit in the preview. | Ctrl / ⌘ + Shift + G |
-| 17 | **Take the suggestion** | A scope, a value or a fix; or the next scope. | Tab |
-| 18 | **The other choice** | The other scope of a name, or the previous scope. | Shift + Tab |
-| 19 | **Everywhere, and back** | Inside a scope: the same text in the whole vault. Fixed: it is the double tap. | Shift Shift |
+| 5 | **Open the first nine results** | A modifier with 1 to 9 opens the result at that place among the rows in view, as Enter does. Click it and press the modifier: Ctrl (⌃), ⌘ or Option (⌥) on a Mac, Ctrl or Alt elsewhere. A modifier another key already uses with a digit is refused, with which one. With ⌘ (Ctrl elsewhere), Jet's window takes Obsidian's tab keys while it is open. | Off |
+| 6 | **Create a note** | Named after the text (in the scope's folder, if one is on). | Shift + Enter |
+| 7 | **Insert a link** | A link to the note, where you are writing. | Alt / ⌥ + Enter |
+| 8 | **Copy a link** | A wikilink to the note (text you selected still copies as text). | Ctrl / ⌘ + C |
+| 9 | **Copy the URL** | The note's `obsidian://` URL. | Ctrl / ⌘ + Shift + C |
+| 10 | **Copy the path** | The note's full path on disk. | ⌘ + Ctrl + C on a Mac, Ctrl + Alt + C elsewhere |
+| 11 | **Preview** | Show or hide the preview. | Ctrl / ⌘ + . |
+| 12 | **Actions** | The note's actions. | Ctrl / ⌘ + K |
+| 13 | **Words or meaning** | Words, meaning or both. | Ctrl / ⌘ + J |
+| 14 | **Filters bar** | Show or hide the filters bar. | Ctrl / ⌘ + F |
+| 15 | **Sort** | The next sort order. | Ctrl / ⌘ + Shift + S |
+| 16 | **Explain** | Why the results are what they are: the preview turns into the explanation. | Ctrl / ⌘ + Shift + E |
+| 17 | **Next hit** | The next hit in the preview. | Ctrl / ⌘ + G |
+| 18 | **Previous hit** | The previous hit in the preview. | Ctrl / ⌘ + Shift + G |
+| 19 | **Take the suggestion** | A scope, a value or a fix; or the next scope. | Tab |
+| 20 | **The other choice** | The other scope of a name, or the previous scope. | Shift + Tab |
+| 21 | **Jump to the files** | With *Search files* on: the first file; with files in one list, the next file. | Ctrl / ⌘ + Shift + ↓ |
+| 22 | **Files block or list** | Files in their own block under the notes, or in one list ranked with them. | Ctrl / ⌘ + L |
+| 23 | **Everywhere, and back** | Inside a scope: the same text in the whole vault. Fixed: it is the double tap. | Shift Shift |
 
 ### Settings → Results
 
