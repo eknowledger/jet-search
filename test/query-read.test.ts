@@ -238,8 +238,14 @@ describe("joiners", () => {
 		expect(tokens("and #home")).toBe("and:dangling [#home]");
 		expect(tokens("a or or b")).toBe("a or:dangling or:dangling b");
 		expect(tokens("(or a)")).toBe("( or:dangling a )");
-		expect(tokens("a or -b")).toBe("a or:dangling -b");
+		expect(tokens("a or -")).toBe("a or:dangling -");
 		expect(tokens("kitchen or")).toBe("kitchen or:dangling");
+	});
+
+	it("take a left-out word as a side", () => {
+		expect(tokens("a or -b")).toBe("a or:offer -b");
+		expect(tokens("#x (-a or b)")).toBe("[#x] ( -a or:on b )");
+		expect(tree("#x -a or b")).toBe("or(and([#x], -a), b)");
 	});
 
 	it("inside quotes, are words", () => {

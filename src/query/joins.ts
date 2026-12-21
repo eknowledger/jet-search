@@ -2,16 +2,17 @@
  * How deep each token sits in brackets, and how each `and`/`or` acts, pure. A joiner joins at once inside
  * brackets, and at the top when a filter, scope or bracket group is there too; between plain words only it stays
  * a word, offered (natural text such as *to be or not to be* stays whole until ⇥ writes the brackets). With
- * nothing to join on one side it dangles.
+ * nothing to join on one side it dangles. A left-out word (`-draft`) is something to join: `(a or -b)` asks for
+ * notes with a, or without b.
  */
 import type { Token } from "./types";
 
-/** What a joiner may take on its left: a piece, a word (not a left-out one), the end of a group. */
-const leftOk = (t: Token | undefined): boolean =>
-	!!t && (t.t === "piece" || t.t === "close" || (t.t === "word" && !t.text.startsWith("-")));
-/** What a joiner may take on its right: a piece, a word (not a left-out one), the start of a group. */
-const rightOk = (t: Token | undefined): boolean =>
-	!!t && (t.t === "piece" || t.t === "open" || (t.t === "word" && !t.text.startsWith("-")));
+/** A word a joiner may take: any but a lone `-`, which is a left-out word not typed yet. */
+const side = (t: Token): boolean => t.t === "piece" || (t.t === "word" && t.text !== "-");
+/** What a joiner may take on its left: a piece, a word, the end of a group. */
+const leftOk = (t: Token | undefined): boolean => !!t && (t.t === "close" || side(t));
+/** What a joiner may take on its right: a piece, a word, the start of a group. */
+const rightOk = (t: Token | undefined): boolean => !!t && (t.t === "open" || side(t));
 
 /** Sets each token's depth and each joiner's state, in place. */
 export const settle = (tokens: Token[]): void => {

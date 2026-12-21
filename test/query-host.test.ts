@@ -72,6 +72,8 @@ describe("what today's engine cannot run", () => {
 		["(in:cobalt kitchen) or b", "scope in a choice"],
 		["a or (b (c or d))", "nested"],
 		["a or (c -b)", "left-out word in a choice"],
+		["#x (-a or b)", "left-out word in a choice"],
+		["#x -a or b", "mixed choice"],
 		["title:only or #home", "title in a choice"],
 		['("rock and roll" guitar) or jazz', "mixed choice"],
 		["in:atlas in:cobalt in:nebula and in:research", "scopes joined both ways"],
