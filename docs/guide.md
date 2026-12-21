@@ -392,7 +392,7 @@ goes to the next, **Ctrl / ⌘ + Shift + G** to the previous.
 | Shift + Enter | create a note named after the text (inside the scope's folder) |
 | Ctrl / ⌘ + C | copy a link to the note |
 | Ctrl / ⌘ + Shift + C | copy the note's `obsidian://` URL |
-| Ctrl / ⌘ + Ctrl (Mac) or Ctrl + Alt + C | copy the note's file path |
+| ⌘ + Ctrl + C on a Mac, Ctrl + Alt + C elsewhere | copy the note's file path |
 | Ctrl / ⌘ + K | the note's actions |
 
 ### Already open in a tab
