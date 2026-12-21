@@ -87,6 +87,22 @@ describe("help for the search syntax", () => {
 		expect($(".jet-hp")).not.toBeNull();
 	});
 
+	it("adds its own keys (→ and the digits) to the window only when it first opens, and only once", () => {
+		const { host } = rig();
+		const m = open(host);
+		const own = () =>
+			(m.scope as unknown as { keys: Array<{ modifiers: string[]; key: string | null }> }).keys.filter(
+				(k) => !k.modifiers.length && (k.key === "ArrowRight" || /^\d$/u.test(k.key ?? "")),
+			).length;
+		type(m, "kitchen");
+		expect(own()).toBe(0);
+		m.tapped("Control");
+		expect(own()).toBe(11);
+		m.tapped("Control");
+		m.tapped("Control");
+		expect(own()).toBe(11);
+	});
+
 	it("a tap of ⌃ opens it in the preview's place on Words; the results stay", () => {
 		const { host } = rig();
 		const m = open(host);

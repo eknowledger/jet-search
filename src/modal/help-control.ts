@@ -1,3 +1,4 @@
+import type { Scope } from "obsidian";
 import type { Piece } from "../filters/complete";
 import type { KeyAction } from "../keys/keymap";
 import type { HelpTab } from "../help/syntax";
@@ -28,6 +29,10 @@ export type HelpWindow = {
 	foot: HTMLElement;
 	modal: HTMLElement;
 	input: HTMLInputElement;
+	/** The window's keys: help adds its own (→, the digits) the first time it opens. */
+	scope: Scope;
+	/** Another panel has the keys now (the ⌘K panel): help has none of them while it does. */
+	busy(): boolean;
 	/** An action's key as the hints write it (your keys). */
 	key(a: KeyAction): string;
 	/** Help's own key as the hints write it; "" when it has none here (its tap is the double tap's). */
@@ -71,9 +76,12 @@ export class HelpControl {
 		return !!this.pane?.shown;
 	}
 
-	/** Help has the keys (1–4, ←→, ↑↓, ↵ Try); typing in the box gives them back. */
+	/**
+	 * Help has the keys (1–4, ←→, ↑↓, ↵ Try); typing in the box gives them back, and the ⌘K panel holds them
+	 * while it is open.
+	 */
 	get keys(): boolean {
-		return this.keysOn && this.shown;
+		return this.keysOn && this.shown && !this.w.busy();
 	}
 
 	toggle(): void {
@@ -84,26 +92,49 @@ export class HelpControl {
 	open(): void {
 		const w = this.w;
 		w.opening();
-		this.pane ??= new HelpPane(
-			w.body,
-			{
-				facts: () => ({ property: w.source.property(), scopes: w.source.scopes(), ...w.has() }),
-				key: (a) => w.key(a),
-				try: (insert, open) => this.tryExample(insert, open),
-				back: () => this.close(),
-				press: () => this.take(),
-				tabbed: (tab) => {
-					w.source.tab = tab;
-					w.footer();
+		if (!this.pane) {
+			this.pane = new HelpPane(
+				w.body,
+				{
+					facts: () => ({ property: w.source.property(), scopes: w.source.scopes(), ...w.has() }),
+					key: (a) => w.key(a),
+					try: (insert, open) => this.tryExample(insert, open),
+					back: () => this.close(),
+					press: () => this.take(),
+					tabbed: (tab) => {
+						w.source.tab = tab;
+						w.footer();
+					},
 				},
-			},
-			w.source.tab,
-		);
+				w.source.tab,
+			);
+			this.bindKeys();
+		}
 		w.modal.addClass("is-helping");
 		this.pane.open();
 		this.keysOn = true;
 		this.pane.keys(true);
 		w.footer();
+	}
+
+	/**
+	 * Help's own keys, added to the window's the first time help opens (a window it never opens in has none):
+	 * while help has the keys, → the next tab and a digit a tab (1–4), not a character in the box. The keys the
+	 * box shares with help (← ↑ ↓ ↵) are the window's, which asks help first.
+	 */
+	private bindKeys(): void {
+		const s = this.w.scope;
+		s.register([], "ArrowRight", () => {
+			if (!this.keys) return;
+			this.cycle(1);
+			return false;
+		});
+		for (const d of "0123456789")
+			s.register([], d, () => {
+				if (!this.keys) return;
+				this.goTo(Number(d));
+				return false;
+			});
 	}
 
 	close(): void {

@@ -118,6 +118,8 @@ describe("help and the window's other keys", () => {
 		expect($(".jet-act")).not.toBeNull();
 		expect(m.tapped("Control")).toBe(false);
 		expect(press(m, "3")).toBe(false);
+		expect(press(m, "ArrowRight")).toBe(false);
+		expect(tab()).toContain("Words");
 		press(m, "Escape");
 		expect(helping()).toBe(true);
 		expect(press(m, "3")).toBe(true);

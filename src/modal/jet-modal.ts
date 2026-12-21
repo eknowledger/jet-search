@@ -2816,18 +2816,6 @@ export class JetModal extends Modal {
 		};
 		this.scope.register([], "PageDown", () => page(1));
 		this.scope.register([], "PageUp", () => page(-1));
-		// While help has the keys: → the next tab, a digit a tab (1–4), not a character in the box.
-		this.scope.register([], "ArrowRight", () => {
-			if (!this.helpHasKeys()) return;
-			this.help?.cycle(1);
-			return false;
-		});
-		for (const d of "0123456789")
-			this.scope.register([], d, () => {
-				if (!this.helpHasKeys()) return;
-				this.help?.goTo(Number(d));
-				return false;
-			});
 		reg("open", (e) => {
 			if (e.isComposing) return false;
 			if (this.findingNote(e)) return;
@@ -3091,7 +3079,7 @@ export class JetModal extends Modal {
 
 	/** Help has the keys now (the ⌘K panel takes them while it is open). */
 	private helpHasKeys(): boolean {
-		return !!this.help?.keys && !this.actPanel;
+		return !!this.help?.keys;
 	}
 
 	/** Help's key as the hints write it; none when it is a tap of the key whose double tap opens Jet. */
@@ -3109,6 +3097,8 @@ export class JetModal extends Modal {
 			foot: this.footEl,
 			modal: this.modalEl,
 			input: this.inputEl,
+			scope: this.scope,
+			busy: () => !!this.actPanel,
 			key: (a) => this.lab(a),
 			helpKey: () => this.helpKey(),
 			has: () => ({
