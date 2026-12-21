@@ -187,6 +187,20 @@ describe("help for the search syntax", () => {
 		expect(helping()).toBe(false);
 	});
 
+	it("the Help hint is one hint from keystroke to keystroke: made again only when its words change", () => {
+		const m = open(rig().host);
+		const help = (m as unknown as { help: { entry(): unknown } }).help;
+		const first = help.entry();
+		type(m, "kitchen");
+		expect(help.entry()).toBe(first);
+		m.tapped("Control");
+		const open2 = help.entry();
+		expect(open2).not.toBe(first);
+		expect((open2 as string[])[1]).toBe("Close help");
+		m.tapped("Control");
+		expect((help.entry() as string[])[1]).toBe("Help");
+	});
+
 	it("preview off: help takes the list's place, ‹ Results goes back, and Try goes back to the results", () => {
 		const { host, setPreview } = rig();
 		setPreview(false);

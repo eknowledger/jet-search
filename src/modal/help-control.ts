@@ -59,6 +59,10 @@ export class HelpControl {
 	private pane: HelpPane | null = null;
 	private tip: TipLine | null = null;
 	private keysOn = false;
+	/** The Help hint as last given, its key (fixed for one window) and its click. */
+	private hint: Hint | null = null;
+	private key: string | null = null;
+	private readonly toggleRun = (): void => this.toggle();
 
 	constructor(private readonly w: HelpWindow) {}
 
@@ -185,9 +189,14 @@ export class HelpControl {
 		};
 	}
 
-	/** Help's entry at the end of the usual hints; a click on it opens (or closes) help. */
+	/**
+	 * Help's entry at the end of the usual hints; a click on it opens (or closes) help. The same hint is given
+	 * back while its words stay the same, so a keystroke makes none (the key is fixed for one window).
+	 */
 	entry(): Hint {
-		return [this.w.helpKey(), this.shown ? "Close help" : "Help", () => this.toggle()];
+		const label = this.shown ? "Close help" : "Help";
+		if (this.hint?.[1] !== label) this.hint = [(this.key ??= this.w.helpKey()), label, this.toggleRun];
+		return this.hint;
 	}
 
 	/** The tip for the piece at the caret, when it is on. */

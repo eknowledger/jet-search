@@ -2372,7 +2372,8 @@ export class JetModal extends Modal {
 		// Help, last: a click on it opens it too.
 		const entry = !this.ac ? this.help?.entry() : undefined;
 		// The same hints as already shown: nothing to draw again (and a bar that was slid stays where it is).
-		const sig = [...hints, ...(entry ? [entry] : [])].map((h) => `${h[0]}\u0000${h[1]}`).join("\u0001");
+		let sig = hints.map((h) => `${h[0]}\u0000${h[1]}`).join("\u0001");
+		if (entry) sig += `\u0001${entry[0]}\u0000${entry[1]}`;
 		if (sig === this.footSig) return;
 		this.footSig = sig;
 		this.showHints(hints, true, entry);
