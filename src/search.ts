@@ -14,7 +14,8 @@ import type { Entry, Sort } from "./modal/jet-modal";
 import { type MetaField, type MetaHit, MetaIndex, type MetaNote } from "./tier0/meta";
 import { type NameHit, NameIndex } from "./tier0/names";
 import { foldWord } from "./tier0/fold";
-import { NORMAL, rankedIn, type Ranks } from "./pins/ranks";
+import { rankedIn, type Ranks } from "./pins/ranks";
+import { correctedChip, correctedWays } from "./corrected";
 
 /**
  * The text as names are matched against it: `-word` taken out (and names holding it
@@ -111,6 +112,32 @@ const EXCERPT_ROWS = 24;
 const MAX_META = 20;
 /** Frontmatter keys Tier 0 already covers (aliases, tags) or that say nothing (position, styling). */
 const SKIP_PROPERTIES = new Set(["aliases", "alias", "tags", "tag", "cssclasses", "cssclass", "position"]);
+
+/** Name hits by score alone. */
+const byScore = (a: NameHit, b: NameHit): number => b.score - a.score;
+
+/** Name hits in the names' own order: the name or alias as typed first, then score, the shorter text, the lower id. */
+const nameOrder = (a: NameHit, b: NameHit): number =>
+	Number(b.exact) - Number(a.exact) || b.score - a.score || a.text.length - b.text.length || a.id - b.id;
+
+/**
+ * Name hits of several matchings, the best of each note kept (by `order`), best first; with pins and lower
+ * ranks, a note's group (`group`) first.
+ */
+const bestNames = (
+	lists: readonly NameHit[][],
+	order: (a: NameHit, b: NameHit) => number,
+	group?: (h: NameHit) => number,
+): NameHit[] => {
+	const best = new Map<number, NameHit>();
+	for (const list of lists)
+		for (const h of list) {
+			const had = best.get(h.id);
+			if (!had || order(h, had) < 0) best.set(h.id, h);
+		}
+	const hits = [...best.values()];
+	return hits.sort(group ? (a, b) => group(a) - group(b) || order(a, b) : order).slice(0, 40);
+};
 
 /** Every marked span of a name is a whole word of it ("Climate" in "Climate report", not "Clim"). */
 const wholeWords = (text: string, ranges: ReadonlyArray<readonly [number, number]>): boolean =>
@@ -263,13 +290,15 @@ export class Search {
 		if (chipQuery) cur.slots = slotCount(chipQuery);
 		// Still being built in slices (a large vault on a phone): the worker's list comes alone, and the
 		// names join it when they are ready.
-		let tier0 = worded.length
-			? this.chipNames(names, nq.text, worded, named, rank)
-			: (names?.match(nq.text, {
-					limit: 40,
-					allow: allowed || nq.excluded.size ? named : undefined,
-					...(rank ? { rank } : {}),
-				}) ?? []);
+		const namesFor = (t: string, choices: readonly EitherChip[] = worded): NameHit[] =>
+			worded.length
+				? this.chipNames(names, t, choices, named, rank)
+				: (names?.match(t, {
+						limit: 40,
+						allow: allowed || nq.excluded.size ? named : undefined,
+						...(rank ? { rank } : {}),
+					}) ?? []);
+		let tier0 = namesFor(nq.text);
 		// Title only means names alone: headings and properties are left out too.
 		const meta = titleOnly ? [] : this.metaHits(nq.text, allowed);
 		const now = Date.now();
@@ -356,6 +385,24 @@ export class Search {
 			}
 			const t2 = performance.now();
 			if (reply.broken) void this.feeder.recover();
+			// A word searched as another (a wrong first letter): the names the corrected words match too, guesses
+			// the list names (so kept with the names, not marked as typed).
+			if (reply.fixes?.length) {
+				const fixes = reply.fixes;
+				const chipsFixed = worded.map((c) => correctedChip(c, fixes));
+				const chipsTo = chipsFixed.flatMap((c) => c.to);
+				// A name the letters as typed match too keeps that (it is no guess), with the correction's better score.
+				const sure = new Set(tier0.filter((h) => !h.near).map((h) => h.id));
+				const fixedNames = (w: { text: string; to: readonly string[] }): NameHit[] =>
+					namesFor(
+						w.text,
+						chipsFixed.map((c) => c.chip),
+					).map((h): NameHit => (sure.has(h.id) ? h : { ...h, near: true, fixed: [...w.to, ...chipsTo] }));
+				const ways = correctedWays(nq.text, fixes);
+				// Only a chip's choice corrected: the text as typed, with the corrected chips.
+				if (!ways.length && worded.length) ways.push({ text: nq.text, to: [] });
+				tier0 = bestNames([tier0, ...ways.map(fixedNames)], nameOrder, this.groupOf(rank));
+			}
 			if (checking) {
 				const hits = await filterPhrases(reply.hits, phrases, (p) => this.read(p), choicePhrases);
 				if (this.current?.text !== text) {
@@ -460,24 +507,23 @@ export class Search {
 				}
 			ways = next;
 		}
-		const best = new Map<number, NameHit>();
-		for (const w of ways) {
-			// The chips' words are whole; the text's last word is still being typed, unless it ends in a space.
-			const q = text.trim() ? `${w.words.join(" ")} ${text}` : `${w.words.join(" ")} `;
-			if (!q.trim()) continue;
-			const allow = (id: number): boolean => named(id) && w.sets.every((s) => s.has(this.pathOf.get(id) ?? ""));
-			for (const h of names.match(q, { limit: 40, allow, ...(rank ? { rank } : {}) })) {
-				const had = best.get(h.id);
-				if (!had || h.score > had.score) best.set(h.id, h);
-			}
-		}
-		const hits = [...best.values()];
-		const group = (h: NameHit): number => (rank ? rank(this.pathOf.get(h.id) ?? "") : NORMAL);
-		return (
-			rank
-				? hits.sort((a, b) => group(a) - group(b) || b.score - a.score)
-				: hits.sort((a, b) => b.score - a.score)
-		).slice(0, 40);
+		return bestNames(
+			ways.map((w) => {
+				// The chips' words are whole; the text's last word is still being typed, unless it ends in a space.
+				const q = text.trim() ? `${w.words.join(" ")} ${text}` : `${w.words.join(" ")} `;
+				if (!q.trim()) return [];
+				const allow = (id: number): boolean =>
+					named(id) && w.sets.every((s) => s.has(this.pathOf.get(id) ?? ""));
+				return names.match(q, { limit: 40, allow, ...(rank ? { rank } : {}) });
+			}),
+			byScore,
+			this.groupOf(rank),
+		);
+	}
+
+	/** A name hit's group by the pins and lower ranks, when they rank the list. */
+	private groupOf(rank: ((path: string) => number) | undefined): ((h: NameHit) => number) | undefined {
+		return rank ? (h) => rank(this.pathOf.get(h.id) ?? "") : undefined;
 	}
 
 	/** Nothing to search (the window closed, or its box was emptied): nothing kept live, nothing of it kept. */
@@ -813,9 +859,15 @@ export class Search {
 		// A word that is rare here puts the notes that hold it before names and folders that only come close
 		// (another form of the word, a near spelling, a folder called that); a name equal to it stays first.
 		const later: NameHit[] = [];
+		// A word searched as another: the corrections each note holds, for the line (a title row's from its note).
+		const held = reply?.fixes?.length ? new Map(reply.hits.map((h) => [h.path, h.fixes] as const)) : null;
+		const fixesOf = (path: string, h?: NameHit): { fixes?: readonly string[] } => {
+			const f = held?.get(path) ?? h?.fixed;
+			return f?.length ? { fixes: f } : {};
+		};
 		for (const h of tier0) {
 			// A title that is a guess (scattered letters, a near spelling) goes after the text rows.
-			if ((reply?.rare && !h.exact) || (h.near && (reply?.hits.length ?? 0) > 0)) {
+			if ((reply?.rare && !h.exact) || (h.near && !h.fixed && (reply?.hits.length ?? 0) > 0)) {
 				later.push(h);
 				continue;
 			}
@@ -830,6 +882,7 @@ export class Search {
 					hit: { terms: reply?.terms ?? [] },
 					...((h.exact || wholeWords(h.text, h.ranges)) && !h.near ? { asTyped: true } : {}),
 					...(h.near ? { near: true } : {}),
+					...(held ? fixesOf(file.path, h) : {}),
 				}),
 			);
 			if (titles.length >= MAX_TITLES) break;
@@ -855,6 +908,7 @@ export class Search {
 					...(h.matched > 0 && h.exact >= h.matched ? { asTyped: true } : {}),
 					...(h.edits > 0 ? { near: true } : {}),
 					...(h.matched < queryWords ? { partial: true } : {}),
+					...(h.fixes ? { fixes: h.fixes } : {}),
 					...(ex?.reason ? { reasons: [...this.reasons(h.path), ex.reason] } : {}),
 				}),
 			);
@@ -871,6 +925,7 @@ export class Search {
 					badge: h.field === "alias" ? h.text : h.field === "path" ? "path" : undefined,
 					hit: { terms: reply?.terms ?? [] },
 					...(h.near ? { near: true } : {}),
+					...(held ? fixesOf(file.path, h) : {}),
 				}),
 			);
 		}
@@ -884,9 +939,13 @@ export class Search {
 				this.item(file, now, { excerpt: { text: m.field.text, marks: m.marks, more: 0 }, hit: { terms: [] } }),
 			);
 		}
+		// A word searched as another: what the search corrected, on the first header (the window makes the line).
+		const corrected = reply?.fixes?.length
+			? { corrected: { text: this.current?.text ?? "", fixes: reply.fixes } }
+			: {};
 		if (!titles.length)
-			return text.length ? [{ type: "header", label: "Results", count: text.length }, ...text] : [];
-		const out: Entry[] = [{ type: "header", label: "Titles", count: titles.length }, ...titles];
+			return text.length ? [{ type: "header", label: "Results", count: text.length, ...corrected }, ...text] : [];
+		const out: Entry[] = [{ type: "header", label: "Titles", count: titles.length, ...corrected }, ...titles];
 		if (text.length) out.push({ type: "header", label: "In text", count: text.length }, ...text);
 		return out;
 	}

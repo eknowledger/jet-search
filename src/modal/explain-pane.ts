@@ -374,6 +374,7 @@ export class ExplainPane {
 				const td = tr.createEl("td");
 				if (c.pill) td.createSpan({ cls: `jet-ex-pill is-${c.pill}`, text: c.text });
 				else td.setText(c.text);
+				if (c.note) td.createDiv({ cls: "jet-ex-cnote", text: c.note });
 			}
 		}
 	}

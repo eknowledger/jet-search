@@ -492,7 +492,7 @@ The flow is the order of the code in `query`. Everything per note is a lookup in
 | TYPO2 | a whole term two edits away, word of 9 letters or more | `TYPO2` = 0.35 | 2 | same |
 | FUZZY_PREFIX | the last word, 4 letters or more, a longer term that starts within one edit of it, and no whole term was found by TYPO1 or TYPO2 | `FUZZY_PREFIX` = 0.4 | 1 | `FUZZY_LIMIT` = 200 |
 
-The weights order the kinds: the word as typed, then its forms, then compounds, then a corrected spelling. The typo walk (`typoMatches` in `src/engine/typos.ts`) is a Damerau edit distance (optimal string alignment) computed down the sorted term list. Neighbouring terms share the table rows of their common prefix, a row whose smallest value is over budget skips every term with that prefix, and the first letter must match. It costs no memory and no extra index. The budget comes from `typoBudget`:
+The weights order the kinds: the word as typed, then its forms, then compounds, then a corrected spelling. The typo walk (`typoMatches` in `src/engine/typos.ts`) is a Damerau edit distance (optimal string alignment) computed down the sorted term list. Neighbouring terms share the table rows of their common prefix, a row whose smallest value is over budget skips every term with that prefix, and the first letter must match. It costs no memory and no extra index. A word that then finds no live note at all, in any of these ways, is walked once more over the terms of every other first letter (`firstLetter: "other"`, from `expandFirstLetter`); see the first-letter fallback below. The budget comes from `typoBudget`:
 
 | Word length (code points) | Edits allowed |
 |---|---:|
@@ -500,7 +500,13 @@ The weights order the kinds: the word as typed, then its forms, then compounds, 
 | 4 to 8 | 1 |
 | 9 or more | 2 |
 
-Two consequences to remember: a typo in the first letter is never corrected in the full-text index (`kitchen` typed `bitchen` finds nothing by typo), and a word of three letters is only ever exact, prefix or a word form.
+Two consequences to remember: a typo in the first letter is corrected only by the fallback below, and a word of three letters is only ever exact, prefix or a word form.
+
+##### The first-letter fallback
+
+A word of 4 letters or more that finds no live note as typed, as a prefix, as another form, as a compound part or as a typo is tried with its first letter wrong: replaced (`bitchen` → kitchen), missing (`itchen`), extra (`skitchen`) or swapped with the second (`iktchen`). It is the same walk over the terms of every other first letter, within the word's usual budget, the first letter's edit one of it. A word that finds something never runs it, so typing costs nothing more; it runs once per word and segment for each search. Not for the scripts typos skip (Chinese, Japanese, Thai, Lao, Khmer, Burmese), nor for Arabic and Hebrew, where a short root word with its first letter changed is another real word (`firstLetterTypos`).
+
+A whole term found counts as `TYPO1` or `TYPO2`. For the word being typed, the corrected word's longer terms count as `FUZZY_PREFIX`, as typing the corrected word would find them; with no whole term near, the terms that start within one edit of it. Each term carries what it was found as (`fix`), and the query result lists the corrections the listed notes hold, each note counted once for the one it holds best, most notes first (`fixes`); each hit names the ones it holds (`Hit.fixes`). The list's first header says *Searched for* them (`src/corrected.ts`), made by the window from the rows it lists (`searchedOf` in `src/modal/searched.ts`), so a row left out later (a guess beside a word found as typed, a note beside a file that holds the word) takes its correction off the line, and with none left there is no line. The names are matched again with each correction in place of the word (a chip's choice too). Those names and the notes keep their typo: they are guesses (`near`), left out beside a row with every word as typed, but the names stay under *Titles*, as the header names the correction. A correction inside an either-or choice is a guess beside another choice found as typed, as any typo is there, so its rows go and the line with them. A word inside an either-or choice or brackets is one of the query's words like any other, so only that word takes the fallback, and pins and lower ranks order its notes and names as they order any others (the names matched again keep their group first, `bestNames`). Explain says the word *bitchen → kitchen* and *a typo of its first letter*. The files index does not run it.
 
 ##### The typo gate: TYPOS_BELOW
 
@@ -907,7 +913,7 @@ A query is split on whitespace and each word folded with `foldWord`. Every word 
 | Prefix | `PREFIX` 300 | Contiguous, from a word start, but the name's word goes on after the typed letters | `lant` on *Lantern festival* |
 | Substring | `SUBSTRING` 200 | Contiguous, but inside a word (not at a word start) and not across a token boundary | `ern` in *Lantern* |
 | Fuzzy | `FUZZY` 100 | The letters appear in order, the first at a word start (`fuzzy()`). Each later letter continues the run, starts a word, or skips at most `MAX_GAP` (3) letters. Word-start pieces earn a bonus, gaps cost `GAP_OPEN` 6 plus `GAP_EXT` 1 per letter, runs earn `RUN` 3 per letter | `jtrip` on *Japan Trip 2027* (initials) |
-| Typo | `TYPO` 0 | Within `typoBudget` edits of a word of the text: none under 4 letters, 1 for 4 to 8, 2 for 9 or more. The first letter is fixed. A prefix is allowed one edit | `lanern` on *Lantern* |
+| Typo | `TYPO` 0 | Within `typoBudget` edits of a word of the text: none under 4 letters, 1 for 4 to 8, 2 for 9 or more. The first letter is fixed (a word the notes index finds nothing for is matched again as its first-letter correction: [the first-letter fallback](#the-first-letter-fallback)). A prefix is allowed one edit | `lanern` on *Lantern* |
 
 Order inside the same tier comes from position: a match starting late in the text loses 0.5 per unit up to 40 units (`late`), a match that crosses a token boundary loses 4 per boundary. A final preference applies across notes (`worse`): exact beats everything, then score, then shorter text, then lower id.
 
@@ -3241,7 +3247,7 @@ What Jet does not do, and what is not yet verified. Where a number is known, it 
 |---|---|
 | The notes index holds notes only | Only Markdown notes are gathered (`getMarkdownFiles`). PDFs, Office files, pictures and the rest are searched only with Files on, in their own index (6.16, 15.4). |
 | Other frontmatter properties are not words | Only aliases and tags are indexed from the frontmatter; the body starts after it. |
-| A typo in the first letter is never corrected in the full-text index | The typo walk requires the same first letter. `bitchen` does not find `kitchen` there. |
+| A typo in the first letter is corrected only when the word finds nothing | The typo walk requires the same first letter; another one is tried only for a word that finds no note otherwise, and not in the files index, nor in the scripts typos skip, nor in Arabic and Hebrew. |
 | Words of three letters or fewer take no typos | `typoBudget` gives 0 under 4 letters. |
 | A word read as a stem plus a suffix | `docs/benchmarks.md`: `planly` (meant `plainly`) lists the `plan` notes because `-ly` reads as an ending, while Omnisearch goes to the note with the word. A fix that handled it broke two other searches, so it is not in. |
 | Neighbours as close as the typo | `seeting` (meant `setting`) and `gramar` (meant `grammar`) are as near to other terms (`meeting`, names about languages); Jet misses both, as Omnisearch does. |

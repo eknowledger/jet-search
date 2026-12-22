@@ -22,6 +22,8 @@ import { type Candidate, ExplainPane, type Mode as ExplainMode } from "./explain
 import { highlight } from "./format";
 import { closeness } from "../answers/show";
 import { themeMark } from "./theme-mark";
+import type { Corrected, SearchedPart } from "../corrected";
+import { drawSearched, searchedOf, withSearched } from "./searched";
 import {
 	type FileItem,
 	type FilesLayout,
@@ -53,6 +55,10 @@ export type Entry =
 			/** The count in words: "3 files" (`file`), "2 so far" (`so far`); a plain number when absent. */
 			unit?: "file" | "so far";
 			note?: string;
+			/** A word was searched as another: what the search corrected (the line is made from it and the rows). */
+			corrected?: Corrected;
+			/** Set by the window: what the search was for, after the note. */
+			searched?: readonly SearchedPart[];
 			sort?: string;
 			/** A label only (the suggestions' "Try instead"): no scope note, no sort control. */
 			plain?: boolean;
@@ -88,6 +94,8 @@ export type Entry =
 			asTyped?: boolean;
 			/** Found only by a near spelling of a word: left out of the list when a row holds the words as typed. */
 			near?: boolean;
+			/** The corrections it holds, of the words searched with another first letter. */
+			fixes?: readonly string[];
 			/** Holds only some of the query's words: left out when another row holds them all. */
 			partial?: boolean;
 			/** Why it matched beyond the text: "type = status-report", "via project", "summary". */
@@ -995,6 +1003,7 @@ export class JetModal extends Modal {
 			this.answersShown = answers;
 			this.drawBanner();
 		}
+		const searched = searchedOf(entries);
 		const both = searching && this.meaningNow.mode === "both" && !answers;
 		// Pins and lower ranks, when there are some: in every order, or in Best match only.
 		const pins = searching ? this.host.pins : undefined;
@@ -1015,6 +1024,7 @@ export class JetModal extends Modal {
 		const h = entries.findIndex((e) => e.type === "header" && !e.plain);
 		const first = entries[h];
 		if (note && first?.type === "header") entries = entries.map((e, i) => (i === h ? { ...first, note } : e));
+		entries = withSearched(entries, searched);
 		// The switch (words, meaning, both) on the first header, whenever meaning has a part or is offered.
 		const sw = this.host.meaning?.available() && (this.meaningNow.on || this.meaningNow.offered);
 		const hw = entries.findIndex((e) => e.type === "header");
@@ -3236,6 +3246,7 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 			el.createSpan({ cls: "jet-lowl", text: e.label, attr: { title: e.label } });
 		} else el.createSpan({ text: e.label });
 		if (e.note) el.createSpan({ cls: "jet-hscope", text: `· ${e.note}` });
+		if (e.searched) drawSearched(el, e.searched);
 		if (e.switch) {
 			// Words, meaning or both, one click away; ⌘J (your key) moves to the next.
 			const seg = el.createSpan({

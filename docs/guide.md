@@ -75,9 +75,12 @@ matched and its words marked. The preview shows the note at that line.
 ![Ranked full text with excerpts](media/full-text.webp)
 
 ### Typos in the text
-`restik backup` finds the notes about *restic*.
+`restik backup` finds the notes about *restic*. A wrong first letter too, when the word finds nothing
+else: `bitchen` finds *kitchen*, and the list's header says *Searched for kitchen* while it does.
 
 ![Typos in the text](media/text-typos.webp)
+
+![A wrong first letter, searched for as the word it was meant to be](media/first-letter.webp)
 
 ### Word forms
 `planted` finds *planting* and *plants*: words meet their other forms, in every language Jet stems

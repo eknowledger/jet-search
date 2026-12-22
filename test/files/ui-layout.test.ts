@@ -13,6 +13,7 @@ import {
 	subRows,
 } from "../../src/files/ui/layout";
 import { rankRows } from "../../src/modal/ranked";
+import { searchedOf } from "../../src/modal/searched";
 import { Ranks } from "../../src/pins/ranks";
 
 const note = (name: string): Extract<Entry, { type: "item" }> => ({
@@ -164,6 +165,56 @@ describe("where files appear", () => {
 		const out = composeResults({ notes, files, layout: "list", phase: "ready", filesOnly: false });
 		expect(keys(out)).toEqual(["LINE", "header", "n:A.md", "n:x.pdf", "n:B.md", "n:y.docx"]);
 		expect(out[1]).toMatchObject({ label: "Results", count: 4 });
+	});
+
+	it("keeps the notes' corrections on the first notes header, in a list and in blocks, and the line with a row", () => {
+		const corrected = { text: "bitchen", fixes: [{ word: "bitchen", to: ["kitchen"] }] };
+		const with2: Entry[] = [
+			{ type: "header", label: "Titles", count: 1, corrected },
+			{ ...note("A"), near: true, fixes: ["kitchen"] },
+			{ type: "header", label: "In text", count: 1 },
+			{ ...note("B"), fixes: ["kitchen"] },
+		];
+		const list = composeResults({ notes: with2, files, layout: "list", phase: "ready", filesOnly: false });
+		expect(list[1]).toMatchObject({ label: "Results", corrected });
+		expect(searchedOf(list)).toEqual([{ text: "kitchen", fix: true }]);
+		// A file holds the word as typed: the guessed title row goes, and its header with it; the line moves on.
+		const typed = [{ ...file("x.pdf"), asTyped: true }];
+		const block = composeResults({ notes: with2, files: typed, layout: "block", phase: "ready", filesOnly: false });
+		const heads = block.filter((e) => e.type === "header");
+		expect(heads.map((h) => [h.type === "header" && h.label, h.type === "header" && !!h.corrected])).toEqual([
+			["In text", true],
+			["Files", false],
+		]);
+		expect(searchedOf(block)).toEqual([{ text: "kitchen", fix: true }]);
+	});
+
+	it("says no Searched for line once every row that held the correction goes for a file with the word as typed", () => {
+		const corrected = { text: "bitchen", fixes: [{ word: "bitchen", to: ["kitchen"] }] };
+		const guessed: Entry[] = [
+			{ type: "header", label: "Results", count: 2, corrected },
+			{ ...note("A"), near: true, fixes: ["kitchen"] },
+			{ ...note("B"), near: true, fixes: ["kitchen"] },
+		];
+		const typed = [{ ...file("x.pdf"), asTyped: true }];
+		for (const layout of ["block", "list"] as const) {
+			const out = composeResults({ notes: guessed, files: typed, layout, phase: "ready", filesOnly: false });
+			expect([layout, keys(out).filter((k) => k.endsWith(".md"))]).toEqual([layout, []]);
+			expect([layout, searchedOf(out) ?? null]).toEqual([layout, null]);
+		}
+	});
+
+	it("keeps the guessed notes when the only row as typed is a file with some of the words", () => {
+		const guessed: Entry[] = [
+			{ type: "header", label: "Results", count: 2 },
+			{ ...note("A"), near: true },
+			{ ...note("B"), near: true },
+		];
+		const some = [{ ...file("x.pdf"), asTyped: true, partial: true }];
+		for (const layout of ["block", "list"] as const) {
+			const out = composeResults({ notes: guessed, files: some, layout, phase: "ready", filesOnly: false });
+			expect([layout, keys(out).filter((k) => k.startsWith("n:"))]).toEqual([layout, ["n:A.md", "n:B.md"]]);
+		}
 	});
 
 	it("files only: one Results block, no Files line; searching and none said in the list", () => {

@@ -2,8 +2,10 @@ import { noTypos } from "./analyzer";
 import {
 	COMPOUND_LANGS,
 	type EngineConfig,
+	type Expansion,
 	exactTerm,
 	expand,
+	expandFirstLetter,
 	markTerms,
 	rootGroup,
 	weightIn,
@@ -15,7 +17,7 @@ import { FIELDS } from "./fields";
 import { type Either, type Query, slotCount } from "./query";
 import { B_BODY, buildSegment, K1, type MergePart, mergeSegments, Segment } from "./segment";
 import { STEMMERS, stemmable } from "./stem";
-import { typoMatches } from "./typos";
+import { firstLetterTypos, typoMatches } from "./typos";
 
 /** One result: the note, its score, how many query words it matched, and its typo edits in total. */
 /** `exact`: the query words the note holds as typed (or, typed with the article, the bare Arabic word). */
@@ -31,6 +33,8 @@ export type Hit = {
 	 */
 	picked?: number;
 	choices?: number;
+	/** The corrections the note holds, one for each word searched with another first letter that it has. */
+	fixes?: string[];
 };
 export type QueryResult = {
 	hits: Hit[];
@@ -39,7 +43,15 @@ export type QueryResult = {
 	left?: string[];
 	/** Every word of the query is spelled exactly in only one or two notes (those notes come first). */
 	rare?: boolean;
+	/**
+	 * The words that found nothing and were searched with another first letter instead, in the query's order:
+	 * what each was searched as (the corrected word, or the corrected start of the word being typed), the one
+	 * in the most notes first. Only corrections that found a note.
+	 */
+	fixes?: Fix[];
 };
+/** A word searched as other words: `bitchen` as kitchen. */
+export type Fix = { word: string; to: string[] };
 export type QueryOptions = {
 	limit?: number;
 	now?: number;
@@ -362,12 +374,7 @@ export class JetEngine implements SearchEngine {
 		const terms = new Set<string>();
 		const candidates: Candidate[] = [];
 		const left: string[] = [];
-		// Each word's own expansions in every part, and in how many notes they occur (for TYPOS_BELOW).
-		const isLast = (i: number): boolean => q.lastIsPrefix && i === n - 1;
-		const own = parts.map((part) =>
-			q.words.map((w, i) => expand(part.seg.table, w, isLast(i), this.config, false, wordLimits(q, w))),
-		);
-		const typos = q.words.map((_, i) => this.liveNotes(parts, own, i) < TYPOS_BELOW);
+		const { all: words, fixed } = this.searched(parts, q);
 		const rare = q.words.map((w) => {
 			let notes = 0;
 			for (const { seg } of parts) {
@@ -377,6 +384,8 @@ export class JetEngine implements SearchEngine {
 			return notes > 0 && notes < TYPOS_BELOW;
 		});
 		const plan = q.either ? this.eitherPlan(q.either, n, parts.length, opts.sets ?? []) : null;
+		// Per word searched with another first letter, per part: the correction each note holds best.
+		const fixAt: Array<Map<Part, Map<number, string>> | undefined> = [];
 		for (const [p, part] of parts.entries()) {
 			const { seg, dead, scratch: s } = part;
 			s.q++;
@@ -384,13 +393,12 @@ export class JetEngine implements SearchEngine {
 			const bits = plan ? (s.bits ??= chipBits(seg.docCount)) : null;
 			const avgBody = seg.averages[FIELDS.length] as number;
 			for (let i = 0; i < n; i++) {
-				const word = q.words[i] as string;
 				const bit = plan ? (plan.wordBit[i] as number) : 0;
 				s.w++;
 				const touchedW: number[] = [];
-				const exps = typos[i]
-					? expand(seg.table, word, isLast(i), this.config, true, wordLimits(q, word))
-					: (own[p]?.[i] ?? []);
+				const exps = words[p]?.[i] ?? [];
+				let fixes: Map<number, string> | null = null;
+				if (fixed[i]) (fixAt[i] ??= new Map()).set(part, (fixes = new Map()));
 				for (const x of exps) {
 					const term = seg.terms[x.t] as string;
 					const df = (seg.df[x.t] as number) + this.otherDf(seg, term);
@@ -461,9 +469,11 @@ export class JetEngine implements SearchEngine {
 							s.bestEdits[doc] = x.e;
 							s.wInName[doc] = 0;
 							touchedW.push(doc);
+							if (fixes && x.fix !== undefined) fixes.set(doc, x.fix);
 						} else if (c > (s.best[doc] as number)) {
 							s.best[doc] = c;
 							s.bestEdits[doc] = x.e;
+							if (fixes && x.fix !== undefined) fixes.set(doc, x.fix);
 						}
 					}
 				}
@@ -588,6 +598,7 @@ export class JetEngine implements SearchEngine {
 			if (rank) c.group = rank(c.part.path(c.d));
 			top.push(c);
 		}
+		const fixes = fixList(q.words, fixAt, pool);
 		return {
 			hits: top.sorted().map((c) => ({
 				path: c.part.path(c.d),
@@ -596,11 +607,59 @@ export class JetEngine implements SearchEngine {
 				edits: c.edits,
 				exact: c.exact,
 				...(plan ? { picked: c.picked >>> 0, choices: c.choices } : {}),
+				...(fixAt.length ? heldFixes(fixAt, c) : {}),
 			})),
 			terms: markTerms(q, [...terms]),
 			rare: rare.every(Boolean),
 			...(left.length ? { left } : {}),
+			...(fixes.length ? { fixes } : {}),
 		};
+	}
+
+	/**
+	 * What each word is searched as, per part: its own expansions (exact, prefixes, word forms, compounds),
+	 * with typos when it is in fewer than TYPOS_BELOW notes, and, when even those find no note, its typos with
+	 * another first letter (`fixed`). The query and the explanation read words through here alike.
+	 */
+	private searched(parts: Part[], q: Query): { all: Expansion[][][]; typos: boolean[]; fixed: boolean[] } {
+		const n = q.words.length;
+		const isLast = (i: number): boolean => q.lastIsPrefix && i === n - 1;
+		// Each word's own expansions in every part, and in how many notes they occur (for TYPOS_BELOW).
+		const all = parts.map((part) =>
+			q.words.map((w, i) => expand(part.seg.table, w, isLast(i), this.config, false, wordLimits(q, w))),
+		);
+		const typos = q.words.map((_, i) => this.liveNotes(parts, all, i) < TYPOS_BELOW);
+		const fixed = q.words.map(() => false);
+		for (const [i, w] of q.words.entries()) {
+			if (!typos[i]) continue;
+			for (const [p, part] of parts.entries())
+				(all[p] as Expansion[][])[i] = expand(
+					part.seg.table,
+					w,
+					isLast(i),
+					this.config,
+					true,
+					wordLimits(q, w),
+				);
+			// Found nothing in any of those ways: its first letter may be the typo.
+			if (!firstLetterTypos(w) || this.finds(parts, all, i)) continue;
+			fixed[i] = true;
+			for (const [p, part] of parts.entries())
+				(all[p] as Expansion[][])[i] = expandFirstLetter(part.seg.table, w, isLast(i));
+		}
+		return { all, typos, fixed };
+	}
+
+	/** Whether word `i`'s expansions reach a live note where they count (a word form only in its languages). */
+	private finds(parts: Part[], all: Expansion[][][], i: number): boolean {
+		for (const [p, { seg, dead }] of parts.entries())
+			for (const x of all[p]?.[i] ?? []) {
+				const counts = (d: number): boolean => !dead?.[d] && weightIn(x, seg.langs[d] as number) > 0;
+				for (let k = seg.metaOff[x.t] as number, end = seg.metaOff[x.t + 1] as number; k < end; k++)
+					if (counts(seg.metaDocs[k] as number)) return true;
+				if (seg.someBody(x.t, counts)) return true;
+			}
+		return false;
 	}
 
 	/**
@@ -670,10 +729,8 @@ export class JetEngine implements SearchEngine {
 			parts,
 			size: this.size,
 			typosBelow: TYPOS_BELOW,
-			expand: (seg: Segment, word: string, isLast: boolean, typos: boolean) =>
-				expand(seg.table, word, isLast, this.config, typos, wordLimits(q, word)),
+			searched: this.searched(parts, q),
 			exactTerm: (seg: Segment, word: string) => exactTerm(seg.table, word),
-			liveNotes: (own: Array<Array<Array<{ t: number }>>>, i: number) => this.liveNotes(parts, own, i),
 			locate: (p: string) => {
 				const at = this.ids.get(p);
 				if (at) return { p: this.segs.indexOf(at.s), d: at.d };
@@ -957,6 +1014,44 @@ const clearBits = (b: NonNullable<Scratch["bits"]>, d: number): void => {
 	b.words[d] = 0;
 	b.name[d] = 0;
 	b.sets[d] = 0;
+};
+
+/** The corrections note `c` holds, one for each corrected word it has (none: nothing said). */
+const heldFixes = (
+	fixAt: ReadonlyArray<ReadonlyMap<Part, ReadonlyMap<number, string>> | undefined>,
+	c: Candidate,
+): { fixes?: string[] } => {
+	const out: string[] = [];
+	for (const byPart of fixAt) {
+		const fix = byPart?.get(c.part)?.get(c.d);
+		if (fix !== undefined && !out.includes(fix)) out.push(fix);
+	}
+	return out.length ? { fixes: out } : {};
+};
+
+/**
+ * The corrections the listed notes hold, per word in the query's order, the one held by the most notes first
+ * (each note counted once, for the correction it holds best). Notes left out (excluded, outside the scope,
+ * without every word when some note has them all) do not count.
+ */
+const fixList = (
+	words: readonly string[],
+	fixAt: ReadonlyArray<ReadonlyMap<Part, ReadonlyMap<number, string>> | undefined>,
+	pool: readonly Candidate[],
+): Fix[] => {
+	const out: Fix[] = [];
+	for (const [i, byPart] of fixAt.entries()) {
+		if (!byPart) continue;
+		const counts = new Map<string, number>();
+		for (const c of pool) {
+			const fix = byPart.get(c.part)?.get(c.d);
+			if (fix !== undefined) counts.set(fix, (counts.get(fix) ?? 0) + 1);
+		}
+		if (!counts.size) continue;
+		const to = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([t]) => t);
+		out.push({ word: words[i] as string, to });
+	}
+	return out;
 };
 
 const ones = (x: number): number => {

@@ -1,5 +1,5 @@
 import { weightIn } from "./expand";
-import type { Hit, QueryOptions, QueryResult } from "./jet-engine";
+import type { Fix, Hit, QueryOptions, QueryResult } from "./jet-engine";
 import { type Query, slotCount } from "./query";
 import type { Segment } from "./segment";
 
@@ -10,8 +10,8 @@ import type { Segment } from "./segment";
  * The words of the answer are made elsewhere.
  */
 
-/** How a typed word reached an index term. */
-export type WordKind = "exact" | "prefix" | "form" | "typo";
+/** How a typed word reached an index term (`first`: a typo of its first letter, as it found nothing else). */
+export type WordKind = "exact" | "prefix" | "form" | "typo" | "first";
 
 export type WordFact = {
 	word: string;
@@ -25,6 +25,8 @@ export type WordFact = {
 	rare: boolean;
 	/** In the asked-about note: how it reached the word, and where. Null: no note asked about, or none of it. */
 	inNote: { kinds: WordKind[]; name: boolean; fields: boolean; body: number } | null;
+	/** It found nothing, so it was searched with another first letter: as these words, most notes first. */
+	fixed?: string[];
 };
 
 export type Factors = {
@@ -87,7 +89,7 @@ export type ExplainOptions = {
 	rank?: (path: string) => number;
 };
 
-type Expansion = { t: number; w: number; e: number; m: number; w0: number };
+type Expansion = { t: number; w: number; e: number; m: number; w0: number; fix?: string };
 type Part = { seg: Segment; dead: Uint8Array | null };
 
 /** What the engine lends: its parts and the lookups the query uses, so the two read the index the same way. */
@@ -95,10 +97,9 @@ export type Kit = {
 	parts: Part[];
 	size: number;
 	typosBelow: number;
-	expand: (seg: Segment, word: string, isLast: boolean, typos: boolean) => Expansion[];
+	/** What each word is searched as, per part, as the query reads it, and whether typos were tried. */
+	searched: { all: Expansion[][][]; typos: boolean[] };
 	exactTerm: (seg: Segment, word: string) => number;
-	/** In how many live notes word `i`'s own expansions occur (counted up to the typo limit). */
-	liveNotes: (own: Expansion[][][], i: number) => number;
 	/** Where a live note is: its part and its number there. */
 	locate: (path: string) => { p: number; d: number } | null;
 	query: (q: Query, opts: QueryOptions) => QueryResult;
@@ -107,6 +108,7 @@ export type Kit = {
 const DAY = 86_400_000;
 
 const kindOf = (seg: Segment, x: Expansion, exact: number, word: string, isLast: boolean): WordKind => {
+	if (x.fix !== undefined) return "first";
 	if (x.t === exact || (x.e === 0 && x.w >= 0.9)) return "exact";
 	if (x.e > 0) return "typo";
 	if (isLast && (seg.terms[x.t] as string).startsWith(word)) return "prefix";
@@ -136,6 +138,12 @@ const has = (seg: Segment, word: string, d: number, kit: Kit): boolean => {
 	return h.name || h.fields || h.body > 0;
 };
 
+/** What the search's list says a word was searched as, when it was searched with another first letter. */
+const fixedAs = (fixes: readonly Fix[] | undefined, word: string): { fixed?: string[] } => {
+	const to = fixes?.find((f) => f.word === word)?.to;
+	return to?.length ? { fixed: [...to] } : {};
+};
+
 /**
  * `path` null explains the search alone. The real query runs once with no cut, so the note's rank and score
  * are the ones a search gives.
@@ -145,14 +153,30 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 	const n = q.words.length;
 	const at = path !== null ? kit.locate(path) : null;
 	const isLast = (i: number): boolean => q.lastIsPrefix && i === n - 1;
-	const own = parts.map(({ seg }) => q.words.map((w, i) => kit.expand(seg, w, isLast(i), false)));
+	const { all, typos: tried } = kit.searched;
+	// The real list, uncut: what a search would show, and where the note stands in it; and what the words that
+	// found nothing were searched as, as the list says it.
+	const any = !!o.anyWord;
+	const sets = o.sets ? { sets: o.sets } : {};
+	const result = n
+		? kit.query(q, {
+				limit: Math.max(1, kit.size),
+				now: o.now,
+				allow: o.allow,
+				...(any ? { anyWord: true } : {}),
+				...sets,
+				...(o.rank ? { rank: o.rank } : {}),
+			})
+		: null;
+	const hits: Hit[] = result?.hits ?? [];
 	const words: WordFact[] = q.words.map((word, i) => {
-		const typos = kit.liveNotes(own, i) < kit.typosBelow;
+		const typos = tried[i] === true;
 		const seen: Record<WordKind, Set<number>> = {
 			exact: new Set(),
 			prefix: new Set(),
 			form: new Set(),
 			typo: new Set(),
+			first: new Set(),
 		};
 		let rareNotes = 0;
 		const found = new Set<WordKind>();
@@ -162,7 +186,7 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 		for (const [p, { seg, dead }] of parts.entries()) {
 			const exact = kit.exactTerm(seg, word);
 			if (exact >= 0) rareNotes += seg.df[exact] as number;
-			for (const x of kit.expand(seg, word, isLast(i), typos)) {
+			for (const x of all[p]?.[i] ?? []) {
 				const kind = kindOf(seg, x, exact, word, isLast(i));
 				// A language's word form counts only in notes of that language, as in the search.
 				const counts = (d: number): boolean => weightIn(x, seg.langs[d] as number) > 0;
@@ -191,26 +215,15 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 				prefix: seen.prefix.size,
 				form: seen.form.size,
 				typo: seen.typo.size,
+				first: seen.first.size,
 			},
 			typos,
 			rare: rareNotes > 0 && rareNotes < kit.typosBelow,
 			inNote: at && found.size ? { kinds: [...found], name, fields, body } : null,
+			...fixedAs(result?.fixes, word),
 		};
 	});
 
-	// The real list, uncut: what a search would show, and where the note stands in it.
-	const any = !!o.anyWord;
-	const sets = o.sets ? { sets: o.sets } : {};
-	const hits: Hit[] = n
-		? kit.query(q, {
-				limit: Math.max(1, kit.size),
-				now: o.now,
-				allow: o.allow,
-				...(any ? { anyWord: true } : {}),
-				...sets,
-				...(o.rank ? { rank: o.rank } : {}),
-			}).hits
-		: [];
 	// A chip counts once, whichever of its choices a note has.
 	const slots = slotCount(q);
 	const withAll = hits.filter((h) => h.matched === slots).length;

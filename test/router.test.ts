@@ -67,6 +67,29 @@ describe("worker router", () => {
 		expect([...asked].sort()).toEqual(["Kiosk.md", "Long minutes.md", "Walnut ledger.md"]);
 	});
 
+	it("says which words it searched for with another first letter", async () => {
+		const r = new Router(() => memoryStore(), timers);
+		await r.handle({ op: "open", vaultId: "v1", stemming: ["en"] });
+		await r.handle({ op: "batch", notes: [raw("Floor tiles.md", "The kitchen floor tiles.")], last: true });
+		const reply = (await r.handle({
+			op: "query",
+			seq: 1,
+			text: "bitchen tiles ",
+			limit: 50,
+			now: 0,
+		})) as QueryReply;
+		expect(reply.hits.map((h) => h.path)).toEqual(["Floor tiles.md"]);
+		expect(reply.fixes).toEqual([{ word: "bitchen", to: ["kitchen"] }]);
+		const plain = (await r.handle({
+			op: "query",
+			seq: 2,
+			text: "kitchen tiles ",
+			limit: 50,
+			now: 0,
+		})) as QueryReply;
+		expect(plain.fixes).toBeUndefined();
+	});
+
 	it("builds in batches, saves on the last one, and loads it next time", async () => {
 		const store = memoryStore();
 		const r = new Router(() => store, timers);

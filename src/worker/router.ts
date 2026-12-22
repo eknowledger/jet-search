@@ -294,6 +294,7 @@ export class Router {
 			terms: r.terms,
 			rare: r.rare,
 			...(r.left ? { left: r.left } : {}),
+			...(r.fixes ? { fixes: r.fixes } : {}),
 			ms: performance.now() - t0,
 		};
 	}

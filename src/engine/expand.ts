@@ -3,7 +3,7 @@ import { languageBit, STEMMERS, sharingLetters, type StemLanguage, stemmable } f
 import { stemArabic } from "./stem/arabic";
 import { englishForm, otherSpellings } from "./stem/english";
 import type { TermTable } from "./terms";
-import { prefixRange, typoBudget, typoMatches } from "./typos";
+import { firstLetterTypos, prefixRange, prefixWithin, typoBudget, typoMatches } from "./typos";
 
 /**
  * How a typed word becomes index terms: the exact term, prefixes of the last word, typos, word forms
@@ -119,7 +119,16 @@ export type EngineConfig = { stemming: readonly StemLanguage[] };
  * `m` 0: it counts `w` in every note. `term`: its spelling, when the expansion read it (a table that reads
  * its terms from bytes then reads it once).
  */
-export type Expansion = { t: number; w: number; e: number; m: number; w0: number; term?: string | undefined };
+export type Expansion = {
+	t: number;
+	w: number;
+	e: number;
+	m: number;
+	w0: number;
+	term?: string | undefined;
+	/** Found with another first letter (`expandFirstLetter`): the word searched for instead, or its start. */
+	fix?: string;
+};
 
 /** What expansion `x` counts in a note of languages `langs` (0: it does not match there). */
 export const weightIn = (x: Expansion, langs: number): number => (x.m === 0 || (langs & x.m) !== 0 ? x.w : x.w0);
@@ -475,4 +484,44 @@ export const expand = (
 		}
 	}
 	return [...best.values()];
+};
+
+/**
+ * A word that finds nothing in any of the ways above, typos included, tried with another first letter
+ * (`bitchen` → kitchen; `itchen`, `skitchen`, `iktchen` too): the typo walk again without the first-letter
+ * cut, within the word's usual budget, the first letter's edit one of it. Each term found says what it was
+ * found as (`fix`): the corrected word, or for the word being typed the corrected start of longer words.
+ * The word being typed reads as the corrected word would: that word and the words it starts, or, with no
+ * whole word near, the words that start like one. Counted as typos.
+ */
+export const expandFirstLetter = (seg: TermTable, word: string, isLast: boolean): Expansion[] => {
+	if (!firstLetterTypos(word)) return [];
+	const out: Expansion[] = [];
+	const longer: Array<{ t: number; e: number; term: string }> = [];
+	const whole = new Set<string>();
+	const found = typoMatches(seg, word, typoBudget(word), {
+		fuzzyPrefix: isLast,
+		prefixBudget: 1,
+		limit: 500,
+		firstLetter: "other",
+	});
+	for (const m of found) {
+		const term = seg.term(m.index);
+		// A checksum or an encoded blob is no word's near spelling.
+		if (hashLike(term)) continue;
+		if (m.prefix) {
+			if (longer.length < FUZZY_LIMIT) longer.push({ t: m.index, e: m.edits, term });
+			continue;
+		}
+		whole.add(term);
+		const w = m.edits === 1 ? TYPO1 : TYPO2;
+		out.push({ t: m.index, w, e: m.edits, m: 0, w0: w, term, fix: term });
+	}
+	for (const x of longer) {
+		const fix = x.term.slice(0, prefixWithin(x.term, word, 1));
+		// A whole word near is a better guess than the other words that start like one: only the words it starts.
+		if (whole.size && !whole.has(fix)) continue;
+		out.push({ t: x.t, w: FUZZY_PREFIX, e: x.e, m: 0, w0: FUZZY_PREFIX, term: x.term, fix });
+	}
+	return out;
 };

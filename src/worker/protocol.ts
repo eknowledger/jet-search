@@ -1,7 +1,7 @@
 import type { AnswerCandidate, AnswerResult } from "../answers/answers";
 import type { RawNote } from "../engine/fields";
 import type { WordsExplanation } from "../engine/explain";
-import type { Hit } from "../engine/jet-engine";
+import type { Fix, Hit } from "../engine/jet-engine";
 import type { MeaningExplanation } from "../meaning/explain";
 import type { RankLists } from "../pins/ranks";
 
@@ -150,6 +150,8 @@ export type QueryReply = {
 	rare?: boolean;
 	/** Notes left out for an excluded word: their title rows go too. */
 	left?: string[];
+	/** Words that found nothing, searched with another first letter: what each was searched as. */
+	fixes?: Fix[];
 	ms: number;
 	stale?: boolean;
 	/** The index could not be read: it was dropped, and the plugin builds it again. */
