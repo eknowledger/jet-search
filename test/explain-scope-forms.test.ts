@@ -337,9 +337,73 @@ describe("Explain from the window: a scope that holds no note", () => {
 			expect(said.head).toBe("No word typed: the notes in Walnut or Health are listed.");
 	});
 
-	it("an empty scope with a word typed: explained as any search", async () => {
-		for (const said of await threeWays("any", { scopes: ["walnut"], words: "pace" }))
-			expect([said.tone, said.head, said.where]).toEqual(["warn", "No note holds these words.", "in Walnut"]);
+	it("one empty scope with words typed: says it holds no note, not that no note holds the words", async () => {
+		await agree(
+			"any",
+			{ scopes: ["walnut"], words: "pace" },
+			{ tone: "ok", head: "Walnut holds no note, so no note is listed.", where: "in Walnut" },
+			"",
+		);
+	});
+
+	it("scopes joined by and with no note in all of them, words typed: as the list says it", async () => {
+		await agree(
+			"any",
+			{ scopes: ["home", "cook"], join: "and", words: "pace" },
+			{
+				tone: "ok",
+				head: "No note is in both Home and Cooking, so nothing is listed.",
+				where: "in Home and Cooking",
+			},
+			"No note is in both Home and Cooking",
+		);
+		await agree(
+			"all",
+			{ scopes: ["walnut", "hazel"], words: "pace sleep" },
+			{
+				tone: "ok",
+				head: "No note is in both Walnut and Hazel, so nothing is listed.",
+				where: "in Walnut and Hazel",
+			},
+			"No note is in both Walnut and Hazel",
+		);
+		await agree(
+			"any",
+			{ scopes: ["health", "runs", "home"], join: "and", words: "pace" },
+			{
+				tone: "ok",
+				head: "No note is in all of Health, Runs and Home, so nothing is listed.",
+				where: "in Health, Runs and Home",
+			},
+			"No note is in all of Health, Runs and Home",
+		);
+	});
+
+	it("two empty scopes joined by or, words typed: no note is in either", async () => {
+		await agree(
+			"any",
+			{ scopes: ["walnut", "hazel"], join: "or", words: "pace" },
+			{ tone: "ok", head: "No note is in Walnut or Hazel, so no note is listed.", where: "in Walnut or Hazel" },
+			"",
+		);
+	});
+
+	it("an empty scope joined by or to one with notes, words typed: the words are explained", async () => {
+		await agree(
+			"any",
+			{ scopes: ["walnut", "health"], join: "or", words: "pace" },
+			{ tone: "ok", head: '2 notes hold "pace".', where: "in Walnut or Health" },
+			"",
+		);
+	});
+
+	it("a scope with notes, none of them with the words: no note holds them, as before", async () => {
+		await agree(
+			"any",
+			{ scopes: ["health"], words: "zebra" },
+			{ tone: "warn", head: "No note holds these words.", where: "in Health" },
+			"",
+		);
 	});
 
 	it("Title only on: says the scope holds no note too, not the Title only warning", async () => {
@@ -349,8 +413,26 @@ describe("Explain from the window: a scope that holds no note", () => {
 			{ tone: "ok", head: "No word typed: Walnut holds no note, so nothing is listed.", where: "in Walnut" },
 			"",
 		);
-		// A scope with notes: Title only is said as before.
-		for (const said of await threeWays("any", { scopes: ["health"], words: "title:only" }))
-			expect(said.head).toBe("Title only is on: only note names are searched.");
+		// Words typed beside it: the scope still holds no note.
+		await agree(
+			"any",
+			{ scopes: ["walnut"], words: "title:only pace" },
+			{ tone: "ok", head: "Walnut holds no note, so no note is listed.", where: "in Walnut" },
+			"",
+		);
+		await agree(
+			"any",
+			{ scopes: ["home", "cook"], join: "and", words: "title:only pace" },
+			{
+				tone: "ok",
+				head: "No note is in both Home and Cooking, so nothing is listed.",
+				where: "in Home and Cooking",
+			},
+			"No note is in both Home and Cooking",
+		);
+		// A scope with notes: Title only is said as before, with words or without.
+		for (const words of ["title:only", "title:only pace"])
+			for (const said of await threeWays("any", { scopes: ["health"], words }))
+				expect(said.head).toBe("Title only is on: only note names are searched.");
 	});
 });

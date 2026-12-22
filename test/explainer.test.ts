@@ -250,6 +250,44 @@ describe("the explainer", () => {
 		]);
 	});
 
+	it("says a note listed by a filter alone, nothing typed, is listed because the filter keeps it", async () => {
+		const { explainer } = rig(texts);
+		const x = await explainer.run(
+			req({
+				text: "",
+				filters: [{ kind: "tag", tag: "#kiosk" }],
+				path: "Projects/Kiosk rollout.md",
+				name: "Kiosk rollout",
+				shown: "Results",
+				narrowed: new Set(["Projects/Kiosk rollout.md", "Projects/Walnut kiosk pilot.md"]),
+			}),
+		);
+		expect([x.note?.tone, x.note?.head]).toEqual(["ok", "Listed: this filter keeps it."]);
+		expect(x.note?.detail).toBe("No word typed: with no word to rank by, the ones edited last come first.");
+		expect(x.lines(true).join("\n")).not.toMatch(/another way|answers to a question/);
+		expect(x.search.head).toBe("No word typed: the notes this filter keeps are listed.");
+	});
+
+	it("says a note listed by a filter alone with Title only on is listed because the filter keeps it", async () => {
+		const ranks = Ranks.of({ pinned: ["Projects/Kiosk rollout.md"], notes: [], folders: [] });
+		const { explainer, asked } = rig(texts, { ranks });
+		const x = await explainer.run(
+			req({
+				text: "",
+				filters: [{ kind: "tag", tag: "#kiosk" }, { kind: "title" }],
+				path: "Projects/Kiosk rollout.md",
+				name: "Kiosk rollout",
+				shown: "Results",
+				narrowed: new Set(["Projects/Kiosk rollout.md", "Projects/Walnut kiosk pilot.md"]),
+			}),
+		);
+		expect([x.note?.tone, x.note?.head]).toEqual(["ok", "Listed: this filter keeps it."]);
+		expect(x.note?.notes).toEqual(["Pinned: it comes first in its section."]);
+		expect(x.search.head).toBe("No word typed: the notes this filter keeps are listed.");
+		// Names only: the worker is still not asked.
+		expect(asked).toEqual([]);
+	});
+
 	it("says a recent note of scopes joined by and is in all of them, of scopes on together in any", async () => {
 		const { explainer } = rig(texts);
 		const ask = (scope: ExplainRequest["scope"]) =>
@@ -363,6 +401,35 @@ describe("the explainer", () => {
 		expect(both.search.head).toBe(
 			"No word typed: no note is in both Health and Half Marathon, so nothing is listed.",
 		);
+	});
+
+	it("says a scope that holds no note holds none, with words typed too", async () => {
+		const { explainer } = rig(texts);
+		const x = await explainer.run(
+			req({ text: "walnut", scope: "health", scopeNames: ["Health"], inScope: new Set<string>() }),
+		);
+		expect([x.search.tone, x.search.head]).toEqual(["ok", "Health holds no note, so no note is listed."]);
+		expect(x.lines(true).join("\n")).toContain("Where: in Health");
+		// Title only on: the same, not the Title only warning.
+		const title = await explainer.run(
+			req({
+				text: "walnut",
+				scope: "health",
+				scopeNames: ["Health"],
+				filters: [{ kind: "title" }],
+				inScope: new Set<string>(),
+			}),
+		);
+		expect([title.search.tone, title.search.head]).toEqual(["ok", "Health holds no note, so no note is listed."]);
+		const both = await explainer.run(
+			req({
+				text: "walnut",
+				scope: { all: ["health", "hm"] },
+				scopeNames: ["Health", "Half Marathon"],
+				inScope: new Set<string>(),
+			}),
+		);
+		expect(both.search.head).toBe("No note is in both Health and Half Marathon, so nothing is listed.");
 	});
 
 	it("says there is no scope and no filter in so many words", async () => {
