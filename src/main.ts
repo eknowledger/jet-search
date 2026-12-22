@@ -54,6 +54,8 @@ import { PinKeeper } from "./pins/keeper";
 import { pinsHost } from "./pins/host-pins";
 import { openLink } from "./open-link";
 import { WhatsNewModal } from "./whats-new/dialog";
+import { download } from "./whats-new/download";
+import { MediaStore, purgeMedia } from "./whats-new/media-store";
 import { releases } from "./whats-new/notes";
 
 /** The first build starts this long after the layout is ready, the first time (within 5 s). */
@@ -109,6 +111,8 @@ export default class JetSearchPlugin extends Plugin {
 	private support: SupportModal | null = null;
 	/** The What's new window, while it is open. */
 	private whatsNewWindow: WhatsNewModal | null = null;
+	/** What's new media kept for an older version was looked for this session. */
+	private mediaChecked = false;
 	/** Files, only while it is on: null means no worker, no database and nothing done on vault events. */
 	files: JetFiles | null = null;
 	/** What Files' window, settings and dialogs ask of the files index (it answers nothing while Files is off). */
@@ -417,9 +421,18 @@ export default class JetSearchPlugin extends Plugin {
 		this.support.open();
 	}
 
-	/** What's new: every release's changes, built only now. */
+	/** What's new: every release's changes, built only now; its media downloads as it opens. */
 	whatsNew(): void {
 		this.whatsNewWindow?.close();
+		// Before anything is downloaded: what an older version kept goes first.
+		this.forgetOldMedia();
+		const version = this.manifest.version;
+		const media = new MediaStore({
+			get: download,
+			idb: typeof indexedDB === "undefined" ? null : indexedDB,
+			dbName: this.mediaDb,
+			kept: () => window.localStorage.setItem(this.keptKey, version),
+		});
 		const w = new WhatsNewModal(
 			this.app,
 			{
@@ -429,6 +442,7 @@ export default class JetSearchPlugin extends Plugin {
 				},
 			},
 			releases(),
+			media,
 		);
 		this.whatsNewWindow = w;
 		this.whatsNewWindow.open();
@@ -520,6 +534,27 @@ export default class JetSearchPlugin extends Plugin {
 		modal.open();
 		// Scope members, one tick after the modal is painted (a few ms, once a session).
 		if (this.data.scopes.length) window.setTimeout(() => this.scopes.ensure(), 0);
+		// What's new's media from before an update goes, after the paint, once a session.
+		if (!this.mediaChecked) window.setTimeout(() => this.forgetOldMedia(), 0);
+	}
+
+	private get mediaDb(): string {
+		return `jet-search-whats-new-${vaultId(this.app)}`;
+	}
+
+	/** This device, this vault: the version whose What's new media is kept (removed at the next update). */
+	private get keptKey(): string {
+		return `jet-search-whats-new-kept-${vaultId(this.app)}`;
+	}
+
+	/** What's new media kept for another version is removed (one read of this device's storage, once a session). */
+	private forgetOldMedia(): void {
+		if (this.mediaChecked) return;
+		this.mediaChecked = true;
+		const kept = window.localStorage.getItem(this.keptKey);
+		if (kept === null || kept === this.manifest.version || typeof indexedDB === "undefined") return;
+		void purgeMedia(indexedDB, this.mediaDb);
+		window.localStorage.removeItem(this.keptKey);
 	}
 
 	/** Search in the open note; without a note, the vault search. */
