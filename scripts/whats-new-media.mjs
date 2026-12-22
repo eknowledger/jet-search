@@ -3,7 +3,9 @@
  * docs/media/whats-new/, named per change in docs/media/whats-new/whats-new.json, and attached to each
  * version's GitHub release, where the window downloads them from.
  *
- *   node scripts/whats-new-media.mjs make <version>...      shrink each change's `from` file and fill in file, kind, w, h, bytes
+ *   node scripts/whats-new-media.mjs make <version>... [--force]
+ *                                                            shrink each change's `from` file and fill in file, kind, w, h, bytes
+ *                                                            (a file another release already has is reused; --force makes it again)
  *   node scripts/whats-new-media.mjs files <version>         the version's files, one path a line (the release workflow attaches them)
  *   node scripts/whats-new-media.mjs check <version>... | --all
  *                                                            compare a release's attached files with the manifest (gh)
@@ -22,6 +24,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(fileURLToPath(import.meta.url), "../..");
 export const MEDIA_DIR = "docs/media/whats-new";
+const REPO = "eknowledger/jet-search";
 export const MANIFEST = `${MEDIA_DIR}/whats-new.json`;
 /** The width of a recording, and of a screenshot (twice the window's media width, so its text stays sharp). */
 export const RECORDING_WIDTH = 560;
@@ -103,9 +106,14 @@ function shrink(from) {
 	return { from, file, kind, w, h, bytes: statSync(out).size };
 }
 
-function make(versions) {
+function make(versions, force) {
 	const m = readManifest();
+	// A file another release already has is that file: made once, never again (a new encode is other bytes).
 	const done = new Map();
+	if (!force)
+		for (const changes of Object.values(m))
+			for (const change of Object.values(changes))
+				for (const x of change.media ?? []) if (x.file && x.bytes) done.set(x.from, x);
 	for (const v of versions) {
 		for (const [key, change] of Object.entries(m[v] ?? {}))
 			change.media = (change.media ?? []).map((x) => {
@@ -122,7 +130,7 @@ function make(versions) {
 /** A release's attached files, by name, with their sizes (gh). */
 const assetsOf = (version) =>
 	new Map(
-		JSON.parse(run("gh", ["release", "view", version, "--json", "assets"])).assets.map((a) => [a.name, a.size]),
+		JSON.parse(execFileSync("gh", ["release", "view", version, "--repo", REPO, "--json", "assets"], { cwd: ROOT, encoding: "utf8" })).assets.map((a) => [a.name, a.size]),
 	);
 
 /** What a release lacks or holds wrongly, against the manifest. */
@@ -139,8 +147,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const [cmd, ...rest] = process.argv.slice(2);
 	const m = readManifest();
 	const versions = rest.includes("--all") ? Object.keys(m) : rest.filter((a) => !a.startsWith("--"));
-	if (cmd === "make") make(versions);
-	else if (cmd === "files") for (const f of filesOf(m, versions[0])) console.log(`${MEDIA_DIR}/${f}`);
+	if (cmd === "make") make(versions, rest.includes("--force"));
+	else if (cmd === "files" && versions.length === 1) for (const f of filesOf(m, versions[0])) console.log(`${MEDIA_DIR}/${f}`);
 	else if (cmd === "check" || cmd === "upload") {
 		let bad = 0;
 		for (const v of versions) {
@@ -161,13 +169,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 				continue;
 			}
 			for (const f of r.missing) if (!existsSync(join(ROOT, MEDIA_DIR, f))) throw new Error(`${MEDIA_DIR}/${f} is missing`);
-			const args = ["release", "upload", v, ...r.missing.map((f) => `${MEDIA_DIR}/${f}`)];
+			const args = ["release", "upload", v, "--repo", REPO, ...r.missing.map((f) => `${MEDIA_DIR}/${f}`)];
 			console.log(`gh ${args.join(" ")}`);
 			if (rest.includes("--apply")) execFileSync("gh", args, { cwd: ROOT, stdio: "inherit" });
 		}
 		if (bad) process.exit(1);
 	} else {
-		console.error("Usage: node scripts/whats-new-media.mjs make|files|check|upload <version>... | --all [--apply]");
+		console.error("Usage: node scripts/whats-new-media.mjs make <version>... | files <version> | check|upload <version>... | --all [--apply]");
 		process.exit(2);
 	}
 }

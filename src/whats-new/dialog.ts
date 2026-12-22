@@ -629,7 +629,18 @@ export class WhatsNewModal extends Modal {
 			next.disabled = at === n - 1;
 			next.addEventListener("click", () => go(1));
 		}
-		if (was) box.querySelector<HTMLElement>(`[data-k="${was}"]`)?.focus();
+		if (was) {
+			// The same button, or the pager's other one at an end, or else the change itself (Retry has gone).
+			const same = box.querySelector<HTMLButtonElement>(`[data-k="${was}"]`);
+			const other = box.querySelector<HTMLButtonElement>(`[data-k="${was === "next" ? "prev" : "next"}"]`);
+			const to =
+				same && !same.disabled
+					? same
+					: (was === "next" || was === "prev") && other && !other.disabled
+						? other
+						: null;
+			(to ?? this.pane).focus();
+		}
 	}
 
 	/** Play or pause the recording shown, where it is: a pause holds its frame. */

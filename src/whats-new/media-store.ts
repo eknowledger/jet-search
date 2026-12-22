@@ -149,9 +149,11 @@ export class MediaStore {
 		});
 	}
 
-	/** The window closed: listeners and the database go; a download still on its way is still kept. */
+	/**
+	 * The window closed: its listeners go. The connection stays, so a download still on its way is kept;
+	 * it closes itself when the files are to be removed.
+	 */
 	close(): void {
 		this.listeners.clear();
-		void this.db?.then((d) => d?.close());
 	}
 }

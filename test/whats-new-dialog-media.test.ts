@@ -57,6 +57,12 @@ const land = async (): Promise<void> => {
 	}
 	await new Promise((r) => setTimeout(r, 20));
 };
+/** Let the `i`th download asked for land, and only it. */
+const landOne = async (i: number): Promise<void> => {
+	await new Promise((r) => setTimeout(r, 10));
+	hold[i]?.();
+	await new Promise((r) => setTimeout(r, 20));
+};
 const key = (el: Element, k: string): void => {
 	el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
 };
@@ -156,6 +162,27 @@ describe("What's new: recordings and screenshots", () => {
 		expect([v?.muted, v?.loop, v?.autoplay]).toEqual([true, true, true]);
 		expect(v?.getAttribute("aria-label")).toBe("Recording: Pins");
 		expect(pane.querySelector('[data-k="toggle"]')?.getAttribute("aria-label")).toBe("Pause the recording");
+	});
+
+	it("keeps a playing recording as it is when another file lands", async () => {
+		const { pane } = open();
+		await landOne(0);
+		const v = pane.querySelector("video");
+		expect(v).not.toBeNull();
+		await landOne(1);
+		expect(pane.querySelector("video")).toBe(v);
+	});
+
+	it("keeps the keyboard in the change after Retry, and on the pager's other button at an end", async () => {
+		answers[mediaUrl("0.10.0", "pins.mp4")] = "fail";
+		const { pane } = open();
+		await land();
+		pane.querySelector<HTMLElement>(".jet-wn-retry")?.focus();
+		pane.querySelector<HTMLElement>(".jet-wn-retry")?.click();
+		expect(document.activeElement).toBe(pane);
+		pane.querySelector<HTMLElement>('[data-k="next"]')?.focus();
+		pane.querySelector<HTMLElement>('[data-k="next"]')?.click();
+		expect(document.activeElement?.getAttribute("data-k")).toBe("prev");
 	});
 
 	it("pauses a recording where it is, and plays it again", async () => {

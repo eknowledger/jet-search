@@ -114,6 +114,50 @@ describe("What's new: a release's media", () => {
 		expect(seen).toEqual(["1.0.0/pins.mp4 loading", "1.0.0/pins.mp4 loaded"]);
 	});
 
+	it("keeps a file that lands after its window has closed", async () => {
+		const idb = new IDBFactory();
+		let land: () => void = () => {};
+		const slow = {
+			...host({}, idb),
+			get: vi.fn(() => new Promise<ArrayBuffer>((r) => (land = () => r(body(6))))),
+		};
+		const a = new MediaStore(slow);
+		a.fetch("1.0.0", [PINS]);
+		await new Promise((r) => setTimeout(r, 20));
+		a.close();
+		land();
+		expect(await done(a, "1.0.0", PINS)).toBe("loaded");
+		expect(slow.kept).toHaveBeenCalled();
+		const again = host({}, idb);
+		const b = new MediaStore(again);
+		b.fetch("1.0.0", [PINS]);
+		expect(await done(b, "1.0.0", PINS)).toBe("loaded");
+		expect(again.get).not.toHaveBeenCalled();
+	});
+
+	it("still shows a file it has no room to keep", async () => {
+		const idb = new IDBFactory();
+		const open = idb.open.bind(idb);
+		// A database whose writes fail, as on a full disk.
+		idb.open = ((name: string, v?: number) => {
+			const r = open(name, v);
+			r.addEventListener("success", () => {
+				const db = r.result;
+				const tx = db.transaction.bind(db);
+				db.transaction = ((names: string | string[], mode?: IDBTransactionMode) => {
+					if (mode === "readwrite") throw new DOMException("full", "QuotaExceededError");
+					return tx(names, mode);
+				}) as typeof db.transaction;
+			});
+			return r;
+		}) as typeof idb.open;
+		const h = host({ [mediaUrl("1.0.0", "pins.mp4")]: body(6) }, idb);
+		const s = new MediaStore(h);
+		s.fetch("1.0.0", [PINS]);
+		expect(await done(s, "1.0.0", PINS)).toBe("loaded");
+		expect(h.kept).not.toHaveBeenCalled();
+	});
+
 	it("still shows a file it cannot keep, with no IndexedDB", async () => {
 		const h = host({ [mediaUrl("1.0.0", "pins.mp4")]: body(6) }, null);
 		const s = new MediaStore(h);
