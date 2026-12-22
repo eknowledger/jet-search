@@ -9,6 +9,7 @@ import { FilterSets } from "../src/filters/sets";
 import { type HostScopes, JetHost } from "../src/host";
 import { type Entry, JetModal } from "../src/modal/jet-modal";
 import type { Scope } from "../src/scopes/model";
+import { notesIn } from "../src/scopes/where";
 import type { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
 
@@ -30,6 +31,7 @@ const SCOPES = [
 	scope("health", "Health"),
 	scope("hm", "Half Marathon"),
 	scope("runs", "Runs"),
+	scope("plans", "Plans"),
 	scope("home", "Home"),
 	scope("cook", "Cooking"),
 	scope("walnut", "Walnut"),
@@ -39,6 +41,7 @@ const MEMBERS: Record<string, string[]> = {
 	health: ["Health/Sleep.md", "Health/Pace plan.md"],
 	hm: ["Health/Pace plan.md", "Runs/Long run.md"],
 	runs: ["Health/Pace plan.md", "Runs/Long run.md"],
+	plans: ["Health/Pace plan.md"],
 	home: ["Home/Boiler.md"],
 	cook: ["Cooking/Bread.md"],
 	walnut: [],
@@ -53,9 +56,30 @@ const setup = (join: "any" | "all" = "any", initial = "", recent?: (host: JetHos
 	for (const p of paths) files.set(p, new TFile(p));
 	const engine = new JetEngine();
 	engine.build(paths.map((p) => ({ path: p, mtime: NOW, ...fieldsFromMarkdown(p, "pace and sleep notes") })));
+	// The worker's side: the paths sent, else the scopes' notes (all of them with scopeAll), else every note.
 	const client = {
-		explain: (o: { text: string; path: string | null; limit: number }) =>
-			Promise.resolve(engine.explain(parseQuery(o.text), o.path, { limit: o.limit, now: NOW })),
+		explain: (o: {
+			text: string;
+			path: string | null;
+			limit: number;
+			allow?: string[];
+			scope?: string | string[];
+			scopeAll?: true;
+		}) => {
+			const ids = o.scope === undefined ? [] : typeof o.scope === "string" ? [o.scope] : o.scope;
+			const keep = o.allow
+				? new Set(o.allow)
+				: ids.length
+					? notesIn(o.scopeAll ? { all: ids } : ids, (id) => new Set(MEMBERS[id] ?? []))
+					: null;
+			return Promise.resolve(
+				engine.explain(parseQuery(o.text), o.path, {
+					limit: o.limit,
+					now: NOW,
+					...(keep ? { allow: (p: string) => keep.has(p) } : {}),
+				}),
+			);
+		},
 	} as unknown as JetClient;
 	const explainer = new Explainer({
 		app: app as never,
@@ -154,14 +178,22 @@ const threeWays = async (join: "any" | "all", f: Form) => {
 			expect(data.searches[0]).toBe(text(f).trim());
 			press(m, "Enter");
 		}
-		out.push({ how, ...(await explain(m, said)) });
+		// What the list itself says: its header names the scopes, or its line says no note is in all of them.
+		const list = document.querySelector(".jet-list")?.textContent ?? "";
+		out.push({ how, list, ...(await explain(m, said)) });
 		document.body.replaceChildren();
 	}
 	return out;
 };
-/** The three ways say `want`. */
-const agree = async (join: "any" | "all", f: Form, want: object) => {
-	for (const said of await threeWays(join, f)) expect(said).toEqual({ how: said.how, ...want });
+/**
+ * The three ways say `want`, and the list says `listSays`: by default, its header names the scopes as the Where
+ * line does ("" when it lists nothing).
+ */
+const agree = async (join: "any" | "all", f: Form, want: { where: string }, listSays = want.where) => {
+	for (const { list, ...said } of await threeWays(join, f)) {
+		expect(said).toEqual({ how: said.how, ...want });
+		expect(list).toContain(listSays);
+	}
 };
 
 afterEach(() => document.body.replaceChildren());
@@ -202,6 +234,18 @@ describe("Explain from the window: several scopes, joined as the list takes them
 		);
 	});
 
+	it("three scopes joined by and: each name, and before the last", async () => {
+		await agree(
+			"any",
+			{ scopes: ["health", "runs", "plans"], join: "and" },
+			{
+				tone: "ok",
+				head: "No word typed: the notes in Health, Runs and Plans are listed.",
+				where: "in Health, Runs and Plans",
+			},
+		);
+	});
+
 	it("with words typed too: the Where line joins them the same way", async () => {
 		for (const said of await threeWays("any", { scopes: ["health", "runs"], join: "or", words: "pace" }))
 			expect(said.where).toBe("in Health or Runs");
@@ -232,6 +276,7 @@ describe("Explain from the window: a scope that holds no note", () => {
 			"any",
 			{ scopes: ["walnut"] },
 			{ tone: "ok", head: "No word typed: Walnut holds no note, so nothing is listed.", where: "in Walnut" },
+			"",
 		);
 	});
 
@@ -244,6 +289,7 @@ describe("Explain from the window: a scope that holds no note", () => {
 				head: "No word typed: no note is in Walnut or Hazel, so nothing is listed.",
 				where: "in Walnut or Hazel",
 			},
+			"",
 		);
 	});
 
@@ -256,6 +302,33 @@ describe("Explain from the window: a scope that holds no note", () => {
 				head: "No word typed: no note is in both Home and Cooking, so nothing is listed.",
 				where: "in Home and Cooking",
 			},
+			"No note is in both Home and Cooking",
+		);
+	});
+
+	it("two empty scopes side by side, the setting at all: no note is in both, as the list says it", async () => {
+		await agree(
+			"all",
+			{ scopes: ["walnut", "hazel"] },
+			{
+				tone: "ok",
+				head: "No word typed: no note is in both Walnut and Hazel, so nothing is listed.",
+				where: "in Walnut and Hazel",
+			},
+			"No note is in both Walnut and Hazel",
+		);
+	});
+
+	it("three scopes joined by and with no note in all of them", async () => {
+		await agree(
+			"any",
+			{ scopes: ["health", "runs", "home"], join: "and" },
+			{
+				tone: "ok",
+				head: "No word typed: no note is in all of Health, Runs and Home, so nothing is listed.",
+				where: "in Health, Runs and Home",
+			},
+			"No note is in all of Health, Runs and Home",
 		);
 	});
 
@@ -265,10 +338,8 @@ describe("Explain from the window: a scope that holds no note", () => {
 	});
 
 	it("an empty scope with a word typed: explained as any search", async () => {
-		for (const said of await threeWays("any", { scopes: ["walnut"], words: "pace" })) {
-			expect(said.head).not.toMatch(/holds no note/);
-			expect(said.where).toBe("in Walnut");
-		}
+		for (const said of await threeWays("any", { scopes: ["walnut"], words: "pace" }))
+			expect([said.tone, said.head, said.where]).toEqual(["warn", "No note holds these words.", "in Walnut"]);
 	});
 
 	it("Title only on: says the scope holds no note too, not the Title only warning", async () => {
@@ -276,6 +347,7 @@ describe("Explain from the window: a scope that holds no note", () => {
 			"any",
 			{ scopes: ["walnut"], words: "title:only" },
 			{ tone: "ok", head: "No word typed: Walnut holds no note, so nothing is listed.", where: "in Walnut" },
+			"",
 		);
 		// A scope with notes: Title only is said as before.
 		for (const said of await threeWays("any", { scopes: ["health"], words: "title:only" }))
