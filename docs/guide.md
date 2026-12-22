@@ -753,6 +753,13 @@ The text of every change is part of Jet, read from its changelog when it is buil
 
 ![What's new: a change across the window, and the map of every release over it](media/whats-new.webp)
 
+### After an update
+After an update, Jet's list starts with one row above every other row, with nothing typed and while you search: the new version and its first changes. The selection still starts on the first result, so Enter opens it as always; ↑ from the first result reaches the row, and Enter on it opens What's new. A click opens it too, and × hides the row until the next update. The row goes once What's new has been opened, from the row, the command or the Version card. Nothing happens when Obsidian starts.
+
+To be left alone after updates, turn off *Tell me what's new after an update* on the Version card, or press *Don't tell me after updates* at the bottom of What's new.
+
+![After an update: the row, ↑ to it, and Enter opens What's new](media/whats-new-row.webp)
+
 ### Recordings and screenshots
 Most changes have a short recording of what changed, close up: the camera moves in on the part that matters, the rest dims, and the keys pressed show at the bottom (▶ by its name in the map, a picture for a screenshot). It takes the room the change's text leaves, at its own shape, plays muted and looping, and its buttons sit over its corner: *Pause* (**Space**) holds it where it is, *Enlarge* (**F**) shows it the size of Obsidian's window, and a change with more than one file has *‹ 1 of 2 ›*. Enlarged, **← →** go on to the next change's recording, and **F** or Esc goes back. When the system asks for reduced motion, a recording shows its still and a play button instead.
 
