@@ -620,34 +620,99 @@ export class TFolder extends TAbstractFile {
 export class Menu {
 	/** The last menu made (tests click its items). */
 	static last: Menu | null = null;
-	readonly items: Array<{ title: string; click: (() => void) | null }> = [];
+	readonly items: Array<{
+		title: string;
+		/** The title without its hint, and the hint (a quiet span at its right), when it has one. */
+		label: string;
+		hint: string | null;
+		icon: string | null;
+		click: (() => void) | null;
+		/** Its submenu, when it has one. */
+		sub: Menu | null;
+		checked: boolean | null;
+		isLabel: boolean;
+	}> = [];
+	/** Set by setUseNativeMenu: null when the menu follows Obsidian's setting. */
+	native: boolean | null = null;
+	/** The document it was shown in (showAtPosition's second argument). */
+	doc: Document | null = null;
+	/** Separators, by the number of items before each. */
+	readonly separators: number[] = [];
+	/** Where the menu was last shown, and what runs when it hides. */
+	at: { x: number; y: number } | null = null;
+	private hidden: (() => void) | null = null;
 	constructor() {
 		Menu.last = this;
 	}
 	addSeparator(): this {
+		this.separators.push(this.items.length);
 		return this;
 	}
 	showAtMouseEvent(): void {}
 	addItem(
 		f: (i: {
-			setTitle(t: string): unknown;
+			setTitle(t: string | DocumentFragment): unknown;
 			setIcon(i: string): unknown;
 			onClick(c: () => void): unknown;
 		}) => unknown,
 	): this {
-		const it = { title: "", click: null as (() => void) | null };
+		const it = {
+			title: "",
+			label: "",
+			hint: null as string | null,
+			icon: null as string | null,
+			click: null as (() => void) | null,
+			sub: null as Menu | null,
+			checked: null as boolean | null,
+			isLabel: false,
+		};
 		const api = {
-			setTitle: (t: string) => ((it.title = t), api),
-			setIcon: () => api,
-			setChecked: () => api,
+			setTitle: (t: string | DocumentFragment) => {
+				it.title = typeof t === "string" ? t : (t.textContent ?? "");
+				const k = typeof t === "string" ? null : t.querySelector(".jet-mkey");
+				it.hint = k?.textContent ?? null;
+				it.label = k ? it.title.slice(0, it.title.length - (it.hint?.length ?? 0)) : it.title;
+				return api;
+			},
+			setIcon: (i: string) => ((it.icon = i), api),
+			setChecked: (c: boolean) => ((it.checked = c), api),
+			setIsLabel: (l: boolean) => ((it.isLabel = l), api),
 			onClick: (c: () => void) => ((it.click = c), api),
+			setSubmenu: () => {
+				const last = Menu.last;
+				it.sub = new Menu();
+				const sub = it.sub;
+				Menu.last = last;
+				return sub;
+			},
 		};
 		f(api);
 		this.items.push(it);
 		return this;
 	}
-	showAtPosition(): void {}
+	onHide(cb: () => void): this {
+		this.hidden = cb;
+		return this;
+	}
+	setUseNativeMenu(native: boolean): this {
+		this.native = native;
+		return this;
+	}
+	showAtPosition(p: { x: number; y: number }, doc?: Document): void {
+		this.at = p;
+		this.doc = doc ?? null;
+	}
+	/** Close it, as a click outside does. */
+	hide(): void {
+		this.hidden?.();
+	}
 }
+
+/** The tooltips shown by hand: the element and what it said. */
+export const tooltips: Array<{ el: HTMLElement; text: string }> = [];
+export const displayTooltip = (el: HTMLElement, text: string): void => {
+	tooltips.push({ el, text });
+};
 
 export class TFile extends TAbstractFile {
 	stat = { mtime: 0, ctime: 0, size: 0 };

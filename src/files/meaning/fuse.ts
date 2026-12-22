@@ -36,7 +36,12 @@ export const fuse = (
 	words: WordScores,
 	scan: Scan,
 	limit: number,
-	opts: { weight?: number; allow?: (fileId: number) => boolean } = {},
+	/**
+	 * `group`: a file's group by the pins and lower ranks (0 pinned, 1 the rest, 2 lower), ranked first. A
+	 * pin counts only for a file the words found: every file is near a question in some measure, so a pin
+	 * never adds one by meaning alone.
+	 */
+	opts: { weight?: number; allow?: (fileId: number) => boolean; group?: (fileId: number) => number } = {},
 ): Fused[] => {
 	const w = opts.weight ?? MEANING_WEIGHT;
 	const N = Math.max(1, words.files, words.scores.size);
@@ -51,24 +56,32 @@ export const fuse = (
 	const sm = scan.sd || 1;
 	const closeness = scan.scoreOf ?? ((id: number) => scan.of(id)?.score);
 	// The best `limit`, kept sorted (worst last); only they are looked at in full.
-	const top: Array<{ id: number; score: number }> = [];
+	const top: Array<{ id: number; score: number; g: number }> = [];
 	const seen = new Set<number>();
+	const group = opts.group;
 	const consider = (id: number): void => {
 		if (seen.has(id)) return;
 		seen.add(id);
 		const ws = words.scores.get(id) ?? 0;
 		const c = closeness(id);
 		const score = (ws - mw) / sw + (c === undefined ? 0 : (w * (c - scan.mean)) / sm);
+		const g0 = group ? group(id) : 1;
+		const g = g0 === 0 && !words.scores.has(id) ? 1 : g0;
 		const worst = top[top.length - 1];
-		if (top.length >= limit && worst && (score < worst.score || (score === worst.score && id > worst.id))) return;
+		if (
+			top.length >= limit &&
+			worst &&
+			(g !== worst.g ? g > worst.g : score < worst.score || (score === worst.score && id > worst.id))
+		)
+			return;
 		if (opts.allow && !opts.allow(id)) return;
 		let i = top.length;
 		while (i > 0) {
-			const x = top[i - 1] as { id: number; score: number };
-			if (x.score > score || (x.score === score && x.id < id)) break;
+			const x = top[i - 1] as { id: number; score: number; g: number };
+			if (x.g !== g ? x.g < g : x.score > score || (x.score === score && x.id < id)) break;
 			i--;
 		}
-		top.splice(i, 0, { id, score });
+		top.splice(i, 0, { id, score, g });
 		if (top.length > limit) top.pop();
 	};
 	for (const id of words.scores.keys()) consider(id);

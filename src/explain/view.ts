@@ -11,6 +11,8 @@ export type Namer = {
 	word(w: string): string;
 	note(name: string): string;
 	scope(name: string): string;
+	/** A folder's name (a folder that ranks its notes lower). */
+	folder(name: string): string;
 	/** A filter as said with its values, or without when they are the vault's own words. */
 	filter(f: FilterWords): string;
 };
@@ -18,13 +20,20 @@ export type Namer = {
 /** What a filter says: with its values (`text`), and without (`hidden`: "tag", "edited past 30 days"). */
 export type FilterWords = { text: string; hidden: string };
 
-export const realNames: Namer = { word: (w) => w, note: (n) => n, scope: (n) => n, filter: (f) => f.text };
+export const realNames: Namer = {
+	word: (w) => w,
+	note: (n) => n,
+	scope: (n) => n,
+	folder: (n) => n,
+	filter: (f) => f.text,
+};
 
 /** Words and notes by tag, numbered in the order they first appear. */
 export const tagNames = (): Namer => {
 	const words = new Map<string, number>();
 	const notes = new Map<string, number>();
 	const scopes = new Map<string, number>();
+	const folders = new Map<string, number>();
 	const tag = (m: Map<string, number>, key: string, label: string): string => {
 		let i = m.get(key);
 		if (i === undefined) m.set(key, (i = m.size + 1));
@@ -34,6 +43,7 @@ export const tagNames = (): Namer => {
 		word: (w) => tag(words, w, "word"),
 		note: (n) => tag(notes, n, "note"),
 		scope: (n) => tag(scopes, n, "scope"),
+		folder: (n) => tag(folders, n, "folder"),
 		filter: (f) => f.hidden,
 	};
 };
@@ -74,6 +84,18 @@ export type NoteContext = {
 	phrase: boolean | null;
 	/** The window lists it, under this heading (a name match comes before the text matches); null: not listed. */
 	shown: string | null;
+	/** Pinned, or ranked lower by itself (`lower` null) or by the folder named; absent: neither. */
+	rank?: { pinned: true } | { lower: string | null };
+};
+
+/** Why a pin or a lower rank puts the note where it is: first in its section, or in Ranked lower at the end. */
+const rankNote = (nc: NoteContext, n: Namer): string | null => {
+	const r = nc.rank;
+	if (!r) return null;
+	if ("pinned" in r) return "Pinned: it comes first in its section.";
+	return r.lower === null
+		? "Ranked lower: it is listed at the end, after every other result."
+		: `In ${n.folder(r.lower)}, ranked lower: it is listed at the end, after every other result.`;
 };
 
 /** `note` is said beside the text, in smaller type ("last word"). */
@@ -347,7 +369,8 @@ export const noteView = (
 	if (note.holdsExcluded.length) {
 		out.head = `Left out: it has ${list(note.holdsExcluded.map((w) => quoted(n, w)))}, which the search excludes.`;
 		out.detail = "A note with an excluded word is dropped, whatever else it holds.";
-	} else if (note.rank === null && nc.shown) {
+	} else if (nc.shown && (note.rank === null || note.rank > r.list.limit)) {
+		// Listed by its name: under the text's cut (ranked lower, say) it is still on screen.
 		out.tone = "ok";
 		out.head = `Listed under "${nc.shown}", not by the text.`;
 		out.detail =
@@ -386,6 +409,13 @@ export const noteView = (
 		out.detail = "Check that the note is saved. If this looks wrong, use Report issue to report it.";
 	}
 	if (note.rank === null) out.notes.push("The note is indexed and not excluded.");
+	return listedRank(out, nc, n);
+};
+
+/** A listed note that is pinned or ranked lower: said first under the verdict. */
+const listedRank = (out: View, nc: NoteContext, n: Namer): View => {
+	const why = out.tone === "ok" ? rankNote(nc, n) : null;
+	if (why) out.notes.unshift(why);
 	return out;
 };
 
@@ -447,7 +477,7 @@ const meaningNote = (c: Context, r: MeaningExplanation, nc: NoteContext, n: Name
 		out.head = "Not listed, and the reason is not one of Jet's rules.";
 		out.detail = "If this looks wrong, use Report issue to report it.";
 	}
-	return out;
+	return listedRank(out, nc, n);
 };
 
 /** The view as the lines of a report: the verdict, then each table row on a line. */

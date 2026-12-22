@@ -52,6 +52,7 @@ And it finds what you meant, not only what you typed:
 - **Any language.** Word forms in 19 languages, from English, French and German to Russian, Greek, Turkish, Polish, Hebrew, Arabic and Hindi, each counted only in notes written in it. Chinese and Japanese without spaces. Arabic and Hebrew right to left.
 - **Inside your files.** An option: PDFs, Word, Excel and PowerPoint files, OpenDocument, ebooks, web pages and mail, searched like notes, with the page that holds your words shown in the preview. Scanned pages and photos too, read on your device.
 - **Focused.** Scopes limit a search to a project, an area, a folder, a tag or a property. Filters become chips you can see and remove.
+- **Your order.** Pin the notes you reach for to the top of the results, and rank an archive or your templates lower, listed after everything else, from the note's actions or the icons on the row under the pointer.
 - **Understands questions.** An optional model that runs on your device finds notes that say the same thing in other words, and points at the line that answers "how much was...?" or "when is...?".
 - **Tested.** Automated tests run on every change.
 

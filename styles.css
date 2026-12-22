@@ -90,6 +90,117 @@
 	padding: 6px 8px 8px;
 }
 
+/* The Files line stays at the top: a row the list scrolls to (the arrows, a pin) stops below it. The line
+   sticks under the list's 6px padding and is 30px tall, with 4px under it. */
+.jet-list.has-strip {
+	scroll-padding-top: 40px;
+}
+
+/* The quick actions: one bar, in the first line of the row under the pointer, at its right. Bare icons. */
+.jet-hbar {
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	pointer-events: none;
+}
+
+.jet-hbar.is-hidden {
+	display: none;
+}
+
+.jet-hb-in {
+	display: flex;
+	pointer-events: auto;
+	--icon-size: var(--icon-xs);
+	--icon-stroke: var(--icon-xs-stroke-width);
+}
+
+.jet-hb-in .clickable-icon {
+	padding: 4px;
+}
+
+/* An action that does not apply to this row: its icon left out, its room kept. */
+.jet-hbar.is-file .jet-hb-note,
+.jet-hbar.no-explain .jet-hb-explain {
+	visibility: hidden;
+}
+
+/* The row under the bar: its date hidden, and room at least as wide as the bar, so a long title ends in "…" before it. */
+.jet-row.has-hbar .jet-rm {
+	display: none;
+}
+
+.jet-row.has-hbar .jet-l1 {
+	position: relative;
+	padding-right: var(--jet-hbar-w, 70px);
+}
+
+/* A menu item's key or hint, at its right (the quick actions' ⋯, a slot's menu), clear of its name. */
+.jet-mt {
+	display: flex;
+	align-items: baseline;
+	width: 100%;
+}
+
+.jet-mkey {
+	flex: none;
+	margin-left: auto;
+	padding-left: 24px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+}
+
+/* A pinned row: a pin before its title. */
+.jet-pinm {
+	flex: none;
+	align-self: center;
+	display: inline-flex;
+	margin-right: -2px;
+	color: var(--text-accent);
+}
+
+.jet-pinm svg {
+	width: 14px;
+	height: 14px;
+}
+
+/* The quiet line above the results ranked lower. */
+.jet-h.jet-lower {
+	gap: 6px;
+	font-weight: 400;
+	color: var(--text-faint);
+}
+
+.jet-h.jet-lower::after {
+	content: "";
+	flex: 1;
+	height: 1px;
+	margin-left: 6px;
+	background: var(--background-modifier-border);
+}
+
+.jet-lowi {
+	display: inline-flex;
+	flex: none;
+}
+
+/* Its reasons, cut with "…" when they do not fit. */
+.jet-lowl {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.jet-lowi svg {
+	width: 13px;
+	height: 13px;
+}
+
 .jet-h {
 	display: flex;
 	align-items: center;
@@ -3015,6 +3126,261 @@ table.jet-set-keys {
 }
 .fx-sk .fx-sk-toast u { color: var(--text-accent); text-decoration: none; font-weight: 600; cursor: var(--cursor); }
 
+/* Settings › Results: Pinned and ranked lower. */
+.jet-pins .jet-pin-row .setting-item-name {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	word-break: break-all;
+}
+
+.jet-pin-ic {
+	display: inline-flex;
+	flex: none;
+	color: var(--text-muted);
+}
+
+.jet-pin-ic svg {
+	width: 16px;
+	height: 16px;
+}
+
+.jet-pin-pill {
+	font-size: var(--font-ui-small);
+	padding: 1px 10px;
+	border-radius: 999px;
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+}
+
+.jet-pin-pill.is-pinned {
+	color: var(--text-accent);
+}
+
+/* Settings › Results: Quick actions, a preview of the row under the pointer on top, then the slots. */
+.jet-qa {
+	display: flex;
+	flex-direction: column;
+}
+
+.jet-qa-cap {
+	margin-bottom: 8px;
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-medium);
+	color: var(--text-muted);
+}
+
+/* The preview reads as a result: the hovered row with its bar, a quieter row under it. */
+.jet-qa-prev {
+	padding: 6px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+	background: var(--background-primary);
+}
+
+.jet-qa-row,
+.jet-qa-row2 {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 9px 12px;
+	border-radius: 7px;
+}
+
+.jet-qa-row {
+	background: var(--background-modifier-hover);
+}
+
+.jet-qa-row2 {
+	color: var(--text-faint);
+}
+
+.jet-qa-row2 .jet-qa-title {
+	color: var(--text-muted);
+}
+
+.jet-qa-ric {
+	display: inline-flex;
+	color: var(--text-muted);
+}
+
+.jet-qa-ric svg {
+	width: 18px;
+	height: 18px;
+}
+
+.jet-qa-rt {
+	flex: 1;
+	min-width: 0;
+}
+
+.jet-qa-title {
+	font-weight: 500;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.jet-qa-crumb {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.jet-qa-date {
+	flex: none;
+	font-size: var(--font-ui-small);
+}
+
+.jet-qa-bar {
+	display: flex;
+	gap: 2px;
+	color: var(--icon-color);
+}
+
+.jet-qa-bi {
+	display: inline-grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 6px;
+	transition:
+		background-color 0.12s,
+		color 0.12s;
+}
+
+.jet-qa-bi svg {
+	width: 16px;
+	height: 16px;
+}
+
+/* The icon of the slot under the pointer. */
+.jet-qa-bi.is-lit {
+	background: hsla(var(--interactive-accent-hsl), 0.28);
+	color: var(--text-normal);
+}
+
+.jet-qa-slots {
+	position: relative;
+	margin-top: 16px;
+}
+
+.jet-qa-slot {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 5px 0;
+}
+
+.jet-qa-slot.is-dragging {
+	opacity: 0.35;
+}
+
+/* The handle: drag it, or focus it and press ↑ ↓. */
+.jet-qa-grip {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 22px;
+	height: 30px;
+	border-radius: 5px;
+	color: var(--text-faint);
+	cursor: grab;
+	touch-action: none;
+}
+
+.jet-qa-grip:hover,
+.jet-qa-grip:focus-visible {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+	outline: none;
+}
+
+.jet-qa-grip:focus-visible {
+	box-shadow: 0 0 0 2px hsla(var(--interactive-accent-hsl), 0.7);
+}
+
+.jet-qa-grip svg {
+	width: 16px;
+	height: 16px;
+}
+
+/* Where a dragged slot will land. */
+.jet-qa-drop.is-hidden {
+	display: none;
+}
+
+.jet-qa-drop {
+	position: absolute;
+	left: 32px;
+	right: 0;
+	height: 2px;
+	margin-top: -1px;
+	border-radius: 2px;
+	background: var(--interactive-accent);
+	pointer-events: none;
+}
+
+.jet-qa-n {
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	min-width: 22px;
+	height: 22px;
+	padding: 0 4px;
+	border-radius: 5px;
+	background: var(--background-modifier-hover);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.jet-qa-pick {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 9px;
+	flex: 1;
+	min-width: 0;
+	text-align: left;
+}
+
+.jet-qa-ic {
+	display: inline-flex;
+}
+
+.jet-qa-ic svg {
+	width: 16px;
+	height: 16px;
+}
+
+.jet-qa-t {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.jet-qa-pick.is-none .jet-qa-t {
+	color: var(--text-faint);
+}
+
+.jet-qa-note {
+	margin: 10px 0 4px 64px;
+	font-size: var(--font-ui-small);
+	color: var(--text-faint);
+}
+
+/* "Moved to slot 2", for a screen reader only. */
+.jet-qa-live {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
 /* Phones and tablets */
 /* Everything below applies on a phone or tablet only: every selector starts with a body class Obsidian sets there. */
 
@@ -3112,4 +3478,14 @@ body.is-mobile .jet-ex-up {
 /* On a phone the settings' top padding sits under the modal's header: the tab bar sticks below it. */
 body.is-mobile .jet-set-tabs {
 	top: 0;
+}
+
+/* Nothing is under a pointer on a phone or tablet: no preview of the bar there. */
+body.is-mobile .jet-qa-cap,
+body.is-mobile .jet-qa-prev {
+	display: none;
+}
+
+body.is-mobile .jet-qa-slots {
+	margin-top: 0;
 }

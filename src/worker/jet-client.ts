@@ -11,6 +11,7 @@ import type {
 	QueryReply,
 	Reply,
 	Request,
+	WireNormal,
 	WireScope,
 } from "./protocol";
 
@@ -53,7 +54,7 @@ export class JetClient {
 	/** Ask a query; resolves with its answer, or null if a newer query was asked meanwhile. */
 	async query(
 		text: string,
-		opts: { limit?: number; allow?: string[]; either?: EitherWire } & WireScope = {},
+		opts: { limit?: number; allow?: string[]; either?: EitherWire } & WireScope & WireNormal = {},
 	): Promise<QueryReply | null> {
 		const seq = ++this.seq;
 		const r = await this.call({
@@ -66,6 +67,8 @@ export class JetClient {
 			scope: opts.scope,
 			...(opts.scopeAll ? { scopeAll: true as const } : {}),
 			...(opts.either?.length ? { either: opts.either } : {}),
+			...(opts.normal?.length ? { normal: opts.normal } : {}),
+			...(opts.plain ? { plain: true as const } : {}),
 		});
 		return r.stale || r.seq !== this.seq ? null : r;
 	}
@@ -89,7 +92,10 @@ export class JetClient {
 	 * The notes nearest a question; null if a newer question was asked meanwhile. A newer query does
 	 * not cancel it (the caller drops answers for a text no longer in the box).
 	 */
-	async nearest(text: string, opts: { k?: number; allow?: string[] } & WireScope = {}): Promise<NearReply | null> {
+	async nearest(
+		text: string,
+		opts: { k?: number; allow?: string[] } & WireScope & WireNormal = {},
+	): Promise<NearReply | null> {
 		const seq = ++this.nearSeq;
 		const r = await this.call({
 			op: "nearest",
@@ -99,6 +105,8 @@ export class JetClient {
 			allow: opts.allow,
 			scope: opts.scope,
 			...(opts.scopeAll ? { scopeAll: true as const } : {}),
+			...(opts.normal?.length ? { normal: opts.normal } : {}),
+			...(opts.plain ? { plain: true as const } : {}),
 		});
 		return r.stale || r.seq !== this.nearSeq ? null : r;
 	}
@@ -112,7 +120,8 @@ export class JetClient {
 			limit: number;
 			allow?: string[];
 			either?: EitherWire;
-		} & WireScope,
+		} & WireScope &
+			WireNormal,
 	): Promise<ExplainReply> {
 		return this.call({ op: "explain", now: Date.now(), ...opts });
 	}

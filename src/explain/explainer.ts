@@ -1,3 +1,4 @@
+import { folderName, type Ranks } from "../pins/ranks";
 import type { App } from "obsidian";
 import { type Filter, filterLabel } from "../filters/filter";
 import { excluder } from "../index/gather";
@@ -24,6 +25,14 @@ import {
 /** What the window lists. */
 const LIMIT = 50;
 
+/** Pinned, or ranked lower by itself or by its folder: what the explanation says of it. */
+const rankOf = (ranks: Ranks | null, path: string): Pick<NoteContext, "rank"> => {
+	if (ranks?.pinned(path)) return { rank: { pinned: true } };
+	const why = ranks?.lowerOf(path) ?? null;
+	if (!why) return {};
+	return { rank: { lower: "folder" in why ? folderName(why.folder) : null } };
+};
+
 /** The search as it ran, and the note asked about (none: the search alone). */
 export type ExplainRequest = {
 	text: string;
@@ -35,6 +44,8 @@ export type ExplainRequest = {
 	/** The sort's name as the window shows it, and whether it is by relevance. */
 	sort: string;
 	byRelevance: boolean;
+	/** In Best match only, sorted otherwise: the search ranked as if nothing were pinned or lowered. */
+	plain?: boolean;
 	path: string | null;
 	/** The note's name as shown. */
 	name: string;
@@ -64,6 +75,8 @@ export type ExplainDeps = {
 	ensureMeaning?: () => Promise<boolean>;
 	progress: () => Progress;
 	excluded: () => readonly string[];
+	/** The pins and lower ranks in force (null: none). */
+	ranks?: () => Ranks | null;
 };
 
 /** What a filter says with its values, and without the vault's own words (a tag, a property, a folder, a note). */
@@ -140,6 +153,10 @@ export class Explainer {
 		await this.d.ensure();
 		if (req.mode === "meaning") await this.d.ensureMeaning?.();
 		const { app, client } = this.d;
+		// As the search applied the pins and lower ranks: a lowered folder the search lies inside ranks normally.
+		const all = req.plain ? null : (this.d.ranks?.() ?? null);
+		const normal = all?.withinNotes(req.narrowed ?? req.inScope) ?? [];
+		const ranks = all?.without(normal) ?? null;
 		const reply: ExplainReply = await client.explain({
 			mode: req.mode,
 			text: req.text,
@@ -148,6 +165,8 @@ export class Explainer {
 			allow: req.narrowed ? [...req.narrowed] : undefined,
 			...(req.narrowed ? {} : wireScope(req.scope)),
 			...(req.either?.length ? { either: req.either } : {}),
+			...(normal.length ? { normal } : {}),
+			...(req.plain ? { plain: true as const } : {}),
 		});
 		const note: NoteContext | null =
 			req.path === null
@@ -159,6 +178,7 @@ export class Explainer {
 						passesFilters: req.narrowed ? req.narrowed.has(req.path) : null,
 						phrase: await this.phrase(req.mode, req.text, req.path, reply),
 						shown: req.mode === "words" ? req.shown : null,
+						...rankOf(ranks, req.path),
 					};
 		const build = (n: Namer): { search: View; note: View | null } => ({
 			search: searchView(ctx, reply, n),

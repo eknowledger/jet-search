@@ -35,6 +35,11 @@ import {
 import type { Kind, KindWant } from "../files/ui/kinds";
 import type { OpenTabs } from "../tabs/watch";
 import { nothingTyped } from "../empty-box";
+import type { PinsHost } from "../pins/host-pins";
+import { inGroups, rankRows } from "./ranked";
+import { QuickBar } from "./quick-bar";
+import { RANK_ACTIONS } from "../pins/actions";
+import { LOWER } from "../pins/ranks";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
 
@@ -45,8 +50,8 @@ export type Entry =
 			type: "header";
 			label: string;
 			count?: number;
-			/** The count in words ("3 files", "2 so far"), in place of `count`. */
-			countText?: string;
+			/** The count in words: "3 files" (`file`), "2 so far" (`so far`); a plain number when absent. */
+			unit?: "file" | "so far";
 			note?: string;
 			sort?: string;
 			/** A label only (the suggestions' "Try instead"): no scope note, no sort control. */
@@ -57,6 +62,8 @@ export type Entry =
 			switch?: MeaningMode;
 			/** Answers (experiment): the list is the notes by the line that answers the question, in order. */
 			answers?: boolean;
+			/** Set by the window: the quiet line above the results ranked lower. */
+			lower?: boolean;
 	  }
 	/** The rest of a group (by words and meaning at once): chosen, it opens in place. */
 	| { type: "more"; group: string; n: number; label: string }
@@ -98,6 +105,10 @@ export type Entry =
 			answer?: { strength: number; nums: Ranges; line: string };
 			/** A file (not a note): its kind, pages and the pages that hold the words; `sub` is one of those pages. */
 			file?: FileInfo;
+			/** Set by the window: pinned in Jet's results, with a pin before its title. */
+			pinned?: boolean;
+			/** Set by the window: ranked lower, listed at the end; the heading of the section it came from. */
+			under?: string;
 	  }
 	/** The Files line at the top of the results: drawn in the first paint; only its words change after. */
 	| { type: "files"; line: LineView }
@@ -401,6 +412,8 @@ export type ModalHost = {
 	filesHint?(what: "setup" | "dismiss"): void;
 	/** Results already open in a tab (Switch to opened tab), for one window; null or absent: off, nothing is read. */
 	openTabs?(): OpenTabs | null;
+	/** Pins, lower ranks and the quick actions on the row under the pointer; absent: none, and no bar. */
+	pins?: PinsHost;
 	/** Files, while on: this window's layout and its switch, and the Kind menu's counts. */
 	files?: {
 		layout(): FilesLayout;
@@ -450,7 +463,16 @@ export type Completion = {
 };
 
 /** An action in the ⌘K panel. */
-export type NoteAction = { id: string; label: string; icon: string; key?: string; detail?: string; group?: number };
+export type NoteAction = {
+	id: string;
+	label: string;
+	icon: string;
+	key?: string;
+	detail?: string;
+	group?: number;
+	/** Its name in a menu of its own kind (the bar's Rank lower menu: "This note"). */
+	menu?: string;
+};
 
 /** A fix for an unknown key. */
 export type FixView = { from: number; to: number; wrong: string; key: string; value: string; notes: number };
@@ -482,6 +504,11 @@ export class JetModal extends Modal {
 	private readonly preview: Preview;
 	/** The explanation, in the preview's place (⌘⇧E); null when the host has none. */
 	private readonly explainPane: ExplainPane | null = null;
+	/** The quick actions on the row under the pointer: made at the first move over a row; null: none here. */
+	private bar: QuickBar | null | undefined;
+	/** Where the pointer last moved over the list, and where it was when a pin reordered the list. */
+	private pointerAt: { x: number; y: number } | null = null;
+	private pointerHeld: { x: number; y: number } | null = null;
 	/** The text, scope and filters the last list was asked for: what an explanation explains. */
 	private ranText = "";
 	private ranScope: Where | undefined;
@@ -697,6 +724,7 @@ export class JetModal extends Modal {
 		this.settingsButton();
 
 		this.inputEl.addEventListener("input", () => {
+			this.bar?.hide();
 			this.expanded.clear();
 			this.chipSelected = false;
 			this.filterSel = false;
@@ -780,12 +808,20 @@ export class JetModal extends Modal {
 			this.choose(e.metaKey || e.ctrlKey ? "other" : "default");
 		});
 		this.listEl.addEventListener("mousemove", (e) => {
+			// After a pin reorders the list, a move the browser makes up where the pointer already was (the
+			// rows moved under it) keeps the selection on the pinned note.
+			const held = this.pointerHeld;
+			if (held && e.clientX === held.x && e.clientY === held.y) return;
+			this.pointerHeld = null;
+			this.pointerAt = { x: e.clientX, y: e.clientY };
 			const row = (e.target as HTMLElement).closest<HTMLElement>(".jet-row");
 			if (row && Number(row.dataset.index) !== this.selected) {
 				this.moved = true;
 				this.select(Number(row.dataset.index), false);
 			}
+			this.quickBar()?.track(e, row);
 		});
+		this.listEl.addEventListener("mouseleave", () => this.bar?.hide());
 		this.keys();
 	}
 
@@ -931,6 +967,8 @@ export class JetModal extends Modal {
 	paint(entries: Entry[], status = ""): void {
 		// An answer that arrives after Jet closed draws nothing (and loads no preview).
 		if (!this.shown) return;
+		// The rows change under the bar: it comes back on the next move.
+		this.bar?.hide();
 		this.explainPane?.refresh();
 		this.lastEntries = entries;
 		// The first header says where the search runs (inside the chip's scope, or everywhere while one
@@ -958,8 +996,22 @@ export class JetModal extends Modal {
 			this.drawBanner();
 		}
 		const both = searching && this.meaningNow.mode === "both" && !answers;
-		if (both) entries = layoutBoth(entries, this.host.meaning?.layout?.() ?? "groups", this.sort, this.expanded);
+		// Pins and lower ranks, when there are some: in every order, or in Best match only.
+		const pins = searching ? this.host.pins : undefined;
+		const view = (file: boolean) => pins?.view(file) ?? null;
+		const ranked = !!pins && (!!view(false) || !!view(true));
+		const grouped = ranked && !!pins?.rankedIn(this.sort);
+		if (both)
+			entries = layoutBoth(
+				entries,
+				this.host.meaning?.layout?.() ?? "groups",
+				this.sort,
+				this.expanded,
+				grouped ? (xs) => inGroups(xs, view) : undefined,
+				grouped ? (i) => view(!!i.file)?.group(i.path) === LOWER : undefined,
+			);
 		else if (searching && this.host.sortable !== false) entries = sortEntries(entries, this.sort);
+		if (ranked) entries = rankRows(entries, view, grouped);
 		const h = entries.findIndex((e) => e.type === "header" && !e.plain);
 		const first = entries[h];
 		if (note && first?.type === "header") entries = entries.map((e, i) => (i === h ? { ...first, note } : e));
@@ -1000,7 +1052,8 @@ export class JetModal extends Modal {
 					: [e],
 			);
 		// After a search's first paint, a file never lands above the selected row: it joins below it.
-		if (this.paintedSeq === this.listSeq) entries = keepBelowSelection(entries, this.entries, this.selectedKey);
+		const later = this.paintedSeq === this.listSeq;
+		if (later) entries = keepBelowSelection(entries, this.entries, this.selectedKey);
 		this.paintedSeq = this.listSeq;
 		this.entries = entries;
 		this.statusEl.setText(status);
@@ -1008,7 +1061,9 @@ export class JetModal extends Modal {
 		let sel = this.selectedKey ? entries.findIndex((e) => keyOf(e) === this.selectedKey) : -1;
 		if (sel < 0) sel = entries.findIndex(selectable);
 		this.render();
-		this.select(sel, false);
+		// Only under the Ranked lower line can a late file land above the selected row (it stays above the
+		// line): the row, moved down, is kept in view.
+		this.select(sel, later && underLowerLine(entries, sel));
 	}
 
 	/**
@@ -1017,6 +1072,7 @@ export class JetModal extends Modal {
 	 */
 	/** The sort menu, at the header's control. */
 	private sortMenu(at: HTMLElement): void {
+		this.bar?.hide();
 		const m = new Menu();
 		for (const [k, label] of SORTS)
 			m.addItem((i) =>
@@ -1030,16 +1086,23 @@ export class JetModal extends Modal {
 	}
 
 	private setSort(k: Sort): void {
+		const was = this.sort;
 		this.sort = k;
 		// Filters with no text list a window of the notes they keep: ask again in the new order.
 		if (!this.ranText.trim() && this.ranFilters.length) {
 			this.refresh();
 			return;
 		}
+		// Pins in Best match only keep other results in another order: ask again, the same row selected.
+		if (!nothingTyped(this.ranText, this.ranFilters) && this.host.pins?.asksAgain(was, k)) {
+			this.refresh(false, true);
+			return;
+		}
 		this.paint(this.lastEntries, this.statusEl.textContent ?? "");
 	}
 
-	private refresh(final = false): void {
+	/** `keepSelection`: the same search in another order, so the selected row and the scroll stay. */
+	private refresh(final = false, keepSelection = false): void {
 		let raw = this.inputEl.value;
 		// One scope left: no join to keep (the word went with the chip).
 		if (this.where().length < 2) this.scopeJoin = null;
@@ -1158,13 +1221,15 @@ export class JetModal extends Modal {
 		this.meaningNow = this.meaningState(text);
 		this.drawScope();
 		const scope = this.whereArg();
-		this.selectedKey = null;
-		this.moved = false;
-		this.morePages.clear();
+		if (!keepSelection) {
+			this.selectedKey = null;
+			this.moved = false;
+			this.morePages.clear();
+			// A new list starts at its top: the selected first row is in view.
+			this.listEl.scrollTop = 0;
+			this.nth?.top();
+		}
 		const seq = ++this.listSeq;
-		// A new list starts at its top: the selected first row is in view.
-		this.listEl.scrollTop = 0;
-		this.nth?.top();
 		const filters = [
 			...this.filters,
 			...held.map((h) => h.filter).filter((f) => !this.filters.some((x) => sameFilter(x, f))),
@@ -1793,6 +1858,7 @@ export class JetModal extends Modal {
 
 	/** ⌘⇧↓: the first file (their own block), or the next file after the selection (one list). */
 	private jumpToFiles(): void {
+		this.bar?.hide();
 		const isFile = (e: Entry | undefined): boolean => e?.type === "item" && !!e.file && !e.file.sub;
 		const n = this.entries.length;
 		if (!this.entries.some(isFile)) return;
@@ -2318,6 +2384,8 @@ export class JetModal extends Modal {
 		// Rows beyond this list are kept for reuse, detached.
 		for (let i = this.entries.length; i < this.pool.length; i++) this.pool[i]?.remove();
 		if (!this.entries.length) list.scrollTop = 0;
+		// The Files line stays at the top as the list scrolls: a row scrolled to stops below it.
+		list.toggleClass("has-strip", this.entries[0]?.type === "files");
 		this.nth?.drawn();
 	}
 
@@ -2348,6 +2416,7 @@ export class JetModal extends Modal {
 	}
 
 	private move(step: number): void {
+		this.bar?.hide();
 		const n = this.entries.length;
 		if (!n) return;
 		let i = this.selected;
@@ -2800,12 +2869,12 @@ export class JetModal extends Modal {
 		return { mode: e?.type === "item" && e.meaning ? "meaning" : "words", both: true };
 	}
 
-	/** The heading a note is listed under now, or null when it is not in the list. */
+	/** The heading a note is listed under now (one ranked lower: its own section's), or null when it is not listed. */
 	private sectionOf(path: string): string | null {
 		let label: string | null = null;
 		for (const e of this.entries) {
-			if (e.type === "header") label = e.label;
-			else if (e.type === "item" && e.path === path) return e.dim ? null : label;
+			if (e.type === "header" && !e.lower) label = e.label;
+			else if (e.type === "item" && e.path === path) return e.dim ? null : (e.under ?? label);
 		}
 		return null;
 	}
@@ -2882,6 +2951,7 @@ export class JetModal extends Modal {
 	private openActions(): void {
 		const e = this.entries[this.selected];
 		if (e?.type !== "item" || !this.host.actions) return;
+		this.bar?.hide();
 		const switchTab = this.tabs?.switches(e.path) ?? false;
 		const all = [...this.host.actions(e.path, switchTab)];
 		if (!all.length) return;
@@ -2952,34 +3022,95 @@ export class JetModal extends Modal {
 		const a = this.actPanel;
 		const x = a?.shown[a.i];
 		if (!a || !x) return;
-		if (x.id === "explain") {
-			this.closeActions();
+		this.closeActions();
+		this.runNoteAction(x.id, a.path);
+	}
+
+	/** A row's action, from ⌘K or the quick actions: some are the window's own, the rest the host's. */
+	private runNoteAction(id: string, path: string): void {
+		if (id === "explain") {
 			if (!this.explainPane?.shown) this.toggleExplain();
 			return;
 		}
-		if (x.id === "files-layout") {
-			this.closeActions();
+		if (id === "files-layout") {
 			this.toggleFilesLayout();
 			return;
 		}
-		if (x.id === "scope-join") {
-			this.closeActions();
+		if (id === "scope-join") {
 			this.scopeJoin = this.joinAll() ? "or" : "and";
 			this.refresh();
 			return;
 		}
 		// As ⌘⇧↵: the row is marked here, and Jet stays open.
-		if (x.id === "background") {
-			this.closeActions();
-			this.openBehind(a.path);
+		if (id === "background") {
+			this.openBehind(path);
 			return;
 		}
-		const close = this.host.act?.(x.id, a.path) ?? false;
-		this.closeActions();
+		const close = this.host.act?.(id, path) ?? false;
 		if (close) {
 			this.opened = true;
 			this.close();
+			return;
 		}
+		// Pinned or ranked lower: the list in its new order, the same row selected.
+		if (RANK_ACTIONS.has(id)) this.reordered(path);
+	}
+
+	/** A pin or a lower rank changed: the list in its new order, the same row selected, the bar on it. */
+	private reordered(path: string): void {
+		const e = this.entries.find((x) => x.type === "item" && x.path === path);
+		if (e) this.selectedKey = keyOf(e);
+		this.moved = true;
+		this.pointerHeld = this.pointerAt;
+		// The order changed on purpose: no file is held below the selection.
+		this.paintedSeq = -1;
+		// A search's rows are grouped again; the recents (nothing to search for) are listed again (their Pinned section).
+		if (!nothingTyped(this.ranText, this.ranFilters)) {
+			this.paint(this.lastEntries, this.statusEl.textContent ?? "");
+		} else {
+			const seq = this.listSeq;
+			this.host.list(
+				"",
+				(e, st) => seq === this.listSeq && this.paint(e, st),
+				this.whereArg(),
+				[],
+				undefined,
+				this.sort,
+			);
+		}
+		const el = this.pool[this.selected];
+		if (!el) return;
+		el.scrollIntoView({ block: "nearest" });
+		this.bar?.showAt(this.selected, el);
+	}
+
+	/** The quick actions bar, made at the first pointer move over a row; none on a phone, where nothing hovers. */
+	private quickBar(): QuickBar | null {
+		if (this.bar !== undefined) return this.bar;
+		const pins = this.host.pins;
+		this.bar =
+			pins && !Platform.isMobile
+				? new QuickBar(this.listEl, {
+						entries: () => this.entries,
+						pins,
+						key: (id) => this.quickKey(id),
+						explainable: () => !!this.explainPane && this.explainable(),
+						windows: Platform.isDesktopApp,
+						run: (id, path) => this.runNoteAction(id, path),
+						actions: (i) => {
+							if (i !== this.selected) this.select(i, false);
+							this.openActions();
+						},
+					})
+				: null;
+		return this.bar;
+	}
+
+	/** The key a quick action has in the window, when its key runs it. */
+	private quickKey(id: string): string | null {
+		const a: KeyAction | null =
+			id === "background" ? "background" : id === "window" ? "window" : id === "actions" ? "actions" : null;
+		return a && keyRuns(this.k, a) ? this.lab(a) : null;
 	}
 
 	private drawActions(): void {
@@ -3076,6 +3207,19 @@ export const keyOf = (e: Entry): string | null =>
 							? `m:${e.group}`
 							: null;
 
+/** The row at `i` is under the Ranked lower line. */
+const underLowerLine = (entries: readonly Entry[], i: number): boolean => {
+	for (let k = i - 1; k >= 0; k--) {
+		const e = entries[k];
+		if (e?.type === "header" && e.lower) return true;
+	}
+	return false;
+};
+
+/** A header's count as drawn: "3", "3 files", "2 so far". */
+const countWords = (n: number, unit?: "file" | "so far"): string =>
+	unit === "file" ? `${n} file${n === 1 ? "" : "s"}` : unit === "so far" ? `${n} so far` : String(n);
+
 /** Fill a pooled row element for an entry (rebuilt each time: rows are few and small). */
 const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 	el.replaceChildren();
@@ -3083,9 +3227,14 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 	el.dataset.index = String(i);
 	el.id = `jet-row-${i}`;
 	if (e.type === "header") {
-		el.className = "jet-h";
+		el.className = e.lower ? "jet-h jet-lower" : "jet-h";
 		el.removeAttribute("role");
-		el.createSpan({ text: e.label });
+		// The quiet line above the results ranked lower.
+		if (e.lower) {
+			setIcon(el.createSpan({ cls: "jet-lowi" }), "arrow-down-to-line");
+			// Several reasons end in "…" when they do not fit; the whole line on hover.
+			el.createSpan({ cls: "jet-lowl", text: e.label, attr: { title: e.label } });
+		} else el.createSpan({ text: e.label });
 		if (e.note) el.createSpan({ cls: "jet-hscope", text: `· ${e.note}` });
 		if (e.switch) {
 			// Words, meaning or both, one click away; ⌘J (your key) moves to the next.
@@ -3106,8 +3255,7 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 			s.appendText(e.sort);
 			setIcon(s.createSpan({ cls: "jet-sorti" }), "chevron-down");
 		}
-		if (e.countText !== undefined || e.count !== undefined)
-			el.createSpan({ cls: "jet-hs", text: e.countText ?? String(e.count) });
+		if (e.count !== undefined) el.createSpan({ cls: "jet-hs", text: countWords(e.count, e.unit) });
 		return;
 	}
 	if (e.type === "scopes") {
@@ -3283,6 +3431,7 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 	setIcon(el.createSpan({ cls: "jet-ic" }), e.icon);
 	const body = el.createDiv({ cls: "jet-rb" });
 	const l1 = body.createDiv({ cls: "jet-l1" });
+	if (e.pinned) setIcon(l1.createSpan({ cls: "jet-pinm", attr: { "aria-label": "Pinned" } }), "pin");
 	highlight(l1.createSpan({ cls: "jet-rt" }), e.title, e.titleRanges, "jet-th");
 	if (e.badge) {
 		// Found by meaning; found both ways (by words and meaning); by words, in a list of both.

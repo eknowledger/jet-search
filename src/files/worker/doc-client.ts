@@ -85,7 +85,14 @@ export class DocClient {
 	/** A query; null when a newer one was asked meanwhile. `meaning: false`: by words only. */
 	async query(
 		text: string,
-		opts: { limit?: number; kinds?: string[]; meaning?: boolean; either?: string[][] } = {},
+		opts: {
+			limit?: number;
+			kinds?: string[];
+			meaning?: boolean;
+			either?: string[][];
+			normal?: string[];
+			plain?: true;
+		} = {},
 	): Promise<DocQueryReply | null> {
 		const seq = ++this.seq;
 		const r = await this.call({
@@ -96,6 +103,8 @@ export class DocClient {
 			kinds: opts.kinds,
 			...(opts.meaning === false ? { meaning: false } : {}),
 			...(opts.either?.length ? { either: opts.either } : {}),
+			...(opts.normal?.length ? { normal: opts.normal } : {}),
+			...(opts.plain ? { plain: true as const } : {}),
 		});
 		return r.stale || r.seq !== this.seq ? null : r;
 	}

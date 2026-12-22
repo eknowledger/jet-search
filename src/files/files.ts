@@ -1,3 +1,4 @@
+import type { RankLists } from "../pins/ranks";
 import { type App, type PaneType, Platform, type TAbstractFile, TFile } from "obsidian";
 import { fail, noted } from "../diag/diag";
 import { excluder } from "../index/gather";
@@ -60,6 +61,8 @@ export class JetFiles {
 	private meaningSent = "";
 	/** A worker opened its index (scan and image search starts then, when it is on). */
 	onOpened: (() => void) | null = null;
+	/** The pins and lower ranks, sent with the open (then by `setRanks` when they change). */
+	ranks: (() => RankLists) | null = null;
 	/** A files search: the user is busy (scan and image search waits). */
 	onActivity: (() => void) | null = null;
 	private readonly adapter: {
@@ -155,8 +158,10 @@ export class JetFiles {
 		// The last open failed: until its wait is over, a use fails as it did, and no worker starts.
 		if (this.openError && Date.now() < this.retryAt) return Promise.reject(this.openError);
 		const lastResort = this.openFailures >= OPEN_RETRY_MS.length;
+		const ranks = this.ranks?.() ?? null;
 		const config = {
 			...this.config(),
+			...(ranks && (ranks.pinned.length || ranks.notes.length || ranks.folders.length) ? { ranks } : {}),
 			...(this.blockStat ? { onlineOnly: true } : {}),
 			...(lastResort ? { lastResort: true } : {}),
 		};
@@ -240,7 +245,7 @@ export class JetFiles {
 	async search(
 		text: string,
 		limit = 20,
-		opts: { meaning?: boolean; either?: string[][] } = {},
+		opts: { meaning?: boolean; either?: string[][]; normal?: string[]; plain?: true } = {},
 	): Promise<DocQueryReply | null> {
 		this.onActivity?.();
 		await this.ready();
@@ -315,6 +320,16 @@ export class JetFiles {
 				})
 				.catch(() => undefined);
 		}, ms);
+	}
+
+	/**
+	 * The pins and lower ranks changed: told to a worker that is open, never one started for it (a worker
+	 * that opens later gets them with its settings).
+	 */
+	setRanks(lists: RankLists): void {
+		const opened = this.client.running ? this.opened : null;
+		if (!opened) return;
+		void opened.then(() => this.client.configure({ ranks: lists })).catch(() => undefined);
 	}
 
 	/** Settings the worker follows ("Skip files larger than", the older formats, Never index). */

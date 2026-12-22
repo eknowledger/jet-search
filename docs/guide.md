@@ -367,6 +367,40 @@ the list's header.
 ### What you open comes first
 Notes you open often, and lately, rise a little in the results by text (names keep their own order).
 
+### Pin a note, or rank a folder lower
+![Pin a note, and rank a note lower](media/pins.webp)
+
+A pinned note comes first in its section (*Titles*, *In text*, *Files*, *By meaning*) whenever it matches the
+search, however far down it would be; it never adds a note that does not match. With nothing typed, the pinned
+notes are listed under *Pinned*, above the recent searches. A note, or a whole folder such as an archive or your
+templates, can be ranked lower instead: its results leave their sections for one *Ranked lower* section at the
+very end of the list, after every title, text match, file and note found by meaning (and in one list, after
+every file). Its quiet line names what lowered them: *Ranked lower: Shopping list — kitchen, Archive*. Each row
+keeps its look, a text match with its line, in the order of its section and then its rank, still found and never
+pushing another result out. A pinned note in a lowered folder counts as pinned, and a scope or `path:` filter
+wholly inside a lowered folder lists its notes as usual, with no such section. Each part, numbered: [the
+reference](reference.md#ranked-lower).
+
+Pin and rank lower from a note's actions (**Ctrl / ⌘ + K**): *Pin in Jet's results*, *Rank this note lower*, and
+*Rank "Moving to Lisbon" lower* or *Rank "Archive" lower* for its own folder and its top folder; once lowered,
+*Rank normally*. The lists, with × on each, are in Settings → Results → *Pinned and ranked lower*. Sorted by date
+or name, the pinned still come first and the lowered last, unless you choose *In Best match only* there. The
+lists follow a note or folder you rename or move, and drop one you delete.
+
+### Quick actions
+Move the pointer over a result: its quick actions show at the right of the row, in place of its date, then
+**⋯**. By default they are *Open in background* and *Pin*. **⋯** offers the suggested actions that are not on the
+bar (*Open in background*, *Open in a new window*, *Pin*, *Rank lower*), then *All actions…*; with all four slots
+filled it opens the note's actions at once. An action that does not apply to a row (*Insert link* on a PDF)
+leaves its icon out and keeps its place. After a copy, the icon's tooltip reads *Copied*. Nothing hovers on a
+phone: the note's actions are the way there.
+
+Choose them in Settings → Results → *Quick actions*. A preview on top shows the row under the pointer with the bar
+your slots give. Under it, each of the four slots has a handle (⋮⋮), its number and its menu. A slot's menu lists
+*None* and, by group, the actions in no other slot, *notes only* beside those a file does not have. Drag a
+handle to move its slot, focus it and press **↑** or **↓**, or click it (or press **Enter**) for its moves; the
+pointer over a slot lights its icon in the preview. Each part, numbered: [the reference](reference.md#quick-actions).
+
 ## Preview
 
 ### Walk the hits

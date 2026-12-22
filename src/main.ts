@@ -48,6 +48,8 @@ import { ocrSignature } from "./files/ocr/cache";
 import { OcrRun } from "./files/ocr/run";
 import { IMAGE_EXTENSIONS } from "./files/readers/exts";
 import { whereIds } from "./scopes/where";
+import { PinKeeper } from "./pins/keeper";
+import { pinsHost } from "./pins/host-pins";
 
 /** The first build starts this long after the layout is ready, the first time (within 5 s). */
 const FIRST_BUILD_DELAY_MS = 3000;
@@ -73,6 +75,8 @@ export default class JetSearchPlugin extends Plugin {
 	/** Search by meaning. */
 	meaning!: Meaning;
 	scopes!: ScopeKeeper;
+	/** The pinned notes and the notes and folders ranked lower. */
+	pins!: PinKeeper;
 	/** The notes each filter keeps, from the metadata cache. */
 	readonly filterSets = new FilterSets(this.app);
 	/** "When new ones appear": generates again when idle after structural changes. */
@@ -146,6 +150,24 @@ export default class JetSearchPlugin extends Plugin {
 			() => this.data.settings.stemming,
 		);
 		this.scopes = new ScopeKeeper(this.app, this.client, () => this.data.scopes);
+		this.pins = new PinKeeper({
+			lists: () => this.data.settings.ranks,
+			save: (l) => {
+				this.data.settings.ranks = l;
+				this.save();
+			},
+			send: (l) => {
+				if (this.client.running)
+					void this.client.call({ op: "ranks", lists: l }).catch((e: unknown) => noted("pins.send", e));
+				this.files?.setRanks(l);
+			},
+			reopened: (l) =>
+				void this.client.call({ op: "ranks", lists: l }).catch((e: unknown) => noted("pins.send", e)),
+			exists: {
+				file: (p) => !!this.app.vault.getFileByPath(p),
+				folder: (p) => !!this.app.vault.getFolderByPath(p),
+			},
+		});
 		this.search = new Search(
 			this.app,
 			this.client,
@@ -177,6 +199,7 @@ export default class JetSearchPlugin extends Plugin {
 				},
 			},
 			this.filterSets,
+			() => this.pins.ranks,
 		);
 		this.watcher = new ScopeWatcher({
 			mode: () => this.data.settings.scopesWhenNew,
@@ -192,8 +215,9 @@ export default class JetSearchPlugin extends Plugin {
 			now: () => Date.now(),
 		});
 		this.feeder.onReady = () => {
-			// The worker (re)opened: it has no scope sets yet.
+			// The worker (re)opened: it has no scope sets yet, nor pins and lower ranks.
 			this.scopes.resend();
+			this.pins.opened();
 			if (this.data.indexedAt === null) {
 				this.data.indexedAt = Date.now();
 				this.save();
@@ -232,6 +256,7 @@ export default class JetSearchPlugin extends Plugin {
 				ensureMeaning: () => this.feeder.ensureMeaning(),
 				progress: () => this.feeder.progress,
 				excluded: () => this.data.settings.exclude,
+				ranks: () => this.pins.ranks,
 			}),
 		);
 		this.host.inNote = () => this.openInNote("");
@@ -253,6 +278,13 @@ export default class JetSearchPlugin extends Plugin {
 			layout: () => this.data.settings.bothLayout,
 			long: () => this.data.settings.meaningLong,
 		};
+		this.host.pins = pinsHost({
+			keeper: this.pins,
+			settings: () => this.data.settings,
+			notesView: () => this.search.rankView,
+			filesView: () => this.host.filesSearch?.rankView ?? null,
+			windows: Platform.isDesktopApp,
+		});
 		this.host.manageScopes = () => {
 			this.modal?.close();
 			this.settingTab.openAt("scopes");
@@ -586,6 +618,8 @@ export default class JetSearchPlugin extends Plugin {
 				}
 				this.feeder.rename(f, old);
 				this.files?.rename(f, old);
+				// A pinned or lowered note, file or folder: its entry follows it.
+				this.pins.renamed(old, f.path);
 				// A Never index rule follows its file.
 				if (this.data.settings.filesNever.some((r) => r.path === old)) {
 					this.data.settings.filesNever = this.data.settings.filesNever.map((r) =>
@@ -606,6 +640,7 @@ export default class JetSearchPlugin extends Plugin {
 				this.scopes.deleted(f.path);
 				this.feeder.touch(f, "delete");
 				this.files?.touch(f, "delete");
+				this.pins.deleted(f.path);
 				this.shapes.delete(f.path);
 				this.watcher.changed();
 			}),
@@ -689,6 +724,8 @@ export default class JetSearchPlugin extends Plugin {
 				(s().filesOcr && IMAGE_EXTENSIONS.has(ext)),
 		);
 		files.config = () => this.filesConfig();
+		// The pins and lower ranks go with the open, then only when they change.
+		files.ranks = () => this.data.settings.ranks;
 		// Scan and image search starts with the worker (never at Obsidian's start: a files search or Files turned on).
 		files.onOpened = () => this.startOcr();
 		// Find files by meaning: only with search by meaning on and its model installed.
@@ -875,6 +912,8 @@ export default class JetSearchPlugin extends Plugin {
 			timers: { set: (fn, ms) => window.setTimeout(fn, ms), clear: (h) => window.clearTimeout(h as number) },
 			now: () => Date.now(),
 			weekStart: () => this.filterSets.clock.weekStart(),
+			ranks: () => this.pins.ranks,
+			ranksApply: () => this.data.settings.ranksApply,
 		});
 		this.host.filesSearch = search;
 		this.host.openFilesSettings = () => this.settingTab.openAt("files");

@@ -6,7 +6,8 @@
  */
 import { parseQuery, slotCount, withEither } from "../../engine/query";
 import { hasWords, narrows } from "../../filters/either";
-import type { Entry } from "../../modal/jet-modal";
+import type { Entry, Sort } from "../../modal/jet-modal";
+import { byGroup, rankedIn, type Ranks, type RanksApply } from "../../pins/ranks";
 import { type Filter, whenSpan } from "../../filters/filter";
 import { type Where, whereAll } from "../../scopes/where";
 import type { FilesApi } from "./api";
@@ -40,6 +41,10 @@ export type SessionDeps = {
 	now(): number;
 	/** The first day of the week (0 Sunday … 6 Saturday), as the notes' date filters have it. */
 	weekStart(): number;
+	/** The pins and lower ranks in force (null or absent: nothing pinned or lowered). */
+	ranks?(): Ranks | null;
+	/** Where they apply: in every order (also when absent), or in Best match only. */
+	ranksApply?(): RanksApply;
 };
 
 /** What the filters say about this search: notes, files or both, and what the files must pass. */
@@ -50,6 +55,11 @@ export type Wants = {
 	keep: (path: string, stat: { mtime: number; ctime: number } | null) => boolean;
 	/** Title only: a file is kept by its name. */
 	nameOnly: boolean;
+	/**
+	 * Every file the search can list is inside the folder with this prefix ("Archive/"), by a `path:` filter
+	 * or the scopes' folders: a lowered folder the search lies wholly inside ranks normally for it.
+	 */
+	within: (prefix: string) => boolean;
 };
 
 const DAY = 86_400_000;
@@ -125,7 +135,15 @@ export const wantsOf = (
 		}
 		return chips.every((c) => c.some((x) => x.files && x.keep(path, st)));
 	};
-	return { notes, files, keep, nameOnly: filters.some((f) => f.kind === "title") };
+	const within = (prefix: string): boolean => {
+		const inside = (p: string): boolean =>
+			`${p.toLowerCase().replace(/\/+$/u, "")}/`.startsWith(prefix.toLowerCase());
+		if (paths.some(inside)) return true;
+		// Any of the scopes: each one's folders inside; all of them: one scope's are enough.
+		const scope = (f: readonly string[]): boolean => f.length > 0 && f.every(inside);
+		return !!folders?.length && (all ? folders.some(scope) : folders.every(scope));
+	};
+	return { notes, files, keep, nameOnly: filters.some((f) => f.kind === "title"), within };
 };
 
 type Run = {
@@ -136,6 +154,7 @@ type Run = {
 	paint: Paint;
 	notes: (paint: Paint) => void;
 	meaning?: boolean;
+	order: Sort;
 };
 
 export class FilesSearch {
@@ -151,8 +170,25 @@ export class FilesSearch {
 	private drawnLast: { entries: Entry[]; status: string } | null = null;
 	private refreshAt = -Infinity;
 	private refreshTimer: unknown = null;
+	/**
+	 * What the last search lies wholly inside (a lowered folder it does ranks normally for it), and its pins
+	 * and lower ranks, worked out once for the lists in force.
+	 */
+	private within: ((prefix: string) => boolean) | null = null;
+	private viewMemo: { all: Ranks; within: ((prefix: string) => boolean) | null; view: Ranks | null } | null = null;
 
 	constructor(private readonly d: SessionDeps) {}
+
+	/** The pins and lower ranks in force, as the last search applies them to the files: read now, so a pin shows at once. */
+	get rankView(): Ranks | null {
+		const all = this.d.ranks?.() ?? null;
+		if (!all) return null;
+		const m = this.viewMemo;
+		if (m?.all === all && m.within === this.within) return m.view;
+		const view = this.within ? all.without(all.within(this.within)) : all;
+		this.viewMemo = { all, within: this.within, view };
+		return view;
+	}
 
 	get api(): FilesApi {
 		return this.d.api;
@@ -199,13 +235,14 @@ export class FilesSearch {
 		}
 		this.refreshAt = this.d.now();
 		const r = this.last;
-		this.run(r.text, r.filters, r.scope, r.paint, r.notes, true, r.meaning);
+		this.run(r.text, r.filters, r.scope, r.paint, r.notes, true, r.meaning, r.order);
 	}
 
 	/**
 	 * A search: `notes` runs the notes search with the painter it is given; the files are asked first,
 	 * so a warm worker is already at work when the notes' first paint comes. `meaning: false`: the window
-	 * shows this search by words only (⌘J), and the files follow it.
+	 * shows this search by words only (⌘J), and the files follow it. `order`: the window's sort; in Best match
+	 * only, another order lists the plain results, as the notes do.
 	 */
 	run(
 		text: string,
@@ -215,6 +252,7 @@ export class FilesSearch {
 		notes: (paint: Paint) => void,
 		live = false,
 		meaning?: boolean,
+		order: Sort = "best",
 	): void {
 		const seq = ++this.seq;
 		const prevRows = live && this.rows ? this.rows : null;
@@ -225,7 +263,7 @@ export class FilesSearch {
 			this.drawnLast = null;
 		}
 		const prevNotes = live ? this.notesLast : null;
-		this.last = { seq, text, filters, scope, paint, notes, ...(meaning === false ? { meaning } : {}) };
+		this.last = { seq, text, filters, scope, paint, notes, order, ...(meaning === false ? { meaning } : {}) };
 		const now = this.d.now();
 		const w = wantsOf(filters, this.d.scopeFolders(scope), now, whereAll(scope), this.d.weekStart());
 		if (!w.files) {
@@ -233,6 +271,12 @@ export class FilesSearch {
 			return;
 		}
 		const api = this.d.api;
+		const ranks = this.d.ranks?.() ?? null;
+		const normal = ranks?.within(w.within) ?? [];
+		const view = ranks?.without(normal) ?? null;
+		// In Best match only, another order lists the plain results: the worker ranks as if nothing were pinned.
+		const grouped = !!view && rankedIn(order, this.d.ranksApply?.() ?? "every");
+		this.within = w.within;
 		let notesIn: Entry[] | null = w.notes ? null : [];
 		let notesStatus = "";
 		let files: FileItem[] | null = prevRows?.rows ?? null;
@@ -300,6 +344,8 @@ export class FilesSearch {
 				limit,
 				...(meaning === false ? { meaning: false } : {}),
 				...(either.length ? { either } : {}),
+				...(normal.length ? { normal } : {}),
+				...(view && !grouped ? { plain: true as const } : {}),
 			});
 			if (!r || seq !== this.seq) return;
 			// A question goes by any of its words: no row is a partial one. A chip counts once.
@@ -311,11 +357,13 @@ export class FilesSearch {
 							either.map((c) => c.map((w) => ({ text: w }))),
 						),
 					);
-			const kept = r.hits.filter((h) => {
+			const found = r.hits.filter((h) => {
 				const st = this.d.stat(h.path);
 				if (!st || !w.keep(h.path, st)) return false;
 				return !w.nameOnly || h.units.some((u) => u.n === 0 && !u.props);
 			});
+			// Pinned files first and lowered ones last, as the worker ranked them, before the first are listed.
+			const kept = view && grouped ? byGroup(found, (h) => view.group(h.path)) : found;
 			const make = (lines: ReadonlyMap<string, FileUnit>): FileItem[] =>
 				kept.slice(0, FILE_ROWS).flatMap((h) => {
 					const st = this.d.stat(h.path);

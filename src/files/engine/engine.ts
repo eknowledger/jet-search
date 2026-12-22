@@ -86,6 +86,11 @@ export type DocQueryResult = { hits: DocHit[]; terms: string[] };
 export type DocQueryOptions = {
 	limit?: number;
 	allow?: (fileId: number) => boolean;
+	/**
+	 * Pins and lower ranks: a file's group (0 pinned, 1 the rest, 2 ranked lower), ranked first and before
+	 * the top are kept. Absent: nothing is pinned or lowered, and the order is as it always was.
+	 */
+	rank?: (fileId: number) => number;
 	/** Only files of these kind codes. */
 	kinds?: ReadonlySet<number>;
 	/** Matching units listed per file (3). */
@@ -266,6 +271,8 @@ type Candidate = {
 	exact: number;
 	score: number;
 	choices: number;
+	/** Its group by the pins and lower ranks, when there are some. */
+	group?: number;
 };
 const better = (a: Candidate, b: Candidate): boolean =>
 	a.matched !== b.matched ? a.matched > b.matched : a.score > b.score;
@@ -325,6 +332,11 @@ const choicesOf = (plan: Plan, bits: number): number => {
 	return k;
 };
 const scoreOnly = (a: Candidate, b: Candidate): boolean => a.score > b.score;
+/** Pins and lower ranks: the group first, then the key the search ranks by. */
+const byGroup =
+	(key: (a: Candidate, b: Candidate) => boolean) =>
+	(a: Candidate, b: Candidate): boolean =>
+		a.group !== b.group ? (a.group as number) < (b.group as number) : key(a, b);
 
 /** The state to save: each segment's buffer and postings, and the ids of its dead files. */
 export type DocEngineState = { segments: Array<{ head: ArrayBuffer; postings: PostingSource }>; dead: number[][] };
@@ -808,7 +820,9 @@ export class DocEngine {
 		}
 		const cf = ceilFile || 1;
 		const cp = ceilPage || 1;
-		const top = new TopK(limit, any ? scoreOnly : plan ? betterChoices : better);
+		const key = any ? scoreOnly : plan ? betterChoices : better;
+		const rank = opts.rank;
+		const top = new TopK(limit, rank ? byGroup(key) : key);
 		parts.forEach((p, pi) => {
 			const s = p.scratch as Scratch;
 			for (const f of s.qFiles) {
@@ -827,7 +841,9 @@ export class DocEngine {
 				const exact = s.fExactQ[f] === Q ? (s.fExact[f] as number) : 0;
 				// The choices rank only files that hold every word and chip.
 				const choices = plan && s.bits && allFiles ? choicesOf(plan, s.bits.f[f] as number) : 0;
-				top.push({ p: pi, f, matched: m, edits: s.fEdits[f] as number, exact, score, choices });
+				const c: Candidate = { p: pi, f, matched: m, edits: s.fEdits[f] as number, exact, score, choices };
+				if (rank) c.group = rank(p.seg.fileId[f] as number);
+				top.push(c);
 			}
 			s.qFiles.length = 0;
 		});

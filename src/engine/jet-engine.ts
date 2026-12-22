@@ -59,6 +59,12 @@ export type QueryOptions = {
 	anyWord?: boolean;
 	/** The notes of each filter an either-or chip has as a choice (`{ set }` in the query's chips). */
 	sets?: ReadonlyArray<Iterable<string>>;
+	/**
+	 * Pins and lower ranks: a note's group (0 pinned, 1 the rest, 2 ranked lower), ranked before everything
+	 * else and before the top are kept, so a pinned note far down is still listed and a big lowered folder
+	 * pushes nothing out. Absent: nothing is pinned or lowered, and the order is as it always was.
+	 */
+	rank?: (path: string) => number;
 };
 
 /** What the rest of Jet sees of an engine, so the engine can be swapped. */
@@ -155,6 +161,8 @@ type Candidate = {
 	/** Either-or chips: how the choices rank the note, and which it has (0 without chips). */
 	choices: number;
 	picked: number;
+	/** Its group (pinned, the rest, ranked lower), when there are pins or lower ranks. */
+	group?: number;
 };
 
 /** The edits-first key: more words matched, then fewer typo edits, then higher score. */
@@ -174,6 +182,11 @@ const byChoices = (a: Candidate, b: Candidate): boolean =>
 				: (a.part.seg.mtime[a.d] as number) > (b.part.seg.mtime[b.d] as number);
 /** Any word: score alone. */
 const byScoreOnly = (a: Candidate, b: Candidate): boolean => a.score > b.score;
+/** Pins and lower ranks: the group first, then the key the search ranks by. */
+const byGroup =
+	(key: (a: Candidate, b: Candidate) => boolean) =>
+	(a: Candidate, b: Candidate): boolean =>
+		a.group !== b.group ? (a.group as number) < (b.group as number) : key(a, b);
 
 /** A frozen segment with its tombstones (notes replaced or deleted since it was built). */
 type SegPart = { seg: Segment; dead: Uint8Array; deadCount: number; renamed: Map<number, string>; scratch: Scratch };
@@ -553,7 +566,9 @@ export class JetEngine implements SearchEngine {
 		const pool = all.length ? all : candidates;
 		// The name is compared with what was typed: with chips there is no one text, only "has every word".
 		const typed = plan ? null : q.words.join(" ");
-		const top = new TopK(limit, opts.anyWord ? byScoreOnly : plan ? byChoices : opts.editsFirst ? byKey : byScore);
+		const key = opts.anyWord ? byScoreOnly : plan ? byChoices : opts.editsFirst ? byKey : byScore;
+		const rank = opts.rank;
+		const top = new TopK(limit, rank ? byGroup(key) : key);
 		for (const c of pool) {
 			const { seg } = c.part;
 			let score = c.score;
@@ -570,6 +585,7 @@ export class JetEngine implements SearchEngine {
 			score *= 1 + 0.2 * Math.exp(-days / 45);
 			score *= 1 + 0.08 * Math.log2(1 + (seg.inLinks[c.d] as number));
 			c.score = score;
+			if (rank) c.group = rank(c.part.path(c.d));
 			top.push(c);
 		}
 		return {

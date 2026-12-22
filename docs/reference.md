@@ -90,6 +90,8 @@ Ctrl / ⌘ + K on the selected note (*Shoes*). Further down the list: *Show back
 | 5 | **Move** | Into a scope's folder or any folder. |
 | 6 | **Bookmark** | Adds it to Obsidian's bookmarks. |
 
+Below *Bookmark*: *Pin in Jet's results* (or *Unpin*), *Rank this note lower*, and *Rank "…" lower* for the note's own folder and its top folder (one when they are the same); once lowered, *Rank normally*. A file has them after *Reveal*.
+
 With two scopes or more on, the list also offers *Notes in all scopes* or *Notes in any scope*: the other join, for this search.
 
 ### Already open in a tab
@@ -167,6 +169,31 @@ Settings → Open & keys → *Keys in Jet*, with ⌘ chosen.
 | 1 | **The keys** | The modifier with 1 to 9. Click them and press ⌃, ⌘ or ⌥ (Ctrl or Alt elsewhere), alone or with a digit. A modifier another key already uses with a digit is refused, with which one. |
 | 2 | **Obsidian's tab keys** | With ⌘ (Ctrl elsewhere), Jet's window takes ⌘1–9 while it is open, so Obsidian's tabs do not move. |
 | 3 | **↺ Off** | Turns the number keys off again, the default. |
+
+### Ranked lower
+
+`japan budget`, with the folder *Finances* ranked lower (Settings → Results → *Pinned and ranked lower*), the list scrolled to its end. A pinned note comes first in its own section instead, with a pin before its title.
+
+![Ranked lower](media/ref-ranked-lower.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **The other sections** | *Titles*, *In text*, *Files* and *By meaning* list every result that is not ranked lower, each counting the rows it still lists. |
+| 2 | **Ranked lower** | One section at the very end, after every other result and, in one list, after every file. Its line names what lowered them: a folder, or a note by its title; several are cut with … when too long. |
+| 3 | **Each row as it was** | A text match keeps its line, a title its look, in the order of its section and then its rank. Still found, and never pushing another result out of the list. |
+
+### Quick actions
+
+`shopping`, the pointer over *Weekly meal plan*, and ⋯ clicked (the default slots: Open in background and Pin).
+
+![Quick actions](media/ref-quick-actions.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **The quick actions** | Your four slots, left to right, on the row under the pointer, in place of its date. An action a row does not have (*Insert link* on a PDF) leaves its icon out. |
+| 2 | **⋯** | The suggested actions not on the bar, then *All actions…*; with all four slots filled, the note's actions (Ctrl / ⌘ + K) at once. |
+| 3 | **Its key** | At the right of each action that has one. |
+| 4 | **Rank lower** | This note, its folder or its top folder, in a menu beside it; once lowered, *Rank normally*. |
 
 ### Files in the results
 
@@ -341,8 +368,38 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 1 | **Excerpts** | The line around the best hit, under each result found in the text. | On |
 | 2 | **Preview** | The selected note beside the list. Ctrl / ⌘ + . shows or hides it. | On |
 | 3 | **Keep the last scope and filters** | Jet reopens with them; a kept chip shows a pin dot. | Off |
-| 4 | **Filters** | Typed (`status:draft`, `#tag`, `edited:7d`, `kind:pdf`) or from the bar, with keys and values suggested. |  |
+| 4 | **Filters** | Typed (`status:draft`, `#tag`, `edited:7d`, `kind:pdf`) or from the bar, with keys and values suggested. | — |
 | 5 | **Fix a misspelt key** | `stauts:draft` offers *status:*; Tab fixes it. | On |
+| 6 | **Pinned and ranked lower** | The pinned notes and files, and the notes and folders ranked lower, each with ×; *Pin a note* and *Rank a folder lower* add one. A pinned note comes first in its section; the ones ranked lower are listed in one section at the end. | None |
+| 7 | **Pins and lower ranks apply** | *In every order*: sorted by date or name, the pinned still come first and the lowered last. *In Best match only*: other orders ignore them. | In every order |
+| 8 | **Quick actions** | A preview of the bar, then four slots, left to right on the row under the pointer, then ⋯. Drag a slot's handle, press ↑ ↓ on it, or click it for its moves, to move it; a slot's menu offers the actions in no other slot. With four filled, ⋯ opens the note's actions. | Open in background, Pin, None, None |
+
+### Settings → Results → Quick actions
+
+The pointer over slot 2.
+
+![Settings → Results → Quick actions](media/ref-settings-quick-actions.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Preview** | The row under the pointer with the bar your slots give, then ⋯; a quieter row under it, with its date. |
+| 2 | **The slot under the pointer** | Its icon lights in the preview. |
+| 3 | **Handle** | Drag it to move the slot, with a line where it will land (a finger works too); focus it and press ↑ or ↓; or click it, or press Enter, for Move up, Move down, Move to the top and Move to the bottom. A screen reader hears where it went. |
+| 4 | **Slot** | Left to right on the bar; an empty slot closes up. |
+| 5 | **Its action** | Click to choose it from the slot's menu. |
+| 6 | **With four filled** | ⋯ opens the note's actions (Ctrl / ⌘ + K) at once. |
+
+### A quick action slot's menu
+
+Slot 3's menu, with Open in background and Pin in slots 1 and 2.
+
+![A quick action slot's menu](media/ref-settings-quick-menu.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **None** | Empties the slot; the bar closes up. The slot's own action is checked. |
+| 2 | **By group** | Open, Organise, Copy and insert, Look: only the actions in no other slot (here not Open in background or Pin), so an action is on the bar once. |
+| 3 | **notes only** | A file's row has no such action, and leaves its icon out. |
 
 ### Settings → Scopes
 

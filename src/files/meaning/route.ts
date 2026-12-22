@@ -27,6 +27,8 @@ export type MeaningQuery = {
 	/** false: words only. */
 	meaning?: boolean;
 	seq?: number;
+	/** Pins and lower ranks: a file's group (0 pinned, 1 the rest, 2 lower), ranked first before the cut. */
+	rank?: (fileId: number) => number;
 };
 
 export class MeaningRoute {
@@ -162,7 +164,11 @@ export class MeaningRoute {
 			? engine.query(parsed, opts)
 			: { hits: [] as DocHit[], terms: [] as string[] };
 		const byId = new Map(words.hits.map((h) => [h.fileId, h] as const));
-		const fused = fuse({ files: engine.size, scores }, scan, q.limit, { allow });
+		const rank = q.rank;
+		const fused = fuse({ files: engine.size, scores }, scan, q.limit, {
+			allow,
+			...(rank ? { group: rank } : {}),
+		});
 		const hits: DocHitOut[] = [];
 		let last: number | null = null;
 		for (const f of fused) {

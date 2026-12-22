@@ -6,6 +6,7 @@ import { JetEngine } from "../src/engine/jet-engine";
 import { parseQuery, withEitherPaths } from "../src/engine/query";
 import type { EitherWire } from "../src/worker/protocol";
 import type { JetClient } from "../src/worker/jet-client";
+import { Ranks } from "../src/pins/ranks";
 
 const NOW = Date.now();
 const note = (path: string, text: string): NoteInput => ({
@@ -21,6 +22,7 @@ const rig = (
 		exclude?: string[];
 		progress?: { done: number; total: number } | null;
 		meaning?: () => Promise<boolean>;
+		ranks?: Ranks | null;
 	} = {},
 ) => {
 	const engine = new JetEngine();
@@ -63,6 +65,7 @@ const rig = (
 		ensureMeaning: over.meaning,
 		progress: () => over.progress ?? null,
 		excluded: () => over.exclude ?? [],
+		ranks: () => over.ranks ?? null,
 	});
 	return { explainer, asked, ensured: () => ensured };
 };
@@ -88,6 +91,39 @@ const texts = {
 };
 
 describe("the explainer", () => {
+	it("says a pinned note is pinned, and asks with a folder the search lies inside ranked normally", async () => {
+		const ranks = Ranks.of({ pinned: ["Projects/Walnut kiosk pilot.md"], notes: [], folders: ["Private"] });
+		const { explainer, asked } = rig(texts, { ranks });
+		const x = await explainer.run(req({ path: "Projects/Walnut kiosk pilot.md", name: "Walnut kiosk pilot" }));
+		expect(x.note?.notes[0]).toBe("Pinned: it comes first in its section.");
+		expect(asked[0]?.normal).toBeUndefined();
+		const inside = new Set(["Private/Kiosk secrets.md"]);
+		const y = await explainer.run(
+			req({ path: "Private/Kiosk secrets.md", name: "Kiosk secrets", inScope: inside, narrowed: inside }),
+		);
+		expect(asked[1]?.normal).toEqual(["Private"]);
+		expect(y.note?.notes.join(" ")).not.toMatch(/ranked lower/);
+	});
+
+	it("in Best match only, sorted by date or name, explains the plain results: no pin, no lower rank", async () => {
+		const ranks = Ranks.of({ pinned: ["Projects/Walnut kiosk pilot.md"], notes: [], folders: ["Private"] });
+		const { explainer, asked } = rig(texts, { ranks });
+		const x = await explainer.run(
+			req({
+				path: "Projects/Walnut kiosk pilot.md",
+				name: "Walnut kiosk pilot",
+				sort: "Last edited: newest first",
+				byRelevance: false,
+				plain: true,
+			}),
+		);
+		expect(asked[0]?.plain).toBe(true);
+		expect(x.note?.notes.join(" ")).not.toMatch(/Pinned|ranked lower/);
+		const y = await explainer.run(req({ path: "Private/Kiosk secrets.md", name: "Kiosk secrets", plain: true }));
+		expect(asked[1]?.plain).toBe(true);
+		expect(y.note?.notes.join(" ")).not.toMatch(/ranked lower/);
+	});
+
 	it("opens the index first, then asks the worker once", async () => {
 		const { explainer, asked, ensured } = rig(texts);
 		const x = await explainer.run(req());

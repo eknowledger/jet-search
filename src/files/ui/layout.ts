@@ -211,8 +211,8 @@ export type Compose = {
 const filesHeader = (c: Compose, n: number): Entry => {
 	const total = c.total ?? n;
 	return c.phase === "building"
-		? { type: "header", label: "Files · still reading", plain: true, countText: `${total} so far` }
-		: { type: "header", label: "Files", plain: true, countText: `${total} file${total === 1 ? "" : "s"}` };
+		? { type: "header", label: "Files · still reading", plain: true, count: total, unit: "so far" }
+		: { type: "header", label: "Files", plain: true, count: total, unit: "file" };
 };
 
 /** The window's entries for a search with Files on. */
@@ -286,7 +286,8 @@ const recount = (entries: readonly Entry[]): Entry[] => {
 /**
  * The rule for every paint after a search's first: a file row may sit above the selected row only if
  * it was above it already. Any other is moved to just below the selection, in its order. The
- * selected row, the rows before it and the notes are left as they come.
+ * selected row, the rows before it and the notes are left as they come. A row never crosses the Ranked
+ * lower line: with a lowered row selected, a file that is not lowered stays above the line.
  */
 export const keepBelowSelection = (
 	next: readonly Entry[],
@@ -298,9 +299,18 @@ export const keepBelowSelection = (
 	const was = prev.findIndex((e) => rowKey(e) === selected);
 	if (at < 0 || was < 0) return [...next];
 	const above = new Set(prev.slice(0, was).map(rowKey));
+	// The selected row's own part of the list: from the Ranked lower line when it is under it.
+	let from = 0;
+	for (let i = at - 1; i >= 0; i--) {
+		const e = next[i];
+		if (e?.type === "header" && e.lower) {
+			from = i + 1;
+			break;
+		}
+	}
 	const moved: Entry[] = [];
-	const head: Entry[] = [];
-	for (const e of next.slice(0, at)) {
+	const head: Entry[] = next.slice(0, from);
+	for (const e of next.slice(from, at)) {
 		if (e.type === "item" && e.file && !above.has(rowKey(e))) moved.push(e);
 		else head.push(e);
 	}

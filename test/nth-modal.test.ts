@@ -493,7 +493,7 @@ describe("files", () => {
 		header("Titles", 2),
 		item("Kitchen Renovation"),
 		item("Floor tiles"),
-		{ type: "header", label: "Files", plain: true, countText: "2 files" },
+		{ type: "header", label: "Files", plain: true, count: 2, unit: "file" },
 		PDF("Oven manual"),
 		PDF("Tile catalogue"),
 	];

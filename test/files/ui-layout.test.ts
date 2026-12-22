@@ -12,6 +12,8 @@ import {
 	rowKey,
 	subRows,
 } from "../../src/files/ui/layout";
+import { rankRows } from "../../src/modal/ranked";
+import { Ranks } from "../../src/pins/ranks";
 
 const note = (name: string): Extract<Entry, { type: "item" }> => ({
 	type: "item",
@@ -150,12 +152,12 @@ describe("where files appear", () => {
 	it("their own block: the line, the notes unchanged, then Files with its count", () => {
 		const out = composeResults({ notes, files, layout: "block", phase: "ready", filesOnly: false });
 		expect(keys(out)).toEqual(["LINE", "header", "n:A.md", "n:B.md", "header", "n:x.pdf", "n:y.docx"]);
-		expect(out[4]).toMatchObject({ label: "Files", countText: "2 files" });
+		expect(out[4]).toMatchObject({ label: "Files", count: 2, unit: "file" });
 	});
 
 	it("while the first build reads: the block says still reading and how many so far", () => {
 		const out = composeResults({ notes, files, layout: "block", phase: "building", filesOnly: false });
-		expect(out[4]).toMatchObject({ label: "Files · still reading", countText: "2 so far" });
+		expect(out[4]).toMatchObject({ label: "Files · still reading", count: 2, unit: "so far" });
 	});
 
 	it("one list: the line, one Results header, notes and files taking turns", () => {
@@ -325,6 +327,78 @@ describe("no row above the selection after the first paint", () => {
 			const above = next.slice(0, at).filter((e) => e.type === "item" && e.file);
 			expect(above).toEqual([]);
 			expect(hasFilesCue(next)).toBe(true);
+		}
+	});
+});
+
+describe("late files beside the Ranked lower section", () => {
+	const archive = Ranks.of({ pinned: [], notes: [], folders: ["Archive"] });
+	const ranked = (es: Entry[]): Entry[] => rankRows(es, () => archive, true);
+	const lowerAt = (es: readonly Entry[]): number => es.findIndex((e) => e.type === "header" && !!e.lower);
+
+	it("in one list, a file that is not lowered stays above the line when a lowered row is selected", () => {
+		const notes: Entry[] = [
+			{ type: "header", label: "Titles", count: 3 },
+			note("A"),
+			note("Archive/B"),
+			note("Archive/C"),
+		];
+		const prev = ranked(composeResults({ notes, files: null, layout: "list", phase: "ready", filesOnly: false }));
+		expect(keys(prev)).toEqual(["LINE", "header", "n:A.md", "header", "n:Archive/B.md", "n:Archive/C.md"]);
+		const next = ranked(
+			composeResults({
+				notes,
+				files: [file("x.pdf"), file("Archive/y.pdf"), file("Archive/z.pdf")],
+				layout: "list",
+				phase: "ready",
+				filesOnly: false,
+			}),
+		);
+		// C is selected: x is not lowered, so it goes above the line; y would land above C, so it joins below.
+		expect(keys(keepBelowSelection(next, prev, "n:Archive/C.md"))).toEqual([
+			"LINE",
+			"header",
+			"n:A.md",
+			"n:x.pdf",
+			"header",
+			"n:Archive/B.md",
+			"n:Archive/C.md",
+			"n:Archive/y.pdf",
+			"n:Archive/z.pdf",
+		]);
+	});
+
+	it("over random paints, in both layouts, no row that is not lowered is ever under the line", () => {
+		let seed = 11;
+		const rnd = (n: number): number => {
+			seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+			return (seed >>> 16) % n;
+		};
+		for (let run = 0; run < 300; run++) {
+			const layout = rnd(2) ? "list" : "block";
+			const ns: Entry[] = [
+				{ type: "header", label: "Titles" },
+				...Array.from({ length: 1 + rnd(6) }, (_, i) => note(rnd(2) ? `Archive/N${i}` : `N${i}`)),
+			];
+			const first = ranked(composeResults({ notes: ns, files: null, layout, phase: "ready", filesOnly: false }));
+			const sel = ns[1 + rnd(ns.length - 1)] as Entry;
+			const fs = Array.from({ length: rnd(8) }, (_, i) => file(rnd(2) ? `Archive/F${i}.pdf` : `F${i}.pdf`));
+			const next = keepBelowSelection(
+				ranked(composeResults({ notes: ns, files: fs, layout, phase: "ready", filesOnly: false })),
+				first,
+				rowKey(sel),
+			);
+			const line = lowerAt(next);
+			const items = (from: number, to: number) =>
+				next.slice(from, to).filter((e): e is Extract<Entry, { type: "item" }> => e.type === "item");
+			if (line >= 0) {
+				expect(items(line, next.length).every((e) => e.path.startsWith("Archive/"))).toBe(true);
+				expect(items(0, line).some((e) => e.path.startsWith("Archive/"))).toBe(false);
+			}
+			// The selected row's region keeps no new file above it.
+			const at = next.findIndex((e) => rowKey(e) === rowKey(sel));
+			const from = line >= 0 && at > line ? line : 0;
+			expect(items(from, at).filter((e) => e.file)).toEqual([]);
 		}
 	});
 });

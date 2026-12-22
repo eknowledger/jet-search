@@ -9,6 +9,7 @@ import { isQuestion, wordsFor } from "../meaning/question";
 import { embed, type MeaningModel, unpackModel } from "../meaning/model";
 import { Vectors } from "../meaning/vectors";
 import type { RawNote } from "../engine/fields";
+import { Ranks } from "../pins/ranks";
 import type { AnswerPoolReply, AnswersReply, ExplainReply, NearReply, QueryReply, Request, Stats } from "./protocol";
 import type { Store } from "./store";
 
@@ -57,6 +58,8 @@ export class Router {
 	private readonly scopes = new Map<string, Set<string>>();
 	/** Search by meaning: the model and the notes' vectors, while it is on. */
 	private meaning: { model: MeaningModel; vectors: Vectors } | null = null;
+	/** The pins and lower ranks sent last; null: nothing pinned or lowered. Not saved: the plugin sends them. */
+	private ranks: Ranks | null = null;
 
 	constructor(
 		private readonly makeStore: (vaultId: string) => Store,
@@ -161,6 +164,9 @@ export class Router {
 				this.meaning?.vectors.rename(req.from, req.to);
 				for (const set of this.scopes.values()) if (set.delete(req.from)) set.add(req.to);
 				this.changed();
+				return { notes: this.engine.size };
+			case "ranks":
+				this.ranks = Ranks.of(req.lists);
 				return { notes: this.engine.size };
 			case "query":
 				return this.query(req);
@@ -273,12 +279,14 @@ export class Router {
 		// holds them all.
 		const question = isQuestion(req.text);
 		const { q, sets } = withEitherPaths(parseQuery(question ? wordsFor(req.text) : req.text), req.either);
+		const rank = this.rankOf(req);
 		const r = this.engine.query(q, {
 			limit: req.limit,
 			now: req.now,
 			allow: allow ? (p) => allow.has(p) : undefined,
 			...(question ? { anyWord: true } : {}),
 			...(sets.length ? { sets } : {}),
+			...(rank ? { rank } : {}),
 		});
 		return {
 			seq: req.seq,
@@ -306,6 +314,16 @@ export class Router {
 		return req.scopeAll ? { has: (p) => sets.every((s) => s.has(p)) } : { has: (p) => sets.some((s) => s.has(p)) };
 	}
 
+	/**
+	 * Each note's group by the pins and lower ranks, with the lowered folders the search lies inside ranked
+	 * normally; undefined when nothing is pinned or lowered (the search then ranks as it always did).
+	 */
+	private rankOf(req: { normal?: string[]; plain?: true }): ((path: string) => number) | undefined {
+		if (req.plain) return undefined;
+		const r = this.ranks?.without(req.normal ?? []) ?? null;
+		return r ? (p) => r.group(p) : undefined;
+	}
+
 	/** A note's vector, when meaning is on (none for a note with no known word: it is never near). */
 	private vector(n: RawNote): void {
 		const m = this.meaning;
@@ -331,7 +349,7 @@ export class Router {
 		const q = embed(m.model, req.text, 64);
 		if (!q) return { seq: req.seq, near: [], ms: performance.now() - t0 };
 		const allow = this.allowOf(req);
-		const near = m.vectors.nearest(q, req.k, allow ? (p) => allow.has(p) : undefined);
+		const near = m.vectors.nearest(q, req.k, allow ? (p) => allow.has(p) : undefined, this.rankOf(req));
 		return { seq: req.seq, near, ms: performance.now() - t0 };
 	}
 
@@ -342,12 +360,14 @@ export class Router {
 		if (req.mode === "words") {
 			const question = isQuestion(req.text);
 			const { q, sets } = withEitherPaths(parseQuery(question ? wordsFor(req.text) : req.text), req.either);
+			const rank = this.rankOf(req);
 			return this.engine.explain(q, req.path, {
 				limit: req.limit,
 				now: req.now,
 				allow: keep,
 				...(question ? { anyWord: true } : {}),
 				...(sets.length ? { sets } : {}),
+				...(rank ? { rank } : {}),
 			});
 		}
 		const m = this.meaning;

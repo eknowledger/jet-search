@@ -14,6 +14,7 @@ import type { Entry, Sort } from "./modal/jet-modal";
 import { type MetaField, type MetaHit, MetaIndex, type MetaNote } from "./tier0/meta";
 import { type NameHit, NameIndex } from "./tier0/names";
 import { foldWord } from "./tier0/fold";
+import { NORMAL, rankedIn, type Ranks } from "./pins/ranks";
 
 /**
  * The text as names are matched against it: `-word` taken out (and names holding it
@@ -146,6 +147,17 @@ export class Search {
 		slots?: number;
 	} | null = null;
 
+	/**
+	 * The notes the list being composed may list (null: any): a lowered folder that holds them all ranks
+	 * normally for it, since lowering everything would change nothing. And its pins and lower ranks, worked
+	 * out once for the lists in force.
+	 */
+	private allowedNow: ReadonlySet<string> | null = null;
+	private viewMemo: { all: Ranks; allowed: ReadonlySet<string> | null; view: Ranks | null } | null = null;
+	private normal: string[] = [];
+	/** In Best match only, sorted otherwise: the engines rank as if nothing were pinned. */
+	private plainNow = false;
+
 	constructor(
 		private readonly app: App,
 		private readonly client: JetClient,
@@ -153,7 +165,23 @@ export class Search {
 		private readonly data: () => JetData,
 		private readonly scopes?: ScopeMembers,
 		private readonly filterNotes?: FilterNotes,
+		/** The pins and lower ranks in force (null: nothing pinned or lowered). */
+		private readonly ranks: () => Ranks | null = () => null,
 	) {}
+
+	/**
+	 * The pins and lower ranks in force, as the last list applies them (the window groups its rows by them):
+	 * read now, so a pin made since shows at once.
+	 */
+	get rankView(): Ranks | null {
+		const all = this.ranks();
+		if (!all) return null;
+		const m = this.viewMemo;
+		if (m?.all === all && m.allowed === this.allowedNow) return m.view;
+		const view = all.without(all.withinNotes(this.allowedNow));
+		this.viewMemo = { all, allowed: this.allowedNow, view };
+		return view;
+	}
 
 	/**
 	 * Results for `text`, inside the scope `scope` when given, or any of several:
@@ -195,6 +223,15 @@ export class Search {
 		}
 		const names = this.nameIndex();
 		const allowed: ReadonlySet<string> | null = narrowed ?? inScope;
+		const all = this.ranks();
+		const normal = all?.withinNotes(allowed) ?? [];
+		const view = all?.without(normal) ?? null;
+		// In Best match only, another order lists the plain results: the engines rank as if nothing were pinned.
+		const grouped = rankedIn(order, this.data().settings.ranksApply);
+		this.normal = normal;
+		this.plainNow = !!view && !grouped;
+		this.allowedNow = allowed;
+		const rank = view && grouped ? (p: string): number => view.group(p) : undefined;
 		if (!text.trim() && !worded.length) {
 			// Title only with nothing typed yet: the notes it would search in, not "no notes match".
 			const every = titleOnly && !sets.length && !inScope;
@@ -204,6 +241,7 @@ export class Search {
 						? new Set(this.app.vault.getMarkdownFiles().map((f) => f.path))
 						: (allowed ?? new Set<string>()),
 					order,
+					rank,
 				),
 				this.status(),
 			);
@@ -226,10 +264,11 @@ export class Search {
 		// Still being built in slices (a large vault on a phone): the worker's list comes alone, and the
 		// names join it when they are ready.
 		let tier0 = worded.length
-			? this.chipNames(names, nq.text, worded, named)
+			? this.chipNames(names, nq.text, worded, named, rank)
 			: (names?.match(nq.text, {
 					limit: 40,
 					allow: allowed || nq.excluded.size ? named : undefined,
+					...(rank ? { rank } : {}),
 				}) ?? []);
 		// Title only means names alone: headings and properties are left out too.
 		const meta = titleOnly ? [] : this.metaHits(nq.text, allowed);
@@ -308,6 +347,8 @@ export class Search {
 				...(narrowed ? {} : wireScope(scope)),
 				allow: narrowed ? [...narrowed] : undefined,
 				...(wire.length ? { either: wire } : {}),
+				...(normal.length ? { normal } : {}),
+				...(view && !rank ? { plain: true as const } : {}),
 			});
 			if (!reply) {
 				recorder.superseded();
@@ -399,6 +440,7 @@ export class Search {
 		text: string,
 		chips: readonly EitherChip[],
 		named: (id: number) => boolean,
+		rank?: (path: string) => number,
 	): NameHit[] {
 		if (!names) return [];
 		let ways: Array<{ words: string[]; sets: Array<ReadonlySet<string>> }> = [{ words: [], sets: [] }];
@@ -424,12 +466,18 @@ export class Search {
 			const q = text.trim() ? `${w.words.join(" ")} ${text}` : `${w.words.join(" ")} `;
 			if (!q.trim()) continue;
 			const allow = (id: number): boolean => named(id) && w.sets.every((s) => s.has(this.pathOf.get(id) ?? ""));
-			for (const h of names.match(q, { limit: 40, allow })) {
+			for (const h of names.match(q, { limit: 40, allow, ...(rank ? { rank } : {}) })) {
 				const had = best.get(h.id);
 				if (!had || h.score > had.score) best.set(h.id, h);
 			}
 		}
-		return [...best.values()].sort((a, b) => b.score - a.score).slice(0, 40);
+		const hits = [...best.values()];
+		const group = (h: NameHit): number => (rank ? rank(this.pathOf.get(h.id) ?? "") : NORMAL);
+		return (
+			rank
+				? hits.sort((a, b) => group(a) - group(b) || b.score - a.score)
+				: hits.sort((a, b) => b.score - a.score)
+		).slice(0, 40);
 	}
 
 	/** Nothing to search (the window closed, or its box was emptied): nothing kept live, nothing of it kept. */
@@ -484,10 +532,13 @@ export class Search {
 				return;
 			}
 			const t1 = performance.now();
+			const normal = this.normal;
 			const r = await this.client.nearest(said, {
 				k: 50,
 				...(narrowed ? {} : wireScope(scope)),
 				allow: narrowed ? [...narrowed] : undefined,
+				...(normal.length ? { normal } : {}),
+				...(this.plainNow ? { plain: true as const } : {}),
 			});
 			if (!r || this.current?.text !== text) {
 				recorder.superseded();
@@ -643,7 +694,7 @@ export class Search {
 	 * Filters with no text: the notes they keep, most recently changed first, or in the order chosen,
 	 * sorted before the first 50 are taken so "oldest first" shows the oldest.
 	 */
-	private listed(allowed: ReadonlySet<string>, order: Sort = "best"): Entry[] {
+	private listed(allowed: ReadonlySet<string>, order: Sort = "best", rank?: (path: string) => number): Entry[] {
 		const now = Date.now();
 		const by: Record<Sort, (a: TFile, b: TFile) => number> = {
 			best: (a, b) => b.stat.mtime - a.stat.mtime,
@@ -654,10 +705,13 @@ export class Search {
 			title: (a, b) =>
 				titleOf(a.path).localeCompare(titleOf(b.path), undefined, { numeric: true, sensitivity: "base" }),
 		};
-		const files = [...allowed]
-			.map((p) => this.app.vault.getFileByPath(p))
-			.filter((f): f is TFile => !!f)
-			.sort(by[order]);
+		// Pins and lower ranks first, before the first 50 are taken.
+		const cmp = by[order];
+		const found = [...allowed].map((p) => this.app.vault.getFileByPath(p)).filter((f): f is TFile => !!f);
+		const group = rank ? new Map(found.map((f) => [f, rank(f.path)] as const)) : null;
+		const files = found.sort(
+			group ? (a, b) => (group.get(a) as number) - (group.get(b) as number) || cmp(a, b) : cmp,
+		);
 		if (!files.length) return [{ type: "notice", title: "No notes match these filters" }];
 		return [
 			{ type: "header", label: "Results", count: files.length },

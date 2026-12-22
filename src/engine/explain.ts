@@ -83,6 +83,8 @@ export type ExplainOptions = {
 	anyWord?: boolean;
 	/** The notes of the filters the query's chips have as choices (see `QueryOptions.sets`). */
 	sets?: ReadonlyArray<Iterable<string>>;
+	/** Pins and lower ranks, as the search ranks by them (see `QueryOptions.rank`). */
+	rank?: (path: string) => number;
 };
 
 type Expansion = { t: number; w: number; e: number; m: number; w0: number };
@@ -206,6 +208,7 @@ export const explainWords = (kit: Kit, q: Query, path: string | null, o: Explain
 				allow: o.allow,
 				...(any ? { anyWord: true } : {}),
 				...sets,
+				...(o.rank ? { rank: o.rank } : {}),
 			}).hits
 		: [];
 	// A chip counts once, whichever of its choices a note has.

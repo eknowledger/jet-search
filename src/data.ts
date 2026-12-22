@@ -6,6 +6,9 @@ import type { BothLayout, MeaningMode } from "./modal/both";
 import { DEFAULT_TRACE_MINUTES, TRACE_MINUTES } from "./diag/trace";
 import { FAMILIES, type FamilyId, parseExts } from "./files/ui/families";
 import { HARD_MAX_FILE_MB } from "./files/pool/budget";
+import { NO_LISTS, validLists } from "./pins/lists";
+import type { RankLists, RanksApply } from "./pins/ranks";
+import { validSlots } from "./quick/pool";
 
 /**
  * Data saved before "every scope" existed (no `scopeMode` yet): Suggest was the default then, so a
@@ -104,6 +107,12 @@ export type JetSettings = {
 	filesNever: Array<{ path: string; at: number }>;
 	/** The hint that files are not searched, dismissed for good. */
 	filesHintOff: boolean;
+	/** Notes and files pinned first in the results, and notes and folders ranked lower. */
+	ranks: RankLists;
+	/** Pins and lower ranks in every order (the default), or in Best match only. */
+	ranksApply: RanksApply;
+	/** The quick actions on the row under the pointer, slots 1 to 4: an action, "none", or null for Jet's default. */
+	quick: Array<string | null>;
 };
 
 export const DEFAULT_SETTINGS: JetSettings = {
@@ -141,6 +150,9 @@ export const DEFAULT_SETTINGS: JetSettings = {
 	filesOcrPackBase: null,
 	filesNever: [],
 	filesHintOff: false,
+	ranks: NO_LISTS,
+	ranksApply: "every",
+	quick: [null, null, null, null],
 };
 
 /** "Skip files larger than": the choices, in MB, up to the most Jet reads of one file. */
@@ -284,6 +296,9 @@ export const normalizeData = (raw: unknown): JetData => {
 				)
 			: [],
 		filesHintOff: s.filesHintOff === true,
+		ranks: validLists(s.ranks),
+		ranksApply: s.ranksApply === "best" ? "best" : "every",
+		quick: validSlots(s.quick),
 	};
 	const scopeUses: Record<string, number> = {};
 	if (r.scopeUses && typeof r.scopeUses === "object")

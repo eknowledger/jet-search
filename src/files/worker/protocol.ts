@@ -1,4 +1,5 @@
 import type { StemLanguage } from "../../engine/stem";
+import type { RankLists } from "../../pins/ranks";
 import type { DocMeaningInfo, DocMeaningMark, DocMeaningStats } from "../meaning/types";
 import type { FoundLang } from "../ocr/detect";
 import type { Estimate } from "../pool/estimate";
@@ -95,6 +96,8 @@ export type DocConfig = {
 	stemming?: StemLanguage[];
 	/** The window can tell a file stored online only: ask before each read (macOS). */
 	onlineOnly?: boolean;
+	/** The pinned files and the files and folders ranked lower: at the open, then when they change. */
+	ranks?: RankLists;
 	/**
 	 * The index failed to open again and again: a failure of its postings files is taken for files
 	 * missing, those segments left out and their files read again (files that work are used as ever).
@@ -145,6 +148,10 @@ export type DocRequest =
 			meaning?: boolean;
 			/** Either-or chips: each one's words. */
 			either?: string[][];
+			/** The lowered folders the search lies wholly inside: ranked normally for it. */
+			normal?: string[];
+			/** Rank as if nothing were pinned or lowered (In Best match only, while the window sorts otherwise). */
+			plain?: true;
 	  }
 	/**
 	 * Find files by meaning: the packed meaning model (Jet's file, as the notes worker gets it) turns it

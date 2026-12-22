@@ -1,4 +1,4 @@
-import type { App, SettingPage, WorkspaceLeaf } from "obsidian";
+import type { App, Menu, MenuItem, SettingPage, WorkspaceLeaf } from "obsidian";
 
 /** The few undocumented Obsidian internals Jet touches, typed loosely and always optional. */
 type Internals = {
@@ -174,3 +174,10 @@ export const openJetSettings = (app: App, id: string): unknown => {
 	s.openTabById(id);
 	return s.activeTab ?? null;
 };
+
+/**
+ * A menu item's own submenu (Obsidian's, undocumented: the file menus' "Open in" uses it); null where this
+ * Obsidian has none, so the caller can open the items another way.
+ */
+export const submenuOf = (item: MenuItem): Menu | null =>
+	(item as unknown as { setSubmenu?: () => Menu }).setSubmenu?.() ?? null;

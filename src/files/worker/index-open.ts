@@ -76,6 +76,7 @@ export const indexOpener = (world: OpenWorld) => {
 				onProgress: world.onProgress,
 			});
 			if (config.stemming) r.engine.configure({ stemming: config.stemming });
+			if (config.ranks) r.setRanks(config.ranks);
 			await r.open();
 			return r;
 		})());
