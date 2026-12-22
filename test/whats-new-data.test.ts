@@ -1,18 +1,19 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error The script is plain JavaScript, run by the build too.
 import { guideAnchors, rowLine, whatsNewData, whatsNewModule } from "../scripts/whats-new-data.mjs";
 // @ts-expect-error The script is plain JavaScript, run by the release workflow too.
 import { parseChangelog } from "../scripts/release-notes.mjs";
 
-type Change = { kind: string; name: string; sentence: string; detail: string; guide?: string };
+type Media = { file: string; kind: string; w: number; h: number; bytes: number };
+type Change = { kind: string; name: string; sentence: string; detail: string; guide?: string; media?: Media[] };
 type Release = { version: string; date: string; anchor: string; changes: Change[] };
 
 const changelog = readFileSync("CHANGELOG.md", "utf8");
 const manifest = JSON.parse(readFileSync("manifest.json", "utf8")) as { version: string };
 const extras = JSON.parse(readFileSync("docs/media/whats-new/whats-new.json", "utf8")) as Record<
 	string,
-	Record<string, { guide?: string }>
+	Record<string, { guide?: string; media?: Array<Media & { from: string }> }>
 >;
 const guide = readFileSync("docs/guide.md", "utf8");
 
@@ -59,6 +60,19 @@ describe("what's new: the changelog's text for the plugin", () => {
 	it("adds a change's guide anchor from the extras, keyed by heading and name", () => {
 		const data = whatsNewData(SAMPLE, { "2.1.0": { "Added/Share a link": { guide: "share" } } }) as Release[];
 		expect(data[0]?.changes.map((c) => c.guide ?? null)).toEqual([null, "share", null, null]);
+	});
+
+	it("adds a change's recordings and screenshots, without where they were made from", () => {
+		const media = [{ from: "share.webp", file: "share.mp4", kind: "rec", w: 560, h: 362, bytes: 4321 }];
+		const data = whatsNewData(SAMPLE, { "2.1.0": { "Added/Share a link": { media } } }) as Release[];
+		expect(data[0]?.changes[1]?.media).toEqual([{ file: "share.mp4", kind: "rec", w: 560, h: 362, bytes: 4321 }]);
+		expect(data[0]?.changes[0]?.media).toBeUndefined();
+	});
+
+	it("refuses media the script has not made yet", () => {
+		expect(() =>
+			whatsNewData(SAMPLE, { "2.1.0": { "Added/Share a link": { media: [{ from: "share.webp" }] } } }),
+		).toThrow(/2\.1\.0 Added\/Share a link: share\.webp is not made yet/);
 	});
 
 	it("refuses extras for a change the changelog does not have", () => {
@@ -128,6 +142,23 @@ describe("what's new: the real changelog", () => {
 		for (const [version, changes] of Object.entries(extras))
 			for (const [key, x] of Object.entries(changes))
 				if (x.guide) expect(anchors.has(x.guide), `${version} ${key}: #${x.guide}`).toBe(true);
+	});
+
+	it("has every recording and screenshot it names, at the size it says, and no other file", () => {
+		const named = new Set<string>();
+		for (const [version, changes] of Object.entries(extras))
+			for (const [key, x] of Object.entries(changes))
+				for (const m of x.media ?? []) {
+					named.add(m.file);
+					const where = `${version} ${key}: ${m.file}`;
+					expect(statSync(`docs/media/whats-new/${m.file}`).size, where).toBe(m.bytes);
+					expect(m.file.endsWith(m.kind === "rec" ? ".mp4" : ".webp"), where).toBe(true);
+					expect(m.w, where).toBe(m.kind === "rec" ? 560 : 1120);
+					expect(m.h, where).toBeGreaterThan(0);
+				}
+		expect(named.size).toBeGreaterThan(30);
+		const files = readdirSync("docs/media/whats-new").filter((f) => f !== "whats-new.json");
+		expect(files.filter((f) => !named.has(f))).toEqual([]);
 	});
 
 	it("keeps the text it adds to main.js under 32 KB", () => {

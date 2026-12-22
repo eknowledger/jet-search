@@ -8,6 +8,15 @@ export { HEAD };
 
 export type ChangeKind = "New" | "Changed" | "Fixed";
 
+/** A recording (an MP4) or a screenshot (a WebP), attached to its release on GitHub. */
+export type Media = {
+	file: string;
+	kind: "rec" | "shot";
+	w: number;
+	h: number;
+	bytes: number;
+};
+
 export type Change = {
 	kind: ChangeKind;
 	name: string;
@@ -17,6 +26,8 @@ export type Change = {
 	detail: string;
 	/** The guide's section for it, an anchor in docs/guide.md. */
 	guide?: string;
+	/** Its recordings and screenshots, in order. */
+	media?: Media[];
 };
 
 export type Release = {

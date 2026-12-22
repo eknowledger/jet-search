@@ -8,7 +8,7 @@
  *   export const HEAD = { version: "Jet 0.10", line: "Pins, a wrong first letter, and 5 more" };
  *
  * docs/media/whats-new/whats-new.json adds to a change what the changelog does not say: the guide section it
- * links to. Its keys are a version, then "Heading/Name" (one release can have the same name under two headings).
+ * links to, and its recordings and screenshots (made by scripts/whats-new-media.mjs, attached to the release). Its keys are a version, then "Heading/Name" (one release can have the same name under two headings).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,13 +38,20 @@ export function whatsNewData(changelogText, extras) {
 		anchor: headingAnchor(v.version, v.date),
 		changes: GROUPS.flatMap((g) =>
 			(v.groups[g.heading] ?? []).map((e) => {
-				const guide = extras[v.version]?.[`${g.heading}/${e.name}`]?.guide;
+				const key = `${g.heading}/${e.name}`;
+				const x = extras[v.version]?.[key] ?? {};
+				const media = (x.media ?? []).map((m) => {
+					if (!m.file || !m.bytes)
+						throw new Error(`whats-new.json: ${v.version} ${key}: ${m.from} is not made yet (scripts/whats-new-media.mjs make ${v.version})`);
+					return { file: m.file, kind: m.kind, w: m.w, h: m.h, bytes: m.bytes };
+				});
 				return {
 					kind: g.title,
 					name: e.name,
 					sentence: capital(e.sentence),
 					detail: e.detail,
-					...(guide ? { guide } : {}),
+					...(x.guide ? { guide: x.guide } : {}),
+					...(media.length ? { media } : {}),
 				};
 			}),
 		),
