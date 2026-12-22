@@ -1121,6 +1121,10 @@ export class JetModal extends Modal {
 		/** Finished filters held as text for the or offer: searched as filters until ⇥ or the or goes. */
 		let held: Found[] = [];
 		this.orOffer = null;
+		// The scopes in the text, read once per text: the or offer and the scope chips ask the same.
+		let read: { text: string; typed: Typed | undefined } | null = null;
+		const typedIn = (text: string): Typed | undefined =>
+			(read?.text === text ? read : (read = { text, typed: this.host.scopes?.typed(text) })).typed;
 		const fs = this.host.filters;
 		if (fs) {
 			// A recent search's chips, written `(a or b)`, are chips again.
@@ -1132,15 +1136,15 @@ export class JetModal extends Modal {
 					this.inputEl.value = raw;
 				}
 			}
-			// A leading `or` adds to the last chip, unless a scope's name follows it while a scope is on: that
-			// joins the scopes.
-			const lastChip = (text: string): Filter | null =>
-				this.chip && this.host.scopes?.typed(text).suggest?.join ? null : (this.filters.at(-1) ?? null);
 			// Only a text with `or` as a word can make an offer: the others cost one test.
-			const offerOf = (text: string, found: readonly Found[]): OrOffer | null =>
-				OR_WORD.test(text) && this.meaningState(text).mode === "words"
-					? findOr(text, found, lastChip(text))
-					: null;
+			const offerOf = (text: string, found: readonly Found[]): OrOffer | null => {
+				if (!OR_WORD.test(text) || this.meaningState(text).mode !== "words") return null;
+				const t = typedIn(text);
+				// A leading `or` adds to the last chip, unless a scope's name follows it while a scope is on: that
+				// joins the scopes. Two names joined by a word before either is a chip are the scopes' offer.
+				const last = this.chip && t?.suggest?.join ? null : (this.filters.at(-1) ?? null);
+				return findOr(text, found, last, !this.chip && t?.pair ? [t.pair.at, t.pair.to] : undefined);
+			};
 			const found = fs.find(raw);
 			const offered = new Set(this.offerPieces(offerOf(raw, found)));
 			const done = found.filter((f) => (f.complete || final) && !offered.has(`${f.from}:${f.to}`));
@@ -1175,7 +1179,7 @@ export class JetModal extends Modal {
 		if (!raw.trim() && !this.chip && !this.filters.length) this.suppressAuto.clear();
 		if (this.host.scopes) {
 			// With a chip on too: `@name`, an Auto name or a suggestion switch scopes (they were ignored).
-			const t = this.host.scopes.typed(raw);
+			const t = typedIn(raw) ?? {};
 			const current = this.chip;
 			const on = this.where();
 			const same = (v: ScopeView | undefined): boolean => !!v && on.some((x) => x.id === v.id);
