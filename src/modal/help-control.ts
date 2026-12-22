@@ -231,7 +231,7 @@ export class HelpControl {
 		return this.hint;
 	}
 
-	/** The tip for the piece at the caret (`at`, as the window read it), when it is on: drawn in a task after the keystroke. */
+	/** The tip for the piece at the caret (`at`, as the window read it), when it is on: drawn once the results are on screen. */
 	tipAt(text: string, caret: number, at: Piece): void {
 		const s = this.w.source;
 		if (!s.tip()) {
@@ -250,7 +250,12 @@ export class HelpControl {
 		this.tip.update(text, caret, at);
 	}
 
-	/** The window closed: a tip waiting for its task is not drawn. */
+	/** The list was drawn again: a tip waiting to be drawn comes after it is on screen. */
+	painted(): void {
+		this.tip?.painted();
+	}
+
+	/** The window closed: a tip waiting to be drawn is not drawn. */
 	destroy(): void {
 		this.tip?.destroy();
 	}

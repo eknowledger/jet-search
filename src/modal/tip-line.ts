@@ -2,8 +2,7 @@ import { setIcon } from "obsidian";
 import type { Piece } from "../filters/complete";
 import type { KeyAction } from "../keys/keymap";
 import { mayTip, type Tip, tipAt } from "../help/tip";
-import { NextFrame } from "./next-frame";
-import { NextTask } from "./next-task";
+import { WhenDrawn } from "./when-drawn";
 
 /** What the line needs of the window. */
 export type TipIo = {
@@ -59,11 +58,12 @@ type Asked = { text: string; caret: number; at: Piece };
 
 /**
  * One muted line above the hint strip: what the piece of syntax at the caret does, ending with the help key.
- * A keystroke only notes the box as it is; the line is drawn in a task of its own queued after the keystroke,
- * so after what the keystroke draws (its first results), for the box as the last keystroke before it left it
- * (one task however many keystrokes come first): the keystroke writes nothing to the page, and a tip the box
- * no longer has is never drawn. While no tip can show and none shows (a plain word, the piece most typed, told
- * apart by its first letters), no task is asked for after the first keystroke's, and one asked for an earlier
+ * A keystroke only notes the box as it is; the line is drawn once the keystroke's results are on screen: after
+ * the frame that draws the list's last change, in the window's idle time (each change of the list while it
+ * waits starts the wait over, 150 ms at most), for the box as the last keystroke left it. So the tip never
+ * adds to the frames that draw the results, the keystroke writes nothing to the page, and a tip the box no
+ * longer has is never drawn. While no tip can show and none shows (a plain word, the piece most typed, told
+ * apart by its first letters), nothing is asked for after the first keystroke, and a wait asked for an earlier
  * keystroke is given back. The line is made with the first tip; another piece is looked up, and only the
  * words that changed are written. What it says is read out when the tip is new (another piece, or other
  * words); a value typed on inside the same piece is not read out again. It takes its height from the list's
@@ -74,9 +74,10 @@ export class TipLine {
 	private pieceW: Words | null = null;
 	private saidW: Words | null = null;
 	/**
-	 * Read out politely: what the tip says, when it is new. It is made empty in the first keystroke's task
-	 * (nothing is made when Jet opens), and says nothing until a frame has drawn it, so a screen reader knows
-	 * it is there before it speaks; it is never hidden, so a tip that comes back after a plain word is heard too.
+	 * Read out politely: what the tip says, when it is new. It is made empty when the first keystroke's tip is
+	 * drawn (nothing is made when Jet opens), and says nothing in that draw: the next comes after a frame has
+	 * drawn it, so a screen reader knows it is there before it speaks; it is never hidden, so a tip that comes
+	 * back after a plain word is heard too.
 	 */
 	private sayEl: HTMLElement | null = null;
 	/** What the status line is to say next (null: nothing new), and what it says now. */
@@ -87,12 +88,9 @@ export class TipLine {
 	private last: string | null = null;
 	/** What the tip last read out is about: where its piece starts, and its words without the values typed. */
 	private said: string | null = null;
-	/** The box as last noted (null: no tip, it is turned off), and the task that draws its tip. */
+	/** The box as last noted (null: no tip, it is turned off), and the wait for the moment its tip is drawn. */
 	private asked: Asked | null = null;
-	private readonly task: NextTask;
-	/** The frame after the status line is made; from then on it is heard (`heard`), and may speak. */
-	private readonly drawn: NextFrame;
-	private heard = false;
+	private readonly when: WhenDrawn;
 
 	constructor(
 		private readonly parent: HTMLElement,
@@ -100,50 +98,53 @@ export class TipLine {
 		private readonly before: HTMLElement,
 		private readonly io: TipIo,
 	) {
-		this.task = new NextTask(() => this.draw());
-		// A frame's callbacks run just before the page is drawn, so any task from then on runs after it is.
-		this.drawn = new NextFrame(parent.win, () => {
-			this.heard = true;
-			// What it was to say while it was not heard yet: said in the task after that frame.
-			if (this.toSay !== null) this.task.request();
-		});
+		this.when = new WhenDrawn(parent.win, () => this.draw());
 	}
 
-	/** The caret is at `caret` in `text`, in the piece `at`: the tip follows in a task after the keystroke. */
+	/** The caret is at `caret` in `text`, in the piece `at`: the tip follows once the results are on screen. */
 	update(text: string, caret: number, at: Piece): void {
 		this.ask({ text, caret, at });
 	}
 
-	/** Turned off: no tip; one that shows goes in the task after. */
+	/** Turned off: no tip; one that shows goes once the results are on screen. */
 	off(): void {
 		this.ask(null);
+	}
+
+	/** The list was drawn again (a search's later answer): a tip waiting to be drawn comes after it. */
+	painted(): void {
+		this.when.again();
 	}
 
 	/** The window closed: nothing more is drawn or read out. */
 	destroy(): void {
 		this.asked = null;
-		this.task.close();
-		this.drawn.cancel();
+		this.when.close();
 	}
 
 	private ask(a: Asked | null): void {
 		this.asked = a;
-		// The first keystroke's task makes the status line, so it is in the page before a tip is read out.
-		if (this.shown || (a && ((!this.sayEl && a.text) || mayTip(a.at.piece, a.text)))) this.task.request();
-		// Nothing to draw: a task asked for an earlier keystroke would find nothing either.
-		else this.task.cancel();
+		// The first keystroke's draw makes the status line, so it is in the page before a tip is read out.
+		if (this.shown || (a && ((!this.sayEl && a.text) || mayTip(a.at.piece, a.text)))) this.when.request();
+		// Nothing to draw: a wait asked for an earlier keystroke would find nothing either.
+		else this.when.cancel();
 	}
 
-	/** The task: the tip for the box as last noted, then what the status line says, once it is heard. */
+	/** The tip for the box as last noted, then what the status line says, once it is heard. */
 	private draw(): void {
+		// Every draw comes after a frame: a status line made in an earlier one has been drawn, and is heard.
+		const heard = this.sayEl !== null;
 		if (!this.sayEl) {
 			this.sayEl = createSpan({ cls: "jet-sr jet-tip-say", attr: { role: "status", "aria-live": "polite" } });
 			this.parent.insertBefore(this.sayEl, this.before);
-			// Two tasks can run before the page is drawn: the next frame tells when it has been.
-			this.drawn.request();
 		}
 		this.render();
-		if (this.toSay === null || !this.heard) return;
+		if (this.toSay === null) return;
+		// Made in this draw: it speaks in the next, after the frame that draws it.
+		if (!heard) {
+			this.when.request();
+			return;
+		}
 		this.sayEl.setText(this.toSay);
 		this.saying = this.toSay;
 		this.toSay = null;

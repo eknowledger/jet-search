@@ -1008,6 +1008,8 @@ export class JetModal extends Modal {
 		// The rows change under the bar: it comes back on the next move.
 		this.bar?.hide();
 		this.explainPane?.refresh();
+		// A tip waiting to be drawn comes after these rows are on screen.
+		this.help?.painted();
 		this.lastEntries = entries;
 		// The first header says where the search runs (inside the chip's scope, or everywhere while one
 		// is suggested) and how many filters narrow it (an either-or chip of words alone is no filter).

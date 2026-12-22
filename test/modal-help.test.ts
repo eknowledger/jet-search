@@ -3,8 +3,7 @@ import { App, type Scope } from "obsidian";
 import type { Explained } from "../src/explain/explainer";
 import { keyMap } from "../src/keys/keymap";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
-import { fakeFrames } from "./fake-frames";
-import { fakeTasks } from "./fake-tasks";
+import { fakeIdle } from "./fake-idle";
 
 const item = (path: string): Entry => ({
 	type: "item",
@@ -332,23 +331,14 @@ describe("help for the search syntax", () => {
 });
 
 describe("the tip for the syntax at the caret", () => {
-	let tasks: ReturnType<typeof fakeTasks>;
-	let frames: ReturnType<typeof fakeFrames>;
+	let w: ReturnType<typeof fakeIdle>;
 	beforeEach(() => {
-		tasks = fakeTasks();
-		frames = fakeFrames();
+		w = fakeIdle();
+		w.install();
 	});
-	afterEach(() => {
-		tasks.restore();
-		frames.restore();
-	});
-	/** The tasks asked for, run (the tip's), and the frames, drawn (a status line's first saying waits for one). */
-	const drawn = () => {
-		for (let i = 0; i < 5 && (tasks.pending() || frames.pending()); i++) {
-			tasks.run();
-			frames.frame();
-		}
-	};
+	afterEach(() => w.restore());
+	/** The window's frames drawn and its idle time run, while anything waits (the tip, its status line's first saying). */
+	const drawn = () => w.settle();
 	/** The tip as it shows: its piece, then what it does. */
 	const shownTip = () => `${$(".jet-tip-p")?.textContent} · ${$(".jet-tip-s")?.textContent}`;
 	/** What the tip's status line holds: read out politely when it changes. */
@@ -376,22 +366,45 @@ describe("the tip for the syntax at the caret", () => {
 		expect(tip?.nextElementSibling?.classList.contains("jet-ft")).toBe(true);
 	});
 
-	it("is drawn in a task after the keystroke, once its results are drawn, for the box as the last keystroke left it", () => {
+	it("is drawn once the keystroke's results are on screen, for the box as the last keystroke left it", () => {
 		const { host } = rig();
 		const m = open(host);
 		type(m, "#");
 		type(m, "#r");
 		type(m, "#re");
-		// The keystrokes drew their results; the tip waits for its task.
+		// The keystrokes drew their results; the tip waits for the frame that shows them, and the idle time after it.
 		expect($$(".jet-list .jet-row")).toHaveLength(3);
 		expect($(".jet-tip")).toBeNull();
-		expect(tasks.pending()).toBe(1);
+		w.idle();
+		expect($(".jet-tip")).toBeNull();
 		drawn();
 		expect(shownTip()).toBe("#re · notes with the tag #re, and the tags under it");
 		expect(said()).toBe("#re · notes with the tag #re, and the tags under it");
 	});
 
-	it("never a tip the box no longer has: a plain word typed before the task, and none shows", () => {
+	it("a search's later answer, drawn while the tip waits: the tip comes after it is on screen", () => {
+		let later: ((e: Entry[]) => void) | null = null;
+		const { host } = rig({
+			list: (_t, paint) => {
+				paint(LIST.slice(0, 1));
+				later = paint;
+			},
+		});
+		const m = open(host);
+		type(m, "k");
+		drawn();
+		type(m, "k -draft");
+		w.frame();
+		// The worker's answer comes before the idle moment.
+		later?.(LIST);
+		w.idle();
+		expect($(".jet-tip")).toBeNull();
+		w.frame();
+		w.idle();
+		expect(shownTip()).toBe("-draft · leaves out notes with the word draft");
+	});
+
+	it("never a tip the box no longer has: a plain word typed before it is drawn, and none shows", () => {
 		const { host } = rig();
 		const m = open(host);
 		type(m, "-draft");
@@ -400,7 +413,7 @@ describe("the tip for the syntax at the caret", () => {
 		expect($(".jet-tip")).toBeNull();
 	});
 
-	it("the box cleared before the task: no tip is drawn", () => {
+	it("the box cleared before it is drawn: no tip is drawn", () => {
 		const { host } = rig();
 		const m = open(host);
 		type(m, "-draft");
@@ -409,12 +422,12 @@ describe("the tip for the syntax at the caret", () => {
 		expect($(".jet-tip")).toBeNull();
 	});
 
-	it("the window closed before the task: no tip is drawn", () => {
+	it("the window closed before it is drawn: no tip is drawn", () => {
 		const { host } = rig();
 		const m = open(host);
 		type(m, "-draft");
 		m.close();
-		// The window's content is emptied as it closes: a task run after would put the tip back into it.
+		// The window's content is emptied as it closes: a tip drawn after would put it back into it.
 		drawn();
 		expect(m.contentEl.querySelector(".jet-tip, .jet-tip-say")).toBeNull();
 	});
@@ -512,7 +525,7 @@ describe("the tip for the syntax at the caret", () => {
 		expect(said()).toBe("-draft · leaves out notes with the word draft");
 	});
 
-	it("opening Jet makes nothing for the tip; the first keystroke's task makes its status line, empty", () => {
+	it("opening Jet makes nothing for the tip; the first keystroke's draw makes its status line, empty", () => {
 		const { host } = rig();
 		const m = open(host);
 		drawn();
