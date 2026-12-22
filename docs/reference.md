@@ -585,7 +585,7 @@ A word that found nothing and was searched with another first letter reads *bitc
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Nothing is listed** | *No word typed: Woodworking holds no note, so nothing is listed.* Not a warning: the search is fine. |
+| 1 | **Nothing is listed** | *No word typed: Woodworking holds no note, so nothing is listed.* Not a warning: the search is fine. The list says *Woodworking holds no note* too. |
 | 2 | **How this search was set** | Where: the scope, as the list names it. |
 
 ### Explain, for words typed in a scope that holds no note
@@ -803,6 +803,17 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 | 2 | **What to do** | *Search everywhere, or create the note in it.* (*in Woodworking*, the first scope, for several). With chips alone there is no text to name a note after: *Search everywhere.* No other spelling is offered: it would be searched in the same empty scope. |
 | 3 | **Search everywhere** | The same search in the whole vault, with how many notes it finds there. By meaning or with Title only it has no count, as the count is of the words. |
 | 4 | **Create** | A note named after the words, in the scope: Shift + Enter. |
+
+### When the scope holds no note, with filters alone
+
+`Woodworking` and **Tab**, then `#cooking` and a space: a tag filter, nothing typed.
+
+![When the scope holds no note, with filters alone](media/ref-empty-scope-filters.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **The scope holds no note** | *Woodworking holds no note*, calm, not the red *No notes match these filters*: the filters were not the problem. The same with the scope alone, with Title only, by meaning and in any order; a scope with notes, none of them kept by the filters, still says *No notes match these filters*. |
+| 2 | **The way out** | No line and no card under the notice: with nothing typed there is no name for a note. Backspace takes the scope off; type a name to create the note in it. |
 
 ### Obsidian's own operators
 

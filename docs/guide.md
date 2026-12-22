@@ -523,6 +523,8 @@ When nothing matches, Jet offers the spelling your notes use, and to create a no
 ### In a scope that holds no note
 With words typed in a scope that holds no note, the list says *Woodworking holds no note*, not that nothing was found for the words, and not in red. *Search everywhere*, with how many notes it finds, and *Create* in the scope stay below it. The same goes for a search by meaning or with Title only, without the count. Several scopes with no note in any of them say *No note is in Woodworking or Pottery*. Scopes joined by *and* with no note in all of them say *No note is in both Woodworking and Pottery*, and **Backspace** goes back to the notes in either. A scope with notes, none of them with the words, still says *No results for …*.
 
+With nothing typed, the scope alone or with filters (`#cooking`), it says the same, not that no note matches the filters. Nothing is offered below it then: remove the scope, or type a name to create the note.
+
 ![Words typed in a scope that holds no note](media/empty-scope-list.webp)
 
 ### Obsidian's search for its own operators
