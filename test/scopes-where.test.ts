@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { joinNames, noneHeld, notesIn, whereAll, whereIds, wireScope } from "../src/scopes/where";
+import { joinNames, noneHeld, noneHeldSaid, notesIn, whereAll, whereIds, wireScope } from "../src/scopes/where";
 
 const members: Record<string, Set<string>> = {
 	home: new Set(["a.md", "b.md"]),
@@ -40,6 +40,16 @@ describe("where a search runs", () => {
 		// No name to say (a scope gone meanwhile): the chosen scope.
 		expect(noneHeld([])).toBe("the chosen scope holds no note");
 		expect(noneHeld([], false, true)).toBe("The chosen scope holds no note");
+		// In pieces, the names apart (the window marks them).
+		expect(noneHeldSaid(["Atlas", "Cobalt", "Hazel"], true, true)).toEqual([
+			"No note is in all of ",
+			{ name: "Atlas" },
+			", ",
+			{ name: "Cobalt" },
+			" and ",
+			{ name: "Hazel" },
+		]);
+		expect(noneHeldSaid(["Atlas"], true, true)).toEqual([{ name: "Atlas" }, " holds no note"]);
 	});
 
 	it("goes to the worker as its scopes, and whether a note must be in all of them", () => {

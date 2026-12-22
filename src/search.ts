@@ -45,34 +45,15 @@ export const namesQuery = (text: string): { text: string; excluded: Set<string> 
 import type { AnswerCandidate } from "./answers/answers";
 import { answerExcerpt } from "./answers/show";
 import { contentWords, isQuestion } from "./meaning/question";
-import { joinNames, noneHeld, notesIn, type Where, whereAll, whereIds, wireScope } from "./scopes/where";
+import { joinNames, notesIn, type Where, whereAll, whereIds, wireScope } from "./scopes/where";
 import type { JetClient } from "./worker/jet-client";
 import type { EitherWire, QueryReply } from "./worker/protocol";
 import { fail, noted, warned } from "./diag/diag";
 import { FLAG, recorder, wordCount } from "./diag/recorder";
 import { nothingTyped } from "./empty-box";
+import { emptyScopes } from "./modal/empty-scope";
 
 type Item = Extract<Entry, { type: "item" }>;
-
-/**
- * Words searched in scopes that hold no note: said so, calmly (the words were not the problem), with a line that
- * names only what the cards below it offer: searching everywhere, and creating the note, in the first scope when
- * there is one, and only when there is text to name it after. No scope's name (a scope gone meanwhile): the
- * chosen scope.
- */
-const emptyScopes = (names: readonly string[], all: boolean, offers: { widen: boolean; create: boolean }): Entry => {
-	const where = names.length > 1 ? ` in ${names[0]}` : names.length ? " in it" : "";
-	const ways = [offers.widen ? "search everywhere" : "", offers.create ? `create the note${where}` : ""].filter(
-		Boolean,
-	);
-	const line = ways.join(", or ");
-	return {
-		type: "notice",
-		title: noneHeld(names, all, true),
-		...(line ? { detail: `${line.charAt(0).toUpperCase()}${line.slice(1)}.` } : {}),
-		info: true,
-	};
-};
 
 /** What the recovery screen is for: the search's scopes and chips, and whether its scope holds no note. */
 type Recovery = {
@@ -293,6 +274,19 @@ export class Search {
 		this.allowedNow = allowed;
 		const rank = view && grouped ? (p: string): number => view.group(p) : undefined;
 		if (!text.trim() && !worded.length) {
+			// Filters alone in a scope that holds no note: said so, not that no note matches them; nothing is offered.
+			if (empty) {
+				paint(
+					[
+						emptyScopes(
+							this.described(scope).map((d) => d.name),
+							whereAll(scope),
+						),
+					],
+					this.status(),
+				);
+				return;
+			}
 			// Title only with nothing typed yet: the notes it would search in, not "no notes match".
 			const every = titleOnly && !sets.length && !inScope;
 			paint(
@@ -832,10 +826,7 @@ export class Search {
 		const left: string[] = [];
 		// Several scopes: any of them, ORed. One Obsidian has no syntax for would make the ORed rest
 		// narrower than the search, so then no scope is written and they are all named (wider, as for one).
-		const ds = whereIds(c.scope).flatMap((id) => {
-			const d = this.scopes?.describe?.(id) ?? null;
-			return d ? [d] : [];
-		});
+		const ds = this.described(c.scope);
 		if (ds.some((d) => !d.query)) left.push(...ds.map((d) => d.name));
 		else if (ds.length === 1) parts.push(ds[0]?.query as string);
 		else if (ds.length) parts.push(`(${ds.map((d) => `(${d.query})`).join(" OR ")})`);
@@ -1022,6 +1013,14 @@ export class Search {
 		return out;
 	}
 
+	/** Each scope searched in, as the list names it and where a note created in it goes; a scope gone is left out. */
+	private described(scope: Where | undefined): Array<{ name: string; create: string; query?: string }> {
+		return whereIds(scope).flatMap((id) => {
+			const d = this.scopes?.describe?.(id) ?? null;
+			return d ? [d] : [];
+		});
+	}
+
 	/** The recovery screen alone, painted when it is ready (nothing was searched first: Title only, by meaning). */
 	private nothingIn(text: string, paint: (entries: Entry[], status?: string) => void, o: Recovery): void {
 		void this.recovery(text, { ...o, empty: true }).then(
@@ -1050,17 +1049,17 @@ export class Search {
 		// What was searched, its chips written as typed.
 		const said = [...chips.map(filterText), t].filter(Boolean).join(" ");
 		// Several scopes: named together; a note is created in the first one.
-		const ds = whereIds(scope).flatMap((id) => {
-			const x = this.scopes?.describe?.(id) ?? null;
-			return x ? [x] : [];
-		});
+		const ds = this.described(scope);
 		const names = ds.map((x) => x.name);
 		const all = whereAll(scope);
 		const d = ds[0] ? { name: joinNames(names, all), create: ds[0].create, first: ds[0].name } : null;
 		// The notice, then "Try instead" and the suggestions as cards.
+		// A note is created only with text to name it after.
 		const notice: Entry = empty
 			? emptyScopes(names, all, { widen: !!d, create: t.length > 0 })
 			: { type: "notice", title: d ? `No results for “${said}” in ${d.name}` : `No results for “${said}”` };
+		// Scopes joined by "and" with no note in all of them: the window's own line alone, as the host paints it.
+		if (notice.type === "join-empty") return [notice];
 		const out: Entry[] = [notice, { type: "header", label: "Try instead", plain: true }];
 		if (d) {
 			const found = count

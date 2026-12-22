@@ -10,7 +10,7 @@ import {
 } from "../filters/filter";
 import { chipsIn, findOr, type OrGroup, type OrOffer } from "../filters/either";
 import { isLongSearch, isQuestion } from "../meaning/question";
-import { joinNames, type Where } from "../scopes/where";
+import { joinNames, noneHeldSaid, type Where } from "../scopes/where";
 import { comboLabel, type KeyAction, type KeyMap, keyMap, keyRuns, systemCopy } from "../keys/keymap";
 import { type BothLayout, layoutBoth, type MeaningMode } from "./both";
 import { Preview, type PreviewAction } from "../preview/preview";
@@ -3404,11 +3404,9 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 		el.removeAttribute("role");
 		const t = el.createDiv({ cls: "jet-je1" });
 		const two = e.names.length === 2;
-		t.appendText(two ? "No note is in both " : "No note is in all of ");
-		e.names.forEach((n, i) => {
-			if (i) t.appendText(i === e.names.length - 1 ? " and " : ", ");
-			t.createEl("b", { text: n });
-		});
+		for (const p of noneHeldSaid(e.names, true, true))
+			if (typeof p === "string") t.appendText(p);
+			else t.createEl("b", { text: p.name });
 		const k = el.createDiv({ cls: "jet-je2" });
 		k.createEl("kbd", { text: "⌫" });
 		k.appendText(two ? "Notes in either" : "Notes in any of them");

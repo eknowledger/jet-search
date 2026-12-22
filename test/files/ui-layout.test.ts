@@ -179,6 +179,12 @@ describe("where files appear", () => {
 		}
 	});
 
+	it("scopes joined by and with no note in all of them: their line alone in both layouts, as the window paints it first", () => {
+		const join: Entry[] = [{ type: "join-empty", names: ["Atlas", "Cobalt"] }];
+		for (const layout of ["block", "list"] as const)
+			expect(composeResults({ notes: join, files, layout, phase: "ready", filesOnly: false })).toEqual(join);
+	});
+
 	it("while the first build reads: the block says still reading and how many so far", () => {
 		const out = composeResults({ notes, files, layout: "block", phase: "building", filesOnly: false });
 		expect(out[4]).toMatchObject({ label: "Files · still reading", count: 2, unit: "so far" });

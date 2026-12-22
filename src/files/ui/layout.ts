@@ -232,6 +232,9 @@ export const composeResults = (c: Compose): Entry[] => {
 			];
 		return [{ type: "header", label: "Results", count: c.total ?? c.files.length }, ...c.files];
 	}
+	// Scopes joined by "and" with no note in all of them: their line alone, as the window paints it before any
+	// search (a refresh reaches here with it from the notes, where it is the one entry).
+	if (c.notes[0]?.type === "join-empty") return [c.notes[0]];
 	const files = c.files ?? [];
 	// The count on the Files line: the files found, or those listed when guesses were left out.
 	const lineOf = (listed: number): Entry => {
