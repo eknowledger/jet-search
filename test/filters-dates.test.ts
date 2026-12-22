@@ -138,6 +138,38 @@ describe("reading a date value", () => {
 		expect(text("between Jan 2026 and Mar 2026")).toBe("2026-01..2026-03");
 	});
 
+	it("a range with an en dash, as its chip says it: the year said once is both ends'", () => {
+		expect(text("Jan – Mar 2026")).toBe("2026-01..2026-03");
+		expect(text("january – march 2026")).toBe("2026-01..2026-03");
+		expect(text("5 Jan – Feb 2026")).toBe("2026-01-05..2026-02");
+		expect(text("14 Jan – 3 Mar 2026")).toBe("2026-01-14..2026-03-03");
+		expect(text("Nov 2025 – Feb 2026")).toBe("2025-11..2026-02");
+		expect(text("14 Jan 2025 – 3 Mar 2026")).toBe("2025-01-14..2026-03-03");
+		expect(text("2025 – 2026")).toBe("2025..2026");
+		expect(text("2026 – Mar 2026")).toBe("2026..2026-03");
+		expect(text("Jan – 2026")).toBe("2026-01..2026");
+		expect(text("last month – today")).toBe("last-month..today");
+		expect(text("Jan 2026 – today")).toBe("2026-01..today");
+		// Written backwards: read in date order.
+		expect(text("Mar – Jan 2026")).toBe("2026-01..2026-03");
+	});
+
+	it("a range with an en dash that is not one a chip says stays text", () => {
+		for (const t of [
+			"Jan –",
+			"– Mar 2026",
+			"Jan – Mar",
+			"Jan 2026 – Mar",
+			"Jan – Mar – May 2026",
+			"Jan – today", // no year to share
+			"30 Feb – Mar 2026",
+			"Jan - Mar 2026", // a hyphen is not the chip's dash
+			"lunch – 2026",
+			"3 months – 2026",
+		])
+			expect(readWhen(t), t).toBeNull();
+	});
+
 	it("a month name with no year, or not one of the chip's, stays text", () => {
 		for (const t of [
 			"march",

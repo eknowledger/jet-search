@@ -1,7 +1,7 @@
 /**
  * The value of a `created:` or `edited:` filter, pure: read from what was typed (`5w`, `3 months`, `last week`,
  * `2026-03`, `2026-01..2026-03`, `between 2026-01 and 2026-03`, `before 3 months`, and what a chip says:
- * `over 3 months ago`, `past week`, `since 2026-01`) and as said aloud (`5 weeks ago`), written back as one word
+ * `over 3 months ago`, `past week`, `since Jan 2026`, `Jan – Mar 2026`, `before 14 Mar 2026`) and as said aloud (`5 weeks ago`), written back as one word
  * (`5w`, `last-week`, `2026-01..2026-03`, `<3m`), said in plain words, and worked out into the times it keeps
  * for a given now and first day of the week. Words like *today* are kept as words and worked out again on
  * every search. Local time, by calendar day, so a change of clocks moves nothing.
@@ -179,6 +179,14 @@ const range = (a: Mark | null, b: Mark | null): When | null => {
 	return { t: "range", from: a, to: b };
 };
 
+/** A range as a chip says it (`Jan – Mar 2026`): a first end with no year, a month or a day, takes the last's. */
+const dashed = (a: readonly string[], b: readonly string[]): When | null => {
+	const to = markOf(b);
+	if (!to) return null;
+	const from = markOf(a) ?? ("p" in to ? null : named(a, to.y));
+	return from ? range(from, to) : null;
+};
+
 /** A word that bounds a value: `before`, `<`, `over`, `after`, `>`, `since`, `up to`. */
 type Bound = "before" | "<" | "over" | "after" | ">" | "since" | "up-to";
 
@@ -230,6 +238,8 @@ export const readWhen = (value: string): When | null => {
 		return a && b ? range(a, b) : null;
 	}
 	if (w.includes(",")) return null;
+	const dash = w.indexOf("–");
+	if (dash >= 0) return dashed(w.slice(0, dash), w.slice(dash + 1));
 	if (first === "before" || first === "after" || first === "over" || first === "since") return bounded(first, rest);
 	if (first === "up") return rest[0] === "to" ? bounded("up-to", rest.slice(1)) : null;
 	if (first.startsWith("<") || first.startsWith(">"))
