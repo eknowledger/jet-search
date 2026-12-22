@@ -759,7 +759,7 @@
 	background: var(--color-accent);
 }
 
-/* No results */
+/* Nothing found, or how the search stands: one calm look */
 .jet-notice {
 	display: flex;
 	gap: 10px;
@@ -1715,16 +1715,6 @@
 }
 
 /* Suggestions that stand out from results */
-.jet-notice.is-error {
-	border-left: 3px solid var(--text-error);
-	padding-left: 9px;
-}
-
-.jet-notice.is-error .jet-ic,
-.jet-notice.is-error .jet-nt {
-	color: var(--text-error);
-}
-
 .jet-row.jet-sugg {
 	margin: 3px 2px;
 	border-radius: 8px;

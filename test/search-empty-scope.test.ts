@@ -102,13 +102,12 @@ const cards = (e: Entry[]) =>
 	);
 
 describe("words typed in a scope that holds no note", () => {
-	it("says the scope holds no note, not as an error, and keeps searching everywhere and creating in it", async () => {
+	it("says the scope holds no note, and keeps searching everywhere and creating in it", async () => {
 		const e = await last("pace", "wood");
 		expect(noticeOf(e)).toEqual({
 			type: "notice",
 			title: "Woodworking holds no note",
 			detail: "Search everywhere, or create the note in it.",
-			info: true,
 		});
 		expect(e.find((x) => x.type === "header")).toMatchObject({ label: "Try instead" });
 		expect(cards(e)).toEqual([
@@ -130,7 +129,6 @@ describe("words typed in a scope that holds no note", () => {
 			type: "notice",
 			title: "No note is in Woodworking or Pottery",
 			detail: "Search everywhere, or create the note in Woodworking.",
-			info: true,
 		});
 		expect(cards(e)).toEqual([
 			"widen: Search everywhere for “pace” · 12 notes outside Woodworking or Pottery",
@@ -155,7 +153,6 @@ describe("words typed in a scope that holds no note", () => {
 			type: "notice",
 			title: "Woodworking holds no note",
 			detail: "Search everywhere.",
-			info: true,
 		});
 		expect(cards(e).map((c) => c.split(":")[0])).toEqual(["widen"]);
 	});
@@ -166,7 +163,6 @@ describe("other ways of searching in a scope that holds no note", () => {
 		type: "notice",
 		title: "Woodworking holds no note",
 		detail: "Search everywhere, or create the note in it.",
-		info: true,
 	};
 
 	it("by meaning alone: said so, as by words, nothing near asked, and no count of the words everywhere", async () => {
@@ -208,14 +204,13 @@ describe("other ways of searching in a scope that holds no note", () => {
 			type: "notice",
 			title: "The chosen scope holds no note",
 			detail: "Create the note.",
-			info: true,
 		});
 		expect(cards(e)).toEqual(["create: pace · A new note with this name"]);
 	});
 });
 
 describe("filters alone, nothing typed, in a scope that holds no note", () => {
-	const calm = { type: "notice", title: "Woodworking holds no note", info: true };
+	const calm = { type: "notice", title: "Woodworking holds no note" };
 	const tag: Filter = { kind: "tag", tag: "#glaze" };
 
 	it("says the scope holds no note, not that no note matches the filters, with nothing offered and nothing asked", async () => {
@@ -259,7 +254,7 @@ describe("filters alone, nothing typed, in a scope that holds no note", () => {
 });
 
 describe("words typed in a scope with notes, none of them with the words", () => {
-	it("says nothing was found for the words, as an error, with the spelling the vault uses", async () => {
+	it("says nothing was found for the words, with the spelling the vault uses", async () => {
 		const { s, asked } = setup();
 		const paints: Entry[][] = [];
 		s.list("zebra", (e) => paints.push(e), "atlas");
@@ -285,6 +280,7 @@ describe("words typed in a scope with notes, none of them with the words", () =>
 
 /** The window over the real host and search: what the list draws, typed key by key, pasted at once, or recalled. */
 describe("the window, typed, pasted and recalled", () => {
+	let asked = 0;
 	const scope = (id: string): Scope => ({
 		id,
 		name: NAMES[id] ?? id,
@@ -309,8 +305,8 @@ describe("the window, typed, pasted and recalled", () => {
 			ambiguity: () => null,
 			measure: () => {},
 		};
-		// An explainer that is never asked: the window offers Explain, so a red notice links to it.
-		const explainer = { run: () => new Promise(() => {}) } as unknown as Explainer;
+		// An explainer that never answers: the window offers Explain, so a nothing-found notice links to it.
+		const explainer = { run: () => (asked++, new Promise(() => {})) } as unknown as Explainer;
 		const host = new JetHost(
 			new App() as never,
 			() => data,
@@ -337,11 +333,11 @@ describe("the window, typed, pasted and recalled", () => {
 	};
 	const press = (m: JetModal, key: string) =>
 		(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, []);
-	/** The notice as drawn: red or not, its lines, and whether it links to Explain. */
+	/** The notice as drawn: its icon, its lines, and whether it links to Explain. */
 	const drawn = () => {
 		const el = document.querySelector<HTMLElement>(".jet-notice");
 		return {
-			error: !!el?.classList.contains("is-error"),
+			icon: el?.querySelector(".jet-ic")?.getAttribute("data-icon"),
 			title: el?.querySelector(".jet-nt")?.textContent ?? "",
 			detail: el?.querySelector(".jet-nd")?.textContent ?? "",
 			why: !!el?.querySelector(".jet-nwhy"),
@@ -366,48 +362,68 @@ describe("the window, typed, pasted and recalled", () => {
 		}
 		return out;
 	};
-	afterEach(() => document.body.replaceChildren());
+	afterEach(() => {
+		document.body.replaceChildren();
+		asked = 0;
+	});
 
-	it("one empty scope: its line, not red, with no link to Explain", async () => {
+	it("Why? on a scope that holds no note opens the explanation, words typed or not", async () => {
+		for (const text of ["in:Woodworking pace", "in:Woodworking "]) {
+			const { m } = open();
+			put(m, text);
+			await settle();
+			document.querySelector<HTMLElement>(".jet-nwhy")?.click();
+			await settle();
+			expect([text, asked, document.querySelector(".jet-modal")?.classList.contains("is-explaining")]).toEqual([
+				text,
+				1,
+				true,
+			]);
+			document.body.replaceChildren();
+			asked = 0;
+		}
+	});
+
+	it("one empty scope: its line, calm, with Why? as every list that finds nothing", async () => {
 		for (const x of await threeWays(["wood"], "pace"))
 			expect(x).toEqual({
 				how: x.how,
 				list: x.list,
-				error: false,
+				icon: "info",
 				title: "Woodworking holds no note",
 				detail: "Search everywhere, or create the note in it.",
-				why: false,
+				why: true,
 			});
 	});
 
 	it("two empty scopes joined by or", async () => {
 		for (const x of await threeWays(["wood", "pottery"], "pace", "or"))
-			expect(x).toMatchObject({ error: false, title: "No note is in Woodworking or Pottery" });
+			expect(x).toMatchObject({ icon: "info", title: "No note is in Woodworking or Pottery", why: true });
 	});
 
-	it("scopes joined by and with no note in all of them: the list's own line, nothing red", async () => {
+	it("scopes joined by and with no note in all of them: the list's own line, no notice", async () => {
 		for (const [one, two] of [
 			["atlas", "cobalt"],
 			["wood", "pottery"],
 		] as const)
 			for (const x of await threeWays([one, two], "pace", "and")) {
 				expect(x.list).toContain(`No note is in both ${NAMES[one]} and ${NAMES[two]}`);
-				expect(x.error).toBe(false);
+				expect(x.icon).toBeUndefined();
 			}
 	});
 
-	it("a filter alone, nothing typed: the scope holds no note, not red, with no line under it", async () => {
+	it("a filter alone, nothing typed: the scope holds no note, calm, with no line under it", async () => {
 		for (const x of await threeWays(["wood"], "", undefined, [{ kind: "tag", tag: "#glaze" }]))
 			expect(x).toEqual({
 				how: x.how,
 				list: x.list,
-				error: false,
+				icon: "info",
 				title: "Woodworking holds no note",
 				detail: "",
-				why: false,
+				why: true,
 			});
 		for (const x of await threeWays(["wood", "pottery"], "", "or", [{ kind: "tag", tag: "#glaze" }]))
-			expect(x).toMatchObject({ error: false, title: "No note is in Woodworking or Pottery" });
+			expect(x).toMatchObject({ icon: "info", title: "No note is in Woodworking or Pottery", why: true });
 	});
 
 	it("the scope alone, nothing typed: it holds no note, where the list was blank", async () => {
@@ -415,30 +431,34 @@ describe("the window, typed, pasted and recalled", () => {
 			expect(x).toEqual({
 				how: x.how,
 				list: x.list,
-				error: false,
+				icon: "info",
 				title: "Woodworking holds no note",
 				detail: "",
-				why: false,
+				why: true,
 			});
 		for (const x of await threeWays(["wood", "pottery"], "", "or"))
-			expect(x).toMatchObject({ error: false, title: "No note is in Woodworking or Pottery" });
+			expect(x).toMatchObject({ icon: "info", title: "No note is in Woodworking or Pottery", why: true });
 		// Its members name a note that is gone: no note is there to list either.
 		for (const x of await threeWays(["hazel"], ""))
-			expect(x).toMatchObject({ error: false, title: "Hazel holds no note" });
+			expect(x).toMatchObject({ icon: "info", title: "Hazel holds no note", why: true });
 	});
 
-	it("a filter alone in a scope with notes, none of them kept: no notes match these filters, red, as before", async () => {
+	it("a filter alone in a scope with notes, none of them kept: no notes match these filters, as before, calm", async () => {
 		for (const x of await threeWays(["atlas"], "", undefined, [{ kind: "tag", tag: "#glaze" }]))
-			expect(x).toMatchObject({ error: true, title: "No notes match these filters", why: true });
+			expect(x).toMatchObject({ icon: "info", title: "No notes match these filters", why: true });
 	});
 
-	it("a scope with notes, none of them with the words: red, as before", async () => {
+	it("a scope with notes, none of them with the words: as before, calm", async () => {
 		for (const x of await threeWays(["atlas"], "zebra"))
-			expect(x).toMatchObject({ error: true, title: "No results for “zebra” in Atlas", why: true });
+			expect(x).toMatchObject({ icon: "info", title: "No results for “zebra” in Atlas", why: true });
 	});
 
-	it("an empty scope or'd with one that has notes: red, as before", async () => {
+	it("an empty scope or'd with one that has notes: as before, calm", async () => {
 		for (const x of await threeWays(["wood", "atlas"], "zebra", "or"))
-			expect(x).toMatchObject({ error: true, title: "No results for “zebra” in Woodworking or Atlas" });
+			expect(x).toMatchObject({
+				icon: "info",
+				title: "No results for “zebra” in Woodworking or Atlas",
+				why: true,
+			});
 	});
 });

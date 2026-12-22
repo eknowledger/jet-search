@@ -133,12 +133,13 @@ export type Entry =
 	  }
 	/** The empty state's scopes: the open note's first, with ⇥; then the most used. */
 	| { type: "scopes"; label: string; chips: Array<{ scope: ScopeView; here?: boolean }>; more: number }
-	/** A message line (no results), not selectable. */
+	/** A message line (nothing found, or how the search stands), not selectable. */
 	| {
 			type: "notice";
 			title: string;
 			detail?: string;
-			/** Not "nothing found": no red, an info icon. */ info?: boolean;
+			/** How the search stands (still reading, the first lines of more), not "nothing found": no Why?. */
+			status?: boolean;
 	  }
 	/** Create a note named after the text (no-results screen). */
 	| { type: "create"; text: string; detail?: string }
@@ -3413,15 +3414,15 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 		return;
 	}
 	if (e.type === "notice") {
-		// Nothing found is red, with an alert icon.
-		el.className = e.info ? "jet-notice" : "jet-notice is-error";
+		// Nothing found is never an error: every notice looks the same, calm, with an info icon.
+		el.className = "jet-notice";
 		el.removeAttribute("role");
-		setIcon(el.createSpan({ cls: "jet-ic" }), e.info ? "info" : "alert-circle");
+		setIcon(el.createSpan({ cls: "jet-ic" }), "info");
 		const b = el.createDiv({ cls: "jet-rb" });
 		b.createDiv({ cls: "jet-nt", text: e.title });
 		if (e.detail) b.createDiv({ cls: "jet-nd", text: e.detail });
 		// Nothing found is where people are most puzzled: the explanation is one key away.
-		if (!e.info && keys.explain) {
+		if (!e.status && keys.explain) {
 			const why = b.createDiv({ cls: "jet-nwhy", attr: { role: "button" } });
 			why.appendText("Why? ");
 			why.createEl("kbd", { text: keys.explain });

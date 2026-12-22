@@ -220,15 +220,17 @@ const filesHeader = (c: Compose, n: number): Entry => {
 /** The window's entries for a search with Files on. */
 export const composeResults = (c: Compose): Entry[] => {
 	if (c.filesOnly) {
-		if (c.files === null) return [{ type: "notice", title: "Searching files…", info: true }];
+		if (c.files === null) return [{ type: "notice", title: "Searching files…", status: true }];
 		if (!c.files.length)
 			return [
-				{
-					type: "notice",
-					title: c.phase === "ready" ? "No files match" : "No files match yet",
-					detail: c.phase === "ready" ? undefined : "Jet is still reading your files.",
-					info: c.phase !== "ready",
-				},
+				c.phase === "ready"
+					? { type: "notice", title: "No files match" }
+					: {
+							type: "notice",
+							title: "No files match yet",
+							detail: "Jet is still reading your files.",
+							status: true,
+						},
 			];
 		return [{ type: "header", label: "Results", count: c.total ?? c.files.length }, ...c.files];
 	}

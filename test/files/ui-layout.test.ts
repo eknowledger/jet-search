@@ -162,7 +162,6 @@ describe("where files appear", () => {
 				type: "notice",
 				title: "Woodworking holds no note",
 				detail: "Search everywhere, or create the note in it.",
-				info: true,
 			},
 			{ type: "header", label: "Try instead", plain: true },
 			{ type: "widen", label: "Search everywhere for “pace”", detail: "12 notes outside Woodworking" },
@@ -171,7 +170,7 @@ describe("where files appear", () => {
 		for (const layout of ["block", "list"] as const) {
 			const none = composeResults({ notes: empty, files: [], layout, phase: "ready", filesOnly: false });
 			expect(none.map((e) => e.type)).toEqual(["files", "notice", "header", "widen", "create"]);
-			expect(none[1]).toMatchObject({ title: "Woodworking holds no note", info: true });
+			expect(none[1]).toEqual(empty[0]);
 			const found = composeResults({ notes: empty, files, layout, phase: "ready", filesOnly: false });
 			expect(found.some((e) => e.type === "notice")).toBe(false);
 			expect(found.filter((e) => e.type === "widen" || e.type === "create")).toHaveLength(2);
@@ -252,12 +251,21 @@ describe("where files appear", () => {
 			"n:x.pdf",
 			"n:y.docx",
 		]);
-		expect(
-			composeResults({ notes: [], files: null, layout: "list", phase: "ready", filesOnly: true })[0],
-		).toMatchObject({
+		expect(composeResults({ notes: [], files: null, layout: "list", phase: "ready", filesOnly: true })[0]).toEqual({
 			type: "notice",
 			title: "Searching files…",
+			status: true,
 		});
+		// Still reading: how the search stands. Read: nothing found, with Why?.
+		const none = (phase: "building" | "ready") =>
+			composeResults({ notes: [], files: [], layout: "list", phase, filesOnly: true })[0];
+		expect(none("building")).toEqual({
+			type: "notice",
+			title: "No files match yet",
+			detail: "Jet is still reading your files.",
+			status: true,
+		});
+		expect(none("ready")).toEqual({ type: "notice", title: "No files match" });
 	});
 
 	it("fuse: equal ranks alternate, a note first; the longer list runs on", () => {
