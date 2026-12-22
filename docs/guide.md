@@ -224,6 +224,8 @@ Cooking…* and the list *in Home or Cooking*. Type a word before the next name 
 - **Ctrl / ⌘ + K** on a note offers *Notes in all scopes* or *Notes in any scope* to change it afterwards.
 - When no note is in both, the list says so; **Backspace** goes back to the notes in either.
 
+![Two scope names joined by or: Tab makes both chips](media/scope-or-tab.webp)
+
 Settings → Jet → Scopes → *When you add another scope* chooses what scopes added without a word keep: the
 notes in any of them (the default) or in all of them. Recent searches keep the join.
 
