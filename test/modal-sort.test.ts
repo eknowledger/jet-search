@@ -235,7 +235,7 @@ describe("sort, with only an unfinished filter in the box", () => {
 		expect(asked.at(-1)).toEqual({ text: "", filters: 0, sort: "title", shown: "Recent" });
 	});
 
-	it("a scope's recents keep their order with a note in them pinned or ranked lower, as Explain says", () => {
+	it("a scope's recents keep their order with a note in them pinned or ranked lower; a search groups them", () => {
 		const ranks = Ranks.of({ pinned: ["Alpha.md"], notes: ["Beta.md"], folders: [] });
 		const { type } = setup({
 			view: () => ranks,
