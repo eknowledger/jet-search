@@ -365,6 +365,35 @@ describe("the explainer", () => {
 		);
 	});
 
+	it("says a scope that holds no note holds none, with words typed too", async () => {
+		const { explainer } = rig(texts);
+		const x = await explainer.run(
+			req({ text: "walnut", scope: "health", scopeNames: ["Health"], inScope: new Set<string>() }),
+		);
+		expect([x.search.tone, x.search.head]).toEqual(["ok", "Health holds no note, so no note is listed."]);
+		expect(x.lines(true).join("\n")).toContain("Where: in Health");
+		// Title only on: the same, not the Title only warning.
+		const title = await explainer.run(
+			req({
+				text: "walnut",
+				scope: "health",
+				scopeNames: ["Health"],
+				filters: [{ kind: "title" }],
+				inScope: new Set<string>(),
+			}),
+		);
+		expect([title.search.tone, title.search.head]).toEqual(["ok", "Health holds no note, so no note is listed."]);
+		const both = await explainer.run(
+			req({
+				text: "walnut",
+				scope: { all: ["health", "hm"] },
+				scopeNames: ["Health", "Half Marathon"],
+				inScope: new Set<string>(),
+			}),
+		);
+		expect(both.search.head).toBe("No note is in both Health and Half Marathon, so nothing is listed.");
+	});
+
 	it("says there is no scope and no filter in so many words", async () => {
 		const { explainer } = rig(texts);
 		const lines = (await explainer.run(req())).lines(false).join("\n");
