@@ -26,6 +26,8 @@ const SCOPES = [
 	scope("fin", "Finances"),
 	scope("term", "Half Term"),
 	scope("office", "Home Office"),
+	scope("rd", "Research and Development"),
+	scope("research", "Research"),
 ];
 const MEMBERS: Record<string, string[]> = {
 	health: ["a.md", "b.md", "c.md", "d.md"],
@@ -33,18 +35,27 @@ const MEMBERS: Record<string, string[]> = {
 	home: ["h.md"],
 	cook: ["k.md"],
 	fin: ["f.md"],
-	term: ["t.md"],
+	term: ["t.md", "c.md"],
 	office: ["o.md"],
+	rd: ["r.md"],
+	research: ["s.md"],
+	htag: ["g.md"],
 };
 
 /** The real host over scopes held in memory; the search records what it is asked. */
-const setup = (join: "any" | "all" = "any", auto: string[] = []) => {
+const setup = (
+	join: "any" | "all" = "any",
+	auto: string[] = [],
+	another: "add" | "switch" = "add",
+	extra: Scope[] = [],
+) => {
 	const app = new App();
 	const files = (app.vault as unknown as { files: Map<string, TFile> }).files;
 	for (const p of Object.values(MEMBERS).flat()) files.set(p, new TFile(p));
 	const data = normalizeData(null);
-	data.scopes = SCOPES.map((x) => (auto.includes(x.id) ? { ...x, mode: "auto" as const } : x));
+	data.scopes = [...SCOPES, ...extra].map((x) => (auto.includes(x.id) ? { ...x, mode: "auto" as const } : x));
 	data.settings.scopeJoin = join;
+	data.settings.scopeAnother = another;
 	const asked: Array<{ text: string; scope?: Where }> = [];
 	const access: HostScopes = {
 		all: () => data.scopes,
@@ -101,6 +112,8 @@ const typeKeys = (m: JetModal, text: string) => {
 	for (const key of text) type(m, m.inputEl.value + key);
 };
 const header = (): string => $(".jet-list .jet-hn")?.textContent ?? $(".jet-list")?.textContent ?? "";
+/** Where the search runs: no note in all the scopes lists nothing, so the search is not asked. */
+const where = (m: JetModal): Where | undefined => (m as unknown as { whereArg(): Where | undefined }).whereArg();
 const addScope = (m: JetModal, name: string) => {
 	type(m, name);
 	press(m, "Tab");
@@ -417,5 +430,271 @@ describe("two scope names joined by or, chosen with ⇥", () => {
 		again.open();
 		expect({ row: row(), asked: asked.at(-1) }).toEqual(typed);
 		expect(again.inputEl.value).toBe("pace");
+	});
+});
+
+describe("two scope names joined by a word, chosen with ⇥ while a scope is on", () => {
+	afterEach(() => document.body.replaceChildren());
+	const hint = (): string => ($(".jet-ihint")?.hasClass("is-hidden") ? "" : ($(".jet-ihint")?.textContent ?? ""));
+	/** Each way of putting text in the box: key by key, and pasted whole. */
+	const ENTER = [typeKeys, type];
+
+	it("or: both are added, every scope joined by or, and the list keeps the notes in any", () => {
+		for (const enter of ENTER) {
+			const { m, asked } = setup("all");
+			addScope(m, "Home");
+			enter(m, "Health or Half Marathon");
+			expect(banner()).toBe("Notes in any of Home, Health or Half Marathon");
+			expect(hint()).toBe("");
+			expect(document.querySelectorAll(".jet-tint:not(.is-hidden)").length).toBe(1);
+			press(m, "Tab");
+			expect(row()).toEqual(["Home", "or", "Health", "or", "Half Marathon"]);
+			expect(m.inputEl.value).toBe("");
+			expect(header()).toContain("in Home, Health or Half Marathon");
+			type(m, "pace");
+			expect(asked.at(-1)).toEqual({ text: "pace", scope: ["home", "health", "hm"] });
+			document.body.replaceChildren();
+		}
+	});
+
+	it("and: both are added, every scope joined by and, with how many notes are in all of them", () => {
+		for (const enter of ENTER) {
+			const { m, asked } = setup();
+			addScope(m, "Half Term");
+			enter(m, "Health and Half Marathon");
+			expect(banner()).toBe("Notes in all of Half Term, Health and Half Marathon · 1 note");
+			press(m, "Tab");
+			expect(row()).toEqual(["Half Term", "and", "Health", "and", "Half Marathon"]);
+			expect(m.inputEl.value).toBe("");
+			type(m, "pace");
+			expect(asked.at(-1)).toEqual({ text: "pace", scope: { all: ["term", "health", "hm"] } });
+			document.body.replaceChildren();
+		}
+	});
+
+	it.each([
+		["Half Marathon or Health", ["Cooking", "or", "Half Marathon", "or", "Health"], ["cook", "hm", "health"]],
+		["health OR half marathon", ["Cooking", "or", "Health", "or", "Half Marathon"], ["cook", "health", "hm"]],
+		["HOME aNd half term", ["Cooking", "and", "Home", "and", "Half Term"], { all: ["cook", "home", "term"] }],
+		["Home or Home Office", ["Cooking", "or", "Home", "or", "Home Office"], ["cook", "home", "office"]],
+		["Home Office and Home", ["Cooking", "and", "Home Office", "and", "Home"], { all: ["cook", "office", "home"] }],
+		[
+			"Health and Research and Development",
+			["Cooking", "and", "Health", "and", "Research and Development"],
+			{ all: ["cook", "health", "rd"] },
+		],
+		[
+			"Research and Development or Home",
+			["Cooking", "or", "Research and Development", "or", "Home"],
+			["cook", "rd", "home"],
+		],
+	])("%s: one word or several, any case, either order, names sharing words", (text, chips, scope) => {
+		for (const enter of ENTER) {
+			const { m } = setup();
+			addScope(m, "Cooking");
+			enter(m, text);
+			press(m, "Tab");
+			expect(row()).toEqual(chips);
+			expect(m.inputEl.value).toBe("");
+			expect(where(m)).toEqual(scope);
+			document.body.replaceChildren();
+		}
+	});
+
+	it("a name that holds the word stays whole: one scope added", () => {
+		for (const enter of ENTER) {
+			const { m, asked } = setup();
+			addScope(m, "Cooking");
+			enter(m, "Research and Development");
+			expect(document.querySelectorAll(".jet-tint:not(.is-hidden)").length).toBe(0);
+			press(m, "Tab");
+			expect(row()).toEqual(["Cooking", "Research and Development"]);
+			type(m, "pace");
+			expect(asked.at(-1)).toEqual({ text: "pace", scope: ["cook", "rd"] });
+			document.body.replaceChildren();
+		}
+	});
+
+	it.each([
+		["pace Health or Half Marathon", "pace"],
+		["Health or Half Marathon pace", "pace"],
+		["easy pace Health and Half Marathon long run", "easy pace long run"],
+	])("%s: the words before or after stay words", (text, rest) => {
+		for (const enter of ENTER) {
+			const { m, asked } = setup();
+			addScope(m, "Home");
+			enter(m, text);
+			press(m, "Tab");
+			expect(row()).toEqual(
+				["Home", text.includes(" and ") ? "and" : "or", "Health"].concat(
+					text.includes(" and ") ? ["and", "Half Marathon"] : ["or", "Half Marathon"],
+				),
+			);
+			expect(m.inputEl.value.trim()).toBe(rest);
+			if (!text.includes(" and ")) expect(asked.at(-1)?.text).toBe(rest);
+			document.body.replaceChildren();
+		}
+	});
+
+	it("the same word as the join on: every scope keeps it", () => {
+		const { m } = setup();
+		addScope(m, "Health");
+		type(m, "and Half Marathon");
+		press(m, "Tab");
+		type(m, "Home and Cooking");
+		expect(banner()).toBe("Notes in all of Health, Half Marathon, Home and Cooking · 0 notes");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "and", "Half Marathon", "and", "Home", "and", "Cooking"]);
+		expect(where(m)).toEqual({ all: ["health", "hm", "home", "cook"] });
+		expect($(".jet-list")?.textContent).toContain("No note is in all of");
+	});
+
+	it("the other word: the last word typed moves every scope to it", () => {
+		const { m, asked } = setup();
+		addScope(m, "Health");
+		type(m, "and Half Marathon");
+		press(m, "Tab");
+		type(m, "Home or Cooking");
+		expect(banner()).toBe("Notes in any of Health, Half Marathon, Home or Cooking");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "or", "Half Marathon", "or", "Home", "or", "Cooking"]);
+		type(m, "pace");
+		expect(asked.at(-1)?.scope).toEqual(["health", "hm", "home", "cook"]);
+	});
+
+	it("scopes added with no word, on your setting: the word typed now joins them all", () => {
+		const { m, asked } = setup("all");
+		addScope(m, "Health");
+		addScope(m, "Half Marathon");
+		type(m, "Home or Cooking");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "or", "Half Marathon", "or", "Home", "or", "Cooking"]);
+		type(m, "pace");
+		expect(asked.at(-1)?.scope).toEqual(["health", "hm", "home", "cook"]);
+	});
+
+	it("a name already on stays where it is; only the other is added", () => {
+		for (const [on, text, chips, scope] of [
+			["Health", "Health or Half Marathon", ["Health", "or", "Half Marathon"], ["health", "hm"]],
+			[
+				"Half Marathon",
+				"Health and Half Marathon",
+				["Half Marathon", "and", "Health"],
+				{ all: ["hm", "health"] },
+			],
+		] as const) {
+			const { m, asked } = setup();
+			addScope(m, on);
+			type(m, text);
+			press(m, "Tab");
+			expect(row()).toEqual(chips);
+			type(m, "pace");
+			expect(asked.at(-1)?.scope).toEqual(scope);
+			document.body.replaceChildren();
+		}
+	});
+
+	it("added, not switched to, when your setting switches to another scope", () => {
+		const { m, asked } = setup("any", [], "switch");
+		addScope(m, "Home");
+		type(m, "Health or Half Marathon");
+		press(m, "Tab");
+		expect(row()).toEqual(["Home", "or", "Health", "or", "Half Marathon"]);
+		type(m, "pace");
+		expect(asked.at(-1)?.scope).toEqual(["home", "health", "hm"]);
+	});
+
+	it("a name on Auto waits for ⇥, as it does with no scope on", () => {
+		const { m } = setup("any", ["hm"]);
+		addScope(m, "Home");
+		type(m, "Health and Half Marathon ");
+		expect(row()).toEqual(["Home"]);
+		press(m, "Tab");
+		expect(row()).toEqual(["Home", "and", "Health", "and", "Half Marathon"]);
+	});
+
+	it("a joining word before the two names, with a scope on, is used up: the word between them decides", () => {
+		for (const enter of ENTER) {
+			const { m, host } = setup();
+			addScope(m, "Home");
+			// The word between the names is the one tinted, whichever name is the longer.
+			expect(host.scopes?.typed("or Health and Half Marathon").op).toEqual([10, 13]);
+			expect(host.scopes?.typed("or Half Marathon and Health").op).toEqual([17, 20]);
+			enter(m, "or Health and Half Marathon");
+			expect(banner()).toBe("Notes in all of Home, Health and Half Marathon · 0 notes");
+			press(m, "Tab");
+			expect(row()).toEqual(["Home", "and", "Health", "and", "Half Marathon"]);
+			expect(m.inputEl.value).toBe("");
+			document.body.replaceChildren();
+		}
+	});
+
+	it("⇧⇥ leaves the two names as they are: ⇥ is their one choice", () => {
+		const { m } = setup();
+		addScope(m, "Home");
+		type(m, "Health or Half Marathon");
+		expect($(".jet-ban .jet-bk")?.textContent).toBe("⇥Add both");
+		press(m, "Tab", ["Shift"]);
+		expect(row()).toEqual(["Home"]);
+		expect(m.inputEl.value).toBe("Health or Half Marathon");
+	});
+
+	it("a name on through one of two scopes that share it counts as on: no second chip of that name", () => {
+		const tag: Scope = { ...scope("htag", "Health"), rules: [{ kind: "tag", tag: "#health" }] };
+		const { m } = setup("any", [], "add", [tag]);
+		type(m, "Health");
+		press(m, "Tab");
+		// The other Health: the one with the tag.
+		press(m, "Tab");
+		expect((m as unknown as { chip: { id: string } }).chip.id).toBe("htag");
+		type(m, "Health or Half Marathon");
+		expect(banner()).toBe("Notes in Health or Half Marathon");
+		expect($(".jet-ban .jet-bk")?.textContent).toBe("⇥Add");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "or", "Half Marathon"]);
+		expect(where(m)).toEqual(["htag", "hm"]);
+	});
+
+	it("both names already on: ⇥ only joins them by the word", () => {
+		const { m } = setup();
+		addScope(m, "Health");
+		addScope(m, "Half Marathon");
+		type(m, "Health and Half Marathon");
+		expect($(".jet-ban .jet-bk")?.textContent).toBe("⇥Join");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "and", "Half Marathon"]);
+		expect(m.inputEl.value).toBe("");
+	});
+
+	it("reads the box's scopes once a key", () => {
+		const { m, host } = setup();
+		addScope(m, "Home");
+		const read = vi.spyOn(host as unknown as { typed: (...a: unknown[]) => unknown }, "typed");
+		type(m, "Health or Half Marathon");
+		expect(read).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		["Health or Half Marathon", ["Home", "or", "Health", "or", "Half Marathon"]],
+		["Health and Half Marathon", ["Home", "and", "Health", "and", "Half Marathon"]],
+		["or Health and Half Marathon", ["Home", "and", "Health", "and", "Half Marathon"]],
+	])("%s, recalled from Recent searches: the same chips and the same list", (text, chips) => {
+		{
+			const { m, host, data, asked } = setup();
+			addScope(m, "Home");
+			type(m, text);
+			press(m, "Tab");
+			type(m, "pace");
+			const typed = { row: row(), asked: asked.at(-1) };
+			expect(typed.row).toEqual(chips);
+			(m as unknown as { opened: boolean }).opened = true;
+			m.close();
+			document.body.replaceChildren();
+			const again = new JetModal(new App() as never, host, data.searches[0]);
+			again.open();
+			expect({ row: row(), asked: asked.at(-1) }).toEqual(typed);
+			expect(again.inputEl.value).toBe("pace");
+			document.body.replaceChildren();
+		}
 	});
 });

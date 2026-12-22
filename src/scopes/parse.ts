@@ -34,7 +34,10 @@ export type Parsed = {
 	 * applied form's text go without it.
 	 */
 	joined?: { op: Join; from: number; to: number };
-	/** Two names with a joining word between them (`Health and Half Marathon`): both, joined so. */
+	/**
+	 * Two names with a joining word between them (`Health and Half Marathon`): both, joined so. `lead`: only a
+	 * joining word is before them (`or Health and Half Marathon`); `rest` keeps it, as a word.
+	 */
 	pair?: {
 		first: Scope[];
 		second: Scope[];
@@ -43,6 +46,7 @@ export type Parsed = {
 		to: number;
 		opAt: [number, number];
 		rest: string;
+		lead?: true;
 	};
 };
 
@@ -219,6 +223,7 @@ export const parseScope = (input: string, scopes: readonly Scope[]): Parsed => {
 				to: y.to,
 				opAt: [op.from, op.to],
 				rest,
+				...(leadOp(input.slice(0, x.from)) ? { lead: true as const } : {}),
 			};
 		}
 		i += x.k;
