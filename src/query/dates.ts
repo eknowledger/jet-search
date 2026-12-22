@@ -3,7 +3,7 @@
  * are), or a miss. The grammar is closed: after a date's key a value that does not read is never searched as
  * words. A near miss (`past 2024`, `until 2024`, `older than 3 months`) offers the form that reads.
  */
-import { MONTH_WORDS, monthOf, readWhen, type When } from "../filters/dates";
+import { MONTH_WORDS, monthOf, readWhen, readWords, type When, whenWords } from "../filters/dates";
 
 /** The most words a date takes: `between 14 Jan 2025 and 3 Mar 2026`. */
 export const MAX_WORDS = 8;
@@ -70,9 +70,6 @@ export const datey = (word: string): boolean => {
 /** Only a value whose first word starts so, or names a month (`jan`, `>jan`), is read past its first word. */
 const SEVERAL =
 	/^(?:[<>]?\d|\.\.|[<>]?(?:today|yesterday|this|last)|past|before|after|between|over|since|up|an?$|[<>](?:past|an?$))/u;
-
-/** The value's first `k` words, read. */
-const reads = (words: readonly string[], k: number): When | null => readWhen(words.slice(0, k).join(" "));
 
 /** Of the words after the first `skip`, the longest run that reads once `make` writes it; with how many it took. */
 const longest = (
@@ -162,9 +159,12 @@ export const readDateWords = (words: readonly string[]): DateRead | DateMiss => 
 	const bare = first.startsWith("<") || first.startsWith(">") ? first.slice(1) : first;
 	const several = SEVERAL.test(first) || monthOf(bare) !== undefined;
 	const most = several ? Math.min(words.length, MAX_WORDS) : Math.min(words.length, 1);
+	// Each word is lowered and split once; its first `k` are then read as the value they make.
+	const all: string[] = [];
 	let best: DateRead | null = null;
 	for (let k = 1; k <= most; k++) {
-		const when = reads(words, k);
+		all.push(...whenWords(words[k - 1] ?? ""));
+		const when = readWords(all);
 		if (!when) continue;
 		best = best ? { ok: true, n: k, when, shorter: { n: best.n, when: best.when } } : { ok: true, n: k, when };
 	}

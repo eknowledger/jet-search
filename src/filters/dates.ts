@@ -225,9 +225,19 @@ const bounded = (bound: Bound, w: readonly string[]): When | null => {
 	}
 };
 
+/** A value's words as they are read: lower case, a comma a word of its own, no empty word. */
+export const whenWords = (value: string): string[] =>
+	value
+		.toLowerCase()
+		.replace(/,/gu, " , ")
+		.split(/\s+/u)
+		.filter((x) => x !== "");
+
 /** A whole value as typed, any case, or null when it is not a date (it stays text). */
-export const readWhen = (value: string): When | null => {
-	const w = value.toLowerCase().replace(/,/gu, " , ").trim().split(/\s+/u);
+export const readWhen = (value: string): When | null => readWords(whenWords(value));
+
+/** A value's words (`whenWords`), or null when they are not a date. */
+export const readWords = (w: readonly string[]): When | null => {
 	const [first = "", ...rest] = w;
 	if (first === "between") {
 		const at = rest.findIndex((x) => x === "and" || x === ",");

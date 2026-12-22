@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { whenText } from "../src/filters/dates";
+import { readWhen, whenText } from "../src/filters/dates";
 import { datey, readDateWords } from "../src/query/dates";
 
 /** What the words read as: the value written back and how many words it took, or the miss and its fix. */
@@ -139,6 +139,28 @@ describe("a date value that does not read", () => {
 	it("writes the fix with the words as typed", () => {
 		const r = readDateWords(["PAST", "Last", "Week"]);
 		expect(!r.ok && r.fix?.text).toBe("after Last Week");
+	});
+});
+
+describe("a run of words read as one value", () => {
+	it("reads as the same words typed as one value would", () => {
+		const runs = [
+			["between", "2026-01,", "2026-03", "kitchen"],
+			["", "kitchen"],
+			["Jan 2026", "tiles"],
+			["SINCE", "Jan", "2026", "x"],
+			["14", "Jan", "2025", "–", "3", "Mar", "2026", "plan"],
+			["between", "14", "Jan", "2025", "and", "3", "Mar", "2026"],
+			["up", "to", "3", "months", "ago", "kitchen"],
+			["over", "3", "months", "ago,", "x"],
+			[",", "2026"],
+			["Last", "Week", "tiles"],
+		];
+		for (const words of runs) {
+			const r = readDateWords(words);
+			const whole = readWhen(words.slice(0, r.n).join(" "));
+			expect(r.ok ? r.when : null, words.join(" ")).toEqual(r.ok ? whole : null);
+		}
 	});
 });
 
