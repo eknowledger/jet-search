@@ -115,8 +115,8 @@ changes: `or` is searched as a word, whatever its case.
 - **Backspace** at the start of the box selects the chip, a second removes it; so does its ×. Recent searches
   keep their chips.
 - No offer for `or` with nothing on one side, a left-out word (`-draft or old`), the same word twice, or `or`
-  inside quotes; `and` between words is a word, as a space already means and. `or` between two scope names
-  joins the scopes instead (see [Several scopes in one search](#several-scopes-in-one-search)).
+  inside quotes; `and` between words is a word, as a space already means and. `or` between two scope names,
+  before either is a chip, joins the scopes instead (see [Several scopes in one search](#several-scopes-in-one-search)).
 
 ### Headings and tags count more
 A word in a note's name, headings or tags weighs more than the same word in its text.
