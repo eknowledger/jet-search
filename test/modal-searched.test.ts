@@ -22,17 +22,24 @@ const item = (path: string, mtime: number): Entry =>
 
 const KITCHEN: SearchedPart[] = [{ text: "kitchen", fix: true }, { text: " tiles" }];
 
-/** A host that lists two sections, the first header with the line when the text has a typo. */
+/**
+ * A host that lists two sections; with a typo in the text, the first header holds the search's corrections and
+ * every row holds kitchen.
+ */
 const host = (): ModalHost => ({
 	placeholder: "Search notes…",
-	list: (text, paint) =>
+	list: (text, paint) => {
+		const typo = text.startsWith("b");
+		const fixes = typo ? { fixes: ["kitchen"] } : {};
+		const corrected = { text, fixes: [{ word: text.split(" ")[0] ?? "", to: ["kitchen"] }] };
 		paint([
-			{ type: "header", label: "Titles", count: 1, ...(text.startsWith("b") ? { searched: KITCHEN } : {}) },
-			item("Floor tiles.md", 2),
+			{ type: "header", label: "Titles", count: 1, ...(typo ? { corrected } : {}) },
+			{ ...item("Floor tiles.md", 2), ...fixes } as Entry,
 			{ type: "header", label: "In text", count: 2 },
-			item("Budget.md", 3),
-			item("Kitchen.md", 1),
-		]),
+			{ ...item("Budget.md", 3), ...fixes } as Entry,
+			{ ...item("Kitchen.md", 1), ...fixes } as Entry,
+		]);
+	},
 	open: () => {},
 	hints: () => [["↵", "Open"]],
 	closed: () => {},

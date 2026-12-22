@@ -22,7 +22,7 @@ import { type Candidate, ExplainPane, type Mode as ExplainMode } from "./explain
 import { highlight } from "./format";
 import { closeness } from "../answers/show";
 import { themeMark } from "./theme-mark";
-import type { SearchedPart } from "../corrected";
+import type { Corrected, SearchedPart } from "../corrected";
 import { drawSearched, searchedOf, withSearched } from "./searched";
 import {
 	type FileItem,
@@ -55,7 +55,9 @@ export type Entry =
 			/** The count in words: "3 files" (`file`), "2 so far" (`so far`); a plain number when absent. */
 			unit?: "file" | "so far";
 			note?: string;
-			/** A word was searched as another: what the search was for, after the note. */
+			/** A word was searched as another: what the search corrected (the line is made from it and the rows). */
+			corrected?: Corrected;
+			/** Set by the window: what the search was for, after the note. */
 			searched?: readonly SearchedPart[];
 			sort?: string;
 			/** A label only (the suggestions' "Try instead"): no scope note, no sort control. */
@@ -92,6 +94,8 @@ export type Entry =
 			asTyped?: boolean;
 			/** Found only by a near spelling of a word: left out of the list when a row holds the words as typed. */
 			near?: boolean;
+			/** The corrections it holds, of the words searched with another first letter. */
+			fixes?: readonly string[];
 			/** Holds only some of the query's words: left out when another row holds them all. */
 			partial?: boolean;
 			/** Why it matched beyond the text: "type = status-report", "via project", "summary". */

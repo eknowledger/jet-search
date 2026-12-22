@@ -33,6 +33,8 @@ export type Hit = {
 	 */
 	picked?: number;
 	choices?: number;
+	/** The corrections the note holds, one for each word searched with another first letter that it has. */
+	fixes?: string[];
 };
 export type QueryResult = {
 	hits: Hit[];
@@ -605,6 +607,7 @@ export class JetEngine implements SearchEngine {
 				edits: c.edits,
 				exact: c.exact,
 				...(plan ? { picked: c.picked >>> 0, choices: c.choices } : {}),
+				...(fixAt.length ? heldFixes(fixAt, c) : {}),
 			})),
 			terms: markTerms(q, [...terms]),
 			rare: rare.every(Boolean),
@@ -1011,6 +1014,19 @@ const clearBits = (b: NonNullable<Scratch["bits"]>, d: number): void => {
 	b.words[d] = 0;
 	b.name[d] = 0;
 	b.sets[d] = 0;
+};
+
+/** The corrections note `c` holds, one for each corrected word it has (none: nothing said). */
+const heldFixes = (
+	fixAt: ReadonlyArray<ReadonlyMap<Part, ReadonlyMap<number, string>> | undefined>,
+	c: Candidate,
+): { fixes?: string[] } => {
+	const out: string[] = [];
+	for (const byPart of fixAt) {
+		const fix = byPart?.get(c.part)?.get(c.d);
+		if (fix !== undefined && !out.includes(fix)) out.push(fix);
+	}
+	return out.length ? { fixes: out } : {};
 };
 
 /**

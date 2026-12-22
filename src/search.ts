@@ -15,7 +15,7 @@ import { type MetaField, type MetaHit, MetaIndex, type MetaNote } from "./tier0/
 import { type NameHit, NameIndex } from "./tier0/names";
 import { foldWord } from "./tier0/fold";
 import { rankedIn, type Ranks } from "./pins/ranks";
-import { correctedChip, correctedTexts, searchedFor } from "./corrected";
+import { correctedChip, correctedWays } from "./corrected";
 
 /**
  * The text as names are matched against it: `-word` taken out (and names holding it
@@ -390,16 +390,18 @@ export class Search {
 			if (reply.fixes?.length) {
 				const fixes = reply.fixes;
 				const chipsFixed = worded.map((c) => correctedChip(c, fixes));
+				const chipsTo = chipsFixed.flatMap((c) => c.to);
 				// A name the letters as typed match too keeps that (it is no guess), with the correction's better score.
 				const sure = new Set(tier0.filter((h) => !h.near).map((h) => h.id));
-				const fixedNames = (t: string): NameHit[] =>
-					namesFor(t, chipsFixed).map((h): NameHit =>
-						sure.has(h.id) ? h : { ...h, near: true, fixed: true },
-					);
-				const texts = correctedTexts(nq.text, fixes);
+				const fixedNames = (w: { text: string; to: readonly string[] }): NameHit[] =>
+					namesFor(
+						w.text,
+						chipsFixed.map((c) => c.chip),
+					).map((h): NameHit => (sure.has(h.id) ? h : { ...h, near: true, fixed: [...w.to, ...chipsTo] }));
+				const ways = correctedWays(nq.text, fixes);
 				// Only a chip's choice corrected: the text as typed, with the corrected chips.
-				if (!texts.length && worded.length) texts.push(nq.text);
-				tier0 = bestNames([tier0, ...texts.map(fixedNames)], nameOrder, this.groupOf(rank));
+				if (!ways.length && worded.length) ways.push({ text: nq.text, to: [] });
+				tier0 = bestNames([tier0, ...ways.map(fixedNames)], nameOrder, this.groupOf(rank));
 			}
 			if (checking) {
 				const hits = await filterPhrases(reply.hits, phrases, (p) => this.read(p), choicePhrases);
@@ -857,6 +859,12 @@ export class Search {
 		// A word that is rare here puts the notes that hold it before names and folders that only come close
 		// (another form of the word, a near spelling, a folder called that); a name equal to it stays first.
 		const later: NameHit[] = [];
+		// A word searched as another: the corrections each note holds, for the line (a title row's from its note).
+		const held = reply?.fixes?.length ? new Map(reply.hits.map((h) => [h.path, h.fixes] as const)) : null;
+		const fixesOf = (path: string, h?: NameHit): { fixes?: readonly string[] } => {
+			const f = held?.get(path) ?? h?.fixed;
+			return f?.length ? { fixes: f } : {};
+		};
 		for (const h of tier0) {
 			// A title that is a guess (scattered letters, a near spelling) goes after the text rows.
 			if ((reply?.rare && !h.exact) || (h.near && !h.fixed && (reply?.hits.length ?? 0) > 0)) {
@@ -874,6 +882,7 @@ export class Search {
 					hit: { terms: reply?.terms ?? [] },
 					...((h.exact || wholeWords(h.text, h.ranges)) && !h.near ? { asTyped: true } : {}),
 					...(h.near ? { near: true } : {}),
+					...(held ? fixesOf(file.path, h) : {}),
 				}),
 			);
 			if (titles.length >= MAX_TITLES) break;
@@ -899,6 +908,7 @@ export class Search {
 					...(h.matched > 0 && h.exact >= h.matched ? { asTyped: true } : {}),
 					...(h.edits > 0 ? { near: true } : {}),
 					...(h.matched < queryWords ? { partial: true } : {}),
+					...(h.fixes ? { fixes: h.fixes } : {}),
 					...(ex?.reason ? { reasons: [...this.reasons(h.path), ex.reason] } : {}),
 				}),
 			);
@@ -915,6 +925,7 @@ export class Search {
 					badge: h.field === "alias" ? h.text : h.field === "path" ? "path" : undefined,
 					hit: { terms: reply?.terms ?? [] },
 					...(h.near ? { near: true } : {}),
+					...(held ? fixesOf(file.path, h) : {}),
 				}),
 			);
 		}
@@ -928,11 +939,13 @@ export class Search {
 				this.item(file, now, { excerpt: { text: m.field.text, marks: m.marks, more: 0 }, hit: { terms: [] } }),
 			);
 		}
-		// What the search was for, when a word was searched as another: on the first header.
-		const searched = reply?.fixes?.length ? { searched: searchedFor(this.current?.text ?? "", reply.fixes) } : {};
+		// A word searched as another: what the search corrected, on the first header (the window makes the line).
+		const corrected = reply?.fixes?.length
+			? { corrected: { text: this.current?.text ?? "", fixes: reply.fixes } }
+			: {};
 		if (!titles.length)
-			return text.length ? [{ type: "header", label: "Results", count: text.length, ...searched }, ...text] : [];
-		const out: Entry[] = [{ type: "header", label: "Titles", count: titles.length, ...searched }, ...titles];
+			return text.length ? [{ type: "header", label: "Results", count: text.length, ...corrected }, ...text] : [];
+		const out: Entry[] = [{ type: "header", label: "Titles", count: titles.length, ...corrected }, ...titles];
 		if (text.length) out.push({ type: "header", label: "In text", count: text.length }, ...text);
 		return out;
 	}

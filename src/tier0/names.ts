@@ -35,8 +35,11 @@ export type NameHit = {
 	 * a guess, which a row with the word as typed goes before.
 	 */
 	near: boolean;
-	/** Matched only with a word searched as another (a wrong first letter): a guess the list names, kept with the names. */
-	fixed?: true;
+	/**
+	 * Matched only with a word searched as another (a wrong first letter): a guess the list names, kept with the
+	 * names; the corrections it was matched with.
+	 */
+	fixed?: readonly string[];
 };
 
 /** Match kinds, best first; each word scores its tier plus 0–99 within it. */

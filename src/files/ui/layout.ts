@@ -6,7 +6,7 @@
  */
 import type { Entry, Ranges } from "../../modal/jet-modal";
 import { age, crumb, shortLabel } from "../../modal/format";
-import { searchedOf, withSearched } from "../../modal/searched";
+import { correctedOf, withCorrected } from "../../modal/searched";
 import { badgeOf, extOf, KIND_ICON, kindOf, moreLabel, unitLabel } from "./kinds";
 
 export type FilesLayout = "block" | "list";
@@ -246,22 +246,27 @@ export const composeResults = (c: Compose): Entry[] => {
 		const dim = c.notes.filter((e) => e.type === "item" && e.dim);
 		const all = fuse(notes, files);
 		const listed = all.filter((e) => e.file).length;
-		// A word searched as another: the notes' line goes on the one header.
-		const searched = searchedOf(c.notes);
-		const head: Entry = { type: "header", label: "Results", count: all.length, ...(searched ? { searched } : {}) };
+		// A word searched as another: the notes' corrections go on the one header.
+		const corrected = correctedOf(c.notes);
+		const head: Entry = {
+			type: "header",
+			label: "Results",
+			count: all.length,
+			...(corrected ? { corrected } : {}),
+		};
 		return [lineOf(listed), head, ...all, ...rest, ...dim];
 	}
 	// Rows found only by a near spelling go when a note or file holds the words as typed (as in `fuse`).
 	const typed = (e: Entry): boolean => e.type === "item" && e.asTyped === true;
 	const full = c.notes.some((e) => e.type === "item" && !e.dim && !e.partial) || files.some((e) => !e.partial);
 	// A row that goes for holding only some of the words makes no other a guess.
-	const kept1 = (e: { near?: boolean; partial?: boolean }): boolean => !e.near && !(full && e.partial === true);
-	const sure = c.notes.some((e) => e.type === "item" && !e.dim && kept1(e)) || files.some(kept1);
+	const sureRow = (e: { near?: boolean; partial?: boolean }): boolean => !e.near && !(full && e.partial === true);
+	const sure = c.notes.some((e) => e.type === "item" && !e.dim && sureRow(e)) || files.some(sureRow);
 	const near = (e: Entry): boolean =>
 		e.type === "item" && !e.dim && ((sure && e.near === true) || (full && e.partial === true));
-	// A header left with no row goes, and the notes' Searched for line moves to the next.
+	// A header left with no row goes, and the notes' corrections move to the next.
 	const notes = c.notes.some(near)
-		? withSearched(recount(c.notes.filter((e) => !near(e))), searchedOf(c.notes))
+		? withCorrected(recount(c.notes.filter((e) => !near(e))), correctedOf(c.notes))
 		: c.notes;
 	// The files that hold the words as typed first, as in the merged list (الإنسان before الإنسانية only).
 	const kept = [...files.filter((e) => !near(e) && typed(e)), ...files.filter((e) => !near(e) && !typed(e))];

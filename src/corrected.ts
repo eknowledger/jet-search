@@ -10,6 +10,9 @@ import type { EitherChip } from "./filters/either";
 /** A stretch of the "Searched for" line: `fix` when it is a word searched for in place of the one typed. */
 export type SearchedPart = { text: string; fix?: true };
 
+/** What a search corrected: its text as typed, and what each word that found nothing was searched as. */
+export type Corrected = { text: string; fixes: readonly Fix[] };
+
 /** The line names this many corrections of one word, then the rest as a count. */
 const LINE_NAMES = 2;
 /** The names are matched again this many ways at most (one correction of each corrected word a way). */
@@ -98,10 +101,30 @@ export const searchedFor = (text: string, fixes: readonly Fix[]): SearchedPart[]
 };
 
 /**
- * The text as the names are matched again: each corrected word replaced by one of what it was searched as,
- * the corrections in the most notes first, as many ways as `ways` allows (each corrected word once at least).
+ * The line for a list whose rows hold the corrections `held`: the corrections no row holds are left out, and a
+ * word none of whose corrections a row holds reads as typed. Null when the rows hold none.
  */
-export const correctedTexts = (text: string, fixes: readonly Fix[], ways = NAME_WAYS): string[] => {
+export const heldLine = (c: Corrected, held: ReadonlySet<string>): SearchedPart[] | null => {
+	const fixes = c.fixes
+		.map((f) => ({ word: f.word, to: f.to.filter((t) => held.has(t)) }))
+		.filter((f) => f.to.length);
+	return fixes.length ? searchedFor(c.text, fixes) : null;
+};
+
+/** The text as the names are matched again, as `correctedWays` makes it (the texts alone). */
+export const correctedTexts = (text: string, fixes: readonly Fix[], ways = NAME_WAYS): string[] =>
+	correctedWays(text, fixes, ways).map((w) => w.text);
+
+/**
+ * The text as the names are matched again: each corrected word replaced by one of what it was searched as,
+ * the corrections in the most notes first, as many ways as `ways` allows (each corrected word once at least),
+ * each with the corrections it holds (`to`).
+ */
+export const correctedWays = (
+	text: string,
+	fixes: readonly Fix[],
+	ways = NAME_WAYS,
+): Array<{ text: string; to: string[] }> => {
 	const { parts } = pieces(text, fixes);
 	const words = [...new Set(parts.flatMap((p) => (p.fix ? [p.fix] : [])))];
 	if (!words.length) return [];
@@ -122,13 +145,26 @@ export const correctedTexts = (text: string, fixes: readonly Fix[], ways = NAME_
 		choices = choices.flatMap((m) =>
 			f.to.slice(0, take[i]).map((t) => new Map<string, string>([...m, [f.word, t]])),
 		);
-	return choices.map((m) =>
-		parts.map((p) => (p.fix ? p.text.replace(WORD_RUN, () => m.get(p.fix?.word ?? "") ?? "") : p.text)).join(""),
-	);
+	return choices.map((m) => ({
+		text: parts
+			.map((p) => (p.fix ? p.text.replace(WORD_RUN, () => m.get(p.fix?.word ?? "") ?? "") : p.text))
+			.join(""),
+		to: [...new Set(m.values())],
+	}));
 };
 
-/** An either-or chip with each corrected choice word as its correction in the most notes (for the names). */
-export const correctedChip = (chip: EitherChip, fixes: readonly Fix[]): EitherChip => ({
-	...chip,
-	choices: chip.choices.map((c) => ("text" in c ? { ...c, text: correctedTexts(c.text, fixes, 1)[0] ?? c.text } : c)),
-});
+/**
+ * An either-or chip with each corrected choice word as its correction in the most notes (for the names), and
+ * those corrections (`to`).
+ */
+export const correctedChip = (chip: EitherChip, fixes: readonly Fix[]): { chip: EitherChip; to: string[] } => {
+	const to: string[] = [];
+	const choices = chip.choices.map((c) => {
+		if (!("text" in c)) return c;
+		const way = correctedWays(c.text, fixes, 1)[0];
+		if (!way) return c;
+		to.push(...way.to);
+		return { ...c, text: way.text };
+	});
+	return { chip: { ...chip, choices }, to };
+};

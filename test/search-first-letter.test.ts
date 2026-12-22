@@ -6,6 +6,7 @@ import type { Filter } from "../src/filters/filter";
 import type { Feeder } from "../src/index/feeder";
 import type { Entry } from "../src/modal/jet-modal";
 import { Ranks, type RankLists } from "../src/pins/ranks";
+import { searchedOf } from "../src/modal/searched";
 import { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
 import type { QueryReply, Request } from "../src/worker/protocol";
@@ -100,9 +101,9 @@ const settled = async (s: Search, text: string, filters: Filter[]): Promise<Entr
 
 type Header = Extract<Entry, { type: "header" }>;
 const headers = (e: Entry[]): Header[] => e.filter((x): x is Header => x.type === "header");
-/** The first header's line, the words searched for in **bold**; null when there is none. */
+/** The line the window draws for the list, the words searched for in **bold**; null when there is none. */
 const line = (e: Entry[]): string | null => {
-	const s = headers(e)[0]?.searched;
+	const s = searchedOf(e);
 	return s ? s.map((p) => (p.fix ? `**${p.text}**` : p.text)).join("") : null;
 };
 const sections = (e: Entry[]): Array<[string, string[]]> => {
@@ -137,7 +138,8 @@ describe("a word searched with another first letter, in the list", () => {
 		expect(text?.[0]).toBe("In text");
 		expect([...(text?.[1] ?? [])].sort()).toEqual(["Projects/Budget.md", "Projects/Floor tiles.md"]);
 		expect(line(e)).toBe("**kitchen**");
-		expect(headers(e).filter((h) => h.searched).length).toBe(1);
+		expect(headers(e).filter((h) => h.corrected).length).toBe(1);
+		expect(headers(e)[0]?.corrected).toBeDefined();
 	});
 
 	it("keeps the words found as typed as typed, and names several corrections with a count", async () => {
@@ -156,8 +158,30 @@ describe("a word searched with another first letter, in the list", () => {
 		expect(sections(e)[0]?.[0]).toBe("Titles");
 		expect(line(await settled(s, "bat", []))).toBeNull();
 		expect(await settled(s, "zqxwv ", [])).not.toContainEqual(
-			expect.objectContaining({ searched: expect.anything() }),
+			expect.objectContaining({ corrected: expect.anything() }),
 		);
+	});
+
+	it("says nothing when every row that held the correction goes, as a guess beside a word found as typed", async () => {
+		const { s } = await vault(NOTES);
+		const e = await settled(s, "bitchen bathroom", []);
+		expect(sections(e)).toEqual([["Results", ["Bathroom.md"]]]);
+		expect(line(e)).toBeNull();
+		const chip: Filter = { kind: "either", choices: [{ text: "bitchen" }, { text: "bathroom" }] } as Filter;
+		const c = await settled(s, "tiles", [chip]);
+		expect(c.filter((x) => x.type === "item").map((x) => (x as Item).path)).toEqual(["Bathroom.md"]);
+		expect(line(c)).toBeNull();
+	});
+
+	it("names only the corrections the listed rows hold", async () => {
+		const { s } = await vault(NOTES);
+		const e = await settled(s, "bitten", []);
+		const rows = e.filter((x): x is Item => x.type === "item");
+		expect(rows.every((r) => (r.fixes?.length ?? 0) > 0)).toBe(true);
+		expect(line(e)).toMatch(/and 1 more$/u);
+		// Without the rows holding two of them, only the third is named.
+		const one = e.filter((x) => x.type !== "item" || (x.fixes ?? []).includes("witten"));
+		expect(line(one)).toBe("**witten**");
 	});
 
 	it("puts the line on the first section when no name matches", async () => {

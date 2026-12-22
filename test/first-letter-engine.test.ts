@@ -119,6 +119,24 @@ describe("a word that finds nothing, tried with another first letter", () => {
 		expect(run(e, "bitten tiles ").fixes).toEqual([{ word: "bitten", to: ["witten"] }]);
 	});
 
+	it("says on each note which corrections it holds, and nothing on a search with none", () => {
+		const e = engine([
+			note("a.md", "kitten"),
+			note("b.md", "mitten tiles"),
+			note("c.md", "kitten mitten"),
+			note("d.md", "tiles"),
+		]);
+		const by = (text: string) => new Map(run(e, text).hits.map((h) => [h.path, h.fixes]));
+		const r = by("bitten ");
+		expect(r.get("a.md")).toEqual(["kitten"]);
+		expect(r.get("b.md")).toEqual(["mitten"]);
+		expect(r.get("c.md")?.length).toBe(1);
+		// A note found by a word as typed alone holds no correction.
+		const two = by("bitten tiles ");
+		expect(two.get("b.md")).toEqual(["mitten"]);
+		expect(run(e, "tiles ").hits.every((h) => h.fixes === undefined)).toBe(true);
+	});
+
 	it("keeps an ordinary typo of another word beside it", () => {
 		const e = engine([note("K.md", "kitchen sink"), note("T.md", "tiles"), note("T2.md", "tiles")]);
 		const r = run(e, "bitchen tilse ");
