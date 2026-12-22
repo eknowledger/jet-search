@@ -150,8 +150,9 @@ describe("reading a date value", () => {
 		expect(text("Jan – 2026")).toBe("2026-01..2026");
 		expect(text("last month – today")).toBe("last-month..today");
 		expect(text("Jan 2026 – today")).toBe("2026-01..today");
-		// Written backwards: read in date order.
+		// Written backwards: read in date order, the year said once being both ends'.
 		expect(text("Mar – Jan 2026")).toBe("2026-01..2026-03");
+		expect(text("Dec – Feb 2026")).toBe("2026-02..2026-12");
 	});
 
 	it("a range with an en dash that is not one a chip says stays text", () => {
