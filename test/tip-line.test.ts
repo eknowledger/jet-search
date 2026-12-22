@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pieceAt } from "../src/filters/complete";
+import { NextTask } from "../src/modal/next-task";
 import { TipLine } from "../src/modal/tip-line";
 import { fakeFrames } from "./fake-frames";
+import { fakeTasks } from "./fake-tasks";
 
-/** The tip line on its own, above a hint strip, with the window's frames run by the test. */
+/** The tip line on its own, above a hint strip, with the page's tasks and the window's frames run by the test. */
 const rig = () => {
 	const parent = document.body.createDiv();
 	const foot = parent.createDiv({ cls: "jet-ft" });
@@ -43,35 +45,55 @@ const sayings = () => {
 	};
 };
 
-describe("the tip line, drawn in the next frame", () => {
+describe("the tip line, drawn in a task after the keystroke", () => {
+	let tasks: ReturnType<typeof fakeTasks>;
 	let frames: ReturnType<typeof fakeFrames>;
-	beforeEach(() => (frames = fakeFrames()));
+	beforeEach(() => {
+		tasks = fakeTasks();
+		frames = fakeFrames();
+	});
 	afterEach(() => {
+		tasks.restore();
 		frames.restore();
 		document.body.replaceChildren();
 	});
+	/** The first keystroke's task made the status line; the frame after it has drawn it, so it is heard. */
+	const heard = (box: (t: string) => void) => {
+		box("k");
+		tasks.run();
+		frames.frame();
+		tasks.run();
+	};
 
-	it("draws nothing in the keystroke: the tip shows in the next frame, read out in the frame after", () => {
+	it("draws nothing in the keystroke: the tip shows in the task after it, read out once a frame has drawn its status line", () => {
 		const { parent, box } = rig();
 		const mo = new MutationObserver(() => {});
 		mo.observe(parent, { subtree: true, childList: true, characterData: true, attributes: true });
 		box("kitchen -draft");
 		expect(mo.takeRecords()).toHaveLength(0);
-		expect(frames.pending()).toBe(1);
-		frames.frame();
+		expect(tasks.posted()).toBe(1);
+		// The tip is not drawn in a frame.
+		expect(frames.asked()).toBe(0);
+		tasks.run();
 		expect(shown()).toBe("-draft · leaves out notes with the word draft");
-		// Its status line was put in the page in that frame, empty: a screen reader hears what it says next.
+		// Its status line was put in the page in that task, empty: a screen reader hears what it says once drawn.
+		expect(said()).toBe("");
+		expect(frames.pending()).toBe(1);
+		tasks.run();
 		expect(said()).toBe("");
 		frames.frame();
+		expect(said()).toBe("");
+		tasks.run();
 		expect(said()).toBe("-draft · leaves out notes with the word draft");
+		expect(tasks.pending()).toBe(0);
 		expect(frames.pending()).toBe(0);
 	});
 
-	it("a tip that shows changes in the next frame, not in the keystroke", () => {
+	it("a tip that shows changes in the task after, not in the keystroke", () => {
 		const { parent, box } = rig();
+		heard(box);
 		box("#rec");
-		frames.frame();
-		frames.frame();
+		tasks.run();
 		const mo = new MutationObserver(() => {});
 		mo.observe(parent, { subtree: true, childList: true, characterData: true, attributes: true });
 		box("#reci");
@@ -79,68 +101,113 @@ describe("the tip line, drawn in the next frame", () => {
 		box("");
 		expect(mo.takeRecords()).toHaveLength(0);
 		expect(shown()).toBe("#rec · notes with the tag #rec, and the tags under it");
+		tasks.run();
+		expect(shown()).toBeNull();
 	});
 
-	it("keystrokes before the frame: one frame, drawn for the last of them", () => {
+	it("keystrokes before the task: one task, drawn for the last of them", () => {
 		const { box } = rig();
+		heard(box);
+		const before = tasks.posted();
 		box("#");
 		box("#r");
 		box("#re");
-		expect(frames.asked()).toBe(1);
-		frames.frame();
+		expect(tasks.posted() - before).toBe(1);
+		tasks.run();
 		expect(shown()).toBe("#re · notes with the tag #re, and the tags under it");
-		frames.frame();
 		expect(said()).toBe("#re · notes with the tag #re, and the tags under it");
 	});
 
-	it("never a tip the box no longer has: a plain word before the frame, and no tip is drawn", () => {
+	it("never a tip the box no longer has: a plain word before the task, and no tip is drawn", () => {
 		const { box } = rig();
-		box("k");
-		frames.frame();
+		heard(box);
+		const asked = vi.spyOn(NextTask.prototype, "request");
 		box("k -draft");
+		const task = asked.mock.contexts[0] as NextTask;
+		expect(task.pending).toBe(true);
 		box("k -draft k");
-		// Nothing could show: the frame asked for is given back.
-		expect(frames.pending()).toBe(0);
-		frames.frame();
+		// Nothing could show: the task asked for is given back.
+		expect(task.pending).toBe(false);
+		tasks.run();
 		expect($(".jet-tip")).toBeNull();
+		asked.mockRestore();
 	});
 
-	it("the first keystroke: its frame makes the status line, empty, and no tip", () => {
+	it("the caret moved on before the task: the tip is the one at the caret now", () => {
+		const { box } = rig();
+		heard(box);
+		box("#rec -draft");
+		box("#rec -draft", 2);
+		tasks.run();
+		expect(shown()).toBe("#rec · notes with the tag #rec, and the tags under it");
+	});
+
+	it("the first keystroke: its task makes the status line, empty, and no tip", () => {
 		const { box } = rig();
 		box("k");
 		box("ki");
-		expect(frames.asked()).toBe(1);
+		expect(tasks.posted()).toBe(1);
 		expect($(".jet-tip-say")).toBeNull();
-		frames.frame();
+		tasks.run();
 		expect(said()).toBe("");
 		expect($(".jet-tip")).toBeNull();
-		expect(frames.pending()).toBe(0);
+		// Nothing to say yet: its frame asks for no task.
+		frames.frame();
+		expect(tasks.pending()).toBe(0);
 	});
 
-	it("plain words after that, while no tip shows: no frame is asked for", () => {
+	it("plain words after that, while no tip shows: no task is asked for", () => {
 		const { box } = rig();
-		box("k");
-		frames.frame();
+		heard(box);
+		const before = tasks.posted();
 		for (const t of ["ki", "kit", "kitchen", "kitchen or", "kitchen orange"]) box(t);
-		// `or` may have a tip: one frame for it, given back at the next plain word.
-		expect(frames.pending()).toBe(0);
+		// `or` may have a tip: one task for it, given back at the next plain word.
 		box("kitchen oranges");
-		expect(frames.asked()).toBe(2);
+		expect(tasks.posted() - before).toBe(1);
+		tasks.run();
 		expect($(".jet-tip")).toBeNull();
+		expect(frames.asked()).toBe(1);
 	});
 
-	it("a tip after the status line is in the page: read out in the frame that shows it", () => {
+	it("a tip once the status line is heard: read out in the task that shows it, with no frame", () => {
 		const { box } = rig();
-		box("k");
-		frames.frame();
+		heard(box);
 		box("k -draft");
-		frames.frame();
+		tasks.run();
 		expect(shown()).toBe("-draft · leaves out notes with the word draft");
 		expect(said()).toBe("-draft · leaves out notes with the word draft");
-		expect(frames.pending()).toBe(0);
+		expect(frames.asked()).toBe(1);
+		expect(tasks.pending()).toBe(0);
 	});
 
-	it("in a popout: the frames are its window's", () => {
+	it("another tip before the status line is heard: it waits for the frame, and only the newer one is read out", () => {
+		const { box } = rig();
+		box("#r");
+		tasks.run();
+		const all = sayings();
+		box("-draft");
+		tasks.run();
+		expect(shown()).toBe("-draft · leaves out notes with the word draft");
+		expect(all()).toEqual([]);
+		frames.frame();
+		tasks.run();
+		expect(all()).toEqual(["-draft · leaves out notes with the word draft"]);
+	});
+
+	it("closed: a keystroke after asks for no task", () => {
+		const { line, box } = rig();
+		box("-draft");
+		tasks.run();
+		line.destroy();
+		const before = tasks.posted();
+		box("-draft x");
+		box("#rec");
+		expect(tasks.posted()).toBe(before);
+		tasks.run();
+		expect(shown()).toBe("-draft · leaves out notes with the word draft");
+	});
+
+	it("in a popout: the frame its status line waits for is its window's", () => {
 		const parent = document.body.createDiv();
 		const foot = parent.createDiv();
 		const asked: FrameRequestCallback[] = [];
@@ -157,106 +224,101 @@ describe("the tip line, drawn in the next frame", () => {
 			scopeOp: () => null,
 		});
 		line.update("-draft", 6, pieceAt("-draft", 6));
+		tasks.run();
 		expect(asked).toHaveLength(1);
 		expect(frames.asked()).toBe(0);
 	});
 
-	it("the box emptied before the frame: the frame is cancelled", () => {
+	it("the box emptied before the task: no tip is drawn", () => {
 		const { box } = rig();
 		box("-draft");
 		box("");
-		expect(frames.pending()).toBe(0);
+		tasks.run();
 		expect($(".jet-tip")).toBeNull();
+		expect($(".jet-tip-say")).toBeNull();
 	});
 
-	it("the box emptied while a tip shows: hidden, and the status line emptied, in the next frame", () => {
+	it("the box emptied while a tip shows: hidden, and the status line emptied, in the task after", () => {
 		const { box } = rig();
+		heard(box);
 		box("-draft");
-		frames.frame();
-		frames.frame();
+		tasks.run();
 		box("");
 		expect(shown()).toBe("-draft · leaves out notes with the word draft");
-		frames.frame();
+		tasks.run();
 		expect(shown()).toBeNull();
 		expect(said()).toBe("");
-		expect(frames.pending()).toBe(0);
 		// Hidden: plain words ask for nothing more.
+		const before = tasks.posted();
 		box("k");
-		expect(frames.pending()).toBe(0);
+		expect(tasks.posted()).toBe(before);
 	});
 
-	it("closed: the frame asked for is cancelled, and nothing is drawn after", () => {
+	it("closed: the task asked for is not run, and nothing is drawn after", () => {
 		const { line, box } = rig();
 		box("-draft");
 		line.destroy();
-		expect(frames.pending()).toBe(0);
-		frames.frame();
+		tasks.run();
 		expect($(".jet-tip")).toBeNull();
+		expect($(".jet-tip-say")).toBeNull();
 	});
 
-	it("closed between the tip's frame and its saying: nothing is read out", () => {
+	it("closed before its status line is heard: nothing is read out", () => {
 		const { line, box } = rig();
 		box("-draft");
-		frames.frame();
+		tasks.run();
 		line.destroy();
 		expect(frames.pending()).toBe(0);
+		frames.frame();
+		tasks.run();
 		expect(said()).toBe("");
 	});
 
-	it("turned off: hidden in the next frame; off while none shows, no frame", () => {
+	it("turned off: hidden in the task after; off while none shows, nothing is drawn", () => {
 		const { line, box } = rig();
+		heard(box);
 		box("-draft");
 		line.off();
-		expect(frames.pending()).toBe(0);
+		tasks.run();
+		expect($(".jet-tip")).toBeNull();
 		box("-draft");
-		frames.frame();
-		frames.frame();
+		tasks.run();
+		expect(shown()).toBe("-draft · leaves out notes with the word draft");
 		line.off();
-		frames.frame();
+		tasks.run();
 		expect(shown()).toBeNull();
 		expect(said()).toBe("");
 	});
 
 	it("read out once when the tip is new, and not again while only its value is typed on", () => {
 		const { box } = rig();
+		heard(box);
 		box("#rec");
-		frames.frame();
-		frames.frame();
+		tasks.run();
 		const all = sayings();
 		box("#reci");
-		frames.frame();
+		tasks.run();
 		box("#recip");
-		frames.frame();
+		tasks.run();
 		expect(shown()).toBe("#recip · notes with the tag #recip, and the tags under it");
 		expect(all()).toEqual([]);
 		box("#recip -draft");
-		frames.frame();
+		tasks.run();
 		expect(all()).toEqual(["-draft · leaves out notes with the word draft"]);
-		expect(frames.pending()).toBe(0);
-	});
-
-	it("another tip before the first is read out: only the newer one is read out", () => {
-		const { box } = rig();
-		box("#r");
-		frames.frame();
-		const all = sayings();
-		box("-draft");
-		frames.frame();
-		expect(shown()).toBe("-draft · leaves out notes with the word draft");
-		expect(all()).toEqual(["-draft · leaves out notes with the word draft"]);
-		expect(frames.pending()).toBe(0);
+		expect(tasks.pending()).toBe(0);
 	});
 
 	it("a plain word before the first tip is read out: hidden, and nothing is read out", () => {
 		const { box } = rig();
 		box("-draft");
-		frames.frame();
+		tasks.run();
 		const all = sayings();
 		box("-draft k");
+		tasks.run();
 		frames.frame();
+		tasks.run();
 		expect(shown()).toBeNull();
 		expect(all()).toEqual([]);
 		expect(said()).toBe("");
-		expect(frames.pending()).toBe(0);
 	});
 });
