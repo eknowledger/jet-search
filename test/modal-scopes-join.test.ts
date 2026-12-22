@@ -24,6 +24,8 @@ const SCOPES = [
 	scope("home", "Home"),
 	scope("cook", "Cooking"),
 	scope("fin", "Finances"),
+	scope("term", "Half Term"),
+	scope("office", "Home Office"),
 ];
 const MEMBERS: Record<string, string[]> = {
 	health: ["a.md", "b.md", "c.md", "d.md"],
@@ -31,6 +33,8 @@ const MEMBERS: Record<string, string[]> = {
 	home: ["h.md"],
 	cook: ["k.md"],
 	fin: ["f.md"],
+	term: ["t.md"],
+	office: ["o.md"],
 };
 
 /** The real host over scopes held in memory; the search records what it is asked. */
@@ -92,6 +96,10 @@ const row = (): string[] =>
 	[...document.querySelectorAll(".jet-in .jet-chip:not(.is-hidden) .jet-chl, .jet-in .jet-join")].map(
 		(e) => e.textContent ?? "",
 	);
+/** Typed key by key: each key goes after what the box holds then (a chip made on the way takes its words). */
+const typeKeys = (m: JetModal, text: string) => {
+	for (const key of text) type(m, m.inputEl.value + key);
+};
 const header = (): string => $(".jet-list .jet-hn")?.textContent ?? $(".jet-list")?.textContent ?? "";
 const addScope = (m: JetModal, name: string) => {
 	type(m, name);
@@ -265,5 +273,125 @@ describe("several scopes: any of them, or all of them", () => {
 		addScope(m, "Cooking");
 		$(".jet-chip:not(.is-kept) .jet-chl")?.click();
 		expect($(".jet-card")?.textContent).toContain("This search: notes in Home or Cooking");
+	});
+});
+
+describe("two scope names joined by or, chosen with ⇥", () => {
+	afterEach(() => document.body.replaceChildren());
+	const hint = (): string => ($(".jet-ihint")?.hasClass("is-hidden") ? "" : ($(".jet-ihint")?.textContent ?? ""));
+
+	it("typed key by key, both names become scope chips joined by or, and the list keeps notes in either", () => {
+		const { m, asked } = setup("all");
+		typeKeys(m, "Health or Half");
+		expect(hint()).toBe("⇥Either Health or Half");
+		typeKeys(m, " Marathon");
+		// The scopes offer both names, the or tinted as their joining word.
+		expect(banner()).toBe("Notes in Health or Half Marathon");
+		expect(document.querySelectorAll(".jet-tint:not(.is-hidden)").length).toBe(1);
+		expect(hint()).toBe("");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "or", "Half Marathon"]);
+		expect(m.inputEl.value).toBe("");
+		// Nothing typed: the notes in either scope, with the setting on all of them.
+		expect(header()).toContain("in Health or Half Marathon");
+		expect([...document.querySelectorAll(".jet-list .jet-rt")].map((r) => r.textContent)).toEqual([
+			"a",
+			"b",
+			"c",
+			"d",
+			"e",
+		]);
+		typeKeys(m, "pace");
+		expect(asked.at(-1)).toEqual({ text: "pace", scope: ["health", "hm"] });
+	});
+
+	it("pasted, the same chips and the same list", () => {
+		const { m, asked } = setup();
+		type(m, "Health or Half Marathon");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "or", "Half Marathon"]);
+		expect(m.inputEl.value).toBe("");
+		type(m, "pace");
+		expect(asked.at(-1)).toEqual({ text: "pace", scope: ["health", "hm"] });
+	});
+
+	it("the same as making the two chips one at a time", () => {
+		const one = setup();
+		addScope(one.m, "Health");
+		type(one.m, "or Half Marathon");
+		press(one.m, "Tab");
+		type(one.m, "pace");
+		const before = { row: row(), asked: one.asked.at(-1) };
+		document.body.replaceChildren();
+		const both = setup();
+		type(both.m, "Health or Half Marathon");
+		press(both.m, "Tab");
+		type(both.m, "pace");
+		expect({ row: row(), asked: both.asked.at(-1) }).toEqual(before);
+	});
+
+	it.each([
+		["Half Marathon or Health", ["Half Marathon", "or", "Health"], ["hm", "health"]],
+		["Home or Cooking", ["Home", "or", "Cooking"], ["home", "cook"]],
+		["Half Term or Half Marathon", ["Half Term", "or", "Half Marathon"], ["term", "hm"]],
+		["Health or Home Office", ["Health", "or", "Home Office"], ["health", "office"]],
+		["Home Office or Home", ["Home Office", "or", "Home"], ["office", "home"]],
+		["health OR half marathon", ["Health", "or", "Half Marathon"], ["health", "hm"]],
+		["HOME oR half term", ["Home", "or", "Half Term"], ["home", "term"]],
+	])("%s: one word or several, in any case, in either place", (text, chips, ids) => {
+		for (const enter of [typeKeys, type]) {
+			const { m, asked } = setup();
+			enter(m, text);
+			press(m, "Tab");
+			expect(row()).toEqual(chips);
+			expect(m.inputEl.value).toBe("");
+			type(m, "pace");
+			expect(asked.at(-1)).toEqual({ text: "pace", scope: ids });
+			document.body.replaceChildren();
+		}
+	});
+
+	it.each([
+		["pace Health or Half Marathon", "pace"],
+		["Health or Half Marathon pace", "pace "],
+		["easy pace Health or Half Marathon long run", "easy pace long run "],
+	])("%s: the words before or after stay words", (text, rest) => {
+		for (const enter of [typeKeys, type]) {
+			const { m, asked } = setup();
+			enter(m, text);
+			press(m, "Tab");
+			expect(row()).toEqual(["Health", "or", "Half Marathon"]);
+			expect(m.inputEl.value.trim()).toBe(rest.trim());
+			expect(asked.at(-1)).toEqual({ text: rest.trim(), scope: ["health", "hm"] });
+			document.body.replaceChildren();
+		}
+	});
+
+	it("with both scopes on Auto, the same chips", () => {
+		for (const enter of [typeKeys, type]) {
+			const { m, asked } = setup("any", ["health", "hm"]);
+			enter(m, "Health or Half Marathon");
+			press(m, "Tab");
+			expect(row()).toEqual(["Health", "or", "Half Marathon"]);
+			type(m, "pace");
+			expect(asked.at(-1)).toEqual({ text: "pace", scope: ["health", "hm"] });
+			document.body.replaceChildren();
+		}
+	});
+
+	it("recalled from Recent searches, the same chips and the same list", () => {
+		const { m, host, data, asked } = setup();
+		type(m, "Health or Half Marathon");
+		press(m, "Tab");
+		type(m, "pace");
+		const typed = { row: row(), asked: asked.at(-1) };
+		const view = (id: string, name: string) => ({ id, name, kind: "", members: MEMBERS[id]?.length ?? 0 });
+		host.closed("pace", true, view("health", "Health"), [], [view("hm", "Half Marathon")], "or");
+		expect(data.searches[0]).toBe('in:Health or in:"Half Marathon" pace');
+		document.body.replaceChildren();
+		const again = new JetModal(new App() as never, host, data.searches[0]);
+		again.open();
+		expect({ row: row(), asked: asked.at(-1) }).toEqual(typed);
+		expect(again.inputEl.value).toBe("pace");
 	});
 });

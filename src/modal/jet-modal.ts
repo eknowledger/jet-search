@@ -1132,15 +1132,15 @@ export class JetModal extends Modal {
 					this.inputEl.value = raw;
 				}
 			}
-			// A leading `or` adds to the last chip, unless a scope's name follows it while a scope is on: that
-			// joins the scopes.
-			const lastChip = (text: string): Filter | null =>
-				this.chip && this.host.scopes?.typed(text).suggest?.join ? null : (this.filters.at(-1) ?? null);
 			// Only a text with `or` as a word can make an offer: the others cost one test.
-			const offerOf = (text: string, found: readonly Found[]): OrOffer | null =>
-				OR_WORD.test(text) && this.meaningState(text).mode === "words"
-					? findOr(text, found, lastChip(text))
-					: null;
+			const offerOf = (text: string, found: readonly Found[]): OrOffer | null => {
+				if (!OR_WORD.test(text) || this.meaningState(text).mode !== "words") return null;
+				const t = this.host.scopes?.typed(text);
+				// A leading `or` adds to the last chip, unless a scope's name follows it while a scope is on: that
+				// joins the scopes. Two names joined by a word before either is a chip are the scopes' offer.
+				const last = this.chip && t?.suggest?.join ? null : (this.filters.at(-1) ?? null);
+				return findOr(text, found, last, !this.chip && t?.pair ? [t.pair.at, t.pair.to] : undefined);
+			};
 			const found = fs.find(raw);
 			const offered = new Set(this.offerPieces(offerOf(raw, found)));
 			const done = found.filter((f) => (f.complete || final) && !offered.has(`${f.from}:${f.to}`));

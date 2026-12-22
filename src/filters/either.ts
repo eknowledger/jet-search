@@ -1,7 +1,8 @@
 /**
  * Either-or chips, as typed, pure. `or` between two terms of the box (a word, a quoted phrase, a filter piece)
  * makes an offer: ⇥ turns the terms into one chip, any of whose choices a note may have. Without ⇥ nothing
- * changes and `or` is a word. Case never decides: `or`, `OR` and `Or` read the same.
+ * changes and `or` is a word. Case never decides: `or`, `OR` and `Or` read the same. Two scope names joined by a
+ * word (`Health or Half Marathon`) are the scopes' offer, not this one: none of their words is a choice.
  */
 import { type Choice, type Filter, type Found, sameFilter } from "./filter";
 import { fold } from "../scopes/names";
@@ -21,14 +22,22 @@ type Term =
 	/** Not a choice: a left-out word, an unclosed quote. */
 	| { kind: "other"; from: number; to: number };
 
-/** The text's pieces in order: filters where `found` has them, quoted phrases, then words. */
-const termsOf = (text: string, found: readonly Found[]): Term[] => {
+/** Where two scope names joined by a word are in the text, from the first name's start to the second's end. */
+export type NamePair = readonly [from: number, to: number];
+
+/** The text's pieces in order: filters where `found` has them, quoted phrases, then words; `names` as one. */
+const termsOf = (text: string, found: readonly Found[], names?: NamePair): Term[] => {
 	const out: Term[] = [];
 	const starts = new Map(found.map((f) => [f.from, f]));
 	let i = 0;
 	while (i < text.length) {
 		if (/\s/u.test(text[i] ?? "")) {
 			i++;
+			continue;
+		}
+		if (names && i === names[0]) {
+			out.push({ kind: "other", from: names[0], to: names[1] });
+			i = names[1];
 			continue;
 		}
 		const piece = starts.get(i);
@@ -84,10 +93,16 @@ const chipChoices = (f: Filter): Choice[] => (f.kind === "either" ? f.choices : 
 
 /**
  * The text's either-or groups. `last`: the last chip in the box, which a leading `or` (`or tax`) adds to: an
- * either-or chip gets more choices, a filter chip becomes the first choice of one.
+ * either-or chip gets more choices, a filter chip becomes the first choice of one. `names`: two scope names
+ * joined by a word, which ⇥ makes scope chips; they are no choice, and no `or` joins them to a word beside them.
  */
-export const findOr = (text: string, found: readonly Found[], last: Filter | null = null): OrOffer | null => {
-	const terms = termsOf(text, found);
+export const findOr = (
+	text: string,
+	found: readonly Found[],
+	last: Filter | null = null,
+	names?: NamePair,
+): OrOffer | null => {
+	const terms = termsOf(text, found, names);
 	const groups: OrGroup[] = [];
 	const tints: Array<[number, number]> = [];
 	let extend: OrGroup | undefined;

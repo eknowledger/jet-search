@@ -61,6 +61,22 @@ describe("finding or between two terms", () => {
 		expect(g && [g.from, g.to]).toEqual([8, 26]);
 	});
 
+	it("leaves two scope names joined by a word to the scopes: no choice is made of their words", () => {
+		const pair = (text: string, from: number, to: number): string[][] =>
+			(findOr(text, findFilters(text, known), null, [from, to])?.groups ?? []).map((g) =>
+				g.choices.map((c) => ("text" in c ? c.text : filterText(c.filter))),
+			);
+		expect(pair("Health or Half Marathon", 0, 23)).toEqual([]);
+		expect(findOr("Health or Half Marathon", [], null, [0, 23])).toBeNull();
+		expect(pair("pace Health OR Half Marathon", 5, 28)).toEqual([]);
+		// The words around the names still make their own offers.
+		expect(pair("invoice or receipt Health or Half Marathon", 19, 42)).toEqual([["invoice", "receipt"]]);
+		expect(pair("Health or Half Marathon kitchen or bathroom", 0, 23)).toEqual([["kitchen", "bathroom"]]);
+		// Never joined to a word beside them by another or.
+		expect(pair("pace or Health or Half Marathon", 8, 31)).toEqual([]);
+		expect(pair("Health or Half Marathon or pace", 0, 23)).toEqual([]);
+	});
+
 	it("adds the words after a leading or to the last chip", () => {
 		const chip: Filter = { kind: "either", choices: [{ text: "invoice" }, { text: "receipt" }] };
 		const o = offer("or tax kitchen", chip);
