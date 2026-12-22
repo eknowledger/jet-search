@@ -31,7 +31,7 @@ export const GROUPS = [
 ];
 
 /** GitHub's anchor for a "## 0.7.0 - 2026-11-19" heading. */
-const headingAnchor = (version, date) => `${version.replace(/\./g, "")}---${date}`;
+export const headingAnchor = (version, date) => `${version.replace(/\./g, "")}---${date}`;
 
 /** Every version in the changelog text, newest first, with its date and its entries (name, sentence, detail) by heading. */
 export function parseChangelog(text) {

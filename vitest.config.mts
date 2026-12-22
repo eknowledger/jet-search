@@ -1,8 +1,21 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+// @ts-expect-error The script is plain JavaScript, run by the build too.
+import { whatsNewModuleAt } from "./scripts/whats-new-data.mjs";
 import { budget } from "./test/budget.mts";
 
 export default defineConfig({
+	// What's new's text, made from CHANGELOG.md as the build makes it (esbuild.config.mjs).
+	plugins: [
+		{
+			name: "whats-new",
+			resolveId: (id: string) => (id === "whats-new:data" ? "\0whats-new:data" : null),
+			load: (id: string) =>
+				id === "\0whats-new:data"
+					? (whatsNewModuleAt(fileURLToPath(new URL(".", import.meta.url))) as string)
+					: null,
+		},
+	],
 	resolve: {
 		alias: [
 			{ find: "obsidian", replacement: fileURLToPath(new URL("./test/obsidian-mock.ts", import.meta.url)) },

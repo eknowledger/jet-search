@@ -107,8 +107,23 @@ const EDITOR = [
 	"@lezer/lr",
 ];
 
+// `import { DATA, HEAD } from "whats-new:data"`: every release's text from CHANGELOG.md, for What's new
+// (scripts/whats-new-data.mjs). A string, parsed only when the window opens.
+const { SOURCES, whatsNewModuleAt } = await import("./scripts/whats-new-data.mjs");
+const whatsNew = {
+	name: "whats-new",
+	setup(build) {
+		build.onResolve({ filter: /^whats-new:data$/ }, () => ({ path: "whats-new:data", namespace: "whats-new" }));
+		build.onLoad({ filter: /.*/, namespace: "whats-new" }, () => ({
+			contents: whatsNewModuleAt(process.cwd()),
+			loader: "js",
+			watchFiles: SOURCES.map((f) => path.resolve(f)),
+		}));
+	},
+};
+
 const context = await esbuild.context({
-	plugins: [lazyWorker],
+	plugins: [lazyWorker, whatsNew],
 	// Kept where they are: the lazy workers' sources are such comments.
 	legalComments: "inline",
 	banner: { js: "/* Jet Search: a bundled file. Source: src/ */" },
