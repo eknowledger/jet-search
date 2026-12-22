@@ -32,6 +32,10 @@ export const recentOf = (r: Row, opened: JetData["opened"]): { recent?: Recent }
 
 export const NOT_INDEXED_YET = "Jet has not indexed it yet: a search for its words finds it once it is indexed.";
 
+/** A listed note an exclude rule leaves out of the index: listed all the same. */
+export const EXCLUDED_LISTED =
+	"An exclude rule in Jet's settings leaves it out of the index: a search for its words never finds it.";
+
 /**
  * Why a recent note of the scope is listed, and in what order; beside it, a pin or a lower rank it keeps its place
  * despite, and what the index or an exclude rule says of it.
@@ -51,16 +55,7 @@ export const recentNote = (
 		// Listed by its last edit, it may be an old note: not said to be edited lately.
 		head: `Listed as a recent note ${scope}${recent === "opened" ? ": one you opened." : ", by its last edit."}`,
 		detail: "No word typed: the ones you opened last come first, then the ones edited last.",
-		notes: [
-			...rankKept(nc, n),
-			...(nc.excluded
-				? [
-						"An exclude rule in Jet's settings leaves it out of the index: a search for its words never finds it.",
-					]
-				: indexed
-					? []
-					: [NOT_INDEXED_YET]),
-		],
+		notes: [...rankKept(nc, n), ...(nc.excluded ? [EXCLUDED_LISTED] : indexed ? [] : [NOT_INDEXED_YET])],
 	};
 };
 

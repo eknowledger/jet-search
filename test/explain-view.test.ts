@@ -445,6 +445,63 @@ describe("explaining a note", () => {
 		]);
 	});
 
+	it("says a note listed by filters alone, nothing typed, is listed because they keep it", () => {
+		const tag = { text: "tag #walnut", hidden: "tag" };
+		const one = { text: "", filters: 1, filterItems: [tag] };
+		const r = words("", "Projects/Kiosk rollout.md");
+		const v = noteView(ctx(one), r, nc({ shown: "Results", passesFilters: true }));
+		expect(v.tone).toBe("ok");
+		expect(v.head).toBe("Listed: this filter keeps it.");
+		expect(v.detail).toBe("No word typed: with no word to rank by, the ones edited last come first.");
+		// No word was searched, so no table of where each word is, and never the line about another way.
+		expect(v.tables).toEqual([]);
+		expect(viewLines(v).join(" ")).not.toMatch(/answers|question|not by the text|another way/);
+		// Two filters, another sort, and a scope beside them: named as the search tab names it.
+		const two = ctx({
+			text: "",
+			filters: 2,
+			filterItems: [tag, { text: "edited past 30 days", hidden: "edited past 30 days" }],
+		});
+		expect(noteView(two, r, nc({ shown: "Results" })).head).toBe("Listed: these filters keep it.");
+		const sorted = noteView(ctx({ ...one, sort: "Newest first", byRelevance: false }), r, nc({ shown: "Results" }));
+		expect(sorted.detail).toBe("No word typed: in the order you chose: Newest first.");
+		const scoped = ctx({ ...one, scoped: true, scopeNames: ["Health", "Half Marathon"], all: true });
+		expect(noteView(scoped, r, nc({ shown: "Results", inScope: true })).head).toBe(
+			"Listed: it is in Health and Half Marathon, and this filter keeps it.",
+		);
+		expect(viewLines(noteView(scoped, r, nc({ shown: "Results" }), tagNames())).join(" ")).toContain(
+			"Listed: it is in scope#1 and scope#2, and this filter keeps it.",
+		);
+		// A pin: said as in a search, for the filters' list puts it first in its section too.
+		expect(noteView(ctx(one), r, nc({ shown: "Results", rank: { pinned: true } })).notes).toEqual([
+			"Pinned: it comes first in its section.",
+		]);
+		// An exclude rule's note, and a note not indexed yet, the filters list: listed, the index said beside it.
+		const x = noteView(ctx(one), r, nc({ shown: "Results", excluded: true }));
+		expect([x.tone, x.head]).toEqual(["ok", "Listed: this filter keeps it."]);
+		expect(x.notes).toEqual([
+			"An exclude rule in Jet's settings leaves it out of the index: a search for its words never finds it.",
+		]);
+		const fresh = noteView(ctx(one), words("", "Health/New run.md"), nc({ name: "New run", shown: "Results" }));
+		expect(fresh.head).toBe("Listed: this filter keeps it.");
+		expect(fresh.notes).toEqual([
+			"Jet has not indexed it yet: a search for its words finds it once it is indexed.",
+		]);
+		// Words typed beside the filters, or a chip with a word: the words are explained, as before.
+		const typed = noteView(
+			ctx({ ...one, text: "kiosk" }),
+			words("kiosk", "Projects/Kiosk rollout.md"),
+			nc({ shown: "Results" }),
+		);
+		expect(typed.head).toMatch(/^Ranked \d+ of/);
+		const chip = ctx({ ...one, either: [[{ word: "kiosk" }, { word: "walnut" }]] });
+		expect(noteView(chip, r, nc({ shown: "Results" })).head).not.toBe("Listed: this filter keeps it.");
+		// Not listed: the first reason, as before.
+		expect(noteView(ctx(one), r, nc({ passesFilters: false })).head).toBe(
+			"Left out: your filters do not keep this note.",
+		);
+	});
+
 	it("a listed note Jet has not indexed yet is listed, and says why, not left out", () => {
 		const r0 = () => words("", "Projects/Kiosk rollout.md");
 		const health = { text: "", scoped: true, scopeNames: ["Health"] };

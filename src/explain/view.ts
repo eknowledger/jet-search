@@ -2,6 +2,7 @@ import type { WordFact, WordKind, WordsExplanation } from "../engine/explain";
 import type { MeaningExplanation } from "../meaning/explain";
 import { parseQuery } from "../engine/query";
 import { joinNames } from "../scopes/where";
+import { filteredNote, filtersAlone } from "./filtered";
 import { NOT_INDEXED_YET, type Recent, recentNote } from "./recent";
 
 /**
@@ -438,6 +439,8 @@ export const noteView = (
 	const note = r.note;
 	// Listed as a recent note: listed, whatever the index or an exclude rule says of it.
 	if (nc.recent) return { ...out, ...recentNote(c, nc.recent, nc, note.indexed, n) };
+	// Listed by filters alone, nothing typed: listed because they keep it, whatever the index says of it.
+	if (nc.shown && filtersAlone(c)) return listedRank({ ...out, ...filteredNote(c, nc, note.indexed, n) }, nc, n);
 	const outside = reasonOut(c, nc, note.indexed, note.allowed);
 	if (outside) {
 		out.head = outside[0];

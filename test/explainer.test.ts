@@ -250,6 +250,24 @@ describe("the explainer", () => {
 		]);
 	});
 
+	it("says a note listed by a filter alone, nothing typed, is listed because the filter keeps it", async () => {
+		const { explainer } = rig(texts);
+		const x = await explainer.run(
+			req({
+				text: "",
+				filters: [{ kind: "tag", tag: "#kiosk" }],
+				path: "Projects/Kiosk rollout.md",
+				name: "Kiosk rollout",
+				shown: "Results",
+				narrowed: new Set(["Projects/Kiosk rollout.md", "Projects/Walnut kiosk pilot.md"]),
+			}),
+		);
+		expect([x.note?.tone, x.note?.head]).toEqual(["ok", "Listed: this filter keeps it."]);
+		expect(x.note?.detail).toBe("No word typed: with no word to rank by, the ones edited last come first.");
+		expect(x.lines(true).join("\n")).not.toMatch(/another way|answers to a question/);
+		expect(x.search.head).toBe("No word typed: the notes this filter keeps are listed.");
+	});
+
 	it("says a recent note of scopes joined by and is in all of them, of scopes on together in any", async () => {
 		const { explainer } = rig(texts);
 		const ask = (scope: ExplainRequest["scope"]) =>
