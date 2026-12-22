@@ -438,6 +438,11 @@ export default class JetSearchPlugin extends Plugin {
 			this.app,
 			{
 				open: openLink,
+				stopTelling: () => {
+					this.data.settings.whatsNew = false;
+					this.save();
+					this.settingTab?.refresh();
+				},
 				closed: () => {
 					if (this.whatsNewWindow === w) this.whatsNewWindow = null;
 				},

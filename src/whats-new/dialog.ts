@@ -19,6 +19,8 @@ export type WhatsNewHost = {
 	open(url: string): void;
 	/** The window closed: what it holds can go. */
 	closed?(): void;
+	/** Don't tell me after updates: the option in the settings, turned off. */
+	stopTelling?(): void;
 };
 
 const KINDS: readonly ChangeKind[] = ["New", "Changed", "Fixed"];
@@ -155,6 +157,13 @@ export class WhatsNewModal extends Modal {
 		this.live = body.createDiv({ cls: "jet-wn-live", attr: { "aria-live": "polite", "aria-atomic": "true" } });
 
 		const foot = body.createDiv({ cls: "jet-wn-foot" });
+		if (this.host.stopTelling) {
+			const tell = foot.createEl("button", { cls: "jet-wn-tell", text: "Don't tell me after updates" });
+			tell.addEventListener("click", () => {
+				this.host.stopTelling?.();
+				tell.setText("Turned off. Turn it on in Settings, Advanced.");
+			});
+		}
 		foot.createDiv({ cls: "jet-wn-sp" });
 		const nav = foot.createDiv({ cls: "jet-wn-nav" });
 		this.prevBtn = nav.createEl("button", { cls: "jet-wn-prev", attr: { "aria-keyshortcuts": "ArrowLeft" } });

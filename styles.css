@@ -4400,6 +4400,20 @@ table.jet-set-keys {
 	clip-path: inset(50%);
 	white-space: nowrap;
 }
+.jet-wn button.jet-wn-tell {
+	padding: 0;
+	border: 0;
+	background: none;
+	box-shadow: none;
+	font-size: 12px;
+	color: var(--text-faint);
+	cursor: pointer;
+}
+.jet-wn button.jet-wn-tell:hover {
+	color: var(--text-muted);
+	text-decoration: underline;
+}
+/* A change's recording or screenshot: its place keeps the file's own shape, so nothing moves when it lands. */
 /*
  * A change's recording or screenshot: under its text, as large as the room left (the window as tall as
  * Obsidian's), at the file's own shape, so nothing moves when it lands; its buttons over it.

@@ -313,6 +313,21 @@ describe("settings tab", () => {
 		]);
 	});
 
+	it("has the option to be told what's new after an update on the Version card, on by default", async () => {
+		const { tab, plugin } = await loaded();
+		const el = goTo(tab, "advanced");
+		const card = [...el.querySelectorAll<HTMLElement>(".jet-set-card")].find(
+			(c) => c.querySelector(".jet-set-name")?.textContent === "Version",
+		) as HTMLElement;
+		expect(rowNamed(card, "Tell me what's new after an update")?.textContent).toContain(
+			"A row at the top of Jet's list until you open What's new or hide it. Nothing at start.",
+		);
+		const sw = card.querySelector<HTMLElement>('[data-key="whatsNew"]');
+		expect(sw?.hasClass("is-enabled")).toBe(true);
+		sw?.click();
+		expect(plugin.data.settings.whatsNew).toBe(false);
+	});
+
 	it("opens What's new from the Version card", async () => {
 		vi.stubGlobal(
 			"ResizeObserver",

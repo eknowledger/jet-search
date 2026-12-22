@@ -378,6 +378,16 @@ describe("What's new: the map of every release", () => {
 });
 
 describe("What's new: the footer", () => {
+	it("turns the option off from Don't tell me after updates, and says where to turn it on", () => {
+		const h = { ...host(), stopTelling: vi.fn() };
+		const { el } = open(h);
+		const b = el.querySelector<HTMLElement>(".jet-wn-tell") as HTMLElement;
+		expect(b.textContent).toBe("Don't tell me after updates");
+		b.click();
+		expect(h.stopTelling).toHaveBeenCalledOnce();
+		expect(b.textContent).toBe("Turned off. Turn it on in Settings, Advanced.");
+	});
+
 	it("opens the full changelog at the installed release", () => {
 		const { h, el } = open();
 		el.querySelector<HTMLElement>(".jet-wn-full")?.click();

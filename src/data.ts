@@ -117,6 +117,8 @@ export type JetSettings = {
 	filesNever: Array<{ path: string; at: number }>;
 	/** The hint that files are not searched, dismissed for good. */
 	filesHintOff: boolean;
+	/** Tell me what's new after an update: the row at the top of Jet's list. */
+	whatsNew: boolean;
 	/** Notes and files pinned first in the results, and notes and folders ranked lower. */
 	ranks: RankLists;
 	/** Pins and lower ranks in every order (the default), or in Best match only. */
@@ -162,6 +164,7 @@ export const DEFAULT_SETTINGS: JetSettings = {
 	filesOcrPackBase: null,
 	filesNever: [],
 	filesHintOff: false,
+	whatsNew: true,
 	ranks: NO_LISTS,
 	ranksApply: "every",
 	quick: [null, null, null, null],
@@ -199,6 +202,8 @@ export type JetData = {
 	imported: string[];
 	/** The installed meaning model: its id and the packed file's size; null: not installed. */
 	meaningModel: { id: string; bytes: number } | null;
+	/** The last version whose What's new was opened, or whose row was hidden; null: none yet. */
+	whatsNewSeen: string | null;
 };
 
 const HALF_LIFE = 30 * 86_400_000;
@@ -313,6 +318,7 @@ export const normalizeData = (raw: unknown): JetData => {
 				)
 			: [],
 		filesHintOff: s.filesHintOff === true,
+		whatsNew: s.whatsNew !== false,
 		ranks: validLists(s.ranks),
 		ranksApply: s.ranksApply === "best" ? "best" : "every",
 		quick: validSlots(s.quick),
@@ -363,6 +369,8 @@ export const normalizeData = (raw: unknown): JetData => {
 			r.meaningModel && typeof r.meaningModel === "object" && typeof r.meaningModel.id === "string"
 				? { id: r.meaningModel.id, bytes: Number(r.meaningModel.bytes) || 0 }
 				: null,
+		whatsNewSeen:
+			typeof r.whatsNewSeen === "string" && /^\d+\.\d+\.\d+$/.test(r.whatsNewSeen) ? r.whatsNewSeen : null,
 	};
 };
 

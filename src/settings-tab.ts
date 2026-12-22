@@ -149,6 +149,7 @@ export class JetSettingTab extends PluginSettingTab {
 		if (key === "ranksApply") return s.ranksApply;
 		if (key.startsWith(QUICK)) return resolveSlots(s.quick)[Number(key.slice(QUICK.length)) - 1] ?? "none";
 		if (key === "traceNextStart") return s.traceNextStart;
+		if (key === "whatsNew") return s.whatsNew;
 		if (key === "scopesWhenNew") return s.scopesWhenNew;
 		if (key === "scopeMode") return s.scopeMode;
 		if (key === "scopeAnother") return s.scopeAnother;
@@ -298,6 +299,11 @@ export class JetSettingTab extends PluginSettingTab {
 		}
 		if (key === "traceNextStart") {
 			s.traceNextStart = value === true;
+			this.owner.save();
+			return;
+		}
+		if (key === "whatsNew") {
+			s.whatsNew = value === true;
 			this.owner.save();
 			return;
 		}
@@ -1822,5 +1828,13 @@ export class JetSettingTab extends PluginSettingTab {
 			aliases: "what's new changelog release notes update",
 		});
 		this.button(version.row, "What's new", () => this.owner.whatsNew());
+		this.toggle(
+			settingRow(
+				version.opts(),
+				"Tell me what's new after an update",
+				"A row at the top of Jet's list until you open What's new or hide it. Nothing at start.",
+			),
+			"whatsNew",
+		);
 	}
 }

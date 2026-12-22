@@ -23,6 +23,16 @@ describe("Jet data", () => {
 		expect(normalizeData({ settings: { switchTab: "no" } }).settings.switchTab).toBe(true);
 	});
 
+	it("tells what's new after an update unless it was saved off, and keeps the version last seen when it is one", () => {
+		expect(normalizeData(null).settings.whatsNew).toBe(true);
+		expect(normalizeData({ settings: { whatsNew: false } }).settings.whatsNew).toBe(false);
+		expect(normalizeData({ settings: { whatsNew: "no" } }).settings.whatsNew).toBe(true);
+		expect(normalizeData(null).whatsNewSeen).toBeNull();
+		expect(normalizeData({ whatsNewSeen: "0.9.2" }).whatsNewSeen).toBe("0.9.2");
+		expect(normalizeData({ whatsNewSeen: "0.9" }).whatsNewSeen).toBeNull();
+		expect(normalizeData({ whatsNewSeen: 9 }).whatsNewSeen).toBeNull();
+	});
+
 	it("keeps the trace's length to the ones offered, and its next-start switch off unless it was saved on", () => {
 		expect(normalizeData(null).settings).toMatchObject({ traceMinutes: 15, traceNextStart: false });
 		const a = normalizeData({ settings: { traceMinutes: 30, traceNextStart: true } }).settings;
