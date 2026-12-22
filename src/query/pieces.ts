@@ -5,7 +5,7 @@
  */
 import { bracketFilter, type Filter, keyFilter } from "../filters/filter";
 import { whenText } from "../filters/dates";
-import { datey, readDateWords } from "./dates";
+import { datey, MAX_WORDS, readDateWords } from "./dates";
 import { explicitAt, foldWord, nameAt, type ScopeTable } from "./scopes";
 import type { Raw } from "./tokens";
 import type { Miss, Reading, Span, Suggestion, Token } from "./types";
@@ -25,7 +25,7 @@ const DATE_LEADS = new Set(["before", "after", "over", "since", "past", "between
 /** The words after `date` that make it a near miss, when what follows reads once fixed. */
 const NEAR_LEADS = new Set(["from", "until", "till", "older", "newer"]);
 /** A date takes its key's word and at most this many more. */
-const DATE_WORDS = 6;
+const DATE_WORDS = MAX_WORDS;
 
 /** A piece starting at a word: how many words it takes, and what it reads as. */
 type Found = { n: number; read: Reading | Miss; head?: { n: number; read: Reading }; date?: true };

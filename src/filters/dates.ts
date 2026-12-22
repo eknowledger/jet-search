@@ -1,7 +1,7 @@
 /**
  * The value of a `created:` or `edited:` filter, pure: read from what was typed (`5w`, `3 months`, `last week`,
  * `2026-03`, `2026-01..2026-03`, `between 2026-01 and 2026-03`, `before 3 months`, and what a chip says:
- * `over 3 months ago`, `past week`, `since 2026-01`) and as said aloud (`5 weeks ago`), written back as one word
+ * `over 3 months ago`, `past week`, `since Jan 2026`, `Jan – Mar 2026`, `before 14 Mar 2026`) and as said aloud (`5 weeks ago`), written back as one word
  * (`5w`, `last-week`, `2026-01..2026-03`, `<3m`), said in plain words, and worked out into the times it keeps
  * for a given now and first day of the week. Words like *today* are kept as words and worked out again on
  * every search. Local time, by calendar day, so a change of clocks moves nothing.
@@ -67,6 +67,38 @@ const PERIODS = new Set<string>([
 	"this-year",
 	"last-year",
 ]);
+/**
+ * The months by name, in the language chips are said in. A chip says the first three letters (`Jan`); both
+ * those and the whole name read back, any case. Saying and reading share this list, so they never disagree.
+ */
+const MONTH_NAMES = [
+	"January",
+	"February",
+	"March",
+	"April",
+	"May",
+	"June",
+	"July",
+	"August",
+	"September",
+	"October",
+	"November",
+	"December",
+];
+const MONTHS = MONTH_NAMES.map((n) => n.slice(0, 3));
+const MONTH_OF: ReadonlyMap<string, number> = new Map(
+	MONTH_NAMES.flatMap((n, i) => [
+		[n.toLowerCase(), i + 1],
+		[n.slice(0, 3).toLowerCase(), i + 1],
+	]),
+);
+
+/** The month a word in lower case names, short or long (`mar`, `march` → 3), or undefined. */
+export const monthOf = (word: string): number | undefined => MONTH_OF.get(word);
+
+/** The months' whole names in lower case: what a word being typed may start. */
+export const MONTH_WORDS: readonly string[] = MONTH_NAMES.map((n) => n.toLowerCase());
+
 // ── Reading ────────────────────────────────────────
 
 /** `5w`, `5 weeks`, `a week`, `last 5 weeks`, `past 5 weeks`, `past week` (one); null for anything else. */
@@ -96,17 +128,36 @@ const backOf = (w: readonly string[]): Back | null => {
 /** The days in a month (`m` from 1). */
 const daysIn = (y: number, m: number): number => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
-/** `2026-03-14`, `2026-03`, `2026`, `today`, `last week`, `last-week`; null for anything else. */
+/** A year by its four digits, from 1000 on, or null. */
+const yearOf = (s: string): number | null => (/^\d{4}$/u.test(s) && Number(s) >= 1000 ? Number(s) : null);
+
+/** A month by name in year `y`, a day before it or not (`mar`, `14 mar`), as a chip says it; null if not one. */
+const named = (w: readonly string[], y: number): Mark | null => {
+	const m = monthOf(w.at(-1) ?? "");
+	if (m === undefined || w.length > 2) return null;
+	if (w.length === 1) return { y, m };
+	const d = /^\d{1,2}$/u.test(w[0] ?? "") ? Number(w[0]) : 0;
+	return d >= 1 && d <= daysIn(y, m) ? { y, m, d } : null;
+};
+
+/**
+ * `2026-03-14`, `2026-03`, `2026`, as a chip says them (`14 Mar 2026`, `Mar 2026`), `today`, `last week`,
+ * `last-week`; null for anything else.
+ */
 const markOf = (w: readonly string[]): Mark | null => {
-	// Only a period is two words (`this week`); `2026 03` is not a month.
+	// A month by name ends on its year; `2026 03` is not a month.
+	if (w.length === 2 || w.length === 3) {
+		const y = yearOf(w.at(-1) ?? "");
+		if (y !== null) return named(w.slice(0, -1), y);
+	}
+	// Else only a period is two words (`this week`).
 	if (w.length === 2) return w[0] === "this" || w[0] === "last" ? markOf([`${w[0]}-${w[1]}`]) : null;
 	if (w.length !== 1) return null;
 	const s = w[0] ?? "";
 	if (PERIODS.has(s)) return { p: s as Period };
 	const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/u.exec(s);
-	if (!m) return null;
-	const y = Number(m[1]);
-	if (y < 1000) return null;
+	const y = m ? yearOf(m[1] ?? "") : null;
+	if (!m || y === null) return null;
 	if (m[2] === undefined) return { y };
 	const mo = Number(m[2]);
 	if (mo < 1 || mo > 12) return null;
@@ -125,6 +176,14 @@ const range = (a: Mark | null, b: Mark | null): When | null => {
 	const ob = b && order(b);
 	if (oa != null && ob != null && oa > ob) return { t: "range", from: b, to: a };
 	return { t: "range", from: a, to: b };
+};
+
+/** A range as a chip says it (`Jan – Mar 2026`): a first end with no year, a month or a day, takes the last's. */
+const dashed = (a: readonly string[], b: readonly string[]): When | null => {
+	const to = markOf(b);
+	if (!to) return null;
+	const from = markOf(a) ?? ("p" in to ? null : named(a, to.y));
+	return from ? range(from, to) : null;
 };
 
 /** A word that bounds a value: `before`, `<`, `over`, `after`, `>`, `since`, `up to`. */
@@ -166,9 +225,19 @@ const bounded = (bound: Bound, w: readonly string[]): When | null => {
 	}
 };
 
+/** A value's words as they are read: lower case, a comma a word of its own, no empty word. */
+export const whenWords = (value: string): string[] =>
+	value
+		.toLowerCase()
+		.replace(/,/gu, " , ")
+		.split(/\s+/u)
+		.filter((x) => x !== "");
+
 /** A whole value as typed, any case, or null when it is not a date (it stays text). */
-export const readWhen = (value: string): When | null => {
-	const w = value.toLowerCase().replace(/,/gu, " , ").trim().split(/\s+/u);
+export const readWhen = (value: string): When | null => readWords(whenWords(value));
+
+/** A value's words (`whenWords`), or null when they are not a date. */
+export const readWords = (w: readonly string[]): When | null => {
 	const [first = "", ...rest] = w;
 	if (first === "between") {
 		const at = rest.findIndex((x) => x === "and" || x === ",");
@@ -178,6 +247,8 @@ export const readWhen = (value: string): When | null => {
 		return a && b ? range(a, b) : null;
 	}
 	if (w.includes(",")) return null;
+	const dash = w.indexOf("–");
+	if (dash >= 0) return dashed(w.slice(0, dash), w.slice(dash + 1));
 	if (first === "before" || first === "after" || first === "over" || first === "since") return bounded(first, rest);
 	if (first === "up") return rest[0] === "to" ? bounded("up-to", rest.slice(1)) : null;
 	if (first.startsWith("<") || first.startsWith(">"))
@@ -306,7 +377,6 @@ export const spanOf = (w: When, now: number, weekStart: number): Span => {
 
 // ── Saying ──────────────────────────────────────────
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const UNIT_WORDS: Record<Unit, string> = { d: "day", w: "week", m: "month", y: "year" };
 
 /** A mark in words; `year: false` leaves the year out (the other end of a range says it). */

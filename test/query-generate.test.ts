@@ -89,6 +89,20 @@ const DATES = [
 	"..2026-03",
 	"between 2026-01 and 2026-03",
 	"between 2026-01, 2026-03",
+	// Months by name, as their chips say them, and cut short or with no year.
+	"Jan 2026",
+	"january 2026",
+	"14 Mar 2026",
+	"since Jan 2026",
+	"up to Mar 2026",
+	"Jan – Mar 2026",
+	"14 Jan 2025 – 3 Mar 2026",
+	"last month – today",
+	">Jan 2026",
+	"between 14 Jan 2025 and 3 Mar 2026",
+	"march",
+	"Jan –",
+	"März 2026",
 	// Near misses, plain misses, and dates cut short.
 	"past 2024",
 	"from 2024",
@@ -217,7 +231,7 @@ describe("random searches from the grammar", () => {
 
 	it("cover every part of the grammar", () => {
 		const all = searches.join(" ");
-		for (const want of ["edited:", "date<", "in:atlas", "(", "or", '"rock', "[status:", "links:[["])
+		for (const want of ["edited:", "date<", "in:atlas", "(", "or", '"rock', "[status:", "links:[[", " – "])
 			expect(all.includes(want), want).toBe(true);
 	});
 });
