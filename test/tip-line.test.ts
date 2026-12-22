@@ -194,6 +194,18 @@ describe("the tip line, drawn in a task after the keystroke", () => {
 		expect(all()).toEqual(["-draft · leaves out notes with the word draft"]);
 	});
 
+	it("a value typed on before the status line is heard: what is read out is the tip as it is then", () => {
+		const { box } = rig();
+		box("#r");
+		tasks.run();
+		box("#rec");
+		tasks.run();
+		frames.frame();
+		tasks.run();
+		expect(shown()).toBe("#rec · notes with the tag #rec, and the tags under it");
+		expect(said()).toBe("#rec · notes with the tag #rec, and the tags under it");
+	});
+
 	it("closed: a keystroke after asks for no task", () => {
 		const { line, box } = rig();
 		box("-draft");

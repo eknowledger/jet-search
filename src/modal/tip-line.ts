@@ -196,9 +196,14 @@ export class TipLine {
 		const about = `${tip.from}\u0000${piece.map((r) => (r[0] === "op" ? r[1] : "")).join("\u0001")}\u0000${said
 			.map((r) => (r[0] === "b" ? "" : r[1]))
 			.join("\u0001")}`;
-		if (about === this.said) return;
-		this.said = about;
 		const words = (runs: readonly Run[]): string => runs.map((r) => r[1]).join("");
+		// The same tip, typed on: not read out again, but words still waiting to be read out (the status line
+		// not heard yet) are the tip as it is now.
+		if (about === this.said) {
+			if (this.toSay) this.toSay = `${words(piece)} · ${words(said)}`;
+			return;
+		}
+		this.said = about;
 		this.toSay = `${words(piece)} · ${words(said)}`;
 	}
 
