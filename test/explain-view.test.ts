@@ -464,7 +464,7 @@ describe("explaining a note", () => {
 		});
 		expect(noteView(two, r, nc({ shown: "Results" })).head).toBe("Listed: these filters keep it.");
 		const sorted = noteView(ctx({ ...one, sort: "Newest first", byRelevance: false }), r, nc({ shown: "Results" }));
-		expect(sorted.detail).toBe("No word typed: in the order you chose: Newest first.");
+		expect(sorted.detail).toBe("No word typed: listed in the order you chose, Newest first.");
 		const scoped = ctx({ ...one, scoped: true, scopeNames: ["Health", "Half Marathon"], all: true });
 		expect(noteView(scoped, r, nc({ shown: "Results", inScope: true })).head).toBe(
 			"Listed: it is in Health and Half Marathon, and this filter keeps it.",

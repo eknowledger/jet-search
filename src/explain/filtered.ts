@@ -25,7 +25,7 @@ export const filteredNote = (
 		head: c.scoped ? `Listed: it is in ${scope}, and ${keep}.` : `Listed: ${keep}.`,
 		detail: c.byRelevance
 			? "No word typed: with no word to rank by, the ones edited last come first."
-			: `No word typed: in the order you chose: ${c.sort}.`,
+			: `No word typed: listed in the order you chose, ${c.sort}.`,
 		notes: nc.excluded ? [EXCLUDED_LISTED] : indexed ? [] : [NOT_INDEXED_YET],
 	};
 };
