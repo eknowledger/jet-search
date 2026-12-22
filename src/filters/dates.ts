@@ -67,6 +67,38 @@ const PERIODS = new Set<string>([
 	"this-year",
 	"last-year",
 ]);
+/**
+ * The months by name, in the language chips are said in. A chip says the first three letters (`Jan`); both
+ * those and the whole name read back, any case. Saying and reading share this list, so they never disagree.
+ */
+const MONTH_NAMES = [
+	"January",
+	"February",
+	"March",
+	"April",
+	"May",
+	"June",
+	"July",
+	"August",
+	"September",
+	"October",
+	"November",
+	"December",
+];
+const MONTHS = MONTH_NAMES.map((n) => n.slice(0, 3));
+const MONTH_OF: ReadonlyMap<string, number> = new Map(
+	MONTH_NAMES.flatMap((n, i) => [
+		[n.toLowerCase(), i + 1],
+		[n.slice(0, 3).toLowerCase(), i + 1],
+	]),
+);
+
+/** The month a word in lower case names, short or long (`mar`, `march` → 3), or undefined. */
+export const monthOf = (word: string): number | undefined => MONTH_OF.get(word);
+
+/** The months' whole names in lower case: what a word being typed may start. */
+export const MONTH_WORDS: readonly string[] = MONTH_NAMES.map((n) => n.toLowerCase());
+
 // ── Reading ────────────────────────────────────────
 
 /** `5w`, `5 weeks`, `a week`, `last 5 weeks`, `past 5 weeks`, `past week` (one); null for anything else. */
@@ -96,9 +128,29 @@ const backOf = (w: readonly string[]): Back | null => {
 /** The days in a month (`m` from 1). */
 const daysIn = (y: number, m: number): number => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
-/** `2026-03-14`, `2026-03`, `2026`, `today`, `last week`, `last-week`; null for anything else. */
+/** A year by its four digits, from 1000 on, or null. */
+const yearOf = (s: string): number | null => (/^\d{4}$/u.test(s) && Number(s) >= 1000 ? Number(s) : null);
+
+/** A month by name in year `y`, a day before it or not (`mar`, `14 mar`), as a chip says it; null if not one. */
+const named = (w: readonly string[], y: number): Mark | null => {
+	const m = monthOf(w.at(-1) ?? "");
+	if (m === undefined || w.length > 2) return null;
+	if (w.length === 1) return { y, m };
+	const d = /^\d{1,2}$/u.test(w[0] ?? "") ? Number(w[0]) : 0;
+	return d >= 1 && d <= daysIn(y, m) ? { y, m, d } : null;
+};
+
+/**
+ * `2026-03-14`, `2026-03`, `2026`, as a chip says them (`14 Mar 2026`, `Mar 2026`), `today`, `last week`,
+ * `last-week`; null for anything else.
+ */
 const markOf = (w: readonly string[]): Mark | null => {
-	// Only a period is two words (`this week`); `2026 03` is not a month.
+	// A month by name ends on its year; `2026 03` is not a month.
+	if (w.length === 2 || w.length === 3) {
+		const y = yearOf(w.at(-1) ?? "");
+		if (y !== null) return named(w.slice(0, -1), y);
+	}
+	// Else only a period is two words (`this week`).
 	if (w.length === 2) return w[0] === "this" || w[0] === "last" ? markOf([`${w[0]}-${w[1]}`]) : null;
 	if (w.length !== 1) return null;
 	const s = w[0] ?? "";
@@ -306,7 +358,6 @@ export const spanOf = (w: When, now: number, weekStart: number): Span => {
 
 // ── Saying ──────────────────────────────────────────
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const UNIT_WORDS: Record<Unit, string> = { d: "day", w: "week", m: "month", y: "year" };
 
 /** A mark in words; `year: false` leaves the year out (the other end of a range says it). */

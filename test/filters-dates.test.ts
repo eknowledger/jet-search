@@ -110,6 +110,57 @@ describe("reading a date value", () => {
 		expect(text("over last week")).toBe("<last-week");
 	});
 
+	it("a month by name, as its chip says it, short or long, any case", () => {
+		expect(text("Jan 2026")).toBe("2026-01");
+		expect(text("January 2026")).toBe("2026-01");
+		expect(text("jan 2026")).toBe("2026-01");
+		expect(text("JANUARY 2026")).toBe("2026-01");
+		expect(text("14 Mar 2026")).toBe("2026-03-14");
+		expect(text("14 march 2026")).toBe("2026-03-14");
+		expect(text("3 May 2026")).toBe("2026-05-03");
+		expect(text("03 May 2026")).toBe("2026-05-03");
+		expect(text("29 Feb 2028")).toBe("2028-02-29");
+		// Every month, as the chip says it and as it is spelt.
+		const long = ["january", "february", "march", "april", "may", "june", "july", "august", "september"];
+		for (const [i, name] of [...long, "october", "november", "december"].entries()) {
+			const m = String(i + 1).padStart(2, "0");
+			expect(text(`${name} 2026`), name).toBe(`2026-${m}`);
+			expect(text(`${name.slice(0, 3)} 2026`), name).toBe(`2026-${m}`);
+		}
+	});
+
+	it("a month by name after the words that bound it, as its chip says it", () => {
+		expect(text("since Jan 2026")).toBe("2026-01..");
+		expect(text("up to Mar 2026")).toBe("..2026-03");
+		expect(text("before 14 Mar 2026")).toBe("<2026-03-14");
+		expect(text("after 15 Jan 2026")).toBe(">2026-01-15");
+		expect(text("over Mar 2025")).toBe("<2025-03");
+		expect(text("between Jan 2026 and Mar 2026")).toBe("2026-01..2026-03");
+	});
+
+	it("a month name with no year, or not one of the chip's, stays text", () => {
+		for (const t of [
+			"march",
+			"Mar",
+			"14 Mar",
+			"mar 26",
+			"2026 mar",
+			"mar 2026 14",
+			"marc 2026",
+			"sept 2026",
+			"März 2026", // another language's name
+			"mars 2026",
+			"enero 2026",
+			"30 Feb 2026",
+			"0 Mar 2026",
+			"32 Jan 2026",
+			"Jan 0999",
+			"last march",
+			"this jan",
+		])
+			expect(readWhen(t), t).toBeNull();
+	});
+
 	it("what is not a date stays text", () => {
 		for (const t of [
 			"2", // a number needs a unit
@@ -122,7 +173,7 @@ describe("reading a date value", () => {
 			"2026-01 - 2026-03",
 			"2026-01 -2026-03",
 			"soon",
-			"march", // month names are not read
+			"march", // a month name needs its year
 			"lunch",
 			"before",
 			"before lunch",
@@ -249,5 +300,12 @@ describe("saying a date value", () => {
 		expect(label("2026-03-14")).toBe("14 Mar 2026");
 		expect(label("2026")).toBe("2026");
 		expect(label(">2027")).toBe("after 2027");
+	});
+
+	it("every month by the first three letters of its name", () => {
+		const said = Array.from({ length: 12 }, (_, i) => label(`2026-${String(i + 1).padStart(2, "0")}`));
+		expect(said.join(" ")).toBe(
+			"Jan 2026 Feb 2026 Mar 2026 Apr 2026 May 2026 Jun 2026 Jul 2026 Aug 2026 Sep 2026 Oct 2026 Nov 2026 Dec 2026",
+		);
 	});
 });
