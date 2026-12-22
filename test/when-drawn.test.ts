@@ -50,7 +50,7 @@ describe("one callback once the window has drawn and is idle", () => {
 	it("drawn again with nothing waiting: nothing is asked for", () => {
 		const d = make(() => {});
 		d.again();
-		expect(w.asked()).toEqual({ frames: 0, idles: 0 });
+		expect(w.asked()).toEqual({ frames: 0, idles: 0, timers: 0 });
 	});
 
 	it("waits at most its bound from when it was first asked for, however often it starts over", () => {

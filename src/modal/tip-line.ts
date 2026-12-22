@@ -56,28 +56,32 @@ class Words {
 /** The box as a keystroke (or a move of the caret) left it: the piece at the caret, as the window read it. */
 type Asked = { text: string; caret: number; at: Piece };
 
+/** How long typing pauses before the tip shows (ms): while you type, nothing is drawn for it. */
+export const TIP_PAUSE_MS = 250;
+
 /**
  * One muted line above the hint strip: what the piece of syntax at the caret does, ending with the help key.
- * A keystroke only notes the box as it is; the line is drawn once the keystroke's results are on screen: after
- * the frame that draws the list's last change, in the window's idle time (each change of the list while it
- * waits starts the wait over, 150 ms at most), for the box as the last keystroke left it. So the tip never
- * adds to the frames that draw the results, the keystroke writes nothing to the page, and a tip the box no
- * longer has is never drawn. While no tip can show and none shows (a plain word, the piece most typed, told
- * apart by its first letters), nothing is asked for after the first keystroke, and a wait asked for an earlier
- * keystroke is given back. The line is made with the first tip; another piece is looked up, and only the
- * words that changed are written. What it says is read out when the tip is new (another piece, or other
- * words); a value typed on inside the same piece is not read out again. It takes its height from the list's
- * view, so no row moves.
+ * A keystroke only notes the box as it is. In a piece of syntax it sets one timer, cleared by the next
+ * keystroke: while you type, nothing is drawn for the tip, except that a tip about another piece goes. Once
+ * typing pauses (`TIP_PAUSE_MS`), the line is drawn when the results are on screen: after the frame that
+ * draws the list's last change, in the window's idle time (each change of the list while it waits starts the
+ * wait over, 150 ms at most), for the box as it is then, so a tip the box no longer has is never drawn. On a
+ * plain word (the piece most typed, told apart by its first letters), an empty box, or the tip turned off,
+ * the timer is cleared, and a tip that shows goes once the list is on screen, with no pause; nothing is asked
+ * for while none shows. The line is made with the first tip; another piece is looked up, and only the words
+ * that changed are written. What it says is read out when the tip is new (another piece, or other words); a
+ * value typed on inside the same piece is not read out again. It takes its height from the list's view, so no
+ * row moves.
  */
 export class TipLine {
 	private el: HTMLElement | null = null;
 	private pieceW: Words | null = null;
 	private saidW: Words | null = null;
 	/**
-	 * Read out politely: what the tip says, when it is new. It is made empty when the first keystroke's tip is
-	 * drawn (nothing is made when Jet opens), and says nothing in that draw: the next comes after a frame has
-	 * drawn it, so a screen reader knows it is there before it speaks; it is never hidden, so a tip that comes
-	 * back after a plain word is heard too.
+	 * Read out politely: what the tip says, when it is new. It is made empty with the first tip (nothing is made
+	 * when Jet opens), and says nothing in that draw: the next comes after a frame has drawn it, so a screen
+	 * reader knows it is there before it speaks; it is never hidden, so a tip that comes back after a plain word
+	 * is heard too.
 	 */
 	private sayEl: HTMLElement | null = null;
 	/** What the status line is to say next (null: nothing new), and what it says now. */
@@ -91,6 +95,13 @@ export class TipLine {
 	/** The box as last noted (null: no tip, it is turned off), and the wait for the moment its tip is drawn. */
 	private asked: Asked | null = null;
 	private readonly when: WhenDrawn;
+	/** Where the piece the tip on screen is about lies in the text (null: none shows). */
+	private range: readonly [number, number] | null = null;
+	/** The first letter of the piece the tip on screen is about (null: a phrase, told by where its words lie). */
+	private lead: string | null = null;
+	/** The pause in typing waited for (0: none), and whether the window closed. */
+	private pause = 0;
+	private closed = false;
 
 	constructor(
 		private readonly parent: HTMLElement,
@@ -101,12 +112,12 @@ export class TipLine {
 		this.when = new WhenDrawn(parent.win, () => this.draw());
 	}
 
-	/** The caret is at `caret` in `text`, in the piece `at`: the tip follows once the results are on screen. */
+	/** The caret is at `caret` in `text`, in the piece `at`: the tip follows once typing pauses. */
 	update(text: string, caret: number, at: Piece): void {
 		this.ask({ text, caret, at });
 	}
 
-	/** Turned off: no tip; one that shows goes once the results are on screen. */
+	/** Turned off: no tip; one that shows goes once the list is on screen. */
 	off(): void {
 		this.ask(null);
 	}
@@ -118,20 +129,54 @@ export class TipLine {
 
 	/** The window closed: nothing more is drawn or read out. */
 	destroy(): void {
+		this.closed = true;
 		this.asked = null;
+		this.stopPause();
 		this.when.close();
 	}
 
 	private ask(a: Asked | null): void {
 		this.asked = a;
-		// The first keystroke's draw makes the status line, so it is in the page before a tip is read out.
-		if (this.shown || (a && ((!this.sayEl && a.text) || mayTip(a.at.piece, a.text)))) this.when.request();
-		// Nothing to draw: a wait asked for an earlier keystroke would find nothing either.
+		this.stopPause();
+		if (a && a.text && mayTip(a.at.piece, a.text)) {
+			// Typing in a piece of syntax: the tip waits for a pause. A tip for another piece goes at once.
+			if (this.closed) return;
+			this.pause = this.parent.win.setTimeout(this.paused, TIP_PAUSE_MS);
+			if (this.shown && !this.within(a.at)) this.when.request();
+		}
+		// No tip here: one that shows goes once the list is on screen, with no pause.
+		else if (this.shown) this.when.request();
 		else this.when.cancel();
+	}
+
+	/**
+	 * Whether the piece at the caret is the one the tip on screen is about: a value typed on (it starts where the
+	 * tip's piece starts, with the same first letter), or a word inside its phrase.
+	 */
+	private within(at: Piece): boolean {
+		const r = this.range;
+		if (!r || at.from < r[0] || at.from >= Math.max(r[1], r[0] + 1)) return false;
+		return this.lead === null || at.piece.startsWith(this.lead);
+	}
+
+	/** Typing paused: the tip is drawn once the results are on screen. */
+	private readonly paused = (): void => {
+		this.pause = 0;
+		this.when.request();
+	};
+
+	private stopPause(): void {
+		if (this.pause) this.parent.win.clearTimeout(this.pause);
+		this.pause = 0;
 	}
 
 	/** The tip for the box as last noted, then what the status line says, once it is heard. */
 	private draw(): void {
+		// While typing goes on, a draw only takes down a tip about another piece; nothing is shown or read out.
+		if (this.pause) {
+			if (this.shown && this.asked && !this.within(this.asked.at)) this.hide();
+			return;
+		}
 		// Every draw comes after a frame: a status line made in an earlier one has been drawn, and is heard.
 		const heard = this.sayEl !== null;
 		if (!this.sayEl) {
@@ -178,6 +223,9 @@ export class TipLine {
 			this.el?.removeClass("is-hidden");
 			this.shown = true;
 		}
+		this.range = [tip.from, tip.to];
+		// A phrase's words begin with any letter: only where they lie tells them apart.
+		this.lead = at.from === tip.from ? at.piece.slice(0, 1) : null;
 		this.say(tip, piece, said);
 	}
 
@@ -185,6 +233,8 @@ export class TipLine {
 	private hide(): void {
 		this.last = null;
 		this.said = null;
+		this.range = null;
+		this.lead = null;
 		// A tip not read out yet is not read out; one read out is taken back.
 		this.toSay = this.saying ? "" : null;
 		if (!this.shown) return;
