@@ -548,6 +548,10 @@ A search with an either-or chip lists each of its choices with the notes it find
 
 With a scope and nothing typed, *This note* says the selected note is one of the scope's recent notes: *Listed as a recent note in Health: one you opened.*, or *…, by its last edit.*, then *No word typed: the ones you opened last come first, then the ones edited last.* A pinned or lowered note keeps its place there, and says so. A note made while Jet is open says it is listed, and, until Jet has indexed it, that it has not yet.
 
+With only filters and nothing typed, *This note* says *Listed: this filter keeps it.* (*these filters keep it* for several; *Listed: it is in Health, and this filter keeps it.* with a scope), then the order: *No word typed: with no word to rank by, the ones edited last come first.*, or the order chosen. Title only on beside the filters says the same, as the list is the same.
+
+In a scope that holds no note, *The search* says so in the ok tone, not as a warning, whatever is typed: *No word typed: Woodworking holds no note, so nothing is listed.* with nothing typed, *Woodworking holds no note, so no note is listed.* with words (the files its folders hold may still be listed). Scopes joined by *and* with no note in all of them say what the list says: *No note is in both Home and Cooking, so nothing is listed.* A scope that holds notes, none of them with the words, still says *No note holds these words.*
+
 A word that found nothing and was searched with another first letter reads *bitchen → kitchen*. *The search* tab says *bitchen found nothing as typed, so its first letter was tried: kitchen.*
 
 ### Explain, for a word with a wrong first letter
@@ -572,6 +576,39 @@ A word that found nothing and was searched with another first letter reads *bitc
 | 1 | **Why it is listed** | With nothing typed, the list is the scope's recent notes: *Listed as a recent note in Health: one you opened.*, or *…, by its last edit.* A note made while Jet is open says it is listed, and, until Jet has indexed it, that it has not yet. |
 | 2 | **Their order** | The ones you opened last come first, then the ones edited last. A pinned or lowered note keeps its place among them, and says so; a search moves it. |
 | 3 | **How this search was set** | Where: the scopes as the list joins them; the order, opened or edited last first. |
+
+### Explain, for a scope that holds no note
+
+`Woodworking` and **Tab**, a scope with no note in it, nothing typed, Ctrl / ⌘ + Shift + E.
+
+![Explain, for a scope that holds no note](media/ref-explain-empty-scope.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Nothing is listed** | *No word typed: Woodworking holds no note, so nothing is listed.* Not a warning: the search is fine. |
+| 2 | **How this search was set** | Where: the scope, as the list names it. |
+
+### Explain, for words typed in a scope that holds no note
+
+The same scope, `pace` typed.
+
+![Explain, for words typed in a scope that holds no note](media/ref-explain-empty-scope-words.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **The list** | Nothing found in the scope. |
+| 2 | **Why** | *Woodworking holds no note, so no note is listed.*, not *No note holds these words.*: there was nothing to search in. |
+
+### Explain, for a note listed by a filter alone
+
+`#cooking` as a filter, nothing typed, the first note selected, Ctrl / ⌘ + Shift + E.
+
+![Explain, for a note listed by a filter alone](media/ref-explain-filters-alone.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Why it is listed** | *Listed: this filter keeps it.*, the scope named too when one is on. |
+| 2 | **Their order** | With no word to rank by, the ones edited last come first; another sort lists in its own order. |
 
 ---
 

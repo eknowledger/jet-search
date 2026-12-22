@@ -532,6 +532,8 @@ Pick a note with ↑ ↓. Jet says where it ranks, which of your words it holds 
 
 With a scope on and nothing typed, the list is the scope's recent notes, and the tab says why the note is there: *Listed as a recent note in Health: one you opened.*, or *…, by its last edit.* for the others. A pinned or lowered note keeps its place among them; the tab says so, and that a search moves it. A note you made while Jet is open is listed too: the tab says why, and, until Jet has indexed it, that it has not yet.
 
+With only filters and nothing typed, the list is the notes they keep, and the tab says so: *Listed: this filter keeps it.*, with the scope named when one is on, then the order they come in.
+
 ![This note: where it ranks, which words it holds, what moved it](media/explain-note.webp)
 
 ![A scope with nothing typed: Explain says why each recent note is listed](media/explain-recent.webp)
@@ -539,7 +541,9 @@ With a scope on and nothing typed, the list is the scope's recent notes, and the
 ### The search
 How each word was read: as typed, as the start of a longer word, as another form of the word, or as a typo, and how many notes each way found. It also says why the list is what it is, for example that 13 notes hold every word, so only those are listed.
 
-With nothing typed and a scope on, it says which notes are listed. Several scopes are named the way the list takes them: *Health or Half Marathon* when it keeps the notes in any of them, *Health and Half Marathon* only when they are joined by *and*. A scope that holds no note is said to hold none, so nothing is listed.
+With nothing typed and a scope on, it says which notes are listed. Several scopes are named the way the list takes them: *Health or Half Marathon* when it keeps the notes in any of them, *Health and Half Marathon* only when they are joined by *and*. A scope that holds no note is said to hold none, so nothing is listed. With words typed in it, the tab says the same, *Woodworking holds no note, so no note is listed.*, not that no note holds the words; scopes joined by *and* with no note in both say *No note is in both Home and Cooking*, as the list does.
+
+![The search, in a scope that holds no note](media/explain-empty-scope.webp)
 
 ![The search: how each word was read](media/explain-search.webp)
 
