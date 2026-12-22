@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App, type Scope } from "obsidian";
 import { type Entry, JetModal, type ModalHost, type OpenHow } from "../src/modal/jet-modal";
+import { edit } from "./box";
 
 const item = (path: string): Entry => ({
 	type: "item",
@@ -39,8 +40,7 @@ const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] 
 const rows = () => [...document.querySelectorAll(".jet-list > *")];
 const selected = () => document.querySelector(".jet-row.is-selected")?.getAttribute("data-index");
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 
 describe("Jet modal", () => {
@@ -89,7 +89,7 @@ describe("Jet modal", () => {
 		type(m, "x");
 		expect(rows().map((r) => r.textContent)).toEqual(["x.md1h"]);
 		press(m, "Escape");
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		expect(rows().map((r) => r.textContent)).toEqual(["a.md1h"]);
 		expect(m.isOpen).toBe(true);
 		press(m, "Escape");
@@ -112,12 +112,12 @@ describe("Jet modal", () => {
 		const { host } = fakeHost({ "": [item("a.md")] });
 		const m = new JetModal(new App() as never, host);
 		m.open();
-		expect(m.inputEl.getAttribute("role")).toBe("combobox");
+		expect(m.box.view.contentDOM.getAttribute("role")).toBe("combobox");
 		expect(document.querySelector(".jet-list")?.getAttribute("role")).toBe("listbox");
 		const row = rows()[0];
 		expect(row?.getAttribute("role")).toBe("option");
 		expect(row?.getAttribute("aria-selected")).toBe("true");
-		expect(m.inputEl.getAttribute("aria-activedescendant")).toBe(row?.id);
+		expect(m.box.view.contentDOM.getAttribute("aria-activedescendant")).toBe(row?.id);
 	});
 
 	it("inserts a link with Alt+Enter and creates a note named after the text with Shift+Enter", () => {
@@ -138,7 +138,7 @@ describe("Jet modal", () => {
 		const m = new JetModal(new App() as never, host);
 		m.open();
 		press(m, "Enter");
-		expect(m.inputEl.value).toBe("garden");
+		expect(m.box.text).toBe("garden");
 		expect(rows().map((r) => r.textContent)).toEqual(["g.md1h"]);
 	});
 });

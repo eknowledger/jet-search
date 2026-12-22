@@ -4,6 +4,7 @@ import { clashes, comboLabel, keyActions, keyMap, refusal, setMac } from "../src
 import { type Entry, JetModal, type ModalHost, type OpenAt } from "../src/modal/jet-modal";
 import type { OpenTabs } from "../src/tabs/watch";
 import { KITCHEN, Leaf, MANUAL, PHOTO, QUOTE, SCRIPT, settle, setup, TILES } from "./host-workspace";
+import { edit } from "./box";
 
 const BUDGET = "Projects/Budget tracker.md";
 
@@ -27,8 +28,7 @@ const press = (m: JetModal, key: string, mods: string[] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const background = (m: JetModal) => press(m, "Enter", ["Mod", "Shift"]);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const row = (title: string): HTMLElement | undefined =>
 	[...document.querySelectorAll<HTMLElement>(".jet-row")].find(
@@ -133,7 +133,7 @@ describe("⌘⇧↵ in the window", () => {
 		expect(background(m)).toBe(true);
 		expect(asked).toEqual([[TILES, { offset: 10, len: 0 }]]);
 		expect(m.isOpen).toBe(true);
-		expect(m.inputEl.value).toBe("kitchen");
+		expect(m.box.text).toBe("kitchen");
 		expect(document.querySelector(".jet-row.is-selected")).toBe(row("Floor tiles"));
 		// Not searched again: the same rows, in the same list.
 		expect(lists()).toBe(shown);
@@ -228,7 +228,7 @@ describe("⌘⇧↵ in the window", () => {
 		const { m } = modal([item(KITCHEN)]);
 		press(m, "Escape");
 		expect(m.isOpen).toBe(true);
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 	});
 
 	it("gives way to a key you saved on ⌘⇧↵ before it was this action's: that action still runs there", () => {

@@ -9,6 +9,7 @@ import { keyMap } from "../src/keys/keymap";
 import { type Entry, JetModal, type ModalHost, type OpenHow } from "../src/modal/jet-modal";
 import { SETTLE_MS } from "../src/modal/nth-rows";
 import type { OpenTabs } from "../src/tabs/watch";
+import { edit } from "./box";
 
 type Item = Extract<Entry, { type: "item" }>;
 const item = (title: string, more: Partial<Item> = {}): Item => ({
@@ -303,8 +304,7 @@ describe("the numbers on the rows", () => {
 		layout(300);
 		await frame();
 		const before = numbers();
-		m.inputEl.value = "kitchen r";
-		m.inputEl.dispatchEvent(new Event("input"));
+		edit(m, "kitchen r");
 		// Filled again, and numbered at once: nothing read, nothing waited for.
 		expect(numbers()).toEqual(before);
 		layout(300);
@@ -318,8 +318,7 @@ describe("the numbers on the rows", () => {
 		await frame();
 		await scrolled(300, 118);
 		expect(numbers()[0]).toEqual(["Shopping list — kitchen", "⌃1"]);
-		m.inputEl.value = "kitchen r";
-		m.inputEl.dispatchEvent(new Event("input"));
+		edit(m, "kitchen r");
 		// Drawn at its top, numbered at once: the first row is 1 before any frame.
 		expect(numbers().slice(0, 3)).toEqual([
 			["Kitchen Renovation", "⌃1"],
@@ -333,8 +332,7 @@ describe("the numbers on the rows", () => {
 		layout(300);
 		await frame();
 		expect(numbers()).toHaveLength(6);
-		m.inputEl.value = "kitchen r";
-		m.inputEl.dispatchEvent(new Event("input"));
+		edit(m, "kitchen r");
 		// Taller rows now: four fit.
 		layout(300, 0, Object.fromEntries(TITLES.map((t) => [t, 66])));
 		await frame();
@@ -363,8 +361,7 @@ describe("the numbers on the rows", () => {
 				await scrolled(300, 118);
 				expect(idle.size).toBe(1);
 				// The next search's rows come first.
-				m.inputEl.value = "kitchen r";
-				m.inputEl.dispatchEvent(new Event("input"));
+				edit(m, "kitchen r");
 				const reads = countReads();
 				runIdle();
 				expect(reads()).toBe(0);
@@ -388,8 +385,7 @@ describe("the numbers on the rows", () => {
 				const reads = countReads();
 				// A key every 30 ms for half a second: each draws the rows again.
 				for (let k = 1; k <= 16; k++) {
-					m.inputEl.value = "kitchen".slice(0, (k % 7) + 1);
-					m.inputEl.dispatchEvent(new Event("input"));
+					edit(m, "kitchen".slice(0, (k % 7) + 1));
 					await sleep(30);
 				}
 				expect(reads()).toBeGreaterThan(0);
@@ -582,9 +578,7 @@ describe("where the digits do nothing", () => {
 				preview: () => [],
 			},
 		});
-		m.inputEl.value = "status:";
-		m.inputEl.setSelectionRange(7, 7);
-		m.inputEl.dispatchEvent(new Event("input"));
+		edit(m, "status:", 7);
 		layout();
 		expect(document.querySelector(".jet-ac")).not.toBeNull();
 		expect(press(m, "1", ["Ctrl"])).toBe(true);

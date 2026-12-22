@@ -485,7 +485,7 @@ export default class JetSearchPlugin extends Plugin {
 	open(text = this.selection()): void {
 		// Open already with a scope: the same keys widen the search instead.
 		// With nothing to widen, the search you typed stays.
-		if (this.modal?.shown && (this.modal.widen() || this.modal.inputEl.value.trim())) return;
+		if (this.modal?.shown && (this.modal.widen() || this.modal.box.text.trim())) return;
 		this.modal?.close();
 		const modal = new JetModal(this.app, this.host, text);
 		this.modal = modal;

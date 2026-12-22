@@ -14,6 +14,7 @@ import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import type { Scope } from "../src/scopes/model";
 import { Search } from "../src/search";
 import JetSearchPlugin from "../src/main";
+import { edit, shownBox } from "./box";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -57,9 +58,7 @@ const press = (m: JetModal, key: string, mods: string[] = []): boolean =>
 	(m.scope as unknown as { press(k: string, m: string[]): boolean }).press(key, mods);
 
 const type = (m: JetModal, text: string): void => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -463,7 +462,7 @@ const jet = async (view?: unknown) => {
 	return { app, plugin };
 };
 
-const box = (): string => (document.querySelector(".jet-q") as HTMLInputElement | null)?.value ?? "<no modal>";
+const box = (): string => shownBox() ?? "<no modal>";
 
 describe("QA2 prefill: the selection when Jet opens", () => {
 	let unload: (() => void) | null = null;

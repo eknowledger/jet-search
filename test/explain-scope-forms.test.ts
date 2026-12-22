@@ -12,6 +12,7 @@ import type { Scope } from "../src/scopes/model";
 import { notesIn } from "../src/scopes/where";
 import type { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
+import { edit } from "./box";
 
 /**
  * Explain from the window, over the real host and explainer: the scopes joined as the list takes them, and a scope
@@ -138,13 +139,11 @@ const setup = (join: "any" | "all" = "any", initial = "", recent?: (host: JetHos
 const press = (m: JetModal, key: string, mods: Parameters<KeyScope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const put = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 /** Key by key: each character after what the box holds now (a chip takes its name out of it). */
 const typeKeys = (m: JetModal, text: string) => {
-	for (const ch of text) put(m, m.inputEl.value + ch);
+	for (const ch of text) put(m, m.box.text + ch);
 };
 const wait = (): Promise<void> => new Promise((r) => setTimeout(r, 30));
 /** ⌘⇧E: what the search tab says. */

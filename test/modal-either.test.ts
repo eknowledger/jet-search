@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App, type Scope } from "obsidian";
 import { type Filter, filterText, findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
+import { edit } from "./box";
 
 const PROJECTS: ScopeView = { id: "projects", name: "Projects", kind: "", members: 34 };
 /** "Projects" anywhere in the text is a scope's name. */
@@ -63,9 +64,7 @@ const fakeHost = (over: Partial<ModalHost> = {}) => {
 const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const chips = (): string[] => [...document.querySelectorAll(".jet-fchip")].map((c) => c.textContent ?? "");
@@ -97,7 +96,7 @@ describe("either-or chips in the box", () => {
 		type(m, "kitchen invoice or receipt");
 		press(m, "Tab");
 		expect(chips()).toEqual(["invoiceorreceipt"]);
-		expect(m.inputEl.value).toBe("kitchen");
+		expect(m.box.text).toBe("kitchen");
 		expect(lists.at(-1)?.filters).toEqual([
 			{ kind: "either", choices: [{ text: "invoice" }, { text: "receipt" }] },
 		]);
@@ -120,7 +119,7 @@ describe("either-or chips in the box", () => {
 		expect(tints()).toBe(2);
 		press(m, "Tab");
 		expect(chips()).toEqual(["invoiceorreceipt", "kitchenorbathroom"]);
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 	});
 
 	it("adds the words after a leading or to the chip before them", () => {
@@ -146,7 +145,7 @@ describe("either-or chips in the box", () => {
 		});
 		press(m, "Tab");
 		expect(chips()).toEqual(["tag#gardenortag#home"]);
-		expect(m.inputEl.value).toBe("budget");
+		expect(m.box.text).toBe("budget");
 	});
 
 	it("an or typed after a filter chip offers the chip and the new term as choices", () => {
@@ -180,7 +179,7 @@ describe("either-or chips in the box", () => {
 		const { m } = open();
 		type(m, "invoice or receipt");
 		press(m, "Tab");
-		m.inputEl.setSelectionRange(0, 0);
+		m.box.select(0);
 		press(m, "Backspace");
 		expect($(".jet-fchip")?.hasClass("is-selected")).toBe(true);
 		press(m, "Backspace");
@@ -201,6 +200,6 @@ describe("either-or chips in the box", () => {
 		const again = new JetModal(new App() as never, fakeHost().host, "(invoice or receipt) kitchen");
 		again.open();
 		expect(chips()).toEqual(["invoiceorreceipt"]);
-		expect(again.inputEl.value).toBe("kitchen");
+		expect(again.box.text).toBe("kitchen");
 	});
 });

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
 import { type Entry, JetModal, type ModalHost, type OpenAt } from "../../src/modal/jet-modal";
 import { composeResults, fileItem, type FilesLayout } from "../../src/files/ui/layout";
+import { edit } from "../box";
 
 const note = (name: string): Extract<Entry, { type: "item" }> => ({
 	type: "item",
@@ -74,8 +75,7 @@ const fakeHost = () => {
 };
 
 const typed = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 
 describe("Files in the window", () => {

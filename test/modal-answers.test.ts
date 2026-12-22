@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "obsidian";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
+import { edit } from "./box";
 
 const item = (path: string, extra: Partial<Extract<Entry, { type: "item" }>> = {}): Entry => ({
 	type: "item",
@@ -47,9 +48,7 @@ const host = (): ModalHost => ({
 	meaning: { available: () => true, questions: () => "both", layout: () => "groups" },
 });
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const $$ = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];

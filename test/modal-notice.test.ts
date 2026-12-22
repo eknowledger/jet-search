@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "obsidian";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
+import { edit } from "./box";
 
 const host = (entries: Entry[], explain = true): ModalHost => ({
 	placeholder: "Search notes…",
@@ -32,8 +33,7 @@ const drawn = (entry: Entry, explain = true) => {
 	document.body.replaceChildren();
 	const m = new JetModal(new App() as never, host([entry], explain));
 	m.open();
-	m.inputEl.value = "zebra";
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, "zebra");
 	const el = document.querySelector<HTMLElement>(".jet-notice");
 	return {
 		cls: el?.className,

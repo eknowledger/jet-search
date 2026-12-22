@@ -12,6 +12,7 @@ import { keyMap } from "../src/keys/keymap";
 import { type Entry, JetModal, type ModalHost, type OpenHow } from "../src/modal/jet-modal";
 import { pinsHost } from "../src/pins/host-pins";
 import { PinKeeper } from "../src/pins/keeper";
+import { edit } from "./box";
 
 type Item = Extract<Entry, { type: "item" }>;
 const LIST = "Lists/Shopping list — kitchen.md";
@@ -132,9 +133,7 @@ const press = (m: JetModal, key: string, mods: Modifier[] = []): boolean =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 /** As a paste or a recalled text: the whole text at once. */
 const put = (m: JetModal, t: string): void => {
-	m.inputEl.value = t;
-	m.inputEl.setSelectionRange(t.length, t.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, t);
 };
 /** Typed key by key. */
 const typed = (m: JetModal, t: string): void => {
@@ -172,7 +171,7 @@ describe("the Ranked lower section, at the end of Jet's window", () => {
 		const c = rig();
 		expect(list()).toEqual(["# Recent searches", "shopping"]);
 		press(c.m, "Enter");
-		expect(c.m.inputEl.value).toBe("shopping");
+		expect(c.m.box.text).toBe("shopping");
 		expect(list()).toEqual(BLOCK);
 	});
 

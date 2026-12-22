@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App, type Scope } from "obsidian";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import type { BothLayout, MeaningMode } from "../src/modal/both";
+import { edit } from "./box";
 
 type Asked = { on: boolean; offered: boolean; both?: boolean } | undefined;
 
@@ -57,9 +58,7 @@ const fakeHost = (available = true, questions: MeaningMode = "meaning", words = 
 const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const on = () => $(".jet-h .jet-seg .is-on")?.textContent ?? null;

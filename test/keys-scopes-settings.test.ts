@@ -14,6 +14,7 @@ import { Search } from "../src/search";
 import { drawScopeEditor } from "../src/settings/scope-editor";
 import type { ScopesHost } from "../src/settings/scopes-page";
 import { goTo, rowNamed, tabOf } from "./settings-ui";
+import { edit } from "./box";
 
 afterEach(() => {
 	setMac(true);
@@ -251,12 +252,11 @@ describe("copy keys and key tooltips", () => {
 		m.open();
 		const press = (k: string, mods: string[]) =>
 			(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(k, mods);
-		m.inputEl.value = "one two";
-		m.inputEl.dispatchEvent(new Event("input"));
-		m.inputEl.setSelectionRange(0, 3);
+		edit(m, "one two");
+		m.box.select(0, 3);
 		expect(press("c", ["Mod"])).toBe(false);
 		expect(copied).toEqual([]);
-		m.inputEl.setSelectionRange(7, 7);
+		m.box.select(7);
 		expect(press("c", ["Mod"])).toBe(true);
 		expect(copied).toEqual(["A/One.md"]);
 	});
@@ -319,8 +319,7 @@ describe("copy keys and key tooltips", () => {
 		};
 		const m = new JetModal(new App() as never, host);
 		m.open();
-		m.inputEl.value = "how do we ship it";
-		m.inputEl.dispatchEvent(new Event("input"));
+		edit(m, "how do we ship it");
 		const label = (sel: string) => document.querySelector(sel)?.getAttribute("aria-label");
 		expect(label(".jet-h .jet-seg")).toBe("Words, meaning or both (⌘M)");
 		expect(label(".jet-h .jet-sort")).toBe("Sort (⌘⇧O)");

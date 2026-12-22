@@ -16,6 +16,7 @@ import { stripName } from "../src/scopes/names";
 import { parseScope } from "../src/scopes/parse";
 import type { Search } from "../src/search";
 import { addScope, type ScopesHost } from "../src/settings/scopes-page";
+import { edit } from "./box";
 
 const sc = (id: string, name: string, extra: Partial<Scope> = {}): Scope => ({
 	id,
@@ -71,9 +72,7 @@ const real = (scopes: Scope[], counts: Record<string, number> = {}) => {
 const press = (m: JetModal, key: string, mods: Parameters<KeyScope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 /** The last chip (the one ⌫ and ⇥ act on); chips added before it are `.is-kept`. */
@@ -103,7 +102,7 @@ describe("QA: scopes typed in the search box", () => {
 		const { m, searched } = real([sc("cobalt", "Cobalt")]);
 		type(m, "meeting @cobalt ");
 		expect(chip()).toBe("Cobalt");
-		type(m, `${m.inputEl.value}notes`);
+		type(m, `${m.box.text}notes`);
 		expect(searched.at(-1)).toEqual(["meeting notes", "cobalt"]);
 	});
 
@@ -111,7 +110,7 @@ describe("QA: scopes typed in the search box", () => {
 		const { m, searched } = real([sc("cobalt", "Cobalt", { mode: "auto" })]);
 		type(m, "roe cobalt ");
 		expect(chip()).toBe("Cobalt");
-		type(m, `${m.inputEl.value}prices`);
+		type(m, `${m.box.text}prices`);
 		expect(searched.at(-1)).toEqual(["roe prices", "cobalt"]);
 	});
 
@@ -203,7 +202,7 @@ describe("QA: scopes typed in the search box", () => {
 		expect(m.widen()).toBe(true);
 		expect(banner()).toContain("was in Cobalt");
 		press(m, "Escape");
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		expect(banner()).not.toContain("was in Cobalt");
 		expect(m.widen()).toBe(false);
 		expect(chip()).toBeNull();
@@ -244,7 +243,7 @@ describe("QA: scopes typed in the search box", () => {
 		type(m, "@cobalt ");
 		expect(chip()).toBe("Cobalt");
 		type(m, "cobalt grading");
-		expect(m.inputEl.value).toBe("cobalt grading");
+		expect(m.box.text).toBe("cobalt grading");
 		expect(searched.at(-1)).toEqual(["cobalt grading", "cobalt"]);
 	});
 
@@ -293,7 +292,7 @@ describe("QA: scopes typed in the search box", () => {
 		type(m, "cobalt");
 		type(m, "cobalt ");
 		// Typing goes on after the space: whatever the box holds now, then the rest of the name.
-		type(m, `${m.inputEl.value}research notes`);
+		type(m, `${m.box.text}research notes`);
 		// Either Auto waited (a suggestion for Cobalt Research) or it moved to it; not Cobalt + "research notes".
 		expect(chip()).not.toBe("Cobalt");
 	});

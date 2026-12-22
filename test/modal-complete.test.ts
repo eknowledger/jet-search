@@ -3,6 +3,7 @@ import { App, type Scope } from "obsidian";
 import { findFix, pieceAt, wantOf } from "../src/filters/complete";
 import { findFilters } from "../src/filters/filter";
 import { type Completion, type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
+import { edit } from "./box";
 
 const known = (k: string) => ["status", "type"].includes(k.toLowerCase());
 const VALUES: Array<[string, number]> = [
@@ -71,9 +72,7 @@ const fakeHost = () => {
 const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const acRows = () =>
@@ -96,7 +95,7 @@ describe("autocomplete and fix-it", () => {
 		expect($(".jet-acr.is-selected .jet-acl")?.textContent).toBe("done");
 		expect(press(m, "Tab")).toBe(true);
 		expect(chips()).toEqual(["statusdone"]);
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		expect($(".jet-ac")).toBeNull();
 		expect(lists.at(-1)).toEqual(["", ["status=done"]]);
 	});
@@ -108,7 +107,7 @@ describe("autocomplete and fix-it", () => {
 		type(m, "status:");
 		press(m, "Escape");
 		expect($(".jet-ac")).toBeNull();
-		expect(m.inputEl.value).toBe("status:");
+		expect(m.box.text).toBe("status:");
 		type(m, "status:dr");
 		expect(acRows()).toEqual(["draft"]);
 		press(m, "Enter");

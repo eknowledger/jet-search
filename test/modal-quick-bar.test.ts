@@ -5,6 +5,7 @@ import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import { normalizeData } from "../src/data";
 import { PinKeeper } from "../src/pins/keeper";
 import { pinsHost } from "../src/pins/host-pins";
+import { edit } from "./box";
 
 const item = (path: string, extra: Partial<Extract<Entry, { type: "item" }>> = {}): Entry => ({
 	type: "item",
@@ -123,7 +124,7 @@ describe("the quick actions on the row under the pointer", () => {
 		expect(bar()?.hasClass("is-hidden")).toBe(true);
 		hover(rowOf("Moving to Lisbon"));
 		expect(bar()?.hasClass("is-hidden")).toBe(false);
-		m.inputEl.dispatchEvent(new Event("input"));
+		edit(m, m.box.text);
 		// Hidden, or taken out with the row it was on as the list is drawn again.
 		expect(bar()?.hasClass("is-hidden") ?? true).toBe(true);
 	});
@@ -365,9 +366,7 @@ describe("the quick actions on the row under the pointer", () => {
 		};
 		const m = open(host, "");
 		// An unfinished filter is not searched for: the box lists the recents.
-		m.inputEl.value = "tag:wal";
-		m.inputEl.setSelectionRange(7, 7);
-		m.inputEl.dispatchEvent(new Event("input"));
+		edit(m, "tag:wal", 7);
 		expect(asked.at(-1)).toBe("");
 		hover(rowOf("A short history of the Lisbon earthquake of 1755"));
 		click(icon("pin"));
