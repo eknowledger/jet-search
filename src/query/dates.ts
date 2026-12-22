@@ -67,7 +67,7 @@ export const datey = (word: string): boolean => {
 	return /^[<>]?\d[\d.,-]*[a-z]*$/u.test(w) || VOCAB.some((v) => v.startsWith(w));
 };
 
-/** Only a value whose first word starts so, or names a month, is read past its first word. */
+/** Only a value whose first word starts so, or names a month (`jan`, `>jan`), is read past its first word. */
 const SEVERAL =
 	/^(?:[<>]?\d|\.\.|[<>]?(?:today|yesterday|this|last)|past|before|after|between|over|since|up|an?$|[<>](?:past|an?$))/u;
 
@@ -159,7 +159,8 @@ const missWords = (words: readonly string[]): number => {
  */
 export const readDateWords = (words: readonly string[]): DateRead | DateMiss => {
 	const first = words[0]?.toLowerCase() ?? "";
-	const several = SEVERAL.test(first) || monthOf(first) !== undefined;
+	const bare = first.startsWith("<") || first.startsWith(">") ? first.slice(1) : first;
+	const several = SEVERAL.test(first) || monthOf(bare) !== undefined;
 	const most = several ? Math.min(words.length, MAX_WORDS) : Math.min(words.length, 1);
 	let best: DateRead | null = null;
 	for (let k = 1; k <= most; k++) {
