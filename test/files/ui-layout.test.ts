@@ -156,6 +156,29 @@ describe("where files appear", () => {
 		expect(out[4]).toMatchObject({ label: "Files", count: 2, unit: "file" });
 	});
 
+	it("a scope that holds no note: its line stays under the Files line with no file found, and goes above files found, in both layouts", () => {
+		const empty: Entry[] = [
+			{
+				type: "notice",
+				title: "Woodworking holds no note",
+				detail: "Search everywhere, or create the note in it.",
+				info: true,
+			},
+			{ type: "header", label: "Try instead", plain: true },
+			{ type: "widen", label: "Search everywhere for “pace”", detail: "12 notes outside Woodworking" },
+			{ type: "create", text: "pace", detail: "In Woodworking · Hobbies/Woodworking" },
+		];
+		for (const layout of ["block", "list"] as const) {
+			const none = composeResults({ notes: empty, files: [], layout, phase: "ready", filesOnly: false });
+			expect(none.map((e) => e.type)).toEqual(["files", "notice", "header", "widen", "create"]);
+			expect(none[1]).toMatchObject({ title: "Woodworking holds no note", info: true });
+			const found = composeResults({ notes: empty, files, layout, phase: "ready", filesOnly: false });
+			expect(found.some((e) => e.type === "notice")).toBe(false);
+			expect(found.filter((e) => e.type === "widen" || e.type === "create")).toHaveLength(2);
+			expect(found.filter((e) => e.type === "item")).toHaveLength(2);
+		}
+	});
+
 	it("while the first build reads: the block says still reading and how many so far", () => {
 		const out = composeResults({ notes, files, layout: "block", phase: "building", filesOnly: false });
 		expect(out[4]).toMatchObject({ label: "Files · still reading", count: 2, unit: "so far" });

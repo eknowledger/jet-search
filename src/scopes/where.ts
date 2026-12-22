@@ -37,6 +37,17 @@ export const joinNames = (names: readonly string[], all = false): string =>
 		? (names[0] ?? "")
 		: `${names.slice(0, -1).join(", ")} ${all ? "and" : "or"} ${names.at(-1) ?? ""}`;
 
+/**
+ * A search in scopes that hold no note, said as the window names them: "Woodworking holds no note", "no note is in
+ * Woodworking or Pottery", "no note is in both Atlas and Cobalt" for notes in all of them. With `start`, first in a
+ * sentence: Jet's own words take a capital, a scope's name is kept as it is written. No name: the chosen scope.
+ */
+export const noneHeld = (names: readonly string[], all = false, start = false): string => {
+	if (names.length < 2) return `${names[0] ?? `${start ? "T" : "t"}he chosen scope`} holds no note`;
+	const which = all ? (names.length === 2 ? "both " : "all of ") : "";
+	return `${start ? "N" : "n"}o note is in ${which}${joinNames(names, all)}`;
+};
+
 /** As the worker takes it: the scope or scopes (a message, so no read-only array), and the join. */
 export const wireScope = (w: Where | undefined): { scope?: string | string[]; scopeAll?: true } => {
 	if (w === undefined) return {};

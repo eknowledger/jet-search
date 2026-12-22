@@ -1,0 +1,353 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { App, TFile } from "obsidian";
+import { normalizeData } from "../src/data";
+import type { Explainer } from "../src/explain/explainer";
+import type { EitherChip } from "../src/filters/either";
+import type { Filter } from "../src/filters/filter";
+import { type HostScopes, JetHost } from "../src/host";
+import type { Feeder } from "../src/index/feeder";
+import { type Entry, JetModal } from "../src/modal/jet-modal";
+import type { Scope } from "../src/scopes/model";
+import type { Where } from "../src/scopes/where";
+import { Search } from "../src/search";
+import type { JetClient } from "../src/worker/jet-client";
+
+/**
+ * Words typed in a scope that holds no note: the list says the scope is empty, calmly, and keeps its ways out
+ * (search everywhere, with its count, and create the note in the scope). A scope with notes, none of them with
+ * the words, still says nothing was found for them.
+ */
+const MEMBERS: Record<string, string[]> = {
+	wood: [],
+	pottery: [],
+	atlas: ["Atlas/Maps.md", "Atlas/Pace notes.md"],
+	cobalt: ["Cobalt/Glaze.md"],
+};
+const NAMES: Record<string, string> = { wood: "Woodworking", pottery: "Pottery", atlas: "Atlas", cobalt: "Cobalt" };
+
+const setup = () => {
+	const app = new App();
+	const files = (app.vault as unknown as { files: Map<string, TFile> }).files;
+	for (const p of Object.values(MEMBERS).flat()) files.set(p, new TFile(p));
+	const asked: string[] = [];
+	// The worker finds nothing for the words in any scope; everywhere it counts 12 notes.
+	const client = {
+		query: () => {
+			asked.push("query");
+			return Promise.resolve({ seq: 1, terms: ["pace"], hits: [] });
+		},
+		nearest: () => {
+			asked.push("nearest");
+			return Promise.resolve({ near: [] });
+		},
+		call: (m: { op: string; text: string }) => {
+			asked.push(m.op);
+			return Promise.resolve({ text: "paces", notes: 3 });
+		},
+		count: () => {
+			asked.push("count");
+			return Promise.resolve({
+				hits: Array.from({ length: 12 }, (_, i) => ({ path: `n${i}.md`, score: 1, matched: 1 })),
+			});
+		},
+	} as unknown as JetClient;
+	const feeder = { progress: null, ensure: () => Promise.resolve() } as unknown as Feeder;
+	const data = normalizeData(null);
+	data.indexedAt = 1;
+	data.settings.excerpts = false;
+	const keeper = {
+		ensure: () => {},
+		membersOf: (id: string) => new Set(MEMBERS[id] ?? []),
+		describe: (id: string) => (NAMES[id] ? { name: NAMES[id], create: `Hobbies/${NAMES[id]}` } : null),
+	};
+	// A tag filter keeps the notes tagged #glaze: one in Cobalt, one outside every scope.
+	const filterNotes = { notes: () => new Set(["Cobalt/Glaze.md", "Glaze log.md"]) };
+	files.set("Glaze log.md", new TFile("Glaze log.md"));
+	return { s: new Search(app, client, feeder, () => data, keeper, filterNotes), asked };
+};
+const settle = async () => {
+	for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
+};
+const last = async (
+	text: string,
+	scope: Where,
+	filters: Filter[] = [],
+	meaning?: { on: boolean; offered: boolean; both?: boolean },
+): Promise<Entry[]> => {
+	const { s } = setup();
+	const paints: Entry[][] = [];
+	s.list(text, (e) => paints.push(e), scope, filters, meaning);
+	await settle();
+	return paints.at(-1) ?? [];
+};
+const noticeOf = (e: Entry[]) => e.find((x) => x.type === "notice");
+const cards = (e: Entry[]) =>
+	e.flatMap((x) =>
+		x.type === "widen"
+			? [`widen: ${x.label} · ${x.detail}`]
+			: x.type === "create"
+				? [`create: ${x.text} · ${x.detail}`]
+				: x.type === "search"
+					? [`search: ${x.query}`]
+					: [],
+	);
+
+describe("words typed in a scope that holds no note", () => {
+	it("says the scope holds no note, not as an error, and keeps searching everywhere and creating in it", async () => {
+		const e = await last("pace", "wood");
+		expect(noticeOf(e)).toEqual({
+			type: "notice",
+			title: "Woodworking holds no note",
+			detail: "Search everywhere, or create the note in it.",
+			info: true,
+		});
+		expect(e.find((x) => x.type === "header")).toMatchObject({ label: "Try instead" });
+		expect(cards(e)).toEqual([
+			"widen: Search everywhere for “pace” · 12 notes outside Woodworking",
+			"create: pace · In Woodworking · Hobbies/Woodworking",
+		]);
+	});
+
+	it("searches as before, and asks for no other spelling: it would be searched in the same empty scope", async () => {
+		const { s, asked } = setup();
+		s.list("pace", () => {}, "wood");
+		await settle();
+		expect(asked).toEqual(["query", "count"]);
+	});
+
+	it("two scopes with no note in either, joined by or: named as the list names them", async () => {
+		const e = await last("pace", ["wood", "pottery"]);
+		expect(noticeOf(e)).toEqual({
+			type: "notice",
+			title: "No note is in Woodworking or Pottery",
+			detail: "Search everywhere, or create the note in Woodworking.",
+			info: true,
+		});
+		expect(cards(e)).toEqual([
+			"widen: Search everywhere for “pace” · 12 notes outside Woodworking or Pottery",
+			"create: pace · In Woodworking · Hobbies/Woodworking",
+		]);
+	});
+
+	it("scopes joined by and with no note in all of them: no note is in both", async () => {
+		const two = await last("pace", { all: ["atlas", "cobalt"] });
+		expect(noticeOf(two)).toMatchObject({ title: "No note is in both Atlas and Cobalt", info: true });
+		const three = await last("pace", { all: ["atlas", "cobalt", "wood"] });
+		expect(noticeOf(three)).toMatchObject({
+			title: "No note is in all of Atlas, Cobalt and Woodworking",
+			info: true,
+		});
+	});
+
+	it("chips alone, no word to name a note after: the line names only searching everywhere", async () => {
+		const chip: EitherChip = { kind: "either", choices: [{ text: "pace" }, { text: "stride" }] };
+		const e = await last("", "wood", [chip]);
+		expect(noticeOf(e)).toEqual({
+			type: "notice",
+			title: "Woodworking holds no note",
+			detail: "Search everywhere.",
+			info: true,
+		});
+		expect(cards(e).map((c) => c.split(":")[0])).toEqual(["widen"]);
+	});
+});
+
+describe("other ways of searching in a scope that holds no note", () => {
+	const calm = {
+		type: "notice",
+		title: "Woodworking holds no note",
+		detail: "Search everywhere, or create the note in it.",
+		info: true,
+	};
+
+	it("by meaning alone: said so, as by words, nothing near asked, and no count of the words everywhere", async () => {
+		const { s, asked } = setup();
+		const paints: Entry[][] = [];
+		s.list("pace", (e) => paints.push(e), "wood", [], { on: true, offered: false });
+		await settle();
+		const e = paints.at(-1) ?? [];
+		expect(noticeOf(e)).toEqual(calm);
+		expect(cards(e)).toEqual([
+			"widen: Search everywhere for “pace” · undefined",
+			"create: pace · In Woodworking · Hobbies/Woodworking",
+		]);
+		expect(asked).toEqual([]);
+	});
+
+	it("by words and by meaning at once: the words' line, calm", async () => {
+		expect(noticeOf(await last("pace", "wood", [], { on: false, offered: false, both: true }))).toEqual(calm);
+	});
+
+	it("Title only: said so, where the list was blank, with nothing asked of the worker", async () => {
+		const { s, asked } = setup();
+		const paints: Entry[][] = [];
+		s.list("pace", (e) => paints.push(e), "wood", [{ kind: "title" }]);
+		await settle();
+		const e = paints.at(-1) ?? [];
+		expect(noticeOf(e)).toEqual(calm);
+		expect(cards(e).map((c) => c.split(":")[0])).toEqual(["widen", "create"]);
+		expect(asked).toEqual([]);
+	});
+
+	it("a filter beside it: the scope still holds no note", async () => {
+		expect(noticeOf(await last("pace", "wood", [{ kind: "tag", tag: "glaze" }]))).toEqual(calm);
+	});
+
+	it("a scope gone meanwhile: the chosen scope holds no note, and the line names only the card there is", async () => {
+		const e = await last("pace", "gone");
+		expect(noticeOf(e)).toEqual({
+			type: "notice",
+			title: "The chosen scope holds no note",
+			detail: "Create the note.",
+			info: true,
+		});
+		expect(cards(e)).toEqual(["create: pace · A new note with this name"]);
+	});
+});
+
+describe("words typed in a scope with notes, none of them with the words", () => {
+	it("says nothing was found for the words, as an error, with the spelling the vault uses", async () => {
+		const { s, asked } = setup();
+		const paints: Entry[][] = [];
+		s.list("zebra", (e) => paints.push(e), "atlas");
+		await settle();
+		const e = paints.at(-1) ?? [];
+		expect(noticeOf(e)).toEqual({ type: "notice", title: "No results for “zebra” in Atlas" });
+		expect(cards(e)).toContain("search: paces");
+		expect(asked).toContain("suggest");
+	});
+
+	it("a filter that keeps none of the scope's notes: nothing was found, as before", async () => {
+		expect(noticeOf(await last("zebra", "atlas", [{ kind: "tag", tag: "glaze" }]))).toEqual({
+			type: "notice",
+			title: "No results for “zebra” in Atlas",
+		});
+	});
+
+	it("an empty scope or'd with one that has notes: the words were searched, so nothing was found for them", async () => {
+		const e = await last("zebra", ["wood", "atlas"]);
+		expect(noticeOf(e)).toEqual({ type: "notice", title: "No results for “zebra” in Woodworking or Atlas" });
+	});
+});
+
+/** The window over the real host and search: what the list draws, typed key by key, pasted at once, or recalled. */
+describe("the window, typed, pasted and recalled", () => {
+	const scope = (id: string): Scope => ({
+		id,
+		name: NAMES[id] ?? id,
+		aliases: [],
+		kind: "",
+		rules: [{ kind: "folder", path: NAMES[id] ?? id }],
+		combine: "any",
+		mode: "suggest",
+		source: "manual",
+	});
+	const open = (recall?: { words: string; ids: string[]; join?: "and" | "or" }) => {
+		const { s } = setup();
+		const data = normalizeData(null);
+		data.scopes = Object.keys(NAMES).map(scope);
+		const access: HostScopes = {
+			all: () => data.scopes,
+			ensure: () => {},
+			count: (id) => MEMBERS[id]?.length ?? 0,
+			membersOf: (id) => new Set(MEMBERS[id] ?? []),
+			ruleCount: () => 1,
+			edit: () => {},
+			ambiguity: () => null,
+			measure: () => {},
+		};
+		// An explainer that is never asked: the window offers Explain, so a red notice links to it.
+		const explainer = { run: () => new Promise(() => {}) } as unknown as Explainer;
+		const host = new JetHost(
+			new App() as never,
+			() => data,
+			() => {},
+			() => false,
+			() => s,
+			undefined,
+			access,
+			undefined,
+			explainer,
+		);
+		if (recall) {
+			const [first, ...also] = recall.ids.map((id) => ({ id, name: NAMES[id] ?? id, kind: "", members: 0 }));
+			host.closed(recall.words, true, first, [], also, recall.join);
+		}
+		const m = new JetModal(new App() as never, host, "");
+		m.open();
+		return { m, data };
+	};
+	const put = (m: JetModal, text: string) => {
+		m.inputEl.value = text;
+		m.inputEl.setSelectionRange(text.length, text.length);
+		m.inputEl.dispatchEvent(new Event("input"));
+	};
+	const press = (m: JetModal, key: string) =>
+		(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, []);
+	/** The notice as drawn: red or not, its lines, and whether it links to Explain. */
+	const drawn = () => {
+		const el = document.querySelector<HTMLElement>(".jet-notice");
+		return {
+			error: !!el?.classList.contains("is-error"),
+			title: el?.querySelector(".jet-nt")?.textContent ?? "",
+			detail: el?.querySelector(".jet-nd")?.textContent ?? "",
+			why: !!el?.querySelector(".jet-nwhy"),
+		};
+	};
+	const threeWays = async (ids: string[], words: string, join?: "and" | "or") => {
+		const text = `${ids.map((id) => `in:${NAMES[id]}`).join(join ? ` ${join} ` : " ")} ${words} `;
+		const out = [];
+		for (const how of ["typed", "pasted", "recalled"] as const) {
+			const { m, data } = open(how === "recalled" ? { words, ids, join } : undefined);
+			if (how === "typed") for (const ch of text) put(m, m.inputEl.value + ch);
+			if (how === "pasted") put(m, text);
+			if (how === "recalled") {
+				expect(data.searches[0]).toBe(text.trim());
+				press(m, "Enter");
+			}
+			await settle();
+			out.push({ how, ...drawn(), list: document.querySelector(".jet-list")?.textContent ?? "" });
+			document.body.replaceChildren();
+		}
+		return out;
+	};
+	afterEach(() => document.body.replaceChildren());
+
+	it("one empty scope: its line, not red, with no link to Explain", async () => {
+		for (const x of await threeWays(["wood"], "pace"))
+			expect(x).toEqual({
+				how: x.how,
+				list: x.list,
+				error: false,
+				title: "Woodworking holds no note",
+				detail: "Search everywhere, or create the note in it.",
+				why: false,
+			});
+	});
+
+	it("two empty scopes joined by or", async () => {
+		for (const x of await threeWays(["wood", "pottery"], "pace", "or"))
+			expect(x).toMatchObject({ error: false, title: "No note is in Woodworking or Pottery" });
+	});
+
+	it("scopes joined by and with no note in all of them: the list's own line, nothing red", async () => {
+		for (const [one, two] of [
+			["atlas", "cobalt"],
+			["wood", "pottery"],
+		] as const)
+			for (const x of await threeWays([one, two], "pace", "and")) {
+				expect(x.list).toContain(`No note is in both ${NAMES[one]} and ${NAMES[two]}`);
+				expect(x.error).toBe(false);
+			}
+	});
+
+	it("a scope with notes, none of them with the words: red, as before", async () => {
+		for (const x of await threeWays(["atlas"], "zebra"))
+			expect(x).toMatchObject({ error: true, title: "No results for “zebra” in Atlas", why: true });
+	});
+
+	it("an empty scope or'd with one that has notes: red, as before", async () => {
+		for (const x of await threeWays(["wood", "atlas"], "zebra", "or"))
+			expect(x).toMatchObject({ error: true, title: "No results for “zebra” in Woodworking or Atlas" });
+	});
+});

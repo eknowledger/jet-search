@@ -1,7 +1,7 @@
 import type { WordFact, WordKind, WordsExplanation } from "../engine/explain";
 import type { MeaningExplanation } from "../meaning/explain";
 import { parseQuery } from "../engine/query";
-import { joinNames } from "../scopes/where";
+import { joinNames, noneHeld } from "../scopes/where";
 import { filteredNote, filtersAlone } from "./filtered";
 import { NOT_INDEXED_YET, type Recent, recentNote } from "./recent";
 
@@ -290,14 +290,8 @@ const emptyBox = (c: Context, n: Namer): View => {
  */
 const noneListed = (c: Context, n: Namer): string => {
 	const names = c.scopeNames.map((x) => n.scope(x));
-	const one = names.length < 2;
-	const none = one
-		? `${names[0] ?? "the chosen scope"} holds no note`
-		: `no note is in ${c.all ? (names.length === 2 ? "both " : "all of ") : ""}${scopesOf(c, n)}`;
-	if (!c.text.trim() && !c.either?.length) return `No word typed: ${none}, so nothing is listed.`;
-	// First in the sentence: Jet's own words take a capital, a scope's name is kept as it is written.
-	const lead = one && names[0] !== undefined ? none : `${none.charAt(0).toUpperCase()}${none.slice(1)}`;
-	return `${lead}, so ${c.all ? "nothing" : "no note"} is listed.`;
+	if (!c.text.trim() && !c.either?.length) return `No word typed: ${noneHeld(names, c.all)}, so nothing is listed.`;
+	return `${noneHeld(names, c.all, true)}, so ${c.all ? "nothing" : "no note"} is listed.`;
 };
 
 /** The search in a scope that holds no note: nothing was looked for in it, so it says only that, as a search that is fine. */
