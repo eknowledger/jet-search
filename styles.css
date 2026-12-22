@@ -4355,7 +4355,7 @@ table.jet-set-keys {
 	object-fit: contain;
 	display: block;
 }
-.jet-wn-play {
+.jet-wn button.jet-wn-play {
 	position: absolute;
 	top: 50%;
 	left: 50%;
@@ -4372,8 +4372,9 @@ table.jet-set-keys {
 	color: #fff;
 	cursor: pointer;
 }
-.jet-wn-play {
+.jet-wn button.jet-wn-play {
 	--icon-size: 22px;
+	box-sizing: border-box;
 	/* The triangle looks centred a little to the right of the circle's centre. */
 	padding-left: 3px;
 }
@@ -4433,7 +4434,7 @@ table.jet-set-keys {
 		left: 100%;
 	}
 }
-.jet-wn-retry {
+.jet-wn button.jet-wn-retry {
 	padding: 2px 4px;
 	border: 0;
 	background: none;
@@ -4442,7 +4443,7 @@ table.jet-set-keys {
 	font-size: 12.5px;
 	cursor: pointer;
 }
-.jet-wn-retry:hover {
+.jet-wn button.jet-wn-retry:hover {
 	text-decoration: underline;
 }
 .jet-wn-cap {
@@ -4470,7 +4471,7 @@ table.jet-set-keys {
 	color: var(--text-faint);
 	font-variant-numeric: tabular-nums;
 }
-.jet-wn-ic {
+.jet-wn button.jet-wn-ic {
 	width: 24px;
 	height: 24px;
 	padding: 0;
@@ -4483,10 +4484,10 @@ table.jet-set-keys {
 	color: var(--text-muted);
 	cursor: pointer;
 }
-.jet-wn-ic {
+.jet-wn button.jet-wn-ic {
 	--icon-size: 13px;
 }
-.jet-wn-ic:disabled {
+.jet-wn button.jet-wn-ic:disabled {
 	opacity: 0.4;
 	cursor: default;
 }
