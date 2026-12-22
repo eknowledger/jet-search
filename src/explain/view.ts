@@ -290,14 +290,14 @@ const emptyBox = (c: Context, n: Namer): View => {
  */
 const noneListed = (c: Context, n: Namer): string => {
 	const names = c.scopeNames.map((x) => n.scope(x));
-	const typed = !!c.text.trim() || !!c.either?.length;
-	const none =
-		names.length < 2
-			? `${names[0] ?? (typed ? "The chosen scope" : "the chosen scope")} holds no note`
-			: `${typed ? "No" : "no"} note is in ${c.all ? (names.length === 2 ? "both " : "all of ") : ""}${scopesOf(c, n)}`;
-	return typed
-		? `${none}, so ${c.all ? "nothing" : "no note"} is listed.`
-		: `No word typed: ${none}, so nothing is listed.`;
+	const one = names.length < 2;
+	const none = one
+		? `${names[0] ?? "the chosen scope"} holds no note`
+		: `no note is in ${c.all ? (names.length === 2 ? "both " : "all of ") : ""}${scopesOf(c, n)}`;
+	if (!c.text.trim() && !c.either?.length) return `No word typed: ${none}, so nothing is listed.`;
+	// First in the sentence: Jet's own words take a capital, a scope's name is kept as it is written.
+	const lead = one && names[0] !== undefined ? none : `${none.charAt(0).toUpperCase()}${none.slice(1)}`;
+	return `${lead}, so ${c.all ? "nothing" : "no note"} is listed.`;
 };
 
 /** The search in a scope that holds no note: nothing was looked for in it, so it says only that, as a search that is fine. */
