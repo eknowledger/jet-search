@@ -1,0 +1,173 @@
+import "./obsidian-mock";
+import { undo } from "@codemirror/commands";
+import { describe, expect, it } from "vitest";
+import { flatten, SearchBox } from "../src/modal/search-box";
+
+const make = (placeholder = "Search notes…") => {
+	const parent = document.body.createDiv();
+	const heard: string[] = [];
+	const box = new SearchBox(parent, {
+		placeholder,
+		attrs: { role: "combobox", "aria-controls": "jet-list", "aria-expanded": "true", "aria-autocomplete": "list" },
+		on: { edited: () => heard.push(`edited:${box.text}`), moved: () => heard.push(`moved:${box.from}`) },
+	});
+	return { box, heard, parent };
+};
+
+/** An edit you make: typing (or `userEvent`) over `from`…`to`. */
+const typeIn = (box: SearchBox, insert: string, from = box.from, to = box.to, userEvent = "input.type"): void => {
+	box.select(from, to);
+	box.view.dispatch(box.view.state.replaceSelection(insert), { userEvent });
+};
+
+const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
+
+describe("the search box", () => {
+	it("is a one-line editor with the box's class, empty at first", () => {
+		const { box, parent } = make();
+		expect(box.text).toBe("");
+		expect(box.view.dom.classList.contains("jet-q")).toBe(true);
+		expect(box.view.dom.parentElement).toBe(parent);
+	});
+
+	it("hears an edit you make, once, after the text holds it", () => {
+		const { box, heard } = make();
+		typeIn(box, "kit");
+		expect(heard).toEqual(["edited:kit"]);
+	});
+
+	it("hears text typed into the page, as the editor reads it from there", async () => {
+		const { box, heard } = make();
+		box.setText("kitche");
+		const line = box.view.contentDOM.querySelector(".cm-line");
+		if (!line) throw new Error("no line");
+		line.textContent = "kitchen";
+		await tick();
+		expect(box.text).toBe("kitchen");
+		expect(heard).toEqual(["edited:kitchen"]);
+	});
+
+	it("does not hear the text the window writes, and puts the caret at its end", () => {
+		const { box, heard } = make();
+		box.setText("budget tracker");
+		expect(heard).toEqual([]);
+		expect(box.text).toBe("budget tracker");
+		expect([box.from, box.to]).toEqual([14, 14]);
+		box.setText("budget", 3);
+		expect([box.from, box.to]).toEqual([3, 3]);
+	});
+
+	it("leaves the caret where it is when the window writes the same text", () => {
+		const { box } = make();
+		box.setText("kitchen tiles");
+		box.select(4);
+		box.setText("kitchen tiles");
+		expect(box.from).toBe(4);
+	});
+
+	it("undoes your edits, heard as edits", () => {
+		const { box, heard } = make();
+		typeIn(box, "kitchen");
+		heard.length = 0;
+		expect(undo(box.view)).toBe(true);
+		expect(box.text).toBe("");
+		expect(heard).toEqual(["edited:"]);
+	});
+
+	it("starts undo again from text the window wrote, as an input does", () => {
+		const { box } = make();
+		typeIn(box, "#home ");
+		box.setText(" ");
+		expect(undo(box.view)).toBe(false);
+		expect(box.text).toBe(" ");
+		typeIn(box, "x");
+		expect(undo(box.view)).toBe(true);
+		expect(box.text).toBe(" ");
+	});
+
+	it("hears the caret you move as a move, not an edit", () => {
+		const { box, heard } = make();
+		box.setText("kitchen tiles");
+		box.view.dispatch({ selection: { anchor: 3 }, userEvent: "select" });
+		box.view.dispatch({ selection: { anchor: 5 }, userEvent: "select.pointer" });
+		// The window's own moves are not heard.
+		box.select(1);
+		expect(heard).toEqual(["moved:3", "moved:5"]);
+	});
+
+	it("keeps one line: a pasted line break is a space, the ones at the end are dropped", () => {
+		const { box, heard } = make();
+		typeIn(box, "kitchen\nreno\r\nvation\n\n", 0, 0, "input.paste");
+		expect(box.text).toBe("kitchen reno vation");
+		expect(box.from).toBe(19);
+		expect(heard).toEqual(["edited:kitchen reno vation"]);
+	});
+
+	it("writes nothing for ↵ typed as a line break", () => {
+		const { box, heard } = make();
+		box.setText("kitchen");
+		box.select(3);
+		typeIn(box, "\n");
+		expect(box.text).toBe("kitchen");
+		expect(box.from).toBe(3);
+		expect(heard).toEqual([]);
+	});
+
+	it("reads a line break the way a text input does", () => {
+		expect(flatten("a\nb")).toBe("a b");
+		expect(flatten("a\r\nb\rc")).toBe("a b c");
+		expect(flatten("a\n\n")).toBe("a");
+		expect(flatten("\n")).toBe("");
+		expect(flatten("a\n\nb")).toBe("a  b");
+	});
+
+	it("selects all, and reads the selection's ends", () => {
+		const { box } = make();
+		box.setText("site notes");
+		box.selectAll();
+		expect([box.from, box.to]).toEqual([0, 10]);
+		box.select(8, 2);
+		expect([box.from, box.to]).toEqual([2, 8]);
+	});
+
+	it("is read out as the search's combobox, named by its placeholder", () => {
+		const { box } = make();
+		const c = box.view.contentDOM;
+		expect(c.getAttribute("role")).toBe("combobox");
+		expect(c.getAttribute("aria-controls")).toBe("jet-list");
+		expect(c.getAttribute("aria-expanded")).toBe("true");
+		expect(c.getAttribute("aria-autocomplete")).toBe("list");
+		expect(c.getAttribute("aria-multiline")).toBe("false");
+		expect(c.getAttribute("aria-label")).toBe("Search notes…");
+		box.placeholder = "Search in Cobalt…";
+		expect(c.getAttribute("aria-label")).toBe("Search in Cobalt…");
+		expect(box.view.dom.querySelector(".cm-placeholder")?.textContent).toBe("Search in Cobalt…");
+	});
+
+	it("names the list's selected row, and lets go of it", () => {
+		const { box } = make();
+		const c = box.view.contentDOM;
+		box.setActive("jet-row-2");
+		expect(c.getAttribute("aria-activedescendant")).toBe("jet-row-2");
+		box.setActive(null);
+		expect(c.hasAttribute("aria-activedescendant")).toBe(false);
+	});
+
+	it("places marks at text positions in its next measure, from its parent's left edge", async () => {
+		const { box, parent } = make();
+		box.setText("budget or kitchen");
+		parent.getBoundingClientRect = () => ({ left: 100 }) as DOMRect;
+		box.view.coordsAtPos = (pos: number) => ({ left: 120 + 9 * pos, right: 120 + 9 * pos, top: 0, bottom: 20 });
+		const got: unknown[] = [];
+		box.place("t", [[7, 9]], (s) => got.push(s));
+		expect(got).toEqual([]);
+		box.view.measure();
+		expect(got).toEqual([[{ left: 20 + 63, width: 18 }]]);
+	});
+
+	it("lets go of the editor when closed", () => {
+		const { box, parent } = make();
+		box.destroy();
+		expect(parent.querySelector(".jet-q")).toBe(null);
+	});
+});

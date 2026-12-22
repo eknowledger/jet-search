@@ -1,0 +1,231 @@
+import { history, historyKeymap } from "@codemirror/commands";
+import {
+	Annotation,
+	type ChangeSpec,
+	Compartment,
+	EditorState,
+	type Extension,
+	StateEffect,
+	StateField,
+	Transaction,
+} from "@codemirror/state";
+import { EditorView, keymap, placeholder } from "@codemirror/view";
+
+/** What the window hears from the box. */
+export type BoxEvents = {
+	/** The text changed by your edit: typing, a paste, a cut, ⌫, undo or redo, an input method. */
+	edited(): void;
+	/** You moved the caret or the selection, by keys or the pointer, and the text stayed. */
+	moved(): void;
+};
+
+export type BoxOptions = {
+	placeholder: string;
+	/** The screen reader's attributes of the box (its role, the list it controls). */
+	attrs: Record<string, string>;
+	on: BoxEvents;
+};
+
+/** A place in the box, from the left edge of the box's parent. */
+export type Span = { left: number; width: number };
+
+/** Text the window wrote, as a script sets an input's value: no edit is heard, and undo starts again from it. */
+const written = Annotation.define<true>();
+
+/** The row the list has selected, which the box names for screen readers (null: none). */
+const setActive = StateEffect.define<string | null>();
+const active = StateField.define<string | null>({
+	create: () => null,
+	update: (v, tr) => {
+		for (const e of tr.effects) if (e.is(setActive)) v = e.value;
+		return v;
+	},
+});
+
+/** The text a line break would leave in a one-line box. */
+export const flatten = (text: string): string => text.replace(/[\r\n]+$/u, "").replace(/\r\n|[\r\n]/gu, " ");
+
+/**
+ * One line, as a text input keeps it: a line break pasted or typed inside the text is a space, and the ones it
+ * ends with are dropped (so ↵ alone writes nothing).
+ */
+const oneLine = EditorState.transactionFilter.of((tr) => {
+	if (!tr.docChanged) return tr;
+	let breaks = false;
+	tr.changes.iterChanges((_fa, _ta, _fb, _tb, ins) => {
+		if (ins.lines > 1) breaks = true;
+	});
+	if (!breaks) return tr;
+	const changes: ChangeSpec[] = [];
+	tr.changes.iterChanges((from, to, _fb, _tb, ins) => {
+		changes.push({ from, to, insert: flatten(ins.toString()) });
+	});
+	const set = tr.startState.changes(changes);
+	const userEvent = tr.annotation(Transaction.userEvent);
+	return {
+		changes: set,
+		// The caret after what was written, as typing leaves it.
+		selection: tr.startState.selection.map(set, 1),
+		scrollIntoView: tr.scrollIntoView,
+		effects: tr.effects,
+		annotations: [
+			...(userEvent === undefined ? [] : [Transaction.userEvent.of(userEvent)]),
+			...(tr.annotation(written) ? [written.of(true)] : []),
+			...(tr.annotation(Transaction.addToHistory) === false ? [Transaction.addToHistory.of(false)] : []),
+		],
+	};
+});
+
+/**
+ * The search box: a one-line CodeMirror editor that holds the search's text. The window reads and writes it as
+ * it did an input's value: what it writes is not heard as an edit, and undo starts again from it.
+ */
+export class SearchBox {
+	readonly view: EditorView;
+	private readonly on: BoxEvents;
+	private readonly undo = new Compartment();
+	private readonly hint = new Compartment();
+	private shownHint: string;
+
+	constructor(parent: HTMLElement, o: BoxOptions) {
+		this.on = o.on;
+		this.shownHint = o.placeholder;
+		const extensions: Extension[] = [
+			this.undo.of(history()),
+			keymap.of(historyKeymap),
+			oneLine,
+			active,
+			this.hint.of(hintOf(o.placeholder)),
+			EditorView.editorAttributes.of({ class: "jet-q" }),
+			EditorView.contentAttributes.of({ ...o.attrs, "aria-multiline": "false" }),
+			EditorView.contentAttributes.compute([active], (s): Record<string, string> => {
+				const id = s.field(active);
+				return id === null ? {} : { "aria-activedescendant": id };
+			}),
+		];
+		this.view = new EditorView({
+			parent,
+			root: parent.doc,
+			state: EditorState.create({ extensions }),
+			dispatchTransactions: (trs, view) => this.apply(trs, view),
+		});
+	}
+
+	/** Every update the editor makes; the window hears of yours once it is drawn. */
+	private apply(trs: readonly Transaction[], view: EditorView): void {
+		view.update(trs);
+		if (trs.some((t) => t.docChanged && !t.annotation(written))) this.on.edited();
+		else if (trs.some((t) => t.selection && t.isUserEvent("select"))) this.on.moved();
+	}
+
+	get text(): string {
+		return this.view.state.doc.toString();
+	}
+
+	/** Where the selection starts and ends (the same with only a caret). */
+	get from(): number {
+		return this.view.state.selection.main.from;
+	}
+
+	get to(): number {
+		return this.view.state.selection.main.to;
+	}
+
+	/**
+	 * The window writes the text, the caret at `caret`. As with an input's value, new text puts the caret at its
+	 * end by default, and the same text leaves it where it is.
+	 */
+	setText(text: string, caret?: number): void {
+		const now = this.view.state.doc.toString();
+		if (now === text) {
+			if (caret !== undefined) this.select(caret);
+			return;
+		}
+		// Only what differs, so the rest of the line stays as it is drawn.
+		let a = 0;
+		while (a < now.length && a < text.length && now[a] === text[a]) a++;
+		let b = 0;
+		while (b < now.length - a && b < text.length - a && now[now.length - 1 - b] === text[text.length - 1 - b]) b++;
+		const at = Math.min(Math.max(0, caret ?? text.length), text.length);
+		const write = this.view.state.update({
+			changes: { from: a, to: now.length - b, insert: text.slice(a, text.length - b) },
+			selection: { anchor: at },
+			scrollIntoView: true,
+			effects: this.undo.reconfigure([]),
+			annotations: written.of(true),
+		});
+		// Undo starts again from the written text, as it does in an input.
+		this.view.dispatch([write, write.state.update({ effects: this.undo.reconfigure(history()) })]);
+	}
+
+	/** The selection from `anchor` to `head` (a caret when they are the same). */
+	select(anchor: number, head = anchor): void {
+		const n = this.view.state.doc.length;
+		const clamp = (x: number): number => Math.min(Math.max(0, x), n);
+		const sel = this.view.state.selection.main;
+		if (sel.anchor === clamp(anchor) && sel.head === clamp(head)) return;
+		this.view.dispatch({ selection: { anchor: clamp(anchor), head: clamp(head) }, scrollIntoView: true });
+	}
+
+	selectAll(): void {
+		this.select(0, this.view.state.doc.length);
+	}
+
+	focus(): void {
+		this.view.focus();
+	}
+
+	get hasFocus(): boolean {
+		return this.view.hasFocus;
+	}
+
+	/** The words shown while the box is empty; screen readers name the box by them, as an input's placeholder. */
+	set placeholder(text: string) {
+		if (text === this.shownHint) return;
+		this.shownHint = text;
+		this.view.dispatch({ effects: this.hint.reconfigure(hintOf(text)) });
+	}
+
+	get placeholder(): string {
+		return this.shownHint;
+	}
+
+	/** The list's selected row, by its element's id (null: none). */
+	setActive(id: string | null): void {
+		if (this.view.state.field(active) === id) return;
+		this.view.dispatch({ effects: setActive.of(id) });
+	}
+
+	/**
+	 * Where the text between each pair of positions is drawn, from the left edge of the box's parent; `draw` gets
+	 * them in the editor's next measure, so placing a mark does not make the page lay out again between edits. A
+	 * position not drawn reads as the box's left edge.
+	 */
+	place(key: string, ranges: ReadonlyArray<readonly [number, number]>, draw: (spans: Span[]) => void): void {
+		this.view.requestMeasure<Span[]>({
+			key: `jet-${key}`,
+			read: (view) => {
+				const base = (view.dom.parentElement ?? view.dom).getBoundingClientRect().left;
+				const edge = view.contentDOM.getBoundingClientRect().left;
+				// The text may have grown shorter since: a place past its end is its end.
+				const n = view.state.doc.length;
+				const x = (pos: number, side: 1 | -1): number => view.coordsAtPos(Math.min(pos, n), side)?.left ?? edge;
+				return ranges.map(([from, to]) => {
+					const left = x(from, 1);
+					return { left: left - base, width: Math.max(0, x(to, -1) - left) };
+				});
+			},
+			write: draw,
+		});
+	}
+
+	/** Called when the window closes: the editor lets go of its listeners. */
+	destroy(): void {
+		this.view.destroy();
+	}
+}
+
+const hintOf = (text: string): Extension => [
+	placeholder(text),
+	EditorView.contentAttributes.of({ "aria-label": text }),
+];
