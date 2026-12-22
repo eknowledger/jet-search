@@ -33,27 +33,38 @@ export const GROUPS = [
 /** GitHub's anchor for a "## 0.7.0 - 2026-11-19" heading. */
 const headingAnchor = (version, date) => `${version.replace(/\./g, "")}---${date}`;
 
-/** Every version in the changelog text, newest first, with its date and its entries by heading. */
+/** Every version in the changelog text, newest first, with its date and its entries (name, sentence, detail) by heading. */
 export function parseChangelog(text) {
 	const versions = [];
 	let version = null;
 	let group = null;
+	let last = null;
 	for (const line of text.split("\n")) {
 		const v = /^## (\d+\.\d+\.\d+) - (\d{4}-\d{2}-\d{2})$/.exec(line);
 		if (v) {
 			version = { version: v[1], date: v[2], groups: {} };
 			versions.push(version);
 			group = null;
+			last = null;
 			continue;
 		}
 		const g = /^### (\w+)$/.exec(line);
 		if (g && version) {
 			group = g[1];
 			version.groups[group] = [];
+			last = null;
 			continue;
 		}
 		const entry = /^- \*\*(.+?)\*\*: (.+)$/.exec(line);
-		if (entry && version && group) version.groups[group].push({ name: entry[1], sentence: entry[2] });
+		if (entry && version && group) {
+			last = { name: entry[1], sentence: entry[2], detail: "" };
+			version.groups[group].push(last);
+			continue;
+		}
+		// An entry's detail: the indented lines under it, joined with a space.
+		const more = /^ {2,}(\S.*)$/.exec(line);
+		if (more && last) last.detail = last.detail ? `${last.detail} ${more[1]}` : more[1];
+		else last = null;
 	}
 	return versions;
 }
