@@ -534,6 +534,8 @@ With a scope on and nothing typed, the list is the scope's recent notes, and the
 
 ![This note: where it ranks, which words it holds, what moved it](media/explain-note.webp)
 
+![A scope with nothing typed: Explain says why each recent note is listed](media/explain-recent.webp)
+
 ### The search
 How each word was read: as typed, as the start of a longer word, as another form of the word, or as a typo, and how many notes each way found. It also says why the list is what it is, for example that 13 notes hold every word, so only those are listed.
 
