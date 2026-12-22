@@ -32,7 +32,10 @@ export const recentOf = (r: Row, opened: JetData["opened"]): { recent?: Recent }
 
 export const NOT_INDEXED_YET = "Jet has not indexed it yet: a search for its words finds it once it is indexed.";
 
-/** Why a recent note of the scope is listed, and in what order; what the index or an exclude rule says of it beside. */
+/**
+ * Why a recent note of the scope is listed, and in what order; beside it, a pin or a lower rank it keeps its place
+ * despite, and what the index or an exclude rule says of it.
+ */
 export const recentNote = (
 	c: Context,
 	recent: Recent,
@@ -48,10 +51,29 @@ export const recentNote = (
 		// Listed by its last edit, it may be an old note: not said to be edited lately.
 		head: `Listed as a recent note ${scope}${recent === "opened" ? ": one you opened." : ", by its last edit."}`,
 		detail: "No word typed: the ones you opened last come first, then the ones edited last.",
-		notes: nc.excluded
-			? ["An exclude rule in Jet's settings leaves it out of the index: a search for its words never finds it."]
-			: indexed
-				? []
-				: [NOT_INDEXED_YET],
+		notes: [
+			...rankKept(nc, n),
+			...(nc.excluded
+				? [
+						"An exclude rule in Jet's settings leaves it out of the index: a search for its words never finds it.",
+					]
+				: indexed
+					? []
+					: [NOT_INDEXED_YET]),
+		],
 	};
+};
+
+const KEPT = "with nothing typed it keeps its place among the recent notes";
+
+/**
+ * Pinned, or ranked lower: the recents are not ranked by them, so the note keeps its place; said with where a
+ * search puts it.
+ */
+const rankKept = (nc: NoteContext, n: Namer): string[] => {
+	const r = nc.rank;
+	if (!r) return [];
+	if ("pinned" in r) return [`Pinned: ${KEPT}, and comes first in its section once you search.`];
+	const who = r.lower === null ? "Ranked lower" : `In ${n.folder(r.lower)}, ranked lower`;
+	return [`${who}: ${KEPT}, and is listed at the end once you search.`];
 };

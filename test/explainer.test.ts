@@ -219,6 +219,37 @@ describe("the explainer", () => {
 		expect(x.search.head).toBe("No word typed: the notes in Health are listed.");
 	});
 
+	it("says a pinned recent note of the scope keeps its place, and a lowered folder the scope lies in nothing", async () => {
+		const ranks = Ranks.of({ pinned: ["Projects/Kiosk rollout.md"], notes: [], folders: ["Private"] });
+		const { explainer } = rig(texts, { ranks });
+		const recent = (path: string, inScope: string[]) =>
+			explainer.run(
+				req({
+					text: "",
+					scope: "work",
+					scopeNames: ["Work"],
+					path,
+					name: "",
+					shown: "Recent",
+					recent: "opened",
+					inScope: new Set(inScope),
+				}),
+			);
+		const x = await recent("Projects/Kiosk rollout.md", ["Projects/Kiosk rollout.md"]);
+		expect(x.note?.head).toBe("Listed as a recent note in Work: one you opened.");
+		expect(x.note?.notes).toEqual([
+			"Pinned: with nothing typed it keeps its place among the recent notes, and comes first in its section once you search.",
+		]);
+		// A scope inside the lowered folder ranks its notes normally, as a search in it would.
+		const y = await recent("Private/Kiosk secrets.md", ["Private/Kiosk secrets.md"]);
+		expect(y.note?.notes).toEqual([]);
+		// The lowered folder seen from a wider scope: said so.
+		const z = await recent("Private/Kiosk secrets.md", ["Private/Kiosk secrets.md", "Projects/Kiosk rollout.md"]);
+		expect(z.note?.notes).toEqual([
+			"In Private, ranked lower: with nothing typed it keeps its place among the recent notes, and is listed at the end once you search.",
+		]);
+	});
+
 	it("says a recent note of scopes joined by and is in all of them, of scopes on together in any", async () => {
 		const { explainer } = rig(texts);
 		const ask = (scope: ExplainRequest["scope"]) =>

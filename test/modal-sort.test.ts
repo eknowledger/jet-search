@@ -3,6 +3,7 @@ import { App, Menu, type Scope } from "obsidian";
 import { findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, type Sort, sortEntries } from "../src/modal/jet-modal";
 import type { PinsHost } from "../src/pins/host-pins";
+import { Ranks } from "../src/pins/ranks";
 
 const item = (path: string, mtime: number, ctime: number, reasons?: string[]): Entry => ({
 	type: "item",
@@ -156,7 +157,7 @@ describe("sort, with only an unfinished filter in the box", () => {
 		item("Gamma.md", 2, 2),
 		item("Alpha.md", 1, 3),
 	];
-	const setup = () => {
+	const setup = (pins?: PinsHost) => {
 		const lists: Array<[string, string[], string | undefined]> = [];
 		const asked: Array<{ text: string; filters: number; sort: string; shown?: string | null }> = [];
 		const host: ModalHost = {
@@ -198,6 +199,7 @@ describe("sort, with only an unfinished filter in the box", () => {
 				fix: () => null,
 				preview: () => [],
 			},
+			...(pins ? { pins } : {}),
 		};
 		const m = new JetModal(new App() as never, host);
 		m.open();
@@ -231,6 +233,23 @@ describe("sort, with only an unfinished filter in the box", () => {
 		>[0]);
 		await new Promise((r) => setTimeout(r, 30));
 		expect(asked.at(-1)).toEqual({ text: "", filters: 0, sort: "title", shown: "Recent" });
+	});
+
+	it("a scope's recents keep their order with a note in them pinned or ranked lower, as Explain says", () => {
+		const ranks = Ranks.of({ pinned: ["Alpha.md"], notes: ["Beta.md"], folders: [] });
+		const { type } = setup({
+			view: () => ranks,
+			rankedIn: () => true,
+			asksAgain: () => false,
+			quick: () => [],
+		} as unknown as PinsHost);
+		type("in:health ");
+		expect(rows()).toEqual(["Beta", "Gamma", "Alpha"]);
+		expect(document.querySelector(".jet-row .jet-pinm")).toBeNull();
+		// A search puts them in their groups.
+		type("in:health x");
+		expect(rows()).toEqual(["Alpha", "Gamma", "Beta"]);
+		expect(document.querySelector(".jet-row .jet-pinm")).not.toBeNull();
 	});
 
 	it("without a scope too: the recents are not sorted", () => {

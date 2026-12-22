@@ -369,6 +369,34 @@ describe("explaining a note", () => {
 		);
 	});
 
+	it("a pinned or lowered recent note keeps its place among the recents, and says so plainly", () => {
+		const health = { text: "", scoped: true, scopeNames: ["Health"] };
+		const r = words("", "Projects/Kiosk rollout.md");
+		const recent = (over: Parameters<typeof nc>[0], n?: ReturnType<typeof tagNames>) =>
+			noteView(ctx(health), r, nc({ shown: "Recent", inScope: true, recent: "opened", ...over }), n);
+		const pinned = recent({ rank: { pinned: true } });
+		expect(pinned.head).toBe("Listed as a recent note in Health: one you opened.");
+		expect(pinned.notes).toEqual([
+			"Pinned: with nothing typed it keeps its place among the recent notes, and comes first in its section once you search.",
+		]);
+		expect(recent({ rank: { lower: null } }).notes).toEqual([
+			"Ranked lower: with nothing typed it keeps its place among the recent notes, and is listed at the end once you search.",
+		]);
+		expect(recent({ rank: { lower: "Archive" } }).notes).toEqual([
+			"In Archive, ranked lower: with nothing typed it keeps its place among the recent notes, and is listed at the end once you search.",
+		]);
+		// Never the search's own sentence: the recents are not ranked by the pins.
+		expect(viewLines(pinned).join(" ")).not.toMatch(/comes first in its section\.|after every other result/);
+		// The folder's name stays out of a report; what the index says comes after the pin.
+		expect(viewLines(recent({ rank: { lower: "Archive" } }, tagNames())).join(" ")).toContain(
+			"In folder#1, ranked lower",
+		);
+		expect(recent({ rank: { pinned: true }, excluded: true }).notes).toEqual([
+			"Pinned: with nothing typed it keeps its place among the recent notes, and comes first in its section once you search.",
+			"An exclude rule in Jet's settings leaves it out of the index: a search for its words never finds it.",
+		]);
+	});
+
 	it("a listed note Jet has not indexed yet is listed, and says why, not left out", () => {
 		const r0 = () => words("", "Projects/Kiosk rollout.md");
 		const health = { text: "", scoped: true, scopeNames: ["Health"] };
