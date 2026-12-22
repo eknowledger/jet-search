@@ -78,6 +78,8 @@ describe("the tip line, drawn in a task after the keystroke", () => {
 		expect(shown()).toBe("-draft · leaves out notes with the word draft");
 		// Its status line was put in the page in that task, empty: a screen reader hears what it says once drawn.
 		expect(said()).toBe("");
+		// Read out, not shown: absolute and clipped, as every such line (its own placing in styles.css needs it).
+		expect($(".jet-tip-say")?.classList.contains("jet-sr")).toBe(true);
 		expect(frames.pending()).toBe(1);
 		tasks.run();
 		expect(said()).toBe("");
@@ -140,6 +142,17 @@ describe("the tip line, drawn in a task after the keystroke", () => {
 		box("#rec -draft", 2);
 		tasks.run();
 		expect(shown()).toBe("#rec · notes with the tag #rec, and the tags under it");
+	});
+
+	it("draws its icon, words and Help inside one box of the line, which holds nothing else", () => {
+		const { box } = rig();
+		box("-draft");
+		tasks.run();
+		const line = $(".jet-tip");
+		expect(line?.children).toHaveLength(1);
+		const inner = line?.firstElementChild;
+		expect(inner?.classList.contains("jet-tip-in")).toBe(true);
+		expect([...(inner?.children ?? [])].map((c) => c.className)).toEqual(["jet-tip-i", "jet-tip-x", "jet-tip-end"]);
 	});
 
 	it("the first keystroke: its task makes the status line, empty, and no tip", () => {

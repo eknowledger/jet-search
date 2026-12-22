@@ -212,12 +212,14 @@ export class TipLine {
 		if (this.el) return;
 		const el = createDiv({ cls: "jet-tip is-hidden" });
 		this.parent.insertBefore(el, this.before);
-		setIcon(el.createSpan({ cls: "jet-tip-i", attr: { "aria-hidden": "true" } }), "circle-help");
+		// The words are laid out in a box of their own, so a change of them is laid out there alone (styles.css).
+		const row = el.createDiv({ cls: "jet-tip-in" });
+		setIcon(row.createSpan({ cls: "jet-tip-i", attr: { "aria-hidden": "true" } }), "circle-help");
 		// What shows is not read out as it changes; the status line is, when the tip is new.
-		const x = el.createSpan({ cls: "jet-tip-x", attr: { "aria-hidden": "true" } });
+		const x = row.createSpan({ cls: "jet-tip-x", attr: { "aria-hidden": "true" } });
 		this.pieceW = new Words(x.createSpan({ cls: "jet-tip-p" }));
 		this.saidW = new Words(x.createSpan({ cls: "jet-tip-s" }));
-		const end = el.createSpan({ cls: "jet-tip-end", attr: { role: "button" } });
+		const end = row.createSpan({ cls: "jet-tip-end", attr: { role: "button" } });
 		const key = this.io.helpKey();
 		if (key) end.createEl("kbd", { text: key });
 		end.appendText("Help");

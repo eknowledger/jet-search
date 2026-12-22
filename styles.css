@@ -3124,14 +3124,14 @@ table.jet-set-keys {
 	white-space: nowrap;
 }
 
-/* The tip for the syntax at the caret: one muted line above the hint strip; the list's view is a line shorter. */
+/* The tip for the syntax at the caret: one muted line above the hint strip; the list's view is a line shorter.
+   Its words are in a box of their own (.jet-tip-in): contained, with a size that does not depend on them, and a
+   block in a block, so a change of the words is laid out inside it. Chromium never lays a flex item out apart
+   from its container, so the line itself, the window's flex item, holds nothing else. */
 .jet-tip {
 	flex: none;
-	display: flex;
-	align-items: center;
-	gap: 8px;
+	display: block;
 	height: 30px;
-	padding: 0 14px 0 18px;
 	border-top: 1px solid var(--background-modifier-border);
 	font-size: var(--font-ui-smaller);
 	color: var(--text-muted);
@@ -3139,8 +3139,26 @@ table.jet-set-keys {
 	overflow: hidden;
 }
 
+.jet-tip-in {
+	contain: strict;
+	box-sizing: border-box;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 14px 0 18px;
+}
+
 .jet-tip.is-hidden {
 	display: none;
+}
+
+/* The tip's status line (absolute, as .jet-sr): placed, not left where it would sit in the flow, and contained, so
+   what it reads out is laid out inside it. */
+.jet-tip-say {
+	top: 0;
+	left: 0;
+	contain: strict;
 }
 
 .jet-tip-i {
