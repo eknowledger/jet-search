@@ -170,7 +170,7 @@ describe("a joining word between scope names", () => {
 		expect(p.text).toBe("plan");
 	});
 
-	it("finds two names joined by it before either is a chip", () => {
+	it("finds two names joined by it", () => {
 		const p = parseScope("Health and Half Marathon", S);
 		expect(p.pair && [ids(p.pair.first), ids(p.pair.second), p.pair.op, p.pair.rest]).toEqual([
 			["health"],
@@ -179,6 +179,19 @@ describe("a joining word between scope names", () => {
 			"",
 		]);
 		expect(parseScope("Home or Cooking soup", S).pair?.rest).toBe("soup");
+	});
+
+	it("says when only a joining word is before two names joined by one; the rest keeps it", () => {
+		const p = parseScope("or Health and Half Marathon pace", S);
+		expect(p.pair && [ids(p.pair.first), ids(p.pair.second), p.pair.op, p.pair.lead, p.pair.rest]).toEqual([
+			["health"],
+			["hm"],
+			"and",
+			true,
+			"or pace",
+		]);
+		expect(parseScope("easy or Health and Half Marathon", S).pair?.lead).toBeUndefined();
+		expect(parseScope("Health and Half Marathon", S).pair?.lead).toBeUndefined();
 	});
 
 	it("never splits a name that holds a joining word", () => {

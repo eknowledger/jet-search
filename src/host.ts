@@ -732,6 +732,7 @@ export class JetHost implements ModalHost {
 							rest: p.pair.rest,
 							at: p.pair.from,
 							to: p.pair.to,
+							...(p.pair.lead ? { lead: true as const } : {}),
 						},
 						op: p.pair.opAt,
 					}
@@ -750,7 +751,8 @@ export class JetHost implements ModalHost {
 					...(join ? { join: join.join } : {}),
 				},
 				...pair,
-				...(join ? { op: join.op } : {}),
+				// Two names joined by a word are the offer: their word is the one tinted.
+				...(join && !p.pair ? { op: join.op } : {}),
 			};
 			// A name two scopes share never applies by itself; nor one that starts a longer scope's name
 			// while what follows could still be the rest of it ("cobalt re…" for Cobalt Research).

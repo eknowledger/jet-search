@@ -750,6 +750,7 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 
 - **The joining word**: typed before a scope's name, `and` or `or` sets how the scopes join; it shows small between the chips.
 - **The offer**: Tab adds the scope, Shift + Tab searches it alone.
+- **Two names at once**: `Health or Half Marathon`, with a scope on or not, offers both; Tab adds them, and the word between them joins every scope.
 - **Where from**: *in Health and Half Marathon*, only the notes in both.
 - **None in both**: the list says *No note is in both Home and Cooking*; Backspace makes it the notes in either.
 

@@ -181,8 +181,8 @@ export type Typed = {
 	hintOthers?: ScopeView[];
 	/** `in:name` or `@name`; `complete` once a space follows it (or it is quoted); `others` share its name. */
 	applied?: { scope: ScopeView; text: string; complete: boolean; others?: ScopeView[]; join?: Join };
-	/** Two names with a joining word between them, before either is a chip: both, joined so. */
-	pair?: { first: ScopeView; second: ScopeView; join: Join; rest: string; at: number; to: number };
+	/** Two names with a joining word between them: both, joined so (beside the scopes on, if any). */
+	pair?: { first: ScopeView; second: ScopeView; join: Join; rest: string; at: number; to: number; lead?: true };
 	/** Where the joining word is in the text (it is tinted, as an operator). */
 	op?: [number, number];
 	/** The suggested (or hinted) scope is on Auto and may apply at once. */
@@ -1141,9 +1141,9 @@ export class JetModal extends Modal {
 				if (!OR_WORD.test(text) || this.meaningState(text).mode !== "words") return null;
 				const t = typedIn(text);
 				// A leading `or` adds to the last chip, unless a scope's name follows it while a scope is on: that
-				// joins the scopes. Two names joined by a word before either is a chip are the scopes' offer.
+				// joins the scopes. Two names joined by a word are the scopes' offer.
 				const last = this.chip && t?.suggest?.join ? null : (this.filters.at(-1) ?? null);
-				return findOr(text, found, last, !this.chip && t?.pair ? [t.pair.at, t.pair.to] : undefined);
+				return findOr(text, found, last, t?.pair ? [t.pair.at, t.pair.to] : undefined);
 			};
 			const found = fs.find(raw);
 			const offered = new Set(this.offerPieces(offerOf(raw, found)));
@@ -1201,7 +1201,7 @@ export class JetModal extends Modal {
 			// A joining word before the name with no chip on: words, nothing applies.
 			const joinWords = !!t.suggest?.join && !current;
 			// Two names joined by a word wait for ⇥, even when one is on Auto.
-			const pairing = !!t.pair && !current;
+			const pairing = !!t.pair;
 			const auto = t.auto && !this.orOffer && !joinWords && !pairing ? (t.suggest?.scope ?? t.hint) : undefined;
 			// The chip's own name is just a word (it is already applied).
 			if (auto && !same(auto) && !this.suppressAuto.has(auto.id)) {
@@ -1226,8 +1226,8 @@ export class JetModal extends Modal {
 			}
 			// The chip's own name is just a word.
 			if (!t.applied && !same(t.suggest?.scope) && !same(t.hint) && !this.orOffer && !joinWords) this.typing = t;
-			// Two names joined by a word, before either is a chip: offered together.
-			else if (t.pair && !current && !this.orOffer) this.typing = { pair: t.pair, ...(t.op ? { op: t.op } : {}) };
+			// Two names joined by a word: offered together, the chip's own name among them too.
+			else if (t.pair && !this.orOffer) this.typing = { pair: t.pair, ...(t.op ? { op: t.op } : {}) };
 		}
 		const shown = this.inputEl.value;
 		const out = [...pending, ...held];
@@ -1517,7 +1517,7 @@ export class JetModal extends Modal {
 		const o = this.orOffer;
 		// The joining word of a scope offer is tinted too.
 		const t = this.typing;
-		const op = t.op && ((this.chip && t.suggest?.join) || (!this.chip && t.pair)) ? [t.op] : [];
+		const op = t.op && ((this.chip && t.suggest?.join) || t.pair) ? [t.op] : [];
 		const at = [...(o?.tints ?? []), ...op];
 		const raw = this.inputEl.value;
 		at.forEach(([from, to], i) => {
@@ -1712,20 +1712,37 @@ export class JetModal extends Modal {
 		return this.entries.some((e) => e.type === "join-empty");
 	}
 
-	/** ⇥ on two names joined by a word: both become chips, joined so. */
+	/**
+	 * ⇥ on two names joined by a word: both become chips, after the scopes on (one already on stays where it
+	 * is), and every scope joins by the word. A joining word before them, with a scope on, is used up too.
+	 */
 	private applyPair(p: NonNullable<Typed["pair"]>): void {
-		this.kept = [p.first];
-		this.chip = p.second;
-		this.choices = [p.second];
+		const on = this.where();
+		const all = this.withPair(p);
+		const chip = all.at(-1) ?? p.second;
+		if (chip.id !== this.chip?.id) this.choices = [chip];
+		this.kept = all.slice(0, -1);
+		this.chip = chip;
 		this.scopeJoin = p.join;
+		const rest = on.length && p.lead ? p.rest.replace(/^(?:and|or)(?:\s+|$)/iu, "") : p.rest;
 		this.widened = null;
 		this.autoUndo = false;
 		this.autoPrev = null;
 		this.chipSelected = false;
 		this.hideCard();
-		this.inputEl.value = p.rest;
-		this.inputEl.setSelectionRange(p.rest.length, p.rest.length);
+		this.inputEl.value = rest;
+		this.inputEl.setSelectionRange(rest.length, rest.length);
 		this.refresh();
+	}
+
+	/**
+	 * The scopes on, then the pair's names not yet on. A name is on when a scope of that name is (the one you
+	 * chose of two that share it).
+	 */
+	private withPair(p: NonNullable<Typed["pair"]>): ScopeView[] {
+		const all = this.where();
+		for (const s of [p.first, p.second]) if (!all.some((x) => x.id === s.id || x.name === s.name)) all.push(s);
+		return all;
 	}
 
 	/** Another scope while one is on: your setting, Add it by default; a recent search adds each it names. */
@@ -1998,6 +2015,17 @@ export class JetModal extends Modal {
 				});
 		};
 		const notes = (n: number): string => `${n.toLocaleString()} note${n === 1 ? "" : "s"}`;
+		/** Scope names in bold, the last two joined by the word, the others by commas. */
+		const bold = (t: HTMLElement, xs: string[], join: string): void =>
+			xs.forEach((x, i) => {
+				if (i) t.appendText(i === xs.length - 1 ? ` ${join} ` : ", ");
+				t.createEl("b", { text: x });
+			});
+		/** How many notes are in all of the scopes. */
+		const together = (t: HTMLElement, ids: string[]): void => {
+			const n = this.host.scopes?.together?.(ids);
+			if (n !== undefined) t.appendText(` · ${notes(n)}`);
+		};
 		b.empty();
 		b.removeClass("is-multi");
 		if (!chip && this.widened) {
@@ -2011,47 +2039,47 @@ export class JetModal extends Modal {
 			t.createEl("b", { text: chip.name });
 			t.appendText(" · Auto");
 			keys([["⌫", "Undo"]]);
+		} else if (this.typing.pair) {
+			// Two names joined by a word: both, after the scopes on (if any), every scope joined by the word.
+			const p = this.typing.pair;
+			const all = this.withPair(p);
+			const added = all.length - this.where().length;
+			const t = head("plus");
+			if (all.length > 2) t.appendText(p.join === "and" ? "Notes in all of " : "Notes in any of ");
+			else t.appendText(p.join === "and" ? "Notes in both " : "Notes in ");
+			bold(
+				t,
+				all.map((x) => x.name),
+				p.join,
+			);
+			if (p.join === "and")
+				together(
+					t,
+					all.map((x) => x.id),
+				);
+			// Both already on: ⇥ only joins them by the word.
+			keys([[this.lab("accept"), added === 2 ? "Add both" : added ? "Add" : "Join"]]);
 		} else if (chip && s && !s.others.length && s.join) {
 			// A joining word before the name: the scopes on and this one, in all of them or in any.
 			const names = [...this.where().map((x) => x.name), s.scope.name];
 			const ids = [...this.where().map((x) => x.id), s.scope.id];
 			const t = head("plus");
-			const bold = (xs: string[], join: string): void =>
-				xs.forEach((x, i) => {
-					if (i) t.appendText(i === xs.length - 1 ? ` ${join} ` : ", ");
-					t.createEl("b", { text: x });
-				});
-			const together = (): void => {
-				const n = this.host.scopes?.together?.(ids);
-				if (n !== undefined) t.appendText(` · ${notes(n)}`);
-			};
 			if (s.join === "and") {
 				t.appendText(names.length === 2 ? "Notes in both " : "Notes in all of ");
-				bold(names, "and");
-				together();
+				bold(t, names, "and");
+				together(t, ids);
 			} else if (names.length === 2) {
 				t.appendText("Add ");
 				t.createEl("b", { text: s.scope.name });
 				t.appendText(" (notes in either)");
 			} else {
 				t.appendText("Notes in any of ");
-				bold(names, "or");
+				bold(t, names, "or");
 			}
 			keys([
 				[this.lab("accept"), "Add"],
 				[this.lab("back"), `Only ${s.scope.name}`],
 			]);
-		} else if (!chip && this.typing.pair) {
-			// Two names joined by a word, before either is a chip.
-			const p = this.typing.pair;
-			const t = head("plus");
-			t.appendText(p.join === "and" ? "Notes in both " : "Notes in ");
-			t.createEl("b", { text: p.first.name });
-			t.appendText(` ${p.join} `);
-			t.createEl("b", { text: p.second.name });
-			const n = p.join === "and" ? this.host.scopes?.together?.([p.first.id, p.second.id]) : undefined;
-			if (n !== undefined) t.appendText(` · ${notes(n)}`);
-			keys([[this.lab("accept"), "Add both"]]);
 		} else if (chip && s && !s.others.length && this.another() === "add") {
 			// A scope named in the text while one is on: ⇥ adds it, ⇧⇥ searches it alone.
 			const t = head("plus");
@@ -2568,6 +2596,8 @@ export class JetModal extends Modal {
 				this.explainPane.cycle(-1);
 				return false;
 			}
+			// Two names joined by a word have one choice: ⇥'s.
+			if (this.typing.pair) return false;
 			// A scope offered while one is on: the other choice than ⇥'s.
 			const s = this.typing.suggest;
 			if (this.chip && s && !s.others.length) {
@@ -2594,6 +2624,11 @@ export class JetModal extends Modal {
 				this.makeChips();
 				return false;
 			}
+			// Two names joined by a word: both scopes, beside the ones on.
+			if (this.typing.pair) {
+				this.applyPair(this.typing.pair);
+				return false;
+			}
 			if (this.fix && !this.typing.suggest) {
 				this.applyFix();
 				return false;
@@ -2613,10 +2648,6 @@ export class JetModal extends Modal {
 					this.applyChip(here.scope, "");
 					return false;
 				}
-			}
-			if (this.typing.pair && !this.chip) {
-				this.applyPair(this.typing.pair);
-				return false;
 			}
 			const s = this.typing.suggest;
 			if (s) {

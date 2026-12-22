@@ -115,8 +115,8 @@ changes: `or` is searched as a word, whatever its case.
 - **Backspace** at the start of the box selects the chip, a second removes it; so does its ×. Recent searches
   keep their chips.
 - No offer for `or` with nothing on one side, a left-out word (`-draft or old`), the same word twice, or `or`
-  inside quotes; `and` between words is a word, as a space already means and. `or` between two scope names,
-  before either is a chip, joins the scopes instead (see [Several scopes in one search](#several-scopes-in-one-search)).
+  inside quotes; `and` between words is a word, as a space already means and. `or` between two scope names joins
+  the scopes instead (see [Several scopes in one search](#several-scopes-in-one-search)).
 
 ### Headings and tags count more
 A word in a note's name, headings or tags weighs more than the same word in its text.
@@ -217,14 +217,17 @@ Cooking…* and the list *in Home or Cooking*. Type a word before the next name 
 - `and Half Marathon` offers *Notes in both Health and Half Marathon*, with how many notes that is; **Tab**
   adds it, and *and* shows between the chips. Only the notes in both are listed.
 - `or Half Marathon` offers *Add Half Marathon (notes in either)*.
-- `Health and Half Marathon` or `Health or Half Marathon` before either is a chip: **Tab** makes both chips
-  at once, joined by the word typed.
+- `Health and Half Marathon` or `Health or Half Marathon`: **Tab** makes both chips at once, joined by the
+  word typed. With a scope already on, both are added beside it, and the word joins every scope (*Notes in
+  any of Cooking, Health or Half Marathon*).
 - One join holds for every scope: the other word for a third scope moves them all to it (*Notes in any of
   Home, Cooking or Finances*). A name that holds the word, such as *Research and Development*, stays whole.
 - **Ctrl / ⌘ + K** on a note offers *Notes in all scopes* or *Notes in any scope* to change it afterwards.
 - When no note is in both, the list says so; **Backspace** goes back to the notes in either.
 
 ![Two scope names joined by or: Tab makes both chips](media/scope-or-tab.webp)
+
+![With a scope on, two more names joined by or: Tab adds both](media/scope-pair-chip-on.webp)
 
 Settings → Jet → Scopes → *When you add another scope* chooses what scopes added without a word keep: the
 notes in any of them (the default) or in all of them. Recent searches keep the join.
