@@ -49,10 +49,7 @@ export class WhatsNewModal extends Modal {
 		if (!now) return;
 
 		const head = body.createDiv({ cls: "jet-wn-head" });
-		const x = head.createEl("button", { cls: "jet-wn-x", attr: { "aria-label": "Close" } });
-		setIcon(x, "x");
-		x.addEventListener("click", () => this.close());
-		const back = head.createEl("button", { cls: "jet-wn-back" });
+		const back = head.createEl("button", { cls: "jet-wn-back clickable-icon" });
 		setIcon(back.createSpan(), "chevron-left");
 		back.appendText("All changes");
 		back.addEventListener("click", () => this.toList());
@@ -65,7 +62,8 @@ export class WhatsNewModal extends Modal {
 		el.setAttr("aria-labelledby", "jet-wn-title");
 
 		const main = body.createDiv({ cls: "jet-wn-main" });
-		this.list = main.createDiv({
+		const side = main.createDiv({ cls: "jet-wn-side" });
+		this.list = side.createDiv({
 			cls: "jet-wn-list",
 			attr: { role: "tree", "aria-label": "Changes, by release" },
 		});
@@ -73,6 +71,18 @@ export class WhatsNewModal extends Modal {
 			cls: "jet-wn-pane",
 			attr: { tabindex: "0", role: "region", "aria-label": "The chosen change" },
 		});
+		// The list's keys, under it, outside what scrolls.
+		const keys = side.createDiv({ cls: "jet-wn-keys" });
+		for (const [k, what] of [
+			["↑↓", "Choose"],
+			["←→", "Open a release"],
+			["↵", "Read"],
+			["Esc", "Close"],
+		] as const) {
+			const s = keys.createSpan();
+			s.createEl("kbd", { text: k });
+			s.appendText(what);
+		}
 		this.list.addEventListener("keydown", (e) => this.onKey(e));
 		this.list.addEventListener("click", (e) => this.onClick(e));
 		this.list.addEventListener("focusin", (e) => {
@@ -88,6 +98,11 @@ export class WhatsNewModal extends Modal {
 		foot.createEl("button", { cls: "jet-wn-done mod-cta", text: "Done" }).addEventListener("click", () =>
 			this.close(),
 		);
+
+		// Last in the window, so the first change, not ×, is where focus starts.
+		const x = body.createEl("button", { cls: "jet-wn-x clickable-icon", attr: { "aria-label": "Close" } });
+		setIcon(x, "x");
+		x.addEventListener("click", () => this.close());
 
 		this.drawList();
 		this.select(this.sel, true);
@@ -153,21 +168,6 @@ export class WhatsNewModal extends Modal {
 			g.createSpan({ cls: "jet-wn-cnt", text: String(r.changes.length), attr: { title: counts(r) } });
 			if (open) r.changes.forEach((c, i) => this.changeRow(ri, i, c, 2));
 		});
-		list.createDiv({ cls: "jet-wn-keys", attr: { role: "presentation" } }).append(
-			...(
-				[
-					["↑↓", "Choose"],
-					["←→", "Open a release"],
-					["↵", "Read"],
-					["Esc", "Close"],
-				] as const
-			).map(([k, what]) => {
-				const s = createSpan();
-				s.createEl("kbd", { text: k });
-				s.appendText(what);
-				return s;
-			}),
-		);
 		list.scrollTop = top;
 		this.mark();
 		if (focused) this.row(this.sel)?.focus({ preventScroll: true });

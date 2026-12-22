@@ -3986,6 +3986,7 @@ table.jet-set-keys {
 	display: none;
 }
 .modal.jet-wn {
+	position: relative;
 	width: min(800px, 94vw);
 	height: min(640px, 88vh);
 	padding: 0;
@@ -4067,10 +4068,17 @@ table.jet-set-keys {
 	grid-template-columns: 236px minmax(0, 1fr);
 	border-top: 1px solid var(--background-modifier-border);
 }
+.jet-wn-side {
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	border-right: 1px solid var(--background-modifier-border);
+}
 .jet-wn-list {
+	flex: 1;
+	min-height: 0;
 	overflow: auto;
 	padding: 8px 6px 10px;
-	border-right: 1px solid var(--background-modifier-border);
 	display: flex;
 	flex-direction: column;
 }
@@ -4172,8 +4180,8 @@ table.jet-set-keys {
 	padding-left: 26px;
 }
 .jet-wn-keys {
-	margin-top: auto;
-	padding: 12px 10px 2px;
+	flex: none;
+	padding: 8px 16px 10px;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px 10px;
@@ -4272,8 +4280,10 @@ table.jet-set-keys {
 .jet-wn.is-narrow .jet-wn-main {
 	grid-template-columns: minmax(0, 1fr);
 }
-.jet-wn.is-narrow .jet-wn-list {
+.jet-wn.is-narrow .jet-wn-side {
 	border-right: 0;
+}
+.jet-wn.is-narrow .jet-wn-list {
 	padding: 6px 6px 10px;
 }
 .jet-wn.is-narrow .jet-wn-row {
@@ -4307,7 +4317,7 @@ table.jet-set-keys {
 .jet-wn.is-narrow .jet-wn-keys,
 .jet-wn.is-narrow .jet-wn-full,
 .jet-wn.is-narrow:not(.is-pane) .jet-wn-pane,
-.jet-wn.is-pane .jet-wn-list,
+.jet-wn.is-pane .jet-wn-side,
 .jet-wn.is-pane .jet-wn-tile,
 .jet-wn.is-pane .jet-wn-ttl {
 	display: none;
