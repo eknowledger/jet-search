@@ -753,6 +753,13 @@ The text of every change is part of Jet, read from its changelog when it is buil
 
 ![What's new: a change across the window, and the map of every release over it](media/whats-new.webp)
 
+### Recordings and screenshots
+A change can have a recording or screenshots (▶ or a picture by its name in the map). They are not part of Jet, to keep it small: opening What's new downloads the installed release's from its page on GitHub, all at once, in the background; an earlier release's download when you open it in the map or come to one of its changes. Nothing waits for them. Until a file lands, its place shows its size; then the recording plays, muted and looping. Pause holds it where it is. When the system asks for reduced motion, a recording shows its first frame and a play button instead. A change with more than one file has *‹ 1 of 2 ›* under it.
+
+What was downloaded is kept on this device, outside the vault, so opening What's new again downloads nothing; at the next update it is removed. Offline, or when a download fails, the change says the recording could not be loaded, with *Retry*, and its text is still there. Nothing is downloaded when Obsidian starts, while you search, or unless What's new is opened.
+
+![A change's recordings: the first of two, playing](media/ref-whats-new-media.webp)
+
 On a narrow window the map takes the whole window, each change with its sentence, and the buttons keep their icons.
 
 ## Themes

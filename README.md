@@ -154,7 +154,7 @@ Tap **Shift** twice, or run **Jet Search: Search notes** and give it any hotkey 
 
 The first time, Jet builds its index in the background (seconds for a few hundred notes). It is useful before it finishes, because names match straight away.
 
-**Jet Search: What's new** shows each release's changes in a window of their own, the installed release first, each with its section of the guide where it has one. It is also on the Version card in Settings → Advanced.
+**Jet Search: What's new** shows each release's changes in a window of their own, the installed release first, with their recordings and screenshots, downloaded when you open it, and each change's section of the guide where it has one. It is also on the Version card in Settings → Advanced.
 
 | Key | Does |
 |---|---|
@@ -238,14 +238,15 @@ Names match on a separate, smaller index: 0.035 ms at 1,000 notes, 0.26 ms at 10
 ## Privacy, network use and storage
 
 - **No telemetry, no ads, no accounts, no payments.** Jet is free and open source.
-- **Network.** Jet works fully offline. It downloads only when you ask, and asks first:
-  - turning on **Search by meaning** downloads its model (about 31 MB, once) from Hugging Face (`minishlab/potion-base-8M`, a pinned revision). To avoid the network, choose **Use files...** in the settings and give Jet the two model files yourself.
-  - turning on **Search text in scans and images** downloads the OCR engines, models and the language files you choose (about 24 MB for English, 38 MB where the GPU cannot compute in half precision) from [jet-search-packs](https://github.com/eknowledger/jet-search-packs).
+- **Network.** Jet works fully offline. It downloads only in three cases:
+  - turning on **Search by meaning** downloads its model (about 31 MB, once) from Hugging Face (`minishlab/potion-base-8M`, a pinned revision), after you confirm. To avoid the network, choose **Use files...** in the settings and give Jet the two model files yourself.
+  - turning on **Search text in scans and images** downloads the OCR engines, models and the language files you choose (about 24 MB for English, 38 MB where the GPU cannot compute in half precision) from [jet-search-packs](https://github.com/eknowledger/jet-search-packs), after you confirm.
+  - opening **What's new** downloads the installed release's recordings and screenshots from that release's page on GitHub, in the background, and opening an earlier release in it downloads that release's (up to about 0.9 MB each). Nothing is downloaded when Obsidian starts, while you search, or unless What's new is opened.
 
-  Every downloaded file is checked against a SHA-256 in Jet's code. Your notes and files are never sent anywhere.
+  The model and OCR files are checked against a SHA-256 in Jet's code; What's new's files come from the same release pages as the plugin, and are checked by their size. Your notes and files are never sent anywhere.
 - **Reporting.** Jet makes no request when you report a problem. *Open on GitHub* only opens your browser at a new issue page with the form filled in, and you press Submit. The report holds no note names or search text unless you tick them.
 - **Files outside your vault.** Jet reads none. **Use files...** reads only the two model files you pick. On macOS, a file stored online only (in iCloud Drive, for example) is never downloaded by Jet: it waits until it is on the device. On Windows, online-only files have not been tested.
-- **Storage.** The notes index, the files index and the vectors live in your browser's IndexedDB on your device, one database per vault, outside the vault. The packed model (about 8 MB) and the OCR packs are kept in Jet's plugin folder. You can clear the indexes or remove the model from Jet's settings.
+- **Storage.** The notes index, the files index and the vectors live in your browser's IndexedDB on your device, one database per vault, outside the vault. What's new keeps the recordings and screenshots it downloaded there too, and removes them at the next update. The packed model (about 8 MB) and the OCR packs are kept in Jet's plugin folder. You can clear the indexes or remove the model from Jet's settings.
 
 ## Platforms
 

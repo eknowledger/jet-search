@@ -714,6 +714,41 @@ The command *What's new*, then → twice: 0.9.0's *Files*, across the window.
 | 4 | **The change shown** | ↑ ↓ move without changing the change; Enter or a click shows a change and closes the map. |
 | 5 | **Keys** | The map's keys. **L** or Esc closes it without moving. |
 
+### A change's recordings
+
+0.3.0 opened in What's new, and *Scopes* chosen: the first of its two recordings, playing.
+
+![A change's recordings](media/ref-whats-new-media.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Has a recording** | A change with a recording; a picture marks one with screenshots. |
+| 2 | **The recording** | Downloaded from the release when the window, or the release in it, is opened, and kept on this device. It plays by itself, muted, unless the system asks for reduced motion. |
+| 3 | **Pause** | Pauses the recording where it is; Play goes on. |
+| 4 | **Size** | How much it downloads. |
+| 5 | **1 of 2** | The change's other recordings and screenshots. |
+
+### A recording on its way
+
+0.6.0 opened, before its files have landed.
+
+![A recording on its way](media/ref-whats-new-loading.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **On its way** | Its place, at the recording's own size, with what it is and how big; the text above is there at once. |
+
+### A recording that could not be loaded
+
+0.6.0 opened while its files could not be downloaded.
+
+![A recording that could not be loaded](media/ref-whats-new-failed.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Couldn't load** | Offline, or when the download fails: the text still says what changed. |
+| 2 | **Retry** | Downloads it again. |
+
 ---
 
 ## Configurations
