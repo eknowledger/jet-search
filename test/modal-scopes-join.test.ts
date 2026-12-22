@@ -285,10 +285,10 @@ describe("two scope names joined by or, chosen with ⇥", () => {
 		typeKeys(m, "Health or Half");
 		expect(hint()).toBe("⇥Either Health or Half");
 		typeKeys(m, " Marathon");
-		// The scopes offer both names, the or tinted as their joining word.
+		// The scopes offer both names; no either-or offer is left, so the one tint is the scopes' joining word.
 		expect(banner()).toBe("Notes in Health or Half Marathon");
-		expect(document.querySelectorAll(".jet-tint:not(.is-hidden)").length).toBe(1);
 		expect(hint()).toBe("");
+		expect(document.querySelectorAll(".jet-tint:not(.is-hidden)").length).toBe(1);
 		press(m, "Tab");
 		expect(row()).toEqual(["Health", "or", "Half Marathon"]);
 		expect(m.inputEl.value).toBe("");
@@ -363,6 +363,20 @@ describe("two scope names joined by or, chosen with ⇥", () => {
 			expect(row()).toEqual(["Health", "or", "Half Marathon"]);
 			expect(m.inputEl.value.trim()).toBe(rest.trim());
 			expect(asked.at(-1)).toEqual({ text: rest.trim(), scope: ["health", "hm"] });
+			document.body.replaceChildren();
+		}
+	});
+
+	it("after a filter that became a chip, the same chips", () => {
+		for (const enter of [typeKeys, type]) {
+			const { m, asked } = setup();
+			enter(m, "#run Health or Half Marathon");
+			press(m, "Tab");
+			expect(row()).toEqual(["Health", "or", "Half Marathon"]);
+			expect(m.inputEl.value).toBe("");
+			type(m, "pace");
+			expect(asked.at(-1)).toEqual({ text: "pace", scope: ["health", "hm"] });
+			expect($(".jet-fchip")?.textContent).toContain("run");
 			document.body.replaceChildren();
 		}
 	});
