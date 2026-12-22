@@ -51,10 +51,10 @@ import { OcrRun } from "./files/ocr/run";
 import { IMAGE_EXTENSIONS } from "./files/readers/exts";
 import { whereIds } from "./scopes/where";
 import { PinKeeper } from "./pins/keeper";
+import { pinsHost } from "./pins/host-pins";
 import { openLink } from "./open-link";
 import { WhatsNewModal } from "./whats-new/dialog";
 import { releases } from "./whats-new/notes";
-import { pinsHost } from "./pins/host-pins";
 
 /** The first build starts this long after the layout is ready, the first time (within 5 s). */
 const FIRST_BUILD_DELAY_MS = 3000;
@@ -420,7 +420,17 @@ export default class JetSearchPlugin extends Plugin {
 	/** What's new: every release's changes, built only now. */
 	whatsNew(): void {
 		this.whatsNewWindow?.close();
-		this.whatsNewWindow = new WhatsNewModal(this.app, { open: openLink }, releases());
+		const w = new WhatsNewModal(
+			this.app,
+			{
+				open: openLink,
+				closed: () => {
+					if (this.whatsNewWindow === w) this.whatsNewWindow = null;
+				},
+			},
+			releases(),
+		);
+		this.whatsNewWindow = w;
 		this.whatsNewWindow.open();
 	}
 

@@ -209,6 +209,33 @@ describe("What's new: the window", () => {
 		expect(names()).toHaveLength(5);
 	});
 
+	it("leaves a key with Ctrl, ⌘ or Alt to others, and Tab on a wide window to the browser", () => {
+		const { list, selected } = open();
+		list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", metaKey: true, bubbles: true }));
+		list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", ctrlKey: true, bubbles: true }));
+		list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true }));
+		expect(selected()).toBe("Pins");
+		const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+		list.dispatchEvent(tab);
+		expect(tab.defaultPrevented).toBe(false);
+	});
+
+	it("closes with Esc", () => {
+		const { m } = open();
+		m.scope.press("Escape");
+		expect(m.isOpen).toBe(false);
+	});
+
+	it("is a dialog named by its title, and a row's sentence is read once, as its description", () => {
+		const { el, rows } = open();
+		expect(el.getAttribute("role")).toBe("dialog");
+		expect(el.getAttribute("aria-modal")).toBe("true");
+		expect(el.querySelector(`#${el.getAttribute("aria-labelledby")}`)?.textContent).toBe(
+			"What's new in Jet Search",
+		);
+		expect(rows()[0]?.querySelector(".jet-wn-rs")?.getAttribute("aria-hidden")).toBe("true");
+	});
+
 	it("marks the rows as a tree, and does not read the change aloud on every move", () => {
 		const { list, pane, rows } = open();
 		expect(list.getAttribute("role")).toBe("tree");
@@ -236,12 +263,14 @@ describe("What's new: the footer", () => {
 		expect(m.isOpen).toBe(false);
 	});
 
-	it("closes with Done, and lets go of what it drew", () => {
-		const { m, el } = open();
+	it("closes with Done, lets go of what it drew, and says it closed", () => {
+		const h = { ...host(), closed: vi.fn() };
+		const { m, el } = open(h);
 		el.querySelector<HTMLElement>(".jet-wn-done")?.click();
 		expect(m.isOpen).toBe(false);
 		expect(m.contentEl.childElementCount).toBe(0);
 		expect(observed).toHaveLength(0);
+		expect(h.closed).toHaveBeenCalledOnce();
 	});
 });
 

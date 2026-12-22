@@ -4300,7 +4300,8 @@ table.jet-set-keys {
 .jet-wn.is-narrow .jet-wn-row[aria-selected="true"] {
 	background: none;
 }
-.jet-wn.is-narrow .jet-wn-row[aria-selected="true"]:hover {
+.jet-wn.is-narrow .jet-wn-row[aria-selected="true"]:hover,
+.jet-wn.is-narrow .jet-wn-row:active {
 	background: var(--background-modifier-hover);
 }
 .jet-wn.is-narrow .jet-wn-keys,
@@ -4428,4 +4429,12 @@ body.is-mobile .jet-qa-prev {
 
 body.is-mobile .jet-qa-slots {
 	margin-top: 0;
+}
+/* What's new fills a phone's screen. */
+body.is-phone .modal.jet-wn {
+	width: 100vw;
+	height: 100%;
+	max-width: none;
+	max-height: none;
+	border-radius: 0;
 }

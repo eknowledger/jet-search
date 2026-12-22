@@ -15,6 +15,8 @@ const NARROW = 560;
 export type WhatsNewHost = {
 	/** Open a web page in the browser. */
 	open(url: string): void;
+	/** The window closed: what it holds can go. */
+	closed?(): void;
 };
 
 const KINDS: readonly ChangeKind[] = ["New", "Changed", "Fixed"];
@@ -58,6 +60,8 @@ export class WhatsNewModal extends Modal {
 		const t = head.createDiv({ cls: "jet-wn-ttl" });
 		t.createDiv({ cls: "jet-wn-title", text: "What's new in Jet Search", attr: { id: "jet-wn-title" } });
 		t.createDiv({ cls: "jet-wn-sub", text: `${now.version} · ${dateText(now.date)}` });
+		el.setAttr("role", "dialog");
+		el.setAttr("aria-modal", "true");
 		el.setAttr("aria-labelledby", "jet-wn-title");
 
 		const main = body.createDiv({ cls: "jet-wn-main" });
@@ -101,6 +105,7 @@ export class WhatsNewModal extends Modal {
 		this.observer?.disconnect();
 		this.observer = null;
 		this.contentEl.empty();
+		this.host.closed?.();
 	}
 
 	private get narrow(): boolean {
@@ -184,7 +189,8 @@ export class WhatsNewModal extends Modal {
 		row.createSpan({ cls: "jet-wn-gl" });
 		const rt = row.createSpan({ cls: "jet-wn-rt" });
 		rt.createSpan({ cls: "jet-wn-rn", text: c.name });
-		appendInline(rt.createSpan({ cls: "jet-wn-rs" }), c.sentence);
+		// Shown on a narrow window only; a screen reader has it as the row's description.
+		appendInline(rt.createSpan({ cls: "jet-wn-rs", attr: { "aria-hidden": "true" } }), c.sentence);
 		setIcon(row.createSpan({ cls: "jet-wn-chev" }), "chevron-right");
 	}
 
@@ -223,9 +229,14 @@ export class WhatsNewModal extends Modal {
 		else this.opened.delete(ri);
 		this.drawList();
 		this.drawPane();
+		// An opened release comes to the top of the list, so its changes are in view.
+		const g = open ? this.row(`g${ri}`) : null;
+		if (g) this.list.scrollTop += g.getBoundingClientRect().top - this.list.getBoundingClientRect().top - 8;
 	}
 
 	private onKey(e: KeyboardEvent): void {
+		// A key with Ctrl, ⌘ or Alt is not the list's.
+		if (e.ctrlKey || e.metaKey || e.altKey) return;
 		const all = this.rows();
 		const i = all.findIndex((r) => r.dataset.key === this.sel);
 		const group = this.sel.startsWith("g");
