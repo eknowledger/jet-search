@@ -285,6 +285,21 @@ Memory was measured in two ways, and neither gives a clean comparison, so the RE
 
 Jet's index lives in a worker, whose heap could not be read from outside, so Jet's row shows the page only. Omnisearch's index is in the page: 168 MB over the baseline at 10,000 notes.
 
+## What's new: what it costs
+
+What's new carries every release's text from the changelog in `main.js`, so the file Obsidian reads at every start grew: from 1,141,950 to 1,166,837 bytes (+25 KB, 2.2%), of which about 18 KB is the text, kept as one string until the window opens. Measured in the demo lab (239 notes, Obsidian 1.13.7, Electron 43) against the build before it, in 8 sessions, each a fresh Obsidian for every load in the order A B B A or B A A B; the t is paired over the sessions, and the 95th percentile is over every value of that build.
+
+| Measure | Before (ms) | With What's new (ms) | Δ mean | 95% CI of Δ | paired t | 95th percentile before | 95th percentile after |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Obsidian start, until the workspace is ready | 331.9 | 324.6 | −7.3 | −13.1 to −1.4 | −2.95 | 357.5 | 337.4 |
+| Obsidian start, until Jet is loaded | 249.5 | 242.5 | −7.0 | −11.9 to −2.2 | −3.41 | 263.8 | 254.5 |
+| Turning Jet on (read main.js, evaluate it, onload) | 17.09 | 17.31 | +0.21 | −0.28 to +0.70 | +1.02 | 21.7 | 21.0 |
+| Opening Jet's window | 22.66 | 22.52 | −0.14 | −0.65 to +0.37 | −0.65 | 54.6 | 54.9 |
+| A keystroke, until it is on screen | 24.85 | 25.23 | +0.38 | −0.06 to +0.82 | +2.02 | 45.9 | 45.9 |
+| A keystroke's handler | 2.06 | 2.07 | +0.01 | −0.01 to +0.04 | +1.17 | 3.4 | 3.5 |
+
+None of it is a cost. Turning Jet on, which reads and evaluates the larger file, is the same within 0.5 ms. Obsidian's start came out 7 ms quicker with the larger file, which the change cannot cause (it only adds bytes): the order of the launches moves this lab's start by that much. The window and typing do not run any of What's new's code.
+
 ## Files: search inside PDFs, Office files, scans and images
 
 Files is new in 0.9.0 and off by default. In Obsidian, the other way to search inside such files is Omnisearch with its companion plugin Text Extractor, which reads PDFs, images and Office files for it. Obsidian Search looks inside notes and canvases only, and finds other files by their name: typed with words from inside the PDFs, Word and Excel files below, it listed nothing for any of 90 searches (the same window found the notes for words from notes).
