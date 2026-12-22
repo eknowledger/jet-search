@@ -1,0 +1,208 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "obsidian";
+import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
+import { edit } from "./box";
+
+const item = (path: string): Entry => ({
+	type: "item",
+	path,
+	title: path,
+	titleRanges: [],
+	folder: "",
+	excerpt: "",
+	excerptRanges: [],
+});
+
+/** A host whose list is two recent notes with nothing typed, and three results for any text. */
+const fakeHost = (
+	row: { version: string; line: string } | null = {
+		version: "Jet 0.10",
+		line: "Pins, a wrong first letter, and 5 more",
+	},
+) => {
+	const opened: string[] = [];
+	const offer: string[] = [];
+	let paints: Array<(e: Entry[]) => void> = [];
+	const host: ModalHost = {
+		placeholder: "Search notes…",
+		list: (text, paint) => {
+			paints.push(paint);
+			paint(
+				text
+					? [
+							{ type: "header", label: "Titles", count: 3 },
+							item("Kitchen.md"),
+							item("Knife.md"),
+							item("List.md"),
+						]
+					: [{ type: "header", label: "Past week" }, item("Shopping.md"), item("Budget.md")],
+			);
+		},
+		open: (p) => opened.push(p),
+		hints: () => [
+			["↵", "Open"],
+			["↑↓", "Choose"],
+			["Esc", "Close"],
+		],
+		closed: () => {},
+		previewOn: () => false,
+		setPreviewOn: () => {},
+		copyLink: () => {},
+		insertLink: () => {},
+		whatsNewRow: () => row,
+		whatsNew: (what) => offer.push(what),
+	};
+	const later = (e: Entry[]): void => {
+		const p = paints.at(-1);
+		paints = [];
+		p?.(e);
+	};
+	return { host, opened, offer, later };
+};
+const press = (m: JetModal, key: string) =>
+	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, []);
+const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
+const type = (m: JetModal, text: string): void => edit(m, text);
+const footer = (): string => $(".jet-ft")?.textContent ?? "";
+
+describe("What's new: the row at the top of Jet's list", () => {
+	afterEach(() => document.body.replaceChildren());
+
+	it("shows the new version and its first changes above the list, with nothing typed and while searching", () => {
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		const row = $(".jet-wnr");
+		expect(row?.textContent).toBe("Jet 0.10 · Pins, a wrong first letter, and 5 more");
+		expect(row?.querySelector("b")?.textContent).toBe("Jet 0.10");
+		// Above the list's scroll area, not one of its rows.
+		expect(m.modalEl.querySelector(".jet-list")?.contains(row ?? null)).toBe(false);
+		type(m, "kitchen");
+		expect($(".jet-wnr")).not.toBeNull();
+		m.close();
+	});
+
+	it("is not there when the host has no offer", () => {
+		const { host } = fakeHost(null);
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		expect($(".jet-wnr")).toBeNull();
+		m.close();
+	});
+
+	it("leaves the selection on the first result, so Enter opens it as always", () => {
+		const { host, opened, offer } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(false);
+		expect($(".jet-row.is-selected")).not.toBeNull();
+		press(m, "Enter");
+		expect(opened).toEqual(["Shopping.md"]);
+		expect(offer).toEqual([]);
+	});
+
+	it("is reached with ↑ from the first result, says ↵ What's new, and Enter opens What's new and closes Jet", () => {
+		const { host, opened, offer } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		press(m, "ArrowUp");
+		const row = $(".jet-wnr");
+		expect(row?.hasClass("is-selected")).toBe(true);
+		expect($(".jet-row.is-selected")).toBeNull();
+		expect(m.box.view.contentDOM.getAttribute("aria-activedescendant")).toBe(row?.id);
+		expect(footer()).toContain("What's new");
+		press(m, "Enter");
+		expect(offer).toEqual(["open"]);
+		expect(opened).toEqual([]);
+		expect(m.modalEl.isConnected).toBe(false);
+	});
+
+	it("goes back to the first result with ↓, and to the last with ↑", () => {
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "kitchen");
+		press(m, "ArrowUp");
+		press(m, "ArrowDown");
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(false);
+		expect(document.querySelectorAll(".jet-row")[0]?.hasClass("is-selected")).toBe(true);
+		press(m, "ArrowUp");
+		press(m, "ArrowUp");
+		expect(document.querySelectorAll(".jet-row")[2]?.hasClass("is-selected")).toBe(true);
+		expect(footer()).not.toContain("What's new");
+		m.close();
+	});
+
+	it("stays selected when the same search paints again, and lets go when the search changes", () => {
+		const { host, later } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "kitchen");
+		press(m, "ArrowUp");
+		later([
+			{ type: "header", label: "Titles", count: 4 },
+			item("Kitchen.md"),
+			item("Knife.md"),
+			item("List.md"),
+			item("Lamp.md"),
+		]);
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(true);
+		expect($(".jet-row.is-selected")).toBeNull();
+		type(m, "kitchen r");
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(false);
+		expect(document.querySelectorAll(".jet-row")[0]?.hasClass("is-selected")).toBe(true);
+		m.close();
+	});
+
+	it("opens What's new when clicked, and × hides it without opening anything", () => {
+		const a = fakeHost();
+		const m = new JetModal(new App() as never, a.host);
+		m.open();
+		$(".jet-wnr .jet-wnr-x")?.click();
+		expect(a.offer).toEqual(["hide"]);
+		expect($(".jet-wnr")).toBeNull();
+		expect(document.querySelectorAll(".jet-row")[0]?.hasClass("is-selected")).toBe(true);
+		m.close();
+		const b = fakeHost();
+		const m2 = new JetModal(new App() as never, b.host);
+		m2.open();
+		$(".jet-wnr")?.click();
+		expect(b.offer).toEqual(["open"]);
+		expect(m2.modalEl.isConnected).toBe(false);
+	});
+
+	it("hides with × while selected, and the selection goes back to the first result", () => {
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		press(m, "ArrowUp");
+		$(".jet-wnr .jet-wnr-x")?.click();
+		expect(document.querySelectorAll(".jet-row")[0]?.hasClass("is-selected")).toBe(true);
+		expect(m.box.view.contentDOM.getAttribute("aria-activedescendant")).not.toBe("jet-wn-offer");
+		m.close();
+	});
+
+	it("is an option of its own list for screen readers, named with its words, × named as what it does", () => {
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		const row = $(".jet-wnr");
+		expect(row?.getAttribute("role")).toBe("option");
+		expect(row?.parentElement?.getAttribute("role")).toBe("listbox");
+		expect(row?.getAttribute("aria-label")).toBe("What's new in Jet 0.10: Pins, a wrong first letter, and 5 more");
+		expect($(".jet-wnr-x")?.getAttribute("aria-label")).toBe("Hide until the next update");
+		expect(m.box.view.contentDOM.getAttribute("aria-controls")).toBe("jet-list jet-wn-offers");
+		m.close();
+	});
+
+	it("does not touch the list's rows: no row is added, and the first result is still row 0", () => {
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "kitchen");
+		const rows = [...document.querySelectorAll<HTMLElement>(".jet-list > *")].filter((r) => r.isConnected);
+		expect(rows.some((r) => r.hasClass("jet-wnr"))).toBe(false);
+		expect(document.querySelectorAll(".jet-row")[0]?.dataset.index).toBe("1");
+		m.close();
+	});
+});
