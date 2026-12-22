@@ -156,9 +156,8 @@ const markOf = (w: readonly string[]): Mark | null => {
 	const s = w[0] ?? "";
 	if (PERIODS.has(s)) return { p: s as Period };
 	const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/u.exec(s);
-	if (!m) return null;
-	const y = Number(m[1]);
-	if (y < 1000) return null;
+	const y = m ? yearOf(m[1] ?? "") : null;
+	if (!m || y === null) return null;
 	if (m[2] === undefined) return { y };
 	const mo = Number(m[2]);
 	if (mo < 1 || mo > 12) return null;
