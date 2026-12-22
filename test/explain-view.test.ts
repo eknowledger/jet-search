@@ -502,6 +502,28 @@ describe("explaining a note", () => {
 		);
 	});
 
+	it("filters alone with Title only on: the notes they keep are listed, as without it", () => {
+		const tag = { text: "tag #walnut", hidden: "tag" };
+		const c = ctx({ text: "", filters: 2, filterItems: [tag], titleOnly: true });
+		const search = titleOnlyView(c, null);
+		expect([search.tone, search.head]).toEqual(["ok", "No word typed: the notes this filter keeps are listed."]);
+		expect(Object.fromEntries(search.setup).Searched).toBe("by words, note names only");
+		const note = titleOnlyView(c, nc({ shown: "Results", passesFilters: true }));
+		expect([note.tone, note.head]).toEqual(["ok", "Listed: this filter keeps it."]);
+		expect(titleOnlyView(c, nc({ shown: "Results", rank: { pinned: true } })).notes).toEqual([
+			"Pinned: it comes first in its section.",
+		]);
+		// Not listed: the first reason, as before; words typed: Title only is said as before.
+		expect(titleOnlyView(c, nc({ passesFilters: false })).head).toBe(
+			"Left out: your filters do not keep this note.",
+		);
+		const typed = titleOnlyView({ ...c, text: "walnut" }, nc({ shown: "Titles" }));
+		expect([typed.tone, typed.head]).toEqual(["warn", "Title only is on: only note names are searched."]);
+		expect(titleOnlyView({ ...c, text: "walnut" }, null).head).toBe(
+			"Title only is on: only note names are searched.",
+		);
+	});
+
 	it("a listed note Jet has not indexed yet is listed, and says why, not left out", () => {
 		const r0 = () => words("", "Projects/Kiosk rollout.md");
 		const health = { text: "", scoped: true, scopeNames: ["Health"] };

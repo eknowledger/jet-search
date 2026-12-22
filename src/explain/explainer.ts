@@ -154,15 +154,15 @@ export class Explainer {
 					}
 				: {}),
 		};
-		// Names only: the worker's text index is not what the window searched, so it is not asked.
-		if (ctx.titleOnly) return this.titleOnly(req, ctx);
-		await this.d.ensure();
-		if (req.mode === "meaning") await this.d.ensureMeaning?.();
-		const { app, client } = this.d;
 		// As the search applied the pins and lower ranks: a lowered folder the search lies inside ranks normally.
 		const all = req.plain ? null : (this.d.ranks?.() ?? null);
 		const normal = all?.withinNotes(req.narrowed ?? req.inScope) ?? [];
 		const ranks = all?.without(normal) ?? null;
+		// Names only: the worker's text index is not what the window searched, so it is not asked.
+		if (ctx.titleOnly) return this.titleOnly(req, ctx, ranks);
+		await this.d.ensure();
+		if (req.mode === "meaning") await this.d.ensureMeaning?.();
+		const { app, client } = this.d;
 		const reply: ExplainReply = await client.explain({
 			mode: req.mode,
 			text: req.text,
@@ -194,7 +194,7 @@ export class Explainer {
 		return explained(req, build);
 	}
 
-	private titleOnly(req: ExplainRequest, ctx: Context): Explained {
+	private titleOnly(req: ExplainRequest, ctx: Context, ranks: Ranks | null): Explained {
 		const note: NoteContext | null =
 			req.path === null
 				? null
@@ -204,7 +204,8 @@ export class Explainer {
 						inScope: req.inScope ? req.inScope.has(req.path) : null,
 						passesFilters: req.narrowed ? req.narrowed.has(req.path) : null,
 						phrase: null,
-						shown: null,
+						shown: req.shown,
+						...rankOf(ranks, req.path),
 					};
 		return explained(req, (n) => ({
 			search: titleOnlyView(ctx, null, n),

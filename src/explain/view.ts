@@ -520,6 +520,11 @@ export const titleOnlyView = (c: Context, nc: NoteContext | null, n: Namer = rea
 	};
 	// A scope with no note: nothing in it to read the names of, whatever is typed.
 	if (!nc && c.scopeEmpty) return noneInScope(c, n);
+	// Filters beside it and nothing typed: the list is the notes they keep, as without Title only.
+	if (filtersAlone(c)) {
+		if (!nc) return emptyBox(c, n);
+		if (nc.shown) return listedRank({ ...out, ...filteredNote(c, nc, true, n) }, nc, n);
+	}
 	if (!nc) return out;
 	const outside = reasonOut(c, nc, true, true);
 	if (outside) {
