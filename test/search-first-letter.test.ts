@@ -5,6 +5,7 @@ import type { RawNote } from "../src/engine/fields";
 import type { Filter } from "../src/filters/filter";
 import type { Feeder } from "../src/index/feeder";
 import type { Entry } from "../src/modal/jet-modal";
+import { Ranks, type RankLists } from "../src/pins/ranks";
 import { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
 import type { QueryReply, Request } from "../src/worker/protocol";
@@ -19,7 +20,10 @@ const timers = {
 };
 
 /** A vault whose index is a real worker router (no Worker): what Search asks it, it answers. */
-const vault = async (notes: Array<{ path: string; text: string; tags?: string[]; mtime?: number }>) => {
+const vault = async (
+	notes: Array<{ path: string; text: string; tags?: string[]; mtime?: number }>,
+	lists: RankLists | null = null,
+) => {
 	const app = new App();
 	const files = (app.vault as unknown as { files: Map<string, TFile> }).files;
 	const texts = new Map<string, string>();
@@ -45,6 +49,7 @@ const vault = async (notes: Array<{ path: string; text: string; tags?: string[];
 		inLinks: 0,
 	});
 	await router.handle({ op: "batch", notes: notes.map(raw), last: true });
+	if (lists) await router.handle({ op: "ranks", lists });
 	const asked: Array<Extract<Request, { op: "query" }>> = [];
 	const client = {
 		running: true,
@@ -68,7 +73,17 @@ const vault = async (notes: Array<{ path: string; text: string; tags?: string[];
 			: f.kind === "either"
 				? new Set(f.choices.flatMap((c) => ("filter" in c ? [...keeps(c.filter)] : [])))
 				: new Set<string>();
-	const s = new Search(app, client, feeder, () => data, undefined, { notes: keeps });
+	if (lists) data.settings.ranks = lists;
+	const ranks = lists ? Ranks.of(lists) : null;
+	const s = new Search(
+		app,
+		client,
+		feeder,
+		() => data,
+		undefined,
+		{ notes: keeps },
+		() => ranks,
+	);
 	return { s, asked };
 };
 
@@ -197,5 +212,14 @@ describe("a word searched with another first letter, in the list", () => {
 		const [titles] = sections(await settled(s, "itchen renovation", []));
 		expect(titles?.[0]).toBe("Titles");
 		expect(titles?.[1][0]).toBe("Projects/Kitchen Renovation/Kitchen Renovation.md");
+	});
+
+	it("ranks the corrected names and notes by the pins and lower ranks, as for the word typed right", async () => {
+		const lists: RankLists = { pinned: ["Resources/Sharpen a kitchen knife.md"], notes: [], folders: ["Projects"] };
+		const { s } = await vault(NOTES, lists);
+		const typo = sections(await settled(s, "bitchen", []));
+		const right = sections(await settled(s, "kitchen", []));
+		expect(typo[0]?.[1][0]).toBe("Resources/Sharpen a kitchen knife.md");
+		expect(typo.map(([, rows]) => rows)).toEqual(right.map(([, rows]) => rows));
 	});
 });

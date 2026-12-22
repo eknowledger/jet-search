@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu } from "obsidian";
 import type { SearchedPart } from "../src/corrected";
+import { normalizeData } from "../src/data";
+import { pinsHost } from "../src/pins/host-pins";
+import { PinKeeper } from "../src/pins/keeper";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import { withSearched } from "../src/modal/searched";
 
@@ -99,6 +102,63 @@ describe("the Searched for line on the first header", () => {
 			["Try instead", false],
 			["By words", true],
 			["By meaning", false],
+		]);
+	});
+});
+
+/** The host above with pins and lower ranks in force: `pinned` pinned, `lowered` ranked lower by itself. */
+const pinnedHost = (pinned: string[], lowered: string[]): ModalHost => {
+	const data = normalizeData({ settings: { ranksApply: "every" } });
+	const keeper = new PinKeeper({
+		lists: () => data.settings.ranks,
+		save: (l) => (data.settings.ranks = l),
+		send: () => {},
+		reopened: () => {},
+		exists: { file: () => true, folder: () => true },
+	});
+	for (const p of pinned) keeper.pin(p, true);
+	for (const p of lowered) keeper.lowerNote(p, true);
+	const pins = pinsHost({
+		keeper,
+		settings: () => data.settings,
+		notesView: () => keeper.ranks,
+		filesView: () => keeper.ranks,
+		windows: true,
+	});
+	return { ...host(), pins };
+};
+const headLines = (): Array<[string, string | null]> =>
+	[...document.querySelectorAll(".jet-h")].map((h) => [
+		(h.querySelector(".jet-lowl") ?? h.firstElementChild)?.textContent ?? "",
+		h.querySelector(".jet-hfix")?.textContent ?? null,
+	]);
+
+describe("the Searched for line with pins and lower ranks", () => {
+	afterEach(() => document.body.replaceChildren());
+
+	it("stays on the first header, the pinned row first under it, and never on the Ranked lower line", () => {
+		const m = new JetModal(new App() as never, pinnedHost(["Kitchen.md"], ["Budget.md"]));
+		m.open();
+		type(m, "bitchen tiles");
+		expect(headLines()).toEqual([
+			["Titles", "· Searched for kitchen tiles"],
+			["In text", null],
+			["Ranked lower: Budget", null],
+		]);
+		const titles = ["Floor tiles", "Kitchen", "Budget"];
+		const listed = [...document.querySelectorAll(".jet-row")].map((r) =>
+			titles.find((t) => r.textContent?.startsWith(t)),
+		);
+		expect(listed).toEqual(["Floor tiles", "Kitchen", "Budget"]);
+	});
+
+	it("moves to the next section when every row of the first is ranked lower", () => {
+		const m = new JetModal(new App() as never, pinnedHost([], ["Floor tiles.md"]));
+		m.open();
+		type(m, "bitchen tiles");
+		expect(headLines()).toEqual([
+			["In text", "· Searched for kitchen tiles"],
+			["Ranked lower: Floor tiles", null],
 		]);
 	});
 });
