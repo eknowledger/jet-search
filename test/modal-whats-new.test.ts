@@ -117,6 +117,30 @@ describe("What's new: the row at the top of Jet's list", () => {
 		expect(m.modalEl.isConnected).toBe(false);
 	});
 
+	it("lets go when a result is clicked or pointed at, so that result opens, not What's new", () => {
+		const a = fakeHost();
+		const m = new JetModal(new App() as never, a.host);
+		m.open();
+		type(m, "kitchen");
+		press(m, "ArrowUp");
+		(document.querySelectorAll(".jet-row")[2] as HTMLElement).click();
+		expect(a.opened).toEqual(["List.md"]);
+		expect(a.offer).toEqual([]);
+		m.close();
+		const b = fakeHost();
+		const m2 = new JetModal(new App() as never, b.host);
+		m2.open();
+		type(m2, "kitchen");
+		press(m2, "ArrowUp");
+		const row = document.querySelectorAll(".jet-row")[1] as HTMLElement;
+		row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 5, clientY: 5 }));
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(false);
+		expect(footer()).not.toContain("What's new");
+		press(m2, "Enter");
+		expect(b.opened).toEqual(["Knife.md"]);
+		expect(b.offer).toEqual([]);
+	});
+
 	it("goes back to the first result with ↓, and to the last with ↑", () => {
 		const { host } = fakeHost();
 		const m = new JetModal(new App() as never, host);

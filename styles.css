@@ -2776,7 +2776,7 @@ table.jet-set-keys {
 }
 
 /* Too narrow for two panes: the explanation takes the window, and Esc goes back to the list. */
-.jet-modal.is-explaining.is-narrow .jet-list {
+.jet-modal.is-explaining.is-narrow .jet-lcol {
 	display: none;
 }
 

@@ -2761,6 +2761,8 @@ export class JetModal extends Modal {
 	}
 
 	private select(i: number, scroll = true): void {
+		// A result chosen (keys, the pointer, a jump): the row above the list lets go.
+		if (i >= 0 && this.wnSelected) this.selectWhatsNew(false);
 		const prev = this.pool[this.selected];
 		prev?.removeClass("is-selected");
 		prev?.setAttr("aria-selected", "false");

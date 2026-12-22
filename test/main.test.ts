@@ -290,6 +290,19 @@ describe("What's new", () => {
 			plugin.onunload();
 		});
 
+		it("turns the option off from What's new's footer, and offers no such button while it is off", async () => {
+			const { plugin } = await updated();
+			const saved = vi.spyOn(plugin, "saveData").mockResolvedValue();
+			plugin.whatsNew();
+			document.querySelector<HTMLElement>(".jet-wn-tell")?.click();
+			expect(plugin.data.settings.whatsNew).toBe(false);
+			plugin.save.run();
+			expect(saved).toHaveBeenCalled();
+			plugin.whatsNew();
+			expect(document.querySelector(".jet-wn-tell")).toBeNull();
+			plugin.onunload();
+		});
+
 		it("is not offered with the option off", async () => {
 			const { plugin, host } = await updated({ settings: { whatsNew: false } });
 			expect(host.whatsNewRow?.()).toBeNull();

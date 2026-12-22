@@ -19,7 +19,7 @@ export type WhatsNewHost = {
 	open(url: string): void;
 	/** The window closed: what it holds can go. */
 	closed?(): void;
-	/** Don't tell me after updates: the option in the settings, turned off. */
+	/** Don't tell me after updates: the option in the settings, turned off. Absent while it is off. */
 	stopTelling?(): void;
 };
 
