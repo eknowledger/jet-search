@@ -546,6 +546,19 @@ From the command *Report issue*, or Settings → Advanced → *Report issue* →
 
 A search with an either-or chip lists each of its choices with the notes it finds on its own: *Either word: invoice (12 notes) · receipt (9 notes)*.
 
+A word that found nothing and was searched with another first letter reads *bitchen → kitchen*. *The search* tab says *bitchen found nothing as typed, so its first letter was tried: kitchen.*
+
+### Explain, for a word with a wrong first letter
+
+`bitchen`, *Kitchen Renovation* selected, Ctrl / ⌘ + Shift + E.
+
+![Explain, for a word with a wrong first letter](media/ref-explain-first-letter.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **What it was searched as** | The word as typed, then the word Jet searched for; several, most notes first: up to three, then *and 2 more*. |
+| 2 | **A typo of its first letter** | Where the note has it (name, other fields, body), and how it was found. |
+
 ---
 
 ## Configurations
@@ -701,6 +714,18 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 | 2 | **Did you mean** | *status:*, and how many notes have it. |
 | 3 | **Fix** | Tab fixes the key; the value stays. |
 | 4 | **Meanwhile** | Until it is fixed, the text is searched as words. |
+
+### A word with a wrong first letter
+
+`bitchen`, which finds nothing as typed.
+
+![A word with a wrong first letter](media/ref-searched-for.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Searched for** | What Jet searched for instead, on the first section's header, muted. It shows only while a row in the list holds a correction, and goes as soon as the word you type finds something itself; no row moves when it comes or goes. |
+| 2 | **The word it searched for** | The first letter replaced (`bitchen`), missing (`itchen`), extra (`skitchen`) or swapped with the second (`iktchen`), within the word's usual typo budget. The words found as typed stay as typed; a typo near several words names two, then *and 1 more*. |
+| 3 | **Its notes** | Ranked as other typos are, below anything found as typed. Only a word of 4 letters or more that finds nothing in any other way is tried, and not in Chinese, Japanese, Thai, Lao, Khmer, Burmese, Arabic or Hebrew. |
 
 ### When nothing matches
 

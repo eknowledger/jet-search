@@ -80,6 +80,8 @@ else: `bitchen` finds *kitchen*, and the list's header says *Searched for kitche
 
 ![Typos in the text](media/text-typos.webp)
 
+![A wrong first letter, searched for as the word it was meant to be](media/first-letter.webp)
+
 ### Word forms
 `planted` finds *planting* and *plants*: words meet their other forms, in every language Jet stems
 (Settings → Advanced → Word forms).
