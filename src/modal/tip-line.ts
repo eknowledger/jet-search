@@ -2,6 +2,7 @@ import { setIcon } from "obsidian";
 import type { Piece } from "../filters/complete";
 import type { KeyAction } from "../keys/keymap";
 import { mayTip, type Tip, tipAt } from "../help/tip";
+import { NextFrame } from "./next-frame";
 
 /** What the line needs of the window. */
 export type TipIo = {
@@ -13,6 +14,8 @@ export type TipIo = {
 	help(): void;
 	/** A property key your notes use (from what Jet holds). */
 	known: (key: string) => boolean;
+	/** Where the word joining scopes is in the text, while one is offered (read when the tip is drawn). */
+	scopeOp(): readonly [number, number] | null;
 };
 
 /** One run of a tip's words: plain, an operator, in bold, or a key. */
@@ -50,50 +53,107 @@ class Words {
 	}
 }
 
+/** The box as a keystroke (or a move of the caret) left it: the piece at the caret, as the window read it. */
+type Asked = { text: string; caret: number; at: Piece };
+
 /**
  * One muted line above the hint strip: what the piece of syntax at the caret does, ending with the help key.
- * It is made the first time there is a tip (its status line, empty, at the first keystroke). On each keystroke a plain word is told apart first and costs
- * nothing; another piece is looked up, and only the words that changed are written. What it says is read out
- * when the tip is new (another piece, or other words); a value typed on inside the same piece is not read out
- * again. It takes its height from the list's view, so no row moves.
+ * A keystroke only notes the box as it is; the line is drawn in the window's next frame, for the box as the
+ * last keystroke before it left it (one frame however many keystrokes come first), so the keystroke writes
+ * nothing to the page and the frame's own layout takes the new words. While no tip can show and none shows (a
+ * plain word, the piece most typed, told apart by its first letters), no frame is asked for after the first
+ * keystroke's, and a frame asked for an earlier keystroke is given back. The line is made with the first tip;
+ * another piece is looked up, and only the words that changed are written. What it says is read out when the
+ * tip is new (another piece, or other words); a value typed on inside the same piece is not read out again. It
+ * takes its height from the list's view, so no row moves.
  */
 export class TipLine {
 	private el: HTMLElement | null = null;
 	private pieceW: Words | null = null;
 	private saidW: Words | null = null;
 	/**
-	 * Read out politely: what the tip says, when it is new. It is made empty at the first keystroke (nothing is
-	 * made when Jet opens) and never hidden, so a screen reader hears the first tip, and a tip that comes back
-	 * after a plain word.
+	 * Read out politely: what the tip says, when it is new. It is made empty in the first keystroke's frame
+	 * (nothing is made when Jet opens), and says nothing in the frame it is made in, so a screen reader knows it
+	 * is there before it speaks; it is never hidden, so a tip that comes back after a plain word is heard too.
 	 */
 	private sayEl: HTMLElement | null = null;
+	/** What the status line is to say next (null: nothing new), and what it says now. */
+	private toSay: string | null = null;
+	private saying = "";
 	private shown = false;
 	/** The piece last looked up (where it starts, its text and what the tip depends on). */
 	private last: string | null = null;
 	/** What the tip last read out is about: where its piece starts, and its words without the values typed. */
 	private said: string | null = null;
+	/** The box as last noted (null: no tip, it is turned off), and the frame that draws its tip. */
+	private asked: Asked | null = null;
+	private readonly frame: NextFrame;
 
 	constructor(
 		private readonly parent: HTMLElement,
 		/** The line goes right before this (the hint strip). */
 		private readonly before: HTMLElement,
 		private readonly io: TipIo,
-	) {}
+	) {
+		this.frame = new NextFrame(parent.win, () => this.draw());
+	}
 
-	/** The caret is at `caret` in `text`, in the piece `at`; `scopeOp` is where a word joining scopes is. */
-	update(text: string, caret: number, at: Piece, scopeOp: readonly [number, number] | null): void {
-		if (!this.sayEl && text) {
+	/** The caret is at `caret` in `text`, in the piece `at`: the tip follows in the next frame. */
+	update(text: string, caret: number, at: Piece): void {
+		this.ask({ text, caret, at });
+	}
+
+	/** Turned off: no tip; one that shows goes in the next frame. */
+	off(): void {
+		this.ask(null);
+	}
+
+	/** The window closed: nothing more is drawn. */
+	destroy(): void {
+		this.asked = null;
+		this.frame.cancel();
+	}
+
+	private ask(a: Asked | null): void {
+		this.asked = a;
+		// The first keystroke's frame makes the status line, so it is in the page before a tip is read out.
+		if (this.shown || (a && ((!this.sayEl && a.text) || mayTip(a.at.piece, a.text)))) this.frame.request();
+		// Nothing to draw: a frame asked for an earlier keystroke would find nothing either.
+		else this.frame.cancel();
+	}
+
+	/** The frame: the tip for the box as last noted, then what the status line says. */
+	private draw(): void {
+		const fresh = !this.sayEl;
+		if (!this.sayEl) {
 			this.sayEl = createSpan({ cls: "jet-sr jet-tip-say", attr: { role: "status", "aria-live": "polite" } });
 			this.parent.insertBefore(this.sayEl, this.before);
 		}
-		if (!mayTip(at.piece, text)) {
+		this.render();
+		if (this.toSay === null) return;
+		// A status line made in this frame is not heard yet: it says its words from the next.
+		if (fresh) {
+			this.frame.request();
+			return;
+		}
+		this.sayEl?.setText(this.toSay);
+		this.saying = this.toSay;
+		this.toSay = null;
+	}
+
+	/** Shows, changes or hides the tip. */
+	private render(): void {
+		const a = this.asked;
+		if (!a || !mayTip(a.at.piece, a.text)) {
 			this.hide();
 			return;
 		}
+		const scopeOp = this.io.scopeOp();
+		const { at, text } = a;
 		const key = `${at.from}\u0000${at.piece}\u0000${scopeOp ? scopeOp.join(":") : ""}\u0000${text.includes('"') ? text : ""}`;
 		if (key === this.last) return;
 		this.last = key;
-		const tip = tipAt(text, caret, { known: this.io.known, scopeOp }, at);
+		const tip = tipAt(text, a.caret, { known: this.io.known, scopeOp }, at);
 		if (!tip) {
 			this.hide();
 			return;
@@ -113,12 +173,13 @@ export class TipLine {
 	}
 
 	/** No tip: a plain word, nothing typed, or turned off. The next tip is read out. */
-	hide(): void {
+	private hide(): void {
 		this.last = null;
 		this.said = null;
+		// A tip not read out yet is not read out; one read out is taken back.
+		this.toSay = this.saying ? "" : null;
 		if (!this.shown) return;
 		this.el?.addClass("is-hidden");
-		this.sayEl?.setText("");
 		this.shown = false;
 	}
 
@@ -130,9 +191,10 @@ export class TipLine {
 		if (about === this.said) return;
 		this.said = about;
 		const words = (runs: readonly Run[]): string => runs.map((r) => r[1]).join("");
-		this.sayEl?.setText(`${words(piece)} · ${words(said)}`);
+		this.toSay = `${words(piece)} · ${words(said)}`;
 	}
 
+	/** The line, made with the first tip. */
 	private made(): void {
 		if (this.el) return;
 		const el = createDiv({ cls: "jet-tip is-hidden" });

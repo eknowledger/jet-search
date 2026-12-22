@@ -911,6 +911,7 @@ export class JetModal extends Modal {
 		if (this.previewTimer !== null) window.clearTimeout(this.previewTimer);
 		this.preview.destroy();
 		this.explainPane?.close();
+		this.help?.destroy();
 		if (this.cardTimer !== null) window.clearTimeout(this.cardTimer);
 		const [first, ...also] = this.where();
 		this.host.closed(

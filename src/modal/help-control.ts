@@ -231,11 +231,11 @@ export class HelpControl {
 		return this.hint;
 	}
 
-	/** The tip for the piece at the caret (`at`, as the window read it), when it is on. */
+	/** The tip for the piece at the caret (`at`, as the window read it), when it is on: drawn in the next frame. */
 	tipAt(text: string, caret: number, at: Piece): void {
 		const s = this.w.source;
 		if (!s.tip()) {
-			this.tip?.hide();
+			this.tip?.off();
 			return;
 		}
 		// Nothing typed yet (Jet just opened): nothing to make.
@@ -245,7 +245,13 @@ export class HelpControl {
 			key: (a) => this.w.key(a),
 			help: () => this.toggle(),
 			known: (k) => s.known(k),
+			scopeOp: () => this.w.scopeOp(),
 		});
-		this.tip.update(text, caret, at, this.w.scopeOp());
+		this.tip.update(text, caret, at);
+	}
+
+	/** The window closed: a tip waiting for its frame is not drawn. */
+	destroy(): void {
+		this.tip?.destroy();
 	}
 }
