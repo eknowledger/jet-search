@@ -541,7 +541,7 @@ From the command *Report issue*, or Settings → Advanced → *Report issue* →
 | 2 | **The verdict** | Where the note ranks, and whether it holds every word. |
 | 3 | **Where each word is** | For each word, whether the note has it, and where: its name, headings, other fields or body, and as which form. |
 | 4 | **What moved it** | What lifted or lowered the note: how recently it changed, how many notes link to it, and a note that holds only some of the words. |
-| 5 | **How this search was set** | Words or meaning, where, the filters, the order and how many are listed. |
+| 5 | **How this search was set** | Words or meaning, where (several scopes joined as the list takes them, by *or* or by *and*), the filters, the order and how many are listed. |
 | 6 | **Report issue** | Adds this explanation to the report and opens the Report issue window, with the lines marked. |
 
 A search with an either-or chip lists each of its choices with the notes it finds on its own: *Either word: invoice (12 notes) · receipt (9 notes)*.
