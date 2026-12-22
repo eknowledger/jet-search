@@ -546,7 +546,7 @@ From the command *Report issue*, or Settings → Advanced → *Report issue* →
 
 A search with an either-or chip lists each of its choices with the notes it finds on its own: *Either word: invoice (12 notes) · receipt (9 notes)*.
 
-With a scope and nothing typed, *This note* says the selected note is one of the scope's recent notes: *Listed as a recent note in Health: one you opened.*, or *…, by its last edit.*, then *No word typed: the ones you opened last come first, then the ones edited last.* A pinned or lowered note keeps its place there, and says so. A note made while Jet is open says it is listed, and that Jet has not indexed it yet.
+With a scope and nothing typed, *This note* says the selected note is one of the scope's recent notes: *Listed as a recent note in Health: one you opened.*, or *…, by its last edit.*, then *No word typed: the ones you opened last come first, then the ones edited last.* A pinned or lowered note keeps its place there, and says so. A note made while Jet is open says it is listed, and, until Jet has indexed it, that it has not yet.
 
 A word that found nothing and was searched with another first letter reads *bitchen → kitchen*. *The search* tab says *bitchen found nothing as typed, so its first letter was tried: kitchen.*
 
