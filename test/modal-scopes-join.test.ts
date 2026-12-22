@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, type Scope as KeyScope, TFile } from "obsidian";
 import { normalizeData } from "../src/data";
 import { FilterSets } from "../src/filters/sets";
@@ -391,6 +391,16 @@ describe("two scope names joined by or, chosen with ⇥", () => {
 			expect(asked.at(-1)).toEqual({ text: "pace", scope: ["health", "hm"] });
 			document.body.replaceChildren();
 		}
+	});
+
+	it("reads the box's scopes once a key, as it does without an or", () => {
+		const { m, host } = setup();
+		const read = vi.spyOn(host as unknown as { typed: (...a: unknown[]) => unknown }, "typed");
+		type(m, "Health or Half Marathon");
+		expect(read).toHaveBeenCalledTimes(1);
+		read.mockClear();
+		type(m, "Health Half Marathon");
+		expect(read).toHaveBeenCalledTimes(1);
 	});
 
 	it("recalled from Recent searches, the same chips and the same list", () => {
