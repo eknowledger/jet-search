@@ -1,6 +1,7 @@
 import { Modal, Notice, type App } from "obsidian";
 import type JetSearchPlugin from "../main";
 import { refreshStats } from "../index-status";
+import { openLink } from "../open-link";
 import { collect } from "./collect";
 import { issueFacts, issueLink } from "./issue";
 import { trace } from "./trace";
@@ -25,16 +26,6 @@ const copyText = async (text: string): Promise<boolean> => {
 	} catch {
 		return false;
 	}
-};
-
-/**
- * Open a web page in the browser. A link that is clicked is the one way every platform opens (and
- * Obsidian hands to the browser itself); window.open does nothing on desktop Obsidian.
- */
-const openLink = (url: string): void => {
-	const a = activeDocument.body.createEl("a", { attr: { href: url, target: "_blank", rel: "noopener" } });
-	a.click();
-	a.remove();
 };
 
 /**

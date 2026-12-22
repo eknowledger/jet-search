@@ -51,6 +51,9 @@ import { OcrRun } from "./files/ocr/run";
 import { IMAGE_EXTENSIONS } from "./files/readers/exts";
 import { whereIds } from "./scopes/where";
 import { PinKeeper } from "./pins/keeper";
+import { openLink } from "./open-link";
+import { WhatsNewModal } from "./whats-new/dialog";
+import { releases } from "./whats-new/notes";
 import { pinsHost } from "./pins/host-pins";
 
 /** The first build starts this long after the layout is ready, the first time (within 5 s). */
@@ -104,6 +107,8 @@ export default class JetSearchPlugin extends Plugin {
 	private readonly traceIndicator = new TraceIndicator(this);
 	/** The Report issue window, while it is open. */
 	private support: SupportModal | null = null;
+	/** The What's new window, while it is open. */
+	private whatsNewWindow: WhatsNewModal | null = null;
 	/** Files, only while it is on: null means no worker, no database and nothing done on vault events. */
 	files: JetFiles | null = null;
 	/** What Files' window, settings and dialogs ask of the files index (it answers nothing while Files is off). */
@@ -297,6 +302,7 @@ export default class JetSearchPlugin extends Plugin {
 		this.addCommand({ id: "open-in-note", name: "Search in this note", callback: () => this.openInNote() });
 		this.addCommand({ id: "support-info", name: "Report issue", callback: () => this.supportInfo() });
 		this.addCommand({ id: "explain", name: "Explain why a note is found", callback: () => this.explainSearch() });
+		this.addCommand({ id: "whats-new", name: "What's new", callback: () => this.whatsNew() });
 		this.addCommand({
 			id: "skipped-files",
 			name: "Review skipped files",
@@ -378,6 +384,7 @@ export default class JetSearchPlugin extends Plugin {
 		this.modal?.close();
 		this.boxes.destroy();
 		this.support?.close();
+		this.whatsNewWindow?.close();
 		this.feeder.stop();
 		this.stopOcr();
 		this.files?.stop();
@@ -408,6 +415,13 @@ export default class JetSearchPlugin extends Plugin {
 		this.support?.close();
 		this.support = new SupportModal(this.app, this, added);
 		this.support.open();
+	}
+
+	/** What's new: every release's changes, built only now. */
+	whatsNew(): void {
+		this.whatsNewWindow?.close();
+		this.whatsNewWindow = new WhatsNewModal(this.app, { open: openLink }, releases());
+		this.whatsNewWindow.open();
 	}
 
 	/** Every window that holds a leaf (the main one too). */
