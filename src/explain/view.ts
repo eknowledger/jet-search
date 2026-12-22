@@ -1,6 +1,7 @@
 import type { WordFact, WordKind, WordsExplanation } from "../engine/explain";
 import type { MeaningExplanation } from "../meaning/explain";
 import { parseQuery } from "../engine/query";
+import { joinNames } from "../scopes/where";
 
 /**
  * What the window and the report say about a search: plain sentences and small tables made from the
@@ -55,6 +56,8 @@ export type Context = {
 	scoped: boolean;
 	/** The names of the scopes searched in. */
 	scopeNames: string[];
+	/** Several scopes joined by "and": the notes in all of them (else in any). */
+	all?: boolean;
 	filters: number;
 	/** The filters, each as it is said (the title-only switch is not one of them). */
 	filterItems: FilterWords[];
@@ -69,6 +72,8 @@ export type Context = {
 	building: { done: number; total: number } | null;
 	/** Either-or chips: each one's choices, a word as typed or a filter as said. */
 	either?: Array<Array<{ word: string } | { filter: FilterWords }>>;
+	/** The scope holds no note (several: none is in any of them, or in all of them when joined by "and"). */
+	scopeEmpty?: boolean;
 };
 
 export type NoteContext = {
@@ -124,17 +129,17 @@ const fixed = (x: number): string => x.toFixed(2);
 const days = (d: number): string =>
 	d < 1 ? "today" : d < 2 ? "yesterday" : d < 60 ? `${Math.round(d)} days ago` : `${Math.round(d / 30)} months ago`;
 
+/** The scopes searched in, joined the way the list takes them: "Health or Half Marathon", "… and …" for all. */
+const scopesOf = (c: Context, n: Namer): string =>
+	joinNames(
+		c.scopeNames.map((x) => n.scope(x)),
+		c.all,
+	);
+
 /** How the search was set, as lines for the report: the vault's own names only through the namer. */
 const setupOf = (c: Context, n: Namer): Array<[string, string]> => [
 	["Searched", `${c.mode === "words" ? "by words" : "by meaning"}${c.titleOnly ? ", note names only" : ""}`],
-	[
-		"Where",
-		c.scopeNames.length
-			? `in ${list(c.scopeNames.map((x) => n.scope(x)))}`
-			: c.scoped
-				? "in a scope"
-				: "everywhere",
-	],
+	["Where", c.scopeNames.length ? `in ${scopesOf(c, n)}` : c.scoped ? "in a scope" : "everywhere"],
 	["Filters", c.filterItems.length ? c.filterItems.map((f) => n.filter(f)).join(", ") : "none"],
 	["Order", `${orderOf(c)}, top ${c.limit} listed`],
 ];
@@ -222,12 +227,17 @@ const base = (c: Context, n: Namer): Pick<View, "tables" | "notes" | "setup"> =>
 /**
  * Nothing typed, but a scope or filters chose the list: what is listed, in the order the window lists it.
  * A scope alone lists its recents (the notes opened last, then the ones edited last), whatever the sort;
- * filters list the notes they keep in the sort chosen, the last edited first for Best match.
+ * filters list the notes they keep in the sort chosen, the last edited first for Best match. A scope with no
+ * note lists nothing, whatever the filters.
  */
 const emptyBox = (c: Context, n: Namer): View => {
 	const out: View = { tone: "ok", head: "", detail: null, ...base(c, n) };
+	if (c.scopeEmpty) {
+		out.head = noneListed(c, n);
+		return out;
+	}
 	const filters = c.filterItems.length;
-	const scope = c.scopeNames.length ? `in ${list(c.scopeNames.map((x) => n.scope(x)))}` : "in the chosen scope";
+	const scope = c.scopeNames.length ? `in ${scopesOf(c, n)}` : "in the chosen scope";
 	const keep = filters === 1 ? "this filter keeps" : "these filters keep";
 	if (!filters) {
 		out.head = `No word typed: the notes ${scope} are listed.`;
@@ -241,6 +251,19 @@ const emptyBox = (c: Context, n: Namer): View => {
 		? "With no word to rank by, the ones edited last come first."
 		: `In the order you chose: ${c.sort}.`;
 	return out;
+};
+
+/**
+ * Nothing typed in a scope with no note in it, said as the list takes the scopes: none in any of them, or none in
+ * all of them at once.
+ */
+const noneListed = (c: Context, n: Namer): string => {
+	const names = c.scopeNames.map((x) => n.scope(x));
+	const none =
+		names.length < 2
+			? `${names[0] ?? "the chosen scope"} holds no note`
+			: `no note is in ${c.all ? (names.length === 2 ? "both " : "all of ") : ""}${scopesOf(c, n)}`;
+	return `No word typed: ${none}, so nothing is listed.`;
 };
 
 /** The search alone: how it was read, and the rule that decided what is listed. */
@@ -433,6 +456,8 @@ export const titleOnlyView = (c: Context, nc: NoteContext | null, n: Namer = rea
 		tables: [],
 		notes: [],
 	};
+	// Nothing typed in a scope with no note: nothing is listed, whatever Title only would read.
+	if (!nc && c.scopeEmpty && !c.text.trim()) return { ...out, tone: "ok", head: noneListed(c, n), detail: null };
 	if (!nc) return out;
 	const outside = reasonOut(c, nc, true, true);
 	if (outside) {

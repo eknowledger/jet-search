@@ -4,7 +4,7 @@ import { type Filter, filterLabel } from "../filters/filter";
 import { excluder } from "../index/gather";
 import type { Progress } from "../index/feeder";
 import { filterPhrases, quotedPhrases } from "../rank";
-import { whereIds, wireScope, type Where } from "../scopes/where";
+import { whereAll, whereIds, wireScope, type Where } from "../scopes/where";
 import type { JetClient } from "../worker/jet-client";
 import type { EitherWire, ExplainReply } from "../worker/protocol";
 import { hasWords } from "../filters/either";
@@ -126,6 +126,7 @@ export class Explainer {
 			mode: req.mode,
 			scoped: whereIds(req.scope).length > 0,
 			scopeNames: [...(req.scopeNames ?? [])],
+			all: whereAll(req.scope),
 			filters: req.filters.length,
 			filterItems: req.filters.filter((f) => f.kind !== "title").map(filterWords),
 			titleOnly: req.filters.some((f) => f.kind === "title"),
@@ -133,6 +134,8 @@ export class Explainer {
 			byRelevance: req.byRelevance,
 			limit: LIMIT,
 			building: this.d.progress(),
+			// The notes the scope keeps, as joined: none, so nothing typed lists nothing.
+			...(req.inScope?.size === 0 ? { scopeEmpty: true } : {}),
 			// The chips with a word, as the search sent them (a chip of filters only narrowed).
 			...(req.filters.some(hasWords)
 				? {

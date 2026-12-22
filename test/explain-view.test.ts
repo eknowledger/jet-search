@@ -9,6 +9,7 @@ import {
 	realNames,
 	searchView,
 	tagNames,
+	titleOnlyView,
 	viewLines,
 	type NoteContext,
 } from "../src/explain/view";
@@ -133,9 +134,77 @@ describe("explaining a search with nothing typed", () => {
 		expect(set.Order).toBe("opened last first, top 50 listed");
 	});
 
-	it("names every scope searched in", () => {
-		const v = searchView(ctx({ ...health, scopeNames: ["Health", "Half Marathon"] }), words("", null));
-		expect(v.head).toBe("No word typed: the notes in Health and Half Marathon are listed.");
+	it("names every scope searched in, joined the way the list takes them", () => {
+		const two = { ...health, scopeNames: ["Health", "Half Marathon"] };
+		// On together: the notes in any of them.
+		const any = searchView(ctx(two), words("", null));
+		expect(any.head).toBe("No word typed: the notes in Health or Half Marathon are listed.");
+		expect(Object.fromEntries(any.setup).Where).toBe("in Health or Half Marathon");
+		// Joined by and: the notes in all of them.
+		const all = searchView(ctx({ ...two, all: true }), words("", null));
+		expect(all.head).toBe("No word typed: the notes in Health and Half Marathon are listed.");
+		expect(Object.fromEntries(all.setup).Where).toBe("in Health and Half Marathon");
+		const three = ctx({ ...health, scopeNames: ["Health", "Half Marathon", "Walnut"] });
+		expect(searchView(three, words("", null)).head).toBe(
+			"No word typed: the notes in Health, Half Marathon or Walnut are listed.",
+		);
+		expect(searchView({ ...three, all: true }, words("", null)).head).toBe(
+			"No word typed: the notes in Health, Half Marathon and Walnut are listed.",
+		);
+		// With a filter, and with words typed, the same join.
+		const kept = searchView(ctx({ ...two, filters: 1, filterItems: [tag] }), words("", null));
+		expect(kept.head).toBe(
+			"No word typed: the notes in Health or Half Marathon that this filter keeps are listed.",
+		);
+		const typed = searchView(ctx({ ...two, text: "kiosk", all: true }), words("kiosk", null));
+		expect(Object.fromEntries(typed.setup).Where).toBe("in Health and Half Marathon");
+	});
+
+	it("a scope that holds no note: says so, as the search it is, not a warning", () => {
+		const v = searchView(ctx({ ...health, scopeEmpty: true }), words("", null));
+		expect(v.tone).toBe("ok");
+		expect(v.head).toBe("No word typed: Health holds no note, so nothing is listed.");
+		expect(v.detail).toBeNull();
+		expect(v.tables).toEqual([]);
+		// Whatever the filters keep, the scope has nothing to keep.
+		const kept = searchView(ctx({ ...health, scopeEmpty: true, filters: 1, filterItems: [tag] }), words("", null));
+		expect(kept.tone).toBe("ok");
+		expect(kept.head).toBe("No word typed: Health holds no note, so nothing is listed.");
+		// Several scopes: none holds a note, or none is in all of them at once.
+		const two = { ...health, scopeNames: ["Health", "Half Marathon"], scopeEmpty: true };
+		expect(searchView(ctx(two), words("", null)).head).toBe(
+			"No word typed: no note is in Health or Half Marathon, so nothing is listed.",
+		);
+		expect(searchView(ctx({ ...two, all: true }), words("", null)).head).toBe(
+			"No word typed: no note is in both Health and Half Marathon, so nothing is listed.",
+		);
+		const three = ctx({ ...two, scopeNames: ["Health", "Half Marathon", "Walnut"], all: true });
+		expect(searchView(three, words("", null)).head).toBe(
+			"No word typed: no note is in all of Health, Half Marathon and Walnut, so nothing is listed.",
+		);
+		// Kept out of a report.
+		const lines = viewLines(searchView(ctx({ ...health, scopeEmpty: true }), words("", null), tagNames()));
+		expect(lines.join("\n")).toContain("No word typed: scope#1 holds no note, so nothing is listed.");
+		expect(lines.join("\n")).not.toContain("Health");
+	});
+
+	it("a scope that holds no note, Title only on: says so too, not the Title only warning", () => {
+		const empty = ctx({ ...health, scopeEmpty: true, titleOnly: true });
+		const v = titleOnlyView(empty, null);
+		expect(v.tone).toBe("ok");
+		expect(v.head).toBe("No word typed: Health holds no note, so nothing is listed.");
+		expect(v.detail).toBeNull();
+		// Words typed, or a scope with notes: Title only is said as today.
+		const asToday = titleOnlyView({ ...empty, scopeEmpty: false }, null);
+		expect(asToday.tone).toBe("warn");
+		expect(asToday.head).toBe("Title only is on: only note names are searched.");
+		expect(titleOnlyView({ ...empty, text: "walnut" }, null).head).toBe(asToday.head);
+	});
+
+	it("a scope that holds no note, with words typed: as today", () => {
+		const r = words("walnut", () => false);
+		const v = searchView(ctx({ ...health, text: "walnut", scopeEmpty: true }), r);
+		expect(v).toEqual(searchView(ctx({ ...health, text: "walnut" }), r));
 	});
 
 	it("filters alone: the notes they keep, the last edited first, or in the order chosen", () => {

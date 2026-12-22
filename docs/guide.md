@@ -532,6 +532,8 @@ Pick a note with ↑ ↓. Jet says where it ranks, which of your words it holds 
 ### The search
 How each word was read: as typed, as the start of a longer word, as another form of the word, or as a typo, and how many notes each way found. It also says why the list is what it is, for example that 13 notes hold every word, so only those are listed.
 
+With nothing typed and a scope on, it says which notes are listed. Several scopes are named the way the list takes them: *Health or Half Marathon* when it keeps the notes in any of them, *Health and Half Marathon* only when they are joined by *and*. A scope that holds no note is said to hold none, so nothing is listed.
+
 ![The search: how each word was read](media/explain-search.webp)
 
 ### A note I expected

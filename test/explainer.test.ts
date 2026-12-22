@@ -239,6 +239,57 @@ describe("the explainer", () => {
 		expect(tagged).toContain("Filters: tag, edited past 30 days, property, in folder, links to a note");
 	});
 
+	it("joins several scopes the way the list takes them: any of them, or all when joined by and", async () => {
+		const { explainer } = rig(texts);
+		const ask = (scope: ExplainRequest["scope"]) =>
+			explainer.run(
+				req({
+					text: "",
+					scope,
+					scopeNames: ["Health", "Half Marathon"],
+					inScope: new Set(["Projects/Kiosk rollout.md"]),
+				}),
+			);
+		const any = await ask(["health", "hm"]);
+		expect(any.search.head).toBe("No word typed: the notes in Health or Half Marathon are listed.");
+		expect(any.lines(true).join("\n")).toContain("Where: in Health or Half Marathon");
+		const all = await ask({ all: ["health", "hm"] });
+		expect(all.search.head).toBe("No word typed: the notes in Health and Half Marathon are listed.");
+		expect(all.lines(true).join("\n")).toContain("Where: in Health and Half Marathon");
+	});
+
+	it("says a scope that holds no note holds none", async () => {
+		const { explainer } = rig(texts);
+		const x = await explainer.run(
+			req({ text: "", scope: "health", scopeNames: ["Health"], inScope: new Set<string>() }),
+		);
+		expect(x.search.tone).toBe("ok");
+		expect(x.search.head).toBe("No word typed: Health holds no note, so nothing is listed.");
+		// Title only on: the same, not the Title only warning.
+		const title = await explainer.run(
+			req({
+				text: "",
+				scope: "health",
+				scopeNames: ["Health"],
+				filters: [{ kind: "title" }],
+				inScope: new Set<string>(),
+			}),
+		);
+		expect(title.search.tone).toBe("ok");
+		expect(title.search.head).toBe("No word typed: Health holds no note, so nothing is listed.");
+		const both = await explainer.run(
+			req({
+				text: "",
+				scope: { all: ["health", "hm"] },
+				scopeNames: ["Health", "Half Marathon"],
+				inScope: new Set<string>(),
+			}),
+		);
+		expect(both.search.head).toBe(
+			"No word typed: no note is in both Health and Half Marathon, so nothing is listed.",
+		);
+	});
+
 	it("says there is no scope and no filter in so many words", async () => {
 		const { explainer } = rig(texts);
 		const lines = (await explainer.run(req())).lines(false).join("\n");
