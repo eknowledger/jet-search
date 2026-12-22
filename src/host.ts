@@ -64,6 +64,7 @@ import { chooseTab } from "./tabs/choose";
 import { hereOf, tabFacts } from "./tabs/leaves";
 import { type OpenTabs, TabWatch } from "./tabs/watch";
 import { nothingTyped } from "./empty-box";
+import { recentOf } from "./explain/recent";
 
 /** The icon for a note, by its `type` property: email, project, otherwise a page. */
 export const iconOf = (app: App, file: TFile): string => {
@@ -163,6 +164,7 @@ export class JetHost implements ModalHost {
 				path: r.path,
 				name: r.name,
 				shown: r.shown,
+				...recentOf(r, this.data().opened),
 				inScope: scoped ? this.within(r.scope) : null,
 				narrowed: sets.length ? this.within(r.scope, sets) : null,
 				either: wireChips(r.filters.filter(hasWords), (f) => this.filterSets?.notes(f) ?? new Set<string>()),

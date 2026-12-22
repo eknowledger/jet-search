@@ -348,6 +348,86 @@ describe("explaining a note", () => {
 		expect(x.head).toMatch(/^Ranked 1 of/);
 	});
 
+	it("says a row listed under Recent is a recent note of its scope: opened, or edited last", () => {
+		const health = { text: "", scoped: true, scopeNames: ["Health"] };
+		const r = words("", "Projects/Kiosk rollout.md");
+		const v = noteView(ctx(health), r, nc({ shown: "Recent", inScope: true, recent: "opened" }));
+		expect(v.tone).toBe("ok");
+		expect(v.head).toBe("Listed as a recent note in Health: one you opened.");
+		expect(v.detail).toBe("No word typed: the ones you opened last come first, then the ones edited last.");
+		expect(v.tables).toEqual([]);
+		expect(viewLines(v).join(" ")).not.toMatch(/answers|question|not by the text/);
+		const e = noteView(ctx(health), r, nc({ shown: "Recent", inScope: true, recent: "edited" }));
+		expect(e.head).toBe("Listed as a recent note in Health, by its last edit.");
+		// In any of several scopes, or in all of them.
+		const two = ctx({ ...health, scopeNames: ["Health", "Half Marathon"] });
+		expect(noteView(two, r, nc({ shown: "Recent", recent: "opened" })).head).toBe(
+			"Listed as a recent note in Health or Half Marathon: one you opened.",
+		);
+		expect(noteView({ ...two, all: true }, r, nc({ shown: "Recent", recent: "opened" })).head).toBe(
+			"Listed as a recent note in Health and Half Marathon: one you opened.",
+		);
+	});
+
+	it("a pinned or lowered recent note keeps its place among the recents, and says so plainly", () => {
+		const health = { text: "", scoped: true, scopeNames: ["Health"] };
+		const r = words("", "Projects/Kiosk rollout.md");
+		const recent = (over: Parameters<typeof nc>[0], n?: ReturnType<typeof tagNames>) =>
+			noteView(ctx(health), r, nc({ shown: "Recent", inScope: true, recent: "opened", ...over }), n);
+		const pinned = recent({ rank: { pinned: true } });
+		expect(pinned.head).toBe("Listed as a recent note in Health: one you opened.");
+		expect(pinned.notes).toEqual([
+			"Pinned: with nothing typed it keeps its place among the recent notes, and comes first in its section once you search.",
+		]);
+		expect(recent({ rank: { lower: null } }).notes).toEqual([
+			"Ranked lower: with nothing typed it keeps its place among the recent notes, and is listed at the end once you search.",
+		]);
+		expect(recent({ rank: { lower: "Archive" } }).notes).toEqual([
+			"In Archive, ranked lower: with nothing typed it keeps its place among the recent notes, and is listed at the end once you search.",
+		]);
+		// Never the search's own sentence: the recents are not ranked by the pins.
+		expect(viewLines(pinned).join(" ")).not.toMatch(/comes first in its section\.|after every other result/);
+		// The folder's name stays out of a report; what the index says comes after the pin.
+		expect(viewLines(recent({ rank: { lower: "Archive" } }, tagNames())).join(" ")).toContain(
+			"In folder#1, ranked lower",
+		);
+		expect(recent({ rank: { pinned: true }, excluded: true }).notes).toEqual([
+			"Pinned: with nothing typed it keeps its place among the recent notes, and comes first in its section once you search.",
+			"An exclude rule in Jet's settings leaves it out of the index: a search for its words never finds it.",
+		]);
+	});
+
+	it("a listed note Jet has not indexed yet is listed, and says why, not left out", () => {
+		const r0 = () => words("", "Projects/Kiosk rollout.md");
+		const health = { text: "", scoped: true, scopeNames: ["Health"] };
+		const fresh = words("", "Health/New run.md");
+		expect(fresh.kind === "words" && fresh.note?.indexed).toBe(false);
+		const v = noteView(
+			ctx(health),
+			fresh,
+			nc({ name: "New run", shown: "Recent", inScope: true, recent: "opened" }),
+		);
+		expect(v.tone).toBe("ok");
+		expect(v.head).toBe("Listed as a recent note in Health: one you opened.");
+		expect(v.notes).toEqual(["Jet has not indexed it yet: a search for its words finds it once it is indexed."]);
+		// An exclude rule's note listed as recent: listed, the rule said beside it.
+		const x = noteView(ctx(health), r0(), nc({ shown: "Recent", recent: "edited", excluded: true }));
+		expect(x.head).toBe("Listed as a recent note in Health, by its last edit.");
+		expect(x.notes).toEqual([
+			"An exclude rule in Jet's settings leaves it out of the index: a search for its words never finds it.",
+		]);
+		// Listed by its name, with words typed: listed so, and not said to be indexed.
+		const t = noteView(ctx(), words("walnut kiosk", "Health/New run.md"), nc({ shown: "Titles" }));
+		expect(t.head).toBe('Listed under "Titles", not by the text.');
+		// No table of where each word is: the index does not have its text to look in.
+		expect(t.tables).toEqual([]);
+		expect(t.notes).toEqual(["Jet has not indexed it yet: a search for its words finds it once it is indexed."]);
+		// Not listed: still left out for it.
+		expect(noteView(ctx(health), fresh, nc({ name: "New run" })).head).toBe(
+			"Left out: Jet has not indexed this note yet.",
+		);
+	});
+
 	it("says a note below the cut is below it", () => {
 		const r = words("walnut kiosk", "Projects/Walnut kiosk pilot.md");
 		const v = noteView(ctx({ limit: 0 }), { ...r, list: { ...r.list, limit: 0 } }, nc());

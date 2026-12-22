@@ -198,6 +198,81 @@ describe("the explainer", () => {
 		expect(x.note?.detail).toMatch(/10 of 100/);
 	});
 
+	it("says a recent note of the scope, made since the index was read, is listed as one", async () => {
+		const { explainer } = rig(texts);
+		const x = await explainer.run(
+			req({
+				text: "",
+				scope: "health",
+				scopeNames: ["Health"],
+				path: "Health/New run.md",
+				name: "New run",
+				shown: "Recent",
+				recent: "opened",
+				inScope: new Set(["Health/New run.md"]),
+			}),
+		);
+		expect(x.note?.head).toBe("Listed as a recent note in Health: one you opened.");
+		expect(x.note?.notes).toEqual([
+			"Jet has not indexed it yet: a search for its words finds it once it is indexed.",
+		]);
+		expect(x.search.head).toBe("No word typed: the notes in Health are listed.");
+	});
+
+	it("says a pinned recent note of the scope keeps its place, and a lowered folder the scope lies in nothing", async () => {
+		const ranks = Ranks.of({ pinned: ["Projects/Kiosk rollout.md"], notes: [], folders: ["Private"] });
+		const { explainer } = rig(texts, { ranks });
+		const recent = (path: string, inScope: string[]) =>
+			explainer.run(
+				req({
+					text: "",
+					scope: "work",
+					scopeNames: ["Work"],
+					path,
+					name: "",
+					shown: "Recent",
+					recent: "opened",
+					inScope: new Set(inScope),
+				}),
+			);
+		const x = await recent("Projects/Kiosk rollout.md", ["Projects/Kiosk rollout.md"]);
+		expect(x.note?.head).toBe("Listed as a recent note in Work: one you opened.");
+		expect(x.note?.notes).toEqual([
+			"Pinned: with nothing typed it keeps its place among the recent notes, and comes first in its section once you search.",
+		]);
+		// A scope inside the lowered folder ranks its notes normally, as a search in it would.
+		const y = await recent("Private/Kiosk secrets.md", ["Private/Kiosk secrets.md"]);
+		expect(y.note?.notes).toEqual([]);
+		// The lowered folder seen from a wider scope: said so.
+		const z = await recent("Private/Kiosk secrets.md", ["Private/Kiosk secrets.md", "Projects/Kiosk rollout.md"]);
+		expect(z.note?.notes).toEqual([
+			"In Private, ranked lower: with nothing typed it keeps its place among the recent notes, and is listed at the end once you search.",
+		]);
+	});
+
+	it("says a recent note of scopes joined by and is in all of them, of scopes on together in any", async () => {
+		const { explainer } = rig(texts);
+		const ask = (scope: ExplainRequest["scope"]) =>
+			explainer.run(
+				req({
+					text: "",
+					scope,
+					scopeNames: ["Health", "Half Marathon"],
+					path: "Projects/Kiosk rollout.md",
+					name: "Kiosk rollout",
+					shown: "Recent",
+					recent: "edited",
+					inScope: new Set(["Projects/Kiosk rollout.md"]),
+				}),
+			);
+		expect((await ask(["health", "hm"])).note?.head).toBe(
+			"Listed as a recent note in Health or Half Marathon, by its last edit.",
+		);
+		expect((await ask({ all: ["health", "hm"] })).note?.head).toBe(
+			"Listed as a recent note in Health and Half Marathon, by its last edit.",
+		);
+	});
+
 	it("gives report lines with tags for the words and the note, and the words only when allowed", async () => {
 		const { explainer } = rig(texts);
 		const x = await explainer.run(req({ path: "Projects/Kiosk rollout.md", name: "Kiosk rollout" }));

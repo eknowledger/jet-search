@@ -530,7 +530,11 @@ The explanation has three tabs, and **Tab** moves between them.
 ### This note
 Pick a note with ↑ ↓. Jet says where it ranks, which of your words it holds and where (its name, its headings, other fields or the body, and as which form), and what moved it: how recently it changed and how many notes link to it.
 
+With a scope on and nothing typed, the list is the scope's recent notes, and the tab says why the note is there: *Listed as a recent note in Health: one you opened.*, or *…, by its last edit.* for the others. A pinned or lowered note keeps its place among them; the tab says so, and that a search moves it. A note you made while Jet is open is listed too: the tab says why, and, until Jet has indexed it, that it has not yet.
+
 ![This note: where it ranks, which words it holds, what moved it](media/explain-note.webp)
+
+![A scope with nothing typed: Explain says why each recent note is listed](media/explain-recent.webp)
 
 ### The search
 How each word was read: as typed, as the start of a longer word, as another form of the word, or as a typo, and how many notes each way found. It also says why the list is what it is, for example that 13 notes hold every word, so only those are listed.

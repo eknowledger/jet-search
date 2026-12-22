@@ -1,4 +1,5 @@
 import { folderName, type Ranks } from "../pins/ranks";
+import type { Recent } from "./recent";
 import type { App } from "obsidian";
 import { type Filter, filterLabel } from "../filters/filter";
 import { excluder } from "../index/gather";
@@ -51,6 +52,8 @@ export type ExplainRequest = {
 	name: string;
 	/** The heading the window lists the note under now (null: it is not listed). */
 	shown: string | null;
+	/** Listed as a recent note of the scope, nothing typed: one you opened, or one by its last edit. */
+	recent?: Recent;
 	/** The notes the scope keeps and the notes the filters keep, with the scope's already applied (null: none). */
 	inScope: ReadonlySet<string> | null;
 	narrowed: ReadonlySet<string> | null;
@@ -182,6 +185,7 @@ export class Explainer {
 						phrase: await this.phrase(req.mode, req.text, req.path, reply),
 						shown: req.mode === "words" ? req.shown : null,
 						...rankOf(ranks, req.path),
+						...(req.mode === "words" && req.recent ? { recent: req.recent } : {}),
 					};
 		const build = (n: Namer): { search: View; note: View | null } => ({
 			search: searchView(ctx, reply, n),

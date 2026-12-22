@@ -3,6 +3,7 @@ import { App, Menu, type Scope } from "obsidian";
 import { findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, type Sort, sortEntries } from "../src/modal/jet-modal";
 import type { PinsHost } from "../src/pins/host-pins";
+import { Ranks } from "../src/pins/ranks";
 
 const item = (path: string, mtime: number, ctime: number, reasons?: string[]): Entry => ({
 	type: "item",
@@ -156,9 +157,9 @@ describe("sort, with only an unfinished filter in the box", () => {
 		item("Gamma.md", 2, 2),
 		item("Alpha.md", 1, 3),
 	];
-	const setup = () => {
+	const setup = (pins?: PinsHost) => {
 		const lists: Array<[string, string[], string | undefined]> = [];
-		const asked: Array<{ text: string; filters: number; sort: string }> = [];
+		const asked: Array<{ text: string; filters: number; sort: string; shown?: string | null }> = [];
 		const host: ModalHost = {
 			placeholder: "",
 			// As the host does: nothing typed and no filter lists the recents, else a search.
@@ -173,7 +174,7 @@ describe("sort, with only an unfinished filter in the box", () => {
 			setPreviewOn: () => {},
 			explain: {
 				run: (r) => {
-					asked.push({ text: r.text, filters: r.filters.length, sort: r.sort });
+					asked.push({ text: r.text, filters: r.filters.length, sort: r.sort, shown: r.shown });
 					const v = { tone: "ok" as const, head: "", detail: null, tables: [], notes: [], setup: [] };
 					return Promise.resolve({ search: v, note: null, lines: () => [] });
 				},
@@ -198,6 +199,7 @@ describe("sort, with only an unfinished filter in the box", () => {
 				fix: () => null,
 				preview: () => [],
 			},
+			...(pins ? { pins } : {}),
 		};
 		const m = new JetModal(new App() as never, host);
 		m.open();
@@ -224,12 +226,30 @@ describe("sort, with only an unfinished filter in the box", () => {
 		expect(lists.at(-1)?.slice(0, 2)).toEqual(["", []]);
 		expect(rows()).toEqual(["Beta", "Gamma", "Alpha"]);
 		expect(document.querySelector(".jet-sort")).toBeNull();
-		// Explain is asked about the same search: nothing typed, no filter, so it says opened or edited last first.
+		// Explain is asked about the same search: nothing typed, no filter, so it says opened or edited last first,
+		// and the selected row is the scope's recent note, listed under Recent.
 		(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press("e", ["Mod", "Shift"] as Parameters<
 			Scope["register"]
 		>[0]);
 		await new Promise((r) => setTimeout(r, 30));
-		expect(asked.at(-1)).toEqual({ text: "", filters: 0, sort: "title" });
+		expect(asked.at(-1)).toEqual({ text: "", filters: 0, sort: "title", shown: "Recent" });
+	});
+
+	it("a scope's recents keep their order with a note in them pinned or ranked lower; a search groups them", () => {
+		const ranks = Ranks.of({ pinned: ["Alpha.md"], notes: ["Beta.md"], folders: [] });
+		const { type } = setup({
+			view: () => ranks,
+			rankedIn: () => true,
+			asksAgain: () => false,
+			quick: () => [],
+		} as unknown as PinsHost);
+		type("in:health ");
+		expect(rows()).toEqual(["Beta", "Gamma", "Alpha"]);
+		expect(document.querySelector(".jet-row .jet-pinm")).toBeNull();
+		// A search puts them in their groups.
+		type("in:health x");
+		expect(rows()).toEqual(["Alpha", "Gamma", "Beta"]);
+		expect(document.querySelector(".jet-row .jet-pinm")).not.toBeNull();
 	});
 
 	it("without a scope too: the recents are not sorted", () => {

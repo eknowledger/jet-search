@@ -546,6 +546,8 @@ From the command *Report issue*, or Settings → Advanced → *Report issue* →
 
 A search with an either-or chip lists each of its choices with the notes it finds on its own: *Either word: invoice (12 notes) · receipt (9 notes)*.
 
+With a scope and nothing typed, *This note* says the selected note is one of the scope's recent notes: *Listed as a recent note in Health: one you opened.*, or *…, by its last edit.*, then *No word typed: the ones you opened last come first, then the ones edited last.* A pinned or lowered note keeps its place there, and says so. A note made while Jet is open says it is listed, and, until Jet has indexed it, that it has not yet.
+
 A word that found nothing and was searched with another first letter reads *bitchen → kitchen*. *The search* tab says *bitchen found nothing as typed, so its first letter was tried: kitchen.*
 
 ### Explain, for a word with a wrong first letter
@@ -558,6 +560,18 @@ A word that found nothing and was searched with another first letter reads *bitc
 |---|---|---|
 | 1 | **What it was searched as** | The word as typed, then the word Jet searched for; several, most notes first: up to three, then *and 2 more*. |
 | 2 | **A typo of its first letter** | Where the note has it (name, other fields, body), and how it was found. |
+
+### Explain, for a scope's recent note
+
+`Health` and **Tab**, nothing typed, the first note selected, Ctrl / ⌘ + Shift + E.
+
+![Explain, for a scope's recent note](media/ref-explain-recent.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Why it is listed** | With nothing typed, the list is the scope's recent notes: *Listed as a recent note in Health: one you opened.*, or *…, by its last edit.* A note made while Jet is open says it is listed, and, until Jet has indexed it, that it has not yet. |
+| 2 | **Their order** | The ones you opened last come first, then the ones edited last. A pinned or lowered note keeps its place among them, and says so; a search moves it. |
+| 3 | **How this search was set** | Where: the scopes as the list joins them; the order, opened or edited last first. |
 
 ---
 
