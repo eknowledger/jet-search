@@ -2,7 +2,7 @@
 
 Every part of Jet's window, every setting, the ways it can be set up, and how it is used: each numbered on the picture and explained in the table under it. Recorded in the [demo vault](../demo-vault), dark theme. Keys: *Ctrl / ⌘* is Ctrl on Windows and Linux, ⌘ on a Mac; the pictures show a Mac's keys. For each feature in motion, see the [usage guide](guide.md).
 
-**Contents**: [Jet's window](#jets-window) · [Files](#files-in-the-results) · [Settings](#settings) · [Report and explain](#report-and-explain) · [Configurations](#configurations) · [Usage patterns](#usage-patterns)
+**Contents**: [Jet's window](#jets-window) · [Files](#files-in-the-results) · [Settings](#settings) · [Report and explain](#report-and-explain) · [What's new](#whats-new) · [Configurations](#configurations) · [Usage patterns](#usage-patterns)
 
 ## Jet's window
 
@@ -575,7 +575,7 @@ What Jet reads besides notes. The options show once *Search files* is on.
 | 5 | **Trace** | Records what Jet does for a few minutes, in memory: how long (5 to 60 minutes), and *Record* or *Stop recording*. It goes into the report. | 15 minutes |
 | 6 | **Also record the next start** | For a problem that happens while Obsidian starts. It records once, then turns itself off. | Off |
 | 7 | **Why is a note not found?** | *Explain a search* opens Jet on your last search with the explanation showing. |  |
-| 8 | **Version** | Jet's version and build. |  |
+| 8 | **Version** | Jet's version and build. *What's new* opens [What's new](#whats-new). |  |
 
 ---
 
@@ -678,6 +678,29 @@ The same scope, `pace` typed.
 |---|---|---|
 | 1 | **Why it is listed** | *Listed: this filter keeps it.*, the scope named too when one is on. |
 | 2 | **Their order** | With no word to rank by, the ones edited last come first; another sort lists in its own order. |
+
+---
+
+## What's new
+
+### The What's new window, part by part
+
+The command *What's new*: the installed release, 0.9.2, its one change chosen, and every earlier release under it.
+
+![The What's new window, part by part](media/ref-whats-new.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Version** | The installed release and the day it came out. |
+| 2 | **This release** | Its changes, as New, Changed and Fixed. |
+| 3 | **Earlier releases** | Every earlier release, each a group that starts closed. |
+| 4 | **A release** | Its version, its date and how many changes. → or Enter opens it and lists its changes; ← closes it. |
+| 5 | **The chosen change** | ↑ ↓ move, and the right side follows. Enter or Tab moves into it. |
+| 6 | **The change** | What it is and in which release, its name, its sentence and the detail from the changelog. |
+| 7 | **Read more in the guide** | Its section of the guide, in your browser. |
+| 8 | **Keys** | The keys of the list. Esc closes the window. |
+| 9 | **Full changelog** | The whole changelog, in your browser, at this release. |
+| 10 | **Done** | Closes the window, as Esc and × do. |
 
 ---
 

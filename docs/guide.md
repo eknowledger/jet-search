@@ -15,7 +15,7 @@ Jet's window can be changed (see [Your keys](#your-keys)).
 [Every language](#every-language) · [Filters and properties](#filters-and-properties) · [Scopes](#scopes) ·
 [Search by meaning](#search-by-meaning) · [Answers](#answers) · [Files](#files) · [Results](#results) · [Preview](#preview) ·
 [Keys and actions](#keys-and-actions) · [In-note search](#in-note-search) · [When nothing matches](#when-nothing-matches) ·
-[Explain a search](#explain-a-search) · [Index and settings](#index-and-settings) · [Report an issue](#report-an-issue) · [Themes](#themes) · [Mobile](#mobile)
+[Explain a search](#explain-a-search) · [Index and settings](#index-and-settings) · [Report an issue](#report-an-issue) · [What's new](#whats-new) · [Themes](#themes) · [Mobile](#mobile)
 
 ---
 
@@ -736,6 +736,21 @@ A trace records timings and events: the worker starting and sleeping, the index 
 In the report, *Trace* sums it up (how many searches, the median and the slowest, the worker, the index), and *Timeline* lists every event to the millisecond. Jet searches as you type, so one query makes a search per keystroke: each search says which query it belongs to, for example `query 3 (2 of 5)`. Searches less than 2 seconds apart count as one query. *Include the full timeline* is ticked, and can be unticked to leave the list out.
 
 ![The trace in the report: its summary and the timeline](media/trace-report.webp)
+
+## What's new
+
+What each release changed, without leaving Obsidian.
+
+### Open it
+Run the command *What's new*, or go to Settings → Advanced → *Version* → *What's new*. The installed release comes first, its changes as New, Changed and Fixed. Under it, every earlier release is a group that starts closed.
+
+Click a change, or move with ↑ and ↓, and the right side shows it: its name, its sentence, the detail from the changelog, and *Read more in the guide*, which opens its section of this guide in your browser. On an earlier release, → or Enter opens it and ← closes it; selected, it lists its changes with their counts. Enter or Tab moves into the change, and Esc closes the window. *Full changelog* opens the whole changelog in your browser.
+
+The text of every change is part of Jet, read from its changelog when it is built, so it shows at once and offline.
+
+![What's new: the changes, an earlier release opened, and one of its changes](media/whats-new.webp)
+
+On a narrow window it is one list, each change with its sentence: a change opens full width, and *‹ All changes* goes back to the same place.
 
 ## Themes
 
