@@ -52,6 +52,24 @@ describe("a date value, read longest first", () => {
 		["between last week and this month", "last-week..this-month /6"],
 	])("%s", (text, want) => expect(read(text)).toBe(want));
 
+	it.each([
+		// A month by name, as its chip says it, short or long, any case.
+		["Jan 2026", "2026-01 /2"],
+		["January 2026", "2026-01 /2"],
+		["JANUARY 2026 kitchen", "2026-01 /2"],
+		["14 Mar 2026", "2026-03-14 /3"],
+		["since Jan 2026", "2026-01.. /3"],
+		["up to Mar 2026", "..2026-03 /4"],
+		["up to 14 Mar 2026", "..2026-03-14 /5"],
+		["before 14 Mar 2026", "<2026-03-14 /4"],
+		["after 15 Jan 2026 kitchen", ">2026-01-15 /4"],
+		["Jan – Mar 2026", "2026-01..2026-03 /4"],
+		["14 Jan – 3 Mar 2026", "2026-01-14..2026-03-03 /6"],
+		["14 Jan 2025 – 3 Mar 2026", "2025-01-14..2026-03-03 /7"],
+		["14 Jan 2025 – 3 Mar 2026 kitchen", "2025-01-14..2026-03-03 /7"],
+		["last month – today", "last-month..today /4"],
+	])("a month by name: %s", (text, want) => expect(read(text)).toBe(want));
+
 	it("takes the longest run that reads and leaves the words after it", () => {
 		expect(read("2026 kitchen")).toBe("2026 /1");
 		expect(read("last week kitchen")).toBe("last-week /2");
@@ -82,6 +100,10 @@ describe("a date value that does not read", () => {
 		["newer than 3 months", "miss /4 ⇥ past 3 months /4"],
 		["in 2025", "miss /2 ⇥ 2025 /2"],
 		["in 2025-03 x", "miss /2 ⇥ 2025-03 /2"],
+		["from Jan 2026", "miss /3 ⇥ since Jan 2026 /3"],
+		["until 14 Mar 2026", "miss /4 ⇥ up to 14 Mar 2026 /4"],
+		["past Jan 2026", "miss /3 ⇥ after Jan 2026 /3"],
+		["in Mar 2026", "miss /3 ⇥ Mar 2026 /3"],
 	])("a near miss: %s offers its fix", (text, want) => expect(read(text)).toBe(want));
 
 	it.each([
@@ -101,6 +123,14 @@ describe("a date value that does not read", () => {
 		["lunch", "miss /1"],
 		["3 weekend", "miss /1"],
 		["", "miss /1"],
+		// A month name with no year, or in another language.
+		["march", "miss /1"],
+		["mar", "miss /1"],
+		["14 mar", "miss /1"],
+		["since march", "miss /2"],
+		["März 2026", "miss /1"],
+		["mars 2026", "miss /1"],
+		["Jan - Mar 2026", "miss /1"],
 	])("a plain miss: %s", (text, want) => expect(read(text)).toBe(want));
 
 	it("writes the fix with the words as typed", () => {
@@ -113,5 +143,10 @@ describe("words that may still become a date", () => {
 	it("are numbers and the starts of the date words", () => {
 		for (const w of ["3", "2026-0", "a", "ag", "mon", "befo", "las", "<20", "5w"]) expect(datey(w), w).toBe(true);
 		for (const w of ["kitchen", "lunch", "zz"]) expect(datey(w), w).toBe(false);
+	});
+
+	it("are the starts of the month names, short or long, and the chip's dash", () => {
+		for (const w of ["j", "Jan", "janu", "January", "SEPT", "mar", "–"]) expect(datey(w), w).toBe(true);
+		for (const w of ["märz", "mars", "enero", "-"]) expect(datey(w), w).toBe(false);
 	});
 });

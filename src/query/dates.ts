@@ -3,10 +3,10 @@
  * are), or a miss. The grammar is closed: after a date's key a value that does not read is never searched as
  * words. A near miss (`past 2024`, `until 2024`, `older than 3 months`) offers the form that reads.
  */
-import { readWhen, type When } from "../filters/dates";
+import { MONTH_WORDS, monthOf, readWhen, type When } from "../filters/dates";
 
-/** The most words a date takes: `between last week and this month`. */
-const MAX_WORDS = 6;
+/** The most words a date takes: `14 Jan 2025 – 3 Mar 2026`. */
+export const MAX_WORDS = 7;
 
 /** A reading: how many words it took, what it reads as, and the longest shorter reading before it. */
 export type DateRead = { ok: true; n: number; when: When; shorter?: { n: number; when: When } };
@@ -33,6 +33,8 @@ const BOUNDS = new Set([
 /** The words a date is made of, and the near misses' words: a word that starts one may still become a date. */
 const VOCAB = [
 	...BOUNDS,
+	...MONTH_WORDS,
+	"–",
 	"to",
 	"than",
 	"and",
@@ -65,7 +67,7 @@ export const datey = (word: string): boolean => {
 	return /^[<>]?\d[\d.,-]*[a-z]*$/u.test(w) || VOCAB.some((v) => v.startsWith(w));
 };
 
-/** Only a value whose first word starts so is read past its first word. */
+/** Only a value whose first word starts so, or names a month, is read past its first word. */
 const SEVERAL =
 	/^(?:[<>]?\d|\.\.|[<>]?(?:today|yesterday|this|last)|past|before|after|between|over|since|up|an?$|[<>](?:past|an?$))/u;
 
@@ -157,7 +159,8 @@ const missWords = (words: readonly string[]): number => {
  */
 export const readDateWords = (words: readonly string[]): DateRead | DateMiss => {
 	const first = words[0]?.toLowerCase() ?? "";
-	const most = SEVERAL.test(first) ? Math.min(words.length, MAX_WORDS) : Math.min(words.length, 1);
+	const several = SEVERAL.test(first) || monthOf(first) !== undefined;
+	const most = several ? Math.min(words.length, MAX_WORDS) : Math.min(words.length, 1);
 	let best: DateRead | null = null;
 	for (let k = 1; k <= most; k++) {
 		const when = reads(words, k);
