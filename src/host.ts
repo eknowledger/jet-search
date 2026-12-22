@@ -481,6 +481,9 @@ export class JetHost implements ModalHost {
 	inNote?: (file: TFile) => void;
 	/** Shows the support info (set by the plugin): the explanation was just added to it. */
 	support?: () => void;
+	/** After an update, the row offering What's new; what to do when it is chosen or hidden (set by the plugin). */
+	whatsNewRow?: ModalHost["whatsNewRow"];
+	whatsNew?: ModalHost["whatsNew"];
 
 	/** Files, while on: the window's layout and Kind menu (set by the plugin). */
 	files?: ModalHost["files"];

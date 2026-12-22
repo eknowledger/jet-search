@@ -176,7 +176,7 @@ describe("What's new", () => {
 	it("opens nothing at start, and reads none of its text until it is opened", async () => {
 		const read = vi.spyOn(notes, "releases");
 		const { app, plugin } = make();
-		const local = vi.spyOn(Storage.prototype, "getItem");
+		const local = vi.spyOn(window.localStorage, "getItem");
 		Object.assign(app.metadataCache, { on: () => ({ off: () => {} }) });
 		await plugin.onload();
 		for (const cb of app.workspace.layoutReadyCallbacks.splice(0)) cb();
@@ -233,6 +233,80 @@ describe("What's new", () => {
 		plugin.whatsNew();
 		expect(deleted).toHaveLength(1);
 		plugin.onunload();
+	});
+
+	describe("the row after an update", () => {
+		const SEEN = "jet-search-whats-new-seen-test vault";
+		const updated = async (data: Record<string, unknown> = { settings: {} }) => {
+			const { app, plugin } = make();
+			// data.json from before: an update, not a new install.
+			(plugin as unknown as { data: unknown }).data = data;
+			await plugin.onload();
+			return { app, plugin, host: plugin.host };
+		};
+
+		it("is offered after an update, with this build's words", async () => {
+			const { plugin, host } = await updated();
+			expect(host.whatsNewRow?.()).toEqual(notes.HEAD);
+			plugin.onunload();
+		});
+
+		it("is not offered on a new install, which records this version as seen", async () => {
+			const { plugin } = make();
+			await plugin.onload();
+			expect(plugin.host.whatsNewRow?.()).toBeNull();
+			expect(plugin.data.whatsNewSeen).toBe("0.0.1");
+			plugin.onunload();
+		});
+
+		it("goes once What's new is opened, by any way, in the synced data and on this device", async () => {
+			const { plugin, host } = await updated();
+			plugin.whatsNew();
+			expect(plugin.data.whatsNewSeen).toBe("0.0.1");
+			expect(localStorage.getItem(SEEN)).toBe("0.0.1");
+			expect(host.whatsNewRow?.()).toBeNull();
+			plugin.onunload();
+		});
+
+		it("opens What's new when chosen, and goes without opening it when hidden", async () => {
+			const a = await updated();
+			a.host.whatsNew?.("open");
+			expect(document.querySelector(".jet-wn")).not.toBeNull();
+			a.plugin.onunload();
+			document.body.replaceChildren();
+			localStorage.clear();
+			const b = await updated();
+			b.host.whatsNew?.("hide");
+			expect(document.querySelector(".jet-wn")).toBeNull();
+			expect(b.plugin.data.whatsNewSeen).toBe("0.0.1");
+			expect(b.host.whatsNewRow?.()).toBeNull();
+			b.plugin.onunload();
+		});
+
+		it("takes the higher of the synced and this device's version, so a stale synced file does not bring it back", async () => {
+			localStorage.setItem(SEEN, "0.0.1");
+			const { plugin, host } = await updated({ settings: {}, whatsNewSeen: "0.0.0" });
+			expect(host.whatsNewRow?.()).toBeNull();
+			plugin.onunload();
+		});
+
+		it("is not offered with the option off", async () => {
+			const { plugin, host } = await updated({ settings: { whatsNew: false } });
+			expect(host.whatsNewRow?.()).toBeNull();
+			plugin.onunload();
+		});
+
+		it("reads this device's copy once a session, never at start", async () => {
+			const get = vi.spyOn(window.localStorage, "getItem");
+			const { plugin, host } = await updated();
+			const reads = () => get.mock.calls.filter(([k]) => k === SEEN).length;
+			expect(reads()).toBe(0);
+			host.whatsNewRow?.();
+			host.whatsNewRow?.();
+			expect(reads()).toBe(1);
+			get.mockRestore();
+			plugin.onunload();
+		});
 	});
 
 	it("lets go of the window once it is closed", async () => {

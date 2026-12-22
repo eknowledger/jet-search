@@ -56,7 +56,8 @@ import { openLink } from "./open-link";
 import { WhatsNewModal } from "./whats-new/dialog";
 import { download } from "./whats-new/download";
 import { MediaStore, purgeMedia } from "./whats-new/media-store";
-import { releases } from "./whats-new/notes";
+import { compareVersions, higher, rowDue } from "./whats-new/due";
+import { HEAD, releases } from "./whats-new/notes";
 
 /** The first build starts this long after the layout is ready, the first time (within 5 s). */
 const FIRST_BUILD_DELAY_MS = 3000;
@@ -113,6 +114,8 @@ export default class JetSearchPlugin extends Plugin {
 	private whatsNewWindow: WhatsNewModal | null = null;
 	/** What's new media kept for an older version was looked for this session. */
 	private mediaChecked = false;
+	/** The version this device last saw What's new for (read once a session; undefined: not read yet). */
+	private deviceSeen: string | null | undefined = undefined;
 	/** Files, only while it is on: null means no worker, no database and nothing done on vault events. */
 	files: JetFiles | null = null;
 	/** What Files' window, settings and dialogs ask of the files index (it answers nothing while Files is off). */
@@ -136,6 +139,8 @@ export default class JetSearchPlugin extends Plugin {
 		// Turned off while its data was read: nothing is made.
 		if (this.unloaded) return;
 		this.data = normalizeData(raw);
+		// A new install has nothing to tell: this version counts as seen (written with the next save).
+		if (raw === null || raw === undefined) this.data.whatsNewSeen = this.manifest.version;
 		// A trace starts or ends: the status line, the notice and the settings follow.
 		this.register(trace.onChange(() => this.traceChanged()));
 		// Asked for at the last session: record this start, once.
@@ -275,6 +280,15 @@ export default class JetSearchPlugin extends Plugin {
 		this.host.inNote = () => this.openInNote("");
 		this.wireFiles();
 		this.host.support = () => this.supportInfo(true);
+		this.host.whatsNewRow = () =>
+			rowDue({
+				on: this.data.settings.whatsNew,
+				seen: higher(this.data.whatsNewSeen, this.seenHere()),
+				current: this.manifest.version,
+			})
+				? HEAD
+				: null;
+		this.host.whatsNew = (what) => (what === "open" ? this.whatsNew() : this.markSeen());
 		this.meaning = new Meaning(
 			this.app,
 			this.meaningDir,
@@ -424,6 +438,7 @@ export default class JetSearchPlugin extends Plugin {
 	/** What's new: every release's changes, built only now; its media downloads as it opens. */
 	whatsNew(): void {
 		this.whatsNewWindow?.close();
+		this.markSeen();
 		// Before anything is downloaded: what an older version kept goes first.
 		this.forgetOldMedia();
 		const version = this.manifest.version;
@@ -542,6 +557,27 @@ export default class JetSearchPlugin extends Plugin {
 		if (this.data.scopes.length) window.setTimeout(() => this.scopes.ensure(), 0);
 		// What's new's media from before an update goes, after the paint, once a session.
 		if (!this.mediaChecked) window.setTimeout(() => this.forgetOldMedia(), 0);
+	}
+
+	private get seenKey(): string {
+		return `jet-search-whats-new-seen-${vaultId(this.app)}`;
+	}
+
+	/** This device's copy of the version seen: a stale data.json synced from another device cannot bring the row back. */
+	private seenHere(): string | null {
+		if (this.deviceSeen === undefined) this.deviceSeen = window.localStorage.getItem(this.seenKey);
+		return this.deviceSeen;
+	}
+
+	/** What's new was opened, or its row hidden: this version is seen, here and in the synced data. Never lowered. */
+	private markSeen(): void {
+		const v = this.manifest.version;
+		const seen = higher(this.data.whatsNewSeen, this.seenHere());
+		if (seen !== null && compareVersions(seen, v) >= 0) return;
+		this.data.whatsNewSeen = v;
+		this.deviceSeen = v;
+		window.localStorage.setItem(this.seenKey, v);
+		this.save();
 	}
 
 	private get mediaDb(): string {
