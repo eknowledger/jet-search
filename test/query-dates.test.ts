@@ -68,6 +68,7 @@ describe("a date value, read longest first", () => {
 		["14 Jan 2025 – 3 Mar 2026", "2025-01-14..2026-03-03 /7"],
 		["14 Jan 2025 – 3 Mar 2026 kitchen", "2025-01-14..2026-03-03 /7"],
 		["last month – today", "last-month..today /4"],
+		["between 14 Jan 2025 and 3 Mar 2026", "2025-01-14..2026-03-03 /8"],
 	])("a month by name: %s", (text, want) => expect(read(text)).toBe(want));
 
 	it("takes the longest run that reads and leaves the words after it", () => {

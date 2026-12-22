@@ -5,8 +5,8 @@
  */
 import { MONTH_WORDS, monthOf, readWhen, type When } from "../filters/dates";
 
-/** The most words a date takes: `14 Jan 2025 – 3 Mar 2026`. */
-export const MAX_WORDS = 7;
+/** The most words a date takes: `between 14 Jan 2025 and 3 Mar 2026`. */
+export const MAX_WORDS = 8;
 
 /** A reading: how many words it took, what it reads as, and the longest shorter reading before it. */
 export type DateRead = { ok: true; n: number; when: When; shorter?: { n: number; when: When } };

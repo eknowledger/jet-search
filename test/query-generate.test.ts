@@ -98,6 +98,7 @@ const DATES = [
 	"Jan – Mar 2026",
 	"14 Jan 2025 – 3 Mar 2026",
 	"last month – today",
+	"between 14 Jan 2025 and 3 Mar 2026",
 	"march",
 	"Jan –",
 	"März 2026",

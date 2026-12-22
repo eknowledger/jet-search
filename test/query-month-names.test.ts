@@ -23,6 +23,8 @@ describe("a date chip's words, typed after its key", () => {
 		["date since Jan 2026", "[created:2026-01..]"],
 		["date before 14 Mar 2026", "[created:<2026-03-14]"],
 		['created:"Jan – Mar 2026"', "[created:2026-01..2026-03]"],
+		["created:between 14 Jan 2025 and 3 Mar 2026", "[created:2025-01-14..2026-03-03]"],
+		["created:between Jan 2026 and Mar 2026 tiles", "[created:2026-01..2026-03] tiles"],
 	])("%s", (text, want) => expect(tokens(text)).toBe(want));
 
 	it("offers the form that reads for a near miss with a month name", () => {
