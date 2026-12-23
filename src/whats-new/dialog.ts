@@ -229,7 +229,10 @@ export class WhatsNewModal extends Modal {
 	/** A file changed state: redraw what shows it, and nothing else (a playing recording keeps playing). */
 	private landed(version: string, m: Media): void {
 		const now = this.current();
-		if (now && now.version === version && (now.media === m || posterOf(now.media) === m)) this.drawMedia();
+		if (now && now.version === version && (now.media === m || posterOf(now.media) === m)) {
+			this.drawMedia();
+			if (this.big) this.drawBig();
+		}
 	}
 
 	/** The change shown and the file of it shown, when there is one. */
@@ -480,8 +483,7 @@ export class WhatsNewModal extends Modal {
 			e.preventDefault();
 			this.openBig();
 		} else if (k === " " && !onButton && !this.mapOpen) {
-			e.preventDefault();
-			this.togglePlay();
+			if (this.togglePlay()) e.preventDefault();
 		} else if (k === "l" || k === "L") {
 			e.preventDefault();
 			this.toggleMap();
@@ -745,20 +747,22 @@ export class WhatsNewModal extends Modal {
 		if (bp) bp.setText(on ? "Pause" : "Play");
 	}
 
-	/** Space, or the button: the recording shown plays or pauses. */
-	private togglePlay(): void {
+	/** Space, or the button: the recording shown plays or pauses; false when there is none to. */
+	private togglePlay(): boolean {
 		const now = this.current();
 		const m = now?.media;
-		if (!now || m?.kind !== "rec" || this.media?.state(now.version, m) !== "loaded") return;
+		if (!now || m?.kind !== "rec" || this.media?.state(now.version, m) !== "loaded") return false;
 		const id = `${now.version}/${m.file}`;
 		this.setPlay(id, !(this.play.get(id) ?? !this.reduce));
+		return true;
 	}
 
 	/** The file shown, at the size of Obsidian's window (F or Enlarge). */
 	private openBig(): void {
-		const now = this.current();
-		if (!now?.media || this.media?.state(now.version, now.media) !== "loaded") return;
+		if (!this.current()?.media || !this.media) return;
 		this.big = this.modalEl.createDiv({ cls: "jet-wn-big", attr: { role: "dialog", "aria-modal": "true" } });
+		// Under it, the window is out of reach until it goes.
+		this.contentEl.setAttr("inert", "");
 		this.drawBig();
 	}
 
@@ -780,14 +784,17 @@ export class WhatsNewModal extends Modal {
 		x.addEventListener("click", () => this.closeBig());
 		const at = big.createDiv({ cls: "jet-wn-bm" });
 		const id = `${now.version}/${m.file}`;
-		const blob = this.media?.blob(now.version, m);
-		let url = this.urls.get(id);
-		if (!url && blob) {
-			url = URL.createObjectURL(blob);
-			this.urls.set(id, url);
-		}
+		const state = this.media?.state(now.version, m);
+		const url = state === "loaded" ? this.urlOf(now.version, m) : null;
+		const poster = posterOf(m);
+		const still =
+			poster && this.media?.state(now.version, poster) === "loaded" ? this.urlOf(now.version, poster) : null;
 		const playing = m.kind === "rec" && (this.play.get(id) ?? !this.reduce);
-		if (!url) at.createSpan({ cls: "jet-wn-ph-t", text: "Loading…" });
+		if (state === "failed") {
+			at.createSpan({ cls: "jet-wn-ph-t", text: `Couldn't load the ${what(m).toLowerCase()}.` });
+			const retry = at.createEl("button", { cls: "jet-wn-retry", text: "Retry", attr: { "data-k": "retry" } });
+			retry.addEventListener("click", () => this.media?.retry(now.version, m));
+		} else if (!url) at.createSpan({ cls: "jet-wn-ph-t", text: "Loading…" });
 		else if (m.kind === "rec") {
 			const v = at.createEl("video", {
 				cls: "jet-wn-bv",
@@ -797,7 +804,19 @@ export class WhatsNewModal extends Modal {
 			v.loop = true;
 			v.playsInline = true;
 			v.autoplay = playing;
+			if (still) v.setAttr("poster", still);
 			if (small) v.currentTime = small.currentTime;
+			if (!playing) {
+				const play = at.createEl("button", {
+					cls: "jet-wn-play",
+					attr: { "aria-label": "Play the recording" },
+				});
+				setIcon(play, "play");
+				play.addEventListener("click", () => {
+					play.remove();
+					this.setPlay(id, true);
+				});
+			}
 		} else at.createEl("img", { cls: "jet-wn-bv", attr: { src: url, alt: `${what(m)}: ${now.change.name}` } });
 		const keys = big.createDiv({ cls: "jet-wn-bk" });
 		const hint = (k: string, what: string, cls = ""): void => {
@@ -818,6 +837,7 @@ export class WhatsNewModal extends Modal {
 		if (bv && small) small.currentTime = bv.currentTime;
 		this.big?.remove();
 		this.big = null;
+		this.contentEl.removeAttribute("inert");
 		(this.pane.querySelector<HTMLElement>('[data-k="big"]') ?? this.pane).focus();
 	}
 }

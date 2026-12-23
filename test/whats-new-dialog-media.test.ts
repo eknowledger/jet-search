@@ -305,6 +305,35 @@ describe("What's new: recordings and screenshots", () => {
 		expect(ev.defaultPrevented).toBe(false);
 	});
 
+	it("enlarges a file still on its way, redraws it when it lands, and leaves the window under it out of reach", async () => {
+		const { el, pane } = open();
+		key(pane, "f");
+		const big = () => el.querySelector<HTMLElement>(".jet-wn-big");
+		expect(big()?.querySelector(".jet-wn-bm")?.textContent).toBe("Loading…");
+		expect(el.querySelector(".jet-wn-content")?.hasAttribute("inert")).toBe(true);
+		await land();
+		expect(big()?.querySelector("video")).not.toBeNull();
+		key(big() as HTMLElement, "F");
+		expect(big()).toBeNull();
+		expect(el.querySelector(".jet-wn-content")?.hasAttribute("inert")).toBe(false);
+	});
+
+	it("says in the enlarged view when its file could not be loaded, with Retry", async () => {
+		answers[mediaUrl("0.10.0", "pins.mp4")] = "fail";
+		const { el, pane } = open();
+		await land();
+		key(pane, "f");
+		expect(el.querySelector(".jet-wn-big .jet-wn-retry")).not.toBeNull();
+	});
+
+	it("leaves Space to the change when it has no recording, so it scrolls", () => {
+		const { pane } = open();
+		key(pane, "ArrowRight");
+		const ev = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+		pane.dispatchEvent(ev);
+		expect(ev.defaultPrevented).toBe(false);
+	});
+
 	it("enlarges a screenshot too", async () => {
 		const { el, pane } = open();
 		await land();
@@ -353,6 +382,18 @@ describe("What's new: recordings and screenshots", () => {
 			await landOne(1);
 			expect(pane.querySelector(".jet-wn-frame video")).not.toBeNull();
 			expect(pane.querySelector(".jet-wn-frame img")).toBeNull();
+		});
+
+		it("stands for the first frame enlarged too, with a play button", async () => {
+			reduce = true;
+			const { el, pane } = open(WITH);
+			await land();
+			key(pane, "f");
+			const bv = el.querySelector(".jet-wn-big video") as HTMLVideoElement;
+			expect(bv.getAttribute("poster")).toMatch(/^blob:/);
+			const play = vi.spyOn(bv, "play").mockResolvedValue();
+			el.querySelector<HTMLElement>(".jet-wn-big .jet-wn-play")?.click();
+			expect(play).toHaveBeenCalledOnce();
 		});
 
 		it("stands for the first frame when motion is reduced", async () => {
