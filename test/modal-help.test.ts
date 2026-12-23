@@ -6,6 +6,7 @@ import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import { TIP_PAUSE_MS } from "../src/modal/tip-line";
 import { fakeIdle } from "./fake-idle";
 import { edit, moveCaret } from "./box";
+import { undo } from "@codemirror/commands";
 
 const item = (path: string): Entry => ({
 	type: "item",
@@ -593,5 +594,81 @@ describe("the tip for the syntax at the caret", () => {
 		typed(m, "status:dr");
 		expect($(".jet-tip")).toBeNull();
 		expect(looked).toBe(0);
+	});
+});
+
+describe("help and the tip, in the editor box", () => {
+	let w: ReturnType<typeof fakeIdle>;
+	beforeEach(() => {
+		w = fakeIdle();
+		w.install(window, { timers: true });
+	});
+	afterEach(() => w.restore());
+	const shownTip = () => `${$(".jet-tip-p")?.textContent} · ${$(".jet-tip-s")?.textContent}`;
+
+	it("Try writes the example at the caret, the caret after it, as the window writes the box (undo cannot take it back)", () => {
+		const { host, asked } = rig();
+		const m = open(host);
+		type(m, "kitchen tiles");
+		m.box.select(8);
+		m.tapped("Control");
+		press(m, "ArrowDown");
+		press(m, "ArrowDown");
+		expect(selectedRow()).toBe("-draft");
+		press(m, "Enter");
+		expect(m.box.text).toBe("kitchen -draft tiles");
+		expect([m.box.from, m.box.to]).toEqual([15, 15]);
+		expect(asked.at(-1)).toBe("kitchen -draft tiles");
+		expect(undo(m.box.view)).toBe(false);
+	});
+
+	it("the tip follows text the box reads from the page, as typing reaches it", async () => {
+		const { host } = rig();
+		const m = open(host);
+		const line = m.box.view.contentDOM.querySelector(".cm-line");
+		if (!line) throw new Error("no line");
+		line.textContent = "kitchen -draft";
+		// The page's caret after what was typed, as typing leaves it.
+		const text = line.firstChild;
+		if (text) document.getSelection()?.collapse(text, 14);
+		// The editor reads the page's change a moment later, as a browser tells it.
+		await Promise.resolve();
+		await Promise.resolve();
+		expect([m.box.text, m.box.from]).toEqual(["kitchen -draft", 14]);
+		w.advance(TIP_PAUSE_MS);
+		w.settle();
+		expect(shownTip()).toBe("-draft · leaves out notes with the word draft");
+	});
+
+	it("each key typed in the box puts the tip off again; it shows a pause after the last one", () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "#r");
+		w.advance(TIP_PAUSE_MS - 50);
+		type(m, "#re");
+		w.advance(100);
+		w.settle();
+		expect($(".jet-tip")).toBeNull();
+		w.advance(TIP_PAUSE_MS);
+		w.settle();
+		expect(shownTip()).toBe("#re · notes with the tag #re, and the tags under it");
+	});
+
+	it("a caret moved by keys into a piece shows its tip; a click hands the keys back to the box", () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "kitchen -draft");
+		moveCaret(m, 2);
+		w.advance(TIP_PAUSE_MS);
+		w.settle();
+		expect($(".jet-tip")?.classList.contains("is-hidden") ?? true).toBe(true);
+		moveCaret(m, 10);
+		w.advance(TIP_PAUSE_MS);
+		w.settle();
+		expect(shownTip()).toBe("-draft · leaves out notes with the word draft");
+		m.tapped("Control");
+		expect(helping()).toBe(true);
+		m.box.view.contentDOM.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		expect(hints()).toContain("↵Open");
 	});
 });
