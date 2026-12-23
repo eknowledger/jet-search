@@ -106,7 +106,9 @@ class ChipWidget extends WidgetType {
 			setIcon(i, KIND_ICON[this.term.kind]);
 			if (this.term.keyOnIcon) part("jet-fh", this.term.key);
 		} else if (this.term.key) part("jet-fh", this.term.key);
-		part("jet-fv", this.term.value);
+		// Beside the tag's icon, the tag without its `#` (as the line under the box writes it).
+		const icons = this.face === "icons";
+		part("jet-fv", icons && this.term.kind === "tag" ? this.term.value.replace(/^#/u, "") : this.term.value);
 		// × takes the piece out with its joiner (the box hears the press).
 		const x = el.appendChild(doc.createElement("span"));
 		x.className = "jet-chx";

@@ -269,6 +269,7 @@ export class JetHost implements ModalHost {
 			complete: (text, caret, scope, filters, at) => this.complete(f, text, caret, scope, filters, at),
 			known: (key) => f.known(key),
 			resolve: (x) => f.resolve(x),
+			readout: () => this.data().settings.readout,
 			fix: (text) => {
 				// Off in the settings (Results → Filters): no fix offered.
 				if (!this.data().settings.fixKeys) return null;

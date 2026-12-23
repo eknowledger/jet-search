@@ -151,7 +151,7 @@ describe("QA: scopes typed in the search box", () => {
 	});
 
 	// the banner offers ⇥ Fix while a scope chip is on, but ⇥ does nothing then.
-	it("with a scope chip on, ⇥ applies the fix the banner offers", () => {
+	it("with a scope chip on, ⇥ applies the fix the line offers", () => {
 		const COB: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 3 };
 		const known = (k: string) => k.toLowerCase() === "status";
 		const host: ModalHost = {
@@ -189,7 +189,7 @@ describe("QA: scopes typed in the search box", () => {
 		m.open();
 		expect(chip()).toBe("Cobalt");
 		type(m, "stauts:draft");
-		expect(banner()).toContain("Did you mean status:?");
+		expect($(".jet-rl-keys")?.textContent).toContain("Fix to status:");
 		expect(press(m, "Tab")).toBe(true);
 		expect([...document.querySelectorAll(".jet-fchip")].map((c) => c.textContent)).toEqual(["statusdraft"]);
 	});

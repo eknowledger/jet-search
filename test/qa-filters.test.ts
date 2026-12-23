@@ -184,7 +184,7 @@ describe("QA: typing filters in the box", () => {
 		// Typed as a person types: the space after #cobalt makes the chip, then the next word.
 		type(m, "world #cobalt ");
 		type(m, `${m.box.text}notes`);
-		expect(chips()).toEqual(["#cobalt"]);
+		expect(chips()).toEqual(["cobalt"]);
 		expect(lists.at(-1)?.[0]).toBe("world notes");
 	});
 
@@ -195,7 +195,7 @@ describe("QA: typing filters in the box", () => {
 		// "alpha beta", caret after "alpha ", you type "#cobalt " there.
 		type(m, "alpha #cobalt beta", "alpha #cobalt ".length);
 		expect(m.box.text).toBe("alpha #cobalt beta");
-		expect(chips()).toEqual(["#cobalt"]);
+		expect(chips()).toEqual(["cobalt"]);
 		expect(m.box.from).toBe("alpha #cobalt ".length);
 	});
 
@@ -258,14 +258,14 @@ describe("QA: typing filters in the box", () => {
 // ── Fix-it ───────────────────────────────────────────────────────────────────
 
 describe("QA: fix-it", () => {
-	it("inside a scope, the banner's ⇥ Fix fixes the key", () => {
+	it("inside a scope, the line's ⇥ Fix fixes the key", () => {
 		const { host } = fakeHost();
 		const m = new JetModal(new App() as never, host);
 		m.open();
 		type(m, "Cobalt world");
 		press(m, "Tab");
 		type(m, "stauts:draft");
-		expect(document.querySelector(".jet-ban")?.textContent).toContain("Did you mean status:?");
+		expect(document.querySelector(".jet-rl-keys")?.textContent).toContain("Fix to status:");
 		press(m, "Tab");
 		expect(chips()).toEqual(["statusdraft"]);
 	});

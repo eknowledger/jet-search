@@ -186,6 +186,8 @@ export class JetSettingTab extends PluginSettingTab {
 				return s.persistFilters;
 			case "fixKeys":
 				return s.fixKeys;
+			case "readout":
+				return s.readout;
 			case "syntaxTip":
 				return s.syntaxTip;
 			case "exclude":
@@ -301,6 +303,11 @@ export class JetSettingTab extends PluginSettingTab {
 		}
 		if (key === "questionShows") {
 			if (value === "both" || value === "meaning" || value === "words") s.questionShows = value;
+			this.owner.save();
+			return;
+		}
+		if (key === "readout") {
+			if (value === "icons" || value === "text" || value === "none") s.readout = value;
 			this.owner.save();
 			return;
 		}
@@ -999,6 +1006,19 @@ export class JetSettingTab extends PluginSettingTab {
 		this.toggle(
 			settingRow(f.opts(), "Fix a misspelt key", `“stauts:draft” offers status: with ${this.lab("accept")}.`),
 			"fixKeys",
+		);
+		this.dropdown(
+			settingRow(
+				f.opts(),
+				"Search box readout",
+				"How the line under the box says what Jet reads. Icons: the chips' icons. Text: in words. None: no readout; the key hints on the right stay.",
+			),
+			"readout",
+			[
+				["icons", "Icons"],
+				["text", "Text"],
+				["none", "None"],
+			],
 		);
 		const pins = {
 			app: this.app,

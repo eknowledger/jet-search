@@ -51,9 +51,9 @@ import { type ReaderContext, readerContext } from "../query/read";
 import type { Read } from "../query/types";
 import { eitherOf, hostPlan } from "../query/host-query";
 import { adding, filtersOnly, removing, replacing } from "../query/edit";
-import { dateFixOf } from "../query/readout";
 import { type TabFacts, tabRow } from "./tab-order";
-import { missOf } from "../query/readout";
+import { dateFixOf, missOf, readout } from "../query/readout";
+import { type LineHint, ReadoutLine } from "./readout-line";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
 
@@ -479,6 +479,8 @@ export type ModalHost = {
 			filters?: readonly Filter[],
 			at?: Piece,
 		): Completion | null;
+		/** How the line under the box says what the search reads as (the readout setting). */
+		readout?(): "icons" | "text" | "none";
 		/** An unknown key a used key is two edits from (`stauts:draft`). */
 		fix(text: string): FixView | null;
 		/** Whether your notes use a property key: `status:draft` is a filter only then (absent: the keys listed). */
@@ -617,6 +619,7 @@ export class JetModal extends Modal {
 	/** The tints over each `or` of the offer, made as needed and reused. */
 	private readonly tintEls: HTMLElement[] = [];
 	private readonly barEl: HTMLElement;
+	private readonly line: ReadoutLine | null;
 	/** Each list request; a paint for an older one is dropped. */
 	private listSeq = 0;
 	/** ↵ finished a piece: the row to open once the search that holds it is painted (`openByKey`). */
@@ -764,6 +767,8 @@ export class JetModal extends Modal {
 			fb.addEventListener("click", () => this.toggleBar());
 		}
 		this.barEl = this.contentEl.createDiv({ cls: "jet-fbar is-hidden" });
+		// The line under the box: how the search reads, and what ⇥ would do (where the box reads filters).
+		this.line = host.filters ? new ReadoutLine(this.contentEl, this.barEl) : null;
 
 		const body = this.contentEl.createDiv({ cls: "jet-body" });
 		this.listEl = body.createDiv({ cls: "jet-list", attr: { id: "jet-list", role: "listbox" } });
@@ -900,6 +905,8 @@ export class JetModal extends Modal {
 		this.modalEl.setCssProps(themeMark(this.modalEl.doc));
 		// What the box reads its text with: your property keys; no syntax where the host has no filters.
 		this.box.setReader(this.readerFor());
+		// The chips say what they keep as the line does: in icons (also with no readout) or in words.
+		this.box.setFace(this.lineStyle() === "text" ? "text" : "icons");
 		this.box.setText(this.initial);
 		this.box.selectAll();
 		// Focused before the list is drawn, as the input was selected then: the editor reads the page's selection
@@ -1313,6 +1320,7 @@ export class JetModal extends Modal {
 			]);
 			this.footer(shown);
 			this.updateAC();
+			this.drawLine();
 			return;
 		}
 		this.host.list(
@@ -1329,6 +1337,31 @@ export class JetModal extends Modal {
 		);
 		this.footer(shown);
 		this.updateAC();
+		this.drawLine();
+	}
+
+	/** The readout setting: icons, words or none (icons where the host does not say). */
+	private lineStyle(): "icons" | "text" | "none" {
+		return this.host.filters?.readout?.() ?? "icons";
+	}
+
+	/** The line under the box: the reading, and the hint for what ⇥ does now when it fixes or joins the text. */
+	private drawLine(): void {
+		const line = this.line;
+		if (!line) return;
+		const r = this.box.read;
+		const hints: LineHint[] = [];
+		const key = this.lab("accept");
+		// The value list and the explain pane take ⇥ for a moment; the hint says what it does in the text.
+		const row = tabRow({ ...this.tabFacts(this.hereScope()), values: false, explain: false });
+		const fix = row === "date-fix" && r ? dateFixOf(r) : null;
+		if (fix) hints.push({ key, text: fix.text });
+		else if (row === "brackets" && r) {
+			const join = this.box.readOther(`(${r.text.trim()})`);
+			const say = join && readout(join)?.must[0];
+			if (say) hints.push({ key, join: say });
+		} else if (row === "key-fix" && this.fix) hints.push({ key, text: `Fix to ${this.fix.key}:` });
+		line.draw(r, this.lineStyle(), hints);
 	}
 
 	/** What the box reads its text with: your property keys (scopes are read apart, as before). */
@@ -2225,12 +2258,6 @@ export class JetModal extends Modal {
 							: "A question, so by meaning: notes about what you asked, even in other words",
 			);
 			keys([[this.lab("meaning"), "Words · Meaning · Both"]]);
-		} else if (this.fix) {
-			const t = head("lightbulb");
-			t.appendText("Did you mean ");
-			t.createEl("code", { text: `${this.fix.key}:` });
-			t.appendText(`? · on ${notes(this.fix.notes)}`);
-			keys([[this.lab("accept"), "Fix"]]);
 		} else {
 			b.remove();
 			return;

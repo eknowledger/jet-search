@@ -1332,6 +1332,135 @@
 	height: 17px;
 }
 
+/* The line under the box: a recessed bar, the box's divider above it and its own below. On the left how the search
+   reads, in flat muted tokens (an icon and words; and/or and brackets a step bolder); on the right what ⇥ would do. It
+   keeps its height when it says nothing, so the rows never move. */
+.jet-rl {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	height: 30px;
+	padding: 0 14px 0 17px;
+	white-space: nowrap;
+	overflow: hidden;
+	font-size: 12.5px;
+	color: var(--text-muted);
+	background: var(--background-secondary);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.jet-rl-say {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	display: flex;
+	align-items: center;
+	gap: 5px;
+}
+
+.jet-rl-say.is-cut,
+.jet-rl-hint.is-join.is-cut {
+	mask-image: linear-gradient(to left, transparent 0, #000 28px);
+}
+
+.jet-rl-keys {
+	flex: none;
+	max-width: 75%;
+	min-width: 0;
+	overflow: hidden;
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	margin-left: auto;
+}
+
+.jet-rl-keys.has-join {
+	flex: 0 1 auto;
+}
+
+.jet-rl-hint {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.jet-rl-hint.is-join {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	gap: 5px;
+}
+
+.jet-rl kbd {
+	display: inline-grid;
+	place-items: center;
+	min-width: 18px;
+	height: 18px;
+	padding: 0 5px;
+	border-radius: 4px;
+	font: 500 11px var(--font-interface);
+	line-height: 1;
+	color: var(--text-muted);
+	background: var(--background-modifier-hover);
+	border: 1px solid var(--background-modifier-border);
+}
+
+.jet-rl-tk {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+}
+
+.jet-rl-ic {
+	display: inline-flex;
+	--icon-size: 12px;
+}
+
+.jet-rl-ic svg {
+	width: 12px;
+	height: 12px;
+	opacity: 0.85;
+}
+
+.jet-rl-tk.is-offer > span:last-child {
+	text-decoration: underline dashed;
+	text-underline-offset: 3px;
+}
+
+.jet-rl-lbl {
+	flex: none;
+}
+
+.jet-rl-jn,
+.jet-rl-br,
+.jet-rl b {
+	flex: none;
+	font-weight: 600;
+}
+
+.jet-rl-br {
+	margin: 0 -2px;
+}
+
+.jet-rl-text {
+	overflow: hidden;
+}
+
+/* A date that does not read: muted words after a small red ✕ (the wavy line in the box is the red part). */
+.jet-rl-bad {
+	display: inline-flex;
+	color: var(--text-error);
+	--icon-size: 12px;
+}
+
+.jet-rl-bad svg {
+	width: 12px;
+	height: 12px;
+}
+
 .jet-fbar {
 	flex: none;
 	display: flex;

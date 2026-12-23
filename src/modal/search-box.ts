@@ -32,7 +32,7 @@ import {
 	Transaction,
 } from "@codemirror/state";
 import { EditorView, type KeyBinding, keymap, placeholder } from "@codemirror/view";
-import type { ReaderContext } from "../query/read";
+import { type ReaderContext, readSearch } from "../query/read";
 import type { Read } from "../query/types";
 import { boxChips, type ChipFace, chipSelection, pinned, selectChip, setFace, setPinned } from "./box-chips";
 import type { Edit } from "../query/edit";
@@ -295,6 +295,12 @@ export class SearchBox {
 	/** What the text reads as: words, pieces, joiners and brackets; null while the box reads no syntax. */
 	get read(): Read | null {
 		return this.view.state.field(reading).read;
+	}
+
+	/** Other text read as the box reads its own (null while the box reads no syntax). */
+	readOther(text: string): Read | null {
+		const ctx = this.view.state.field(reading).ctx;
+		return ctx ? readSearch(text, ctx) : null;
 	}
 
 	/** What the reader knows: your keys and the settings (null: the box is plain text). */

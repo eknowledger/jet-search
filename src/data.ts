@@ -24,6 +24,9 @@ const migrateModes = (scopes: Scope[], before: boolean): Scope[] => {
  * the notes you opened (for recents and the frecency boost) and your recent searches.
  */
 
+/** The line under the search box: icons, words, or no readout. */
+export type Readout = "icons" | "text" | "none";
+
 export type JetSettings = {
 	/**
 	 * The key whose double tap opens Jet, or off: Obsidian's Hotkeys are the
@@ -74,6 +77,11 @@ export type JetSettings = {
 	persistFilters: boolean;
 	/** Offer the property key a misspelt one is close to; on by default. */
 	fixKeys: boolean;
+	/**
+	 * How the line under the box says what the search reads as, and the chips' look with it: icons (the default),
+	 * in words, or not at all (the line's key hints stay, the chips keep their icons).
+	 */
+	readout: Readout;
 	/** A tip above the key hints for the piece of search syntax at the caret; on by default. */
 	syntaxTip: boolean;
 	/** How long a trace runs (minutes), for the button, the command and the next start. */
@@ -138,6 +146,7 @@ export const DEFAULT_SETTINGS: JetSettings = {
 	answers: true,
 	persistFilters: false,
 	fixKeys: true,
+	readout: "icons",
 	syntaxTip: true,
 	traceMinutes: DEFAULT_TRACE_MINUTES,
 	traceNextStart: false,
@@ -263,6 +272,7 @@ export const normalizeData = (raw: unknown): JetData => {
 		answers: s.answers !== false,
 		persistFilters: typeof s.persistFilters === "boolean" ? s.persistFilters : DEFAULT_SETTINGS.persistFilters,
 		fixKeys: s.fixKeys !== false,
+		readout: s.readout === "text" || s.readout === "none" ? s.readout : "icons",
 		syntaxTip: s.syntaxTip !== false,
 		traceMinutes: (TRACE_MINUTES as readonly unknown[]).includes(s.traceMinutes)
 			? (s.traceMinutes as number)

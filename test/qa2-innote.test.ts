@@ -311,7 +311,7 @@ describe("QA2 hand-off: Search with Obsidian Search", () => {
 		type(m, "#project task:review");
 		await tick();
 		// `#project ` became a chip; the text left is `task:review`, which only Obsidian's Search answers.
-		expect(document.querySelector(".jet-fchip")?.textContent).toContain("#project");
+		expect(document.querySelector(".jet-fchip")?.getAttribute("aria-label")).toBe("tagged #project");
 		const core = document.querySelector(".jet-sugg");
 		expect(core?.textContent).toContain("Search with Obsidian Search");
 		press(m, "Enter");

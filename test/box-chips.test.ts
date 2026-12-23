@@ -106,7 +106,8 @@ describe("chips in the box's text", () => {
 			[...box.view.contentDOM.querySelectorAll(".jet-ichip")].map((c) =>
 				[...c.querySelectorAll(".jet-fh, .jet-fv")].map((x) => x.textContent).join(" "),
 			);
-		expect(parts()).toEqual(["#home", "status draft"]);
+		// Beside the tag icon, the tag without its #.
+		expect(parts()).toEqual(["home", "status draft"]);
 		expect(box.view.contentDOM.querySelectorAll(".jet-ichip .jet-fi")).toHaveLength(2);
 		box.setFace("text");
 		expect(parts()).toEqual(["tagged #home", "status draft"]);

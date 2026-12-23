@@ -116,12 +116,13 @@ describe("autocomplete and fix-it", () => {
 		expect(chips()).toEqual(["statusdraft"]);
 	});
 
-	it("an unknown key near a used one: underline, the banner offers the fix, the fixed results show dimmed; ⇥ fixes", () => {
+	it("an unknown key near a used one: underline, the line offers the fix, the fixed results show dimmed; ⇥ fixes", () => {
 		const { host, lists } = fakeHost();
 		const m = new JetModal(new App() as never, host);
 		m.open();
 		type(m, "stauts:draft");
-		expect($(".jet-ban")?.textContent).toContain("Did you mean status:? · on 173 notes");
+		// The line under the box says what ⇥ does.
+		expect($(".jet-rl-keys")?.textContent).toBe("⇥Fix to status:");
 		expect($(".jet-ghostbox.is-fix")?.hasClass("is-hidden")).toBe(false);
 		// Under the typed key where it is drawn.
 		layOut(m);

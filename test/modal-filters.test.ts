@@ -99,7 +99,7 @@ describe("filters as chips", () => {
 		expect(m.box.text).toBe("status:draft ");
 		expect(lists.at(-1)).toEqual(["", undefined, ["prop"]]);
 		type(m, "status:draft world #cobalt ");
-		expect(chips()).toEqual(["statusdraft", "#cobalt"]);
+		expect(chips()).toEqual(["statusdraft", "cobalt"]);
 		expect(m.box.text).toBe("status:draft world #cobalt ");
 		expect(lists.at(-1)).toEqual(["world ", undefined, ["prop", "tag"]]);
 		expect($(".jet-hscope")?.textContent).toBe("· 2 filters");
@@ -204,6 +204,55 @@ describe("filters as chips", () => {
 		window.dispatchEvent(new Event("blur"));
 	});
 
+	it("the line under the box says how the search reads, in the style the setting picks", () => {
+		const { host } = fakeHost();
+		let style: "icons" | "text" | "none" = "icons";
+		(host.filters as NonNullable<ModalHost["filters"]>).readout = () => style;
+		const said = () => document.querySelector(".jet-rl-say")?.textContent;
+		let m = new JetModal(new App() as never, host);
+		m.open();
+		expect(document.querySelector(".jet-in + .jet-rl")).not.toBeNull();
+		type(m, "(status:draft or type:note) tiles");
+		expect(said()).toBe("Only(status draftortype note)· ranked bytiles");
+		m.close();
+		style = "text";
+		m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "(status:draft or type:note) tiles");
+		expect(said()).toBe("Only (status draft or type note) · ranked by tiles");
+		// The chips say it in words too.
+		expect(document.querySelector(".jet-q .jet-ichip .jet-fh")?.textContent).toBe("status");
+		m.close();
+		style = "none";
+		m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "status:draft tiles");
+		expect(said()).toBe("");
+		expect(document.querySelector(".jet-rl")).not.toBeNull();
+	});
+
+	it("the line says what ⇥ would do: a date's fix, the brackets a dotted joiner gets", () => {
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "kitchen created:past 2024 tiles");
+		expect(document.querySelector(".jet-rl-miss")?.textContent).toBe("“created:past 2024” isn't a date Jet reads");
+		expect(document.querySelector(".jet-rl-keys")?.textContent).toBe("⇥after 2024");
+		type(m, "kitchen invoice or receipt");
+		expect(document.querySelector(".jet-rl-keys")?.textContent).toBe("⇥join:(kitchenandinvoice)orreceipt");
+		press(m, "Tab");
+		expect(m.box.text).toBe("(kitchen invoice or receipt)");
+		expect(document.querySelector(".jet-rl-keys")?.textContent).toBe("");
+	});
+
+	it("no line where the box reads no filters", () => {
+		const { host } = fakeHost();
+		delete host.filters;
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		expect(document.querySelector(".jet-rl")).toBeNull();
+	});
+
 	it("⌘F shows the bar: Edited, Type, Tags, In, Title only and Clear", () => {
 		const { host, lists } = fakeHost();
 		const m = new JetModal(new App() as never, host);
@@ -219,7 +268,7 @@ describe("filters as chips", () => {
 		pick("status-report");
 		button("Tags")?.click();
 		pick("#cobalt");
-		expect(chips()).toEqual(["editedpast 7 days", "typestatus-report", "#cobalt"]);
+		expect(chips()).toEqual(["editedpast 7 days", "typestatus-report", "cobalt"]);
 		// The bar writes each into the text, as you would type it.
 		expect(m.box.text).toBe("edited:7d type:status-report #cobalt ");
 		button("Title only")?.click();
