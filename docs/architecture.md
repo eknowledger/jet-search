@@ -98,7 +98,7 @@ The source tree follows the picture:
 | `src/index/` | Getting notes in: `gather`, the `Feeder`, work in 8 ms slices. |
 | `src/tier0/` | The names tier: `NameIndex`, folding, and a stopgap index of headings and tags used while the first build runs. |
 | `src/search.ts` | `Search`: asks both tiers, merges with `composeHits`. |
-| `src/modal/`, `src/host.ts` | The window, its search box (a one-line CodeMirror editor) and the one type it talks through. |
+| `src/modal/`, `src/host.ts` | The window, its search box (a one-line CodeMirror editor, made at the first opening and kept for the next ones) and the one type it talks through. |
 | `src/help/` | What help for the search syntax and the tip at the caret say, as data. Pure. |
 | `src/excerpt/`, `src/preview/` | The line under a hit, and the preview pane (a note, or a file's page). |
 | `src/filters/`, `src/query/`, `src/scopes/` | Typed pieces and chips; the reader, which reads the box's whole text into a tree of filters, dates, scopes, `and`, `or` and brackets, and the search it runs, an and of either-or chips whose choices mix words, filters and scopes (not used by the window yet); named sets of notes and the generator that proposes them. |
