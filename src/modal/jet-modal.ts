@@ -52,7 +52,7 @@ import type { Read } from "../query/types";
 import { eitherOf, hostPlan } from "../query/host-query";
 import { adding, filtersOnly, removing, replacing } from "../query/edit";
 import { type TabFacts, tabRow } from "./tab-order";
-import { dateFixOf, missOf, readout } from "../query/readout";
+import { dateFixOf, missOf, readout, searchWords } from "../query/readout";
 import { type LineHint, ReadoutLine } from "./readout-line";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
@@ -1055,7 +1055,7 @@ export class JetModal extends Modal {
 				file,
 				e.hit?.terms ?? [],
 				e.hit?.offset,
-				e.answer?.line ? { line: e.answer.line, question: this.box.text } : undefined,
+				e.answer?.line ? { line: e.answer.line, question: this.ranText } : undefined,
 			);
 		}, PREVIEW_REST_MS);
 	}
@@ -1376,6 +1376,12 @@ export class JetModal extends Modal {
 		this.footer(shown);
 		this.updateAC();
 		this.drawLine();
+	}
+
+	/** What a note made from the search is named: its words, without the filters (the box's text where it reads none). */
+	private noteName(text: string): string {
+		const r = this.box.read;
+		return (r ? searchWords(r) : text).trim();
 	}
 
 	/** The readout setting: icons, words or none (icons where the host does not say). */
@@ -2480,7 +2486,7 @@ export class JetModal extends Modal {
 						[this.lab("open"), this.hintState().switchTab ? "Switch to tab" : "Open"],
 						["Esc", "Clear"],
 					]
-				: this.host.hints(text, this.hintState());
+				: this.host.hints(this.noteName(text), this.hintState());
 		// No note in all the scopes: ⌫ makes it notes in any of them, as the list says.
 		if (this.joinEmpty())
 			for (const h of hints)
@@ -3095,7 +3101,7 @@ export class JetModal extends Modal {
 			return false;
 		});
 		reg("create", () => {
-			const text = this.box.text.trim();
+			const text = this.noteName(this.box.text);
 			if (!text || !this.host.create) return false;
 			this.opened = true;
 			this.host.create(text, this.where()[0]?.id);

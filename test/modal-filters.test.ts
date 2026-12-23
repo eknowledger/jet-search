@@ -350,6 +350,18 @@ describe("filters as chips", () => {
 		expect(document.querySelector(".jet-rl")).toBeNull();
 	});
 
+	it("a note made from the search (⇧↵) is named by its words, not its filters", () => {
+		const { host } = fakeHost();
+		const made: string[] = [];
+		host.create = (name) => void made.push(name);
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "#cobalt kitchen (status:draft or type:note) plan");
+		expect(host.hints).toBeDefined();
+		press(m, "Enter", ["Shift"]);
+		expect(made).toEqual(["kitchen plan"]);
+	});
+
 	it("⌘F shows the bar: Edited, Type, Tags, In, Title only and Clear", () => {
 		const { host, lists } = fakeHost();
 		const m = new JetModal(new App() as never, host);
