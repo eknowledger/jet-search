@@ -10,6 +10,9 @@ import {
 	Transaction,
 } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
+import type { ReaderContext } from "../query/read";
+import type { Read } from "../query/types";
+import { boxReading, finishPiece, setReader } from "./box-read";
 
 /** What the window hears from the box. */
 export type BoxEvents = {
@@ -37,6 +40,9 @@ export type Span = { left: number; width: number };
 
 /** Text the window wrote, as a script sets an input's value: no edit is heard, and undo starts again from it. */
 const written = Annotation.define<true>();
+
+/** What the box's text reads as: the window's own text is finished at once. */
+const reading = boxReading((tr) => !!tr.annotation(written));
 
 /** The row the list has selected, which the box names for screen readers (null: none). */
 const setActive = StateEffect.define<string | null>();
@@ -140,6 +146,7 @@ export class SearchBox {
 			keymap.of(undoKeys),
 			oneLine,
 			active,
+			reading,
 			this.hint.of(hintOf(o.placeholder)),
 			EditorView.editorAttributes.of({ class: "jet-q" }),
 			// The editor turns autocorrect and capitals off for code; a text input has them on a phone's keyboard.
@@ -228,6 +235,21 @@ export class SearchBox {
 		if (trs.some((t) => t.docChanged && !t.annotation(written))) this.on.edited();
 		else if (view.state.selection.main.from !== was && trs.some((t) => t.selection && t.isUserEvent("select")))
 			this.on.moved();
+	}
+
+	/** What the text reads as: words, pieces, joiners and brackets; null while the box reads no syntax. */
+	get read(): Read | null {
+		return this.view.state.field(reading).read;
+	}
+
+	/** What the reader knows: your keys and the settings (null: the box is plain text). */
+	setReader(ctx: ReaderContext | null): void {
+		this.view.dispatch({ effects: setReader.of(ctx) });
+	}
+
+	/** The piece being typed is finished where the caret is: ↵, or the window losing focus. */
+	finish(): void {
+		if (this.view.state.field(reading).open) this.view.dispatch({ effects: finishPiece.of(null) });
 	}
 
 	get text(): string {
