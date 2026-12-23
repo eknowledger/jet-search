@@ -91,6 +91,25 @@ const oneLine = EditorState.transactionFilter.of((tr) => {
  */
 const undoSteps = (): Extension => history({ joinToEvent: () => false });
 
+/**
+ * Where the text an undo brought back is, when it only brought text back (undoing a deletion), else null. The
+ * input selected that text; the editor leaves the caret after it.
+ */
+const restored = (tr: Transaction): { anchor: number; head: number } | null => {
+	if (!tr.isUserEvent("undo") || !tr.docChanged) return null;
+	let removes = false;
+	let from = -1;
+	let to = -1;
+	tr.changes.iterChanges((fromA, toA, fromB, toB) => {
+		if (toA > fromA) removes = true;
+		if (toB > fromB) {
+			if (from < 0) from = fromB;
+			to = toB;
+		}
+	});
+	return removes || from < 0 ? null : { anchor: from, head: to };
+};
+
 /** What the box hears while no window holds it. */
 const nobody: BoxEvents = {
 	edited: () => {},
@@ -180,6 +199,9 @@ export class SearchBox {
 	private apply(trs: readonly Transaction[], view: EditorView): void {
 		const was = view.state.selection.main.from;
 		view.update(trs);
+		// Undo of a deletion selects the text it brought back, as the input did (not a step of its own).
+		const back = trs.length === 1 && trs[0] ? restored(trs[0]) : null;
+		if (back) view.dispatch({ selection: back, annotations: Transaction.addToHistory.of(false) });
 		if (trs.some((t) => t.docChanged && !t.annotation(written))) this.on.edited();
 		else if (view.state.selection.main.from !== was && trs.some((t) => t.selection && t.isUserEvent("select")))
 			this.on.moved();

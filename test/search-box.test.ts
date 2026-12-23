@@ -1,5 +1,5 @@
 import "./obsidian-mock";
-import { undo } from "@codemirror/commands";
+import { redo, undo } from "@codemirror/commands";
 import { describe, expect, it } from "vitest";
 import { BoxKeeper, flatten, SearchBox } from "../src/modal/search-box";
 
@@ -364,6 +364,19 @@ describe("undo by edit, as the input in this window did", () => {
 		deleteBack(b, 1);
 		deleteBack(b, 1);
 		expect(steps(b)).toEqual(["", "a", "ab", "a", ""]);
+	});
+
+	it("undo that brings deleted text back selects it; undo of typing leaves the caret", () => {
+		const { box } = make();
+		keys(box, "kitchen reno");
+		deleteBack(box, 4);
+		undo(box.view);
+		expect([box.text, box.from, box.to]).toEqual(["kitchen reno", 8, 12]);
+		undo(box.view);
+		expect([box.text, box.from, box.to]).toEqual(["kitchen ren", 11, 11]);
+		redo(box.view);
+		redo(box.view);
+		expect([box.text, box.from]).toEqual(["kitchen ", 8]);
 	});
 
 	it("a paste is one step, before typing and after it", () => {
