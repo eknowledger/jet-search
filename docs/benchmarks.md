@@ -300,6 +300,21 @@ What's new carries every release's text from the changelog in `main.js`, so the 
 
 None of it is a cost. Turning Jet on, which reads and evaluates the larger file, is the same within 0.5 ms. Obsidian's start came out 7 ms quicker with the larger file, which the change cannot cause (it only adds bytes): the order of the launches moves this lab's start by that much. The window and typing do not run any of What's new's code.
 
+### The row after an update
+
+With the row offering What's new on screen (as after an update), against the build before What's new, the same way: 8 sessions, a fresh Obsidian for every load, A B B A or B A A B. The row was on screen in every window the new build opened (10 of 10 per load, and while typing) and in none of the old build's.
+
+| Measure | Before (ms) | With the row (ms) | Δ mean | 95% CI of Δ | paired t | 95th percentile before | 95th percentile after |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Obsidian start, until the workspace is ready | 326.2 | 333.2 | +7.0 | −14.0 to +28.1 | +0.79 | 360.0 | 448.2 |
+| Obsidian start, until Jet is loaded | 241.0 | 249.9 | +8.9 | −8.9 to +26.6 | +1.18 | 272.3 | 351.1 |
+| Turning Jet on (read main.js, evaluate it, onload) | 16.96 | 17.03 | +0.07 | −1.42 to +1.57 | +0.12 | 20.7 | 20.0 |
+| Opening Jet's window | 21.01 | 21.43 | +0.42 | −0.69 to +1.54 | +0.90 | 49.9 | 52.0 |
+| A keystroke, until it is on screen | 23.63 | 24.21 | +0.58 | −0.04 to +1.19 | +2.20 | 43.8 | 44.4 |
+| A keystroke's handler | 1.87 | 1.94 | +0.07 | +0.01 to +0.14 | +2.65 | 3.2 | 3.3 |
+
+Starting Obsidian, turning Jet on and opening the window are the same within the noise. A keystroke's handler is 0.07 ms slower (4%), which the 8 sessions tell from zero, and the time until a keystroke is on screen 0.58 ms slower, which they only just do not. The row is never one of the list's rows: painting a search adds three checks of one value. The two 95th percentiles of Obsidian's start come from two slow launches of the new build, which the medians do not show.
+
 ## Files: search inside PDFs, Office files, scans and images
 
 Files is new in 0.9.0 and off by default. In Obsidian, the other way to search inside such files is Omnisearch with its companion plugin Text Extractor, which reads PDFs, images and Office files for it. Obsidian Search looks inside notes and canvases only, and finds other files by their name: typed with words from inside the PDFs, Word and Excel files below, it listed nothing for any of 90 searches (the same window found the notes for words from notes).
