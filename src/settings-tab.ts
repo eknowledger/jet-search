@@ -19,13 +19,17 @@ import {
 	keyActions,
 	keyMap,
 	comboOf,
+	isTap,
 	refusal,
 	sameCombo,
+	tapClash,
 	tapKeyNames,
 	tapLabel,
+	tapOf,
 	type TapKey,
 } from "./keys/keymap";
 import { NTH, NTH_WHAT, nthAsk, nthKeys, nthMod, nthNote, nthPress, nthRefusal, nthTaken } from "./keys/nth";
+import { OneTap } from "./keys/tap";
 import { MODEL } from "./meaning/model";
 import { modeOf, type Scope } from "./scopes/model";
 import { obsidianSnapshot } from "./scopes/snapshot-obsidian";
@@ -110,6 +114,9 @@ export const meaningEta = (pages: number): string => {
 	return `${Math.max(1, Math.round(lo / 60))} to ${Math.round(hi / 60)} minutes left`;
 };
 
+/** A key as its row in Keys in Jet writes it: a tap of a modifier says so (⌃ tap). */
+const keyText = (c: Combo): string => (isTap(c) ? `${comboLabel(c)} tap` : comboLabel(c));
+
 export class JetSettingTab extends PluginSettingTab {
 	private page: SettingsPage = "open";
 	private query = "";
@@ -179,6 +186,8 @@ export class JetSettingTab extends PluginSettingTab {
 				return s.persistFilters;
 			case "fixKeys":
 				return s.fixKeys;
+			case "syntaxTip":
+				return s.syntaxTip;
 			case "exclude":
 				return s.exclude.join("\n");
 			default:
@@ -375,6 +384,9 @@ export class JetSettingTab extends PluginSettingTab {
 			case "fixKeys":
 				s.fixKeys = value === true;
 				break;
+			case "syntaxTip":
+				s.syntaxTip = value === true;
+				break;
 			case "files":
 				s.files = value === true;
 				this.owner.setFiles(s.files);
@@ -411,7 +423,7 @@ export class JetSettingTab extends PluginSettingTab {
 			// Its default back, unless another action has that key now (both would sit on it).
 			const rest = { ...keys };
 			delete rest[a.id];
-			const why = refusal(keyMap(rest), a.id, a.key) ?? nthTaken(rest, a.key);
+			const why = refusal(keyMap(rest), a.id, a.key, this.owner.data.settings.tapKey) ?? nthTaken(rest, a.key);
 			if (why) {
 				this.keyMsg = `${why} Change that one first.`;
 				this.redraw();
@@ -420,7 +432,7 @@ export class JetSettingTab extends PluginSettingTab {
 			delete keys[a.id];
 		} else {
 			if (!c || typeof c.key !== "string" || !Array.isArray(c.mods)) return;
-			const why = refusal(keyMap(keys), a.id, c) ?? nthTaken(keys, c);
+			const why = refusal(keyMap(keys), a.id, c, this.owner.data.settings.tapKey) ?? nthTaken(keys, c);
 			if (why) {
 				this.keyMsg = why;
 				this.redraw();
@@ -788,7 +800,7 @@ export class JetSettingTab extends PluginSettingTab {
 			icon: "keyboard",
 			name: "Keys in Jet",
 			desc: "The keys inside the search window. Click a key to change it; ↺ puts its default back. A key another action already uses is refused, with which one. The hints in the window follow.",
-			aliases: "shortcut hotkey keyboard",
+			aliases: "shortcut hotkey keyboard help syntax tip",
 		});
 		this.button(c.row, "Reset all", () => {
 			s.keys = {};
@@ -812,14 +824,14 @@ export class JetSettingTab extends PluginSettingTab {
 			const changed = !sameCombo(map[a.id], a.key);
 			const k = td.createSpan({
 				cls: `jet-set-kbd is-key${changed ? " is-changed" : ""}`,
-				text: comboLabel(map[a.id]),
+				text: keyText(map[a.id]),
 				attr: { role: "button", tabindex: "0", "aria-label": `Change the key for: ${a.what}` },
 			});
 			k.addEventListener("click", () => this.record(a.id));
 			if (changed) {
 				const r = td.createSpan({
 					cls: "jet-set-reset",
-					text: `↺ ${comboLabel(a.key)}`,
+					text: `↺ ${keyText(a.key)}`,
 					attr: { role: "button", "aria-label": "Put the default back" },
 				});
 				r.addEventListener("click", () => this.setControlValue(`${KEY}${a.id}`, null));
@@ -846,6 +858,20 @@ export class JetSettingTab extends PluginSettingTab {
 					cls: "jet-set-keymsg",
 					text: `${comboLabel(map[a.id])} is on two actions: ${a.what}, and ${NTH_WHAT}. Change one of them.`,
 				});
+		// Help's tap on the key whose double tap you chose since: the double tap wins.
+		if (tapClash(map, s.tapKey))
+			o.createDiv({
+				cls: "jet-set-keymsg",
+				text: `A tap of ${comboLabel(map.help)} is also your double tap (${tapLabel(s.tapKey) ?? ""}), so help opens only from the hint strip. Change one of them.`,
+			});
+		this.toggle(
+			settingRow(
+				o,
+				"Show a tip for the syntax at the caret",
+				`One line above the hints says what the piece at the caret does (-draft, #tag, edited:7d), with ${keyText(map.help)} for help.`,
+			),
+			"syntaxTip",
+		);
 	}
 
 	/**
@@ -908,12 +934,16 @@ export class JetSettingTab extends PluginSettingTab {
 		const win = (this.containerEl as HTMLElement & { win?: Window }).win ?? window;
 		const stop = (): void => {
 			win.removeEventListener("keydown", onKey, true);
+			win.removeEventListener("keyup", onUp, true);
 			this.recording = null;
 			this.stopRecording = null;
 		};
+		// Help's key can be a tap of a modifier: pressed and let go alone.
+		const tap = a === "help" ? new OneTap(() => Infinity) : null;
 		const onKey = (e: KeyboardEvent): void => {
 			e.preventDefault();
 			e.stopImmediatePropagation();
+			tap?.keydown(e.key, e.repeat, e.timeStamp);
 			if (e.key === "Escape") {
 				stop();
 				this.redraw();
@@ -924,7 +954,16 @@ export class JetSettingTab extends PluginSettingTab {
 			stop();
 			this.setControlValue(`${KEY}${a}`, c);
 		};
+		const onUp = (e: KeyboardEvent): void => {
+			const c = tapOf(tap?.keyup(e.key, e.timeStamp) ?? "");
+			if (!c) return;
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			stop();
+			this.setControlValue(`${KEY}${a}`, c);
+		};
 		win.addEventListener("keydown", onKey, true);
+		if (tap) win.addEventListener("keyup", onUp, true);
 		this.stopRecording = stop;
 		this.redraw();
 	}

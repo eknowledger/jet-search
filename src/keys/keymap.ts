@@ -22,6 +22,7 @@ export type KeyAction =
 	| "filters"
 	| "sort"
 	| "explain"
+	| "help"
 	| "nextHit"
 	| "prevHit"
 	| "accept"
@@ -29,7 +30,11 @@ export type KeyAction =
 	| "jumpFiles"
 	| "filesLayout";
 
-/** A key with its modifiers, as Obsidian's Scope takes it (`Mod` is ⌘ on macOS, Ctrl elsewhere). */
+/**
+ * A key with its modifiers, as Obsidian's Scope takes it (`Mod` is ⌘ on macOS, Ctrl elsewhere). A modifier's
+ * own name with no modifiers (`Control`) is a tap of that key alone: the plugin's key watch reads it, not the
+ * Scope.
+ */
 export type Combo = { mods: Modifier[]; key: string };
 
 /**
@@ -66,6 +71,7 @@ export const KEY_ACTIONS: ReadonlyArray<{ id: KeyAction; what: string; key: Comb
 	{ id: "filters", what: "The filters bar", key: { mods: ["Mod"], key: "f" } },
 	{ id: "sort", what: "Next sort order", key: { mods: ["Mod", "Shift"], key: "s" } },
 	{ id: "explain", what: "Explain why the results are what they are", key: { mods: ["Mod", "Shift"], key: "e" } },
+	{ id: "help", what: "Help for the search syntax", key: { mods: [], key: "Control" } },
 	{ id: "nextHit", what: "Next hit in the preview", key: { mods: ["Mod"], key: "g" } },
 	{ id: "prevHit", what: "Previous hit in the preview", key: { mods: ["Mod", "Shift"], key: "g" } },
 	{
@@ -133,11 +139,42 @@ const typesText = (c: Combo): boolean =>
 	!["Enter", "Tab"].includes(c.key) &&
 	!/^F\d{1,2}$/.test(c.key);
 
+/** The modifiers a key event names (`KeyboardEvent.key`). */
+const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Control", "Alt", "Shift", "Meta"]);
+/** The modifiers that can be tapped for an action (⌘ is held for most keys in the window). */
+const TAPPABLE: ReadonlySet<string> = new Set(["Control", "Alt", "Shift"]);
+
+/** A tap of one modifier alone, not a key with modifiers. */
+export const isTap = (c: Combo): boolean => !c.mods.length && MODIFIER_KEYS.has(c.key);
+
+/** A modifier tapped alone (`KeyboardEvent.key`), as a key is kept; null for a key that is no modifier. */
+export const tapOf = (key: string): Combo | null => (MODIFIER_KEYS.has(key) ? { mods: [], key } : null);
+
+/** Help's key is a tap of the key whose double tap opens Jet (set later): the double tap wins. */
+export const tapClash = (map: KeyMap, doubleTap: TapKey): boolean => isTap(map.help) && map.help.key === doubleTap;
+
+/** A tap's refusal, or null when it can be given to `action`. */
+const tapRefusal = (map: KeyMap, action: KeyAction | null, combo: Combo, doubleTap?: TapKey): string | null => {
+	const label = comboLabel(combo);
+	if (action !== "help") return "Only Help for the search syntax can be a tap of a key. Use a key with ⌘, Ctrl or ⌥.";
+	if (!TAPPABLE.has(combo.key))
+		return mac
+			? `A tap of ${label} is not offered: use a tap of ⌃, ⌥ or ⇧, or a key with modifiers.`
+			: `A tap of ${label} is not offered: use a tap of Ctrl, Alt or Shift, or a key with modifiers.`;
+	if (doubleTap === combo.key)
+		return `A tap of ${label} is your double tap (${tapLabel(doubleTap) ?? label}), which opens Jet and searches everywhere.`;
+	for (const a of KEY_ACTIONS)
+		if (a.id !== action && sameCombo(map[a.id], combo)) return `A tap of ${label} already does: ${a.what}.`;
+	return null;
+};
+
 /**
  * Why `combo` cannot be given to `action`, or null when it can: another action has it (named), Jet keeps
- * it, or it would type text. A key for no action in the map (null) is held to the same rules.
+ * it, or it would type text. A key for no action in the map (null) is held to the same rules. A tap is
+ * for Help only, of ⌃, ⌥ or ⇧, and not of the key whose double tap (`doubleTap`) opens Jet.
  */
-export const refusal = (map: KeyMap, action: KeyAction | null, combo: Combo): string | null => {
+export const refusal = (map: KeyMap, action: KeyAction | null, combo: Combo, doubleTap?: TapKey): string | null => {
+	if (isTap(combo)) return tapRefusal(map, action, combo, doubleTap);
 	for (const [c, what] of FIXED) if (sameCombo(c, combo)) return `${comboLabel(combo)} is kept for ${what}.`;
 	if (typesText(combo)) return "That key is for typing in the search box. Use it with ⌘, Ctrl or ⌥.";
 	// macOS types a character for ⌥ and a letter (⌥L is ¬), and the window sees that character: it never fires.
@@ -204,9 +241,18 @@ const KEY_NAMES: Record<string, string> = {
 	ArrowRight: "→",
 	" ": "Space",
 };
+/** A tapped modifier, as the hints write it. */
+const TAP_NAMES: Record<string, [mac: string, other: string]> = {
+	Control: ["⌃", "Ctrl"],
+	Alt: ["⌥", "Alt"],
+	Shift: ["⇧", "Shift"],
+	Meta: ["⌘", "Win"],
+};
 
 /** As the hints write it: ⌘L, ⇧↵, ⌘⇧S (macOS); Ctrl+L, Shift+↵ elsewhere. */
 export const comboLabel = (c: Combo): string => {
+	const tap = isTap(c) ? TAP_NAMES[c.key] : undefined;
+	if (tap) return mac ? tap[0] : tap[1];
 	const key = KEY_NAMES[c.key] ?? (c.key.length === 1 ? c.key.toUpperCase() : c.key);
 	const n = norm(c);
 	if (mac) {

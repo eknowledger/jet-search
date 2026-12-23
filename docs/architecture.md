@@ -99,6 +99,7 @@ The source tree follows the picture:
 | `src/tier0/` | The names tier: `NameIndex`, folding, and a stopgap index of headings and tags used while the first build runs. |
 | `src/search.ts` | `Search`: asks both tiers, merges with `composeHits`. |
 | `src/modal/`, `src/host.ts` | The window and the one type it talks through. |
+| `src/help/` | What help for the search syntax and the tip at the caret say, as data. Pure. |
 | `src/excerpt/`, `src/preview/` | The line under a hit, and the preview pane (a note, or a file's page). |
 | `src/filters/`, `src/query/`, `src/scopes/` | Typed pieces and chips; the reader, which reads the box's whole text into a tree of filters, dates, scopes, `and`, `or` and brackets, and the search it runs, an and of either-or chips whose choices mix words, filters and scopes (not used by the window yet); named sets of notes and the generator that proposes them. |
 | `src/meaning/`, `src/answers/` | The on-device model, note vectors, and the best line for a question. |
@@ -311,6 +312,7 @@ Around it:
 * **File rows.** Enter opens a file at its page (a PDF at `#page=N`, other kinds at their start, in Obsidian's own view or the system's app for document types the readers take, never a script). ⇥ shows up to three more pages under the row, each opening at its page. ⌘⇧↓ jumps to the files.
 * **Keys** (`src/keys/keymap.ts`): every binding in one table, Files' two included. Every hint in the window comes from it, and no two actions may share a key. The number keys (`src/keys/nth.ts`, `src/modal/nth-rows.ts`), off by default, open the first nine result rows in view with one modifier and a digit; the rows carry their key while it is set.
 * **The double tap** (`src/shift.ts`): a pure detector that opens Jet on two clean taps of one key. A capital letter does not count.
+* **Help for the search syntax** (`src/help/`, `src/modal/help-control.ts`, `help-pane.ts`, `tip-line.ts`): a tap of ⌃, read by the same key watch as the double tap (`src/keys/tap.ts`), puts help in the preview's place beside live results, with tabs for words, filters, dates and keys. Its rows are data, only for syntax this version reads. A one-line tip above the key hints says what the piece at the caret does, once typing pauses. Neither is made before it is first needed.
 * **Highlight colours**: some themes style `mark` only inside rendered notes, so Jet measures the theme's highlight once from a hidden element and uses those two colours.
 * **Files outside the window.** Turning Files on opens a confirm, *Start reading your files?*, with the work by kind, the time as a range and the disk it needs; nothing is read before its button. The Files settings tab lists the file types, the size limit, the speed, where files appear, meaning and scans, and the index with Rebuild and Pause. *Skipped files* lists every file that is not fully searchable, grouped by reason, with Retry and Never index. With Files off, the window says once a session how many PDFs and Office files are not searched.
 

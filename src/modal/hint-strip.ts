@@ -1,3 +1,9 @@
+/**
+ * A hint: its key and what it does. No key: quiet words ("Type to search"). No words: the key sits next to
+ * the following hint's (⌃ and Esc, one Close). `run`: a click on it does that (the key's own action).
+ */
+export type Hint = readonly [key: string, label: string, run?: () => void];
+
 /** How far one frame of hovering an edge slides the hints, in pixels. */
 const STEP = 5;
 /** How far a click on an edge jumps. */
@@ -14,6 +20,8 @@ export class HintBar {
 	readonly el: HTMLElement;
 	private readonly track: HTMLElement;
 	private frame = 0;
+	/** The hint kept at the end (Help): made once, so a keystroke that changes the others makes nothing more. */
+	private kept: { el: HTMLElement; sig: string; run: () => void } | null = null;
 
 	constructor(parent: HTMLElement) {
 		this.el = parent.createDiv({ cls: "jet-fstrip" });
@@ -64,16 +72,44 @@ export class HintBar {
 		}
 	}
 
-	/** Show these hints. */
-	set(keys: ReadonlyArray<readonly [string, string]>): void {
-		const spans = keys.map(([key, label]) => {
-			const h = createSpan({ cls: "jet-ht" });
-			h.createEl("kbd", { text: key });
+	/** Show these hints, then `last` at their end (kept from one set to the next; its words change in place). */
+	set(keys: ReadonlyArray<Hint>, last?: Hint): void {
+		const spans = keys.map(([key, label, run]) => {
+			const h = createSpan({ cls: `jet-ht${key ? "" : " is-quiet"}${label ? "" : " is-joined"}` });
+			if (key) h.createEl("kbd", { text: key });
 			h.appendText(label);
+			if (run) {
+				h.setAttr("role", "button");
+				// The pointer stays in the input: the hint never takes focus.
+				h.addEventListener("mousedown", (e) => e.preventDefault());
+				h.addEventListener("click", run);
+			}
 			return h;
 		});
+		if (last) spans.push(this.keep(last));
 		this.track.replaceChildren(...spans);
 		this.later();
+	}
+
+	private keep([key, label, run]: Hint): HTMLElement {
+		let k = this.kept;
+		if (!k) {
+			const el = createSpan({ cls: "jet-ht", attr: { role: "button" } });
+			el.addEventListener("mousedown", (e) => e.preventDefault());
+			el.addEventListener("click", () => this.kept?.run());
+			k = { el, sig: "", run: () => {} };
+			this.kept = k;
+		}
+		k.run = run ?? (() => {});
+		const sig = `${key}\u0000${label}`;
+		if (k.sig !== sig) {
+			k.sig = sig;
+			k.el.empty();
+			k.el.toggleClass("is-quiet", !key);
+			if (key) k.el.createEl("kbd", { text: key });
+			k.el.appendText(label);
+		}
+		return k.el;
 	}
 
 	/** Measure in the next frame (the width, and the room the settings button leaves, are known by then). */

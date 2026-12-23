@@ -340,6 +340,53 @@ describe("QA lifecycle: double Shift edge cases", () => {
 	});
 });
 
+describe("QA lifecycle: the tap of ⌃ for help", () => {
+	const tap = (key: string, between?: string): void => {
+		document.dispatchEvent(new KeyboardEvent("keydown", { key }));
+		if (between) document.dispatchEvent(new KeyboardEvent("keydown", { key: between }));
+		document.dispatchEvent(new KeyboardEvent("keyup", { key }));
+	};
+	const helping = (): boolean => document.querySelector(".jet-modal.is-helping") !== null;
+
+	it("is read by the key watch Jet already has: it opens and closes help while Jet is open", async () => {
+		const { plugin, ready } = make({ data: { indexedAt: 1 } });
+		await plugin.onload();
+		ready();
+		tap("Control");
+		expect(modalOpen()).toBe(false);
+		doubleShift(document);
+		expect(modalOpen()).toBe(true);
+		tap("Control", "1");
+		expect(helping()).toBe(false);
+		tap("Control");
+		expect(helping()).toBe(true);
+		tap("Control");
+		expect(helping()).toBe(false);
+	});
+
+	it("a ⌃-click is no tap", async () => {
+		const { plugin, ready } = make({ data: { indexedAt: 1 } });
+		await plugin.onload();
+		ready();
+		doubleShift(document);
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Control" }));
+		document.dispatchEvent(new MouseEvent("mousedown", { ctrlKey: true }));
+		document.dispatchEvent(new KeyboardEvent("keyup", { key: "Control" }));
+		expect(helping()).toBe(false);
+	});
+
+	it("leaves the key whose double tap opens Jet to the double tap", async () => {
+		const { plugin, ready } = make({ data: { indexedAt: 1, settings: { tapKey: "Control" } } });
+		await plugin.onload();
+		ready();
+		tap("Control");
+		tap("Control");
+		expect(modalOpen()).toBe(true);
+		tap("Control");
+		expect(helping()).toBe(false);
+	});
+});
+
 describe("QA lifecycle: the worker's sleep", () => {
 	it("a search that comes while the worker saves before sleeping keeps the worker (and its answer)", async () => {
 		vi.useFakeTimers();

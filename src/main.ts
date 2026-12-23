@@ -26,6 +26,7 @@ import { ScopeWatcher } from "./scopes/watcher";
 import { Search } from "./search";
 import { JetSettingTab } from "./settings-tab";
 import { DoubleTap } from "./shift";
+import { OneTap } from "./keys/tap";
 import { setDesktop, setMac, tapLabel } from "./keys/keymap";
 import { JetClient } from "./worker/jet-client";
 import { diag, fail, noted } from "./diag/diag";
@@ -534,12 +535,20 @@ export default class JetSearchPlugin extends Plugin {
 			() => this.data.settings.shiftInterval,
 			() => this.data.settings.tapKey,
 		);
+		// One tap of a modifier, read from the same keys: help for the search syntax, while Jet is open.
+		const one = new OneTap(() => this.data.settings.shiftInterval);
 		const watched = this.watched;
 		const watch = (doc: Document): void => {
 			if (watched.has(doc)) return;
 			const win: EventTarget = doc.defaultView ?? window;
-			const down = (e: KeyboardEvent): void => tap.keydown(e.key, e.repeat, e.timeStamp);
+			const down = (e: KeyboardEvent): void => {
+				tap.keydown(e.key, e.repeat, e.timeStamp);
+				one.keydown(e.key, e.repeat, e.timeStamp);
+			};
 			const up = (e: KeyboardEvent): void => {
+				const tapped = one.keyup(e.key, e.timeStamp);
+				// The key whose double tap opens Jet is the double tap's alone.
+				if (tapped && this.modal?.shown && tapped !== this.data.settings.tapKey) this.modal.tapped(tapped);
 				if (!tap.keyup(e.key, e.timeStamp)) return;
 				// One owner: Jade says whether it owns a double Shift; else its settings are read.
 				const k = this.data.settings.tapKey;
@@ -548,8 +557,14 @@ export default class JetSearchPlugin extends Plugin {
 				this.open();
 			};
 			// A mouse press between taps is a Shift-click (selecting a range), not a double tap.
-			const press = (): void => tap.cancel();
-			const blur = (): void => tap.reset();
+			const press = (): void => {
+				tap.cancel();
+				one.cancel();
+			};
+			const blur = (): void => {
+				tap.reset();
+				one.reset();
+			};
 			doc.addEventListener("keydown", down, { capture: true });
 			doc.addEventListener("keyup", up, { capture: true });
 			doc.addEventListener("mousedown", press, { capture: true });

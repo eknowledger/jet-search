@@ -32,7 +32,7 @@ import {
 	type Typed,
 	scopeListLabel,
 } from "./modal/jet-modal";
-import { findFix, pieceAt, wantOf } from "./filters/complete";
+import { findFix, type Piece, pieceAt, wantOf } from "./filters/complete";
 import { type Filter, filterLabel, filterText, findFilters, withoutPieces } from "./filters/filter";
 import type { FilterSets } from "./filters/sets";
 import { chipsIn, hasWords, narrows, wireChips } from "./filters/either";
@@ -45,6 +45,7 @@ import { goneFrom, holdsNote, joinNames, notesIn, type Where, whereAll, whereIds
 import type { Join } from "./modal/jet-modal";
 import { comboLabel, type KeyAction, type KeyMap, keyMap, keyRuns, tapLabel } from "./keys/keymap";
 import { nthMod } from "./keys/nth";
+import { pickProperty } from "./help/syntax";
 import { MODE_LABEL } from "./settings/scopes-page";
 import { TRACE_MINUTES, trace } from "./diag/trace";
 import { leftText } from "./diag/trace-ui";
@@ -124,6 +125,21 @@ const ruleLine = (r: Rule): { icon: string; text: string } => {
 /** What the modal shows: recents and recent searches with no text, else the search's answers. */
 export class JetHost implements ModalHost {
 	readonly placeholder = "Search notes…";
+
+	/**
+	 * Help for the search syntax and the tip: from what Jet already holds (the property keys as last worked
+	 * out, the scopes), never a new pass over the vault. The tab it was last on is kept while Obsidian runs.
+	 */
+	readonly help: NonNullable<ModalHost["help"]> = {
+		property: () => {
+			const keys = this.filterSets?.held();
+			return keys ? pickProperty(keys.values()) : null;
+		},
+		known: (key) => this.filterSets?.held()?.has(key.toLowerCase()) ?? false,
+		scopes: () => (this.scopeAccess?.all() ?? []).map((s) => s.name),
+		tip: () => this.data().settings.syntaxTip,
+		tab: "words",
+	};
 
 	constructor(
 		private readonly app: App,
@@ -249,7 +265,7 @@ export class JetHost implements ModalHost {
 				(a?.all() ?? [])
 					.map((s) => ({ id: s.id, name: s.name, kind: s.kind, members: a?.count(s.id) ?? 0 }))
 					.sort((x, y) => y.members - x.members),
-			complete: (text, caret, scope, filters) => this.complete(f, text, caret, scope, filters),
+			complete: (text, caret, scope, filters, at) => this.complete(f, text, caret, scope, filters, at),
 			fix: (text) => {
 				// Off in the settings (Results → Filters): no fix offered.
 				if (!this.data().settings.fixKeys) return null;
@@ -277,8 +293,9 @@ export class JetHost implements ModalHost {
 		caret: number,
 		scope?: Where,
 		filters?: readonly Filter[],
+		at: Piece = pieceAt(text, caret),
 	): Completion | null {
-		const { from, to, piece } = pieceAt(text, caret);
+		const { from, to, piece } = at;
 		const want = wantOf(piece, (k) => f.known(k));
 		if (!want) return null;
 		const starts = (v: string, prefix: string): boolean => !prefix || fold(v).startsWith(fold(prefix));

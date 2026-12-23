@@ -629,9 +629,9 @@ describe("with no key set", () => {
 		await scrolled(300, 118);
 		expect(document.querySelector("[data-nth]")).toBeNull();
 		expect(hints()).toEqual(["↵Open", "⌘↵New tab", "⌥↵Insert link"]);
-		expect((m.scope as unknown as { keys: Array<{ key: string | null }> }).keys.some((k) => k.key === "3")).toBe(
-			false,
-		);
+		// Help's tabs take a plain 3; the number keys would take 3 with a modifier.
+		const keys = (m.scope as unknown as { keys: Array<{ modifiers: string[]; key: string | null }> }).keys;
+		expect(keys.some((k) => k.key === "3" && k.modifiers.length > 0)).toBe(false);
 	});
 
 	it("draws the same rows as a host that never heard of the number keys", () => {

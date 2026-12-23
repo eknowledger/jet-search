@@ -2801,6 +2801,408 @@ table.jet-set-keys {
 	color: var(--text-normal);
 }
 
+/* Help for the search syntax: in the preview's place, as the explanation is */
+.jet-hp {
+	flex: none;
+	width: 55%;
+	min-width: 0;
+	padding: 10px 12px 12px 4px;
+	display: none;
+}
+
+.jet-modal.is-helping .jet-pv {
+	display: none;
+}
+
+.jet-modal.is-helping .jet-hp {
+	display: flex;
+}
+
+/* Preview off, or too narrow for two panes: help takes the list's place, and ‹ Results goes back. */
+.jet-modal.is-helping.is-narrow .jet-list,
+.jet-modal.is-helping.is-preview-off .jet-list {
+	display: none;
+}
+
+.jet-modal.is-helping.is-narrow .jet-hp,
+.jet-modal.is-helping.is-preview-off .jet-hp {
+	width: 100%;
+	padding: 8px 10px 10px;
+}
+
+.jet-modal.is-helping.is-narrow .jet-hp .jet-ex-up,
+.jet-modal.is-helping.is-preview-off .jet-hp .jet-ex-up {
+	display: block;
+}
+
+.jet-hp-tabs {
+	flex: none;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	padding: 8px 10px 6px;
+}
+
+.jet-hp-tab {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 9px 2px 8px;
+}
+
+.jet-hp-ti {
+	display: inline-flex;
+	color: var(--text-faint);
+}
+
+.jet-hp-ti svg {
+	width: 13px;
+	height: 13px;
+}
+
+.jet-hp-tab.is-on .jet-hp-ti {
+	color: var(--text-accent);
+}
+
+/* The tab's number key. */
+.jet-hp-n {
+	min-width: 13px;
+	padding: 0 3px;
+	box-sizing: border-box;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 3px;
+	font-size: 10px;
+	line-height: 13px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+	color: var(--text-faint);
+}
+
+.jet-hp-tab.is-on .jet-hp-n {
+	border-color: var(--background-modifier-border-hover);
+	color: var(--text-muted);
+}
+
+.jet-hp-body {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 2px 8px 10px;
+}
+
+/* A row: what you type (and what it becomes), Try at its right while selected, what it keeps under it. */
+.jet-hp-r {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	column-gap: 12px;
+	row-gap: 3px;
+	align-items: center;
+	padding: 7px 10px 8px;
+	border-radius: 6px;
+	cursor: pointer;
+}
+
+.jet-hp-r + .jet-hp-r {
+	margin-top: 1px;
+}
+
+.jet-hp.has-keys .jet-hp-r.is-selected,
+.jet-hp-r:hover {
+	background: var(--background-modifier-hover);
+}
+
+.jet-hp-r.is-one {
+	padding: 4px 10px;
+}
+
+.jet-hp-ex {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	min-height: 26px;
+	overflow: hidden;
+}
+
+.jet-hp-r.is-one .jet-hp-ex {
+	min-height: 28px;
+}
+
+/* What you type, set to one width so the chips after it line up. */
+.jet-hp-tw {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 158px;
+}
+
+.jet-hp-r.is-one .jet-hp-tw {
+	min-width: 168px;
+}
+
+.jet-hp-t {
+	font-size: 14px;
+	color: var(--text-normal);
+	white-space: nowrap;
+}
+
+.jet-hp-op {
+	color: var(--text-accent);
+	font-weight: 500;
+}
+
+.jet-hp-or {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+}
+
+.jet-hp-to {
+	display: inline-flex;
+	color: var(--text-faint);
+}
+
+.jet-hp-to svg {
+	width: 13px;
+	height: 13px;
+}
+
+.jet-hp-ex .jet-fchip,
+.jet-hp-scopes .jet-chip {
+	margin-right: 0;
+}
+
+.jet-hp-scopes {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.jet-hp-scopes .jet-chip {
+	height: 26px;
+	font-size: 13px;
+}
+
+.jet-hp-scopes .jet-join {
+	margin: 0 4px;
+}
+
+.jet-hp-m {
+	grid-column: 1;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	line-height: 1.35;
+}
+
+.jet-hp-try {
+	grid-column: 2;
+	grid-row: 1 / span 2;
+	display: none;
+	align-items: center;
+	gap: 6px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.jet-hp-r.is-one .jet-hp-try {
+	grid-row: auto;
+}
+
+.jet-hp.has-keys .jet-hp-r.is-selected .jet-hp-try {
+	display: inline-flex;
+}
+
+.jet-hp-ex kbd,
+.jet-hp-try kbd,
+.jet-hp-note kbd,
+.jet-hp-k kbd,
+.jet-tip kbd {
+	display: inline-grid;
+	place-items: center;
+	box-sizing: border-box;
+	min-width: 18px;
+	height: 18px;
+	padding: 0 5px;
+	border-radius: 4px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-modifier-hover);
+	font-family: inherit;
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 1;
+	color: var(--text-muted);
+}
+
+/* A group's name, with a rule to its right. */
+.jet-hp-g {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 10px 10px 3px;
+	font-size: var(--font-ui-smaller);
+	font-weight: 600;
+	color: var(--text-muted);
+}
+
+.jet-hp-body > .jet-hp-g:first-child,
+.jet-hp-keys > div > .jet-hp-g:first-child {
+	margin-top: 4px;
+}
+
+.jet-hp-g::after {
+	content: "";
+	flex: 1;
+	margin-left: 4px;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.jet-hp-note {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 7px;
+	margin: 10px 10px 0;
+	padding-top: 10px;
+	border-top: 1px solid var(--background-modifier-border);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+/* Keys: small groups of keycaps in two columns, as the hint strip draws keys. */
+.jet-hp-keys {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	column-gap: 18px;
+	padding: 0 4px;
+}
+
+.jet-hp-keys .jet-hp-g {
+	margin-left: 6px;
+	margin-right: 6px;
+}
+
+.jet-hp-k {
+	display: grid;
+	grid-template-columns: 48px 1fr;
+	align-items: center;
+	gap: 10px;
+	padding: 4px 6px;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.jet-hp-k kbd {
+	justify-self: start;
+}
+
+/* The hint strip while help has the keys: the help key and Esc share one Close; Type to search is quiet. */
+.jet-ht.is-joined {
+	margin-right: -11px;
+}
+
+.jet-ht.is-quiet {
+	color: var(--text-faint);
+}
+
+.jet-ht[role="button"] {
+	cursor: pointer;
+}
+
+.jet-ht[role="button"]:hover {
+	color: var(--text-normal);
+}
+
+/* Read out, not shown. */
+.jet-sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* The tip for the syntax at the caret: one muted line above the hint strip; the list's view is a line shorter.
+   Its words are in a box of their own (.jet-tip-in): contained, with a size that does not depend on them, and a
+   block in a block, so a change of the words is laid out inside it. Chromium never lays a flex item out apart
+   from its container, so the line itself, the window's flex item, holds nothing else. */
+.jet-tip {
+	flex: none;
+	display: block;
+	height: 30px;
+	border-top: 1px solid var(--background-modifier-border);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.jet-tip-in {
+	contain: strict;
+	box-sizing: border-box;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 14px 0 18px;
+}
+
+.jet-tip.is-hidden {
+	display: none;
+}
+
+/* The tip's status line (absolute, as .jet-sr): placed, not left where it would sit in the flow, and contained, so
+   what it reads out is laid out inside it. */
+.jet-tip-say {
+	top: 0;
+	left: 0;
+	contain: strict;
+}
+
+.jet-tip-i {
+	display: inline-flex;
+	color: var(--text-faint);
+}
+
+.jet-tip-i svg {
+	width: 13px;
+	height: 13px;
+}
+
+.jet-tip-x {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.jet-tip-p {
+	font-size: 13px;
+	color: var(--text-normal);
+}
+
+.jet-tip-s b {
+	font-weight: 500;
+	color: var(--text-normal);
+}
+
+.jet-tip-end {
+	margin-left: auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	color: var(--text-faint);
+	cursor: pointer;
+}
+
+.jet-tip-end:hover {
+	color: var(--text-normal);
+}
+
 /* ── Files ──────────────────────────────────────────────────────────────────────────────────────────── */
 
 /* The Files line at the top of the results: one fixed row, drawn in the first paint; only its words change. */

@@ -6,7 +6,10 @@
  */
 
 /** The piece of text around the caret: from its start to the next space. */
-export const pieceAt = (text: string, caret: number): { from: number; to: number; piece: string } => {
+/** The piece of text around the caret, and where it is. */
+export type Piece = { from: number; to: number; piece: string };
+
+export const pieceAt = (text: string, caret: number): Piece => {
 	let from = caret;
 	while (from > 0 && !/\s/u.test(text[from - 1] ?? "")) from--;
 	// Inside an open quote or `[[` the value goes on past spaces: `type:"ai n` is one piece.

@@ -30,7 +30,7 @@ A question, `how much was the quartz countertop?`: the list on the left, the sel
 | 14 | **Properties** | The note's properties, as Obsidian shows them. |
 | 15 | **The answer** | The line closest to your question, outlined where it stands. |
 | 16 | **Hit marks** | Every hit in the note, ticked on the scroll bar. |
-| 17 | **Keys** | What the keys do now; they follow your own keys. |
+| 17 | **Keys** | What the keys do now; they follow your own keys. The last, *Help*, opens help for the search syntax (a tap of Ctrl / ⌃). |
 | 18 | **Settings** | Jet's settings. |
 
 ### Before you type
@@ -74,6 +74,71 @@ Shift Shift with nothing selected: your scopes, your last searches, and the note
 | 2 | **Its values** | Most used first, each with its count and a bar; ↓ and Tab take one, as a chip. |
 | 3 | **Not set** | How many notes have no *status* at all. |
 | 4 | **Meanwhile** | Until you pick a value, the list shows notes with the word *status*. |
+
+### Help for the search syntax
+
+`kitchen`, then a tap of Ctrl / ⌃. Help takes the preview's place; the results stay live beside it.
+
+![Help for the search syntax](media/ref-syntax-help.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Tabs** | Words, Filters, Dates and Keys. 1–4 or ← → switch them. Help opens on Words the first time, then on the tab you last used. |
+| 2 | **What you type** | The syntax in the accent, the rest as you would type it. |
+| 3 | **What it does** | What the piece keeps, or leaves out. |
+| 4 | **Try** | ↑ ↓ move through the rows. Enter, or a click, puts the row's example in the box at the caret and runs the search; help stays open, so you see what it found. |
+| 5 | **Live results** | The search goes on beside help. Type a letter, press Backspace or click the box and the keys are the box's again; a click in help gives them back. |
+| 6 | **Help's keys** | The hint strip shows help's keys while it has them. A digit switches tabs then: type a letter or click the box first to type a number. |
+| 7 | **Close** | Its key again, or Esc, closes only the help: your text, results and selection stay as they were. |
+| 8 | **Mix them** | Each tab ends with one line: here, the rows mixed in one search; on Filters, that a space makes a chip; on Dates, the units. |
+
+What each tab lists. Only what this version can read has a row, so help never offers a search that finds nothing.
+
+| Tab | What it lists |
+|---|---|
+| **Words** | Every word (the last one as you type it), `"a phrase"`, `-word`, and `invoice or receipt`, which Tab makes an either-or chip. |
+| **Filters** | `#tag`, `key:value` (with a property your notes have), `path:`, `edited:` and `created:`, `links:[[…]]`, `has:links`, `kind:` and `ext:` (while files are searched), and your scopes with `@`, two of them joined by `and`; each with the chip it makes. |
+| **Dates** | A time back (`edited:3d`, `created:2w`) and a day before or after (`date>2026-03-14`, `date<2026-01-01`), each with its chip. |
+| **Keys** | Your own keys, as you set them, in four groups: Open (with the number keys once you choose them), Look, Act, Explain. Nothing here can be tried. |
+
+Explain takes the same place: opening it closes help, and the other way round. The note's actions (Ctrl / ⌘ + K) take the keys while they are open. Search in this note has no help and no tip.
+
+### Help: Filters
+
+The Filters tab (press 2). Each row is what you type, then the chip Jet makes of it, drawn as the box draws it. A line at the end of the tab says that a space after a filter makes it a chip.
+
+![Help: Filters](media/ref-syntax-help-filters.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **The chip** | The chip the box makes of the example, with what it keeps. |
+| 2 | **Your property** | A property your notes have: *status:draft* when they have *status* (as here) or no property at all. With another key, *Try* puts in the key alone, and Jet lists its values. |
+| 3 | **Your scopes** | Your own scopes by name, and further down two of them joined by *and*. |
+
+### Help in a narrow window
+
+With the preview off, or in a window under 760 px, help takes the list's place.
+
+![Help in a narrow window](media/ref-syntax-help-narrow.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **‹ Results** | Back to the results; help closes. Try goes back to them too, with the row's example in the box. |
+| 2 | **Tabs** | The same tabs and keys as beside the results; help opens on the tab you last used (Filters here). |
+
+### The tip under the list
+
+`kitchen -draft`, the caret in `-draft`.
+
+![The tip under the list](media/ref-syntax-tip.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **The tip** | What the piece of syntax at the caret does: a left-out word, a phrase, `or`, a filter, a date. It shows once you pause typing (a quarter of a second); while you type on, it waits. A plain word, or nothing typed, has none: a tip goes as soon as the caret leaves the syntax. Read out politely when it is new: another piece, or other words; not again for each letter of a value you type on. |
+| 2 | **Help** | Help's key; a click opens help. |
+| 3 | **One line less** | The rows stay where they are: the list shows one line less while the tip is there. |
+
+Turn it off in Settings → Open & keys → *Keys in Jet* → *Show a tip for the syntax at the caret*.
 
 ### A note's actions
 
@@ -333,7 +398,7 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 
 | # | Action | What it does | Default |
 |---|---|---|---|
-| 1 | **Reset all** | Puts every key back to its default. |  |
+| 1 | **Reset all** | Puts every key back to its default. | — |
 | 2 | **Open** | Open the selected note, or switch to the tab it is open in. | Enter |
 | 3 | **Open in a new tab** | In a new tab (or the same tab, if *Open in a new tab* is on). | Ctrl / ⌘ + Enter |
 | 4 | **Open to the right** | In a new pane to the right. | Ctrl / ⌘ + Alt / ⌥ + Enter |
@@ -351,13 +416,15 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 16 | **Filters bar** | Show or hide the filters bar. | Ctrl / ⌘ + F |
 | 17 | **Sort** | The next sort order. | Ctrl / ⌘ + Shift + S |
 | 18 | **Explain** | Why the results are what they are: the preview turns into the explanation. | Ctrl / ⌘ + Shift + E |
-| 19 | **Next hit** | The next hit in the preview. | Ctrl / ⌘ + G |
-| 20 | **Previous hit** | The previous hit in the preview. | Ctrl / ⌘ + Shift + G |
-| 21 | **Take the suggestion** | A scope, a value or a fix; or the next scope. | Tab |
-| 22 | **The other choice** | The other scope of a name, or the previous scope. | Shift + Tab |
-| 23 | **Jump to the files** | With *Search files* on: the first file; with files in one list, the next file. | Ctrl / ⌘ + Shift + ↓ |
-| 24 | **Files block or list** | Files in their own block under the notes, or in one list ranked with them. | Ctrl / ⌘ + L |
-| 25 | **Everywhere, and back** | Inside a scope: the same text in the whole vault. Fixed: it is the double tap. | Shift Shift |
+| 19 | **Help for the search syntax** | Opens or closes help for the syntax, in the preview's place. A tap of Ctrl / ⌃, Alt / ⌥ or Shift (pressed and let go on its own), or a key with modifiers such as ⌘ + /; not the key of your double tap. | A tap of Ctrl / ⌃ |
+| 20 | **Next hit** | The next hit in the preview. | Ctrl / ⌘ + G |
+| 21 | **Previous hit** | The previous hit in the preview. | Ctrl / ⌘ + Shift + G |
+| 22 | **Take the suggestion** | A scope, a value or a fix; or the next scope. | Tab |
+| 23 | **The other choice** | The other scope of a name, or the previous scope. | Shift + Tab |
+| 24 | **Jump to the files** | With *Search files* on: the first file; with files in one list, the next file. | Ctrl / ⌘ + Shift + ↓ |
+| 25 | **Files block or list** | Files in their own block under the notes, or in one list ranked with them. | Ctrl / ⌘ + L |
+| 26 | **Everywhere, and back** | Inside a scope: the same text in the whole vault. Fixed: it is the double tap. | Shift Shift |
+| 27 | **Show a tip for the syntax at the caret** | One line above the key hints says what the piece of syntax at the caret does (`-draft`, `#tag`, `edited:7d`), with help's key. | On |
 
 ### Settings → Results
 
