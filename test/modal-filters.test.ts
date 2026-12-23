@@ -1,3 +1,4 @@
+import { undo } from "@codemirror/commands";
 import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
 import { type Filter, findFilters } from "../src/filters/filter";
@@ -136,6 +137,20 @@ describe("filters as chips", () => {
 		press(m, "Backspace", ["Mod"]);
 		expect(chips()).toEqual([]);
 		expect(m.box.text).toBe("");
+	});
+
+	it("× on a chip takes it out with its joiner, an undo step", () => {
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "status:draft or type:note world ");
+		const x = document.querySelector(".jet-q .jet-ichip .jet-chx");
+		expect(x).not.toBeNull();
+		x?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+		expect(m.box.text).toBe("type:note world ");
+		expect(chips()).toEqual(["typenote"]);
+		expect(undo(m.box.view)).toBe(true);
+		expect(m.box.text).toBe("status:draft or type:note world ");
 	});
 
 	it("⌘F shows the bar: Edited, Type, Tags, In, Title only and Clear", () => {

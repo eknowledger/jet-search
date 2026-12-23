@@ -23,6 +23,8 @@ export type BoxEvents = {
 	moved(): void;
 	/** A click in the box. */
 	clicked(): void;
+	/** × pressed on the chip of the piece that starts at `from`. */
+	removeAt(from: number): void;
 	/** A key reached the box: a key the window's own keys took never does. */
 	keydown(e: KeyboardEvent): void;
 	/** The text scrolled sideways (a search longer than the box). */
@@ -116,6 +118,7 @@ const nobody: BoxEvents = {
 	edited: () => {},
 	moved: () => {},
 	clicked: () => {},
+	removeAt: () => {},
 	keydown: () => {},
 	scrolled: () => {},
 };
@@ -151,6 +154,17 @@ export class SearchBox {
 				"aria-multiline": "false",
 				autocorrect: "on",
 				autocapitalize: "sentences",
+			}),
+			EditorView.domEventHandlers({
+				mousedown: (e, view) => {
+					// The target's own `closest` (a pop-out window's nodes are not this window's Element).
+					const t = e.target as Partial<Element> | null;
+					const chip = t?.closest?.(".jet-chx")?.closest(".jet-ichip");
+					if (!chip) return false;
+					e.preventDefault();
+					this.on.removeAt(view.posAtDOM(chip));
+					return true;
+				},
 			}),
 			EditorView.domEventObservers({
 				click: () => this.on.clicked(),
@@ -337,16 +351,21 @@ export class SearchBox {
 	/**
 	 * An edit the window makes: a button, the value list, a chip's ×, a recent search. It is an undo step as your
 	 * edits are, its pieces are finished at once, and it is not heard as typing (the window searches itself). The
-	 * caret goes to `caret`, or to the end of what was written.
+	 * caret goes to `caret`, or to the end of what was written; `open`: the piece there is still being typed (a key
+	 * whose values come next).
 	 */
-	edit(e: Edit, caret?: number): void {
+	edit(e: Edit, caret?: number, open = false): void {
 		const insert = e.insert.replace(/[\r\n]/gu, "");
-		const at = caret ?? e.from + insert.length;
+		const at = Math.min(
+			caret ?? e.from + insert.length,
+			this.view.state.doc.length - (e.to - e.from) + insert.length,
+		);
 		this.view.dispatch({
 			changes: { from: e.from, to: e.to, insert },
-			selection: { anchor: Math.min(at, this.view.state.doc.length - (e.to - e.from) + insert.length) },
+			selection: { anchor: at },
 			scrollIntoView: true,
 			annotations: byJet.of(true),
+			...(open ? { effects: typeAt.of(at) } : {}),
 		});
 	}
 

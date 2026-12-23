@@ -24,8 +24,12 @@ export const finishPiece = StateEffect.define<null>();
 /** The piece ending at this place is being typed again (a chip turned back into its text by ⌫). */
 export const typeAt = StateEffect.define<number>();
 
-/** Whether this edit typed at the caret: typing, a paste, an input method, ⌫ read from the page. */
-const typed = (tr: Transaction): boolean => tr.docChanged && (tr.isUserEvent("input") || tr.isUserEvent("delete"));
+/**
+ * Whether this edit is yours at the caret: typing, a paste, an input method, ⌫ read from the page, undo or redo
+ * (the piece at the caret is as you left it, being typed).
+ */
+const typed = (tr: Transaction): boolean =>
+	tr.docChanged && ["input", "delete", "undo", "redo"].some((e) => tr.isUserEvent(e));
 
 const readText = (doc: string, ctx: ReaderContext | null, open: Span | null): Read | null =>
 	ctx ? readSearch(doc, ctx, open ?? undefined) : null;

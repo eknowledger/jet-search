@@ -698,6 +698,14 @@ export class JetModal extends Modal {
 			moved: () => {
 				if (!this.helpHasKeys()) this.updateAC();
 			},
+			// × on a chip: the piece goes with its joiner, as ⌘⌫ takes it out.
+			removeAt: (from) => {
+				const r = this.box.read;
+				const e = r && removing(r, from);
+				if (!e) return;
+				this.box.edit(e, e.from);
+				this.refresh();
+			},
 			// A click in the box gives it the keys again.
 			clicked: () => {
 				this.help?.release();
@@ -1403,12 +1411,12 @@ export class JetModal extends Modal {
 		const c = this.ac;
 		const it = c?.items[this.acIndex];
 		if (!c || !it) return;
-		const v = this.box.text;
-		// The space after is dropped only when the insert brings its own (a key is not finished).
-		const tail = v.slice(c.to);
-		const next = v.slice(0, c.from) + it.insert + (/\s$/u.test(it.insert) ? tail.replace(/^\s+/u, "") : tail);
+		const tail = this.box.text.slice(c.to);
+		// The space after is dropped only when the insert brings its own (a key is not finished: its values come next).
+		const done = /\s$/u.test(it.insert);
+		const spaces = done ? tail.length - tail.replace(/^\s+/u, "").length : 0;
 		this.closeAC();
-		this.box.setText(next, c.from + it.insert.length);
+		this.box.edit({ from: c.from, to: c.to + spaces, insert: it.insert }, c.from + it.insert.length, !done);
 		this.refresh();
 		this.box.focus();
 	}
@@ -1418,10 +1426,10 @@ export class JetModal extends Modal {
 		const f = this.fix;
 		if (!f) return;
 		const v = this.box.text;
-		const end = f.to - f.wrong.length + f.key.length;
-		let next = v.slice(0, f.from) + f.key + v.slice(f.from + f.wrong.length);
-		if (!/\s/u.test(next[end] ?? "")) next = `${next.slice(0, end)} ${next.slice(end)}`;
-		this.box.setText(next, next.length);
+		// The key in place of the typed one, and a space after the piece when none follows, so it is finished.
+		const space = /\s/u.test(v[f.to] ?? "") ? "" : " ";
+		const e = { from: f.from, to: f.to, insert: f.key + v.slice(f.from + f.wrong.length, f.to) + space };
+		this.box.edit(e, v.length - (f.to - f.from) + e.insert.length);
 		this.refresh();
 	}
 
@@ -1943,7 +1951,8 @@ export class JetModal extends Modal {
 
 	/** Empty box, no scope, no filters: a new search. */
 	private clearAll(): void {
-		this.box.setText("");
+		// An undo step, as every edit the window makes (the scopes are not in the text yet: they stay cleared).
+		if (this.box.text) this.box.edit({ from: 0, to: this.box.text.length, insert: "" });
 		// Nothing left selected: the next Esc closes the empty search.
 		this.chipSelected = false;
 		this.widened = null;
@@ -2487,7 +2496,7 @@ export class JetModal extends Modal {
 		const e = this.entries[i];
 		if (!e) return;
 		if (e.type === "search") {
-			this.box.setText(e.query);
+			this.box.edit({ from: 0, to: this.box.text.length, insert: e.query });
 			this.restoring = true;
 			try {
 				this.refresh(true);

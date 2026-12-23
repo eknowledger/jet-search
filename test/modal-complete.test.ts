@@ -1,6 +1,8 @@
+import { undo } from "@codemirror/commands";
 import { afterEach, describe, expect, it } from "vitest";
 import { App, type Scope } from "obsidian";
 import { findFix, pieceAt, wantOf } from "../src/filters/complete";
+import { reading } from "../src/modal/box-read";
 import { findFilters } from "../src/filters/filter";
 import { type Completion, type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import { edit, layOut } from "./box";
@@ -135,6 +137,38 @@ describe("autocomplete and fix-it", () => {
 		press(m, "Tab");
 		expect(chips()).toEqual(["statusdraft"]);
 		expect(lists.at(-1)).toEqual(["", ["status=draft"]]);
+	});
+
+	it("what the value list and the fix write is an undo step of its own, and undo searches again", () => {
+		const { host, lists } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "kitchen status:d");
+		press(m, "Tab");
+		expect(m.box.text).toBe("kitchen status:draft ");
+		expect(undo(m.box.view)).toBe(true);
+		expect(m.box.text).toBe("kitchen status:d");
+		expect(lists.at(-1)?.[0].trim()).toBe("kitchen");
+		type(m, "kitchen stauts:draft");
+		press(m, "Tab");
+		expect(m.box.text).toBe("kitchen status:draft ");
+		expect(undo(m.box.view)).toBe(true);
+		expect(m.box.text).toBe("kitchen stauts:draft");
+	});
+
+	it("a key picked from the list stays open for its value", () => {
+		const { host } = fakeHost();
+		const f = host.filters as NonNullable<ModalHost["filters"]>;
+		f.complete = (text, caret) =>
+			text.endsWith("sta")
+				? { from: caret - 3, to: caret, title: "", items: [{ label: "status", insert: "status:" }] }
+				: null;
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "sta");
+		press(m, "Tab");
+		expect(m.box.text).toBe("status:");
+		expect(m.box.view.state.field(reading).open).toEqual({ from: 7, to: 7 });
 	});
 });
 

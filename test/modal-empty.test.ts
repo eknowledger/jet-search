@@ -1,6 +1,8 @@
+import { undo } from "@codemirror/commands";
 import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
 import { type Entry, JetModal, type ModalHost, type ScopeView } from "../src/modal/jet-modal";
+import { edit } from "./box";
 
 const COBALT: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 };
 const OKR: ScopeView = { id: "okr", name: "OKR", kind: "Areas", members: 92 };
@@ -119,6 +121,30 @@ describe("the empty state with scopes; persisted filters", () => {
 		expect($(".jet-q .jet-ichip")?.hasClass("is-pinned")).toBe(true);
 		press(m, "Escape");
 		expect($(".jet-q .jet-ichip")).toBeNull();
+	});
+
+	it("a recent search chosen and Clear are undo steps: ⌘Z brings back the text before", () => {
+		const { host } = fakeHost();
+		// A recent search with no scope (a scope's name is still taken out of the text as it was).
+		const list = host.list;
+		host.list = (text, paint, ...rest) =>
+			list(
+				text,
+				(e) => paint(e.map((x) => (x.type === "search" ? { ...x, query: "status:draft world" } : x))),
+				...rest,
+			);
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		edit(m, "kitchen");
+		press(m, "Escape");
+		expect(m.box.text).toBe("");
+		expect(undo(m.box.view)).toBe(true);
+		expect(m.box.text).toBe("kitchen");
+		press(m, "Escape");
+		document.querySelector<HTMLElement>(".jet-row-search")?.click();
+		expect(m.box.text).toBe("status:draft world");
+		expect(undo(m.box.view)).toBe(true);
+		expect(m.box.text).toBe("");
 	});
 
 	it("keeps the filters as written when it closes, the words left out", () => {

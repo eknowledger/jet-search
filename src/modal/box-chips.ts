@@ -107,6 +107,11 @@ class ChipWidget extends WidgetType {
 			if (this.term.keyOnIcon) part("jet-fh", this.term.key);
 		} else if (this.term.key) part("jet-fh", this.term.key);
 		part("jet-fv", this.term.value);
+		// × takes the piece out with its joiner (the box hears the press).
+		const x = el.appendChild(doc.createElement("span"));
+		x.className = "jet-chx";
+		x.setAttribute("aria-hidden", "true");
+		setIcon(x, "x");
 		return el;
 	}
 
