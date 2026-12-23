@@ -184,7 +184,10 @@ export class WhatsNewModal extends Modal {
 	/** Show a change; `said` reads the move aloud once. */
 	private show(key: Key, said: boolean): void {
 		this.shown = key;
+		// A move redraws the change: what had the keys inside it goes, so the change itself takes them.
+		const had = this.pane.contains(activeDocument.activeElement);
 		this.drawPane();
+		if (had) this.pane.focus();
 		this.pane.scrollTop = 0;
 		this.pane.setAttr("aria-label", this.named(key));
 		if (said) this.live.setText(this.named(key));
@@ -222,6 +225,10 @@ export class WhatsNewModal extends Modal {
 			else b.append(ver, name, ic);
 			b.setAttr("aria-label", there?.c ? `${dir} change: ${there.c.name}, in ${there.r?.version ?? ""}` : dir);
 		}
+		// At an end the button that had the keys goes; the other one takes them.
+		const gone = [this.prevBtn, this.nextBtn].find((b) => b.disabled && b === activeDocument.activeElement);
+		const other = gone === this.prevBtn ? this.nextBtn : this.prevBtn;
+		if (gone) (other.disabled ? this.pane : other).focus();
 	}
 
 	private toggleMap(): void {
@@ -236,6 +243,8 @@ export class WhatsNewModal extends Modal {
 		this.sel = this.shown;
 		this.modalEl.addClass("is-map");
 		this.side.hidden = false;
+		// The change under the map is out of reach until the map closes.
+		this.pane.setAttr("inert", "");
 		this.mapBtn.setAttr("aria-expanded", "true");
 		this.drawList();
 		this.cursor(this.sel, true);
@@ -244,6 +253,7 @@ export class WhatsNewModal extends Modal {
 	private closeMap(focus: HTMLElement): void {
 		this.modalEl.removeClass("is-map");
 		this.side.hidden = true;
+		this.pane.removeAttribute("inert");
 		this.mapBtn.setAttr("aria-expanded", "false");
 		focus.focus();
 	}
@@ -408,7 +418,8 @@ export class WhatsNewModal extends Modal {
 
 	/** A change chosen in the map: shown, the map closed, the change in focus. */
 	private choose(key: Key): void {
-		if (key !== this.shown) this.show(key, true);
+		// The change takes the keys and is read by its name: the move needs no line of its own.
+		if (key !== this.shown) this.show(key, false);
 		this.closeMap(this.pane);
 	}
 

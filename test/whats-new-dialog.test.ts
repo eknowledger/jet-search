@@ -153,6 +153,25 @@ describe("What's new: the window", () => {
 		expect(document.activeElement).toBe(prev);
 	});
 
+	it("keeps the keys in the change when a move redraws what had them", () => {
+		const { pane, shown } = open();
+		pane.querySelector<HTMLElement>(".jet-wn-guide")?.focus();
+		key(document.activeElement as HTMLElement, "ArrowRight");
+		expect(shown()).toBe("Months by name");
+		expect(document.activeElement).toBe(pane);
+		key(pane, "ArrowRight");
+		expect(shown()).toBe("An empty box lets go");
+	});
+
+	it("moves the keys to Previous when Next goes away at the last change", () => {
+		const { pane, prev, next } = open();
+		for (let i = 0; i < 5; i++) key(pane, "ArrowRight");
+		next.focus();
+		next.click();
+		expect(next.disabled).toBe(true);
+		expect(document.activeElement).toBe(prev);
+	});
+
 	it("says each move once, in a polite line, and not by the change on every redraw", () => {
 		const { pane, live } = open();
 		expect(live()).toBe("");
@@ -317,6 +336,18 @@ describe("What's new: the map of every release", () => {
 		expect(m.isOpen).toBe(true);
 		m.scope.press("Escape");
 		expect(m.isOpen).toBe(false);
+	});
+
+	it("leaves the change out of reach while it is open, and reads a choice once, as the change takes the keys", () => {
+		const { btn, list, pane, live } = open();
+		btn.click();
+		expect(pane.hasAttribute("inert")).toBe(true);
+		key(list, "ArrowDown");
+		key(list, "Enter");
+		expect(pane.hasAttribute("inert")).toBe(false);
+		expect(document.activeElement).toBe(pane);
+		expect(pane.getAttribute("aria-label")).toBe("Months by name, new in 0.10.0");
+		expect(live()).toBe("");
 	});
 
 	it("keeps ← → to itself while it is open", () => {
