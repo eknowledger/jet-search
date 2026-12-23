@@ -3,6 +3,7 @@ import { choiceLabel, cutPieces, type Filter, type Found, sameFilter, withoutPie
 import { chipsIn, findOr, type OrGroup, type OrOffer } from "../filters/either";
 import { type Piece, pieceAt } from "../filters/complete";
 import { isLongSearch, isQuestion } from "../meaning/question";
+import { typingWord } from "../engine/query";
 import { joinNames, noneHeldSaid, type Where } from "../scopes/where";
 import {
 	comboLabel,
@@ -964,6 +965,7 @@ export class JetModal extends Modal {
 				if (this.preview.path === e.path && this.previewKey === key) return;
 				this.previewKey = key;
 				const query = this.box.text;
+				const typing = typingWord(query);
 				const text = this.host.files?.text?.bind(this.host.files);
 				this.preview.showFile(
 					file,
@@ -971,6 +973,8 @@ export class JetModal extends Modal {
 						badge: e.badge ?? "",
 						...e.file,
 						terms: e.hit?.terms ?? [],
+						// The word still being typed, as the files index marks the list's lines.
+						...(typing ? { typing } : {}),
 						...(text ? { more: (n: number) => text(query, e.path, n) } : {}),
 					},
 					e.file.page,

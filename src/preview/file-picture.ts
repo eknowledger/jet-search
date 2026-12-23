@@ -7,7 +7,7 @@
  * window cannot show) simply has none.
  */
 
-import { normalize } from "../engine/analyzer";
+import { markedRanges } from "../excerpt/excerpt";
 
 /** The part of pdf.js used here (Obsidian's build, 5.x). */
 export type PdfJsLib = {
@@ -63,66 +63,8 @@ const drawScale = (width: number, height: number, css: number, dpr: number): num
 		MAX_CANVAS_SIDE / Math.max(width, height),
 	);
 
-/** Letters of scripts the index does not cut at spaces: Han, kana, Hangul, Thai, Lao, Khmer, Myanmar, Tibetan. */
-const UNSPACED =
-	/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\p{sc=Tibetan}]/u;
-
 /** A word's place on the drawn page, in CSS pixels from its top left corner. */
 export type MarkBox = { x: number; y: number; w: number; h: number };
-
-/**
- * A run's text folded as the index folds words (case, accents, Arabic letter forms, presentation forms and
- * ligatures such as ﻻ), with where each folded character came from in the run.
- */
-const folded = (raw: string): { text: string; at: number[] } => {
-	// A hamza before و is on a و seat for the index (مسئولية is مسؤولية); one character for one.
-	const s = raw.replace(/[\u0626\u0621](?=\u0648)/g, "\u0624");
-	let text = "";
-	const at: number[] = [];
-	let i = 0;
-	const cps = [...s];
-	for (const [k, ch] of cps.entries()) {
-		// A quote mark inside a Hebrew abbreviation (דו"ח): the index drops it.
-		if (QUOTE.test(ch) && HEBREW_BEFORE.test(cps[k - 1] ?? "") && HEBREW_LETTER.test(cps[k + 1] ?? "")) {
-			i += ch.length;
-			continue;
-		}
-		const f = normalize(ch);
-		for (let k = 0; k < f.length; k++) at.push(i);
-		text += f;
-		i += ch.length;
-	}
-	at.push(s.length);
-	return { text, at };
-};
-
-const QUOTE = /["'\u05f3\u05f4\u2018\u2019\u201c\u201d]/u;
-const HEBREW_LETTER = /[\u05d0-\u05ea]/u;
-const HEBREW_BEFORE = /[\u0591-\u05c7\u05d0-\u05ea]/u;
-
-/**
- * Letters joined before a word, as folded: the Arabic article (with و ف ب ك before it) and the Hebrew
- * prefix letters (ה ו ב ל כ ש, and ו or ש before ה ב ל כ). A word with them is marked whole.
- */
-const ARTICLES = [
-	...["\u0627\u0644", "\u0644\u0644"].flatMap((a) =>
-		["", "\u0648", "\u0641"].flatMap((w) =>
-			(a === "\u0644\u0644" ? [""] : ["", "\u0628", "\u0643"]).map((b) => w + b + a),
-		),
-	),
-	..."\u05d4\u05d5\u05d1\u05dc\u05db\u05e9",
-	...[..."\u05d5\u05e9"].flatMap((a) => [..."\u05d4\u05d1\u05dc\u05db"].map((b) => a + b)),
-].sort((a, b) => b.length - a.length);
-const LETTER = /[\p{L}\p{M}\p{N}]/u;
-
-/** Where the word holding `low[i]` starts when an Arabic article at a word start comes just before it; else -1. */
-const articleBefore = (low: string, i: number): number => {
-	for (const a of ARTICLES) {
-		const at = i - a.length;
-		if (at >= 0 && low.startsWith(a, at) && (at === 0 || !LETTER.test(low[at - 1] as string))) return at;
-	}
-	return -1;
-};
 
 /**
  * A text run placed on the page: its left end, baseline and height, its width as drawn (`w`) and as measured,
@@ -235,9 +177,10 @@ const edge = (p: Piece, i: number, measure: (s: string) => number): number => {
 };
 
 /**
- * Where the words are on the page: each word found in a line (at a word's start, as the index matched it)
- * gives a box over its letters, across the runs it is in, its ends found by each run's letters measured in
- * proportion. `measure` gives a string's width in any font (the proportions are what count).
+ * Where the words are on the page: the words the list marks for the same search (the same terms, whole words,
+ * a longer word only for the word being typed: `markedRanges`), found in the page's lines. Each gives a box over
+ * its letters, across the runs it is in, its ends found by each run's letters measured in proportion. `measure`
+ * gives a string's width in any font (the proportions are what count).
  */
 export const markBoxes = (
 	items: readonly TextItem[],
@@ -245,64 +188,52 @@ export const markBoxes = (
 	toPage: (t: readonly number[]) => number[],
 	scale: number,
 	measure: (s: string) => number,
+	typing?: string,
 ): MarkBox[] => {
-	const words = [...new Set(terms.map(normalize).filter((t) => t.length >= 2))];
-	if (!words.length) return [];
+	if (!terms.length) return [];
+	// The page's text, a line to a line of it, with a space where a gap between two runs is one, and where each
+	// run starts in it.
+	const lines = pageLines(items, toPage, scale, measure);
+	let text = "";
+	const starts: number[][] = [];
+	for (const { rtl, pieces } of lines) {
+		if (text) text += "\n";
+		const at: number[] = [];
+		for (const [k, p] of pieces.entries()) {
+			const prev = pieces[k - 1];
+			if (prev && gapOf(prev, p) > (rtl ? WORD_GAP_RTL : WORD_GAP) * Math.max(p.h, prev.h)) text += " ";
+			at.push(text.length);
+			text += p.str;
+		}
+		starts.push(at);
+	}
 	const out: MarkBox[] = [];
-	for (const { rtl, pieces: line } of pageLines(items, toPage, scale, measure)) {
-		// The line's text, a space where a gap between two runs is one, and where each run starts in it.
-		let raw = "";
-		const starts: number[] = [];
-		for (const [k, p] of line.entries()) {
-			const prev = line[k - 1];
-			if (prev && gapOf(prev, p) > (rtl ? WORD_GAP_RTL : WORD_GAP) * Math.max(p.h, prev.h)) raw += " ";
-			starts.push(raw.length);
-			raw += p.str;
+	// The marks come in order, so the line and the run of each are found going forward.
+	let n = 0;
+	let k = 0;
+	for (const [a, z] of markedRanges(text, terms, { whole: true, ...(typing ? { typing } : {}) })) {
+		if (z <= a) continue;
+		while (n + 1 < lines.length && (starts[n + 1]?.[0] ?? Infinity) <= a) {
+			n++;
+			k = 0;
 		}
-		const { text: low, at } = folded(raw);
-		// The run that holds letter `i` of the line's text, from run `k` on (the spans come in order).
-		const runOf = (i: number, k: number): number => {
-			while (k + 1 < starts.length && (starts[k + 1] as number) <= i) k++;
-			return k;
+		const line = (lines[n] as Line).pieces;
+		const at = starts[n] as number[];
+		// The run that holds letter `i` of the text, from run `j` on.
+		const runOf = (i: number, j: number): number => {
+			while (j + 1 < at.length && (at[j + 1] as number) <= i) j++;
+			return j;
 		};
-		// Spans of the line's text, joined where they overlap (the pairs of 安全理事会 are one mark).
-		const spans: Array<[number, number]> = [];
-		for (const w of words) {
-			// Scripts written without spaces (Chinese, Japanese, Thai…) and Korean, which the index cuts in pieces:
-			// the piece itself wherever it is. Other scripts: at a word's start ("tax" marks "taxes", not "syntax").
-			const unspaced = UNSPACED.test(w);
-			for (let i = low.indexOf(w); i >= 0; i = low.indexOf(w, i + 1)) {
-				let start = i;
-				if (!unspaced && i > 0 && /[\p{L}\p{N}]/u.test(low[i - 1]!)) {
-					start = articleBefore(low, i);
-					if (start < 0) continue;
-				}
-				let end = i + w.length;
-				while (!unspaced && end < low.length && /[\p{L}\p{M}\p{N}]/u.test(low[end]!)) end++;
-				spans.push([at[start] as number, at[end] as number]);
-			}
-		}
-		spans.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
-		const joined: Array<[number, number]> = [];
-		for (const sp of spans) {
-			const lastSpan = joined.at(-1);
-			if (lastSpan && sp[0] < lastSpan[1]) lastSpan[1] = Math.max(lastSpan[1], sp[1]);
-			else joined.push([sp[0], sp[1]]);
-		}
-		let k = 0;
-		for (const [a, z] of joined) {
-			if (z <= a) continue;
-			// The span's first letter and its last: in one run, or in two with the runs between them.
-			const ka = (k = runOf(a, k));
-			const kz = runOf(z - 1, ka);
-			const pa = line[ka] as Piece;
-			const pz = line[kz] as Piece;
-			const one = edge(pa, a - (starts[ka] as number), measure);
-			const two = edge(pz, z - (starts[kz] as number), measure);
-			let h = 0;
-			for (let k = ka; k <= kz; k++) h = Math.max(h, (line[k] as Piece).h);
-			out.push({ x: Math.min(one, two), y: pa.f - h, w: Math.abs(two - one), h: h * 1.15 });
-		}
+		// The mark's first letter and its last: in one run, or in two with the runs between them.
+		const ka = (k = runOf(a, k));
+		const kz = runOf(z - 1, ka);
+		const pa = line[ka] as Piece;
+		const pz = line[kz] as Piece;
+		const one = edge(pa, a - (at[ka] as number), measure);
+		const two = edge(pz, z - (at[kz] as number), measure);
+		let h = 0;
+		for (let j = ka; j <= kz; j++) h = Math.max(h, (line[j] as Piece).h);
+		out.push({ x: Math.min(one, two), y: pa.f - h, w: Math.abs(two - one), h: h * 1.15 });
 	}
 	return out;
 };
@@ -363,7 +294,7 @@ export class FilePicture {
 	 * is shown again as it was drawn, only its marks new. Resolves false when nothing was drawn.
 	 */
 	async pdf(
-		o: { url: string; key: string; size: number; n: number; terms: readonly string[] },
+		o: { url: string; key: string; size: number; n: number; terms: readonly string[]; typing?: string },
 		box: HTMLElement,
 		alive: () => boolean,
 	): Promise<boolean> {
@@ -386,7 +317,7 @@ export class FilePicture {
 				last.dpr === dpr &&
 				last.canvas.width > 0
 			) {
-				this.place(last, box, o.terms);
+				this.place(last, box, o.terms, o.typing);
 				return true;
 			}
 			// Drawn anew: the page kept (another size) goes now, not only once the new drawing is done.
@@ -436,7 +367,7 @@ export class FilePicture {
 				px: vp.width / css,
 			};
 			canvas = null;
-			this.place(this.drawn, box, o.terms);
+			this.place(this.drawn, box, o.terms, o.typing);
 			return true;
 		} catch {
 			// No password, a damaged file, a cancelled drawing: the text preview stays alone.
@@ -453,10 +384,13 @@ export class FilePicture {
 		}
 	}
 
-	/** Put a drawn page in `box` with its marks for `terms`: drawn off the page, then swapped in whole. */
-	private place(d: Drawn, box: HTMLElement, terms: readonly string[]): void {
+	/**
+	 * Put a drawn page in `box` with its marks for `terms` (and `typing`, the word still being typed): drawn off
+	 * the page, then swapped in whole.
+	 */
+	private place(d: Drawn, box: HTMLElement, terms: readonly string[], typing?: string): void {
 		const layer = createDiv({ cls: "fx-pv-marks" });
-		for (const m of markBoxes(d.items, terms, d.toPage, d.scale, this.measure))
+		for (const m of markBoxes(d.items, terms, d.toPage, d.scale, this.measure, typing))
 			layer.createDiv({
 				cls: "fx-pv-mark",
 				attr: {
