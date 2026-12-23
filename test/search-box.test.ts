@@ -304,6 +304,30 @@ describe("one box for every window", () => {
 		keeper.destroy();
 	});
 
+	it("empties when its window lets go of it, off the page, so the next window only takes it", () => {
+		const keeper = new BoxKeeper();
+		const on = events([], "one");
+		const box = keeper.take(document.body.createDiv(), { placeholder: "", attrs, on });
+		typeIn(box, "kitchen");
+		box.setActive("jet-row-1");
+		box.release(on);
+		expect(box.view.dom.isConnected).toBe(false);
+		expect([box.text, box.from, box.to]).toEqual(["", 0, 0]);
+		expect(undo(box.view)).toBe(false);
+		expect(box.view.contentDOM.hasAttribute("aria-activedescendant")).toBe(false);
+		keeper.destroy();
+	});
+
+	it("is emptied when taken while another window still holds it", () => {
+		const keeper = new BoxKeeper();
+		const box = keeper.take(document.body.createDiv(), { placeholder: "", attrs, on: events([], "one") });
+		typeIn(box, "kitchen");
+		keeper.take(document.body.createDiv(), { placeholder: "", attrs, on: events([], "two") });
+		expect(box.text).toBe("");
+		expect(undo(box.view)).toBe(false);
+		keeper.destroy();
+	});
+
 	it("tells only the window that holds it; a closed window letting go late takes nothing from the next", () => {
 		const keeper = new BoxKeeper();
 		const log: string[] = [];

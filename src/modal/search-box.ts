@@ -176,23 +176,33 @@ export class SearchBox {
 	 * no undo, no row named), with the window's placeholder, and tells that window of your edits from now on.
 	 */
 	attach(parent: HTMLElement, o: Pick<BoxOptions, "placeholder" | "on">): void {
+		// Emptied when the last window let go of it; one still held (that window did not close) is emptied now.
+		if (this.on !== nobody) this.empty();
 		this.on = o.on;
 		parent.append(this.view.dom);
-		this.shownHint = o.placeholder;
-		const empty = this.view.state.update({
-			changes: { from: 0, to: this.view.state.doc.length, insert: "" },
-			selection: { anchor: 0 },
-			effects: [this.undo.reconfigure([]), this.hint.reconfigure(hintOf(o.placeholder)), setActive.of(null)],
-			annotations: written.of(true),
-		});
-		this.view.dispatch([empty, empty.state.update({ effects: this.undo.reconfigure(undoSteps()) })]);
+		this.placeholder = o.placeholder;
 	}
 
-	/** The window `on` closed: the box leaves its page and tells it nothing more (a later window may hold it). */
+	/**
+	 * The window `on` closed: the box leaves its page, tells it nothing more, and empties for the next window, off
+	 * the page (a window that already took it keeps it as it is).
+	 */
 	release(on: BoxEvents): void {
 		if (this.on !== on) return;
 		this.on = nobody;
 		this.view.dom.remove();
+		this.empty();
+	}
+
+	/** As a new box: no text, the caret at the start, no undo, no row named. */
+	private empty(): void {
+		const empty = this.view.state.update({
+			changes: { from: 0, to: this.view.state.doc.length, insert: "" },
+			selection: { anchor: 0 },
+			effects: [this.undo.reconfigure([]), setActive.of(null)],
+			annotations: written.of(true),
+		});
+		this.view.dispatch([empty, empty.state.update({ effects: this.undo.reconfigure(undoSteps()) })]);
 	}
 
 	/** Every update the editor makes; the window hears of yours once it is drawn. */
