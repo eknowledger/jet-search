@@ -2244,12 +2244,12 @@ An index of version 7 (layout 3, the postings inside the buffer) or 6 (layout 2)
 
 ### 6.17 What's new
 
-The changes of every release, in a window of their own: the installed release first as New, Changed and Fixed, then every earlier release as a group that starts closed. The text is the changelog's (11.2), so it is in the plugin and shows offline.
+The changes of every release, in a window of their own: one change at a time across the window, Previous and Next in its footer from release to release, and the map of every release (the installed release first as New, Changed and Fixed, then every earlier release as a group that starts closed) over the change. The text is the changelog's (11.2), so it is in the plugin and shows offline.
 
 | Part | Where | What it does |
 |---|---|---|
 | The text | `whats-new/notes.ts` | `releases()` parses `DATA` into `Release[]` (version, date, changelog anchor, changes with kind, name, sentence, detail, guide anchor), a new copy each time; `dateText` and `counts` for the window |
-| The window | `whats-new/dialog.ts` | `WhatsNewModal`: a `role="tree"` list with one tab stop (the selected row) and the chosen change beside it. ↑ ↓ Home End move, → / Enter opens a release, ← closes it or goes back to it, Enter / Space / Tab moves into the change. Under 560 px wide (a `ResizeObserver` on the window) it is one list, and a change opens full width with *‹ All changes*. Its host is one member, `open(url)`, which `main.ts` gives `openLink` |
+| The window | `whats-new/dialog.ts` | `WhatsNewModal`: the change shown (`shown`) fills the window, a `role="region"` named after it ("Files, new in 0.9.0"); ← → and Previous / Next walk `order`, every change in the map's order, and a polite live line says each move once. **L** or *All changes* (`aria-expanded`, `aria-controls`) opens the map over it, on the change shown: a `role="tree"` with one tab stop, whose selection (`sel`) moves with ↑ ↓ Home End without changing the change shown; → / Enter opens a release, ← closes it or goes back to it, Enter / Space / a click shows a change and closes the map. Esc replaces the Modal's own: it closes the map first, then the window. Under 560 px wide (a `ResizeObserver` on the window) the map takes the whole window and the buttons keep their icons. Its host is one member, `open(url)`, which `main.ts` gives `openLink` |
 | Opening it | `main.ts` (`whatsNew`), `settings-tab.ts` (the Version card) | The command *What's new* and the card's button; a second open closes the first, a closed window is let go, and unload closes it |
 
 Nothing of it runs at start: the command is a closure, `DATA` stays a string, and the window's DOM is made in `onOpen` and emptied in `onClose`. A sentence is drawn as text, with `code` as code (`format.ts`); nothing is read as HTML.

@@ -742,15 +742,18 @@ In the report, *Trace* sums it up (how many searches, the median and the slowest
 What each release changed, without leaving Obsidian.
 
 ### Open it
-Run the command *What's new*, or go to Settings → Advanced → *Version* → *What's new*. The installed release comes first, its changes as New, Changed and Fixed. Under it, every earlier release is a group that starts closed.
+Run the command *What's new*, or go to Settings → Advanced → *Version* → *What's new*. It opens on the installed release's first change, across the whole window: its name, its sentence, the detail from the changelog, and *Read more in the guide*, which opens its section of this guide in your browser.
 
-Click a change, or move with ↑ and ↓, and the right side shows it: its name, its sentence, the detail from the changelog, and *Read more in the guide*, which opens its section of this guide in your browser. On an earlier release, → or Enter opens it and ← closes it; selected, it lists its changes with their counts. Enter or Tab moves into the change, and Esc closes the window. *Full changelog* opens the whole changelog in your browser.
+**→** or *Next* in the footer goes to the next change, and **←** or *Previous* to the one before, from release to release; the footer says where you are (*2 of 9 in 0.9.0*) and names the change each button goes to. Esc closes the window, and *Full changelog* opens the whole changelog in your browser.
+
+### All changes
+**L** or *All changes* opens the map of every release over the change: the installed release first, its changes as New, Changed and Fixed, then every earlier release as a group that starts closed. ↑ ↓ move, → or Enter opens a release and ← closes it, and Enter or a click shows a change and closes the map. **L** or Esc closes it without moving. It starts closed each time.
 
 The text of every change is part of Jet, read from its changelog when it is built, so it shows at once and offline.
 
-![What's new: the changes, an earlier release opened, and one of its changes](media/whats-new.webp)
+![What's new: a change across the window, and the map of every release over it](media/whats-new.webp)
 
-On a narrow window it is one list, each change with its sentence: a change opens full width, and *‹ All changes* goes back to the same place.
+On a narrow window the map takes the whole window, each change with its sentence, and the buttons keep their icons.
 
 ## Themes
 

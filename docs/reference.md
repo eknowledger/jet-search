@@ -685,22 +685,21 @@ The same scope, `pace` typed.
 
 ### The What's new window, part by part
 
-The command *What's new*: the installed release, 0.9.2, its one change chosen, and every earlier release under it.
+The command *What's new*: the installed release's first change across the window, and the map of every release opened over it with **L**.
 
 ![The What's new window, part by part](media/ref-whats-new.webp)
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Version** | The installed release and the day it came out. |
-| 2 | **This release** | Its changes, as New, Changed and Fixed. |
-| 3 | **Earlier releases** | Every earlier release, each a group that starts closed. |
-| 4 | **A release** | Its version, its date and how many changes. → or Enter opens it and lists its changes; ← closes it. |
-| 5 | **The chosen change** | ↑ ↓ move, and the right side follows. Enter or Tab moves into it. |
-| 6 | **The change** | What it is and in which release, its name, its sentence and the detail from the changelog. |
-| 7 | **Read more in the guide** | Its section of the guide, in your browser. |
-| 8 | **Keys** | The keys of the list. Esc closes the window. |
-| 9 | **Full changelog** | The whole changelog, in your browser, at this release. |
-| 10 | **Done** | Closes the window, as Esc and × do. |
+| 1 | **All changes** | Opens and closes the map of every release, over the change. **L** does the same. It starts closed each time. |
+| 2 | **Version** | The installed release and the day it came out. |
+| 3 | **This release** | In the map: its changes, as New, Changed and Fixed. |
+| 4 | **Earlier releases** | In the map: every earlier release, each a group that starts closed. → or Enter opens it, ← closes it. |
+| 5 | **The change** | What it is and in which release, its name, its sentence and the detail from the changelog. Enter or a click in the map shows a change and closes the map. |
+| 6 | **Read more in the guide** | Its section of the guide, in your browser. |
+| 7 | **Previous, Next** | The change before and after, across releases, each button naming it; **←** and **→** do the same. Between them, where you are: *2 of 9 in 0.9.0*. |
+| 8 | **Full changelog** | The whole changelog, in your browser, at this release. |
+| 9 | **Done** | Closes the window, as Esc and × do. With the map open, Esc closes the map first. |
 
 ---
 
