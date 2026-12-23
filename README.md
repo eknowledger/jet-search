@@ -154,7 +154,7 @@ Tap **Shift** twice, or run **Jet Search: Search notes** and give it any hotkey 
 
 The first time, Jet builds its index in the background (seconds for a few hundred notes). It is useful before it finishes, because names match straight away.
 
-**Jet Search: What's new** shows each release's changes in a window of their own, the installed release first, with their recordings and screenshots, downloaded when you open it, and each change's section of the guide where it has one. It is also on the Version card in Settings → Advanced.
+**Jet Search: What's new** shows each release's changes in a window of their own, the installed release first, one change at a time with Previous and Next and a map of every release, with their recordings close up, downloaded when you open it, and each change's section of the guide where it has one. It is also on the Version card in Settings → Advanced.
 
 | Key | Does |
 |---|---|
@@ -241,7 +241,7 @@ Names match on a separate, smaller index: 0.035 ms at 1,000 notes, 0.26 ms at 10
 - **Network.** Jet works fully offline. It downloads only in three cases:
   - turning on **Search by meaning** downloads its model (about 31 MB, once) from Hugging Face (`minishlab/potion-base-8M`, a pinned revision), after you confirm. To avoid the network, choose **Use files...** in the settings and give Jet the two model files yourself.
   - turning on **Search text in scans and images** downloads the OCR engines, models and the language files you choose (about 24 MB for English, 38 MB where the GPU cannot compute in half precision) from [jet-search-packs](https://github.com/eknowledger/jet-search-packs), after you confirm.
-  - opening **What's new** downloads the installed release's recordings and screenshots from that release's page on GitHub, in the background, and opening an earlier release in it downloads that release's (up to about 0.9 MB each). Nothing is downloaded when Obsidian starts, while you search, or unless What's new is opened.
+  - opening **What's new** downloads the installed release's recordings, their stills and screenshots from that release's page on GitHub, in the background, and an earlier release's when you open it in the window's map or come to one of its changes: up to about 3.9 MB a release (0.9.0's), 13 MB for all of them. Nothing is downloaded when Obsidian starts, while you search, or unless What's new is opened.
 
   The model and OCR files are checked against a SHA-256 in Jet's code; What's new's files come from the same release pages as the plugin, and are checked by their size. Your notes and files are never sent anywhere.
 - **Reporting.** Jet makes no request when you report a problem. *Open on GitHub* only opens your browser at a new issue page with the form filled in, and you press Submit. The report holds no note names or search text unless you tick them.
