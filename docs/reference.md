@@ -550,7 +550,7 @@ With a scope and nothing typed, *This note* says the selected note is one of the
 
 With only filters and nothing typed, *This note* says *Listed: this filter keeps it.* (*these filters keep it* for several; *Listed: it is in Health, and this filter keeps it.* with a scope), then the order: *No word typed: with no word to rank by, the ones edited last come first.*, or the order chosen. Title only on beside the filters says the same, as the list is the same.
 
-In a scope that holds no note, *The search* says so in the ok tone, not as a warning, whatever is typed: *No word typed: Woodworking holds no note, so nothing is listed.* with nothing typed, *Woodworking holds no note, so no note is listed.* with words (the files its folders hold may still be listed). Scopes joined by *and* with no note in all of them say what the list says: *No note is in both Home and Cooking, so nothing is listed.* A scope that holds notes, none of them with the words, still says *No note holds these words.*
+In a scope that holds no note, *The search* says so in the ok tone, not as a warning, whatever is typed: *No word typed: Woodworking holds no note, so nothing is listed.* with nothing typed, *Woodworking holds no note, so no note is listed.* with words (the files its folders hold may still be listed). Scopes joined by *and* with no note in all of them say what the list says: *No note is in both Home and Cooking, so nothing is listed.* A scope that holds notes, none of them with the words, still says *No note holds these words.* The list says the same as the tab: *Woodworking holds no note*.
 
 A word that found nothing and was searched with another first letter reads *bitchen → kitchen*. *The search* tab says *bitchen found nothing as typed, so its first letter was tried: kitchen.*
 
@@ -585,7 +585,7 @@ A word that found nothing and was searched with another first letter reads *bitc
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Nothing is listed** | *No word typed: Woodworking holds no note, so nothing is listed.* Not a warning: the search is fine. |
+| 1 | **Nothing is listed** | *No word typed: Woodworking holds no note, so nothing is listed.* Not a warning: the search is fine. The list says *Woodworking holds no note* too. |
 | 2 | **How this search was set** | Where: the scope, as the list names it. |
 
 ### Explain, for words typed in a scope that holds no note
@@ -596,7 +596,7 @@ The same scope, `pace` typed.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **The list** | Nothing found in the scope. |
+| 1 | **The list** | *Woodworking holds no note*, as the tab says it. |
 | 2 | **Why** | *Woodworking holds no note, so no note is listed.*, not *No note holds these words.*: there was nothing to search in. |
 
 ### Explain, for a note listed by a filter alone
@@ -752,7 +752,7 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 - **The offer**: Tab adds the scope, Shift + Tab searches it alone.
 - **Two names at once**: `Health or Half Marathon`, with a scope on or not, offers both; Tab adds them, and the word between them joins every scope.
 - **Where from**: *in Health and Half Marathon*, only the notes in both.
-- **None in both**: the list says *No note is in both Home and Cooking*; Backspace makes it the notes in either.
+- **None in both**: the list says *No note is in both Home and Cooking*, calm, with *Why?*; Backspace makes it the notes in either.
 
 ### A misspelt key
 
@@ -787,9 +787,33 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **No results** | Nothing matched, even with typos forgiven. |
+| 1 | **No results** | Nothing matched, even with typos forgiven. Calm, with an info icon, not an error: every list that finds nothing looks the same. *Why?*, with its key, opens the explanation. |
 | 2 | **Did you mean** | The spelling your notes use (*ryokan*, with how many notes); Enter searches it. |
 | 3 | **Create** | A new note with this name: Shift + Enter. |
+
+### When the scope holds no note
+
+`Woodworking` and **Tab**, a scope with no note in it, then `pace`.
+
+![When the scope holds no note](media/ref-empty-scope-list.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **The scope holds no note** | *Woodworking holds no note*, not *No results for …*: the words were not the problem. *Why?* opens the explanation, as on every list that finds nothing. Several scopes, none with a note: *No note is in Woodworking or Pottery*. A scope with notes, none of them with the words, still says *No results for …*. (Scopes joined by *and* with no note in all of them have their own line, *No note is in both Woodworking and Pottery*, and no cards: Backspace makes it the notes in either.) |
+| 2 | **What to do** | *Search everywhere, or create the note in it.* (*in Woodworking*, the first scope, for several). With chips alone there is no text to name a note after: *Search everywhere.* No other spelling is offered: it would be searched in the same empty scope. |
+| 3 | **Search everywhere** | The same search in the whole vault, with how many notes it finds there. By meaning or with Title only it has no count, as the count is of the words. |
+| 4 | **Create** | A note named after the words, in the scope: Shift + Enter. |
+
+### When the scope holds no note, with filters alone
+
+`Woodworking` and **Tab**, then `#cooking` and a space: a tag filter, nothing typed.
+
+![When the scope holds no note, with filters alone](media/ref-empty-scope-filters.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **The scope holds no note** | *Woodworking holds no note*, not *No notes match these filters*: the filters were not the problem. The same with the scope alone, with Title only, by meaning and in any order; a scope with notes, none of them kept by the filters, still says *No notes match these filters*. |
+| 2 | **The way out** | No line and no card under the notice: with nothing typed there is no name for a note. Backspace takes the scope off; type a name to create the note in it. |
 
 ### Obsidian's own operators
 

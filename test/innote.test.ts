@@ -53,6 +53,21 @@ describe("search in this note", () => {
 		expect(list(h, "zebra")).toEqual([{ type: "notice", title: "No lines with “zebra” in this note" }]);
 	});
 
+	it("says how the search stands, not that nothing was found, with nothing typed or past 100 lines", () => {
+		const bare = view("no heading here");
+		expect(list(new InNoteHost(new App() as never, bare.v.file, bare.v as never), "")).toEqual([
+			{ type: "notice", title: "Type to search this note", status: true },
+		]);
+		const long = view(Array.from({ length: 140 }, (_, i) => `water line ${i}`).join("\n"));
+		const rows = list(new InNoteHost(new App() as never, long.v.file, long.v as never), "water");
+		expect(rows.at(-1)).toEqual({
+			type: "notice",
+			title: "The first 100 of 140 lines",
+			detail: "Type more words to narrow them",
+			status: true,
+		});
+	});
+
 	it("passes your keys on without the number keys: they are for Jet's results, not a note's lines", () => {
 		const { v } = view(text);
 		const map = keyMap({ open: { mods: ["Mod"], key: "o" } });

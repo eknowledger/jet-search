@@ -10,7 +10,7 @@ import {
 } from "../filters/filter";
 import { chipsIn, findOr, type OrGroup, type OrOffer } from "../filters/either";
 import { isLongSearch, isQuestion } from "../meaning/question";
-import { joinNames, type Where } from "../scopes/where";
+import { joinNames, noneHeldSaid, type Where } from "../scopes/where";
 import { comboLabel, type KeyAction, type KeyMap, keyMap, keyRuns, systemCopy } from "../keys/keymap";
 import { type BothLayout, layoutBoth, type MeaningMode } from "./both";
 import { Preview, type PreviewAction } from "../preview/preview";
@@ -133,12 +133,13 @@ export type Entry =
 	  }
 	/** The empty state's scopes: the open note's first, with ⇥; then the most used. */
 	| { type: "scopes"; label: string; chips: Array<{ scope: ScopeView; here?: boolean }>; more: number }
-	/** A message line (no results), not selectable. */
+	/** A message line (nothing found, or how the search stands), not selectable. */
 	| {
 			type: "notice";
 			title: string;
 			detail?: string;
-			/** Not "nothing found": no red, an info icon. */ info?: boolean;
+			/** How the search stands (still reading, the first lines of more), not "nothing found": no Why?. */
+			status?: boolean;
 	  }
 	/** Create a note named after the text (no-results screen). */
 	| { type: "create"; text: string; detail?: string }
@@ -3398,32 +3399,27 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 		setIcon(el.createSpan({ cls: "fx-hx", attr: { role: "button", "aria-label": "Do not show this again" } }), "x");
 		return;
 	}
-	if (e.type === "join-empty") {
-		// Scopes joined by "and" with no note in all of them: said, with the key that makes it "or".
-		el.className = "jet-joinempty";
+	if (e.type === "notice" || e.type === "join-empty") {
+		// Nothing found is never an error: every notice looks the same, calm, with an info icon.
+		el.className = "jet-notice";
 		el.removeAttribute("role");
-		const t = el.createDiv({ cls: "jet-je1" });
-		const two = e.names.length === 2;
-		t.appendText(two ? "No note is in both " : "No note is in all of ");
-		e.names.forEach((n, i) => {
-			if (i) t.appendText(i === e.names.length - 1 ? " and " : ", ");
-			t.createEl("b", { text: n });
-		});
-		const k = el.createDiv({ cls: "jet-je2" });
-		k.createEl("kbd", { text: "⌫" });
-		k.appendText(two ? "Notes in either" : "Notes in any of them");
-		return;
-	}
-	if (e.type === "notice") {
-		// Nothing found is red, with an alert icon.
-		el.className = e.info ? "jet-notice" : "jet-notice is-error";
-		el.removeAttribute("role");
-		setIcon(el.createSpan({ cls: "jet-ic" }), e.info ? "info" : "alert-circle");
+		setIcon(el.createSpan({ cls: "jet-ic" }), "info");
 		const b = el.createDiv({ cls: "jet-rb" });
-		b.createDiv({ cls: "jet-nt", text: e.title });
-		if (e.detail) b.createDiv({ cls: "jet-nd", text: e.detail });
+		const t = b.createDiv({ cls: "jet-nt" });
+		if (e.type === "notice") {
+			t.setText(e.title);
+			if (e.detail) b.createDiv({ cls: "jet-nd", text: e.detail });
+		} else {
+			// Scopes joined by "and" with no note in all of them: their names, and the key that makes it "or".
+			for (const p of noneHeldSaid(e.names, true, true))
+				if (typeof p === "string") t.appendText(p);
+				else t.createEl("b", { text: p.name });
+			const k = b.createDiv({ cls: "jet-nd" });
+			k.createEl("kbd", { text: "⌫" });
+			k.appendText(e.names.length === 2 ? "Notes in either" : "Notes in any of them");
+		}
 		// Nothing found is where people are most puzzled: the explanation is one key away.
-		if (!e.info && keys.explain) {
+		if ((e.type === "join-empty" || !e.status) && keys.explain) {
 			const why = b.createDiv({ cls: "jet-nwhy", attr: { role: "button" } });
 			why.appendText("Why? ");
 			why.createEl("kbd", { text: keys.explain });

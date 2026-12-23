@@ -37,6 +37,32 @@ export const joinNames = (names: readonly string[], all = false): string =>
 		? (names[0] ?? "")
 		: `${names.slice(0, -1).join(", ")} ${all ? "and" : "or"} ${names.at(-1) ?? ""}`;
 
+/** A sentence in pieces: Jet's own words, and the names it holds, kept apart so the window can mark the names. */
+export type Said = Array<string | { name: string }>;
+
+/**
+ * A search in scopes that hold no note, said as the window names them: "Woodworking holds no note", "no note is in
+ * Woodworking or Pottery", "no note is in both Atlas and Cobalt" for notes in all of them. With `start`, first in a
+ * sentence: Jet's own words take a capital, a scope's name is kept as it is written. No name: the chosen scope.
+ */
+export const noneHeldSaid = (names: readonly string[], all = false, start = false): Said => {
+	const first = names[0];
+	if (names.length < 2)
+		return [first === undefined ? `${start ? "T" : "t"}he chosen scope` : { name: first }, " holds no note"];
+	const out: Said = [`${start ? "N" : "n"}o note is in ${all ? (names.length === 2 ? "both " : "all of ") : ""}`];
+	names.forEach((name, i) => {
+		if (i) out.push(i === names.length - 1 ? ` ${all ? "and" : "or"} ` : ", ");
+		out.push({ name });
+	});
+	return out;
+};
+
+/** The same, as one string. */
+export const noneHeld = (names: readonly string[], all = false, start = false): string =>
+	noneHeldSaid(names, all, start)
+		.map((p) => (typeof p === "string" ? p : p.name))
+		.join("");
+
 /** As the worker takes it: the scope or scopes (a message, so no read-only array), and the join. */
 export const wireScope = (w: Where | undefined): { scope?: string | string[]; scopeAll?: true } => {
 	if (w === undefined) return {};

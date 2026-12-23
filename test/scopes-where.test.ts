@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { joinNames, notesIn, whereAll, whereIds, wireScope } from "../src/scopes/where";
+import { joinNames, noneHeld, noneHeldSaid, notesIn, whereAll, whereIds, wireScope } from "../src/scopes/where";
 
 const members: Record<string, Set<string>> = {
 	home: new Set(["a.md", "b.md"]),
@@ -25,6 +25,31 @@ describe("where a search runs", () => {
 		expect(joinNames(["Home", "Cooking", "Finances"])).toBe("Home, Cooking or Finances");
 		expect(joinNames(["Home", "Cooking"], true)).toBe("Home and Cooking");
 		expect(joinNames(["Home"])).toBe("Home");
+	});
+
+	it("says a scope holds no note, or that no note is in any or all of several, as the window names them", () => {
+		expect(noneHeld(["Woodworking"])).toBe("Woodworking holds no note");
+		expect(noneHeld(["Woodworking", "Pottery"])).toBe("no note is in Woodworking or Pottery");
+		expect(noneHeld(["Woodworking", "Pottery"], true)).toBe("no note is in both Woodworking and Pottery");
+		expect(noneHeld(["Woodworking", "Pottery", "Atlas"], true)).toBe(
+			"no note is in all of Woodworking, Pottery and Atlas",
+		);
+		// First in a sentence: Jet's own words take a capital, a scope's name is kept as it is written.
+		expect(noneHeld(["Woodworking", "Pottery"], false, true)).toBe("No note is in Woodworking or Pottery");
+		expect(noneHeld(["iPhone"], false, true)).toBe("iPhone holds no note");
+		// No name to say (a scope gone meanwhile): the chosen scope.
+		expect(noneHeld([])).toBe("the chosen scope holds no note");
+		expect(noneHeld([], false, true)).toBe("The chosen scope holds no note");
+		// In pieces, the names apart (the window marks them).
+		expect(noneHeldSaid(["Atlas", "Cobalt", "Hazel"], true, true)).toEqual([
+			"No note is in all of ",
+			{ name: "Atlas" },
+			", ",
+			{ name: "Cobalt" },
+			" and ",
+			{ name: "Hazel" },
+		]);
+		expect(noneHeldSaid(["Atlas"], true, true)).toEqual([{ name: "Atlas" }, " holds no note"]);
 	});
 
 	it("goes to the worker as its scopes, and whether a note must be in all of them", () => {

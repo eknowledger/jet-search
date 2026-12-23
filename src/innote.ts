@@ -50,7 +50,7 @@ export class InNoteHost implements ModalHost {
 								this.row(`${"#".repeat(h.level)} ${h.heading}`, [], h.position.start.line, 0, 0),
 							),
 						]
-					: [{ type: "notice", title: "Type to search this note" }],
+					: [{ type: "notice", title: "Type to search this note", status: true }],
 			);
 			return;
 		}
@@ -89,7 +89,7 @@ export class InNoteHost implements ModalHost {
 							type: "notice",
 							title: `The first ${top.length} of ${found.length} lines`,
 							detail: "Type more words to narrow them",
-							info: true,
+							status: true,
 						},
 					]
 				: [];

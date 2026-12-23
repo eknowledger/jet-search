@@ -516,9 +516,16 @@ The command *Jet Search: Search in this note* lists every hit in the open note; 
 ## When nothing matches
 
 ### Did you mean…?
-When nothing matches, Jet offers the spelling your notes use, and to create a note.
+When nothing matches, Jet offers the spelling your notes use, and to create a note. Nothing found is never shown as an error: the notice is calm, with an info icon, and *Why?* opens the explanation.
 
 ![Did you mean](media/did-you-mean.webp)
+
+### In a scope that holds no note
+With words typed in a scope that holds no note, the list says *Woodworking holds no note*, not that nothing was found for the words. *Search everywhere*, with how many notes it finds, and *Create* in the scope stay below it. The same goes for a search by meaning or with Title only, without the count. Several scopes with no note in any of them say *No note is in Woodworking or Pottery*. Scopes joined by *and* with no note in all of them say *No note is in both Woodworking and Pottery*, with *Why?* as on every list that finds nothing, and **Backspace** goes back to the notes in either. A scope with notes, none of them with the words, still says *No results for …*.
+
+With nothing typed, the scope alone or with filters (`#cooking`), it says the same, not that no note matches the filters. Nothing is offered below it then: remove the scope, or type a name to create the note.
+
+![Words typed in a scope that holds no note](media/empty-scope-list.webp)
 
 ### Obsidian's search for its own operators
 `line:`, `section:`, `block:`, `task:` and `/regex/` are Obsidian's: Jet offers to run them there.
@@ -530,7 +537,7 @@ When nothing matches, Jet offers the spelling your notes use, and to create a no
 Jet can say why a search lists what it does, and why a note you expected is missing. It asks nothing until you open it.
 
 ### Open it
-In Jet's window press **Ctrl / ⌘ + Shift + E**: the preview turns into the explanation. **Esc** or **Ctrl / ⌘ + E** goes back. When nothing matches, **Why?** in the red notice opens it. Outside the window, run the command *Explain why a note is found*, or go to Settings → Advanced → *Why is a note not found?* → *Explain a search*: Jet opens on your last search with the explanation showing.
+In Jet's window press **Ctrl / ⌘ + Shift + E**: the preview turns into the explanation. **Esc** or **Ctrl / ⌘ + E** goes back. When nothing matches, **Why?** in the notice opens it, in a scope that holds no note too. Outside the window, run the command *Explain why a note is found*, or go to Settings → Advanced → *Why is a note not found?* → *Explain a search*: Jet opens on your last search with the explanation showing.
 
 The explanation has three tabs, and **Tab** moves between them.
 
@@ -548,7 +555,7 @@ With only filters and nothing typed, the list is the notes they keep, and the ta
 ### The search
 How each word was read: as typed, as the start of a longer word, as another form of the word, or as a typo, and how many notes each way found. It also says why the list is what it is, for example that 13 notes hold every word, so only those are listed.
 
-With nothing typed and a scope on, it says which notes are listed. Several scopes are named the way the list takes them: *Health or Half Marathon* when it keeps the notes in any of them, *Health and Half Marathon* only when they are joined by *and*. A scope that holds no note is said to hold none, so nothing is listed. With words typed in it, the tab says the same, *Woodworking holds no note, so no note is listed.*, not that no note holds the words; scopes joined by *and* with no note in both say *No note is in both Home and Cooking*, as the list does.
+With nothing typed and a scope on, it says which notes are listed. Several scopes are named the way the list takes them: *Health or Half Marathon* when it keeps the notes in any of them, *Health and Half Marathon* only when they are joined by *and*. A scope that holds no note is said to hold none, so nothing is listed. With words typed in it, the tab says the same, *Woodworking holds no note, so no note is listed.*, not that no note holds the words, and so does the list; scopes joined by *and* with no note in both say *No note is in both Home and Cooking*, as the list does.
 
 ![The search, in a scope that holds no note](media/explain-empty-scope.webp)
 
@@ -565,7 +572,7 @@ With search by meaning on, the explanation has a switch at the right. *By words*
 ![By words, then by meaning](media/explain-meaning.webp)
 
 ### When nothing is found
-The red notice says *Why?*, with its key. The explanation then says that no note holds the words, even as a longer word, another form or a typo.
+The notice says *Why?*, with its key. The explanation then says that no note holds the words, even as a longer word, another form or a typo.
 
 ![Why? when nothing matches](media/explain-nothing.webp)
 

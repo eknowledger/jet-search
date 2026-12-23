@@ -51,8 +51,20 @@ import type { EitherWire, QueryReply } from "./worker/protocol";
 import { fail, noted, warned } from "./diag/diag";
 import { FLAG, recorder, wordCount } from "./diag/recorder";
 import { nothingTyped } from "./empty-box";
+import { emptyScopes } from "./modal/empty-scope";
 
 type Item = Extract<Entry, { type: "item" }>;
+
+/** What the recovery screen is for: the search's scopes and chips, and whether its scope holds no note. */
+type Recovery = {
+	scope?: Where;
+	chips?: readonly EitherChip[];
+	either?: EitherWire;
+	/** The scope holds no note: said so, and no other spelling is offered. */
+	empty?: boolean;
+	/** Count the notes everywhere for "Search everywhere" (a words count: not for Title only or by meaning). */
+	count?: boolean;
+};
 
 /** Scope members for a scoped search (the ScopeKeeper). */
 export type ScopeMembers = {
@@ -250,6 +262,8 @@ export class Search {
 		}
 		const names = this.nameIndex();
 		const allowed: ReadonlySet<string> | null = narrowed ?? inScope;
+		// A scope that holds no note, as its members (held here already) say: nothing is searched in it.
+		const empty = inScope?.size === 0;
 		const all = this.ranks();
 		const normal = all?.withinNotes(allowed) ?? [];
 		const view = all?.without(normal) ?? null;
@@ -260,6 +274,19 @@ export class Search {
 		this.allowedNow = allowed;
 		const rank = view && grouped ? (p: string): number => view.group(p) : undefined;
 		if (!text.trim() && !worded.length) {
+			// Filters alone in a scope that holds no note: said so, not that no note matches them; nothing is offered.
+			if (empty) {
+				paint(
+					[
+						emptyScopes(
+							this.described(scope).map((d) => d.name),
+							whereAll(scope),
+						),
+					],
+					this.status(),
+				);
+				return;
+			}
 			// Title only with nothing typed yet: the notes it would search in, not "no notes match".
 			const every = titleOnly && !sets.length && !inScope;
 			paint(
@@ -339,8 +366,10 @@ export class Search {
 				draw();
 			};
 		} else if (meaning?.on && !titleOnly) {
-			// Search by meaning alone: its own list.
-			this.byMeaning(text, paint, scope, narrowed, now, said);
+			// Search by meaning alone: its own list. In a scope that holds no note nothing is near: said so, as by words,
+			// with no count everywhere (the one there is counts words).
+			if (empty) this.nothingIn(text, paint, { scope, chips, either: wire, count: false });
+			else this.byMeaning(text, paint, scope, narrowed, now, said);
 			return;
 		}
 		const words = this.compose(tier0, null, now, new Map(), meta);
@@ -349,7 +378,11 @@ export class Search {
 			meaning?.offered ? this.offerMeaning(words) : words,
 			this.status() || (words.length || titleOnly ? "" : "Searching…"),
 		);
-		if (titleOnly) return;
+		if (titleOnly) {
+			// Names alone, and none in a scope that holds no note: said so, with no count (it counts the words).
+			if (empty && !words.length) this.nothingIn(text, out, { scope, chips, either: wire, count: false });
+			return;
+		}
 		void (async () => {
 			// Clock reads for the flight recorder: when this starts (after the names are drawn, so it holds nothing
 			// back), once the index is ready, once the worker answered, and as each draw is done.
@@ -428,7 +461,7 @@ export class Search {
 			const offer = (e: Entry[]): Entry[] => (meaning?.offered ? this.offerMeaning(e) : e);
 			const first = this.compose(tier0, reply, now, new Map(), meta);
 			if (!first.length) {
-				out(offer(await this.recovery(text, scope, chips, wire)), this.status());
+				out(offer(await this.recovery(text, { scope, chips, either: wire, empty })), this.status());
 				return;
 			}
 			out(offer(first), this.status());
@@ -793,10 +826,7 @@ export class Search {
 		const left: string[] = [];
 		// Several scopes: any of them, ORed. One Obsidian has no syntax for would make the ORed rest
 		// narrower than the search, so then no scope is written and they are all named (wider, as for one).
-		const ds = whereIds(c.scope).flatMap((id) => {
-			const d = this.scopes?.describe?.(id) ?? null;
-			return d ? [d] : [];
-		});
+		const ds = this.described(c.scope);
 		if (ds.some((d) => !d.query)) left.push(...ds.map((d) => d.name));
 		else if (ds.length === 1) parts.push(ds[0]?.query as string);
 		else if (ds.length) parts.push(`(${ds.map((d) => `(${d.query})`).join(" OR ")})`);
@@ -983,18 +1013,35 @@ export class Search {
 		return out;
 	}
 
+	/** Each scope searched in, as the list names it and where a note created in it goes; a scope gone is left out. */
+	private described(scope: Where | undefined): Array<{ name: string; create: string; query?: string }> {
+		return whereIds(scope).flatMap((id) => {
+			const d = this.scopes?.describe?.(id) ?? null;
+			return d ? [d] : [];
+		});
+	}
+
+	/** The recovery screen alone, painted when it is ready (nothing was searched first: Title only, by meaning). */
+	private nothingIn(text: string, paint: (entries: Entry[], status?: string) => void, o: Recovery): void {
+		void this.recovery(text, { ...o, empty: true }).then(
+			(e) => {
+				if (e.length) paint(e, this.status());
+			},
+			(e: unknown) => fail("search.recovery", "Jet Search: what to try instead could not be found", e),
+		);
+	}
+
 	/**
 	 * Nothing matched: the spelling the vault uses, and creating the note. Inside a
 	 * scope: also searching everywhere, with its count, and creating
-	 * the note in the scope.
+	 * the note in the scope. A scope that holds no note (`empty`, known from its members) is said so, calmly: the
+	 * words were not the problem, and another spelling would be searched in the same empty scope, so none is offered.
 	 */
 	private async recovery(
 		text: string,
-		scope?: Where,
-		chips: readonly EitherChip[] = [],
-		either: EitherWire = [],
+		{ scope, chips = [], either = [], empty = false, count = true }: Recovery = {},
 	): Promise<Entry[]> {
-		const s = await this.client.call({ op: "suggest", text });
+		const s = empty ? null : await this.client.call({ op: "suggest", text });
 		// Typed on meanwhile: this text's recovery is not shown, so it asks nothing more.
 		if (this.current?.text !== text) return [];
 		const n = (k: number): string => `${k} note${k === 1 ? "" : "s"}`;
@@ -1002,39 +1049,34 @@ export class Search {
 		// What was searched, its chips written as typed.
 		const said = [...chips.map(filterText), t].filter(Boolean).join(" ");
 		// Several scopes: named together; a note is created in the first one.
-		const ds = whereIds(scope).flatMap((id) => {
-			const x = this.scopes?.describe?.(id) ?? null;
-			return x ? [x] : [];
-		});
-		const d = ds[0]
-			? {
-					name: joinNames(
-						ds.map((x) => x.name),
-						whereAll(scope),
-					),
-					create: ds[0].create,
-					first: ds[0].name,
-				}
-			: null;
+		const ds = this.described(scope);
+		const names = ds.map((x) => x.name);
+		const all = whereAll(scope);
+		const d = ds[0] ? { name: joinNames(names, all), create: ds[0].create, first: ds[0].name } : null;
 		// The notice, then "Try instead" and the suggestions as cards.
-		const out: Entry[] = [
-			{ type: "notice", title: d ? `No results for “${said}” in ${d.name}` : `No results for “${said}”` },
-			{ type: "header", label: "Try instead", plain: true },
-		];
+		// A note is created only with text to name it after.
+		const notice: Entry = empty
+			? emptyScopes(names, all, { widen: !!d, create: t.length > 0 })
+			: { type: "notice", title: d ? `No results for “${said}” in ${d.name}` : `No results for “${said}”` };
+		// Scopes joined by "and" with no note in all of them: the window's own line alone, as the host paints it.
+		if (notice.type === "join-empty") return [notice];
+		const out: Entry[] = [notice, { type: "header", label: "Try instead", plain: true }];
 		if (d) {
-			const all = await this.client.count(text, { limit: 50, ...(either.length ? { either } : {}) });
-			const k = all?.hits.length ?? 0;
+			const found = count
+				? await this.client.count(text, { limit: 50, ...(either.length ? { either } : {}) })
+				: null;
+			const k = found?.hits.length ?? 0;
 			out.push({
 				type: "widen",
 				label: `Search everywhere for “${said}”`,
-				detail: all
+				detail: found
 					? k
 						? `${k >= 50 ? "50+" : k} ${k === 1 ? "note" : "notes"} outside ${d.name}`
 						: "Nothing there either"
 					: undefined,
 			});
 		}
-		if (s.text)
+		if (s?.text)
 			out.push({ type: "search", query: s.text, detail: `Written that way in ${n(s.notes)}`, spelling: true });
 		// A note is named after the text typed; with chips alone there is none to name it after.
 		if (t)

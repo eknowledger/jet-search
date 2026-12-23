@@ -64,6 +64,7 @@ import { chooseTab } from "./tabs/choose";
 import { hereOf, tabFacts } from "./tabs/leaves";
 import { type OpenTabs, TabWatch } from "./tabs/watch";
 import { nothingTyped } from "./empty-box";
+import { emptyScopes } from "./modal/empty-scope";
 import { recentOf } from "./explain/recent";
 
 /** The icon for a note, by its `type` property: email, project, otherwise a page. */
@@ -827,7 +828,8 @@ export class JetHost implements ModalHost {
 			})
 			.sort((x, y) => y.tier - x.tier || y.at - x.at)
 			.slice(0, SCOPE_RECENTS);
-		if (!files.length) return [];
+		// A scope that holds no note (or none the vault still has): said so, as a search in it says it, not a blank list.
+		if (!files.length) return [emptyScopes(scopeNames(scope, a), whereAll(scope))];
 		return [
 			{ type: "header", label: "Recent", count: files.length },
 			...files.map(({ f, at }) => ({ ...this.item(f, now), meta: age(at, now) })),
@@ -960,9 +962,8 @@ export class JetHost implements ModalHost {
 		if (a && scope !== undefined && whereAll(scope)) {
 			a.ensure();
 			if (!notesIn(scope, (id) => a.membersOf(id)).size) {
-				const names = whereIds(scope).flatMap((id) => a.all().find((s) => s.id === id)?.name ?? []);
 				this.nothingToSearch();
-				paint([{ type: "join-empty", names }]);
+				paint([emptyScopes(scopeNames(scope, a), true)]);
 				return;
 			}
 		}
@@ -1601,6 +1602,10 @@ export class JetHost implements ModalHost {
 		this.save();
 	}
 }
+
+/** The scopes searched in, by name, first added first; a scope gone meanwhile is left out. */
+const scopeNames = (scope: Where, a: HostScopes): string[] =>
+	whereIds(scope).flatMap((id) => a.all().find((s) => s.id === id)?.name ?? []);
 
 type MoveTarget = { label: string; folder: string; scope?: Scope };
 
