@@ -1,7 +1,8 @@
 /**
- * The What's new window: the changes on the left, the chosen one on the right. The installed release
- * comes first, as New, Changed and Fixed; every earlier release is a group that starts closed. Everything
- * is drawn when it opens and let go when it closes.
+ * The What's new window: one change at a time, the whole width, with Previous and Next in the footer across
+ * every release. The map of all of them (the installed release first, as New, Changed and Fixed, then every
+ * earlier release as a group that starts closed) opens over the change and closes once you choose one; it
+ * starts closed each time. Everything is drawn when it opens and let go when it closes.
  */
 import { type App, Modal, setIcon } from "obsidian";
 import { appendInline } from "./format";
@@ -9,7 +10,7 @@ import { type Change, type ChangeKind, counts, dateText, type Release } from "./
 
 const BLOB = "https://github.com/eknowledger/jet-search/blob/main";
 
-/** Under this width the window shows one pane at a time. */
+/** Under this width the buttons keep their icons only and the map takes the whole window. */
 const NARROW = 560;
 
 export type WhatsNewHost = {
@@ -26,8 +27,19 @@ type Key = string;
 
 export class WhatsNewModal extends Modal {
 	private list!: HTMLElement;
+	private side!: HTMLElement;
 	private pane!: HTMLElement;
+	private mapBtn!: HTMLElement;
+	private prevBtn!: HTMLButtonElement;
+	private nextBtn!: HTMLButtonElement;
+	private whereEl!: HTMLElement;
+	private live!: HTMLElement;
+	/** The change shown, `c<release>:<change>`. */
+	private shown: Key = "c0:0";
+	/** The map's selected row (a change or an earlier release). */
 	private sel: Key = "c0:0";
+	/** Every change, in the map's order: Previous and Next walk it. */
+	private order: Key[] = [];
 	private readonly opened = new Set<number>();
 	private observer: ResizeObserver | null = null;
 
@@ -51,12 +63,23 @@ export class WhatsNewModal extends Modal {
 		body.empty();
 		const now = this.releases[0];
 		if (!now) return;
+		this.order = this.releases.flatMap((r, ri) =>
+			(ri
+				? r.changes.map((_, i) => i)
+				: KINDS.flatMap((k) => r.changes.flatMap((c, i) => (c.kind === k ? [i] : [])))
+			).map((i) => `c${ri}:${i}`),
+		);
+		this.shown = this.order[0] ?? "c0:0";
 
 		const head = body.createDiv({ cls: "jet-wn-head" });
-		const back = head.createEl("button", { cls: "jet-wn-back clickable-icon" });
-		setIcon(back.createSpan(), "chevron-left");
-		back.appendText("All changes");
-		back.addEventListener("click", () => this.toList());
+		this.mapBtn = head.createEl("button", {
+			cls: "jet-wn-mapbtn",
+			attr: { "aria-expanded": "false", "aria-controls": "jet-wn-map", "aria-keyshortcuts": "L" },
+		});
+		setIcon(this.mapBtn.createSpan({ cls: "jet-wn-mi" }), "panel-left");
+		this.mapBtn.createSpan({ cls: "jet-wn-ml", text: "All changes" });
+		this.mapBtn.createEl("kbd", { cls: "jet-wn-kbd", text: "L" });
+		this.mapBtn.addEventListener("click", () => this.toggleMap());
 		setIcon(head.createDiv({ cls: "jet-wn-tile" }), "sparkles");
 		const t = head.createDiv({ cls: "jet-wn-ttl" });
 		t.createDiv({ cls: "jet-wn-title", text: "What's new in Jet Search", attr: { id: "jet-wn-title" } });
@@ -66,36 +89,43 @@ export class WhatsNewModal extends Modal {
 		el.setAttr("aria-labelledby", "jet-wn-title");
 
 		const main = body.createDiv({ cls: "jet-wn-main" });
-		const side = main.createDiv({ cls: "jet-wn-side" });
-		this.list = side.createDiv({
+		this.pane = main.createDiv({ cls: "jet-wn-pane", attr: { tabindex: "0", role: "region" } });
+		this.side = main.createDiv({ cls: "jet-wn-side", attr: { id: "jet-wn-map" } });
+		this.side.hidden = true;
+		this.list = this.side.createDiv({
 			cls: "jet-wn-list",
 			attr: { role: "tree", "aria-label": "Changes, by release" },
 		});
-		this.pane = main.createDiv({
-			cls: "jet-wn-pane",
-			attr: { tabindex: "0", role: "region", "aria-label": "The chosen change" },
-		});
-		// The list's keys, under it, outside what scrolls.
-		const keys = side.createDiv({ cls: "jet-wn-keys" });
+		// The map's keys, under it, outside what scrolls.
+		const keys = this.side.createDiv({ cls: "jet-wn-keys" });
 		for (const [k, what] of [
 			["↑↓", "Choose"],
 			["←→", "Open a release"],
-			["↵", "Read"],
-			["Esc", "Close"],
+			["↵", "Show"],
+			["Esc", "Close the map"],
 		] as const) {
 			const s = keys.createSpan({ cls: "jet-wn-key" });
 			s.createEl("kbd", { cls: "jet-wn-kbd", text: k });
 			s.appendText(what);
 		}
-		this.list.addEventListener("keydown", (e) => this.onKey(e));
+		this.list.addEventListener("keydown", (e) => this.onMapKey(e));
 		this.list.addEventListener("click", (e) => this.onClick(e));
 		this.list.addEventListener("focusin", (e) => {
 			const r = (e.target as HTMLElement).closest<HTMLElement>("[data-key]");
-			if (r?.dataset.key && r.dataset.key !== this.sel) this.select(r.dataset.key, false);
+			if (r?.dataset.key && r.dataset.key !== this.sel) this.cursor(r.dataset.key, false);
 		});
+		el.addEventListener("keydown", (e) => this.onKey(e));
+		// Each move is said once, by this line; the change itself is not read again on every redraw.
+		this.live = body.createDiv({ cls: "jet-wn-live", attr: { "aria-live": "polite", "aria-atomic": "true" } });
 
 		const foot = body.createDiv({ cls: "jet-wn-foot" });
 		foot.createDiv({ cls: "jet-wn-sp" });
+		const nav = foot.createDiv({ cls: "jet-wn-nav" });
+		this.prevBtn = nav.createEl("button", { cls: "jet-wn-prev", attr: { "aria-keyshortcuts": "ArrowLeft" } });
+		this.whereEl = nav.createSpan({ cls: "jet-wn-where" });
+		this.nextBtn = nav.createEl("button", { cls: "jet-wn-next", attr: { "aria-keyshortcuts": "ArrowRight" } });
+		this.prevBtn.addEventListener("click", () => this.step(-1));
+		this.nextBtn.addEventListener("click", () => this.step(1));
 		const full = foot.createEl("button", { cls: "jet-wn-full", text: "Full changelog" });
 		setIcon(full.createSpan(), "external-link");
 		full.addEventListener("click", () => this.host.open(`${BLOB}/CHANGELOG.md#${now.anchor}`));
@@ -103,19 +133,26 @@ export class WhatsNewModal extends Modal {
 			this.close(),
 		);
 
-		// Last in the window, so the first change, not ×, is where focus starts.
+		// Last in the window, so the change, not ×, is where focus starts.
 		const x = body.createEl("button", { cls: "jet-wn-x clickable-icon", attr: { "aria-label": "Close" } });
 		setIcon(x, "x");
 		x.addEventListener("click", () => this.close());
 
-		this.drawList();
-		this.select(this.sel, true);
+		// Esc closes the map first, then the window: it replaces the Modal's own.
+		const scope = this.scope as unknown as { keys?: Array<{ key: string | null }>; unregister(h: unknown): void };
+		for (const k of (scope.keys ?? []).filter((k) => k.key === "Escape")) scope.unregister(k);
+		this.scope.register([], "Escape", (e) => {
+			if (e.isComposing) return;
+			if (this.mapOpen) this.closeMap(this.mapBtn);
+			else this.close();
+			return false;
+		});
+
+		this.show(this.shown, false);
+		this.pane.focus();
 		this.observer = new ResizeObserver((entries) => {
 			const w = entries[0]?.contentRect.width;
-			if (w === undefined) return;
-			const narrow = w < NARROW;
-			el.toggleClass("is-narrow", narrow);
-			if (!narrow) el.removeClass("is-pane");
+			if (w !== undefined) el.toggleClass("is-narrow", w < NARROW);
 		});
 		this.observer.observe(el);
 	}
@@ -127,8 +164,88 @@ export class WhatsNewModal extends Modal {
 		this.host.closed?.();
 	}
 
-	private get narrow(): boolean {
-		return this.modalEl.hasClass("is-narrow");
+	private get mapOpen(): boolean {
+		return this.modalEl.hasClass("is-map");
+	}
+
+	/** A change's release and place in it. */
+	private at(key: Key): { ri: number; ci: number; r: Release | undefined; c: Change | undefined } {
+		const [ri = 0, ci = 0] = key.slice(1).split(":").map(Number);
+		const r = this.releases[ri];
+		return { ri, ci, r, c: r?.changes[ci] };
+	}
+
+	/** "Files, new in 0.9.0": the change's name for a screen reader. */
+	private named(key: Key): string {
+		const { r, c } = this.at(key);
+		return c && r ? `${c.name}, ${c.kind.toLowerCase()} in ${r.version}` : "";
+	}
+
+	/** Show a change; `said` reads the move aloud once. */
+	private show(key: Key, said: boolean): void {
+		this.shown = key;
+		this.drawPane();
+		this.pane.scrollTop = 0;
+		this.pane.setAttr("aria-label", this.named(key));
+		if (said) this.live.setText(this.named(key));
+		this.drawNav();
+	}
+
+	/** Previous (-1) or Next (1), across releases. */
+	private step(d: number): void {
+		const to = this.order[this.order.indexOf(this.shown) + d];
+		if (to) this.show(to, true);
+	}
+
+	private drawNav(): void {
+		const i = this.order.indexOf(this.shown);
+		const here = this.at(this.shown);
+		const r = here.r;
+		const inRel = this.order.filter((k) => k.startsWith(`c${here.ri}:`));
+		this.whereEl.setText(r ? `${inRel.indexOf(this.shown) + 1} of ${inRel.length} in ${r.version}` : "");
+		for (const [b, d, dir, icon] of [
+			[this.prevBtn, -1, "Previous", "chevron-left"],
+			[this.nextBtn, 1, "Next", "chevron-right"],
+		] as const) {
+			const to = this.order[i + d];
+			const there = to ? this.at(to) : null;
+			b.empty();
+			b.disabled = !there?.c;
+			const ic = createSpan({ cls: "jet-wn-ni" });
+			setIcon(ic, icon);
+			const name = createSpan({ cls: "jet-wn-nn", text: there?.c?.name ?? dir });
+			const ver = createSpan({
+				cls: "jet-wn-nv",
+				text: there && there.ri !== here.ri ? (there.r?.version ?? "") : "",
+			});
+			if (d < 0) b.append(ic, name, ver);
+			else b.append(ver, name, ic);
+			b.setAttr("aria-label", there?.c ? `${dir} change: ${there.c.name}, in ${there.r?.version ?? ""}` : dir);
+		}
+	}
+
+	private toggleMap(): void {
+		if (this.mapOpen) this.closeMap(this.mapBtn);
+		else this.openMap();
+	}
+
+	/** The map, over the change: on the change shown, its release open. */
+	private openMap(): void {
+		const { ri } = this.at(this.shown);
+		if (ri > 0) this.opened.add(ri);
+		this.sel = this.shown;
+		this.modalEl.addClass("is-map");
+		this.side.hidden = false;
+		this.mapBtn.setAttr("aria-expanded", "true");
+		this.drawList();
+		this.cursor(this.sel, true);
+	}
+
+	private closeMap(focus: HTMLElement): void {
+		this.modalEl.removeClass("is-map");
+		this.side.hidden = true;
+		this.mapBtn.setAttr("aria-expanded", "false");
+		focus.focus();
 	}
 
 	private drawList(): void {
@@ -215,7 +332,8 @@ export class WhatsNewModal extends Modal {
 		}
 	}
 
-	private select(key: Key, focus: boolean): void {
+	/** Move the map's selection (the change shown stays until you choose one). */
+	private cursor(key: Key, focus: boolean): void {
 		this.sel = key;
 		this.mark();
 		const el = this.row(key);
@@ -223,8 +341,6 @@ export class WhatsNewModal extends Modal {
 			el.focus({ preventScroll: true });
 			el.scrollIntoView?.({ block: "nearest" });
 		}
-		this.drawPane();
-		this.pane.scrollTop = 0;
 	}
 
 	private toggle(ri: number, open = !this.opened.has(ri)): void {
@@ -232,14 +348,29 @@ export class WhatsNewModal extends Modal {
 		if (open) this.opened.add(ri);
 		else this.opened.delete(ri);
 		this.drawList();
-		this.drawPane();
-		// An opened release comes to the top of the list, so its changes are in view.
+		// An opened release comes to the top of the map, so its changes are in view.
 		const g = open ? this.row(`g${ri}`) : null;
 		if (g) this.list.scrollTop += g.getBoundingClientRect().top - this.list.getBoundingClientRect().top - 8;
 	}
 
+	/** The window's keys while the map is closed (the map has its own). */
 	private onKey(e: KeyboardEvent): void {
-		// A key with Ctrl, ⌘ or Alt is not the list's.
+		// A key with Ctrl, ⌘ or Alt is not the window's; nor is a key the map took.
+		if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
+		if (e.key === "l" || e.key === "L") {
+			e.preventDefault();
+			this.toggleMap();
+		} else if (this.mapOpen) return;
+		else if (e.key === "ArrowRight") {
+			e.preventDefault();
+			this.step(1);
+		} else if (e.key === "ArrowLeft") {
+			e.preventDefault();
+			this.step(-1);
+		}
+	}
+
+	private onMapKey(e: KeyboardEvent): void {
 		if (e.ctrlKey || e.metaKey || e.altKey) return;
 		const all = this.rows();
 		const i = all.findIndex((r) => r.dataset.key === this.sel);
@@ -248,7 +379,7 @@ export class WhatsNewModal extends Modal {
 		const go = (n: number): void => {
 			e.preventDefault();
 			const r = all[Math.max(0, Math.min(all.length - 1, n))];
-			if (r?.dataset.key) this.select(r.dataset.key, true);
+			if (r?.dataset.key) this.cursor(r.dataset.key, true);
 		};
 		if (e.key === "ArrowDown") go(i + 1);
 		else if (e.key === "ArrowUp") go(i - 1);
@@ -265,63 +396,35 @@ export class WhatsNewModal extends Modal {
 			this.toggle(ri, false);
 		} else if (e.key === "ArrowLeft" && ri > 0) {
 			e.preventDefault();
-			this.select(`g${ri}`, true);
+			this.cursor(`g${ri}`, true);
 		} else if ((e.key === "Enter" || e.key === " ") && group) {
 			e.preventDefault();
 			this.toggle(ri);
 		} else if (e.key === "Enter" || e.key === " ") {
 			e.preventDefault();
-			this.toPane();
-		} else if (e.key === "Tab" && !e.shiftKey && this.narrow && !group) {
-			e.preventDefault();
-			this.toPane();
-		}
+			this.choose(this.sel);
+		} else if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.preventDefault();
+	}
+
+	/** A change chosen in the map: shown, the map closed, the change in focus. */
+	private choose(key: Key): void {
+		if (key !== this.shown) this.show(key, true);
+		this.closeMap(this.pane);
 	}
 
 	private onClick(e: MouseEvent): void {
 		const r = (e.target as HTMLElement).closest<HTMLElement>("[data-key]");
 		const key = r?.dataset.key;
 		if (!key) return;
-		this.select(key, true);
+		this.cursor(key, true);
 		if (key.startsWith("g")) this.toggle(Number(key.slice(1)));
-		else if (this.narrow) this.toPane();
-	}
-
-	/** Into the change: on a narrow window, it takes the whole width. */
-	private toPane(): void {
-		if (this.narrow) this.modalEl.addClass("is-pane");
-		this.pane.focus();
-	}
-
-	private toList(): void {
-		this.modalEl.removeClass("is-pane");
-		const el = this.row(this.sel);
-		el?.focus();
-		el?.scrollIntoView?.({ block: "nearest" });
+		else this.choose(key);
 	}
 
 	private drawPane(): void {
 		const p = this.pane;
 		p.empty();
-		if (this.sel.startsWith("g")) {
-			const r = this.releases[Number(this.sel.slice(1))];
-			if (!r) return;
-			p.createDiv({ cls: "jet-wn-kind", text: `Released ${dateText(r.date)}` });
-			p.createEl("h3", { cls: "jet-wn-h", text: r.version });
-			const n = counts(r);
-			p.createEl("p", { cls: "jet-wn-d", text: `${n.charAt(0).toUpperCase()}${n.slice(1)}.` });
-			const ul = p.createEl("ul", { cls: "jet-wn-ls" });
-			for (const c of r.changes) {
-				const li = ul.createEl("li", { cls: "jet-wn-li" });
-				li.createEl("b", { cls: "jet-wn-b", text: c.name });
-				li.appendText(": ");
-				appendInline(li, c.sentence);
-			}
-			return;
-		}
-		const [a, b] = this.sel.slice(1).split(":").map(Number);
-		const r = this.releases[a ?? 0];
-		const c = r?.changes[b ?? 0];
+		const { ri: a, r, c } = this.at(this.shown);
 		if (!r || !c) return;
 		p.createDiv({ cls: "jet-wn-kind", text: `${c.kind} in ${r.version}${a ? ` · ${dateText(r.date)}` : ""}` });
 		p.createEl("h3", { cls: "jet-wn-h", text: c.name });
