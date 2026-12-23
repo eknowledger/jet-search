@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, TFile } from "obsidian";
 import { normalizeData } from "../src/data";
 import { JetHost } from "../src/host";
@@ -53,11 +53,23 @@ const shape = (es: Entry[]): string[] =>
 		e.type === "header" ? `# ${e.label}` : e.type === "item" ? `${e.pinned ? "📌 " : ""}${e.path}` : e.type,
 	);
 
+/** The clock in these tests: noon, so a note opened in the minutes before is from today. */
+const NOW = new Date(2026, 9, 26, 12, 0).getTime();
+
 describe("pins on the empty box and in ⌘K", () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(NOW);
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it("lists the pinned notes in a Pinned section above the recent searches and notes, not repeated below", () => {
 		const { host, data, keeper } = setup();
-		data.opened[FIX] = [1, Date.now()];
-		data.opened[MOVING] = [1, Date.now()];
+		// Opened today, the first a minute after the second: the newest comes first.
+		data.opened[FIX] = [1, NOW - 60_000];
+		data.opened[MOVING] = [1, NOW - 120_000];
 		data.searches = ["budget"];
 		expect(shape(host.recents())).toEqual(["# Recent searches", "search", "# Today", FIX, MOVING]);
 		keeper.pin(FIX, true);
