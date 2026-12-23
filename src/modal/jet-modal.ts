@@ -1412,6 +1412,17 @@ export class JetModal extends Modal {
 		if (!line) return;
 		const r = this.box.read;
 		const hints: LineHint[] = [];
+		// A hint is only for a fix or a joiner to write: with neither in the text there is no ⇥ to say.
+		const may =
+			!!this.fix ||
+			!!r?.tokens.some(
+				(t) =>
+					(t.t === "join" && t.state === "offer") || (t.t === "piece" && t.finished && t.read.t === "miss"),
+			);
+		if (!may) {
+			line.draw(r, this.lineStyle(), hints);
+			return;
+		}
 		const key = this.lab("accept");
 		// The value list and the explain pane take ⇥ for a moment; the hint says what it does in the text.
 		const row = tabRow({ ...this.tabFacts(this.hereScope()), values: false, explain: false });
