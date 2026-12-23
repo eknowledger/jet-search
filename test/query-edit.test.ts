@@ -22,6 +22,12 @@ describe("taking a piece out of the text", () => {
 		["(#home or tiles) grout", "#home", "(tiles) grout"],
 		["(#home) grout", "#home", "grout"],
 		["kitchen and #home", "#home", "kitchen"],
+		// Brackets around it alone go with it, and so does the joiner beside them.
+		["(status:draft) and tiles", "status:draft", "tiles"],
+		["tiles and (#home)", "#home", "tiles"],
+		["#cobalt or (#home) tiles", "#home", "#cobalt tiles"],
+		["((#home)) grout", "#home", "grout"],
+		["((#home) or tiles)", "#home", "(tiles)"],
 	])("%s without %s: %s", (text, piece, want) => {
 		expect(without(text, piece)).toBe(want);
 	});
@@ -69,6 +75,12 @@ describe("the filters of a search, kept without its words", () => {
 		["garden or kitchen", ""],
 		["edited:lunch tiles", ""],
 		["", ""],
+		// Two scopes an and was typed between stay joined by and, not merged as scopes side by side are.
+		["kitchen in:atlas and #home cobalt", "in:atlas #home and cobalt"],
+		// An or of words that joined beside a bracket is kept in brackets, so it still joins.
+		[") in or date (", "(in or date)"],
+		// A quote left open is closed, so the bracket after it stays a bracket.
+		['#home (status:draft "open quote', '#home (status:draft "open quote")'],
 	])("%j keeps %j", (text, want) => {
 		expect(filtersOnly(read(text))).toBe(want);
 	});

@@ -11,19 +11,22 @@ export const apply = (text: string, e: Edit): string => text.slice(0, e.from) + 
 
 /** Takes out the piece that starts at `from`, with its joiner; null when no piece starts there. */
 export const removing = (r: Read, from: number): Edit | null => {
-	const i = r.tokens.findIndex((t) => t.t === "piece" && t.from === from);
-	const t = r.tokens[i];
-	if (!t) return null;
-	const prev = r.tokens[i - 1];
-	const next = r.tokens[i + 1];
+	const ts = r.tokens;
+	const i = ts.findIndex((t) => t.t === "piece" && t.from === from);
+	if (i < 0) return null;
+	// Brackets around it alone (however many) go with it; then the joiner that joined them.
+	let i0 = i;
+	let i1 = i;
+	while (ts[i0 - 1]?.t === "open" && ts[i1 + 1]?.t === "close") {
+		i0--;
+		i1++;
+	}
+	const prev = ts[i0 - 1];
+	const next = ts[i1 + 1];
 	const text = r.text;
-	let a = t.from;
-	let b = t.to;
-	if (prev?.t === "open" && next?.t === "close") {
-		// Brackets around it alone go with it.
-		a = prev.from;
-		b = next.to;
-	} else if (prev?.t === "join") a = prev.from;
+	let a = ts[i0]?.from ?? from;
+	let b = ts[i1]?.to ?? from;
+	if (prev?.t === "join") a = prev.from;
 	else if (next?.t === "join") b = next.to;
 	// One space goes with it: the one after it, or the one before it at the end of the text or of a bracket.
 	if (text[b] === " ") b++;
@@ -47,22 +50,39 @@ export const replacing = (r: Read, from: number, piece: string): Edit | null => 
 	return t ? { from: t.from, to: t.to, insert: piece } : null;
 };
 
+const hasPiece = (n: Node): boolean =>
+	n.t === "piece" ||
+	(n.t === "group" ? hasPiece(n.e) : n.t === "and" ? n.all.some(hasPiece) : n.t === "or" && n.alts.some(hasPiece));
+
 const isScope = (n: Node | undefined): boolean => n?.t === "piece" && n.read.t === "scope";
 
 /** A part of the tree written back as text: a space for `and` (written where two scopes meet), brackets for groups. */
 const written = (text: string, n: Node): string => {
 	switch (n.t) {
-		case "word":
+		case "word": {
+			// A quote left open is closed, so a bracket written after it is not read as part of it.
+			const w = text.slice(n.from, n.to);
+			return w.startsWith('"') && (w.length === 1 || !w.endsWith('"')) ? `${w}"` : w;
+		}
 		case "piece":
 			return text.slice(n.from, n.to);
 		case "group":
 			return `(${written(text, n.e)})`;
 		case "or":
 			return n.alts.map((a) => written(text, a)).join(n.scopes ? " " : " or ");
-		case "and":
+		case "and": {
+			// Scopes side by side are merged into one choice unless an and was typed between them: a scope after
+			// another it was not merged with gets its and written.
+			const scoped = (x: Node): boolean => isScope(x) || (x.t === "or" && !!x.scopes);
+			let seen = false;
 			return n.all
-				.map((a, i) => (i && isScope(a) && isScope(n.all[i - 1]) ? "and " : "") + written(text, a))
+				.map((a) => {
+					const and = seen && scoped(a) ? "and " : "";
+					seen ||= scoped(a);
+					return and + written(text, a);
+				})
 				.join(" ");
+		}
 	}
 };
 
@@ -73,6 +93,8 @@ const written = (text: string, n: Node): string => {
 export const filtersOnly = (r: Read): string => {
 	const t = r.tree;
 	if (!t) return "";
+	// An or of words alone joins only beside a bracket or a filter: kept alone, it is written in brackets.
+	if (t.t === "or" && !hasPiece(t)) return written(r.text, { t: "group", e: t });
 	const parts = (t.t === "and" ? t.all : [t]).filter((n) => n.t !== "word");
 	return written(r.text, { t: "and", all: parts });
 };
