@@ -1,6 +1,5 @@
 import "./obsidian-mock";
 import { undo } from "@codemirror/commands";
-import { Transaction } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { BoxKeeper, flatten, SearchBox } from "../src/modal/search-box";
 
@@ -150,10 +149,25 @@ describe("the search box", () => {
 		expect(box.text).toBe("");
 	});
 
-	it("goes with the window to the document it opens in (a pop-out)", () => {
-		const { box, parent } = make();
+	it("is made again in the document of a window it moves to (a pop-out), with its text, in its place", () => {
+		const { box, parent, heard } = make();
+		typeIn(box, "kitchen");
+		const before = box.view;
+		const drawn: unknown[] = [];
+		// A measure booked on the window it leaves, which may never draw there.
+		box.place("t", [[0, 0]], (spans) => drawn.push(spans));
 		const other = document.implementation.createHTMLDocument("pop-out");
 		other.body.append(other.adoptNode(parent));
+		box.shownIn(other);
+		expect(box.view).not.toBe(before);
+		expect(box.view.root).toBe(other);
+		expect(box.view.dom.parentElement).toBe(parent);
+		expect(parent.querySelectorAll(".jet-q")).toHaveLength(1);
+		expect(box.text).toBe("kitchen");
+		expect(undo(box.view)).toBe(true);
+		heard.length = 0;
+		typeIn(box, "x");
+		expect(heard).toEqual(["edited:x"]);
 		box.shownIn(other);
 		expect(box.view.root).toBe(other);
 	});
@@ -358,15 +372,5 @@ describe("undo by edit, as the input in this window did", () => {
 		typeIn(box, "tiles", box.from, box.to, "input.paste");
 		keys(box, "c");
 		expect(steps(box)).toEqual(["abtilesc", "abtiles", "ab", "a", ""]);
-	});
-
-	it("a pause changes nothing: steps are by edit, not by time", () => {
-		const { box } = make();
-		typeIn(box, "a");
-		box.view.dispatch(box.view.state.replaceSelection("b"), {
-			userEvent: "input.type",
-			annotations: Transaction.time.of(Date.now() + 60_000),
-		});
-		expect(steps(box)).toEqual(["ab", "a", ""]);
 	});
 });

@@ -106,7 +106,8 @@ const nobody: BoxEvents = {
  * every opening (`BoxKeeper`): each window attaches it, empty, and lets it go when it closes.
  */
 export class SearchBox {
-	readonly view: EditorView;
+	/** The editor; made again when the box moves to another window's document (`shownIn`). */
+	private editor: EditorView;
 	private on: BoxEvents;
 	private readonly undo = new Compartment();
 	private readonly hint = new Compartment();
@@ -139,12 +140,16 @@ export class SearchBox {
 				return id === null ? {} : { "aria-activedescendant": id };
 			}),
 		];
-		this.view = new EditorView({
+		this.editor = new EditorView({
 			parent,
 			root: parent.doc,
 			state: EditorState.create({ extensions }),
 			dispatchTransactions: (trs, view) => this.apply(trs, view),
 		});
+	}
+
+	get view(): EditorView {
+		return this.editor;
 	}
 
 	/**
@@ -243,7 +248,18 @@ export class SearchBox {
 	 * the selection and focus from there, and its styles go there.
 	 */
 	shownIn(doc: Document): void {
-		if (this.view.root !== doc) this.view.setRoot(doc);
+		const old = this.editor;
+		if (old.root === doc) return;
+		// An editor keeps to the window it was made in: its frames and listeners are that window's, and a frame it
+		// booked there may never come once that window closes or hides. In another window's document it is made
+		// again, in its place, with the same state.
+		this.editor = new EditorView({
+			root: doc,
+			state: old.state,
+			dispatchTransactions: (trs, view) => this.apply(trs, view),
+		});
+		old.dom.replaceWith(this.editor.dom);
+		old.destroy();
 	}
 
 	/** The words shown while the box is empty; screen readers name the box by them, as an input's placeholder. */
@@ -299,7 +315,7 @@ export class SearchBox {
 export class BoxKeeper {
 	private box: SearchBox | null = null;
 
-	/** The box for a new window, in `parent`, empty. */
+	/** The box for a new window, in `parent`, empty. `attrs` are the box's own: those it was made with stay. */
 	take(parent: HTMLElement, o: BoxOptions): SearchBox {
 		if (!this.box) this.box = new SearchBox(parent, o);
 		else this.box.attach(parent, o);

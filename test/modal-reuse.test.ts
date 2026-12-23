@@ -52,6 +52,9 @@ describe("the search box kept between openings", () => {
 		m1.box.select(2, 5);
 		m1.close();
 		expect(one.closed).toEqual(["kitchen"]);
+		// Closed, the window hears nothing more from the box.
+		edit(m1, "late");
+		expect(one.lists.at(-1)).toBe("kitchen");
 
 		const two = host("Search in this note…");
 		const m2 = new JetModal(new App() as never, two.h, "", keeper);
