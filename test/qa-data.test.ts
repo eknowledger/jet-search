@@ -128,9 +128,23 @@ describe("persisted filters from data.json cannot break the modal", () => {
 				],
 			},
 		});
-		const m = new JetModal(new App() as never, host({ filters: d.last?.filters ?? [] }));
+		const m = new JetModal(new App() as never, host({ filters: d.last?.filters ?? "" }));
 		expect(() => m.open()).not.toThrow();
-		expect(d.last?.filters).toEqual([{ kind: "edited", days: 7 }]);
+		expect(d.last?.filters).toBe("edited:7d");
+	});
+
+	it("kept filters are text, as written in the box; a list kept by a version before is written as text once", () => {
+		const either = { kind: "either", choices: [{ text: "invoice" }, { filter: { kind: "tag", tag: "#home" } }] };
+		const old = normalizeData({
+			last: { filters: [{ kind: "tag", tag: "#home" }, either, { kind: "edited", days: 7 }] },
+		});
+		expect(old.last?.filters).toBe("#home (invoice or #home) edited:7d");
+		// Read again, it stays as it is.
+		expect(normalizeData(JSON.parse(JSON.stringify(old))).last?.filters).toBe("#home (invoice or #home) edited:7d");
+		expect(normalizeData({ last: { filters: "#home\nor status:draft " } }).last?.filters).toBe(
+			"#home or status:draft",
+		);
+		expect(normalizeData({ last: { filters: 7 } }).last?.filters).toBe("");
 	});
 
 	it("a kept filter missing its fields ({kind: 'tag'} with no tag) is dropped at load", () => {
@@ -138,7 +152,7 @@ describe("persisted filters from data.json cannot break the modal", () => {
 			settings: { persistFilters: true },
 			last: { filters: [{ kind: "tag" }, { kind: "path" }, { kind: "edited", days: "7" }] },
 		});
-		expect(d.last?.filters).toEqual([]);
+		expect(d.last?.filters).toBe("");
 	});
 });
 
@@ -269,9 +283,9 @@ describe("saved data for several scopes", () => {
 			last: { scope: "a", also: ["b", 3, "c"], filters: [] },
 			settings: { scopeAnother: "switch" },
 		});
-		expect(d.last).toEqual({ scope: "a", also: ["b", "c"], filters: [] });
+		expect(d.last).toEqual({ scope: "a", also: ["b", "c"], filters: "" });
 		expect(d.settings.scopeAnother).toBe("switch");
-		expect(normalizeData({ last: { also: ["b"], filters: [] } }).last).toEqual({ scope: undefined, filters: [] });
+		expect(normalizeData({ last: { also: ["b"], filters: [] } }).last).toEqual({ scope: undefined, filters: "" });
 		expect(normalizeData({ settings: { scopeAnother: "both" } }).settings.scopeAnother).toBe("add");
 	});
 
@@ -280,10 +294,10 @@ describe("saved data for several scopes", () => {
 		expect(normalizeData({ settings: { scopeJoin: "all" } }).settings.scopeJoin).toBe("all");
 		expect(normalizeData({ settings: { scopeJoin: "both" } }).settings.scopeJoin).toBe("any");
 		const d = normalizeData({ last: { scope: "a", also: ["b"], filters: [], join: "and" } });
-		expect(d.last).toEqual({ scope: "a", also: ["b"], filters: [], join: "and" });
+		expect(d.last).toEqual({ scope: "a", also: ["b"], filters: "", join: "and" });
 		expect(normalizeData({ last: { scope: "a", filters: [], join: "and" } }).last).toEqual({
 			scope: "a",
-			filters: [],
+			filters: "",
 		});
 		expect(normalizeData({ last: { scope: "a", also: ["b"], filters: [], join: "x" } }).last?.join).toBeUndefined();
 	});

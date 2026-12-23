@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adding, apply, removing, replacing } from "../src/query/edit";
+import { adding, apply, filtersOnly, removing, replacing } from "../src/query/edit";
 import { read } from "./query-fixture";
 
 /** The text once the piece starting with `piece` is taken out. */
@@ -53,5 +53,30 @@ describe("replacing a piece in place", () => {
 		expect(apply(text, replacing(r, text.indexOf("edited"), "edited:past 7 days") ?? adding(text, "x"))).toBe(
 			"kitchen edited:past 7 days tiles",
 		);
+	});
+});
+
+describe("the filters of a search, kept without its words", () => {
+	it.each([
+		["kitchen #home tiles", "#home"],
+		["kitchen (#home or #cobalt) status:draft", "(#home or #cobalt) status:draft"],
+		["#home and status:draft tiles", "#home status:draft"],
+		// What a note must have keeps its words: a choice, a group.
+		["#home or budget kitchen", "#home or budget kitchen"],
+		["grout (#home or budget)", "(#home or budget)"],
+		["(garden or kitchen) #home tiles", "(garden or kitchen) #home"],
+		// Words that only rank go, an or that is offered (not yet joining) with them.
+		["garden or kitchen", ""],
+		["edited:lunch tiles", ""],
+		["", ""],
+	])("%j keeps %j", (text, want) => {
+		expect(filtersOnly(read(text))).toBe(want);
+	});
+
+	it("what it keeps reads as the same filters", () => {
+		const text = "grout (#home or status:draft) tiles edited:7d";
+		const kept = filtersOnly(read(text));
+		expect(filtersOnly(read(kept))).toBe(kept);
+		expect(read(kept).tokens.filter((t) => t.t === "piece").length).toBe(3);
 	});
 });

@@ -109,7 +109,7 @@ describe("the empty state with scopes; persisted filters", () => {
 	});
 
 	it("restores the last scope and filters, pinned, until you change them", () => {
-		const { host, lists } = fakeHost({ scope: COBALT, filters: [{ kind: "edited", days: 7 }] });
+		const { host, lists } = fakeHost({ scope: COBALT, filters: "edited:7d" });
 		const m = new JetModal(new App() as never, host);
 		m.open();
 		expect(lists.at(-1)).toEqual(["", "cobalt", 1]);
@@ -119,6 +119,17 @@ describe("the empty state with scopes; persisted filters", () => {
 		expect($(".jet-q .jet-ichip")?.hasClass("is-pinned")).toBe(true);
 		press(m, "Escape");
 		expect($(".jet-q .jet-ichip")).toBeNull();
+	});
+
+	it("keeps the filters as written when it closes, the words left out", () => {
+		const { host } = fakeHost();
+		const kept: Array<string | undefined> = [];
+		host.closed = (_t, _o, _s, filters) => kept.push(filters);
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		m.box.setText("kitchen (#home or #cobalt) edited:7d tiles");
+		m.close();
+		expect(kept).toEqual(["(#home or #cobalt) edited:7d"]);
 	});
 });
 

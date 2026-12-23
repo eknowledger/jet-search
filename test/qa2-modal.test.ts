@@ -253,7 +253,7 @@ describe("QA2 modal: the ⌘K action panel", () => {
 			new App() as never,
 			baseHost({
 				list: (_t, paint) => paint([item("Plan.md"), item("Other.md")]),
-				restore: () => ({ scope: SCOPE, filters: [] }),
+				restore: () => ({ scope: SCOPE, filters: "" }),
 				actions: () => ACTIONS,
 				act: () => false,
 			}),
@@ -511,7 +511,7 @@ describe("QA2 modal: the clear × button, Esc and the footer", () => {
 			new App() as never,
 			baseHost({
 				list: (_t, paint) => paint([item("a.md")]),
-				restore: () => ({ scope: SCOPE, filters: [] }),
+				restore: () => ({ scope: SCOPE, filters: "" }),
 			}),
 		);
 		m.open();
@@ -540,7 +540,7 @@ describe("QA2 modal: the clear × button, Esc and the footer", () => {
 			baseHost({
 				hints: (t, s) => jet.hints(t, s),
 				list: (_t, paint) => paint([{ type: "header", label: "Results", count: 1 }, item("a.md")]),
-				restore: () => ({ filters: [{ kind: "edited", days: 7 }] }),
+				restore: () => ({ filters: "edited:7d" }),
 				filters: {
 					find: () => [],
 					values: () => [],

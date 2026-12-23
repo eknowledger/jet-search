@@ -1076,7 +1076,7 @@ export class JetHost implements ModalHost {
 	meaning?: ModalHost["meaning"];
 
 	/** The last scopes and filters, when "Persist filters" is on; scopes since deleted are left out. */
-	restore(): { scope?: ScopeView; also?: ScopeView[]; filters: Filter[] } | null {
+	restore(): { scope?: ScopeView; also?: ScopeView[]; filters: string } | null {
 		const d = this.data();
 		if (!d.settings.persistFilters || !d.last) return null;
 		const a = this.scopeAccess;
@@ -1606,7 +1606,7 @@ export class JetHost implements ModalHost {
 		text: string,
 		opened: boolean,
 		scope?: ScopeView,
-		filters: readonly Filter[] = [],
+		filters = "",
 		also: readonly ScopeView[] = [],
 		join?: Join,
 	): void {
@@ -1623,7 +1623,7 @@ export class JetHost implements ModalHost {
 				? {
 						scope: scope?.id,
 						...(also.length ? { also: also.map((s) => s.id) } : {}),
-						filters: [...filters],
+						filters,
 						...(also.length && join ? { join } : {}),
 					}
 				: null;

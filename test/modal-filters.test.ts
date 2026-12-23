@@ -14,7 +14,7 @@ const known = (k: string) => ["status", "type"].includes(k.toLowerCase());
 
 const fakeHost = () => {
 	const lists: Array<[string, string | undefined, string[]]> = [];
-	const closed: Array<[string, string | undefined, string[]]> = [];
+	const closed: Array<[string, string | undefined, string]> = [];
 	const host: ModalHost = {
 		placeholder: "Search notes…",
 		list: (text, paint, scope, filters = []) => {
@@ -34,7 +34,7 @@ const fakeHost = () => {
 		},
 		open: () => {},
 		hints: () => [["↵", "Open"]],
-		closed: (t, _o, s, f = []) => closed.push([t, s?.name, f.map((x) => x.kind)]),
+		closed: (t, _o, s, f = "") => closed.push([t, s?.name, f]),
 		previewOn: () => false,
 		setPreviewOn: () => {},
 		copyLink: () => {},
@@ -188,13 +188,13 @@ describe("filters as chips", () => {
 		}
 	});
 
-	it("closing tells the host the text as written and the filters it reads as", () => {
+	it("closing tells the host the text as written and its filters, the words left out", () => {
 		const { host, closed } = fakeHost();
 		const m = new JetModal(new App() as never, host);
 		m.open();
 		type(m, "status:draft world");
 		m.close();
-		expect(closed.at(-1)).toEqual(["status:draft world", undefined, ["prop"]]);
+		expect(closed.at(-1)).toEqual(["status:draft world", undefined, "status:draft"]);
 	});
 });
 

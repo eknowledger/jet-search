@@ -50,7 +50,7 @@ import { type BoxEvents, BoxKeeper, type SearchBox } from "./search-box";
 import { type ReaderContext, readerContext } from "../query/read";
 import type { Read } from "../query/types";
 import { eitherOf, hostPlan } from "../query/host-query";
-import { adding, removing, replacing } from "../query/edit";
+import { adding, filtersOnly, removing, replacing } from "../query/edit";
 import { missOf } from "../query/readout";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
@@ -346,13 +346,13 @@ export type ModalHost = {
 	hints(text: string, state?: HintState): Array<[key: string, label: string]>;
 	/**
 	 * The modal closed: its text, whether a note was opened, the first scope if one was applied, its
-	 * filters, and the scopes added beside the first.
+	 * filters as written (its words left out), and the scopes added beside the first.
 	 */
 	closed(
 		text: string,
 		opened: boolean,
 		scope?: ScopeView,
-		filters?: readonly Filter[],
+		filters?: string,
 		also?: readonly ScopeView[],
 		/** The word typed (or chosen) between the scopes, when one was. */
 		join?: Join,
@@ -382,7 +382,7 @@ export type ModalHost = {
 	/** Open Obsidian's core Search with this query. */
 	coreSearch?(query: string): void;
 	/** The last scopes and filters to reopen with, or null. */
-	restore?(): { scope?: ScopeView; also?: ScopeView[]; filters: Filter[]; join?: Join } | null;
+	restore?(): { scope?: ScopeView; also?: ScopeView[]; filters: string; join?: Join } | null;
 	/** The footer's settings popover, if this host has one. */
 	renderSettings?(el: HTMLElement): void;
 	/**
@@ -898,7 +898,7 @@ export class JetModal extends Modal {
 			this.choices = this.chip ? [this.chip] : [];
 			this.scopeJoin = r.join ?? null;
 			// The kept filters, written as you would type them (only where the box reads filters).
-			if (r.filters.length && this.host.filters) this.box.setText(`${r.filters.map(filterText).join(" ")} `);
+			if (r.filters && this.host.filters) this.box.setText(`${r.filters} `);
 			this.pinnedKey = this.chipsKey();
 		}
 		// The open tabs, read once before the first paint; again only when the layout changes or you go to
@@ -940,7 +940,7 @@ export class JetModal extends Modal {
 			this.box.text,
 			this.opened,
 			first,
-			this.filtersNow(),
+			this.box.read ? filtersOnly(this.box.read) : "",
 			also,
 			also.length ? (this.scopeJoin ?? undefined) : undefined,
 		);

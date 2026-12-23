@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { App, TFile } from "obsidian";
 import { normalizeData } from "../src/data";
 import { FilterSets } from "../src/filters/sets";
+import { filterText } from "../src/filters/filter";
 import { type HostScopes, JetHost } from "../src/host";
 import type { Entry } from "../src/modal/jet-modal";
 import type { Rule, Scope } from "../src/scopes/model";
@@ -197,7 +198,7 @@ describe("the host's filters", () => {
 			"status:draft edited:7d title:only world",
 			true,
 			{ id: "c", name: "Cobalt", kind: "", members: 1 },
-			[{ kind: "prop", key: "status", value: "draft" }, { kind: "edited", days: 7 }, { kind: "title" }],
+			"status:draft edited:7d title:only",
 		);
 		// Title only has a typed form too, so it comes back.
 		expect(data.searches[0]).toBe("in:Cobalt status:draft edited:7d title:only world");
@@ -225,12 +226,12 @@ describe("the empty state and persisted filters", () => {
 			{ text: "world" },
 		]);
 		const view = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 3 };
-		host.closed("x", true, view, [{ kind: "edited", days: 7 }]);
+		host.closed("x", true, view, "edited:7d");
 		expect(data.scopeUses.cobalt).toBe(1);
 		expect(host.restore()).toBeNull();
 		data.settings.persistFilters = true;
-		host.closed("x", false, view, [{ kind: "edited", days: 7 }]);
-		expect(host.restore()).toEqual({ scope: view, filters: [{ kind: "edited", days: 7 }] });
+		host.closed("x", false, view, "edited:7d");
+		expect(host.restore()).toEqual({ scope: view, filters: "edited:7d" });
 	});
 
 	it("or between filters: remembered as written, drawn with its chips in place, kept between sessions", () => {
@@ -240,7 +241,7 @@ describe("the empty state and persisted filters", () => {
 			choices: [{ text: "invoice" }, { filter: { kind: "tag" as const, tag: "#home" } }],
 		};
 		data.settings.persistFilters = true;
-		host.closed("kitchen (invoice or #home)", true, undefined, [chip]);
+		host.closed("kitchen (invoice or #home)", true, undefined, "(invoice or #home)");
 		expect(data.searches[0]).toBe("kitchen (invoice or #home)");
 		const search = host.recents().find((e) => e.type === "search");
 		expect(search?.type === "search" && search.parts).toEqual([
@@ -248,17 +249,17 @@ describe("the empty state and persisted filters", () => {
 			{ chip: ["tag", "#home"] },
 			{ text: ")" },
 		]);
-		expect(normalizeData(JSON.parse(JSON.stringify(data))).last?.filters).toEqual([chip]);
+		expect(normalizeData(JSON.parse(JSON.stringify(data))).last?.filters).toBe(filterText(chip));
 	});
 
 	it("several scopes: remembered in order, shown as chips, restored, used counted, listed together", () => {
 		const { host, data, searched } = setup();
 		const v = (s: Scope) => ({ id: s.id, name: s.name, kind: s.kind, members: 3 });
 		data.settings.persistFilters = true;
-		host.closed("world", true, v(COBALT), [], [v(STUDIO)]);
+		host.closed("world", true, v(COBALT), "", [v(STUDIO)]);
 		expect(data.searches[0]).toBe('in:Cobalt in:"Amber Studio" world');
 		expect([data.scopeUses.cobalt, data.scopeUses.amb]).toEqual([1, 1]);
-		expect(data.last).toEqual({ scope: "cobalt", also: ["amb"], filters: [] });
+		expect(data.last).toEqual({ scope: "cobalt", also: ["amb"], filters: "" });
 		expect(host.restore()).toMatchObject({ scope: { id: "cobalt" }, also: [{ id: "amb" }] });
 		const search = host.recents().find((e) => e.type === "search");
 		expect(search?.type === "search" && search.parts).toEqual([
@@ -273,7 +274,7 @@ describe("the empty state and persisted filters", () => {
 		host.list("plan", () => {}, ["cobalt", "amb"]);
 		expect(searched.at(-1)).toEqual(["plan", ["cobalt", "amb"]]);
 		// A scope deleted since is left out when restoring.
-		data.last = { scope: "gone", also: ["amb"], filters: [] };
+		data.last = { scope: "gone", also: ["amb"], filters: "" };
 		expect(host.restore()).toMatchObject({ scope: { id: "amb" } });
 	});
 });

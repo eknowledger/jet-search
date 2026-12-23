@@ -57,7 +57,7 @@ describe("Open in background on a row found through an either-or chip", () => {
 	const rig = () => {
 		const lists: Array<{ text: string; filters: Filter[] }> = [];
 		const asked: Array<[string, OpenAt | undefined]> = [];
-		const closed: Array<{ text: string; opened: boolean; filters: Filter[] }> = [];
+		const closed: Array<{ text: string; opened: boolean; filters: string }> = [];
 		const opened: Array<[string, string]> = [];
 		const host: ModalHost = {
 			placeholder: "Search notes…",
@@ -74,7 +74,7 @@ describe("Open in background on a row found through an either-or chip", () => {
 				["↵", "Open"],
 				["⌘↵", "New tab"],
 			],
-			closed: (text, opened, _s, filters = []) => void closed.push({ text, opened, filters: [...filters] }),
+			closed: (text, opened, _s, filters = "") => void closed.push({ text, opened, filters }),
 			previewOn: () => false,
 			setPreviewOn: () => {},
 			filters: {
@@ -133,7 +133,11 @@ describe("Open in background on a row found through an either-or chip", () => {
 		expect(mark("Tiler invoice")).toBe("Opened");
 		press(m, "Escape");
 		expect(m.isOpen).toBe(false);
-		expect(closed.at(-1)).toEqual({ text: "kitchen (invoice or receipt)", opened: true, filters: [EITHER] });
+		expect(closed.at(-1)).toEqual({
+			text: "kitchen (invoice or receipt)",
+			opened: true,
+			filters: "(invoice or receipt)",
+		});
 	});
 
 	it("keeps the mark when the choices are taken out and the list is searched again", () => {
@@ -176,7 +180,11 @@ describe("Open in background on a row found through an either-or chip", () => {
 		press(m, "Enter", ["Mod", "Alt", "Shift"]);
 		expect(opened).toEqual([["Tiler invoice.md", "window"]]);
 		expect(m.isOpen).toBe(false);
-		expect(closed.at(-1)).toEqual({ text: "kitchen (invoice or receipt)", opened: true, filters: [EITHER] });
+		expect(closed.at(-1)).toEqual({
+			text: "kitchen (invoice or receipt)",
+			opened: true,
+			filters: "(invoice or receipt)",
+		});
 	});
 
 	it("shows the Background hint right after Open while the box offers to join words", () => {

@@ -1,4 +1,4 @@
-import { type Filter, validFilter } from "./filters/filter";
+import { filterText, validFilter } from "./filters/filter";
 import { normalizeScopes, type OwnMode, type Scope } from "./scopes/model";
 import { type Combo, KEY_ACTIONS, TAP_KEYS, type TapKey } from "./keys/keymap";
 import { NTH } from "./keys/nth";
@@ -181,8 +181,11 @@ export type JetData = {
 	scopes: Scope[];
 	/** How often each scope was searched in and a note opened (the empty state's order). */
 	scopeUses: Record<string, number>;
-	/** The last scope and filters, kept when "Persist filters" is on. */
-	last: { scope?: string; also?: string[]; filters: Filter[]; join?: "and" | "or" } | null;
+	/**
+	 * The last scope and filters, kept when "Persist filters" is on. `filters`: as written in the box, words left
+	 * out (a version before kept them as a list; it is written as text once, at load).
+	 */
+	last: { scope?: string; also?: string[]; filters: string; join?: "and" | "or" } | null;
 	/** Settings imported from other plugins, once each ("jade-search"). */
 	imported: string[];
 	/** The installed meaning model: its id and the packed file's size; null: not installed. */
@@ -319,7 +322,12 @@ export const normalizeData = (raw: unknown): JetData => {
 			? {
 					scope: typeof lastRaw.scope === "string" ? lastRaw.scope : undefined,
 					...(also.length ? { also } : {}),
-					filters: Array.isArray(lastRaw.filters) ? lastRaw.filters.filter(validFilter) : [],
+					filters:
+						typeof lastRaw.filters === "string"
+							? lastRaw.filters.replace(/[\r\n]/gu, " ").trim()
+							: Array.isArray(lastRaw.filters)
+								? lastRaw.filters.filter(validFilter).map(filterText).join(" ")
+								: "",
 					// The word typed between the scopes, when one was.
 					...(also.length && join ? { join } : {}),
 				}
