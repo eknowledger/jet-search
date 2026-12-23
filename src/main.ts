@@ -14,6 +14,7 @@ import { indexStatus, rebuild } from "./index-status";
 import { tapOwnedElsewhere, vaultId } from "./internals";
 import { InNoteHost } from "./innote";
 import { JetModal } from "./modal/jet-modal";
+import { BoxKeeper } from "./modal/search-box";
 import { forgetThemeMark } from "./modal/theme-mark";
 import { FilterSets } from "./filters/sets";
 import { ambiguity } from "./scopes/auto";
@@ -70,6 +71,8 @@ export default class JetSearchPlugin extends Plugin {
 	data!: JetData;
 	private host!: JetHost;
 	private modal: JetModal | null = null;
+	/** The search box every window uses: made at the first opening, kept until Jet is turned off. */
+	private readonly boxes = new BoxKeeper();
 	readonly client = new JetClient();
 	feeder!: Feeder;
 	search!: Search;
@@ -373,6 +376,7 @@ export default class JetSearchPlugin extends Plugin {
 		// A change still waiting is written now, not a second later from a plugin that is gone.
 		this.save.run();
 		this.modal?.close();
+		this.boxes.destroy();
 		this.support?.close();
 		this.feeder.stop();
 		this.stopOcr();
@@ -487,7 +491,7 @@ export default class JetSearchPlugin extends Plugin {
 		// With nothing to widen, the search you typed stays.
 		if (this.modal?.shown && (this.modal.widen() || this.modal.box.text.trim())) return;
 		this.modal?.close();
-		const modal = new JetModal(this.app, this.host, text);
+		const modal = new JetModal(this.app, this.host, text, this.boxes);
 		this.modal = modal;
 		modal.open();
 		// Scope members, one tick after the modal is painted (a few ms, once a session).
@@ -506,6 +510,7 @@ export default class JetSearchPlugin extends Plugin {
 			this.app,
 			new InNoteHost(this.app, view.file, view, undefined, () => this.host.keys()),
 			text,
+			this.boxes,
 		);
 		this.modal = modal;
 		modal.open();

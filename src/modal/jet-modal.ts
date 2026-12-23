@@ -47,7 +47,7 @@ import { inGroups, rankRows } from "./ranked";
 import { QuickBar } from "./quick-bar";
 import { RANK_ACTIONS } from "../pins/actions";
 import { LOWER } from "../pins/ranks";
-import { SearchBox } from "./search-box";
+import { type BoxEvents, BoxKeeper, type SearchBox } from "./search-box";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
 
@@ -521,6 +521,8 @@ const CARD_CLOSE_MS = 200;
 export class JetModal extends Modal {
 	/** The search box: the text you type, a one-line editor. */
 	readonly box: SearchBox;
+	/** What this window hears from the box while it holds it. */
+	private readonly boxOn: BoxEvents;
 	/** The row the box sits in, with the chips before it and the marks drawn over it. */
 	private readonly inEl: HTMLElement;
 	private readonly listEl: HTMLElement;
@@ -653,6 +655,8 @@ export class JetModal extends Modal {
 		app: App,
 		private readonly host: ModalHost,
 		private readonly initial = "",
+		/** The session's search box, shared by every opening; none: this window makes its own and ends it. */
+		private readonly boxes: BoxKeeper | null = null,
 	) {
 		super(app);
 		const keys = host.keys?.();
@@ -671,7 +675,39 @@ export class JetModal extends Modal {
 		const x = this.chipEl.createSpan({ cls: "jet-chx", attr: { "aria-label": "Remove scope", role: "button" } });
 		setIcon(x, "x");
 		this.fchipsEl = top.createSpan({ cls: "jet-fchips" });
-		this.box = new SearchBox(top, {
+		this.boxOn = {
+			edited: () => {
+				this.bar?.hide();
+				// Typing goes to the box: the keys are its again (help stays in view).
+				this.help?.release();
+				this.expanded.clear();
+				this.chipSelected = false;
+				this.filterSel = false;
+				this.autoUndo = false;
+				this.refresh();
+			},
+			// The caret moved without typing: the list follows the piece it is in (while help has the keys, ← →
+			// switch its tabs and the caret stays).
+			moved: () => {
+				if (!this.helpHasKeys()) this.updateAC();
+			},
+			// A click in the box gives it the keys again.
+			clicked: () => {
+				this.help?.release();
+				this.updateAC();
+			},
+			// Any key but the chip's own keeps the chip and unselects it.
+			keydown: (e) => {
+				if ((!this.chipSelected && !this.filterSel) || CHIP_KEYS.has(e.key)) return;
+				this.chipSelected = false;
+				this.filterSel = false;
+				this.hideCard();
+				this.drawScope();
+				this.footer(this.box.text);
+			},
+			scrolled: () => this.placeGhost(),
+		};
+		this.box = (boxes ?? new BoxKeeper()).take(top, {
 			placeholder: host.placeholder,
 			attrs: {
 				role: "combobox",
@@ -679,38 +715,7 @@ export class JetModal extends Modal {
 				"aria-controls": "jet-list",
 				"aria-autocomplete": "list",
 			},
-			on: {
-				edited: () => {
-					this.bar?.hide();
-					// Typing goes to the box: the keys are its again (help stays in view).
-					this.help?.release();
-					this.expanded.clear();
-					this.chipSelected = false;
-					this.filterSel = false;
-					this.autoUndo = false;
-					this.refresh();
-				},
-				// The caret moved without typing: the list follows the piece it is in (while help has the keys, ← →
-				// switch its tabs and the caret stays).
-				moved: () => {
-					if (!this.helpHasKeys()) this.updateAC();
-				},
-				// A click in the box gives it the keys again.
-				clicked: () => {
-					this.help?.release();
-					this.updateAC();
-				},
-				// Any key but the chip's own keeps the chip and unselects it.
-				keydown: (e) => {
-					if ((!this.chipSelected && !this.filterSel) || CHIP_KEYS.has(e.key)) return;
-					this.chipSelected = false;
-					this.filterSel = false;
-					this.hideCard();
-					this.drawScope();
-					this.footer(this.box.text);
-				},
-				scrolled: () => this.placeGhost(),
-			},
+			on: this.boxOn,
 		});
 		this.ghostEl = top.createSpan({ cls: "jet-ghostbox is-hidden" });
 		this.fixEl = top.createSpan({ cls: "jet-ghostbox is-fix is-hidden" });
@@ -930,7 +935,9 @@ export class JetModal extends Modal {
 			also,
 			also.length ? (this.scopeJoin ?? undefined) : undefined,
 		);
-		this.box.destroy();
+		// The box is kept for the next window, or ends with this one when it is its own.
+		if (this.boxes) this.box.release(this.boxOn);
+		else this.box.destroy();
 		this.contentEl.empty();
 	}
 

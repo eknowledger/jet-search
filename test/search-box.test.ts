@@ -1,7 +1,7 @@
 import "./obsidian-mock";
 import { undo } from "@codemirror/commands";
 import { describe, expect, it } from "vitest";
-import { flatten, SearchBox } from "../src/modal/search-box";
+import { BoxKeeper, flatten, SearchBox } from "../src/modal/search-box";
 
 const make = (placeholder = "Search notes…") => {
 	const parent = document.body.createDiv();
@@ -238,5 +238,83 @@ describe("the search box", () => {
 		const { box, parent } = make();
 		box.destroy();
 		expect(parent.querySelector(".jet-q")).toBe(null);
+	});
+});
+
+describe("one box for every window", () => {
+	const events = (log: string[], who: string) => ({
+		edited: () => log.push(`${who} edited`),
+		moved: () => log.push(`${who} moved`),
+		clicked: () => log.push(`${who} clicked`),
+		keydown: () => log.push(`${who} key`),
+		scrolled: () => log.push(`${who} scrolled`),
+	});
+	const attrs = { role: "combobox" };
+
+	it("is made at the first window and given to the next one, moved into its row", () => {
+		const keeper = new BoxKeeper();
+		const log: string[] = [];
+		const one = document.body.createDiv();
+		const a = keeper.take(one, { placeholder: "Search notes…", attrs, on: events(log, "one") });
+		const two = document.body.createDiv();
+		const b = keeper.take(two, { placeholder: "Search in this note…", attrs, on: events(log, "two") });
+		expect(b).toBe(a);
+		expect(b.view.dom.parentElement).toBe(two);
+		expect(one.querySelector(".jet-q")).toBe(null);
+		keeper.destroy();
+	});
+
+	it("comes to a new window empty: no text, the caret at the start, no undo, no row named, its placeholder", () => {
+		const keeper = new BoxKeeper();
+		const a = keeper.take(document.body.createDiv(), {
+			placeholder: "Search notes…",
+			attrs,
+			on: events([], "one"),
+		});
+		typeIn(a, "kitchen tiles");
+		a.select(2, 7);
+		a.setActive("jet-row-3");
+		const b = keeper.take(document.body.createDiv(), {
+			placeholder: "Search in this note…",
+			attrs,
+			on: events([], "two"),
+		});
+		expect(b.text).toBe("");
+		expect([b.from, b.to]).toEqual([0, 0]);
+		expect(undo(b.view)).toBe(false);
+		expect(b.text).toBe("");
+		expect(b.view.contentDOM.hasAttribute("aria-activedescendant")).toBe(false);
+		expect(b.placeholder).toBe("Search in this note…");
+		expect(b.view.contentDOM.getAttribute("aria-label")).toBe("Search in this note…");
+		keeper.destroy();
+	});
+
+	it("tells only the window that holds it; a closed window letting go late takes nothing from the next", () => {
+		const keeper = new BoxKeeper();
+		const log: string[] = [];
+		const onOne = events(log, "one");
+		const box = keeper.take(document.body.createDiv(), { placeholder: "", attrs, on: onOne });
+		box.release(onOne);
+		typeIn(box, "a");
+		expect(log).toEqual([]);
+		const row = document.body.createDiv();
+		const onTwo = events(log, "two");
+		keeper.take(row, { placeholder: "", attrs, on: onTwo });
+		// The first window closes after the second took the box: the box stays where it is.
+		box.release(onOne);
+		typeIn(box, "b");
+		expect(log).toEqual(["two edited"]);
+		expect(box.view.dom.parentElement).toBe(row);
+		keeper.destroy();
+	});
+
+	it("ends when Jet is turned off, and the next window gets a new one", () => {
+		const keeper = new BoxKeeper();
+		const a = keeper.take(document.body.createDiv(), { placeholder: "", attrs, on: events([], "one") });
+		keeper.destroy();
+		expect(a.view.dom.isConnected).toBe(false);
+		const b = keeper.take(document.body.createDiv(), { placeholder: "", attrs, on: events([], "two") });
+		expect(b).not.toBe(a);
+		keeper.destroy();
 	});
 });

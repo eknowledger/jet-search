@@ -85,13 +85,23 @@ const oneLine = EditorState.transactionFilter.of((tr) => {
 	};
 });
 
+/** What the box hears while no window holds it. */
+const nobody: BoxEvents = {
+	edited: () => {},
+	moved: () => {},
+	clicked: () => {},
+	keydown: () => {},
+	scrolled: () => {},
+};
+
 /**
  * The search box: a one-line CodeMirror editor that holds the search's text. The window reads and writes it as
- * it did an input's value: what it writes is not heard as an edit, and undo starts again from it.
+ * it did an input's value: what it writes is not heard as an edit, and undo starts again from it. One box serves
+ * every opening (`BoxKeeper`): each window attaches it, empty, and lets it go when it closes.
  */
 export class SearchBox {
 	readonly view: EditorView;
-	private readonly on: BoxEvents;
+	private on: BoxEvents;
 	private readonly undo = new Compartment();
 	private readonly hint = new Compartment();
 	private shownHint: string;
@@ -129,6 +139,30 @@ export class SearchBox {
 			state: EditorState.create({ extensions }),
 			dispatchTransactions: (trs, view) => this.apply(trs, view),
 		});
+	}
+
+	/**
+	 * A new window takes the box: it moves into `parent`, as empty as a new one (no text, the caret at the start,
+	 * no undo, no row named), with the window's placeholder, and tells that window of your edits from now on.
+	 */
+	attach(parent: HTMLElement, o: Pick<BoxOptions, "placeholder" | "on">): void {
+		this.on = o.on;
+		parent.append(this.view.dom);
+		this.shownHint = o.placeholder;
+		const empty = this.view.state.update({
+			changes: { from: 0, to: this.view.state.doc.length, insert: "" },
+			selection: { anchor: 0 },
+			effects: [this.undo.reconfigure([]), this.hint.reconfigure(hintOf(o.placeholder)), setActive.of(null)],
+			annotations: written.of(true),
+		});
+		this.view.dispatch([empty, empty.state.update({ effects: this.undo.reconfigure(history()) })]);
+	}
+
+	/** The window `on` closed: the box leaves its page and tells it nothing more (a later window may hold it). */
+	release(on: BoxEvents): void {
+		if (this.on !== on) return;
+		this.on = nobody;
+		this.view.dom.remove();
 	}
 
 	/** Every update the editor makes; the window hears of yours once it is drawn. */
@@ -246,9 +280,29 @@ export class SearchBox {
 		});
 	}
 
-	/** Called when the window closes: the editor lets go of its listeners. */
+	/** Jet is turned off: the editor lets go of its listeners. */
 	destroy(): void {
 		this.view.destroy();
+	}
+}
+
+/**
+ * The one search box of a session, made at the first opening (never at Obsidian's start) and given to each window
+ * in turn; destroyed when Jet is turned off.
+ */
+export class BoxKeeper {
+	private box: SearchBox | null = null;
+
+	/** The box for a new window, in `parent`, empty. */
+	take(parent: HTMLElement, o: BoxOptions): SearchBox {
+		if (!this.box) this.box = new SearchBox(parent, o);
+		else this.box.attach(parent, o);
+		return this.box;
+	}
+
+	destroy(): void {
+		this.box?.destroy();
+		this.box = null;
 	}
 }
 

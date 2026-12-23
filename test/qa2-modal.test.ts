@@ -359,6 +359,40 @@ describe("QA2 modal: ⇧⇧ while Jet is open", () => {
 	});
 });
 
+describe("QA2 modal: one search box for the session", () => {
+	it("is made at the first opening, not at load; every opening reuses it, empty; turning Jet off ends it", async () => {
+		vi.stubGlobal(
+			"Worker",
+			class {
+				onmessage = null;
+				onerror = null;
+				postMessage() {}
+				terminate() {}
+			},
+		);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const plugin = new JetSearchPlugin(
+			new App() as never,
+			{ id: "jet-search", name: "Jet Search", version: "0.0.1" } as never,
+		);
+		await plugin.onload();
+		const kept = () => (plugin as unknown as { boxes: { box: unknown } }).boxes.box;
+		const modal = () => (plugin as unknown as { modal: JetModal }).modal;
+		expect(kept()).toBe(null);
+		plugin.open();
+		const first = EditorView.findFromDOM(document.querySelector(".jet-q") as HTMLElement);
+		first?.dispatch({ changes: { from: 0, insert: "garden plan" }, userEvent: "input.type" });
+		modal().close();
+		plugin.open();
+		const second = EditorView.findFromDOM(document.querySelector(".jet-q") as HTMLElement);
+		expect(second).toBe(first);
+		expect(shownBox()).toBe("");
+		plugin.unload();
+		expect(kept()).toBe(null);
+		expect(document.querySelector(".jet-q")).toBe(null);
+	});
+});
+
 // ── Entries built by Search ────────────────────────────────────────────────────
 
 const stubFeeder = (ensure: () => Promise<void> = async () => {}) =>
