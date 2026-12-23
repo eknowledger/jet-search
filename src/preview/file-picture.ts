@@ -124,34 +124,59 @@ const articleBefore = (low: string, i: number): number => {
 	return -1;
 };
 
-/** A text run placed on the page: its left end, baseline and height, and its width as drawn and as measured. */
-type Piece = { str: string; x: number; f: number; h: number; total: number; ratio: number; rtl: boolean };
+/**
+ * A text run placed on the page: its left end, baseline and height, its width as drawn (`w`) and as measured,
+ * and the direction its text is in.
+ */
+type Piece = { str: string; x: number; f: number; h: number; w: number; total: number; ratio: number; rtl: boolean };
+/** A line of the page: its runs in reading order, and its direction. */
+type Line = { rtl: boolean; pieces: Piece[] };
 
 /**
  * A space between two runs of a line wider than this share of the text's size is a word space: the run before
- * ends a word (as the index reads the page) even with no space in either run.
+ * ends a word (as the index reads the page) even with no space in either run. Right to left, where letters and
+ * their marks come apart, the index takes a wider gap.
  */
 const WORD_GAP = 0.12;
+const WORD_GAP_RTL = 0.18;
 /** Two runs whose baselines are closer than this share of the text's size are on one line. */
 const SAME_LINE = 0.2;
 /** A run that starts further back than this share of the size from where the last one ended starts a new line. */
 const BACK = 0.5;
+/** A run drawn again within this share of its width from where it was (bold made by drawing twice) is a copy. */
+const COPY = 0.3;
+/** Letters of scripts written right to left. */
+const RTL_LETTER = /[\p{sc=Arabic}\p{sc=Hebrew}\p{sc=Syriac}\p{sc=Thaana}\p{sc=Nko}]/u;
+const ANY_LETTER = /\p{L}/u;
+/** Whether a run holds a letter of a right-to-left script (digits, Latin and punctuation do not). */
+const rtlLetters = (s: string): boolean => RTL_LETTER.test(s.replace(/[^\p{L}]/gu, ""));
+
+/** The space between two runs of a line, whichever is on the left; below zero when they overlap. */
+const gapOf = (p: Piece, q: Piece): number => Math.max(q.x - (p.x + p.w), p.x - (q.x + q.w));
 
 /**
  * The page's lines, from its text runs as pdf.js gives them. Many PDFs come in runs of a letter or a few (each
- * kerning step starts one), so a word is only whole in its line: runs side by side on one baseline, in one
- * direction, joined in reading order, with a space where a gap between them is one. Upright text only: a
- * turned run is skipped.
+ * kerning step starts one), so a word is only whole in its line: runs side by side on one baseline joined in
+ * reading order, with a space where a gap between them is one. A line's direction is that of its first run
+ * with letters; a run without letters (a space, a quote mark, digits) goes with the line it is in. Upright
+ * text only: a turned run is skipped.
  */
 const pageLines = (
 	items: readonly TextItem[],
 	toPage: (t: readonly number[]) => number[],
 	scale: number,
 	measure: (s: string) => number,
-): Piece[][] => {
-	const lines: Piece[][] = [];
+): Line[] => {
+	const lines: Line[] = [];
 	let line: Piece[] = [];
+	// The line's direction (null while it has no letters), and where its last run ended.
+	let dir: boolean | null = null;
 	let end = 0;
+	const close = (): void => {
+		if (line.length) lines.push({ rtl: dir === true, pieces: line });
+		line = [];
+		dir = null;
+	};
 	for (const it of items) {
 		if (!it.str || !it.width) continue;
 		const [, b, c, d, e, f] = toPage(it.transform) as [number, number, number, number, number, number];
@@ -159,26 +184,47 @@ const pageLines = (
 		const h = Math.hypot(c, d) || Math.abs(d) || it.height * scale;
 		const total = measure(it.str) || 1;
 		const w = it.width * scale;
-		const p: Piece = { str: it.str, x: e, f, h, total, ratio: w / total, rtl: it.dir === "rtl" };
+		const p: Piece = { str: it.str, x: e, f, h, w, total, ratio: w / total, rtl: it.dir === "rtl" };
 		const last = line.at(-1);
+		const size = Math.max(h, last?.h ?? 0);
+		const sameLine = !!last && Math.abs(last.f - f) <= SAME_LINE * size;
+		// Bold drawn twice, run by run: the copy adds nothing.
+		if (sameLine && last.str === p.str && Math.abs(last.x - e) < COPY * w) continue;
+		const own = ANY_LETTER.test(p.str) ? p.rtl : null;
+		const goes = own ?? dir;
 		// Left to right, a run goes on from about where the last one ended; right to left, its runs may come
 		// in either order along the line (they are put in order below).
 		const joins =
-			last &&
-			last.rtl === p.rtl &&
-			Math.abs(last.f - f) <= SAME_LINE * Math.max(h, last.h) &&
-			(p.rtl || e >= end - BACK * Math.max(h, last.h));
-		if (!joins && line.length) {
-			lines.push(line);
-			line = [];
-		}
+			sameLine && (own === null || dir === null || own === dir) && (goes === true || e >= end - BACK * size);
+		if (!joins) close();
 		line.push(p);
+		dir ??= own;
 		end = e + w;
 	}
-	if (line.length) lines.push(line);
-	// Right to left, in reading order: from the right end of the line. Left to right, the runs are kept in
-	// the order they came, which is the line's (a mark drawn back over its letter stays after it).
-	for (const l of lines) if (l.length > 1 && l[0]?.rtl) l.sort((p, q) => q.x - p.x);
+	close();
+	for (const l of lines) {
+		if (!l.rtl || l.pieces.length < 2) continue;
+		// Right to left, in reading order: from the right end of the line, but digits and Latin within it read
+		// from left to right (a stretch of runs with no right-to-left letter is turned back, its runs as such).
+		const ps = l.pieces.sort((p, q) => q.x - p.x);
+		for (let i = 0; i < ps.length;) {
+			let j = i;
+			while (j < ps.length && !rtlLetters((ps[j] as Piece).str)) j++;
+			if (j - i > 1)
+				ps.splice(
+					i,
+					j - i,
+					...ps
+						.slice(i, j)
+						.reverse()
+						.map((p) => ({ ...p, rtl: false })),
+				);
+			else if (j > i) (ps[i] as Piece).rtl = false;
+			i = Math.max(j, i + 1);
+		}
+		// Left to right, the runs are kept in the order they came, which is the line's (a mark drawn back over
+		// its letter stays after it).
+	}
 	return lines;
 };
 
@@ -203,24 +249,20 @@ export const markBoxes = (
 	const words = [...new Set(terms.map(normalize).filter((t) => t.length >= 2))];
 	if (!words.length) return [];
 	const out: MarkBox[] = [];
-	for (const line of pageLines(items, toPage, scale, measure)) {
+	for (const { rtl, pieces: line } of pageLines(items, toPage, scale, measure)) {
 		// The line's text, a space where a gap between two runs is one, and where each run starts in it.
 		let raw = "";
 		const starts: number[] = [];
 		for (const [k, p] of line.entries()) {
 			const prev = line[k - 1];
-			if (prev) {
-				const gap = p.rtl ? prev.x - (p.x + p.total * p.ratio) : p.x - (prev.x + prev.total * prev.ratio);
-				if (gap > WORD_GAP * Math.max(p.h, prev.h)) raw += " ";
-			}
+			if (prev && gapOf(prev, p) > (rtl ? WORD_GAP_RTL : WORD_GAP) * Math.max(p.h, prev.h)) raw += " ";
 			starts.push(raw.length);
 			raw += p.str;
 		}
 		const { text: low, at } = folded(raw);
-		// The run that holds letter `i` of the line's text.
-		const runOf = (i: number): number => {
-			let k = starts.length - 1;
-			while (k > 0 && (starts[k] as number) > i) k--;
+		// The run that holds letter `i` of the line's text, from run `k` on (the spans come in order).
+		const runOf = (i: number, k: number): number => {
+			while (k + 1 < starts.length && (starts[k + 1] as number) <= i) k++;
 			return k;
 		};
 		// Spans of the line's text, joined where they overlap (the pairs of 安全理事会 are one mark).
@@ -247,10 +289,12 @@ export const markBoxes = (
 			if (lastSpan && sp[0] < lastSpan[1]) lastSpan[1] = Math.max(lastSpan[1], sp[1]);
 			else joined.push([sp[0], sp[1]]);
 		}
+		let k = 0;
 		for (const [a, z] of joined) {
+			if (z <= a) continue;
 			// The span's first letter and its last: in one run, or in two with the runs between them.
-			const ka = runOf(a);
-			const kz = runOf(z - 1);
+			const ka = (k = runOf(a, k));
+			const kz = runOf(z - 1, ka);
 			const pa = line[ka] as Piece;
 			const pz = line[kz] as Piece;
 			const one = edge(pa, a - (starts[ka] as number), measure);
