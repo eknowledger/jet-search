@@ -521,9 +521,10 @@ of Alt / ⌥ or Shift instead, is set in *Keys in Jet*. The Keys tab shows your 
 too once you choose them. Each part, numbered: [the reference](reference.md#help-for-the-search-syntax).
 
 ### The tip under the list
-While the caret is in a piece of syntax, one muted line above the key hints says what it does, for
-example *-draft · leaves out notes with the word draft*, and ends with the help key. A plain word has no
-tip. The rows stay where they are; the list shows one line less while the tip is there. Click its *Help* to
+While the caret is in a piece of syntax, one muted line above the key hints says what it does once you
+pause typing for a moment, for example *-draft · leaves out notes with the word draft*, and ends with the
+help key. While you type on, it waits. A plain word has no tip, and a tip goes as soon as the caret leaves
+the syntax. The rows stay where they are; the list shows one line less while the tip is there. Click its *Help* to
 open help. Turn it off in Settings → Jet → Open & keys → Keys in Jet → *Show a tip for the syntax at the
 caret*.
 

@@ -74,7 +74,7 @@ Results are ranked, each with the line that matched, and the preview shows the n
 
 ### Filters become chips
 
-Type `#recipe/french`, `type:book`, `edited:7d`, `path:Journal` or `links:[[Note]]` and a space. Jet suggests keys and values as you type, and offers a fix when a key is misspelt. Type `or` between two words or filters (`invoice or receipt`, `#garden or #home`) and press Tab: they become one chip, and a note with either is found. Tap **Ctrl** on its own in the window for help with all of it, beside your results; a tip under the list says what the piece at the caret does.
+Type `#recipe/french`, `type:book`, `edited:7d`, `path:Journal` or `links:[[Note]]` and a space. Jet suggests keys and values as you type, and offers a fix when a key is misspelt. Type `or` between two words or filters (`invoice or receipt`, `#garden or #home`) and press Tab: they become one chip, and a note with either is found. Tap **Ctrl** on its own in the window for help with all of it, beside your results; a tip under the list says what the piece at the caret does when you pause.
 
 ![Filters becoming chips, with autocomplete](https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/media/readme/autocomplete.webp)
 
