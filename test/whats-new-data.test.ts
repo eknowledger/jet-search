@@ -13,7 +13,7 @@ const changelog = readFileSync("CHANGELOG.md", "utf8");
 const manifest = JSON.parse(readFileSync("manifest.json", "utf8")) as { version: string };
 const extras = JSON.parse(readFileSync("docs/media/whats-new/whats-new.json", "utf8")) as Record<
 	string,
-	Record<string, { guide?: string; media?: Array<Media & { from: string }> }>
+	Record<string, { guide?: string; media?: Array<Media & { from?: string }> }>
 >;
 const guide = readFileSync("docs/guide.md", "utf8");
 
@@ -95,10 +95,10 @@ describe("what's new: the changelog's text for the plugin", () => {
 		]);
 	});
 
-	it("refuses media the script has not made yet", () => {
+	it("refuses media the script has not measured yet", () => {
 		expect(() =>
-			whatsNewData(SAMPLE, { "2.1.0": { "Added/Share a link": { media: [{ from: "share.webp" }] } } }),
-		).toThrow(/2\.1\.0 Added\/Share a link: share\.webp is not made yet/);
+			whatsNewData(SAMPLE, { "2.1.0": { "Added/Share a link": { media: [{ file: "share.mp4" }] } } }),
+		).toThrow(/2\.1\.0 Added\/Share a link: share\.mp4 is not measured yet/);
 	});
 
 	it("refuses extras for a change the changelog does not have", () => {
