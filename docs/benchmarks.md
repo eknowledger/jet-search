@@ -302,18 +302,25 @@ None of it is a cost. Turning Jet on, which reads and evaluates the larger file,
 
 ### The row after an update
 
-With the row offering What's new on screen (as after an update), against the build before What's new, the same way: 8 sessions, a fresh Obsidian for every load, A B B A or B A A B. The row was on screen in every window the new build opened (10 of 10 per load, and while typing) and in none of the old build's.
+The whole of What's new (the window, its recordings and the row) against the build before it (main with the one-line editor box), in 16 sessions, each a fresh Obsidian for every load. Three builds took turns in each session, in an order reversed every other session: the build before What's new, What's new with its row hidden (this version seen), and What's new with its row offered, as after an update. The row was on screen in every window the last opened (10 of 10 per load, and while typing) and in none of the others'. The t is paired over the sessions, and the 95th percentile is over every value of that build.
 
-| Measure | Before (ms) | With the row (ms) | Δ mean | 95% CI of Δ | paired t | 95th percentile before | 95th percentile after |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Obsidian start, until the workspace is ready | 326.2 | 333.2 | +7.0 | −14.0 to +28.1 | +0.79 | 360.0 | 448.2 |
-| Obsidian start, until Jet is loaded | 241.0 | 249.9 | +8.9 | −8.9 to +26.6 | +1.18 | 272.3 | 351.1 |
-| Turning Jet on (read main.js, evaluate it, onload) | 16.96 | 17.03 | +0.07 | −1.42 to +1.57 | +0.12 | 20.7 | 20.0 |
-| Opening Jet's window | 21.01 | 21.43 | +0.42 | −0.69 to +1.54 | +0.90 | 49.9 | 52.0 |
-| A keystroke, until it is on screen | 23.63 | 24.21 | +0.58 | −0.04 to +1.19 | +2.20 | 43.8 | 44.4 |
-| A keystroke's handler | 1.87 | 1.94 | +0.07 | +0.01 to +0.14 | +2.65 | 3.2 | 3.3 |
+| Measure | Before (ms) | Row hidden (ms) | Δ, t | Row offered (ms) | Δ, t | 95th percentile before / hidden / offered |
+|---|---:|---:|---:|---:|---:|---:|
+| Obsidian start, until the workspace is ready | 306.8 | 306.0 | −0.9, −0.43 | 303.4 | −3.5, −1.36 | 318.7 / 320.4 / 324.6 |
+| Obsidian start, until Jet is loaded | 234.4 | 232.2 | −2.3, −1.39 | 229.4 | −5.1, −2.11 | 246.4 / 246.5 / 248.8 |
+| Turning Jet on (read main.js, evaluate it, onload) | 17.64 | 17.65 | +0.01, +0.06 | 17.83 | +0.19, +2.31 | 19.0 / 19.0 / 19.1 |
+| Opening Jet's window | 21.44 | 21.24 | −0.20, −1.08 | 21.63 | +0.19, +1.72 | 55.1 / 55.3 / 56.4 |
+| A keystroke, until it is on screen | 25.56 | 25.48 | −0.08, −0.53 | 25.54 | −0.02, −0.12 | 47.4 / 47.1 / 47.3 |
+| A keystroke's handler | 2.59 | 2.58 | −0.01, −0.23 | 2.57 | −0.02, −0.76 | 4.0 / 4.0 / 4.0 |
 
-Starting Obsidian, turning Jet on and opening the window are the same within the noise. A keystroke's handler is 0.07 ms slower (4%), which the 8 sessions tell from zero, and the time until a keystroke is on screen 0.58 ms slower, which they only just do not. The row is never one of the list's rows: painting a search adds three checks of one value. The two 95th percentiles of Obsidian's start come from two slow launches of the new build, which the medians do not show.
+With the row hidden, which is every window but those between an update and opening What's new, nothing is a cost: every difference is within what the sessions cannot tell from zero (|t| < 2). With the row offered:
+- Typing is the same.
+- Turning Jet on reads +0.19 ms (t 2.31), but it is the same build as the row hidden, which reads +0.01 ms, and the row is not looked at until a window opens: the order of the loads, not the row.
+- Opening Jet's window is +0.19 ms against the build before (t 1.72) and +0.39 ms against the row hidden (t 2.73): drawing the row and its column costs a few tenths of a millisecond in the windows that offer it.
+
+Two changes keep the rest at nothing:
+- Every style of the What's new window and the row is keyed on their own classes, so none is checked against Jet's window as it draws a search.
+- Jet's window is built exactly as before unless the row is offered: the column that holds the row and the list exists only then.
 
 ## Files: search inside PDFs, Office files, scans and images
 
