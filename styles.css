@@ -1269,16 +1269,7 @@
 }
 
 /* Filters: chips in the box, the bar under it */
-.jet-fchips {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	flex: none;
-}
 
-.jet-fchips:empty {
-	display: none;
-}
 
 .jet-fchip {
 	flex: none;
@@ -1337,6 +1328,9 @@
    keeps its height when it says nothing, so the rows never move. */
 .jet-rl {
 	flex: none;
+	/* Its size is its own (the window's width, a fixed height), so what it draws is laid out and painted in it
+	   alone: a word typed does not lay out or paint the window around it. */
+	contain: strict;
 	display: flex;
 	align-items: center;
 	gap: 16px;
@@ -1355,6 +1349,7 @@
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
+	contain: layout paint style;
 }
 
 .jet-rl-say > *,
@@ -1367,6 +1362,7 @@
 }
 
 .jet-rl-keys {
+	contain: layout paint style;
 	flex: none;
 	max-width: 75%;
 	min-width: 0;
@@ -1413,25 +1409,21 @@
 	border: 1px solid var(--background-modifier-border);
 }
 
-.jet-rl-tk {
-	display: inline-flex;
-	align-items: center;
-	gap: 3px;
-	vertical-align: middle;
-}
-
+/* A token is plain inline text after its icon: laid out with the line's words, with no box of its own. */
 .jet-rl-ic {
-	display: inline-flex;
+	display: inline-block;
+	margin-right: 3px;
+	vertical-align: -1px;
 	--icon-size: 12px;
 }
 
 .jet-rl-ic svg {
+	display: block;
 	width: 12px;
 	height: 12px;
-	opacity: 0.85;
 }
 
-.jet-rl-tk.is-offer > span:last-child {
+.jet-rl-tk.is-offer {
 	text-decoration: underline dashed;
 	text-underline-offset: 3px;
 }
@@ -1449,8 +1441,6 @@
 
 /* A date that does not read: muted words after a small red ✕ (the wavy line in the box is the red part). */
 .jet-rl-bad {
-	display: inline-flex;
-	vertical-align: middle;
 	color: var(--text-error);
 	--icon-size: 12px;
 }
@@ -1614,11 +1604,6 @@
 }
 
 /* The "or" between an either-or chip's choices. */
-.jet-fchip .jet-for {
-	margin: 0 2px;
-	font-size: 12px;
-	color: var(--text-faint);
-}
 
 .jet-ghostbox.is-fix {
 	top: auto;
