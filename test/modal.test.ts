@@ -46,6 +46,20 @@ const type = (m: JetModal, text: string) => {
 describe("Jet modal", () => {
 	afterEach(() => document.body.replaceChildren());
 
+	it("focuses the box before its first list is drawn, as the input was selected then", () => {
+		const { host } = fakeHost({ "": [item("a.md")] });
+		let focused: boolean | null = null;
+		const list = host.list;
+		host.list = (...a) => {
+			focused ??= document.activeElement?.classList.contains("cm-content") ?? false;
+			list(...a);
+		};
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		expect(focused).toBe(true);
+		expect(m.box.view.hasFocus).toBe(true);
+	});
+
 	it("shows the empty list, selects the first row and skips headers with the arrows", () => {
 		const { host } = fakeHost({
 			"": [

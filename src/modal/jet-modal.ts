@@ -873,6 +873,9 @@ export class JetModal extends Modal {
 		this.modalEl.setCssProps(themeMark(this.modalEl.doc));
 		this.box.setText(this.initial);
 		this.box.selectAll();
+		// Focused before the list is drawn, as the input was selected then: the editor reads the page's selection
+		// once, on the window alone, and not again when the list's first row is named for screen readers.
+		this.box.focus();
 		// Persisted filters: the last scope and filters, pinned.
 		const r = this.initial ? null : (this.host.restore?.() ?? null);
 		if (r && (r.scope || r.filters.length)) {
