@@ -41,6 +41,8 @@ export type ExplainRequest = {
 	scope?: Where;
 	/** The names of the scopes searched in. */
 	scopeNames?: readonly string[];
+	/** The scopes of an "and" join deleted since the search was set (`goneFrom`). */
+	scopesGone?: number;
 	filters: readonly Filter[];
 	/** The sort's name as the window shows it, and whether it is by relevance. */
 	sort: string;
@@ -139,6 +141,8 @@ export class Explainer {
 			building: this.d.progress(),
 			// The notes the scope keeps, as joined: none, so nothing typed lists nothing.
 			...(req.inScope?.size === 0 ? { scopeEmpty: true } : {}),
+			// Scopes deleted from an "and" join: the names are only of those left.
+			...(req.scopesGone ? { scopesGone: req.scopesGone } : {}),
 			// The chips with a word, as the search sent them (a chip of filters only narrowed).
 			...(req.filters.some(hasWords)
 				? {
