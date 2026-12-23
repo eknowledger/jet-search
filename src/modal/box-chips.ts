@@ -44,7 +44,7 @@ export const pinned = StateField.define<boolean>({
 		return v;
 	},
 });
-const face = StateField.define<ChipFace>({
+export const face = StateField.define<ChipFace>({
 	create: () => "icons",
 	update: (v, tr) => {
 		for (const e of tr.effects) if (e.is(setFace)) v = e.value;

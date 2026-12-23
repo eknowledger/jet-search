@@ -34,7 +34,7 @@ import {
 import { EditorView, type KeyBinding, keymap, placeholder } from "@codemirror/view";
 import { type ReaderContext, readSearch } from "../query/read";
 import type { Read } from "../query/types";
-import { boxChips, type ChipFace, chipSelection, pinned, selectChip, setFace, setPinned } from "./box-chips";
+import { boxChips, type ChipFace, chipSelection, face, pinned, selectChip, setFace, setPinned } from "./box-chips";
 import type { Edit } from "../query/edit";
 import { byJet, finishPiece, reading, setReader, typeAt, written } from "./box-read";
 
@@ -312,6 +312,8 @@ export class SearchBox {
 
 	/** What the reader knows: your keys and the settings (null: the box is plain text). */
 	setReader(ctx: ReaderContext | null): void {
+		// The same context, as each opening gives it: nothing to read again.
+		if (this.view.state.field(reading).ctx === ctx) return;
 		this.view.dispatch({ effects: setReader.of(ctx) });
 	}
 
@@ -357,6 +359,7 @@ export class SearchBox {
 
 	/** How chips say what they keep: icons, or the key in words. */
 	setFace(f: ChipFace): void {
+		if (this.view.state.field(face) === f) return;
 		this.view.dispatch({ effects: setFace.of(f) });
 	}
 

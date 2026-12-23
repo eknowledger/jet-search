@@ -71,7 +71,7 @@ describe("the line under the box", () => {
 		for (const style of ["icons", "text", "none"] as const) {
 			const line = make();
 			line.draw(read("kitchen created:past 2024 "), style, []);
-			expect(line.el.querySelector(".jet-rl-bad")?.getAttribute("data-icon")).toBe("x");
+			expect(line.el.querySelector(".jet-rl-bad .jet-rl-ic")?.getAttribute("data-icon")).toBe("x");
 			expect(line.el.querySelector(".jet-rl-miss")?.textContent).toBe(
 				"“created:past 2024” isn't a date Jet reads",
 			);
@@ -91,12 +91,29 @@ describe("the line under the box", () => {
 		const line = make();
 		line.draw(read("kitchen invoice or receipt"), "icons", [{ key: "⇥", join }]);
 		expect(
-			[...line.el.querySelectorAll(".jet-rl-hint.is-join > *")].map((e) =>
+			[...line.el.querySelectorAll(".jet-rl-hint.is-join .jet-rl-join > *")].map((e) =>
 				e.classList.contains("jet-rl-tk") ? `[${e.textContent}]` : e.textContent,
 			),
-		).toEqual(["⇥", "join:", "(", "[kitchen]", "and", "[invoice]", ")", "or", "[receipt]"]);
+		).toEqual(["join:", "(", "[kitchen]", "and", "[invoice]", ")", "or", "[receipt]"]);
 		line.draw(read("kitchen invoice or receipt"), "text", [{ key: "⇥", join }]);
 		expect(keys(line)).toEqual(["⇥:join: (kitchen and invoice) or receipt"]);
+	});
+
+	it("writes in place: a part that stays keeps its node, and only the words that changed are written", () => {
+		const line = make();
+		line.draw(read("#home kitchen til"), "icons", []);
+		const [tag, word] = [...line.el.querySelectorAll<HTMLElement>(".jet-rl-tk")];
+		const icon = tag?.querySelector("svg, .jet-rl-ic");
+		line.draw(read("#home kitchen tile"), "icons", []);
+		const now = [...line.el.querySelectorAll<HTMLElement>(".jet-rl-tk")];
+		expect(now[0]).toBe(tag);
+		expect(now[0]?.querySelector("svg, .jet-rl-ic")).toBe(icon);
+		expect(now[1]).toBe(word);
+		expect(said(line)).toEqual(["Only", "[home]", "· ranked by", "[kitchen]", "[tile]"]);
+		// A part of another sort takes a new node; the parts after it go when there are fewer.
+		line.draw(read("#home"), "icons", []);
+		expect(said(line)).toEqual(["Only", "[home]"]);
+		expect(line.el.querySelector(".jet-rl-tk")).toBe(tag);
 	});
 
 	it("keeps its place when empty, and draws nothing again for the same reading", () => {

@@ -1354,14 +1354,16 @@
 	flex: 1 1 0;
 	min-width: 0;
 	overflow: hidden;
-	display: flex;
-	align-items: center;
-	gap: 5px;
+	text-overflow: ellipsis;
 }
 
-.jet-rl-say.is-cut,
-.jet-rl-hint.is-join.is-cut {
-	mask-image: linear-gradient(to left, transparent 0, #000 28px);
+.jet-rl-say > *,
+.jet-rl-join > * {
+	margin-right: 5px;
+}
+
+.jet-rl-say.is-words > * {
+	margin-right: 0;
 }
 
 .jet-rl-keys {
@@ -1389,8 +1391,12 @@
 .jet-rl-hint.is-join {
 	flex: 0 1 auto;
 	min-width: 0;
+}
+
+.jet-rl-join {
+	min-width: 0;
 	overflow: hidden;
-	gap: 5px;
+	text-overflow: ellipsis;
 }
 
 .jet-rl kbd {
@@ -1408,10 +1414,10 @@
 }
 
 .jet-rl-tk {
-	flex: none;
 	display: inline-flex;
 	align-items: center;
 	gap: 3px;
+	vertical-align: middle;
 }
 
 .jet-rl-ic {
@@ -1430,28 +1436,21 @@
 	text-underline-offset: 3px;
 }
 
-.jet-rl-lbl {
-	flex: none;
-}
-
 .jet-rl-jn,
 .jet-rl-br,
-.jet-rl b {
-	flex: none;
+.jet-rl-b {
 	font-weight: 600;
 }
 
-.jet-rl-br {
-	margin: 0 -2px;
-}
-
-.jet-rl-text {
-	overflow: hidden;
+.jet-rl-say > .jet-rl-br,
+.jet-rl-join > .jet-rl-br {
+	margin: 0 3px 0 -2px;
 }
 
 /* A date that does not read: muted words after a small red ✕ (the wavy line in the box is the red part). */
 .jet-rl-bad {
 	display: inline-flex;
+	vertical-align: middle;
 	color: var(--text-error);
 	--icon-size: 12px;
 }

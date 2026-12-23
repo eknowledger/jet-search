@@ -672,9 +672,17 @@ export class JetModal extends Modal {
 	private readonly tap: string | null;
 	/** The number keys (⌃1 to ⌃9 open the rows in view), while they are set. */
 	private readonly nth: NthRows | null;
+	/** An action's key as the hints write it; the window's keys are fixed while it is open, so each is written once. */
 	private lab(a: KeyAction): string {
-		return comboLabel(this.k[a]);
+		let l = this.labs.get(a);
+		if (l === undefined) {
+			l = comboLabel(this.k[a]);
+			this.labs.set(a, l);
+		}
+		return l;
 	}
+
+	private readonly labs = new Map<KeyAction, string>();
 
 	constructor(
 		app: App,
@@ -1381,8 +1389,13 @@ export class JetModal extends Modal {
 	/** What a note made from the search is named: its words, without the filters (the box's text where it reads none). */
 	private noteName(text: string): string {
 		const r = this.box.read;
-		return (r ? searchWords(r) : text).trim();
+		if (!r) return text.trim();
+		// Once per reading (the hints ask for it several times a key).
+		if (this.named?.read !== r) this.named = { read: r, name: searchWords(r).trim() };
+		return this.named.name;
 	}
+
+	private named: { read: Read; name: string } | null = null;
 
 	/** The readout setting: icons, words or none (icons where the host does not say). */
 	private lineStyle(): "icons" | "text" | "none" {
@@ -1412,10 +1425,16 @@ export class JetModal extends Modal {
 	private readerFor(): ReaderContext | null {
 		const f = this.host.filters;
 		if (!f) return null;
-		const known = f.known
-			? (k: string) => f.known?.(k) ?? false
-			: (k: string) => f.keys().some(([x]) => x.toLowerCase() === k.toLowerCase());
-		return readerContext({ known, scopes: [], scopeJoin: "any" });
+		// One context for a host's filters: each opening gives the box the same one, so it has nothing to read again.
+		let ctx = READERS.get(f);
+		if (!ctx) {
+			const known = f.known
+				? (k: string) => f.known?.(k) ?? false
+				: (k: string) => f.keys().some(([x]) => x.toLowerCase() === k.toLowerCase());
+			ctx = readerContext({ known, scopes: [], scopeJoin: "any" });
+			READERS.set(f, ctx);
+		}
+		return ctx;
 	}
 
 	/** The search the box's text reads as, worked out once per reading; null while it reads no syntax. */
@@ -3509,6 +3528,9 @@ const plainEnter = (e: KeyboardEvent): boolean =>
 
 /** Keys the chip handles itself; any other key unselects it. */
 const CHIP_KEYS = new Set(["Backspace", "ArrowLeft", "Escape", "Tab", "Shift", "Meta", "Alt", "Control"]);
+
+/** The reader's context for each host's filters (the keys are asked as the text is read, so it stays right). */
+const READERS = new WeakMap<NonNullable<ModalHost["filters"]>, ReaderContext>();
 
 /** How long ↵ on a piece being typed waits for the first row of the search that holds it. */
 const OPEN_WAIT_MS = 1500;

@@ -248,8 +248,19 @@ export class JetHost implements ModalHost {
 			}));
 	}
 
-	/** Filters for the modal. */
+	/** Filters for the modal: made once (the window asks for them on every key), as what they read is the host's. */
 	get filters(): ModalHost["filters"] {
+		if (!this.filtersMade) {
+			this.filtersMade = true;
+			this.filtersView = this.makeFilters();
+		}
+		return this.filtersView;
+	}
+
+	private filtersMade = false;
+	private filtersView: ModalHost["filters"];
+
+	private makeFilters(): ModalHost["filters"] {
 		const f = this.filterSets;
 		if (!f) return undefined;
 		const a = this.scopeAccess;
