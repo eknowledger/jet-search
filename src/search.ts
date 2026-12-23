@@ -45,7 +45,7 @@ export const namesQuery = (text: string): { text: string; excluded: Set<string> 
 import type { AnswerCandidate } from "./answers/answers";
 import { answerExcerpt } from "./answers/show";
 import { contentWords, isQuestion } from "./meaning/question";
-import { goneFrom, joinNames, notesIn, type Where, whereAll, whereIds, wireScope } from "./scopes/where";
+import { goneFrom, holdsNote, joinNames, notesIn, type Where, whereAll, whereIds, wireScope } from "./scopes/where";
 import type { JetClient } from "./worker/jet-client";
 import type { EitherWire, QueryReply } from "./worker/protocol";
 import { fail, noted, warned } from "./diag/diag";
@@ -262,8 +262,9 @@ export class Search {
 		}
 		const names = this.nameIndex();
 		const allowed: ReadonlySet<string> | null = narrowed ?? inScope;
-		// A scope that holds no note, as its members (held here already) say: nothing is searched in it.
-		const empty = inScope?.size === 0;
+		// A scope that holds no note, as its members (held here already) say, or none the vault still has (its last
+		// note just deleted, before the scopes catch up): nothing is searched in it.
+		const empty = !!inScope && !holdsNote(inScope, (p) => !!this.app.vault.getFileByPath(p));
 		const all = this.ranks();
 		const normal = all?.withinNotes(allowed) ?? [];
 		const view = all?.without(normal) ?? null;

@@ -41,7 +41,7 @@ import { clusterStart } from "./excerpt/chars";
 import { createTarget } from "./scopes/create";
 import { fold } from "./scopes/names";
 import { parseScope } from "./scopes/parse";
-import { goneFrom, joinNames, notesIn, type Where, whereAll, whereIds } from "./scopes/where";
+import { goneFrom, holdsNote, joinNames, notesIn, type Where, whereAll, whereIds } from "./scopes/where";
 import type { Join } from "./modal/jet-modal";
 import { comboLabel, type KeyAction, type KeyMap, keyMap, keyRuns, tapLabel } from "./keys/keymap";
 import { nthMod } from "./keys/nth";
@@ -958,11 +958,12 @@ export class JetHost implements ModalHost {
 		meaning?: { on: boolean; offered: boolean; both?: boolean },
 		order?: Sort,
 	): void {
-		// Scopes joined by "and" that no note is in at once: said so, whatever is typed.
+		// Scopes joined by "and" that no note is in at once (or none the vault still has): said so, whatever is typed.
 		const a = this.scopeAccess;
 		if (a && scope !== undefined && whereAll(scope)) {
 			a.ensure();
-			if (!notesIn(scope, (id) => a.membersOf(id)).size) {
+			const both = notesIn(scope, (id) => a.membersOf(id));
+			if (!holdsNote(both, (p) => !!this.app.vault.getFileByPath(p))) {
 				this.nothingToSearch();
 				paint([
 					emptyScopes(

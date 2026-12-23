@@ -67,7 +67,7 @@ const rig = (
 		excluded: () => over.exclude ?? [],
 		ranks: () => over.ranks ?? null,
 	});
-	return { explainer, asked, ensured: () => ensured };
+	return { explainer, asked, ensured: () => ensured, app };
 };
 
 const req = (over: Partial<ExplainRequest> = {}): ExplainRequest => ({
@@ -199,7 +199,9 @@ describe("the explainer", () => {
 	});
 
 	it("says a recent note of the scope, made since the index was read, is listed as one", async () => {
-		const { explainer } = rig(texts);
+		const { explainer, app } = rig(texts);
+		// In the vault, not yet in the index.
+		app.vault.files.set("Health/New run.md", new TFile("Health/New run.md"));
 		const x = await explainer.run(
 			req({
 				text: "",
@@ -429,6 +431,16 @@ describe("the explainer", () => {
 		const or = await run("", ["health", "gone"]);
 		expect(or.search.head).toBe("No word typed: Health holds no note, so nothing is listed.");
 		expect(or.lines(true).join("\n")).toContain("Where: in Health");
+	});
+
+	it("a scope whose last note was just deleted, before Jet catches up: it holds no note, words typed or not", async () => {
+		const { explainer } = rig(texts);
+		// The scope still names the note; the vault no longer has it.
+		const run = (text: string) =>
+			explainer.run(req({ text, scope: "hazel", scopeNames: ["Hazel"], inScope: new Set(["Hazel/Gone.md"]) }));
+		expect((await run("")).search.head).toBe("No word typed: Hazel holds no note, so nothing is listed.");
+		const typed = await run("walnut");
+		expect([typed.search.tone, typed.search.head]).toEqual(["ok", "Hazel holds no note, so no note is listed."]);
 	});
 
 	it("says a scope that holds no note holds none, with words typed too", async () => {

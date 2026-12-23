@@ -31,6 +31,12 @@ export const notesIn = (w: Where, membersOf: (id: string) => ReadonlySet<string>
 	return new Set([...(first ?? [])].filter((p) => rest.every((r) => r.has(p))));
 };
 
+/** Whether a scope's notes hold one the vault still has (stops at the first): its last note may just be deleted. */
+export const holdsNote = (notes: ReadonlySet<string>, exists: (path: string) => boolean): boolean => {
+	for (const p of notes) if (exists(p)) return true;
+	return false;
+};
+
 /** Several names as the window says them: "A or B", "A, B or C"; "A and B" for notes in all of them. */
 export const joinNames = (names: readonly string[], all = false): string =>
 	names.length < 2
