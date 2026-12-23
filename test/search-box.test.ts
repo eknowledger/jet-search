@@ -1,5 +1,6 @@
 import "./obsidian-mock";
 import { undo } from "@codemirror/commands";
+import { Transaction } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { BoxKeeper, flatten, SearchBox } from "../src/modal/search-box";
 
@@ -316,5 +317,56 @@ describe("one box for every window", () => {
 		const b = keeper.take(document.body.createDiv(), { placeholder: "", attrs, on: events([], "two") });
 		expect(b).not.toBe(a);
 		keeper.destroy();
+	});
+});
+
+describe("undo by edit, as the input in this window did", () => {
+	/** Each character typed as its own edit, as keys come. */
+	const keys = (box: SearchBox, text: string) => {
+		for (const ch of text) typeIn(box, ch);
+	};
+	/** What the page's editing deletes before the caret (the editor reads it as an edit you made). */
+	const deleteBack = (box: SearchBox, n: number) =>
+		box.view.dispatch({ changes: { from: box.from - n, to: box.from }, userEvent: "input.type" });
+	const steps = (box: SearchBox): string[] => {
+		const out = [box.text];
+		while (undo(box.view)) out.push(box.text);
+		return out;
+	};
+
+	it("each key typed is a step", () => {
+		const { box } = make();
+		keys(box, "kit");
+		expect(steps(box)).toEqual(["kit", "ki", "k", ""]);
+	});
+
+	it("⌥⌫ is a step of its own, and so is each ⌫", () => {
+		const { box } = make();
+		keys(box, "ab cd");
+		deleteBack(box, 2);
+		expect(steps(box).slice(0, 3)).toEqual(["ab ", "ab cd", "ab c"]);
+		const b = make().box;
+		keys(b, "ab");
+		deleteBack(b, 1);
+		deleteBack(b, 1);
+		expect(steps(b)).toEqual(["", "a", "ab", "a", ""]);
+	});
+
+	it("a paste is one step, before typing and after it", () => {
+		const { box } = make();
+		keys(box, "ab");
+		typeIn(box, "tiles", box.from, box.to, "input.paste");
+		keys(box, "c");
+		expect(steps(box)).toEqual(["abtilesc", "abtiles", "ab", "a", ""]);
+	});
+
+	it("a pause changes nothing: steps are by edit, not by time", () => {
+		const { box } = make();
+		typeIn(box, "a");
+		box.view.dispatch(box.view.state.replaceSelection("b"), {
+			userEvent: "input.type",
+			annotations: Transaction.time.of(Date.now() + 60_000),
+		});
+		expect(steps(box)).toEqual(["ab", "a", ""]);
 	});
 });

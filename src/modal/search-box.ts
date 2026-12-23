@@ -85,6 +85,12 @@ const oneLine = EditorState.transactionFilter.of((tr) => {
 	};
 });
 
+/**
+ * Undo by edit, as the input in this window did: each key typed, each ⌫ or ⌥⌫, each paste is a step of its
+ * own (an input method's composing stays one step).
+ */
+const undoSteps = (): Extension => history({ joinToEvent: () => false });
+
 /** What the box hears while no window holds it. */
 const nobody: BoxEvents = {
 	edited: () => {},
@@ -110,7 +116,7 @@ export class SearchBox {
 		this.on = o.on;
 		this.shownHint = o.placeholder;
 		const extensions: Extension[] = [
-			this.undo.of(history()),
+			this.undo.of(undoSteps()),
 			keymap.of(undoKeys),
 			oneLine,
 			active,
@@ -155,7 +161,7 @@ export class SearchBox {
 			effects: [this.undo.reconfigure([]), this.hint.reconfigure(hintOf(o.placeholder)), setActive.of(null)],
 			annotations: written.of(true),
 		});
-		this.view.dispatch([empty, empty.state.update({ effects: this.undo.reconfigure(history()) })]);
+		this.view.dispatch([empty, empty.state.update({ effects: this.undo.reconfigure(undoSteps()) })]);
 	}
 
 	/** The window `on` closed: the box leaves its page and tells it nothing more (a later window may hold it). */
@@ -212,7 +218,7 @@ export class SearchBox {
 			annotations: written.of(true),
 		});
 		// Undo starts again from the written text, as it does in an input.
-		this.view.dispatch([write, write.state.update({ effects: this.undo.reconfigure(history()) })]);
+		this.view.dispatch([write, write.state.update({ effects: this.undo.reconfigure(undoSteps()) })]);
 	}
 
 	/** The selection from `anchor` to `head` (a caret when they are the same). */
