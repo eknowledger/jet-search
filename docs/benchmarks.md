@@ -140,30 +140,32 @@ That trade was accepted: opening happens once per search, the keys many times.
 
 ### Filters in place
 
-The box reads its own text on every edit and draws the filters as chips where they were typed, with the line under it. It was measured against the box before it (the editor of the section above), in the same kind of paired runs on 23 December 2026: the demo vault, 16 sessions in a fresh Obsidian, both builds in every session in alternating order, real keys.
+The box reads its own text on every edit and draws the filters as chips where they were typed, with the line under it. It was measured against the box before it (the editor of the section above), in the same kind of paired runs on 23 December 2026: the demo vault, 16 sessions in a fresh Obsidian, both builds in every session in alternating order, real keys. *The key's task* runs from the key to the end of the frame drawn after it; *on screen* until the list is drawn.
 
 | Measure (ms, mean of the sessions) | Before | In place | Change | t |
 |---|---:|---:|---:|---:|
-| Opening, the command | 13.4 | 14.1 | +0.7 | +5.2 |
-| Opening, first frame | 19.0 | 19.6 | +0.6 | +3.8 |
-| First opening after the plugin loads, the command | 35.4 | 39.2 | +3.8 | +1.1 |
-| Typing words, the key's task | 8.9 | 9.9 | +1.0 | +30.2 |
-| Typing words, on screen | 26.6 | 27.4 | +0.8 | +4.3 |
-| Typing filters that become chips, the key's task | 10.0 | 10.5 | +0.5 | +8.2 |
-| Typing filters that become chips, on screen | 20.8 | 15.4 | −5.4 | −67.9 |
-| Typing filters joined by or, in brackets, on screen | 19.1 | 18.9 | −0.2 | −2.8 |
-| Typing filters joined by or, in brackets, on screen, 95th percentile | 25.7 | 36.0 | +10.4 | +16.2 |
-| Pasting a search, on screen | 30.1 | 29.7 | −0.4 | −1.6 |
-| ⇥ on a scope's name, on screen | 8.6 | 8.7 | +0.1 | +0.6 |
+| Opening, the command | 14.3 | 14.3 | +0.1 | +0.3 |
+| Opening, first frame | 20.4 | 20.4 | +0.0 | +0.2 |
+| First opening after the plugin loads, the command | 34.3 | 35.5 | +1.2 | +0.6 |
+| Typing words, the key's task | 8.8 | 9.1 | +0.3 | +5.9 |
+| Typing words, on screen | 26.3 | 26.4 | +0.1 | +0.5 |
+| Typing filters that become chips, the key's task | 9.7 | 10.5 | +0.8 | +18.1 |
+| Typing filters that become chips, on screen | 20.4 | 15.2 | −5.2 | −78.5 |
+| Typing `or` between words (the same search on both), the key's task | 8.3 | 8.8 | +0.5 | +10.0 |
+| Typing `or` between words (the same search on both), on screen | 26.1 | 26.2 | +0.1 | +1.1 |
+| Typing filters joined by `or`, in brackets, on screen | 19.0 | 18.5 | −0.5 | −5.7 |
+| Typing filters joined by `or`, in brackets, on screen, 95th percentile | 25.5 | 34.9 | +9.4 | +18.2 |
+| Pasting a search, on screen | 28.5 | 28.8 | +0.2 | +0.7 |
+| ⇥ on a scope's name, on screen | 8.3 | 8.3 | +0.1 | +0.9 |
 
-- **A word typed costs about 1 ms more to handle, 0.8 ms more on screen.** Reading the text (the reader: 7 to 14 µs for 200 characters, `npm run bench:reader`), the chips and the line under the box, and the editor drawing them, measured in the window: the window's own work on a key +0.2 ms, the editor's update +0.1 ms, the line 0.15 ms, the rest in the frame after it.
-- **A filter typed is on screen 5 ms sooner.** While a piece is being typed only it changes, so the list stays and nothing is asked again; the input searched each letter as a word.
-- **Filters joined by `or` now run as what they say**, so a search such as `#recipe or #journal pasta` is a different and larger one than the input ran (there, `or` was a word): its slowest keys (95th percentile) take 10 ms more on screen, the mean is the same.
-- **Opening costs about 0.7 ms more**: the box is given its reader and the chips' look, and the line is drawn.
-
-## Quality: is the right note on top?
-
-Speed is only useful if the right note is there. Two sets of searches were run on the demo vault (239 notes). A search is **found** when the right note is in the top 3.
+- **Opening is as fast as before.** Each opening gives the box the same reader and the same chips' look, so it reads and draws nothing again for them.
+- **What you see is as fast or faster.** A word typed is on screen as soon as before; a filter typed is on screen 5 ms sooner, as nothing is asked again while a piece is being typed (the input searched each of its letters as a word).
+- **A key's own task costs 0.3 ms more for a word, 0.5 ms with a dotted `or`, 0.8 ms for a filter.** That is the feature's own work on the key and in the frame after it, measured by taking each part out in turn:
+  - reading the text and working out the search (the reader: 7 to 14 µs for 200 characters, `npm run bench:reader`);
+  - drawing the chips and the marks in the box (most of a filter's extra cost: its chip, and the tint of the piece being typed, change with each key);
+  - the line under the box, written in place (about 0.1 ms with the frame that draws it).
+- **Filters joined by `or` now run as what they say**, so `#recipe or #journal pasta` is a different and larger search than the input ran, where `or` was a word: its slowest keys take 9 ms more to reach the screen, and the mean is lower. The same search on both builds (`or` between words) is within noise on screen.
+- Along the way two things the window did on every key were made cheaper, for both what this adds and what was there: the host's filters are made once instead of on each of the window's eleven asks, and each key's label is written once instead of some 500 times a key (about 0.15 ms).
 
 ### 175 generated searches
 

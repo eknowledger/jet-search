@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "obsidian";
 import { undo } from "@codemirror/commands";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
+import { reading } from "../src/modal/box-read";
 import { BoxKeeper } from "../src/modal/search-box";
 import { edit } from "./box";
 
@@ -41,6 +42,38 @@ describe("the search box kept between openings", () => {
 	afterEach(() => {
 		keeper.destroy();
 		document.body.replaceChildren();
+	});
+
+	it("is given the same reader by each opening of one host, so an opening reads nothing again", () => {
+		const one = host();
+		one.h.filters = {
+			find: () => [],
+			values: () => [],
+			tags: () => [],
+			keys: () => [["status", 3]],
+			scopes: () => [],
+			complete: () => null,
+			fix: () => null,
+			preview: () => [],
+		};
+		const m1 = new JetModal(new App() as never, one.h, "", keeper);
+		m1.open();
+		const ctx = m1.box.view.state.field(reading).ctx;
+		m1.close();
+		const m2 = new JetModal(new App() as never, one.h, "", keeper);
+		let dispatched = 0;
+		const dispatch = m2.box.view.dispatch.bind(m2.box.view);
+		m2.box.view.dispatch = ((...a: Parameters<typeof dispatch>) => {
+			dispatched++;
+			dispatch(...a);
+		}) as typeof dispatch;
+		const before = dispatched;
+		m2.box.setReader(ctx);
+		m2.box.setFace("icons");
+		expect(dispatched).toBe(before);
+		m2.open();
+		expect(m2.box.view.state.field(reading).ctx).toBe(ctx);
+		m2.close();
 	});
 
 	it("comes to the next window empty, and hears only it", () => {
