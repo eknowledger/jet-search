@@ -443,11 +443,15 @@ export type ModalHost = {
 		setLayout(l: FilesLayout): void;
 		/** The Kind menu: every file, then each kind, then notes, with counts. */
 		kinds(): Array<{ want: KindWant; label: string; count: number }>;
-		/** A page's text from the index, a page's worth around the words, the search's words marked (the preview). */
+		/**
+		 * A page's text from the index, a page's worth around the words, the search's words marked (the preview):
+		 * `terms`, the search's own, as its row's line was marked.
+		 */
 		text?(
 			query: string,
 			path: string,
 			n: number,
+			terms?: readonly string[],
 		): Promise<{ label: string; text: string; marks: ReadonlyArray<readonly [number, number]> } | null>;
 	};
 	/** Filters typed in the box or picked in the bar; absent: no filters. */
@@ -961,21 +965,30 @@ export class JetModal extends Modal {
 			if (!file) return;
 			if (e.file) {
 				// A file: its pages from the index, at the row's page (its lines may have come since).
-				const key = JSON.stringify([e.path, e.file.page, e.file.units.map((u) => u.text ?? "")]);
+				// The text the search ran with (a filter being typed is not in it), as the row's line was marked.
+				const query = this.ranText;
+				const typing = typingWord(query);
+				const terms = e.hit?.terms ?? [];
+				// The same file with other words, or the word being typed done, is marked again.
+				const key = JSON.stringify([
+					e.path,
+					e.file.page,
+					e.file.units.map((u) => u.text ?? ""),
+					terms,
+					typing ?? null,
+				]);
 				if (this.preview.path === e.path && this.previewKey === key) return;
 				this.previewKey = key;
-				const query = this.box.text;
-				const typing = typingWord(query);
 				const text = this.host.files?.text?.bind(this.host.files);
 				this.preview.showFile(
 					file,
 					{
 						badge: e.badge ?? "",
 						...e.file,
-						terms: e.hit?.terms ?? [],
+						terms,
 						// The word still being typed, as the files index marks the list's lines.
 						...(typing ? { typing } : {}),
-						...(text ? { more: (n: number) => text(query, e.path, n) } : {}),
+						...(text ? { more: (n: number) => text(query, e.path, n, terms) } : {}),
 					},
 					e.file.page,
 				);

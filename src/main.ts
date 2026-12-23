@@ -941,9 +941,9 @@ export default class JetSearchPlugin extends Plugin {
 		this.host.files = {
 			layout,
 			setLayout: (l) => (this.filesLayoutNow = l),
-			text: async (query, path, n) => {
+			text: async (query, path, n, terms) => {
 				// A page's worth around the words, for the preview.
-				const [x] = await this.filesApi.excerpts(query, [{ path, n }], PREVIEW_PAGE_CHARS);
+				const [x] = await this.filesApi.excerpts(query, [{ path, n }], PREVIEW_PAGE_CHARS, terms);
 				return x && x.n === n ? { label: x.label, text: x.text, marks: x.marks } : null;
 			},
 			kinds: () => {
