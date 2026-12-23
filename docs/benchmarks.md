@@ -98,29 +98,40 @@ The tables below have every figure behind these charts.
 
 ### The search box as an editor
 
-The search box became a one-line CodeMirror editor (it will hold the chips in place). It was measured against the input it replaces in paired runs: the demo vault (239 notes), the demo lab, a fresh Obsidian per session, both builds in each session in alternating order, real keys sent as the system sends them, on 22 December 2026. Six sessions; the round was stopped there because opening had already failed the bar of no change beyond noise (|t| under 2).
+The search box became a one-line CodeMirror editor (it will hold the chips in place). It is made at the first opening and kept for the next ones. It was measured against the input it replaces in paired runs on 23 December 2026:
+
+- the demo vault (239 notes), in the demo lab;
+- 16 sessions, each in a fresh Obsidian, with both builds in every session in alternating order;
+- real keys, sent as the system sends them.
+
+The bar was no change beyond noise on every row (|t| under 2).
 
 | Measure (ms, mean of the sessions) | Input | Editor | Change | t |
 |---|---:|---:|---:|---:|
-| Opening, the command, mean | 12.8 | 14.2 | +1.5 | +4.2 |
-| Opening, first frame, mean | 21.4 | 22.8 | +1.5 | +2.0 |
-| Opening, the command, 95th percentile | 15.0 | 17.1 | +2.2 | +4.3 |
-| Opening, first frame, 95th percentile | 24.5 | 26.1 | +1.6 | +2.1 |
-| First opening after the plugin loads, the command | 27.6 | 38.9 | +11.2 | +6.5 |
-| Typing words, the key's task, mean | 13.9 | 12.5 | −1.3 | −14.3 |
-| Typing words, on screen, mean | 32.4 | 32.8 | +0.4 | +0.9 |
-| Typing filters that become chips, the key's task, mean | 15.7 | 14.3 | −1.4 | −5.2 |
-| Typing filters that become chips, on screen, mean | 27.1 | 27.1 | +0.1 | +0.1 |
-| Pasting a search, the key's task, mean | 20.3 | 19.7 | −0.6 | −1.6 |
-| Pasting a search, on screen, mean | 37.4 | 36.7 | −0.7 | −0.8 |
-| ⇥ on a scope's name, the key's task, mean | 13.7 | 13.0 | −0.8 | −1.5 |
-| ⇥ on a scope's name, on screen, mean | 14.0 | 16.8 | +2.8 | +5.4 |
+| Opening, the command | 12.3 | 12.9 | +0.6 | +3.9 |
+| Opening, first frame | 19.6 | 20.5 | +0.9 | +6.3 |
+| Opening, the command, 95th percentile | 14.6 | 15.3 | +0.7 | +2.2 |
+| First opening after the plugin loads, the command | 30.5 | 33.8 | +3.3 | +1.5 |
+| First opening after the plugin loads, first frame | 43.0 | 47.3 | +4.2 | +1.6 |
+| Typing words, the key's task | 9.5 | 8.5 | −1.0 | −9.9 |
+| Typing words, on screen | 26.3 | 25.9 | −0.4 | −1.4 |
+| Typing filters that become chips, the key's task | 10.8 | 9.6 | −1.3 | −12.8 |
+| Typing filters that become chips, on screen | 22.0 | 20.2 | −1.8 | −8.2 |
+| Pasting a search, the key's task | 14.7 | 14.7 | −0.1 | −0.3 |
+| Pasting a search, on screen | 29.3 | 29.8 | +0.4 | +0.7 |
+| ⇥ on a scope's name, the key's task | 9.5 | 9.2 | −0.3 | −2.9 |
+| ⇥ on a scope's name, on screen | 9.8 | 9.6 | −0.2 | −2.5 |
 
-- **Opening costs about 1.5 ms more.** Most of it is the editor being made: an editor with no extensions at all takes about 0.5 ms to make in the lab, the box's about 0.7 ms, and an input under the timer's 0.1 ms. A first round (6 sessions, before the box was focused ahead of the first list) gave the same +1.4 ms.
-- **The first opening after the plugin loads costs about 11 ms more**, the editor's code and styles being set up the first time.
-- **A key costs less** to handle than in the input, and the list is on screen as fast.
-- **⇥ on a scope's name** was 2.8 ms slower to settle on screen in this round, and 0.8 ms faster in the first round: not settled.
-- **Not measured** with Files on, or at 10,000 notes.
+- **Opening costs about 0.6 ms more, and its first frame about 0.9 ms more.** A profile of warm openings puts it in two places:
+  - focusing the editor is one layout of the window, as the input's `select()` was, 0.14 ms longer;
+  - the editor measures itself in the frame after each update, as CodeMirror does.
+- **The same build family, against the previous main** (16 sessions the day before, without the syntax help), was within noise when opening: +0.2 ms (t +0.6) and +0.6 ms to the first frame (t +1.4).
+- **The first opening after the plugin loads** is within noise.
+  - In cold profiles it costs +0.3 ms: making the editor (0.7 ms), offset elsewhere.
+  - No styles are added for it and no code is loaded for it, as Obsidian's note editor already uses the same CodeMirror.
+- **A key costs less to handle than in the input**, and the list is on screen as fast or faster.
+- **Memory:** the kept box holds 0.02 MB of heap, 7 DOM nodes and 32 listeners.
+- **Not measured** with Files on, or at 10,000 notes. In the first three sessions the machine was also busy with other work (load 15), in both builds alike.
 
 ## Quality: is the right note on top?
 
