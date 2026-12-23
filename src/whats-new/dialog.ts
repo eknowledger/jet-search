@@ -43,6 +43,10 @@ export class WhatsNewModal extends Modal {
 		const el = this.modalEl;
 		el.addClass("jet-wn");
 		this.titleEl.empty();
+		// Obsidian's own title and close button make way for the window's (× is drawn last, below).
+		for (const c of Array.from(el.children))
+			if (c.matches(".modal-close-button, .modal-header-button, .modal-header")) c.addClass("jet-wn-off");
+		this.contentEl.addClass("jet-wn-content");
 		const body = this.contentEl;
 		body.empty();
 		const now = this.releases[0];
@@ -79,8 +83,8 @@ export class WhatsNewModal extends Modal {
 			["↵", "Read"],
 			["Esc", "Close"],
 		] as const) {
-			const s = keys.createSpan();
-			s.createEl("kbd", { text: k });
+			const s = keys.createSpan({ cls: "jet-wn-key" });
+			s.createEl("kbd", { cls: "jet-wn-kbd", text: k });
 			s.appendText(what);
 		}
 		this.list.addEventListener("keydown", (e) => this.onKey(e));
@@ -303,13 +307,13 @@ export class WhatsNewModal extends Modal {
 			const r = this.releases[Number(this.sel.slice(1))];
 			if (!r) return;
 			p.createDiv({ cls: "jet-wn-kind", text: `Released ${dateText(r.date)}` });
-			p.createEl("h3", { text: r.version });
+			p.createEl("h3", { cls: "jet-wn-h", text: r.version });
 			const n = counts(r);
 			p.createEl("p", { cls: "jet-wn-d", text: `${n.charAt(0).toUpperCase()}${n.slice(1)}.` });
 			const ul = p.createEl("ul", { cls: "jet-wn-ls" });
 			for (const c of r.changes) {
-				const li = ul.createEl("li");
-				li.createEl("b", { text: c.name });
+				const li = ul.createEl("li", { cls: "jet-wn-li" });
+				li.createEl("b", { cls: "jet-wn-b", text: c.name });
 				li.appendText(": ");
 				appendInline(li, c.sentence);
 			}
@@ -320,7 +324,7 @@ export class WhatsNewModal extends Modal {
 		const c = r?.changes[b ?? 0];
 		if (!r || !c) return;
 		p.createDiv({ cls: "jet-wn-kind", text: `${c.kind} in ${r.version}${a ? ` · ${dateText(r.date)}` : ""}` });
-		p.createEl("h3", { text: c.name });
+		p.createEl("h3", { cls: "jet-wn-h", text: c.name });
 		appendInline(p.createEl("p", { cls: "jet-wn-s" }), c.sentence);
 		if (c.detail) appendInline(p.createEl("p", { cls: "jet-wn-d" }), c.detail);
 		if (c.guide) {

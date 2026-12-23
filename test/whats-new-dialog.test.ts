@@ -257,6 +257,15 @@ describe("What's new: the footer", () => {
 		);
 	});
 
+	it("hides Obsidian's own title and close button, its × taking their place", () => {
+		const m = new WhatsNewModal(new App() as never, host(), RELEASES);
+		const own = m.modalEl.createDiv({ cls: "modal-close-button" });
+		m.open();
+		expect(own.hasClass("jet-wn-off")).toBe(true);
+		expect(m.contentEl.hasClass("jet-wn-content")).toBe(true);
+		expect(m.modalEl.querySelector(".jet-wn-x")).not.toBeNull();
+	});
+
 	it("closes with its ×", () => {
 		const { m, el } = open();
 		el.querySelector<HTMLElement>(".jet-wn-x")?.click();

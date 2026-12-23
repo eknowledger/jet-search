@@ -3980,9 +3980,7 @@ table.jet-set-keys {
 }
 
 /* What's new: the changes on the left, the chosen one on the right; one pane at a time when narrow. */
-.modal-container .modal.jet-wn > .modal-close-button,
-.modal-container .modal.jet-wn > .modal-header-button,
-.modal-container .modal.jet-wn > .modal-header {
+.modal.jet-wn > .jet-wn-off {
 	display: none;
 }
 .modal.jet-wn {
@@ -3994,7 +3992,7 @@ table.jet-set-keys {
 	flex-direction: column;
 	overflow: hidden;
 }
-.jet-wn > .modal-content {
+.modal.jet-wn > .jet-wn-content {
 	flex: 1;
 	min-height: 0;
 	display: flex;
@@ -4145,11 +4143,10 @@ table.jet-set-keys {
 	width: 14px;
 	color: var(--text-faint);
 }
-.jet-wn-gl svg,
-.jet-wn-tw svg,
-.jet-wn-chev svg {
-	width: 14px;
-	height: 14px;
+.jet-wn-gl,
+.jet-wn-tw,
+.jet-wn-chev {
+	--icon-size: 14px;
 }
 .jet-wn-row[aria-selected="true"] .jet-wn-gl {
 	color: var(--text-accent);
@@ -4188,12 +4185,12 @@ table.jet-set-keys {
 	font-size: 11.5px;
 	color: var(--text-faint);
 }
-.jet-wn-keys span {
+.jet-wn-key {
 	display: inline-flex;
 	gap: 4px;
 	align-items: center;
 }
-.jet-wn-keys kbd {
+.jet-wn-kbd {
 	font-size: 10.5px;
 	color: var(--text-faint);
 }
@@ -4206,7 +4203,7 @@ table.jet-set-keys {
 	font-size: 12px;
 	color: var(--text-faint);
 }
-.jet-wn-pane h3 {
+.jet-wn-h {
 	margin: 0 0 4px;
 	font-size: 15px;
 	font-weight: 600;
@@ -4226,12 +4223,12 @@ table.jet-set-keys {
 	padding: 0;
 	list-style: none;
 }
-.jet-wn-ls li {
+.jet-wn-li {
 	padding: 3px 0;
 	font-size: 13px;
 	color: var(--text-muted);
 }
-.jet-wn-ls b {
+.jet-wn-b {
 	font-weight: 600;
 	color: var(--text-normal);
 }
@@ -4246,10 +4243,9 @@ table.jet-set-keys {
 .jet-wn-guide:hover {
 	color: var(--text-accent);
 }
-.jet-wn-guide svg,
-.jet-wn-full svg {
-	width: 12px;
-	height: 12px;
+.jet-wn-guide,
+.jet-wn-full {
+	--icon-size: 12px;
 }
 .jet-wn-full {
 	display: inline-flex;
