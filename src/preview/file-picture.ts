@@ -124,10 +124,74 @@ const articleBefore = (low: string, i: number): number => {
 	return -1;
 };
 
+/** A text run placed on the page: its left end, baseline and height, and its width as drawn and as measured. */
+type Piece = { str: string; x: number; f: number; h: number; total: number; ratio: number; rtl: boolean };
+
 /**
- * Where the words are on the page: each text run that holds a word (at a word's start, as the index matched
- * it) gives a box, its left and width found by the run's letters measured in proportion. `measure` gives a
- * string's width in any font (the proportions are what count). Upright text only: a turned run is skipped.
+ * A space between two runs of a line wider than this share of the text's size is a word space: the run before
+ * ends a word (as the index reads the page) even with no space in either run.
+ */
+const WORD_GAP = 0.12;
+/** Two runs whose baselines are closer than this share of the text's size are on one line. */
+const SAME_LINE = 0.2;
+/** A run that starts further back than this share of the size from where the last one ended starts a new line. */
+const BACK = 0.5;
+
+/**
+ * The page's lines, from its text runs as pdf.js gives them. Many PDFs come in runs of a letter or a few (each
+ * kerning step starts one), so a word is only whole in its line: runs side by side on one baseline, in one
+ * direction, joined in reading order, with a space where a gap between them is one. Upright text only: a
+ * turned run is skipped.
+ */
+const pageLines = (
+	items: readonly TextItem[],
+	toPage: (t: readonly number[]) => number[],
+	scale: number,
+	measure: (s: string) => number,
+): Piece[][] => {
+	const lines: Piece[][] = [];
+	let line: Piece[] = [];
+	let end = 0;
+	for (const it of items) {
+		if (!it.str || !it.width) continue;
+		const [, b, c, d, e, f] = toPage(it.transform) as [number, number, number, number, number, number];
+		if (Math.abs(b) > 1e-3 || Math.abs(c) > 1e-3) continue;
+		const h = Math.hypot(c, d) || Math.abs(d) || it.height * scale;
+		const total = measure(it.str) || 1;
+		const w = it.width * scale;
+		const p: Piece = { str: it.str, x: e, f, h, total, ratio: w / total, rtl: it.dir === "rtl" };
+		const last = line.at(-1);
+		// Left to right, a run goes on from about where the last one ended; right to left, its runs may come
+		// in either order along the line (they are put in order below).
+		const joins =
+			last &&
+			last.rtl === p.rtl &&
+			Math.abs(last.f - f) <= SAME_LINE * Math.max(h, last.h) &&
+			(p.rtl || e >= end - BACK * Math.max(h, last.h));
+		if (!joins && line.length) {
+			lines.push(line);
+			line = [];
+		}
+		line.push(p);
+		end = e + w;
+	}
+	if (line.length) lines.push(line);
+	// Right to left, in reading order: from the right end of the line. Left to right, the runs are kept in
+	// the order they came, which is the line's (a mark drawn back over its letter stays after it).
+	for (const l of lines) if (l.length > 1 && l[0]?.rtl) l.sort((p, q) => q.x - p.x);
+	return lines;
+};
+
+/** Where the boundary before letter `i` of a run is on the page, in reading order. */
+const edge = (p: Piece, i: number, measure: (s: string) => number): number => {
+	const before = measure(p.str.slice(0, i)) * p.ratio;
+	return p.rtl ? p.x + p.total * p.ratio - before : p.x + before;
+};
+
+/**
+ * Where the words are on the page: each word found in a line (at a word's start, as the index matched it)
+ * gives a box over its letters, across the runs it is in, its ends found by each run's letters measured in
+ * proportion. `measure` gives a string's width in any font (the proportions are what count).
  */
 export const markBoxes = (
 	items: readonly TextItem[],
@@ -139,18 +203,27 @@ export const markBoxes = (
 	const words = [...new Set(terms.map(normalize).filter((t) => t.length >= 2))];
 	if (!words.length) return [];
 	const out: MarkBox[] = [];
-	for (const it of items) {
-		if (!it.str || !it.width) continue;
-		const { text: low, at } = folded(it.str);
-		// Right to left (Arabic, Hebrew): the run's text starts at its right end.
-		const rtl = it.dir === "rtl";
-		const t = toPage(it.transform);
-		const [, b, c, d, e, f] = t as [number, number, number, number, number, number];
-		if (Math.abs(b) > 1e-3 || Math.abs(c) > 1e-3) continue;
-		const h = Math.hypot(c, d) || Math.abs(d) || it.height * scale;
-		const total = measure(it.str) || 1;
-		const ratio = (it.width * scale) / total;
-		// Spans of the run's text, joined where they overlap (the pairs of 安全理事会 are one mark).
+	for (const line of pageLines(items, toPage, scale, measure)) {
+		// The line's text, a space where a gap between two runs is one, and where each run starts in it.
+		let raw = "";
+		const starts: number[] = [];
+		for (const [k, p] of line.entries()) {
+			const prev = line[k - 1];
+			if (prev) {
+				const gap = p.rtl ? prev.x - (p.x + p.total * p.ratio) : p.x - (prev.x + prev.total * prev.ratio);
+				if (gap > WORD_GAP * Math.max(p.h, prev.h)) raw += " ";
+			}
+			starts.push(raw.length);
+			raw += p.str;
+		}
+		const { text: low, at } = folded(raw);
+		// The run that holds letter `i` of the line's text.
+		const runOf = (i: number): number => {
+			let k = starts.length - 1;
+			while (k > 0 && (starts[k] as number) > i) k--;
+			return k;
+		};
+		// Spans of the line's text, joined where they overlap (the pairs of 安全理事会 are one mark).
 		const spans: Array<[number, number]> = [];
 		for (const w of words) {
 			// Scripts written without spaces (Chinese, Japanese, Thai…) and Korean, which the index cuts in pieces:
@@ -175,9 +248,16 @@ export const markBoxes = (
 			else joined.push([sp[0], sp[1]]);
 		}
 		for (const [a, z] of joined) {
-			const before = measure(it.str.slice(0, a)) * ratio;
-			const width = measure(it.str.slice(a, z)) * ratio;
-			out.push({ x: rtl ? e + total * ratio - before - width : e + before, y: f - h, w: width, h: h * 1.15 });
+			// The span's first letter and its last: in one run, or in two with the runs between them.
+			const ka = runOf(a);
+			const kz = runOf(z - 1);
+			const pa = line[ka] as Piece;
+			const pz = line[kz] as Piece;
+			const one = edge(pa, a - (starts[ka] as number), measure);
+			const two = edge(pz, z - (starts[kz] as number), measure);
+			let h = 0;
+			for (let k = ka; k <= kz; k++) h = Math.max(h, (line[k] as Piece).h);
+			out.push({ x: Math.min(one, two), y: pa.f - h, w: Math.abs(two - one), h: h * 1.15 });
 		}
 	}
 	return out;
