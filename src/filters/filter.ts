@@ -203,45 +203,6 @@ export const findFilters = (input: string, known: (key: string) => boolean): Fou
 	return out;
 };
 
-/**
- * The text without the given pieces, as it stays in the box: spaces collapsed but the one you typed
- * last kept, and the caret moved back by what was cut before it.
- */
-export const cutPieces = (input: string, pieces: readonly Found[], caret: number): { text: string; caret: number } => {
-	let out = "";
-	let at = 0;
-	let c = caret;
-	for (const p of [...pieces].sort((a, b) => a.from - b.from)) {
-		out += input.slice(at, p.from);
-		if (caret >= p.to) c -= p.to - p.from;
-		else if (caret > p.from) c = out.length;
-		at = p.to;
-	}
-	out += input.slice(at);
-	let text = "";
-	let nc = c;
-	for (let i = 0; i < out.length; i++) {
-		const ch = out[i] ?? "";
-		if (/\s/u.test(ch) && (text === "" || /\s/u.test(text.at(-1) ?? ""))) {
-			if (i < c) nc--;
-			continue;
-		}
-		text += /\s/u.test(ch) ? " " : ch;
-	}
-	return { text, caret: Math.max(0, Math.min(nc, text.length)) };
-};
-
-/** The text without the given filters' pieces (spaces collapsed). */
-export const withoutPieces = (input: string, pieces: readonly Found[]): string => {
-	let out = "";
-	let at = 0;
-	for (const p of [...pieces].sort((a, b) => a.from - b.from)) {
-		out += input.slice(at, p.from);
-		at = p.to;
-	}
-	return (out + input.slice(at)).replace(/\s+/g, " ").trim();
-};
-
 /** A filter as you would type it (a chip's ⌫ puts this back; remembered searches keep it). */
 export const filterText = (f: Filter): string => {
 	const q = (v: string): string => (/\s/.test(v) ? `"${v}"` : v);

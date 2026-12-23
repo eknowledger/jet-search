@@ -182,7 +182,7 @@ describe("the host's scopes", () => {
 });
 
 describe("the host's filters", () => {
-	it("remembers a search with its filters and scope, typed so they apply again", () => {
+	it("remembers a search as written in the box, with its scope, so it applies again", () => {
 		const app = new App();
 		const data = normalizeData(null);
 		const search = { list: () => {}, warm: () => {}, idle: () => {} } as unknown as Search;
@@ -193,11 +193,12 @@ describe("the host's filters", () => {
 			() => false,
 			() => search,
 		);
-		host.closed("world", true, { id: "c", name: "Cobalt", kind: "", members: 1 }, [
-			{ kind: "prop", key: "status", value: "draft" },
-			{ kind: "edited", days: 7 },
-			{ kind: "title" },
-		]);
+		host.closed(
+			"status:draft edited:7d title:only world",
+			true,
+			{ id: "c", name: "Cobalt", kind: "", members: 1 },
+			[{ kind: "prop", key: "status", value: "draft" }, { kind: "edited", days: 7 }, { kind: "title" }],
+		);
 		// Title only has a typed form too, so it comes back.
 		expect(data.searches[0]).toBe("in:Cobalt status:draft edited:7d title:only world");
 	});
@@ -232,19 +233,20 @@ describe("the empty state and persisted filters", () => {
 		expect(host.restore()).toEqual({ scope: view, filters: [{ kind: "edited", days: 7 }] });
 	});
 
-	it("an either-or chip: remembered as typed, shown as one chip, kept between sessions", () => {
+	it("or between filters: remembered as written, drawn with its chips in place, kept between sessions", () => {
 		const { host, data } = setup();
 		const chip = {
 			kind: "either" as const,
 			choices: [{ text: "invoice" }, { filter: { kind: "tag" as const, tag: "#home" } }],
 		};
 		data.settings.persistFilters = true;
-		host.closed("kitchen", true, undefined, [chip]);
-		expect(data.searches[0]).toBe("(invoice or #home) kitchen");
+		host.closed("kitchen (invoice or #home)", true, undefined, [chip]);
+		expect(data.searches[0]).toBe("kitchen (invoice or #home)");
 		const search = host.recents().find((e) => e.type === "search");
 		expect(search?.type === "search" && search.parts).toEqual([
-			{ chip: ["", "invoice or tag #home"] },
-			{ text: "kitchen" },
+			{ text: "kitchen (invoice or" },
+			{ chip: ["tag", "#home"] },
+			{ text: ")" },
 		]);
 		expect(normalizeData(JSON.parse(JSON.stringify(data))).last?.filters).toEqual([chip]);
 	});

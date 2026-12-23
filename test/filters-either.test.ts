@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Filter, filterLabel, filterText, findFilters, validFilter } from "../src/filters/filter";
-import { chipsIn, findOr, type OrOffer } from "../src/filters/either";
+import { findOr, type OrOffer } from "../src/filters/either";
 
 const known = (k: string): boolean => ["status", "type"].includes(k.toLowerCase());
 const offer = (text: string, last: Filter | null = null): OrOffer | null =>
@@ -98,12 +98,8 @@ describe("either-or chips as filters", () => {
 		choices: [{ filter: { kind: "tag", tag: "#home" } }, { text: "budget" }, { text: '"floor tiles"' }],
 	};
 
-	it("are written as typed in parentheses, and read back so", () => {
+	it("are written as typed in parentheses", () => {
 		expect(filterText(chip)).toBe('(#home or budget or "floor tiles")');
-		const back = chipsIn('(#home or budget or "floor tiles") kitchen', (t) => findFilters(t, known));
-		expect(back.chips).toEqual([chip]);
-		expect(back.text).toBe("kitchen");
-		expect(chipsIn("(kitchen) tiles", (t) => findFilters(t, known)).chips).toEqual([]);
 	});
 
 	it("are labelled by their choices", () => {

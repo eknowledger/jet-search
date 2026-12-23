@@ -34,6 +34,16 @@ export const KIND_ICON: Record<TermKind, string> = {
 };
 
 export const setFace = StateEffect.define<ChipFace>();
+
+/** The chips are the filters kept from your last search (Persist filters): drawn pinned while they stay. */
+export const setPinned = StateEffect.define<boolean>();
+export const pinned = StateField.define<boolean>({
+	create: () => false,
+	update: (v, tr) => {
+		for (const e of tr.effects) if (e.is(setPinned)) v = e.value;
+		return v;
+	},
+});
 const face = StateField.define<ChipFace>({
 	create: () => "icons",
 	update: (v, tr) => {
@@ -42,13 +52,13 @@ const face = StateField.define<ChipFace>({
 	},
 });
 
-/** The chip ⌫ selected, by where it starts (null: none); it lets go once the text changes. */
+/** The chip ⌫ selected, by where it starts (null: none); it lets go once the text or the caret moves. */
 export const selectChip = StateEffect.define<number | null>();
 export const chipSelection = StateField.define<number | null>({
 	create: () => null,
 	update: (v, tr) => {
 		for (const e of tr.effects) if (e.is(selectChip)) return e.value;
-		return tr.docChanged ? null : v;
+		return tr.docChanged || tr.selection ? null : v;
 	},
 });
 
@@ -61,6 +71,7 @@ class ChipWidget extends WidgetType {
 		readonly term: Term,
 		readonly face: ChipFace,
 		readonly selected: boolean,
+		readonly pinned: boolean,
 	) {
 		super();
 	}
@@ -69,6 +80,7 @@ class ChipWidget extends WidgetType {
 		return (
 			o.face === this.face &&
 			o.selected === this.selected &&
+			o.pinned === this.pinned &&
 			o.term.kind === this.term.kind &&
 			o.term.key === this.term.key &&
 			o.term.value === this.term.value
@@ -78,7 +90,7 @@ class ChipWidget extends WidgetType {
 	toDOM(view: EditorView): HTMLElement {
 		const doc = view.dom.ownerDocument;
 		const el = doc.createElement("span");
-		el.className = `jet-fchip jet-ichip${this.selected ? " is-selected" : ""}`;
+		el.className = `jet-fchip jet-ichip${this.selected ? " is-selected" : ""}${this.pinned ? " is-pinned" : ""}`;
 		el.setAttribute("role", "img");
 		el.setAttribute("aria-label", chipPhrase(this.term));
 		const part = (cls: string, text: string): void => {
@@ -104,22 +116,26 @@ class ChipWidget extends WidgetType {
 }
 
 const mark = (cls: string): Decoration => Decoration.mark({ class: cls });
-const JOIN = mark("jet-join");
-const OFFER = mark("jet-offer");
-const BRACKET = mark("jet-br");
-const TYPING = mark("jet-typing");
-const MISS = mark("jet-miss");
+const JOIN = mark("jet-q-join");
+const OFFER = mark("jet-q-offer");
+const BRACKET = mark("jet-q-br");
+const TYPING = mark("jet-q-typing");
+const MISS = mark("jet-q-miss");
 
 /** The chips and marks of a reading: `chips` alone are atomic (the caret steps over them as one character). */
 export const decorate = (
 	r: Read | null,
 	f: ChipFace,
 	selected: number | null,
+	pin = false,
 ): { all: DecorationSet; chips: DecorationSet } => {
 	const all: Range<Decoration>[] = [];
 	const chips: Range<Decoration>[] = [];
 	const chip = (read: Reading, from: number, to: number): void => {
-		const d = Decoration.replace({ widget: new ChipWidget(termOf(read), f, selected === from) }).range(from, to);
+		const d = Decoration.replace({ widget: new ChipWidget(termOf(read), f, selected === from, pin) }).range(
+			from,
+			to,
+		);
 		all.push(d);
 		chips.push(d);
 	};
@@ -148,7 +164,12 @@ class Chips implements PluginValue {
 	private behind = false;
 
 	constructor(view: EditorView) {
-		const d = decorate(view.state.field(reading).read, view.state.field(face), view.state.field(chipSelection));
+		const d = decorate(
+			view.state.field(reading).read,
+			view.state.field(face),
+			view.state.field(chipSelection),
+			view.state.field(pinned),
+		);
 		this.all = d.all;
 		this.chips = d.chips;
 	}
@@ -158,7 +179,8 @@ class Chips implements PluginValue {
 		const changed =
 			s.field(reading) !== u.startState.field(reading) ||
 			s.field(face) !== u.startState.field(face) ||
-			s.field(chipSelection) !== u.startState.field(chipSelection);
+			s.field(chipSelection) !== u.startState.field(chipSelection) ||
+			s.field(pinned) !== u.startState.field(pinned);
 		if (u.view.composing) {
 			// The text moves under the decorations as typed; they are drawn again when composing ends.
 			this.all = this.all.map(u.changes);
@@ -168,7 +190,7 @@ class Chips implements PluginValue {
 		}
 		if (!changed && !u.docChanged && !this.behind) return;
 		this.behind = false;
-		const d = decorate(s.field(reading).read, s.field(face), s.field(chipSelection));
+		const d = decorate(s.field(reading).read, s.field(face), s.field(chipSelection), s.field(pinned));
 		this.all = d.all;
 		this.chips = d.chips;
 	}
@@ -180,4 +202,4 @@ const chipsPlugin = ViewPlugin.fromClass(Chips, {
 });
 
 /** The box's chips in place: their face, the selected one, and the drawing. */
-export const boxChips = [face, chipSelection, chipsPlugin];
+export const boxChips = [face, pinned, chipSelection, chipsPlugin];

@@ -95,7 +95,7 @@ describe("autocomplete and fix-it", () => {
 		expect($(".jet-acr.is-selected .jet-acl")?.textContent).toBe("done");
 		expect(press(m, "Tab")).toBe(true);
 		expect(chips()).toEqual(["statusdone"]);
-		expect(m.box.text).toBe("");
+		expect(m.box.text).toBe("status:done ");
 		expect($(".jet-ac")).toBeNull();
 		expect(lists.at(-1)).toEqual(["", ["status=done"]]);
 	});

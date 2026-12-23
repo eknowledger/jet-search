@@ -118,21 +118,21 @@
 
 /* How the text joins: and/or that join and brackets in the accent, an and/or that may join dotted, a piece being
    typed tinted, a date that does not read with a red wavy line. */
-.jet-in .jet-q .jet-join,
-.jet-in .jet-q .jet-br {
+.jet-in .jet-q .jet-q-join,
+.jet-in .jet-q .jet-q-br {
 	color: var(--text-accent);
 }
 
-.jet-in .jet-q .jet-offer {
+.jet-in .jet-q .jet-q-offer {
 	text-decoration: underline dotted var(--text-muted);
 	text-underline-offset: 3px;
 }
 
-.jet-in .jet-q .jet-typing {
+.jet-in .jet-q .jet-q-typing {
 	color: var(--text-accent);
 }
 
-.jet-in .jet-q .jet-miss {
+.jet-in .jet-q .jet-q-miss {
 	text-decoration: underline wavy var(--text-error);
 	text-underline-offset: 3px;
 }

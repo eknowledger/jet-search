@@ -4,7 +4,7 @@
  * changes and `or` is a word. Case never decides: `or`, `OR` and `Or` read the same. Two scope names joined by a
  * word (`Health or Half Marathon`) are the scopes' offer, not this one: none of their words is a choice.
  */
-import { type Choice, choiceFilters, choiceWords, type Filter, type Found, sameFilter } from "./filter";
+import { type Choice, choiceFilters, choiceWords, type Filter, type Found } from "./filter";
 import { fold } from "../scopes/names";
 
 /** A run of terms with `or` between them: where it is in the text, its choices, and its filter pieces. */
@@ -226,21 +226,3 @@ export const wireChips = (
 /** The words of a chip's choices, as plain text (search by meaning reads them so). */
 export const chipWords = (chips: readonly Filter[]): string =>
 	chips.flatMap((f) => (f.kind === "either" ? f.choices.map(choiceWords).filter(Boolean) : [])).join(" ");
-
-/**
- * Chips written as a remembered search writes them, `(a or b)`, taken out of the text: a recent search
- * chosen again gets its chips back. `find` reads the filters inside.
- */
-export const chipsIn = (text: string, find: (text: string) => Found[]): { chips: Filter[]; text: string } => {
-	const chips: Filter[] = [];
-	const rest = text.replace(/(^|\s)\(([^()]+)\)(?=\s|$)/gu, (all, lead: string, inner: string) => {
-		const o = findOr(inner, find(inner));
-		const g = o?.groups.length === 1 ? o.groups[0] : undefined;
-		// The whole inside is one group, or it is not a chip.
-		if (!g || inner.slice(0, g.from).trim() || inner.slice(g.to).trim()) return all;
-		const chip: Filter = { kind: "either", choices: g.choices };
-		if (!chips.some((c) => sameFilter(c, chip))) chips.push(chip);
-		return lead;
-	});
-	return { chips, text: rest.replace(/\s+/gu, " ").trim() };
-};

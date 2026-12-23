@@ -47,6 +47,7 @@ const fakeHost = () => {
 		},
 		filters: {
 			find: (t) => findFilters(t, known),
+			known,
 			values: () => [
 				["status-report", 12],
 				["meeting", 30],
@@ -70,7 +71,8 @@ const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] 
 const type = (m: JetModal, text: string) => {
 	edit(m, text);
 };
-const chips = () => [...document.querySelectorAll(".jet-fchip")].map((c) => c.textContent);
+/** The chips in the box's text: their words as drawn. */
+const chips = () => [...document.querySelectorAll(".jet-q .jet-ichip")].map((c) => c.textContent);
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const pick = (title: string) => {
 	const i = (
@@ -83,7 +85,7 @@ const pick = (title: string) => {
 describe("filters as chips", () => {
 	afterEach(() => document.body.replaceChildren());
 
-	it("a finished filter becomes a chip; the rest is the text; an unfinished one is left out of the search", () => {
+	it("a finished filter becomes a chip where it was typed; an unfinished one is left out of the search", () => {
 		const { host, lists } = fakeHost();
 		const m = new JetModal(new App() as never, host);
 		m.open();
@@ -92,17 +94,17 @@ describe("filters as chips", () => {
 		expect(lists.at(-1)).toEqual(["", undefined, []]);
 		type(m, "status:draft ");
 		expect(chips()).toEqual(["statusdraft"]);
-		expect(m.box.text).toBe("");
+		// Nothing moves: the text stays as typed.
+		expect(m.box.text).toBe("status:draft ");
 		expect(lists.at(-1)).toEqual(["", undefined, ["prop"]]);
-		type(m, "world #cobalt ");
-		expect(chips()).toEqual(["statusdraft", "tag#cobalt"]);
-		// The space typed after the chip stays, so the next word stays apart.
-		expect(m.box.text).toBe("world ");
+		type(m, "status:draft world #cobalt ");
+		expect(chips()).toEqual(["statusdraft", "#cobalt"]);
+		expect(m.box.text).toBe("status:draft world #cobalt ");
 		expect(lists.at(-1)).toEqual(["world ", undefined, ["prop", "tag"]]);
 		expect($(".jet-hscope")?.textContent).toBe("· 2 filters");
 	});
 
-	it("⌫ at the start selects the last chip, again removes it (it must go, not come back as text)", () => {
+	it("⌫ right after a chip selects it, again turns it back into its text, being typed", () => {
 		const { host, lists } = fakeHost();
 		const m = new JetModal(new App() as never, host);
 		m.open();
@@ -110,29 +112,30 @@ describe("filters as chips", () => {
 		press(m, "Tab");
 		type(m, "status:draft world");
 		expect(chips()).toEqual(["statusdraft"]);
-		m.box.select(0);
+		m.box.select(12);
 		press(m, "Backspace");
-		expect($(".jet-fchip")?.hasClass("is-selected")).toBe(true);
+		expect($(".jet-q .jet-ichip")?.hasClass("is-selected")).toBe(true);
 		press(m, "Backspace");
 		expect(chips()).toEqual([]);
-		expect(m.box.text).toBe("world");
+		expect([m.box.text, m.box.from]).toEqual(["status:draft world", 12]);
+		// Being typed, it is not searched.
 		expect(lists.at(-1)).toEqual(["world", "cobalt", []]);
 	});
 
-	it("a quoted filter goes too, and the next ⌫ pair takes the one before it", () => {
+	it("a quoted filter is a chip too; ⌘⌫ on a selected chip takes it out", () => {
 		const { host } = fakeHost();
 		const m = new JetModal(new App() as never, host);
 		m.open();
 		type(m, 'status:draft type:"ai note" ');
 		expect(chips()).toEqual(["statusdraft", "typeai note"]);
-		m.box.select(0);
 		press(m, "Backspace");
-		press(m, "Backspace");
+		press(m, "Backspace", ["Mod"]);
 		expect(chips()).toEqual(["statusdraft"]);
-		expect(m.box.text).toBe("");
+		expect(m.box.text).toBe("status:draft ");
 		press(m, "Backspace");
-		press(m, "Backspace");
+		press(m, "Backspace", ["Mod"]);
 		expect(chips()).toEqual([]);
+		expect(m.box.text).toBe("");
 	});
 
 	it("⌘F shows the bar: Edited, Type, Tags, In, Title only and Clear", () => {
@@ -150,7 +153,9 @@ describe("filters as chips", () => {
 		pick("status-report");
 		button("Tags")?.click();
 		pick("#cobalt");
-		expect(chips()).toEqual(["editedpast 7 days", "typestatus-report", "tag#cobalt"]);
+		expect(chips()).toEqual(["editedpast 7 days", "typestatus-report", "#cobalt"]);
+		// The bar writes each into the text, as you would type it.
+		expect(m.box.text).toBe("edited:7d type:status-report #cobalt ");
 		button("Title only")?.click();
 		expect(lists.at(-1)?.[2]).toEqual(["edited", "prop", "tag", "title"]);
 		button("In")?.click();
@@ -167,7 +172,7 @@ describe("filters as chips", () => {
 			[...document.querySelectorAll<HTMLElement>(".jet-fbar .jet-fb")].find((b) => b.textContent === "Filter");
 		for (const [before, after] of [
 			["", "status:"],
-			["  ", "   status:"],
+			["  ", "  status:"],
 			["kitchen", "kitchen status:"],
 		] as const) {
 			const m = new JetModal(new App() as never, host);
@@ -183,13 +188,13 @@ describe("filters as chips", () => {
 		}
 	});
 
-	it("closing tells the host its filters (a recent search keeps them)", () => {
+	it("closing tells the host the text as written and the filters it reads as", () => {
 		const { host, closed } = fakeHost();
 		const m = new JetModal(new App() as never, host);
 		m.open();
 		type(m, "status:draft world");
 		m.close();
-		expect(closed.at(-1)).toEqual(["world", undefined, ["prop"]]);
+		expect(closed.at(-1)).toEqual(["status:draft world", undefined, ["prop"]]);
 	});
 });
 

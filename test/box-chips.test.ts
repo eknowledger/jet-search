@@ -35,19 +35,19 @@ describe("chips in the box's text", () => {
 		const box = make();
 		keys(box, "kitchen #ho");
 		expect(chips(box)).toEqual([]);
-		expect(marks(box, "jet-typing")).toEqual(["#ho"]);
+		expect(marks(box, "jet-q-typing")).toEqual(["#ho"]);
 		keys(box, "me ");
 		expect(chips(box)).toEqual(["tagged #home"]);
-		expect(marks(box, "jet-typing")).toEqual([]);
+		expect(marks(box, "jet-q-typing")).toEqual([]);
 	});
 
 	it("joiners that join are tinted, an offered one (between plain words only) is dotted, brackets tinted, a miss underlined", () => {
 		const box = make("#home or (tiles and grout) created:past 2024");
-		expect(marks(box, "jet-join")).toEqual(["or", "and"]);
-		expect(marks(box, "jet-br")).toEqual(["(", ")"]);
-		expect(marks(box, "jet-miss")).toEqual(["created:past 2024"]);
+		expect(marks(box, "jet-q-join")).toEqual(["or", "and"]);
+		expect(marks(box, "jet-q-br")).toEqual(["(", ")"]);
+		expect(marks(box, "jet-q-miss")).toEqual(["created:past 2024"]);
 		const plain = make("bread or butter");
-		expect(marks(plain, "jet-offer")).toEqual(["or"]);
+		expect(marks(plain, "jet-q-offer")).toEqual(["or"]);
 	});
 
 	it("the caret steps over a chip as one character", () => {

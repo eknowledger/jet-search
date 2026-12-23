@@ -21,6 +21,9 @@ export const setReader = StateEffect.define<ReaderContext | null>();
 /** The piece being typed is finished without moving the caret: ↵, or the window losing focus. */
 export const finishPiece = StateEffect.define<null>();
 
+/** The piece ending at this place is being typed again (a chip turned back into its text by ⌫). */
+export const typeAt = StateEffect.define<number>();
+
 /** Whether this edit typed at the caret: typing, a paste, an input method, ⌫ read from the page. */
 const typed = (tr: Transaction): boolean => tr.docChanged && (tr.isUserEvent("input") || tr.isUserEvent("delete"));
 
@@ -42,13 +45,16 @@ export const reading = StateField.define<Reading>({
 	update: (v, tr) => {
 		let ctx = v.ctx;
 		let finish = false;
+		let again: number | null = null;
 		for (const e of tr.effects) {
 			if (e.is(setReader)) ctx = e.value;
 			if (e.is(finishPiece)) finish = true;
+			if (e.is(typeAt)) again = e.value;
 		}
 		const head = tr.state.selection.main.head;
 		let open: Span | null;
-		if (finish || tr.annotation(written) || tr.annotation(byJet)) open = null;
+		if (again !== null) open = { from: again, to: again };
+		else if (finish || tr.annotation(written) || tr.annotation(byJet)) open = null;
 		else if (typed(tr)) open = { from: head, to: head };
 		else if (v.open && tr.selection) open = null;
 		else if (v.open && tr.docChanged) {

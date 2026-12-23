@@ -11,9 +11,9 @@ import {
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import type { ReaderContext } from "../query/read";
 import type { Read } from "../query/types";
-import { boxChips, type ChipFace, setFace } from "./box-chips";
+import { boxChips, type ChipFace, chipSelection, pinned, selectChip, setFace, setPinned } from "./box-chips";
 import type { Edit } from "../query/edit";
-import { byJet, finishPiece, reading, setReader, written } from "./box-read";
+import { byJet, finishPiece, reading, setReader, typeAt, written } from "./box-read";
 
 /** What the window hears from the box. */
 export type BoxEvents = {
@@ -241,6 +241,46 @@ export class SearchBox {
 	/** What the reader knows: your keys and the settings (null: the box is plain text). */
 	setReader(ctx: ReaderContext | null): void {
 		this.view.dispatch({ effects: setReader.of(ctx) });
+	}
+
+	/** The finished chips in the text, where each starts and ends. */
+	private chips(): Array<{ from: number; to: number }> {
+		const r = this.read;
+		return (r?.tokens ?? []).flatMap((t) =>
+			t.t === "piece" && t.finished && t.read.t !== "miss" ? [{ from: t.from, to: t.to }] : [],
+		);
+	}
+
+	/** The chip that ends at the caret, or one space before it: ⌫ selects that one. */
+	chipBehind(): { from: number; to: number } | null {
+		const sel = this.view.state.selection.main;
+		if (!sel.empty) return null;
+		const at = sel.head;
+		const text = this.text;
+		return this.chips().find((c) => c.to === at || (c.to === at - 1 && text[c.to] === " ")) ?? null;
+	}
+
+	/** The chip ⌫ selected, if any. */
+	get chosen(): { from: number; to: number } | null {
+		const from = this.view.state.field(chipSelection);
+		return from === null ? null : (this.chips().find((c) => c.from === from) ?? null);
+	}
+
+	/** Selects the chip that starts at `from` (null: none). */
+	choose(from: number | null): void {
+		if (this.view.state.field(chipSelection) !== from) this.view.dispatch({ effects: selectChip.of(from) });
+	}
+
+	/** The selected chip back into its text, the caret at its end: it is being typed again. */
+	unchip(): void {
+		const c = this.chosen;
+		if (!c) return;
+		this.view.dispatch({ selection: { anchor: c.to }, effects: [typeAt.of(c.to), selectChip.of(null)] });
+	}
+
+	/** The chips are your last search's filters, kept (Persist filters): drawn pinned while that holds. */
+	setPinned(on: boolean): void {
+		if (this.view.state.field(pinned) !== on) this.view.dispatch({ effects: setPinned.of(on) });
 	}
 
 	/** How chips say what they keep: icons, or the key in words. */

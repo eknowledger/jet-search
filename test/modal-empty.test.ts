@@ -39,6 +39,16 @@ const fakeHost = (restore: ReturnType<NonNullable<ModalHost["restore"]>> = null)
 		insertLink: () => {},
 		create: () => {},
 		restore: () => restore,
+		filters: {
+			find: () => [],
+			values: () => [],
+			tags: () => [],
+			keys: () => [],
+			scopes: () => [COBALT, OKR],
+			complete: () => null,
+			fix: () => null,
+			preview: () => [],
+		},
 		scopes: {
 			typed: () => ({}),
 			card: () => ({ name: "", kind: "", mode: "", rules: [], total: 0, aliases: [] }),
@@ -104,9 +114,11 @@ describe("the empty state with scopes; persisted filters", () => {
 		m.open();
 		expect(lists.at(-1)).toEqual(["", "cobalt", 1]);
 		expect($(".jet-chip")?.hasClass("is-pinned")).toBe(true);
-		expect($(".jet-fchip")?.hasClass("is-pinned")).toBe(true);
+		// The kept filter is written into the box, a chip drawn pinned.
+		expect(m.box.text).toBe("edited:7d ");
+		expect($(".jet-q .jet-ichip")?.hasClass("is-pinned")).toBe(true);
 		press(m, "Escape");
-		expect($(".jet-fchip")).toBeNull();
+		expect($(".jet-q .jet-ichip")).toBeNull();
 	});
 });
 

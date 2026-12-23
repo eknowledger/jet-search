@@ -541,6 +541,16 @@ describe("QA2 modal: the clear × button, Esc and the footer", () => {
 				hints: (t, s) => jet.hints(t, s),
 				list: (_t, paint) => paint([{ type: "header", label: "Results", count: 1 }, item("a.md")]),
 				restore: () => ({ filters: [{ kind: "edited", days: 7 }] }),
+				filters: {
+					find: () => [],
+					values: () => [],
+					tags: () => [],
+					keys: () => [],
+					scopes: () => [],
+					complete: () => null,
+					fix: () => null,
+					preview: () => [],
+				},
 			}),
 		);
 		m.open();

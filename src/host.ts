@@ -33,9 +33,10 @@ import {
 	scopeListLabel,
 } from "./modal/jet-modal";
 import { findFix, type Piece, pieceAt, wantOf } from "./filters/complete";
-import { type Filter, filterLabel, filterText, findFilters, withoutPieces } from "./filters/filter";
+import { type Filter, filterLabel, findFilters } from "./filters/filter";
+import { readerContext, readSearch } from "./query/read";
 import type { FilterSets } from "./filters/sets";
-import { chipsIn, hasWords, narrows, wireChips } from "./filters/either";
+import { hasWords, narrows, wireChips } from "./filters/either";
 import type { Rule, Scope } from "./scopes/model";
 import { clusterStart } from "./excerpt/chars";
 import { createTarget } from "./scopes/create";
@@ -266,6 +267,8 @@ export class JetHost implements ModalHost {
 					.map((s) => ({ id: s.id, name: s.name, kind: s.kind, members: a?.count(s.id) ?? 0 }))
 					.sort((x, y) => y.members - x.members),
 			complete: (text, caret, scope, filters, at) => this.complete(f, text, caret, scope, filters, at),
+			known: (key) => f.known(key),
+			resolve: (x) => f.resolve(x),
 			fix: (text) => {
 				// Off in the settings (Results → Filters): no fix offered.
 				if (!this.data().settings.fixKeys) return null;
@@ -1119,15 +1122,14 @@ export class JetHost implements ModalHost {
 	}
 
 	/** A remembered search's scope and filters as chips, the rest as text. */
+	/**
+	 * A recent search's row, read as the box reads it: its scopes first (as it applies them), then its text in
+	 * order, each finished filter a chip where it was typed. Undefined when it holds neither.
+	 */
 	private parts(q: string): Array<{ chip: [string, string] } | { text: string }> | undefined {
 		const f = this.filterSets;
-		const known = (k: string): boolean => !!f?.known(k);
-		// Either-or chips first: written `(a or b)`, they hold filters of their own.
-		const either = f ? chipsIn(q, (t) => findFilters(t, known)) : { chips: [], text: q };
-		const text = either.text;
-		const found = f ? findFilters(text, known).filter((x) => x.complete || x.to === text.length) : [];
-		let rest = found.length ? withoutPieces(text, found) : text;
 		const out: Array<{ chip: [string, string] } | { text: string }> = [];
+		let rest = q;
 		// Every scope the search names, as it applies them (several).
 		for (let i = 0; i < 4 && this.scopeAccess; i++) {
 			const p = parseScope(rest, this.scopeAccess.all());
@@ -1135,11 +1137,24 @@ export class JetHost implements ModalHost {
 			out.push({ chip: ["", p.applied.name] });
 			rest = p.text;
 		}
-		for (const c of either.chips) out.push({ chip: filterLabel(c) });
-		for (const x of found) out.push({ chip: filterLabel(x.filter) });
-		if (!out.length) return undefined;
-		if (rest.trim()) out.push({ text: rest.trim() });
-		return out;
+		const r = f
+			? readSearch(rest, readerContext({ known: (k) => f.known(k), scopes: [], scopeJoin: "any" }))
+			: null;
+		let chips = out.length;
+		let at = 0;
+		const words = (to: number): void => {
+			const t = rest.slice(at, to).trim();
+			if (t) out.push({ text: t });
+		};
+		for (const t of r?.tokens ?? [])
+			if (t.t === "piece" && t.finished && t.read.t === "filter") {
+				words(t.from);
+				out.push({ chip: filterLabel(t.read.filter) });
+				at = t.to;
+				chips++;
+			}
+		words(rest.length);
+		return chips ? out : undefined;
 	}
 
 	recents(): Entry[] {
@@ -1612,8 +1627,9 @@ export class JetHost implements ModalHost {
 						...(also.length && join ? { join } : {}),
 					}
 				: null;
-		// Remembered as typed, scopes and filters included, so choosing it again applies them again.
-		const parts = [...filters.map(filterText).filter(Boolean), text.trim()].filter(Boolean).join(" ");
+		// Remembered as written in the box (its filters are in its text), with the scopes, so choosing it again
+		// applies them again.
+		const parts = text.trim();
 		// A name another scope shares is written "Name Kind", so the search finds the same scope again.
 		const all = this.scopeAccess?.all() ?? [];
 		const named = (s: ScopeView): string =>

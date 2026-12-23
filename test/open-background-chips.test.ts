@@ -35,7 +35,11 @@ const mark = (title: string) =>
 	[...document.querySelectorAll<HTMLElement>(".jet-row")]
 		.find((r) => r.querySelector(".jet-rt")?.textContent === title)
 		?.querySelector(".jet-l2 .jet-open")?.textContent;
-const chips = (): string[] => [...document.querySelectorAll(".jet-fchip")].map((c) => c.textContent ?? "");
+/** The chips in the box's text, as read out. */
+const chips = (): string[] =>
+	[...document.querySelectorAll(".jet-q .jet-ichip")].map((c) => c.getAttribute("aria-label") ?? "");
+/** The joiners that join in the box's text. */
+const joined = (): string[] => [...document.querySelectorAll(".jet-q .jet-q-join")].map((c) => c.textContent ?? "");
 /** ⌘K, then the action whose label holds `label`. */
 const runAction = (m: JetModal, label: string) => {
 	press(m, "k", ["Mod"]);
@@ -75,6 +79,7 @@ describe("Open in background on a row found through an either-or chip", () => {
 			setPreviewOn: () => {},
 			filters: {
 				find: (t) => findFilters(t, known),
+				known,
 				values: () => [],
 				tags: () => [],
 				keys: () => [],
@@ -101,16 +106,15 @@ describe("Open in background on a row found through an either-or chip", () => {
 
 	it("opens the row; the chip, the text and the list stay as they are, and the row is marked", () => {
 		const { m, lists, asked } = rig();
-		type(m, "kitchen invoice or receipt");
-		press(m, "Tab");
-		expect(chips()).toEqual(["invoiceorreceipt"]);
+		type(m, "kitchen (invoice or receipt)");
+		expect(joined()).toEqual(["or"]);
 		press(m, "ArrowDown");
 		const searched = lists.length;
 		expect(background(m)).toBe(true);
 		expect(asked.map(([p]) => p)).toEqual(["Grout receipt.md"]);
 		expect(m.isOpen).toBe(true);
-		expect(chips()).toEqual(["invoiceorreceipt"]);
-		expect(m.box.text).toBe("kitchen");
+		expect(joined()).toEqual(["or"]);
+		expect(m.box.text).toBe("kitchen (invoice or receipt)");
 		expect(lists).toHaveLength(searched);
 		expect(mark("Grout receipt")).toBe("Opened");
 		expect(mark("Tiler invoice")).toBeUndefined();
@@ -121,72 +125,65 @@ describe("Open in background on a row found through an either-or chip", () => {
 
 	it("from the ⌘K panel too, and one Esc then closes with the chip remembered", () => {
 		const { m, asked, closed } = rig();
-		type(m, "kitchen invoice or receipt");
-		press(m, "Tab");
+		type(m, "kitchen (invoice or receipt)");
 		runAction(m, "background");
 		expect(asked.map(([p]) => p)).toEqual(["Tiler invoice.md"]);
 		expect($(".jet-act")).toBeNull();
-		expect(chips()).toEqual(["invoiceorreceipt"]);
+		expect(joined()).toEqual(["or"]);
 		expect(mark("Tiler invoice")).toBe("Opened");
 		press(m, "Escape");
 		expect(m.isOpen).toBe(false);
-		expect(closed.at(-1)).toEqual({ text: "kitchen", opened: true, filters: [EITHER] });
+		expect(closed.at(-1)).toEqual({ text: "kitchen (invoice or receipt)", opened: true, filters: [EITHER] });
 	});
 
-	it("keeps the mark when the chip is removed and the list is searched again", () => {
+	it("keeps the mark when the choices are taken out and the list is searched again", () => {
 		const { m, lists } = rig();
-		type(m, "kitchen invoice or receipt");
-		press(m, "Tab");
+		type(m, "kitchen (invoice or receipt)");
 		background(m);
-		$(".jet-fchip .jet-chx")?.click();
-		expect(chips()).toEqual([]);
+		type(m, "kitchen");
+		expect(joined()).toEqual([]);
 		expect(lists.at(-1)?.filters).toEqual([]);
 		expect(mark("Tiler invoice")).toBe("Opened");
 	});
 
-	it("still makes a chip with ⇥ after a row was opened in the background", () => {
+	it("still joins with or after a row was opened in the background", () => {
 		const { m, lists } = rig();
 		type(m, "kitchen");
 		background(m);
-		type(m, "kitchen invoice or receipt");
-		press(m, "Tab");
-		expect(chips()).toEqual(["invoiceorreceipt"]);
+		type(m, "kitchen (invoice or receipt)");
+		expect(joined()).toEqual(["or"]);
 		expect(lists.at(-1)?.filters).toEqual([EITHER]);
 		expect(mark("Tiler invoice")).toBe("Opened");
 	});
 
 	it("lets the first Esc let go of a selected chip, and the next one close", () => {
 		const { m } = rig();
-		type(m, "kitchen invoice or receipt");
-		press(m, "Tab");
+		type(m, "kitchen status:draft ");
 		background(m);
-		m.box.select(0);
 		press(m, "Backspace");
-		expect($(".jet-fchip")?.hasClass("is-selected")).toBe(true);
+		expect($(".jet-q .jet-ichip")?.hasClass("is-selected")).toBe(true);
 		press(m, "Escape");
 		expect(m.isOpen).toBe(true);
-		expect($(".jet-fchip")?.hasClass("is-selected")).toBe(false);
-		expect(chips()).toEqual(["invoiceorreceipt"]);
+		expect($(".jet-q .jet-ichip")?.hasClass("is-selected")).toBe(false);
+		expect(chips()).toEqual(["status draft"]);
 		press(m, "Escape");
 		expect(m.isOpen).toBe(false);
 	});
 
 	it("opens a row in a new window with the chip on: Jet closes and remembers the chip", () => {
 		const { m, opened, closed } = rig();
-		type(m, "kitchen invoice or receipt");
-		press(m, "Tab");
+		type(m, "kitchen (invoice or receipt)");
 		press(m, "Enter", ["Mod", "Alt", "Shift"]);
 		expect(opened).toEqual([["Tiler invoice.md", "window"]]);
 		expect(m.isOpen).toBe(false);
-		expect(closed.at(-1)).toEqual({ text: "kitchen", opened: true, filters: [EITHER] });
+		expect(closed.at(-1)).toEqual({ text: "kitchen (invoice or receipt)", opened: true, filters: [EITHER] });
 	});
 
-	it("shows the Background hint right after Open while the box offers another chip", () => {
+	it("shows the Background hint right after Open while the box offers to join words", () => {
 		const { m } = rig();
-		type(m, "kitchen invoice or receipt");
-		press(m, "Tab");
+		type(m, "kitchen (invoice or receipt)");
 		type(m, "kitchen tiles or grout");
-		expect($(".jet-ihint")?.textContent).toBe("⇥Either tiles or grout");
+		expect(document.querySelector(".jet-q .jet-q-offer")?.textContent).toBe("or");
 		const h = hints();
 		expect(h.indexOf("⌘⇧↵Background")).toBe(h.indexOf("↵Open") + 1);
 	});
