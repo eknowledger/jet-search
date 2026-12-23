@@ -45,7 +45,7 @@ export const namesQuery = (text: string): { text: string; excluded: Set<string> 
 import type { AnswerCandidate } from "./answers/answers";
 import { answerExcerpt } from "./answers/show";
 import { contentWords, isQuestion } from "./meaning/question";
-import { joinNames, notesIn, type Where, whereAll, whereIds, wireScope } from "./scopes/where";
+import { goneFrom, joinNames, notesIn, type Where, whereAll, whereIds, wireScope } from "./scopes/where";
 import type { JetClient } from "./worker/jet-client";
 import type { EitherWire, QueryReply } from "./worker/protocol";
 import { fail, noted, warned } from "./diag/diag";
@@ -281,6 +281,8 @@ export class Search {
 						emptyScopes(
 							this.described(scope).map((d) => d.name),
 							whereAll(scope),
+							{},
+							this.gone(scope),
 						),
 					],
 					this.status(),
@@ -1021,6 +1023,11 @@ export class Search {
 		});
 	}
 
+	/** The scopes of an "and" join deleted since the search was set. */
+	private gone(scope: Where | undefined): number {
+		return goneFrom(scope, (id) => !!this.scopes?.describe?.(id));
+	}
+
 	/** The recovery screen alone, painted when it is ready (nothing was searched first: Title only, by meaning). */
 	private nothingIn(text: string, paint: (entries: Entry[], status?: string) => void, o: Recovery): void {
 		void this.recovery(text, { ...o, empty: true }).then(
@@ -1056,7 +1063,7 @@ export class Search {
 		// The notice, then "Try instead" and the suggestions as cards.
 		// A note is created only with text to name it after.
 		const notice: Entry = empty
-			? emptyScopes(names, all, { widen: !!d, create: t.length > 0 })
+			? emptyScopes(names, all, { widen: !!d, create: t.length > 0 }, this.gone(scope))
 			: { type: "notice", title: d ? `No results for “${said}” in ${d.name}` : `No results for “${said}”` };
 		// Scopes joined by "and" with no note in all of them: the window's own line alone, as the host paints it.
 		if (notice.type === "join-empty") return [notice];

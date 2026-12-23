@@ -123,6 +123,21 @@ describe("a notice in the list: nothing found is never shown as an error", () =>
 		});
 	});
 
+	it("scopes joined by and, one of them deleted: the line names those left and counts the one deleted", () => {
+		const row = (e: Entry) => {
+			document.body.replaceChildren();
+			new JetModal(new App() as never, host([e])).open();
+			const el = document.querySelector(".jet-notice");
+			return `${el?.querySelector(".jet-nt")?.textContent} · ${el?.querySelector(".jet-nd")?.textContent}`;
+		};
+		expect(row({ type: "join-empty", names: ["Atlas"], gone: 1 })).toBe(
+			"No note is in both Atlas and a deleted scope · ⌫Notes in either",
+		);
+		expect(row({ type: "join-empty", names: ["Atlas", "Woodworking"], gone: 1 })).toBe(
+			"No note is in all of Atlas, Woodworking and a deleted scope · ⌫Notes in any of them",
+		);
+	});
+
 	it("the styles hold no red notice", () => {
 		const css = readFileSync("styles.css", "utf8");
 		expect(/\.jet-notice[^{]*\{[^}]*--text-error/u.test(css)).toBe(false);

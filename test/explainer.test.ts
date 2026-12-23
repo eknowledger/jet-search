@@ -403,6 +403,34 @@ describe("the explainer", () => {
 		);
 	});
 
+	it("an and search with one of its scopes deleted: says the search as it now is, not that a scope left is empty", async () => {
+		const { explainer } = rig(texts);
+		const run = (text: string, scope: { all: string[] } | string[]) =>
+			explainer.run(
+				req({
+					text,
+					scope,
+					scopeNames: ["Health"],
+					...("all" in scope ? { scopesGone: 1 } : {}),
+					inScope: new Set<string>(),
+				}),
+			);
+		const none = await run("", { all: ["health", "gone"] });
+		expect(none.search.head).toBe(
+			"No word typed: no note is in both Health and a deleted scope, so nothing is listed.",
+		);
+		const typed = await run("walnut", { all: ["health", "gone"] });
+		expect([typed.search.tone, typed.search.head]).toEqual([
+			"ok",
+			"No note is in both Health and a deleted scope, so nothing is listed.",
+		]);
+		expect(typed.lines(true).join("\n")).toContain("Where: in Health and a deleted scope");
+		// Joined by "or": the scope left is said as today.
+		const or = await run("", ["health", "gone"]);
+		expect(or.search.head).toBe("No word typed: Health holds no note, so nothing is listed.");
+		expect(or.lines(true).join("\n")).toContain("Where: in Health");
+	});
+
 	it("says a scope that holds no note holds none, with words typed too", async () => {
 		const { explainer } = rig(texts);
 		const x = await explainer.run(

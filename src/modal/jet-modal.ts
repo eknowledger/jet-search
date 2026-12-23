@@ -147,8 +147,9 @@ export type Entry =
 	| { type: "widen"; label: string; detail?: string }
 	/** Hand a structural query to Obsidian's own search. */
 	| { type: "core"; query: string; detail?: string }
-	/** Several scopes joined by "and" that no note is in at once: ⌫ makes it notes in any of them. */
-	| { type: "join-empty"; names: string[] };
+	/** Several scopes joined by "and" that no note is in at once: ⌫ makes it notes in any of them. `gone`: how
+	 * many of them were deleted meanwhile (said after the names). */
+	| { type: "join-empty"; names: string[]; gone?: number };
 
 /** A file row's own facts (pure data the layout and the preview draw from). */
 export type FileInfo = {
@@ -3411,12 +3412,12 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 			if (e.detail) b.createDiv({ cls: "jet-nd", text: e.detail });
 		} else {
 			// Scopes joined by "and" with no note in all of them: their names, and the key that makes it "or".
-			for (const p of noneHeldSaid(e.names, true, true))
+			for (const p of noneHeldSaid(e.names, true, true, e.gone))
 				if (typeof p === "string") t.appendText(p);
 				else t.createEl("b", { text: p.name });
 			const k = b.createDiv({ cls: "jet-nd" });
 			k.createEl("kbd", { text: "⌫" });
-			k.appendText(e.names.length === 2 ? "Notes in either" : "Notes in any of them");
+			k.appendText(e.names.length + (e.gone ?? 0) === 2 ? "Notes in either" : "Notes in any of them");
 		}
 		// Nothing found is where people are most puzzled: the explanation is one key away.
 		if ((e.type === "join-empty" || !e.status) && keys.explain) {
