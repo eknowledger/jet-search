@@ -167,6 +167,26 @@ describe("filters as chips", () => {
 		expect(m.box.text).toBe("kitchen created:past 2024 tiles");
 	});
 
+	it("typing a piece asks for no new search while only it changes; the list stays as it was", () => {
+		const { host, lists } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		for (const t of ["w", "wo", "world", "world ", "world s", "world st", "world status:", "world status:dr"])
+			type(m, t);
+		const asked = lists.length;
+		// "status:" onwards is a piece being typed: the search for "world" is the one shown.
+		for (const t of ["world status:dra", "world status:draf", "world status:draft"]) type(m, t);
+		expect(lists.length).toBe(asked);
+		expect(document.querySelectorAll(".jet-row").length).toBe(1);
+		type(m, "world status:draft ");
+		expect(lists.at(-1)).toEqual(["world ", undefined, ["prop"]]);
+		// A filter typed first: the empty state is asked once, then kept while the filter is typed.
+		type(m, "");
+		const empty = lists.length;
+		for (const t of ["s", "st", "status:", "status:d", "status:dr"]) type(m, t);
+		expect(lists.slice(empty).map((l) => l[0])).toEqual(["s", "st", "status:", ""]);
+	});
+
 	it("↵ finishes the piece being typed, then opens from the search that holds it", () => {
 		const { host, lists } = fakeHost();
 		const opened: string[] = [];

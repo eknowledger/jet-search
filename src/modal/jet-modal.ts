@@ -562,6 +562,8 @@ export class JetModal extends Modal {
 	private readonly help: HelpControl | null = null;
 	/** The text, scope and filters the last list was asked for: what an explanation explains. */
 	private ranText = "";
+	/** The refresh is for your edit (not the window's own): a piece still being typed may keep the list. */
+	private typed = false;
 	private ranScope: Where | undefined;
 	private ranFilters: readonly Filter[] = [];
 	/** The last reading's search, so it is worked out once per text. */
@@ -705,7 +707,12 @@ export class JetModal extends Modal {
 				this.expanded.clear();
 				this.chipSelected = false;
 				this.autoUndo = false;
-				this.refresh();
+				this.typed = true;
+				try {
+					this.refresh();
+				} finally {
+					this.typed = false;
+				}
 			},
 			// The caret moved without typing: the list follows the piece it is in (while help has the keys, ← →
 			// switch its tabs and the caret stays).
@@ -1307,6 +1314,22 @@ export class JetModal extends Modal {
 		this.meaningNow = this.meaningState(text);
 		this.drawScope();
 		const scope = this.whereArg();
+		const filters = plan?.t === "query" ? plan.filters : [];
+		// A piece being typed is not searched yet: while only it changes, the list shown stays, and nothing is
+		// asked again.
+		if (
+			this.typed &&
+			plan?.t === "query" &&
+			this.box.read?.typing &&
+			text === this.ranText &&
+			scope === this.ranScope &&
+			sameFilters(filters, this.ranFilters)
+		) {
+			this.footer(shown);
+			this.updateAC();
+			this.drawLine();
+			return;
+		}
 		if (!keepSelection) {
 			this.selectedKey = null;
 			this.moved = false;
@@ -1316,7 +1339,6 @@ export class JetModal extends Modal {
 			this.nth?.top();
 		}
 		const seq = ++this.listSeq;
-		const filters = plan?.t === "query" ? plan.filters : [];
 		this.ranText = text;
 		this.ranScope = scope;
 		this.ranFilters = filters;
@@ -3458,6 +3480,10 @@ const plainEnter = (e: KeyboardEvent): boolean =>
 
 /** Keys the chip handles itself; any other key unselects it. */
 const CHIP_KEYS = new Set(["Backspace", "ArrowLeft", "Escape", "Tab", "Shift", "Meta", "Alt", "Control"]);
+
+/** The same filters, in the same order (a list asked for them again would be the same). */
+const sameFilters = (a: readonly Filter[], b: readonly Filter[]): boolean =>
+	a.length === b.length && JSON.stringify(a) === JSON.stringify(b);
 
 const selectable = (e: Entry): boolean =>
 	e.type !== "header" &&
