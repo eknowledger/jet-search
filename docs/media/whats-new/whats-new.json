@@ -10,12 +10,13 @@
 			"guide": "files",
 			"media": [
 				{
-					"from": "files-on.webp",
-					"file": "files-on.mp4",
+					"file": "files.mp4",
+					"poster": "files.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 370,
-					"bytes": 56431
+					"w": 1280,
+					"h": 800,
+					"bytes": 522928,
+					"posterBytes": 50810
 				}
 			]
 		},
@@ -36,12 +37,13 @@
 			"guide": "files-in-the-results",
 			"media": [
 				{
-					"from": "ref-files.webp",
-					"file": "ref-files.webp",
-					"kind": "shot",
-					"w": 1120,
-					"h": 794,
-					"bytes": 56010
+					"file": "files-line.mp4",
+					"poster": "files-line.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 404784,
+					"posterBytes": 41002
 				}
 			]
 		},
@@ -49,12 +51,13 @@
 			"guide": "only-files-or-one-kind",
 			"media": [
 				{
-					"from": "files-kind.webp",
 					"file": "files-kind.mp4",
+					"poster": "files-kind.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 422,
-					"bytes": 62584
+					"w": 1280,
+					"h": 800,
+					"bytes": 251242,
+					"posterBytes": 38202
 				}
 			]
 		},
@@ -62,12 +65,13 @@
 			"guide": "text-in-scans-and-photos",
 			"media": [
 				{
-					"from": "ocr-setup.webp",
-					"file": "ocr-setup.mp4",
+					"file": "ocr-scans.mp4",
+					"poster": "ocr-scans.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 420,
-					"bytes": 204521
+					"w": 1280,
+					"h": 800,
+					"bytes": 523724,
+					"posterBytes": 58158
 				}
 			]
 		},
@@ -75,12 +79,13 @@
 			"guide": "skipped-files",
 			"media": [
 				{
-					"from": "files-skipped-flow.webp",
-					"file": "files-skipped-flow.mp4",
+					"file": "files-skipped.mp4",
+					"poster": "files-skipped.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 370,
-					"bytes": 81028
+					"w": 1280,
+					"h": 800,
+					"bytes": 146616,
+					"posterBytes": 31922
 				}
 			]
 		},
@@ -88,12 +93,13 @@
 			"guide": "a-file",
 			"media": [
 				{
-					"from": "explain-file.webp",
 					"file": "explain-file.mp4",
+					"poster": "explain-file.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 422,
-					"bytes": 97568
+					"w": 1280,
+					"h": 800,
+					"bytes": 436263,
+					"posterBytes": 42390
 				}
 			]
 		},
@@ -101,12 +107,13 @@
 			"guide": "questions-find-files-too",
 			"media": [
 				{
-					"from": "meaning-files.webp",
 					"file": "meaning-files.mp4",
+					"poster": "meaning-files.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 422,
-					"bytes": 134347
+					"w": 1280,
+					"h": 800,
+					"bytes": 525868,
+					"posterBytes": 54226
 				}
 			]
 		},
@@ -114,12 +121,13 @@
 			"guide": "word-forms",
 			"media": [
 				{
-					"from": "word-forms.webp",
-					"file": "word-forms.mp4",
+					"file": "word-forms-ten.mp4",
+					"poster": "word-forms-ten.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 63360
+					"w": 1280,
+					"h": 800,
+					"bytes": 304037,
+					"posterBytes": 28406
 				}
 			]
 		},
@@ -133,12 +141,13 @@
 			"guide": "report-an-issue",
 			"media": [
 				{
-					"from": "report-window.webp",
 					"file": "report-window.mp4",
+					"poster": "report-window.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 418,
-					"bytes": 47311
+					"w": 1280,
+					"h": 800,
+					"bytes": 154181,
+					"posterBytes": 71240
 				}
 			]
 		},
@@ -146,12 +155,13 @@
 			"guide": "open-on-github",
 			"media": [
 				{
-					"from": "report-github.webp",
 					"file": "report-github.mp4",
+					"poster": "report-github.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 488,
-					"bytes": 37964
+					"w": 1280,
+					"h": 800,
+					"bytes": 230065,
+					"posterBytes": 66664
 				}
 			]
 		},
@@ -159,12 +169,13 @@
 			"guide": "explain-a-search",
 			"media": [
 				{
-					"from": "explain-note.webp",
 					"file": "explain-note.mp4",
+					"poster": "explain-note.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 422,
-					"bytes": 89919
+					"w": 1280,
+					"h": 800,
+					"bytes": 403881,
+					"posterBytes": 40780
 				}
 			]
 		},
@@ -172,12 +183,13 @@
 			"guide": "record-a-trace",
 			"media": [
 				{
-					"from": "trace-record.webp",
 					"file": "trace-record.mp4",
+					"poster": "trace-record.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 418,
-					"bytes": 45897
+					"w": 1280,
+					"h": 800,
+					"bytes": 215628,
+					"posterBytes": 22518
 				}
 			]
 		},
@@ -197,12 +209,13 @@
 			"guide": "answers",
 			"media": [
 				{
-					"from": "answers.webp",
 					"file": "answers.mp4",
+					"poster": "answers.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 120247
+					"w": 1280,
+					"h": 800,
+					"bytes": 460631,
+					"posterBytes": 57642
 				}
 			]
 		},
@@ -210,12 +223,13 @@
 			"guide": "words-meaning-or-both",
 			"media": [
 				{
-					"from": "meaning-switch.webp",
 					"file": "meaning-switch.mp4",
+					"poster": "meaning-switch.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 148862
+					"w": 1280,
+					"h": 800,
+					"bytes": 483477,
+					"posterBytes": 57950
 				}
 			]
 		},
@@ -223,12 +237,13 @@
 			"guide": "several-scopes-in-one-search",
 			"media": [
 				{
-					"from": "scope-several.webp",
 					"file": "scope-several.mp4",
+					"poster": "scope-several.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 103562
+					"w": 1280,
+					"h": 800,
+					"bytes": 394909,
+					"posterBytes": 56118
 				}
 			]
 		},
@@ -236,12 +251,13 @@
 			"guide": "your-keys",
 			"media": [
 				{
-					"from": "your-keys.webp",
 					"file": "your-keys.mp4",
+					"poster": "your-keys.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 370,
-					"bytes": 27668
+					"w": 1280,
+					"h": 800,
+					"bytes": 240722,
+					"posterBytes": 24534
 				}
 			]
 		},
@@ -249,12 +265,13 @@
 			"guide": "long-searches-by-meaning",
 			"media": [
 				{
-					"from": "meaning-long.webp",
 					"file": "meaning-long.mp4",
+					"poster": "meaning-long.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 122420
+					"w": 1280,
+					"h": 800,
+					"bytes": 478343,
+					"posterBytes": 63988
 				}
 			]
 		},
@@ -262,12 +279,13 @@
 			"guide": "copy-a-link-a-url-a-path",
 			"media": [
 				{
-					"from": "copy.webp",
 					"file": "copy.mp4",
+					"poster": "copy.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 362,
-					"bytes": 43642
+					"w": 1280,
+					"h": 800,
+					"bytes": 113032,
+					"posterBytes": 52238
 				}
 			]
 		},
@@ -285,20 +303,22 @@
 			"guide": "search-by-meaning",
 			"media": [
 				{
-					"from": "meaning-on.webp",
 					"file": "meaning-on.mp4",
+					"poster": "meaning-on.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 370,
-					"bytes": 49250
+					"w": 1280,
+					"h": 800,
+					"bytes": 286014,
+					"posterBytes": 43892
 				},
 				{
-					"from": "meaning-question.webp",
 					"file": "meaning-question.mp4",
+					"poster": "meaning-question.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 114444
+					"w": 1280,
+					"h": 800,
+					"bytes": 370199,
+					"posterBytes": 74400
 				}
 			]
 		},
@@ -316,12 +336,13 @@
 			"guide": "the-notes-actions",
 			"media": [
 				{
-					"from": "actions.webp",
 					"file": "actions.mp4",
+					"poster": "actions.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 67027
+					"w": 1280,
+					"h": 800,
+					"bytes": 362261,
+					"posterBytes": 33926
 				}
 			]
 		},
@@ -329,12 +350,13 @@
 			"guide": "obsidians-search-for-its-own-operators",
 			"media": [
 				{
-					"from": "core-search.webp",
 					"file": "core-search.mp4",
+					"poster": "core-search.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 362,
-					"bytes": 79468
+					"w": 1280,
+					"h": 800,
+					"bytes": 289901,
+					"posterBytes": 30246
 				}
 			]
 		}
@@ -344,20 +366,22 @@
 			"guide": "scopes",
 			"media": [
 				{
-					"from": "scope-tab.webp",
 					"file": "scope-tab.mp4",
+					"poster": "scope-tab.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 88856
+					"w": 1280,
+					"h": 800,
+					"bytes": 336762,
+					"posterBytes": 44484
 				},
 				{
-					"from": "scopes-generate.webp",
 					"file": "scopes-generate.mp4",
+					"poster": "scopes-generate.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 370,
-					"bytes": 49831
+					"w": 1280,
+					"h": 800,
+					"bytes": 143304,
+					"posterBytes": 48020
 				}
 			]
 		},
@@ -365,20 +389,22 @@
 			"guide": "filters-and-properties",
 			"media": [
 				{
-					"from": "tags.webp",
 					"file": "tags.mp4",
+					"poster": "tags.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 48888
+					"w": 1280,
+					"h": 800,
+					"bytes": 198067,
+					"posterBytes": 29816
 				},
 				{
-					"from": "autocomplete.webp",
 					"file": "autocomplete.mp4",
+					"poster": "autocomplete.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 73884
+					"w": 1280,
+					"h": 800,
+					"bytes": 304010,
+					"posterBytes": 36692
 				}
 			]
 		},
@@ -386,12 +412,13 @@
 			"guide": "why-a-note-is-in-the-scope",
 			"media": [
 				{
-					"from": "match-reasons.webp",
 					"file": "match-reasons.mp4",
+					"poster": "match-reasons.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 68295
+					"w": 1280,
+					"h": 800,
+					"bytes": 344958,
+					"posterBytes": 39598
 				}
 			]
 		},
@@ -399,12 +426,13 @@
 			"guide": "sort",
 			"media": [
 				{
-					"from": "sort.webp",
 					"file": "sort.mp4",
+					"poster": "sort.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 65184
+					"w": 1280,
+					"h": 800,
+					"bytes": 312747,
+					"posterBytes": 52134
 				}
 			]
 		}
@@ -414,12 +442,13 @@
 			"guide": "ranked-full-text-with-excerpts",
 			"media": [
 				{
-					"from": "full-text.webp",
 					"file": "full-text.mp4",
+					"poster": "full-text.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 80480
+					"w": 1280,
+					"h": 800,
+					"bytes": 304370,
+					"posterBytes": 75234
 				}
 			]
 		},
@@ -427,12 +456,13 @@
 			"guide": "titles-first",
 			"media": [
 				{
-					"from": "grouping.webp",
 					"file": "grouping.mp4",
+					"poster": "grouping.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 39310
+					"w": 1280,
+					"h": 800,
+					"bytes": 263970,
+					"posterBytes": 36312
 				}
 			]
 		},
@@ -440,12 +470,13 @@
 			"guide": "word-forms",
 			"media": [
 				{
-					"from": "word-forms.webp",
 					"file": "word-forms.mp4",
+					"poster": "word-forms.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 63360
+					"w": 1280,
+					"h": 800,
+					"bytes": 256690,
+					"posterBytes": 69220
 				}
 			]
 		},
@@ -453,12 +484,13 @@
 			"guide": "in-note-search",
 			"media": [
 				{
-					"from": "in-note.webp",
 					"file": "in-note.mp4",
+					"poster": "in-note.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 362,
-					"bytes": 62431
+					"w": 1280,
+					"h": 800,
+					"bytes": 280773,
+					"posterBytes": 9712
 				}
 			]
 		},
@@ -466,12 +498,13 @@
 			"guide": "did-you-mean",
 			"media": [
 				{
-					"from": "did-you-mean.webp",
 					"file": "did-you-mean.mp4",
+					"poster": "did-you-mean.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 64203
+					"w": 1280,
+					"h": 800,
+					"bytes": 290076,
+					"posterBytes": 10950
 				}
 			]
 		},
@@ -479,12 +512,13 @@
 			"guide": "the-index",
 			"media": [
 				{
-					"from": "index.webp",
 					"file": "index.mp4",
+					"poster": "index.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 370,
-					"bytes": 45172
+					"w": 1280,
+					"h": 800,
+					"bytes": 156086,
+					"posterBytes": 19780
 				}
 			]
 		}
@@ -494,12 +528,13 @@
 			"guide": "find-by-content",
 			"media": [
 				{
-					"from": "name-typo.webp",
 					"file": "name-typo.mp4",
+					"poster": "name-typo.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 440,
-					"bytes": 66654
+					"w": 1280,
+					"h": 800,
+					"bytes": 386465,
+					"posterBytes": 55782
 				}
 			]
 		},
@@ -507,12 +542,13 @@
 			"guide": "open-with-shift-shift",
 			"media": [
 				{
-					"from": "open.webp",
 					"file": "open.mp4",
+					"poster": "open.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 362,
-					"bytes": 31570
+					"w": 1280,
+					"h": 800,
+					"bytes": 189390,
+					"posterBytes": 47214
 				}
 			]
 		}

@@ -177,17 +177,23 @@ describe("what's new: the real changelog", () => {
 				if (x.guide) expect(anchors.has(x.guide), `${version} ${key}: #${x.guide}`).toBe(true);
 	});
 
-	it("has every recording and screenshot it names, at the size it says, and no other file", () => {
+	it("has every recording, poster and still it names, at the size it says, and no other file", () => {
+		// Re-recorded once the preview marks a PDF page's words again; until then the recording made before.
+		const WAITING = new Set(["files-results.mp4"]);
 		const named = new Set<string>();
 		for (const [version, changes] of Object.entries(extras))
 			for (const [key, x] of Object.entries(changes))
-				for (const m of x.media ?? []) {
+				for (const m of (x.media ?? []) as Array<Media & { poster?: string; posterBytes?: number }>) {
 					named.add(m.file);
 					const where = `${version} ${key}: ${m.file}`;
 					expect(statSync(`docs/media/whats-new/${m.file}`).size, where).toBe(m.bytes);
 					expect(m.file.endsWith(m.kind === "rec" ? ".mp4" : ".webp"), where).toBe(true);
-					expect(m.w, where).toBe(m.kind === "rec" ? 560 : 1120);
-					expect(m.h, where).toBeGreaterThan(0);
+					if (WAITING.has(m.file)) continue;
+					expect([m.w, m.h], where).toEqual([1280, 800]);
+					if (m.kind !== "rec") continue;
+					expect(m.poster, where).toBe(m.file.replace(/\.mp4$/, ".poster.webp"));
+					named.add(m.poster as string);
+					expect(statSync(`docs/media/whats-new/${m.poster}`).size, where).toBe(m.posterBytes);
 				}
 		expect(named.size).toBeGreaterThan(30);
 		const files = readdirSync("docs/media/whats-new").filter((f) => f !== "whats-new.json");
