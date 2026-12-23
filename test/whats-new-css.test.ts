@@ -13,6 +13,8 @@ const rule = (selector: string): string => {
 describe("the list's column, with the row offering What's new", () => {
 	it("goes whole when the explanation takes a narrow window, the row with the list", () => {
 		expect(rule(".jet-modal.is-explaining.is-narrow .jet-lcol")).toMatch(/display:\s*none/);
+		// Without the row there is no column: the list itself goes.
+		expect(rule(".jet-modal.is-explaining.is-narrow .jet-list")).toMatch(/display:\s*none/);
 	});
 
 	it("lets only the list scroll, under the row", () => {

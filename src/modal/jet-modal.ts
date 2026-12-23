@@ -813,8 +813,13 @@ export class JetModal extends Modal {
 		this.line = host.filters ? new ReadoutLine(this.contentEl, this.barEl) : null;
 
 		const body = this.contentEl.createDiv({ cls: "jet-body" });
-		const lcol = body.createDiv({ cls: "jet-lcol" });
-		if (wn) this.drawWhatsNew(lcol, wn);
+		// Only while the row is offered does the list sit in a column under it: any box around the list makes
+		// its layout dearer each time the window opens, so without the row the window is built as it always was.
+		let lcol = body;
+		if (wn) {
+			lcol = body.createDiv({ cls: "jet-lcol" });
+			this.drawWhatsNew(lcol, wn);
+		}
 		this.listEl = lcol.createDiv({ cls: "jet-list", attr: { id: "jet-list", role: "listbox" } });
 		const nth = keys?.nth;
 		this.nth = nth

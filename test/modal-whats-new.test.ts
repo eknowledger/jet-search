@@ -82,11 +82,15 @@ describe("What's new: the row at the top of Jet's list", () => {
 		m.close();
 	});
 
-	it("is not there when the host has no offer", () => {
+	it("is not there when the host has no offer, and the window is built as it always was", () => {
 		const { host } = fakeHost(null);
 		const m = new JetModal(new App() as never, host);
 		m.open();
 		expect($(".jet-wnr")).toBeNull();
+		// No column around the list: a box there makes the list's layout dearer each time the window opens.
+		expect($(".jet-lcol")).toBeNull();
+		expect($(".jet-list")?.parentElement?.hasClass("jet-body")).toBe(true);
+		expect(m.box.view.contentDOM.getAttribute("aria-controls")).toBe("jet-list");
 		m.close();
 	});
 
