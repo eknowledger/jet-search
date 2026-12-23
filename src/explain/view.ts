@@ -1,7 +1,7 @@
 import type { WordFact, WordKind, WordsExplanation } from "../engine/explain";
 import type { MeaningExplanation } from "../meaning/explain";
 import { parseQuery } from "../engine/query";
-import { joinNames, noneHeld } from "../scopes/where";
+import { deletedSaid, joinNames, noneHeld } from "../scopes/where";
 import { filteredNote, filtersAlone } from "./filtered";
 import { NOT_INDEXED_YET, type Recent, recentNote } from "./recent";
 
@@ -76,6 +76,8 @@ export type Context = {
 	either?: Array<Array<{ word: string } | { filter: FilterWords }>>;
 	/** The scope holds no note (several: none is in any of them, or in all of them when joined by "and"). */
 	scopeEmpty?: boolean;
+	/** Scopes joined by "and" that were deleted since the search was set: said after the names. */
+	scopesGone?: number;
 };
 
 export type NoteContext = {
@@ -133,12 +135,12 @@ const fixed = (x: number): string => x.toFixed(2);
 const days = (d: number): string =>
 	d < 1 ? "today" : d < 2 ? "yesterday" : d < 60 ? `${Math.round(d)} days ago` : `${Math.round(d / 30)} months ago`;
 
-/** The scopes searched in, joined the way the list takes them: "Health or Half Marathon", "… and …" for all. */
+/**
+ * The scopes searched in, joined the way the list takes them: "Health or Half Marathon", "… and …" for all, with
+ * the ones deleted from an "and" join said after the names ("Health and a deleted scope").
+ */
 const scopesOf = (c: Context, n: Namer): string =>
-	joinNames(
-		c.scopeNames.map((x) => n.scope(x)),
-		c.all,
-	);
+	joinNames([...c.scopeNames.map((x) => n.scope(x)), ...(c.scopesGone ? [deletedSaid(c.scopesGone)] : [])], c.all);
 
 /** How the search was set, as lines for the report: the vault's own names only through the namer. */
 const setupOf = (c: Context, n: Namer): Array<[string, string]> => [
@@ -290,8 +292,10 @@ const emptyBox = (c: Context, n: Namer): View => {
  */
 const noneListed = (c: Context, n: Namer): string => {
 	const names = c.scopeNames.map((x) => n.scope(x));
-	if (!c.text.trim() && !c.either?.length) return `No word typed: ${noneHeld(names, c.all)}, so nothing is listed.`;
-	return `${noneHeld(names, c.all, true)}, so ${c.all ? "nothing" : "no note"} is listed.`;
+	const gone = c.scopesGone ?? 0;
+	if (!c.text.trim() && !c.either?.length)
+		return `No word typed: ${noneHeld(names, c.all, false, gone)}, so nothing is listed.`;
+	return `${noneHeld(names, c.all, true, gone)}, so ${c.all ? "nothing" : "no note"} is listed.`;
 };
 
 /** The search in a scope that holds no note: nothing was looked for in it, so it says only that, as a search that is fine. */

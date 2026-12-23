@@ -67,7 +67,7 @@ const rig = (
 		excluded: () => over.exclude ?? [],
 		ranks: () => over.ranks ?? null,
 	});
-	return { explainer, asked, ensured: () => ensured };
+	return { explainer, asked, ensured: () => ensured, app };
 };
 
 const req = (over: Partial<ExplainRequest> = {}): ExplainRequest => ({
@@ -199,7 +199,9 @@ describe("the explainer", () => {
 	});
 
 	it("says a recent note of the scope, made since the index was read, is listed as one", async () => {
-		const { explainer } = rig(texts);
+		const { explainer, app } = rig(texts);
+		// In the vault, not yet in the index.
+		app.vault.files.set("Health/New run.md", new TFile("Health/New run.md"));
 		const x = await explainer.run(
 			req({
 				text: "",
@@ -401,6 +403,44 @@ describe("the explainer", () => {
 		expect(both.search.head).toBe(
 			"No word typed: no note is in both Health and Half Marathon, so nothing is listed.",
 		);
+	});
+
+	it("an and search with one of its scopes deleted: says the search as it now is, not that a scope left is empty", async () => {
+		const { explainer } = rig(texts);
+		const run = (text: string, scope: { all: string[] } | string[]) =>
+			explainer.run(
+				req({
+					text,
+					scope,
+					scopeNames: ["Health"],
+					...("all" in scope ? { scopesGone: 1 } : {}),
+					inScope: new Set<string>(),
+				}),
+			);
+		const none = await run("", { all: ["health", "gone"] });
+		expect(none.search.head).toBe(
+			"No word typed: no note is in both Health and a deleted scope, so nothing is listed.",
+		);
+		const typed = await run("walnut", { all: ["health", "gone"] });
+		expect([typed.search.tone, typed.search.head]).toEqual([
+			"ok",
+			"No note is in both Health and a deleted scope, so nothing is listed.",
+		]);
+		expect(typed.lines(true).join("\n")).toContain("Where: in Health and a deleted scope");
+		// Joined by "or": the scope left is said as today.
+		const or = await run("", ["health", "gone"]);
+		expect(or.search.head).toBe("No word typed: Health holds no note, so nothing is listed.");
+		expect(or.lines(true).join("\n")).toContain("Where: in Health");
+	});
+
+	it("a scope whose last note was just deleted, before Jet catches up: it holds no note, words typed or not", async () => {
+		const { explainer } = rig(texts);
+		// The scope still names the note; the vault no longer has it.
+		const run = (text: string) =>
+			explainer.run(req({ text, scope: "hazel", scopeNames: ["Hazel"], inScope: new Set(["Hazel/Gone.md"]) }));
+		expect((await run("")).search.head).toBe("No word typed: Hazel holds no note, so nothing is listed.");
+		const typed = await run("walnut");
+		expect([typed.search.tone, typed.search.head]).toEqual(["ok", "Hazel holds no note, so no note is listed."]);
 	});
 
 	it("says a scope that holds no note holds none, with words typed too", async () => {

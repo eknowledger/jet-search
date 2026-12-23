@@ -25,19 +25,29 @@ const MEMBERS: Record<string, string[]> = {
 	cobalt: ["Cobalt/Glaze.md"],
 	// Its one note was deleted, and the keeper has not caught up yet.
 	hazel: ["Hazel/Gone.md"],
+	// The one note both held was deleted too.
+	moonbridge: ["Shared/Gone.md", "Moonbridge/Plan.md"],
+	nebula: ["Shared/Gone.md"],
 };
+/** Notes the scopes still name that the vault no longer has. */
+const GONE = new Set(["Hazel/Gone.md", "Shared/Gone.md"]);
 const NAMES: Record<string, string> = {
 	wood: "Woodworking",
 	pottery: "Pottery",
 	atlas: "Atlas",
 	cobalt: "Cobalt",
 	hazel: "Hazel",
+	moonbridge: "Moonbridge",
+	nebula: "Nebula",
 };
+
+/** Scopes deleted meanwhile: the keeper no longer names them or keeps their notes. */
+const DELETED = new Set<string>();
 
 const setup = () => {
 	const app = new App();
 	const files = (app.vault as unknown as { files: Map<string, TFile> }).files;
-	for (const p of Object.values(MEMBERS).flat()) if (p !== "Hazel/Gone.md") files.set(p, new TFile(p));
+	for (const p of Object.values(MEMBERS).flat()) if (!GONE.has(p)) files.set(p, new TFile(p));
 	const asked: string[] = [];
 	// The worker finds nothing for the words in any scope; everywhere it counts 12 notes.
 	const client = {
@@ -66,8 +76,9 @@ const setup = () => {
 	data.settings.excerpts = false;
 	const keeper = {
 		ensure: () => {},
-		membersOf: (id: string) => new Set(MEMBERS[id] ?? []),
-		describe: (id: string) => (NAMES[id] ? { name: NAMES[id], create: `Hobbies/${NAMES[id]}` } : null),
+		membersOf: (id: string) => new Set(DELETED.has(id) ? [] : (MEMBERS[id] ?? [])),
+		describe: (id: string) =>
+			NAMES[id] && !DELETED.has(id) ? { name: NAMES[id], create: `Hobbies/${NAMES[id]}` } : null,
 	};
 	// A tag filter keeps the notes tagged #glaze: one in Cobalt, one outside every scope.
 	const filterNotes = { notes: () => new Set(["Cobalt/Glaze.md", "Glaze log.md"]) };
@@ -278,9 +289,64 @@ describe("words typed in a scope with notes, none of them with the words", () =>
 	});
 });
 
+describe("a scope deleted from an and search while its chip is on", () => {
+	afterEach(() => DELETED.clear());
+
+	it("says the search as it now is, the scopes left and the one deleted, not that a scope left holds no note", async () => {
+		DELETED.add("cobalt");
+		for (const words of ["pace", ""])
+			expect(await last(words, { all: ["atlas", "cobalt"] })).toEqual([
+				{ type: "join-empty", names: ["Atlas"], gone: 1 },
+			]);
+		expect(await last("", { all: ["atlas", "cobalt"] }, [{ kind: "tag", tag: "#glaze" }])).toEqual([
+			{ type: "join-empty", names: ["Atlas"], gone: 1 },
+		]);
+		expect(await last("pace", { all: ["atlas", "wood", "cobalt"] })).toEqual([
+			{ type: "join-empty", names: ["Atlas", "Woodworking"], gone: 1 },
+		]);
+	});
+
+	it("a scope deleted on its own, or in an or join, is said as before", async () => {
+		DELETED.add("cobalt");
+		expect(noticeOf(await last("zebra", ["atlas", "cobalt"]))).toEqual({
+			type: "notice",
+			title: "No results for “zebra” in Atlas",
+		});
+		expect(noticeOf(await last("pace", ["wood", "cobalt"]))).toMatchObject({ title: "Woodworking holds no note" });
+		expect(noticeOf(await last("pace", "cobalt"))).toMatchObject({ title: "The chosen scope holds no note" });
+	});
+});
+
+describe("a scope whose last note was just deleted, before Jet catches up", () => {
+	// Hazel still names its one note; the vault no longer has it.
+	const calm = { type: "notice", title: "Hazel holds no note" };
+
+	it("words typed: it holds no note, as with nothing typed, not that nothing was found", async () => {
+		const { s, asked } = setup();
+		const paints: Entry[][] = [];
+		s.list("zebra", (e) => paints.push(e), "hazel");
+		await settle();
+		const e = paints.at(-1) ?? [];
+		expect(noticeOf(e)).toEqual({ ...calm, detail: "Search everywhere, or create the note in it." });
+		expect(cards(e).map((c) => c.split(":")[0])).toEqual(["widen", "create"]);
+		// Nothing more is asked for it than for a scope with no note: no other spelling.
+		expect(asked).toEqual(["query", "count"]);
+	});
+
+	it("filters alone, Title only and by meaning: the same", async () => {
+		expect(await last("", "hazel", [{ kind: "tag", tag: "#glaze" }])).toEqual([calm]);
+		expect(noticeOf(await last("zebra", "hazel", [], { on: false, offered: false, both: true }))).toMatchObject(
+			calm,
+		);
+		expect(noticeOf(await last("zebra", "hazel", [{ kind: "title" }]))).toMatchObject(calm);
+		expect(noticeOf(await last("zebra", "hazel", [], { on: true, offered: false }))).toMatchObject(calm);
+	});
+});
+
 /** The window over the real host and search: what the list draws, typed key by key, pasted at once, or recalled. */
 describe("the window, typed, pasted and recalled", () => {
 	let asked = 0;
+	let request: { scopeNames?: readonly string[]; scopesGone?: number } | null = null;
 	const scope = (id: string): Scope => ({
 		id,
 		name: NAMES[id] ?? id,
@@ -299,14 +365,16 @@ describe("the window, typed, pasted and recalled", () => {
 			all: () => data.scopes,
 			ensure: () => {},
 			count: (id) => MEMBERS[id]?.length ?? 0,
-			membersOf: (id) => new Set(MEMBERS[id] ?? []),
+			membersOf: (id) => new Set(DELETED.has(id) ? [] : (MEMBERS[id] ?? [])),
 			ruleCount: () => 1,
 			edit: () => {},
 			ambiguity: () => null,
 			measure: () => {},
 		};
 		// An explainer that never answers: the window offers Explain, so a nothing-found notice links to it.
-		const explainer = { run: () => (asked++, new Promise(() => {})) } as unknown as Explainer;
+		const explainer = {
+			run: (r: typeof request) => ((request = r), asked++, new Promise(() => {})),
+		} as unknown as Explainer;
 		const host = new JetHost(
 			new App() as never,
 			() => data,
@@ -365,6 +433,41 @@ describe("the window, typed, pasted and recalled", () => {
 	afterEach(() => {
 		document.body.replaceChildren();
 		asked = 0;
+		DELETED.clear();
+	});
+
+	it("an and search, one of its scopes deleted while its chip is on: the search as it now is, typed, pasted and recalled", async () => {
+		const text = "in:Atlas and in:Cobalt zebra ";
+		for (const how of ["typed", "pasted", "recalled"] as const) {
+			const { m, data } = open(
+				how === "recalled" ? { words: "zebra", ids: ["atlas", "cobalt"], join: "and" } : undefined,
+			);
+			if (how === "typed") for (const ch of text) put(m, m.inputEl.value + ch);
+			if (how === "pasted") put(m, text);
+			if (how === "recalled") press(m, "Enter");
+			await settle();
+			// Cobalt is deleted; the list is asked again.
+			DELETED.add("cobalt");
+			data.scopes = data.scopes.filter((s) => s.id !== "cobalt");
+			put(m, m.inputEl.value);
+			await settle();
+			const list = () => document.querySelector(".jet-list")?.textContent ?? "";
+			expect([how, list()]).toEqual([
+				how,
+				"No note is in both Atlas and a deleted scope⌫Notes in eitherWhy? ⌘⇧E",
+			]);
+			// Explain is asked about the same search: Atlas, and one scope deleted.
+			(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press("e", ["Mod", "Shift"]);
+			await settle();
+			expect([how, request?.scopeNames, request?.scopesGone]).toEqual([how, ["Atlas"], 1]);
+			// ⌫ at the start makes it the notes in either: Atlas's, none of them with the words.
+			m.inputEl.setSelectionRange(0, 0);
+			press(m, "Backspace");
+			await settle();
+			expect([how, drawn().title]).toEqual([how, "No results for “zebra” in Atlas"]);
+			document.body.replaceChildren();
+			DELETED.clear();
+		}
 	});
 
 	it("Why? on a scope that holds no note opens the explanation, words typed or not", async () => {
@@ -439,9 +542,25 @@ describe("the window, typed, pasted and recalled", () => {
 			});
 		for (const x of await threeWays(["wood", "pottery"], "", "or"))
 			expect(x).toMatchObject({ icon: "info", title: "No note is in Woodworking or Pottery", why: true });
-		// Its members name a note that is gone: no note is there to list either.
-		for (const x of await threeWays(["hazel"], ""))
-			expect(x).toMatchObject({ icon: "info", title: "Hazel holds no note", why: true });
+		// Its members name a note that is gone: no note is there to list either; the same with words typed or a
+		// filter alone.
+		for (const [words, filters] of [
+			["", []],
+			["zebra", []],
+			["", [{ kind: "tag", tag: "#glaze" }]],
+		] as Array<[string, Filter[]]>)
+			for (const x of await threeWays(["hazel"], words, undefined, filters))
+				expect([words, x]).toMatchObject([words, { icon: "info", title: "Hazel holds no note", why: true }]);
+	});
+
+	it("scopes joined by and whose one shared note was just deleted: no note is in both, typed, pasted and recalled", async () => {
+		for (const words of ["", "zebra"])
+			for (const x of await threeWays(["moonbridge", "nebula"], words, "and"))
+				expect([words, x.how, x.list]).toEqual([
+					words,
+					x.how,
+					"No note is in both Moonbridge and Nebula⌫Notes in eitherWhy? ⌘⇧E",
+				]);
 	});
 
 	it("a filter alone in a scope with notes, none of them kept: no notes match these filters, as before, calm", async () => {

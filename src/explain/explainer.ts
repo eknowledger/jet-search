@@ -5,7 +5,7 @@ import { type Filter, filterLabel } from "../filters/filter";
 import { excluder } from "../index/gather";
 import type { Progress } from "../index/feeder";
 import { filterPhrases, quotedPhrases } from "../rank";
-import { whereAll, whereIds, wireScope, type Where } from "../scopes/where";
+import { holdsNote, whereAll, whereIds, wireScope, type Where } from "../scopes/where";
 import type { JetClient } from "../worker/jet-client";
 import type { EitherWire, ExplainReply } from "../worker/protocol";
 import { hasWords } from "../filters/either";
@@ -41,6 +41,8 @@ export type ExplainRequest = {
 	scope?: Where;
 	/** The names of the scopes searched in. */
 	scopeNames?: readonly string[];
+	/** The scopes of an "and" join deleted since the search was set (`goneFrom`). */
+	scopesGone?: number;
 	filters: readonly Filter[];
 	/** The sort's name as the window shows it, and whether it is by relevance. */
 	sort: string;
@@ -137,8 +139,12 @@ export class Explainer {
 			byRelevance: req.byRelevance,
 			limit: LIMIT,
 			building: this.d.progress(),
-			// The notes the scope keeps, as joined: none, so nothing typed lists nothing.
-			...(req.inScope?.size === 0 ? { scopeEmpty: true } : {}),
+			// The notes the scope keeps, as joined: none (or none the vault still has), so nothing typed lists nothing.
+			...(req.inScope && !holdsNote(req.inScope, (p) => !!this.d.app.vault.getFileByPath(p))
+				? { scopeEmpty: true }
+				: {}),
+			// Scopes deleted from an "and" join: the names are only of those left.
+			...(req.scopesGone ? { scopesGone: req.scopesGone } : {}),
 			// The chips with a word, as the search sent them (a chip of filters only narrowed).
 			...(req.filters.some(hasWords)
 				? {

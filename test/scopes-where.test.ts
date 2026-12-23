@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { joinNames, noneHeld, noneHeldSaid, notesIn, whereAll, whereIds, wireScope } from "../src/scopes/where";
+import {
+	goneFrom,
+	holdsNote,
+	joinNames,
+	noneHeld,
+	noneHeldSaid,
+	notesIn,
+	whereAll,
+	whereIds,
+	wireScope,
+} from "../src/scopes/where";
 
 const members: Record<string, Set<string>> = {
 	home: new Set(["a.md", "b.md"]),
@@ -27,6 +37,31 @@ describe("where a search runs", () => {
 		expect(joinNames(["Home"])).toBe("Home");
 	});
 
+	it("knows a scope holds a note only while the vault still has one, looking no further than the first", () => {
+		const looked: string[] = [];
+		const exists = (p: string) => (looked.push(p), p !== "Hazel/Gone.md");
+		expect(holdsNote(new Set(["Hazel/Gone.md"]), exists)).toBe(false);
+		expect(holdsNote(new Set<string>(), exists)).toBe(false);
+		looked.length = 0;
+		expect(holdsNote(new Set(["Atlas/Maps.md", "Atlas/Pace notes.md"]), exists)).toBe(true);
+		expect(looked).toEqual(["Atlas/Maps.md"]);
+		expect(holdsNote(new Set(["Hazel/Gone.md", "Atlas/Maps.md"]), exists)).toBe(true);
+	});
+
+	it("counts the scopes of an and join deleted meanwhile, once each, only while one is left to name", () => {
+		const named = (id: string) => id !== "gone" && id !== "gone2";
+		expect(goneFrom({ all: ["atlas", "gone"] }, named)).toBe(1);
+		expect(goneFrom({ all: ["atlas", "gone", "gone2"] }, named)).toBe(2);
+		// The same scope twice is one scope.
+		expect(goneFrom({ all: ["atlas", "gone", "gone"] }, named)).toBe(1);
+		// Joined by "or", or alone: a scope gone is left out, as before; none left to name: the chosen scope.
+		expect(goneFrom(["atlas", "gone"], named)).toBe(0);
+		expect(goneFrom("gone", named)).toBe(0);
+		expect(goneFrom({ all: ["gone", "gone2"] }, named)).toBe(0);
+		expect(goneFrom({ all: ["atlas", "cobalt"] }, named)).toBe(0);
+		expect(goneFrom(undefined, named)).toBe(0);
+	});
+
 	it("says a scope holds no note, or that no note is in any or all of several, as the window names them", () => {
 		expect(noneHeld(["Woodworking"])).toBe("Woodworking holds no note");
 		expect(noneHeld(["Woodworking", "Pottery"])).toBe("no note is in Woodworking or Pottery");
@@ -40,6 +75,18 @@ describe("where a search runs", () => {
 		// No name to say (a scope gone meanwhile): the chosen scope.
 		expect(noneHeld([])).toBe("the chosen scope holds no note");
 		expect(noneHeld([], false, true)).toBe("The chosen scope holds no note");
+		// Scopes joined by "and" that were deleted meanwhile: said as such, not left out (no note is in them).
+		expect(noneHeld(["Atlas"], true, true, 1)).toBe("No note is in both Atlas and a deleted scope");
+		expect(noneHeld(["Atlas", "Cobalt"], true, true, 1)).toBe(
+			"No note is in all of Atlas, Cobalt and a deleted scope",
+		);
+		expect(noneHeld(["Atlas"], true, false, 2)).toBe("no note is in all of Atlas and 2 deleted scopes");
+		expect(noneHeldSaid(["Atlas"], true, true, 1)).toEqual([
+			"No note is in both ",
+			{ name: "Atlas" },
+			" and ",
+			"a deleted scope",
+		]);
 		// In pieces, the names apart (the window marks them).
 		expect(noneHeldSaid(["Atlas", "Cobalt", "Hazel"], true, true)).toEqual([
 			"No note is in all of ",

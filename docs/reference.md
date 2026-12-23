@@ -550,7 +550,7 @@ With a scope and nothing typed, *This note* says the selected note is one of the
 
 With only filters and nothing typed, *This note* says *Listed: this filter keeps it.* (*these filters keep it* for several; *Listed: it is in Health, and this filter keeps it.* with a scope), then the order: *No word typed: with no word to rank by, the ones edited last come first.*, or the order chosen. Title only on beside the filters says the same, as the list is the same.
 
-In a scope that holds no note, *The search* says so in the ok tone, not as a warning, whatever is typed: *No word typed: Woodworking holds no note, so nothing is listed.* with nothing typed, *Woodworking holds no note, so no note is listed.* with words (the files its folders hold may still be listed). Scopes joined by *and* with no note in all of them say what the list says: *No note is in both Home and Cooking, so nothing is listed.* A scope that holds notes, none of them with the words, still says *No note holds these words.* The list says the same as the tab: *Woodworking holds no note*.
+In a scope that holds no note, *The search* says so in the ok tone, not as a warning, whatever is typed: *No word typed: Woodworking holds no note, so nothing is listed.* with nothing typed, *Woodworking holds no note, so no note is listed.* with words (the files its folders hold may still be listed). Scopes joined by *and* with no note in all of them say what the list says: *No note is in both Home and Cooking, so nothing is listed.*, and *No note is in both Home and a deleted scope, so nothing is listed.* with one of them deleted (*Where* says *in Home and a deleted scope*). A scope that holds notes, none of them with the words, still says *No note holds these words.* The list says the same as the tab: *Woodworking holds no note*.
 
 A word that found nothing and was searched with another first letter reads *bitchen → kitchen*. *The search* tab says *bitchen found nothing as typed, so its first letter was tried: kitchen.*
 
@@ -752,7 +752,7 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 - **The offer**: Tab adds the scope, Shift + Tab searches it alone.
 - **Two names at once**: `Health or Half Marathon`, with a scope on or not, offers both; Tab adds them, and the word between them joins every scope.
 - **Where from**: *in Health and Half Marathon*, only the notes in both.
-- **None in both**: the list says *No note is in both Home and Cooking*, calm, with *Why?*; Backspace makes it the notes in either.
+- **None in both**: the list says *No note is in both Home and Cooking*, calm, with *Why?*; Backspace makes it the notes in either. A scope deleted while its chip is on stays in the search, as *a deleted scope*: *No note is in both Home and a deleted scope*.
 
 ### A misspelt key
 
