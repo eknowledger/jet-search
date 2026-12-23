@@ -3074,7 +3074,9 @@ table.jet-set-keys {
 
 /* Preview off, or too narrow for two panes: help takes the list's place, and ‹ Results goes back. */
 .jet-modal.is-helping.is-narrow .jet-list,
-.jet-modal.is-helping.is-preview-off .jet-list {
+.jet-modal.is-helping.is-preview-off .jet-list,
+.jet-modal.is-helping.is-narrow .jet-lcol,
+.jet-modal.is-helping.is-preview-off .jet-lcol {
 	display: none;
 }
 

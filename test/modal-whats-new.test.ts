@@ -82,6 +82,50 @@ describe("What's new: the row at the top of Jet's list", () => {
 		m.close();
 	});
 
+	it("puts the list in a column under the row while the row is offered", () => {
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		const col = $(".jet-lcol");
+		expect(col?.parentElement?.hasClass("jet-body")).toBe(true);
+		expect(col?.querySelector(".jet-wnr")).not.toBeNull();
+		expect($(".jet-list")?.parentElement).toBe(col);
+		m.close();
+	});
+
+	it("says what Esc does while the row is chosen: close the window, or clear what is typed", () => {
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		press(m, "ArrowUp");
+		expect(footer()).toContain("EscClose");
+		press(m, "ArrowDown");
+		type(m, "kitchen");
+		press(m, "ArrowUp");
+		expect(footer()).toContain("EscClear");
+		m.close();
+	});
+
+	it("says Esc closes help while help is open, and keeps help's own entry in the footer", () => {
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, {
+			...host,
+			help: { property: () => "status", known: () => false, scopes: () => [], tip: () => true, tab: "words" },
+		});
+		m.open();
+		const plain = footer();
+		m.tapped("Control");
+		// Typing gives the keys back to the box, help still open; ↑ then reaches the row.
+		type(m, "kitchen");
+		press(m, "ArrowUp");
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(true);
+		expect(footer()).toContain("EscClose help");
+		// Help's own entry, as help writes it while it is open.
+		expect(footer()).toContain("⌃Close help");
+		expect(plain).toContain("Help");
+		m.close();
+	});
+
 	it("is not there when the host has no offer, and the window is built as it always was", () => {
 		const { host } = fakeHost(null);
 		const m = new JetModal(new App() as never, host);

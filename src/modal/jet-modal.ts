@@ -2563,15 +2563,23 @@ export class JetModal extends Modal {
 			return;
 		}
 		if (this.wnSelected && !this.ac && !this.actPanel) {
+			// What Esc does now, as its handler decides: help first, then the search, then the window.
+			const esc = this.help?.shown
+				? "Close help"
+				: !this.behind.size && (this.box.text || this.chip)
+					? "Clear"
+					: "Close";
 			const hints: Array<[string, string]> = [
 				[this.lab("open"), "What's new"],
 				["↑↓", "Choose"],
-				["Esc", "Close"],
+				["Esc", esc],
 			];
-			const sig = hints.map((h) => h.join("\u0000")).join("\u0001");
+			const entry = this.help?.entry();
+			let sig = hints.map((h) => h.join("\u0000")).join("\u0001");
+			if (entry) sig += `\u0001${entry[0]}\u0000${entry[1]}`;
 			if (sig === this.footSig) return;
 			this.footSig = sig;
-			this.showHints(hints, true);
+			this.showHints(hints, true, entry);
 			return;
 		}
 		if (this.explainPane?.shown && !this.ac && !this.actPanel) {

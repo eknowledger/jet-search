@@ -17,6 +17,13 @@ describe("the list's column, with the row offering What's new", () => {
 		expect(rule(".jet-modal.is-explaining.is-narrow .jet-list")).toMatch(/display:\s*none/);
 	});
 
+	it("goes whole when help takes the list's place, the row with the list", () => {
+		for (const at of [".jet-modal.is-helping.is-narrow", ".jet-modal.is-helping.is-preview-off"]) {
+			expect(rule(`${at} .jet-list`), at).toMatch(/display:\s*none/);
+			expect(rule(`${at} .jet-lcol`), at).toMatch(/display:\s*none/);
+		}
+	});
+
 	it("lets only the list scroll, under the row", () => {
 		expect(rule(".jet-lcol")).toMatch(/flex-direction:\s*column/);
 		expect(rule(".jet-list")).toMatch(/overflow-y:\s*auto/);
