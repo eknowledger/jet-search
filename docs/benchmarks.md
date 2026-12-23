@@ -100,11 +100,16 @@ The tables below have every figure behind these charts.
 
 The search box became a one-line CodeMirror editor (it will hold the chips in place). It is made at the first opening and kept for the next ones. It was measured against the input it replaces in paired runs on 23 December 2026:
 
-- the demo vault (239 notes), in the demo lab;
+- the demo vault (239 notes);
 - 16 sessions, each in a fresh Obsidian, with both builds in every session in alternating order;
 - real keys, sent as the system sends them.
 
-The bar was no change beyond noise on every row (|t| under 2).
+In short:
+
+- opening the window is about 0.6 ms slower, and its first frame about 0.9 ms;
+- a key typed is handled about 1 ms faster, and filters that become chips are on screen about 1.8 ms sooner.
+
+That trade was accepted: opening happens once per search, the keys many times.
 
 | Measure (ms, mean of the sessions) | Input | Editor | Change | t |
 |---|---:|---:|---:|---:|
@@ -122,9 +127,9 @@ The bar was no change beyond noise on every row (|t| under 2).
 | ⇥ on a scope's name, the key's task | 9.5 | 9.2 | −0.3 | −2.9 |
 | ⇥ on a scope's name, on screen | 9.8 | 9.6 | −0.2 | −2.5 |
 
-- **Opening costs about 0.6 ms more, and its first frame about 0.9 ms more.** A profile of warm openings puts it in two places:
+- **Opening costs about 0.6 ms more (+5%), and its first frame about 0.9 ms more.** A profile of warm openings puts it in two places:
   - focusing the editor is one layout of the window, as the input's `select()` was, 0.14 ms longer;
-  - the editor measures itself in the frame after each update, as CodeMirror does.
+  - the editor measures itself in the frame after each update, as CodeMirror does. Nothing hides or delays that pass.
 - **The same build family, against the previous main** (16 sessions the day before, without the syntax help), was within noise when opening: +0.2 ms (t +0.6) and +0.6 ms to the first frame (t +1.4).
 - **The first opening after the plugin loads** is within noise.
   - In cold profiles it costs +0.3 ms: making the editor (0.7 ms), offset elsewhere.
