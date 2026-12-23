@@ -12,7 +12,8 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 import type { ReaderContext } from "../query/read";
 import type { Read } from "../query/types";
 import { boxChips, type ChipFace, setFace } from "./box-chips";
-import { finishPiece, reading, setReader, written } from "./box-read";
+import type { Edit } from "../query/edit";
+import { byJet, finishPiece, reading, setReader, written } from "./box-read";
 
 /** What the window hears from the box. */
 export type BoxEvents = {
@@ -227,7 +228,7 @@ export class SearchBox {
 		// Undo of a deletion selects the text it brought back, as the input did (not a step of its own).
 		const back = trs.length === 1 && trs[0] ? restored(trs[0]) : null;
 		if (back) view.dispatch({ selection: back, annotations: Transaction.addToHistory.of(false) });
-		if (trs.some((t) => t.docChanged && !t.annotation(written))) this.on.edited();
+		if (trs.some((t) => t.docChanged && !t.annotation(written) && !t.annotation(byJet))) this.on.edited();
 		else if (view.state.selection.main.from !== was && trs.some((t) => t.selection && t.isUserEvent("select")))
 			this.on.moved();
 	}
@@ -291,6 +292,22 @@ export class SearchBox {
 		});
 		// Undo starts again from the written text, as it does in an input.
 		this.view.dispatch([write, write.state.update({ effects: this.undo.reconfigure(undoSteps()) })]);
+	}
+
+	/**
+	 * An edit the window makes: a button, the value list, a chip's ×, a recent search. It is an undo step as your
+	 * edits are, its pieces are finished at once, and it is not heard as typing (the window searches itself). The
+	 * caret goes to `caret`, or to the end of what was written.
+	 */
+	edit(e: Edit, caret?: number): void {
+		const insert = e.insert.replace(/[\r\n]/gu, "");
+		const at = caret ?? e.from + insert.length;
+		this.view.dispatch({
+			changes: { from: e.from, to: e.to, insert },
+			selection: { anchor: Math.min(at, this.view.state.doc.length - (e.to - e.from) + insert.length) },
+			scrollIntoView: true,
+			annotations: byJet.of(true),
+		});
 	}
 
 	/** The selection from `anchor` to `head` (a caret when they are the same). */

@@ -30,6 +30,12 @@ const readText = (doc: string, ctx: ReaderContext | null, open: Span | null): Re
 /** Text the window wrote, as a script sets an input's value: no edit is heard, and its pieces are finished. */
 export const written = Annotation.define<true>();
 
+/**
+ * An edit the window makes (a button, the value list, a chip's ×, a recent search): an undo step like yours, not
+ * heard as typing, and its pieces finished at once.
+ */
+export const byJet = Annotation.define<true>();
+
 /** What the box's text reads as. */
 export const reading = StateField.define<Reading>({
 	create: () => ({ ctx: null, open: null, read: null }),
@@ -42,7 +48,7 @@ export const reading = StateField.define<Reading>({
 		}
 		const head = tr.state.selection.main.head;
 		let open: Span | null;
-		if (finish || tr.annotation(written)) open = null;
+		if (finish || tr.annotation(written) || tr.annotation(byJet)) open = null;
 		else if (typed(tr)) open = { from: head, to: head };
 		else if (v.open && tr.selection) open = null;
 		else if (v.open && tr.docChanged) {

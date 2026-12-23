@@ -63,6 +63,12 @@ describe("the box reads its text", () => {
 		expect(pieces(box.read)).toEqual(["#home"]);
 	});
 
+	it("an edit the window makes is finished at once, even at the caret", () => {
+		const box = make();
+		box.edit({ from: 0, to: 0, insert: "tiles #home" });
+		expect(pieces(box.read)).toEqual(["#home"]);
+	});
+
 	it("reads again when what it knows changes, without an edit", () => {
 		const box = make();
 		box.setText("status:draft tiles");

@@ -435,3 +435,24 @@ describe("undo by edit, as the input in this window did", () => {
 		expect(steps(box)).toEqual(["abtilesc", "abtiles", "ab", "a", ""]);
 	});
 });
+
+describe("edits the window makes", () => {
+	it("are undo steps of their own, not heard as typing, the caret after what was written", () => {
+		const { box, heard } = make();
+		typeIn(box, "kitchen");
+		heard.length = 0;
+		box.edit({ from: 7, to: 7, insert: " #home " });
+		expect(box.text).toBe("kitchen #home ");
+		expect(box.from).toBe(14);
+		expect(heard).toEqual([]);
+		expect(undo(box.view)).toBe(true);
+		expect(box.text).toBe("kitchen");
+	});
+
+	it("put the caret where asked", () => {
+		const { box } = make();
+		box.setText("kitchen tiles");
+		box.edit({ from: 0, to: 7, insert: "bath" }, 2);
+		expect([box.text, box.from]).toEqual(["bath tiles", 2]);
+	});
+});
