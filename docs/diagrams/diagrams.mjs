@@ -76,7 +76,7 @@ const keystroke = diagram("keystroke", { width: 1600, height: 900, seed: 5 }, [
 	group("g-work", { label: "Notes worker", around: ["router", "engine"], pad: 26 }),
 	group("g-doc", { label: "Doc worker", around: ["drouter", "fengine"], pad: 26 }),
 
-	box("input", { x: KX[0], y: 120, w: 170, h: 84, title: "Key", sub: ["input event"], rounded: true }),
+	box("input", { x: KX[0], y: 120, w: 170, h: 84, title: "Key", sub: ["the box's edit"], rounded: true }),
 	box("refresh", { x: KX[1], y: 120, w: 170, h: 84, title: "refresh", sub: ["chips, scope, seq"] }),
 	box("fsearch", { x: KX[2], y: 120, w: 170, h: 84, title: "Files search", sub: ["files, then notes"], accent: true }),
 	box("list", { x: KX[3], y: 120, w: 170, h: 84, title: "Search.list", sub: ["starts both tiers"], accent: true }),
