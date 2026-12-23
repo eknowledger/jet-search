@@ -59,6 +59,8 @@ export class WhatsNewModal extends Modal {
 	private readonly urls = new Map<string, string>();
 	/** The releases whose files were asked for. */
 	private readonly fetched = new Set<number>();
+	/** The file shown at the size of Obsidian's window, while it is. */
+	private big: HTMLElement | null = null;
 	private reduce = false;
 	private motion: MediaQueryList | null = null;
 	private offMedia: (() => void) | null = null;
@@ -164,7 +166,8 @@ export class WhatsNewModal extends Modal {
 		for (const k of (scope.keys ?? []).filter((k) => k.key === "Escape")) scope.unregister(k);
 		this.scope.register([], "Escape", (e) => {
 			if (e.isComposing) return;
-			if (this.mapOpen) this.closeMap(this.mapBtn);
+			if (this.big) this.closeBig();
+			else if (this.mapOpen) this.closeMap(this.mapBtn);
 			else this.close();
 			return false;
 		});
@@ -196,6 +199,8 @@ export class WhatsNewModal extends Modal {
 		this.motion?.removeEventListener?.("change", this.onMotion);
 		this.offMedia?.();
 		this.media?.close();
+		this.big?.remove();
+		this.big = null;
 		this.contentEl.empty();
 		for (const u of this.urls.values()) URL.revokeObjectURL(u);
 		this.urls.clear();
@@ -265,6 +270,11 @@ export class WhatsNewModal extends Modal {
 	private step(d: number): void {
 		const to = this.order[this.order.indexOf(this.shown) + d];
 		if (to) this.show(to, true);
+		// Enlarged, it stays so on the next change's file, and goes back to the window at a change without one.
+		if (this.big) {
+			if (this.current()?.media) this.drawBig();
+			else this.closeBig();
+		}
 	}
 
 	private drawNav(): void {
@@ -442,7 +452,24 @@ export class WhatsNewModal extends Modal {
 	private onKey(e: KeyboardEvent): void {
 		// A key with Ctrl, ⌘ or Alt is not the window's; nor is a key the map took.
 		if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
-		if (e.key === "l" || e.key === "L") {
+		const k = e.key;
+		// Space is a button's own while it has the keys.
+		const onButton = (e.target as HTMLElement | null)?.closest?.("button, a, input") != null;
+		if (this.big) {
+			if (k === "f" || k === "F") this.closeBig();
+			else if (k === " " && !onButton) this.togglePlay();
+			else if (k === "ArrowRight" || k === "ArrowLeft") this.step(k === "ArrowRight" ? 1 : -1);
+			else return;
+			e.preventDefault();
+			return;
+		}
+		if ((k === "f" || k === "F") && !this.mapOpen) {
+			e.preventDefault();
+			this.openBig();
+		} else if (k === " " && !onButton && !this.mapOpen) {
+			e.preventDefault();
+			this.togglePlay();
+		} else if (k === "l" || k === "L") {
 			e.preventDefault();
 			this.toggleMap();
 		} else if (this.mapOpen) return;
@@ -548,7 +575,7 @@ export class WhatsNewModal extends Modal {
 			: null;
 		box.empty();
 		const frame = box.createDiv({ cls: "jet-wn-frame" });
-		frame.setCssProps({ "--jet-wn-ratio": `${m.w} / ${m.h}` });
+		frame.setCssProps({ "--jet-wn-ratio": `${m.w} / ${m.h}`, "--jet-wn-ar": String(m.w / m.h) });
 		const state = this.media.state(version, m);
 		const blob = this.media.blob(version, m);
 		const id = `${version}/${m.file}`;
@@ -571,7 +598,7 @@ export class WhatsNewModal extends Modal {
 				if (!playing) {
 					const big = frame.createEl("button", {
 						cls: "jet-wn-play",
-						attr: { "aria-label": "Play the recording", "data-k": "big" },
+						attr: { "aria-label": "Play the recording", "data-k": "play" },
 					});
 					setIcon(big, "play");
 					big.addEventListener("click", () => this.setPlay(id, true));
@@ -595,20 +622,11 @@ export class WhatsNewModal extends Modal {
 			ph.createSpan({ cls: "jet-wn-bar" });
 			ph.createSpan({ text: "Loading…" });
 		}
-		const cap = box.createDiv({ cls: "jet-wn-cap" });
-		if (m.kind === "rec" && state === "loaded") {
-			const t = cap.createEl("button", {
-				cls: "jet-wn-ic",
-				attr: { "aria-label": `${playing ? "Pause" : "Play"} the recording`, "data-k": "toggle" },
-			});
-			setIcon(t, playing ? "pause" : "play");
-			t.addEventListener("click", () => this.setPlay(id, !(this.play.get(id) ?? !this.reduce)));
-		}
-		cap.createEl("b", { cls: "jet-wn-what", text: what(m) });
-		cap.createSpan({ cls: "jet-wn-sz", text: sizeText(m.bytes) });
+		// Its buttons over it: the pager, Pause, Enlarge.
+		const ctl = frame.createDiv({ cls: "jet-wn-ctl" });
 		const n = change.media?.length ?? 0;
 		if (n > 1) {
-			const pager = cap.createSpan({ cls: "jet-wn-pager" });
+			const pager = ctl.createSpan({ cls: "jet-wn-pager" });
 			const go = (d: number): void => {
 				this.page.set(this.shown, at + d);
 				this.drawMedia();
@@ -629,6 +647,33 @@ export class WhatsNewModal extends Modal {
 			next.disabled = at === n - 1;
 			next.addEventListener("click", () => go(1));
 		}
+		if (state === "loaded") {
+			if (m.kind === "rec") {
+				const t = ctl.createEl("button", {
+					cls: "jet-wn-ic",
+					attr: {
+						"aria-label": `${playing ? "Pause" : "Play"} the recording`,
+						"aria-keyshortcuts": "Space",
+						"data-k": "toggle",
+					},
+				});
+				setIcon(t, playing ? "pause" : "play");
+				t.addEventListener("click", () => this.togglePlay());
+			}
+			const big = ctl.createEl("button", {
+				cls: "jet-wn-ic jet-wn-en",
+				attr: {
+					"aria-label": `Enlarge the ${what(m).toLowerCase()}`,
+					"aria-keyshortcuts": "F",
+					"data-k": "big",
+				},
+			});
+			setIcon(big.createSpan({ cls: "jet-wn-eni" }), "maximize");
+			big.createSpan({ cls: "jet-wn-enl", text: "Enlarge" });
+			big.createEl("kbd", { cls: "jet-wn-kbd", text: "F" });
+			big.addEventListener("click", () => this.openBig());
+		}
+		if (!ctl.childElementCount) ctl.remove();
 		if (was) {
 			// The same button, or the pager's other one at an end, or else the change itself (Retry has gone).
 			const same = box.querySelector<HTMLButtonElement>(`[data-k="${was}"]`);
@@ -643,21 +688,100 @@ export class WhatsNewModal extends Modal {
 		}
 	}
 
-	/** Play or pause the recording shown, where it is: a pause holds its frame. */
+	/** Play or pause the recording shown (and its enlarged copy), where it is: a pause holds its frame. */
 	private setPlay(id: string, on: boolean): void {
 		this.play.set(id, on);
 		const box = this.pane.querySelector<HTMLElement>(".jet-wn-media");
-		const v = box?.querySelector<HTMLVideoElement>("video");
-		if (!box || !v) return;
-		if (on) {
-			box.querySelector(".jet-wn-play")?.remove();
-			void v.play?.()?.catch?.(() => {});
-		} else v.pause?.();
-		const t = box.querySelector<HTMLElement>('[data-k="toggle"]');
+		const vs = [box?.querySelector<HTMLVideoElement>("video"), this.big?.querySelector<HTMLVideoElement>("video")];
+		for (const v of vs) {
+			if (!v) continue;
+			if (on) void v.play?.()?.catch?.(() => {});
+			else v.pause?.();
+		}
+		if (on) box?.querySelector(".jet-wn-play")?.remove();
+		const t = box?.querySelector<HTMLElement>('[data-k="toggle"]');
 		if (t) {
 			setIcon(t, on ? "pause" : "play");
 			t.setAttr("aria-label", `${on ? "Pause" : "Play"} the recording`);
-			t.focus();
+			if (!this.big) t.focus();
 		}
+		const bp = this.big?.querySelector<HTMLElement>(".jet-wn-bp");
+		if (bp) bp.setText(on ? "Pause" : "Play");
+	}
+
+	/** Space, or the button: the recording shown plays or pauses. */
+	private togglePlay(): void {
+		const now = this.current();
+		const m = now?.media;
+		if (!now || m?.kind !== "rec" || this.media?.state(now.version, m) !== "loaded") return;
+		const id = `${now.version}/${m.file}`;
+		this.setPlay(id, !(this.play.get(id) ?? !this.reduce));
+	}
+
+	/** The file shown, at the size of Obsidian's window (F or Enlarge). */
+	private openBig(): void {
+		const now = this.current();
+		if (!now?.media || this.media?.state(now.version, now.media) !== "loaded") return;
+		this.big = this.modalEl.createDiv({ cls: "jet-wn-big", attr: { role: "dialog", "aria-modal": "true" } });
+		this.drawBig();
+	}
+
+	private drawBig(): void {
+		const big = this.big;
+		const now = this.current();
+		const m = now?.media;
+		if (!big || !now || !m) return;
+		const small = this.pane.querySelector<HTMLVideoElement>(".jet-wn-frame video");
+		big.empty();
+		big.setAttr("aria-label", `${what(m)}: ${now.change.name}, enlarged`);
+		const top = big.createDiv({ cls: "jet-wn-bt" });
+		top.createEl("b", { cls: "jet-wn-bn", text: now.change.name });
+		top.createSpan({ cls: "jet-wn-bw", text: this.whereEl.textContent ?? "" });
+		const x = top.createEl("button", { cls: "jet-wn-bx", attr: { "aria-label": "Back to What's new" } });
+		x.createEl("kbd", { cls: "jet-wn-kbd", text: "Esc" });
+		x.createSpan({ text: "Back to What's new" });
+		setIcon(x.createSpan({ cls: "jet-wn-bxi" }), "x");
+		x.addEventListener("click", () => this.closeBig());
+		const at = big.createDiv({ cls: "jet-wn-bm" });
+		const id = `${now.version}/${m.file}`;
+		const blob = this.media?.blob(now.version, m);
+		let url = this.urls.get(id);
+		if (!url && blob) {
+			url = URL.createObjectURL(blob);
+			this.urls.set(id, url);
+		}
+		const playing = m.kind === "rec" && (this.play.get(id) ?? !this.reduce);
+		if (!url) at.createSpan({ cls: "jet-wn-ph-t", text: "Loading…" });
+		else if (m.kind === "rec") {
+			const v = at.createEl("video", {
+				cls: "jet-wn-bv",
+				attr: { src: url, "aria-label": `${what(m)}: ${now.change.name}`, playsinline: "" },
+			});
+			v.muted = true;
+			v.loop = true;
+			v.playsInline = true;
+			v.autoplay = playing;
+			if (small) v.currentTime = small.currentTime;
+		} else at.createEl("img", { cls: "jet-wn-bv", attr: { src: url, alt: `${what(m)}: ${now.change.name}` } });
+		const keys = big.createDiv({ cls: "jet-wn-bk" });
+		const hint = (k: string, what: string, cls = ""): void => {
+			const s = keys.createSpan({ cls: "jet-wn-key" });
+			s.createEl("kbd", { cls: "jet-wn-kbd", text: k });
+			s.createSpan({ cls, text: what });
+		};
+		if (m.kind === "rec") hint("Space", playing ? "Pause" : "Play", "jet-wn-bp");
+		hint("← →", "Previous / next change");
+		hint("F", "Back to the window");
+		x.focus();
+	}
+
+	/** Back to the window, the recording where the enlarged one was. */
+	private closeBig(): void {
+		const bv = this.big?.querySelector<HTMLVideoElement>("video");
+		const small = this.pane.querySelector<HTMLVideoElement>(".jet-wn-frame video");
+		if (bv && small) small.currentTime = bv.currentTime;
+		this.big?.remove();
+		this.big = null;
+		(this.pane.querySelector<HTMLElement>('[data-k="big"]') ?? this.pane).focus();
 	}
 }

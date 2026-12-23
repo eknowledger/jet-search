@@ -151,7 +151,9 @@ describe("What's new: recordings and screenshots", () => {
 		const frame = pane.querySelector<HTMLElement>(".jet-wn-frame");
 		expect(frame?.style.getPropertyValue("--jet-wn-ratio")).toBe("560 / 362");
 		expect(pane.querySelector(".jet-wn-ph")?.getAttribute("aria-label")).toBe("Recording, 87 KB, loading");
-		expect(pane.querySelector(".jet-wn-cap")?.textContent).toBe("Recording87 KB1 of 2");
+		// Its buttons are over it, from the first: the pager now, Pause and Enlarge once it lands.
+		expect(pane.querySelector(".jet-wn-frame .jet-wn-ctl")?.textContent).toBe("1 of 2");
+		expect(pane.querySelector(".jet-wn-sz")).toBeNull();
 	});
 
 	it("puts the recording in its place when it lands: muted, looping, playing", async () => {
@@ -218,7 +220,7 @@ describe("What's new: recordings and screenshots", () => {
 		await land();
 		pane.querySelector<HTMLElement>('[data-k="next"]')?.click();
 		expect(pane.querySelector(".jet-wn-frame img")?.getAttribute("alt")).toBe("Screenshot: Pins");
-		expect(pane.querySelector(".jet-wn-cap")?.textContent).toBe("Screenshot31 KB2 of 2");
+		expect(pane.querySelector(".jet-wn-ctl")?.textContent).toBe("2 of 2EnlargeF");
 		expect(pane.querySelector<HTMLButtonElement>('[data-k="next"]')?.disabled).toBe(true);
 	});
 
@@ -235,6 +237,81 @@ describe("What's new: recordings and screenshots", () => {
 		expect(pane.querySelector(".jet-wn-ph")?.getAttribute("aria-label")).toBe("Recording, 87 KB, loading");
 		await land();
 		expect(pane.querySelector("video")).not.toBeNull();
+	});
+
+	it("puts Pause and Enlarge over a recording once it lands, each with its key", async () => {
+		const { pane } = open();
+		await land();
+		const ctl = pane.querySelector(".jet-wn-frame .jet-wn-ctl");
+		expect(ctl?.querySelector('[data-k="toggle"]')?.getAttribute("aria-keyshortcuts")).toBe("Space");
+		const big = ctl?.querySelector('[data-k="big"]');
+		expect(big?.getAttribute("aria-label")).toBe("Enlarge the recording");
+		expect(big?.getAttribute("aria-keyshortcuts")).toBe("F");
+		expect(big?.textContent).toBe("EnlargeF");
+	});
+
+	it("enlarges the recording to Obsidian's window with F or Enlarge, at the same moment, and goes back with F or Esc", async () => {
+		const { m, el, pane } = open();
+		await land();
+		const v = pane.querySelector("video") as HTMLVideoElement;
+		v.currentTime = 2.5;
+		key(pane, "f");
+		const big = el.querySelector<HTMLElement>(".jet-wn-big");
+		expect(big?.getAttribute("role")).toBe("dialog");
+		expect(big?.getAttribute("aria-label")).toBe("Recording: Pins, enlarged");
+		expect(big?.querySelector(".jet-wn-bn")?.textContent).toBe("Pins");
+		expect(big?.querySelector(".jet-wn-bw")?.textContent).toBe("1 of 2 in 0.10.0");
+		const bv = big?.querySelector("video") as HTMLVideoElement;
+		expect(bv.getAttribute("src")).toBe(v.getAttribute("src"));
+		expect(bv.currentTime).toBe(2.5);
+		expect(document.activeElement).toBe(big?.querySelector(".jet-wn-bx"));
+		bv.currentTime = 4;
+		key(big as HTMLElement, "F");
+		expect(el.querySelector(".jet-wn-big")).toBeNull();
+		expect((pane.querySelector("video") as HTMLVideoElement).currentTime).toBe(4);
+		expect(document.activeElement?.getAttribute("data-k")).toBe("big");
+		pane.querySelector<HTMLElement>('[data-k="big"]')?.click();
+		expect(el.querySelector(".jet-wn-big")).not.toBeNull();
+		m.scope.press("Escape");
+		expect(el.querySelector(".jet-wn-big")).toBeNull();
+		expect(m.isOpen).toBe(true);
+	});
+
+	it("goes to the next change's file with → in the enlarged view, and back to the window at a change without one", async () => {
+		const { el, pane } = open();
+		await land();
+		key(pane, "f");
+		const big = () => el.querySelector<HTMLElement>(".jet-wn-big");
+		key(big() as HTMLElement, "ArrowRight");
+		expect(pane.querySelector("h3")?.textContent).toBe("Months by name");
+		expect(big()).toBeNull();
+		key(pane, "ArrowLeft");
+		key(pane, "f");
+		key(big() as HTMLElement, "ArrowLeft");
+		expect(big()?.querySelector(".jet-wn-bn")?.textContent).toBe("Pins");
+	});
+
+	it("plays and pauses the recording with Space, and leaves Space to a button that has the keys", async () => {
+		const { pane } = open();
+		await land();
+		const v = pane.querySelector("video") as HTMLVideoElement;
+		const pause = vi.spyOn(v, "pause").mockImplementation(() => {});
+		key(pane, " ");
+		expect(pause).toHaveBeenCalledOnce();
+		expect(pane.querySelector('[data-k="toggle"]')?.getAttribute("aria-label")).toBe("Play the recording");
+		const done = document.querySelector<HTMLElement>(".jet-wn-done") as HTMLElement;
+		const ev = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+		done.dispatchEvent(ev);
+		expect(ev.defaultPrevented).toBe(false);
+	});
+
+	it("enlarges a screenshot too", async () => {
+		const { el, pane } = open();
+		await land();
+		pane.querySelector<HTMLElement>('[data-k="next"]')?.click();
+		key(pane, "f");
+		expect(el.querySelector(".jet-wn-big img")?.getAttribute("alt")).toBe("Screenshot: Pins");
+		expect(el.querySelector(".jet-wn-big")?.getAttribute("aria-label")).toBe("Screenshot: Pins, enlarged");
 	});
 
 	it("lets go of every picture it made when it closes", async () => {

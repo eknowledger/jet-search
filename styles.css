@@ -4220,6 +4220,8 @@ table.jet-set-keys {
 .jet-wn-pane {
 	flex: 1;
 	min-height: 0;
+	display: flex;
+	flex-direction: column;
 	overflow: auto;
 	padding: 16px 28px 18px;
 }
@@ -4331,19 +4333,25 @@ table.jet-set-keys {
 	clip-path: inset(50%);
 	white-space: nowrap;
 }
-/* A change's recording or screenshot: its place keeps the file's own shape, so nothing moves when it lands. */
+/*
+ * A change's recording or screenshot: under its text, as large as the room left (the window as tall as
+ * Obsidian's), at the file's own shape, so nothing moves when it lands; its buttons over it.
+ */
 .jet-wn-media {
-	margin-bottom: 12px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: 8px;
-	overflow: hidden;
-	background: var(--background-secondary);
+	flex: 1 1 auto;
+	min-height: 220px;
+	margin: 4px 0 10px;
+	container-type: size;
+	display: grid;
+	place-items: center;
 }
 .jet-wn-frame {
 	position: relative;
-	width: 100%;
-	max-height: 270px;
+	width: min(100cqw, calc(100cqh * var(--jet-wn-ar, 1.6)));
 	aspect-ratio: var(--jet-wn-ratio, 16 / 10);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	overflow: hidden;
 	background: var(--background-secondary-alt, var(--background-secondary));
 }
 .jet-wn-img {
@@ -4446,50 +4454,135 @@ table.jet-set-keys {
 .jet-wn button.jet-wn-retry:hover {
 	text-decoration: underline;
 }
-.jet-wn-cap {
+/* The pager, Pause and Enlarge: over the file's corner, the same in both themes (the file is dark). */
+.jet-wn-ctl {
+	position: absolute;
+	right: 10px;
+	bottom: 10px;
 	display: flex;
+	gap: 6px;
 	align-items: center;
-	gap: 10px;
-	padding: 7px 10px 7px 12px;
-	border-top: 1px solid var(--background-modifier-border);
-	background: var(--background-primary);
-	font-size: 12.5px;
-	color: var(--text-muted);
-}
-.jet-wn-what {
-	font-weight: 600;
-	color: var(--text-normal);
-}
-.jet-wn-sz {
-	color: var(--text-faint);
 }
 .jet-wn-pager {
-	margin-left: auto;
 	display: inline-flex;
 	gap: 4px;
 	align-items: center;
-	color: var(--text-faint);
+	height: 30px;
+	padding: 0 4px;
+	border-radius: 7px;
+	background: rgba(20, 20, 24, 0.72);
+	color: #f2f2f5;
+	font-size: 12.5px;
 	font-variant-numeric: tabular-nums;
 }
 .jet-wn button.jet-wn-ic {
-	width: 24px;
+	min-width: 30px;
+	height: 30px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 7px;
+	display: inline-flex;
+	gap: 6px;
+	align-items: center;
+	justify-content: center;
+	background: rgba(20, 20, 24, 0.72);
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+	color: #f2f2f5;
+	font-size: 12.5px;
+	cursor: pointer;
+	--icon-size: 15px;
+}
+.jet-wn .jet-wn-pager button.jet-wn-ic {
+	min-width: 24px;
 	height: 24px;
 	padding: 0;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: 5px;
-	display: inline-grid;
-	place-items: center;
-	background: none;
 	box-shadow: none;
-	color: var(--text-muted);
-	cursor: pointer;
-}
-.jet-wn button.jet-wn-ic {
-	--icon-size: 13px;
+	background: none;
 }
 .jet-wn button.jet-wn-ic:disabled {
 	opacity: 0.4;
 	cursor: default;
+}
+.jet-wn-en .jet-wn-kbd {
+	color: rgba(242, 242, 245, 0.6);
+	background: none;
+	border: 0;
+	box-shadow: none;
+	padding: 0;
+}
+.jet-wn-eni {
+	display: inline-grid;
+}
+/* Enlarged: the file at the size of Obsidian's window, over everything; Esc or F goes back. */
+.jet-wn-big {
+	position: fixed;
+	inset: 0;
+	z-index: 10;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	padding: 18px 28px 20px;
+	background: rgba(8, 8, 12, 0.92);
+	color: #f2f2f5;
+}
+.jet-wn-bt {
+	align-self: stretch;
+	display: flex;
+	gap: 12px;
+	align-items: center;
+	font-size: 14px;
+}
+.jet-wn-bw {
+	color: rgba(242, 242, 245, 0.6);
+	font-variant-numeric: tabular-nums;
+}
+.jet-wn button.jet-wn-bx {
+	margin-left: auto;
+	display: inline-flex;
+	gap: 8px;
+	align-items: center;
+	padding: 4px 6px;
+	border: 0;
+	background: none;
+	box-shadow: none;
+	color: rgba(242, 242, 245, 0.8);
+	font-size: 12.5px;
+	cursor: pointer;
+	--icon-size: 16px;
+}
+.jet-wn-bxi {
+	display: inline-grid;
+}
+.jet-wn-bm {
+	flex: 1;
+	min-height: 0;
+	align-self: stretch;
+	display: grid;
+	place-items: center;
+}
+.jet-wn-bv {
+	max-width: 100%;
+	max-height: 100%;
+	border-radius: 10px;
+	box-shadow: 0 12px 48px rgba(0, 0, 0, 0.5);
+}
+.jet-wn-bk {
+	display: flex;
+	gap: 18px;
+	font-size: 12.5px;
+	color: rgba(242, 242, 245, 0.6);
+}
+.jet-wn-big .jet-wn-kbd {
+	margin-right: 5px;
+	padding: 1px 5px;
+	border: 1px solid rgba(255, 255, 255, 0.18);
+	border-radius: 4px;
+	background: rgba(255, 255, 255, 0.1);
+	box-shadow: none;
+	color: rgba(242, 242, 245, 0.8);
+	font-size: 11px;
 }
 @media (prefers-reduced-motion: reduce) {
 	.jet-wn-tw {
@@ -4502,8 +4595,10 @@ table.jet-set-keys {
 		opacity: 0.35;
 	}
 }
-.jet-wn.is-narrow .jet-wn-frame {
-	max-height: none;
+.jet-wn.is-narrow .jet-wn-enl,
+.jet-wn.is-narrow .jet-wn-en .jet-wn-kbd,
+.jet-wn.is-narrow .jet-wn-bk {
+	display: none;
 }
 /* Narrow: the map takes the whole window, each change with its sentence; the buttons keep their icons. */
 .jet-wn.is-narrow .jet-wn-head {
