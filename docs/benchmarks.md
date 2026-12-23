@@ -381,6 +381,26 @@ Before Files was released, Jet's own readers were scored outside Obsidian agains
 
 For Office files the measure is the share of the words that the engines reading a file agree on (Jet among them): for Word, Jet 100.0% against Apache Tika 3.4.0's 99.9% on the same 120 files, and level with officeparser 8.4.1 (99.9% each on 283 files); for Excel, Jet 98.9% against SheetJS 0.18.5's 97.2% on the same 204 files. Text Extractor uses mammoth and SheetJS 0.20.1; the Word and Excel rows of the found test above are the direct comparison.
 
+### The marks on a drawn PDF page
+
+The preview marks the words on a PDF page from the page's text as PDF.js gives it. Many PDFs give that text in runs of a letter or a few, and the marks are now found in lines rebuilt from those runs (before, a word split between runs was never marked). It was measured against the build before it in paired runs on 23 December 2026:
+
+- the demo vault (239 notes, Files on), with a four-page quote whose text comes in runs of one or a few letters;
+- 16 sessions, each in a fresh Obsidian, with both builds in every session in alternating order;
+- a search typed by real keys, then Ctrl / ⌘ + Shift + ↓ selecting the PDF, its page drawn (pages 4 and 2, the second with 954 runs), the PDF closed between trials so each drawing opens it.
+
+| Measure (ms, mean of the sessions) | Before | After | Change | t |
+|---|---:|---:|---:|---:|
+| The page's drawing (open, draw, read its text, mark) | 112.1 | 109.7 | −2.4 | −2.8 |
+| The marks found and placed, on the main thread | 0.81 | 0.89 | +0.09 | +3.8 |
+| The key to the page on screen | 351.0 | 348.6 | −2.3 | −2.4 |
+| The first drawing after Obsidian starts | 112.7 | 112.9 | +0.2 | +0.1 |
+| Marks on the page | 0 | 2.2 | | |
+
+- **Finding the marks costs 0.09 ms more**: the lines are rebuilt, and the marks are now there to be placed.
+- **The drawing did not get slower.** The −2.4 ms is PDF.js's own work, which this change does not touch, so it reads as noise between sessions (some ran with the machine busy, load up to 28).
+- No main-thread task over 50 ms in either build.
+
 ## The engine on its own
 
 Jet's engine in Node, on notes recombined from the demo vault with a fixed seed. Per keystroke means every prefix of 150 typed queries (1,122 keystrokes). Measured on 30 November 2026, on the code of version 0.9.0, on two machines:
