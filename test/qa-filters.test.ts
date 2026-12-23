@@ -13,6 +13,7 @@ import type { Feeder } from "../src/index/feeder";
 import { type Entry, JetModal, type ModalHost, type ScopeView, sortEntries, type Typed } from "../src/modal/jet-modal";
 import { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
+import { edit } from "./box";
 
 type Item = Extract<Entry, { type: "item" }>;
 type Note = { path: string; fm?: Record<string, unknown>; tags?: string[]; mtime?: number; ctime?: number };
@@ -110,9 +111,7 @@ const fakeHost = (filters?: ModalHost["filters"]) => {
 const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const type = (m: JetModal, text: string, caret = text.length) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(caret, caret);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text, caret);
 };
 const chips = () => [...document.querySelectorAll(".jet-fchip")].map((c) => c.textContent);
 const pick = (title: string) => {
@@ -183,7 +182,7 @@ describe("QA: typing filters in the box", () => {
 		m.open();
 		// Typed as a person types: the space after #cobalt makes the chip, then the next word.
 		type(m, "world #cobalt ");
-		type(m, `${m.inputEl.value}notes`);
+		type(m, `${m.box.text}notes`);
 		expect(chips()).toEqual(["tag#cobalt"]);
 		expect(lists.at(-1)?.[0]).toBe("world notes");
 	});
@@ -194,8 +193,8 @@ describe("QA: typing filters in the box", () => {
 		m.open();
 		// "alpha beta", caret after "alpha ", you type "#cobalt " there.
 		type(m, "alpha #cobalt beta", "alpha #cobalt ".length);
-		expect(m.inputEl.value.replace(/\s+/g, " ").trim()).toBe("alpha beta");
-		expect(m.inputEl.selectionStart).toBe("alpha ".length);
+		expect(m.box.text.replace(/\s+/g, " ").trim()).toBe("alpha beta");
+		expect(m.box.from).toBe("alpha ".length);
 	});
 
 	it("path:\"Daily Notes\" (the folder autocomplete's own insert) keeps the folder's notes", () => {
@@ -299,7 +298,7 @@ describe("QA: autocomplete", () => {
 		type(m, "sta: hello", 4);
 		expect(document.querySelector(".jet-ac .jet-acl")?.textContent).toBe("status");
 		press(m, "Tab");
-		expect(m.inputEl.value).not.toBe("status:hello");
+		expect(m.box.text).not.toBe("status:hello");
 		expect(lists.at(-1)?.[0]).toContain("hello");
 	});
 });

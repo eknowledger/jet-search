@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
 import { type Filter, findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
+import { edit } from "./box";
 
 const COBALT: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 };
 const typed = (text: string): Typed => {
@@ -67,9 +68,7 @@ const fakeHost = () => {
 const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const chips = () => [...document.querySelectorAll(".jet-fchip")].map((c) => c.textContent);
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
@@ -93,12 +92,12 @@ describe("filters as chips", () => {
 		expect(lists.at(-1)).toEqual(["", undefined, []]);
 		type(m, "status:draft ");
 		expect(chips()).toEqual(["statusdraft"]);
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		expect(lists.at(-1)).toEqual(["", undefined, ["prop"]]);
 		type(m, "world #cobalt ");
 		expect(chips()).toEqual(["statusdraft", "tag#cobalt"]);
 		// The space typed after the chip stays, so the next word stays apart.
-		expect(m.inputEl.value).toBe("world ");
+		expect(m.box.text).toBe("world ");
 		expect(lists.at(-1)).toEqual(["world ", undefined, ["prop", "tag"]]);
 		expect($(".jet-hscope")?.textContent).toBe("· 2 filters");
 	});
@@ -111,12 +110,12 @@ describe("filters as chips", () => {
 		press(m, "Tab");
 		type(m, "status:draft world");
 		expect(chips()).toEqual(["statusdraft"]);
-		m.inputEl.setSelectionRange(0, 0);
+		m.box.select(0);
 		press(m, "Backspace");
 		expect($(".jet-fchip")?.hasClass("is-selected")).toBe(true);
 		press(m, "Backspace");
 		expect(chips()).toEqual([]);
-		expect(m.inputEl.value).toBe("world");
+		expect(m.box.text).toBe("world");
 		expect(lists.at(-1)).toEqual(["world", "cobalt", []]);
 	});
 
@@ -126,11 +125,11 @@ describe("filters as chips", () => {
 		m.open();
 		type(m, 'status:draft type:"ai note" ');
 		expect(chips()).toEqual(["statusdraft", "typeai note"]);
-		m.inputEl.setSelectionRange(0, 0);
+		m.box.select(0);
 		press(m, "Backspace");
 		press(m, "Backspace");
 		expect(chips()).toEqual(["statusdraft"]);
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		press(m, "Backspace");
 		press(m, "Backspace");
 		expect(chips()).toEqual([]);
@@ -160,6 +159,28 @@ describe("filters as chips", () => {
 		button("Clear")?.click();
 		expect(chips()).toEqual([]);
 		expect(lists.at(-1)).toEqual(["", undefined, []]);
+	});
+
+	it("+ Filter writes the key at the end of the box, after a space when the box holds any text", () => {
+		const { host } = fakeHost();
+		const filterButton = () =>
+			[...document.querySelectorAll<HTMLElement>(".jet-fbar .jet-fb")].find((b) => b.textContent === "Filter");
+		for (const [before, after] of [
+			["", "status:"],
+			["  ", "   status:"],
+			["kitchen", "kitchen status:"],
+		] as const) {
+			const m = new JetModal(new App() as never, host);
+			m.open();
+			type(m, before);
+			press(m, "f", ["Mod"]);
+			filterButton()?.click();
+			pick("status");
+			expect(m.box.text).toBe(after);
+			expect(m.box.from).toBe(after.length);
+			m.close();
+			document.body.replaceChildren();
+		}
 	});
 
 	it("closing tells the host its filters (a recent search keeps them)", () => {

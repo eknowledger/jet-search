@@ -47,6 +47,7 @@ import { inGroups, rankRows } from "./ranked";
 import { QuickBar } from "./quick-bar";
 import { RANK_ACTIONS } from "../pins/actions";
 import { LOWER } from "../pins/ranks";
+import { type BoxEvents, BoxKeeper, type SearchBox } from "./search-box";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
 
@@ -518,7 +519,12 @@ const CARD_CLOSE_MS = 200;
  * Fixed size so nothing jumps. Esc clears the text, then closes.
  */
 export class JetModal extends Modal {
-	readonly inputEl: HTMLInputElement;
+	/** The search box: the text you type, a one-line editor. */
+	readonly box: SearchBox;
+	/** What this window hears from the box while it holds it. */
+	private readonly boxOn: BoxEvents;
+	/** The row the box sits in, with the chips before it and the marks drawn over it. */
+	private readonly inEl: HTMLElement;
 	private readonly listEl: HTMLElement;
 	private readonly footEl: HTMLElement;
 	private readonly statusEl: HTMLElement;
@@ -633,7 +639,6 @@ export class JetModal extends Modal {
 	private readonly bannerEl: HTMLElement;
 	private cardEl: HTMLElement | null = null;
 	private cardTimer: number | null = null;
-	private measureCtx: CanvasRenderingContext2D | null | undefined;
 	/** Your keys, read once per opening: every hint in the window writes them. */
 	private readonly k: KeyMap;
 	/** Open in background is offered and its key runs it (not a key you saved for another action before). */
@@ -650,6 +655,8 @@ export class JetModal extends Modal {
 		app: App,
 		private readonly host: ModalHost,
 		private readonly initial = "",
+		/** The session's search box, shared by every opening; none: this window makes its own and ends it. */
+		private readonly boxes: BoxKeeper | null = null,
 	) {
 		super(app);
 		const keys = host.keys?.();
@@ -660,6 +667,7 @@ export class JetModal extends Modal {
 		this.modalEl.setAttr("aria-label", "Jet Search");
 		this.contentEl.addClass("jet-content");
 		const top = this.contentEl.createDiv({ cls: "jet-in" });
+		this.inEl = top;
 		setIcon(top.createSpan({ cls: "jet-sic" }), "search");
 		this.keptEl = top.createSpan({ cls: "jet-kept" });
 		this.chipEl = top.createSpan({ cls: "jet-chip is-hidden" });
@@ -667,17 +675,47 @@ export class JetModal extends Modal {
 		const x = this.chipEl.createSpan({ cls: "jet-chx", attr: { "aria-label": "Remove scope", role: "button" } });
 		setIcon(x, "x");
 		this.fchipsEl = top.createSpan({ cls: "jet-fchips" });
-		this.inputEl = top.createEl("input", {
-			cls: "jet-q",
-			attr: {
-				type: "text",
-				placeholder: host.placeholder,
-				spellcheck: "false",
+		this.boxOn = {
+			edited: () => {
+				this.bar?.hide();
+				// Typing goes to the box: the keys are its again (help stays in view).
+				this.help?.release();
+				this.expanded.clear();
+				this.chipSelected = false;
+				this.filterSel = false;
+				this.autoUndo = false;
+				this.refresh();
+			},
+			// The caret moved without typing: the list follows the piece it is in (while help has the keys, ← →
+			// switch its tabs and the caret stays).
+			moved: () => {
+				if (!this.helpHasKeys()) this.updateAC();
+			},
+			// A click in the box gives it the keys again.
+			clicked: () => {
+				this.help?.release();
+				this.updateAC();
+			},
+			// Any key but the chip's own keeps the chip and unselects it.
+			keydown: (e) => {
+				if ((!this.chipSelected && !this.filterSel) || CHIP_KEYS.has(e.key)) return;
+				this.chipSelected = false;
+				this.filterSel = false;
+				this.hideCard();
+				this.drawScope();
+				this.footer(this.box.text);
+			},
+			scrolled: () => this.placeGhost(),
+		};
+		this.box = (boxes ?? new BoxKeeper()).take(top, {
+			placeholder: host.placeholder,
+			attrs: {
 				role: "combobox",
 				"aria-expanded": "true",
 				"aria-controls": "jet-list",
 				"aria-autocomplete": "list",
 			},
+			on: this.boxOn,
 		});
 		this.ghostEl = top.createSpan({ cls: "jet-ghostbox is-hidden" });
 		this.fixEl = top.createSpan({ cls: "jet-ghostbox is-fix is-hidden" });
@@ -692,7 +730,7 @@ export class JetModal extends Modal {
 		this.clearEl.addEventListener("mousedown", (e) => e.preventDefault());
 		this.clearEl.addEventListener("click", () => {
 			this.clearAll();
-			this.inputEl.focus();
+			this.box.focus();
 		});
 		if (host.filters) {
 			const fb = top.createSpan({
@@ -753,36 +791,6 @@ export class JetModal extends Modal {
 		if (host.help) this.help = new HelpControl(this.helpWindow(host.help, body));
 		this.settingsButton();
 
-		this.inputEl.addEventListener("input", () => {
-			this.bar?.hide();
-			// Typing goes to the box: the keys are its again (help stays in view).
-			this.help?.release();
-			this.expanded.clear();
-			this.chipSelected = false;
-			this.filterSel = false;
-			this.autoUndo = false;
-			this.refresh();
-		});
-		this.inputEl.addEventListener("scroll", () => this.placeGhost());
-		// The caret moved without typing: the list follows the piece it is in.
-		this.inputEl.addEventListener("click", () => {
-			this.help?.release();
-			this.updateAC();
-		});
-		this.inputEl.addEventListener("keyup", (e) => {
-			// ← → while help has the keys switch its tabs: the caret did not move.
-			if (this.helpHasKeys()) return;
-			if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") this.updateAC();
-		});
-		// Any key but the chip's own keeps the chip and unselects it.
-		this.inputEl.addEventListener("keydown", (e) => {
-			if ((!this.chipSelected && !this.filterSel) || CHIP_KEYS.has(e.key)) return;
-			this.chipSelected = false;
-			this.filterSel = false;
-			this.hideCard();
-			this.drawScope();
-			this.footer(this.inputEl.value);
-		});
 		this.chipEl.addEventListener("mousedown", (e) => e.preventDefault());
 		x.addEventListener("click", (e) => {
 			e.stopPropagation();
@@ -821,14 +829,14 @@ export class JetModal extends Modal {
 			if (fsw) {
 				e.stopPropagation();
 				this.setFilesLayout(fsw.dataset.files === "list" ? "list" : "block");
-				this.inputEl.focus();
+				this.box.focus();
 				return;
 			}
 			const seg = (e.target as HTMLElement).closest<HTMLElement>(".jet-seg [data-mode]");
 			if (seg) {
 				e.stopPropagation();
 				this.setMeaningMode(seg.dataset.mode as MeaningMode);
-				this.inputEl.focus();
+				this.box.focus();
 				return;
 			}
 			const c = (e.target as HTMLElement).closest<HTMLElement>(".jet-schip");
@@ -864,10 +872,15 @@ export class JetModal extends Modal {
 
 	onOpen(): void {
 		this.shown = true;
+		// The window was made in the main document; it may open in a pop-out's.
+		this.box.shownIn(this.modalEl.doc);
 		// Marks in the theme's own highlight colours (some themes pair an opaque highlight with dark text).
 		this.modalEl.setCssProps(themeMark(this.modalEl.doc));
-		this.inputEl.value = this.initial;
-		this.inputEl.select();
+		this.box.setText(this.initial);
+		this.box.selectAll();
+		// Focused before the list is drawn, as the input was selected then: the editor reads the page's selection
+		// once, on the window alone, and not again when the list's first row is named for screen readers.
+		this.box.focus();
 		// Persisted filters: the last scope and filters, pinned.
 		const r = this.initial ? null : (this.host.restore?.() ?? null);
 		if (r && (r.scope || r.filters.length)) {
@@ -884,7 +897,7 @@ export class JetModal extends Modal {
 		this.tabs = this.host.openTabs?.() ?? null;
 		this.stopTabs = this.tabs?.watch(() => this.tabsChanged()) ?? null;
 		this.refresh(true);
-		this.inputEl.focus();
+		this.box.focus();
 		// The modal's own window (it may be a popout): its ResizeObserver.
 		const win = this.modalEl.win as Window & { ResizeObserver: typeof ResizeObserver };
 		const ro = new win.ResizeObserver(() => {
@@ -915,13 +928,16 @@ export class JetModal extends Modal {
 		if (this.cardTimer !== null) window.clearTimeout(this.cardTimer);
 		const [first, ...also] = this.where();
 		this.host.closed(
-			this.inputEl.value,
+			this.box.text,
 			this.opened,
 			first,
 			this.filters,
 			also,
 			also.length ? (this.scopeJoin ?? undefined) : undefined,
 		);
+		// The box is kept for the next window, or ends with this one when it is its own.
+		if (this.boxes) this.box.release(this.boxOn);
+		else this.box.destroy();
 		this.contentEl.empty();
 	}
 
@@ -947,7 +963,7 @@ export class JetModal extends Modal {
 				const key = JSON.stringify([e.path, e.file.page, e.file.units.map((u) => u.text ?? "")]);
 				if (this.preview.path === e.path && this.previewKey === key) return;
 				this.previewKey = key;
-				const query = this.inputEl.value;
+				const query = this.box.text;
 				const text = this.host.files?.text?.bind(this.host.files);
 				this.preview.showFile(
 					file,
@@ -969,7 +985,7 @@ export class JetModal extends Modal {
 				file,
 				e.hit?.terms ?? [],
 				e.hit?.offset,
-				e.answer?.line ? { line: e.answer.line, question: this.inputEl.value } : undefined,
+				e.answer?.line ? { line: e.answer.line, question: this.box.text } : undefined,
 			);
 		}, PREVIEW_REST_MS);
 	}
@@ -1145,7 +1161,7 @@ export class JetModal extends Modal {
 
 	/** `keepSelection`: the same search in another order, so the selected row and the scroll stay. */
 	private refresh(final = false, keepSelection = false): void {
-		let raw = this.inputEl.value;
+		let raw = this.box.text;
 		// One scope left: no join to keep (the word went with the chip).
 		if (this.where().length < 2) this.scopeJoin = null;
 		// Filters first: finished ones become chips; unfinished ones are left out of the search.
@@ -1165,7 +1181,7 @@ export class JetModal extends Modal {
 				if (back.chips.length) {
 					for (const c of back.chips) if (!this.filters.some((x) => sameFilter(x, c))) this.filters.push(c);
 					raw = back.text;
-					this.inputEl.value = raw;
+					this.box.setText(raw);
 				}
 			}
 			// Only a text with `or` as a word can make an offer: the others cost one test.
@@ -1185,10 +1201,9 @@ export class JetModal extends Modal {
 				for (const d of done)
 					if (!this.filters.some((x) => sameFilter(x, d.filter))) this.filters.push(d.filter);
 				// The space you typed after a chip stays, and so does the caret.
-				const cut = cutPieces(raw, done, this.inputEl.selectionStart ?? raw.length);
+				const cut = cutPieces(raw, done, this.box.from);
 				raw = cut.text;
-				this.inputEl.value = raw;
-				this.inputEl.setSelectionRange(cut.caret, cut.caret);
+				this.box.setText(raw, cut.caret);
 				now = fs.find(raw);
 			}
 			this.orOffer = offerOf(raw, now);
@@ -1252,7 +1267,7 @@ export class JetModal extends Modal {
 					this.autoPrev = before;
 					this.autoName = s ? s.name : raw.trim();
 					this.drawScope();
-					this.footer(this.inputEl.value);
+					this.footer(this.box.text);
 					return;
 				}
 			}
@@ -1261,7 +1276,7 @@ export class JetModal extends Modal {
 			// Two names joined by a word: offered together, the chip's own name among them too.
 			else if (t.pair && !this.orOffer) this.typing = { pair: t.pair, ...(t.op ? { op: t.op } : {}) };
 		}
-		const shown = this.inputEl.value;
+		const shown = this.box.text;
 		const out = [...pending, ...held];
 		const text = out.length ? withoutPieces(shown, out) : shown;
 		this.meaningNow = this.meaningState(text);
@@ -1303,8 +1318,8 @@ export class JetModal extends Modal {
 
 	private updateAC(): void {
 		const f = this.host.filters;
-		const v = this.inputEl.value;
-		const caret = this.inputEl.selectionStart ?? v.length;
+		const v = this.box.text;
+		const caret = this.box.from;
 		// The piece at the caret is read once, for the value list and the tip.
 		const at = f || this.help ? pieceAt(v, caret) : null;
 		if (at) this.help?.tipAt(v, caret, at);
@@ -1327,18 +1342,19 @@ export class JetModal extends Modal {
 		this.ac = null;
 		this.acEl?.remove();
 		this.acEl = null;
-		if (was) this.footer(this.inputEl.value);
+		if (was) this.footer(this.box.text);
 	}
 
 	private drawAC(): void {
 		const c = this.ac;
 		if (!c) return;
 		this.acEl?.remove();
-		const el = this.inputEl.parentElement?.createDiv({ cls: "jet-ac" });
-		if (!el) return;
+		const el = this.inEl.createDiv({ cls: "jet-ac" });
 		this.acEl = el;
 		// Under the piece, as the box is scrolled (a long search).
-		el.style.left = `${Math.max(0, this.inputEl.offsetLeft + this.textWidth(this.inputEl.value.slice(0, c.from)) - this.inputEl.scrollLeft - 8)}px`;
+		this.box.place("ac", [[c.from, c.from]], ([at]) => {
+			if (at) el.style.left = `${Math.max(0, at.left - 8)}px`;
+		});
 		el.addEventListener("mousedown", (e) => e.preventDefault());
 		const h = el.createDiv({ cls: "jet-ach" });
 		h.createSpan({ text: c.where ? `${c.title} · in ${c.where}` : c.title });
@@ -1372,28 +1388,25 @@ export class JetModal extends Modal {
 		const c = this.ac;
 		const it = c?.items[this.acIndex];
 		if (!c || !it) return;
-		const v = this.inputEl.value;
+		const v = this.box.text;
 		// The space after is dropped only when the insert brings its own (a key is not finished).
 		const tail = v.slice(c.to);
 		const next = v.slice(0, c.from) + it.insert + (/\s$/u.test(it.insert) ? tail.replace(/^\s+/u, "") : tail);
 		this.closeAC();
-		this.inputEl.value = next;
-		const at = c.from + it.insert.length;
-		this.inputEl.setSelectionRange(at, at);
+		this.box.setText(next, c.from + it.insert.length);
 		this.refresh();
-		this.inputEl.focus();
+		this.box.focus();
 	}
 
 	/** ⇥ on a fix: the used key in place of the typed one, finished, so it becomes a chip. */
 	private applyFix(): void {
 		const f = this.fix;
 		if (!f) return;
-		const v = this.inputEl.value;
+		const v = this.box.text;
 		const end = f.to - f.wrong.length + f.key.length;
 		let next = v.slice(0, f.from) + f.key + v.slice(f.from + f.wrong.length);
 		if (!/\s/u.test(next[end] ?? "")) next = `${next.slice(0, end)} ${next.slice(end)}`;
-		this.inputEl.value = next;
-		this.inputEl.setSelectionRange(next.length, next.length);
+		this.box.setText(next, next.length);
 		this.refresh();
 	}
 
@@ -1420,8 +1433,8 @@ export class JetModal extends Modal {
 			return;
 		}
 		const c = row.chips[Number(el.dataset.i)];
-		if (c) this.applyChip(c.scope, this.inputEl.value);
-		this.inputEl.focus();
+		if (c) this.applyChip(c.scope, this.box.text);
+		this.box.focus();
 	}
 
 	private drawFilters(): void {
@@ -1451,7 +1464,7 @@ export class JetModal extends Modal {
 		if (!this.filters.some((x) => sameFilter(x, f))) this.filters.push(f);
 		this.filterSel = false;
 		this.refresh();
-		this.inputEl.focus();
+		this.box.focus();
 	}
 
 	/** Where the filter pieces of an or offer are in the text ("from:to"), so they stay text until ⇥. */
@@ -1467,7 +1480,7 @@ export class JetModal extends Modal {
 	private makeChips(): void {
 		const o = this.orOffer;
 		if (!o) return;
-		const raw = this.inputEl.value;
+		const raw = this.box.text;
 		const spans: OrGroup[] = [...(o.extend ? [o.extend] : []), ...o.groups];
 		if (o.extend) {
 			const last = this.filters.pop();
@@ -1483,13 +1496,13 @@ export class JetModal extends Modal {
 		const cut = cutPieces(
 			raw,
 			spans.map((g) => ({ filter: { kind: "title" }, from: g.from, to: g.to, complete: true })),
-			this.inputEl.selectionStart ?? raw.length,
+			this.box.from,
 		);
 		this.filterSel = false;
 		// The space before the chip's words goes with them unless you typed one after them too.
 		const rest = /\s$/u.test(raw) ? cut.text : cut.text.trimEnd();
-		this.inputEl.value = rest.trim() ? rest : "";
-		this.inputEl.setSelectionRange(this.inputEl.value.length, this.inputEl.value.length);
+		const text = rest.trim() ? rest : "";
+		this.box.setText(text, text.length);
 		this.refresh();
 	}
 
@@ -1497,7 +1510,7 @@ export class JetModal extends Modal {
 	private drawOrHint(el: HTMLElement): void {
 		const o = this.orOffer;
 		if (!o) return;
-		const raw = this.inputEl.value;
+		const raw = this.box.text;
 		el.createEl("kbd", { text: this.lab("accept") });
 		const t = el.createSpan();
 		const said = (g: OrGroup, k: number): string => {
@@ -1541,19 +1554,25 @@ export class JetModal extends Modal {
 		// The joining word of a scope offer is tinted too.
 		const op = this.scopeOp();
 		const at = [...(o?.tints ?? []), ...(op ? [op] : [])];
-		const raw = this.inputEl.value;
-		at.forEach(([from, to], i) => {
+		const els = at.map((_, i) => {
 			let el = this.tintEls[i];
 			if (!el) {
-				el = (this.inputEl.parentElement ?? this.contentEl).createSpan({ cls: "jet-tint" });
+				el = this.inEl.createSpan({ cls: "jet-tint" });
 				this.tintEls[i] = el;
 			}
 			el.removeClass("is-hidden");
-			const left = this.inputEl.offsetLeft + this.textWidth(raw.slice(0, from)) - this.inputEl.scrollLeft;
-			el.style.left = `${left - 3}px`;
-			el.style.width = `${this.textWidth(raw.slice(from, to)) + 6}px`;
+			return el;
 		});
 		for (let i = at.length; i < this.tintEls.length; i++) this.tintEls[i]?.addClass("is-hidden");
+		if (at.length)
+			this.box.place("tints", at, (spans) =>
+				spans.forEach((s, i) => {
+					const el = els[i];
+					if (!el) return;
+					el.style.left = `${s.left - 3}px`;
+					el.style.width = `${s.width + 6}px`;
+				}),
+			);
 	}
 
 	/** Where the word joining scopes is in the text, while one is offered (it is tinted, as an operator). */
@@ -1567,7 +1586,7 @@ export class JetModal extends Modal {
 		this.barEl.toggleClass("is-hidden", !this.barEl.hasClass("is-hidden"));
 		this.modalEl.toggleClass("has-fbar", !this.barEl.hasClass("is-hidden"));
 		this.drawBar();
-		this.inputEl.focus();
+		this.box.focus();
 	}
 
 	private drawBar(): void {
@@ -1609,7 +1628,7 @@ export class JetModal extends Modal {
 					.scopes()
 					.map((v) => [
 						`${v.name}${v.kind ? ` · ${v.kind}` : ""} · ${v.members}`,
-						() => this.applyChip(v, this.inputEl.value),
+						() => this.applyChip(v, this.box.text),
 					]),
 			),
 		);
@@ -1695,9 +1714,9 @@ export class JetModal extends Modal {
 				f.keys().map(([k, n]) => [
 					`${k} · ${n}`,
 					() => {
-						const v = this.inputEl.value;
-						this.inputEl.value = `${v ? `${v} ` : ""}${k}:`;
-						this.inputEl.focus();
+						const v = this.box.text;
+						this.box.setText(`${v ? `${v} ` : ""}${k}:`);
+						this.box.focus();
 						this.refresh();
 					},
 				]),
@@ -1758,8 +1777,7 @@ export class JetModal extends Modal {
 		this.autoPrev = null;
 		this.chipSelected = false;
 		this.hideCard();
-		this.inputEl.value = rest;
-		this.inputEl.setSelectionRange(rest.length, rest.length);
+		this.box.setText(rest, rest.length);
 		this.refresh();
 	}
 
@@ -1802,8 +1820,7 @@ export class JetModal extends Modal {
 		this.autoPrev = null;
 		this.chipSelected = false;
 		this.hideCard();
-		this.inputEl.value = text;
-		this.inputEl.setSelectionRange(text.length, text.length);
+		this.box.setText(text, text.length);
 		// A recent search names its scopes one after the other: each applies as typed whole.
 		this.refresh(this.restoring);
 	}
@@ -1834,8 +1851,7 @@ export class JetModal extends Modal {
 		this.autoName = null;
 		if (nameBack) {
 			const name = typedName ?? chip.name;
-			this.inputEl.value = `${name} ${this.inputEl.value}`;
-			this.inputEl.setSelectionRange(name.length + 1, name.length + 1);
+			this.box.setText(`${name} ${this.box.text}`, name.length + 1);
 		}
 		this.refresh();
 	}
@@ -1951,14 +1967,14 @@ export class JetModal extends Modal {
 
 	/** The header's switch, or ⌘J: this search by words, by meaning or both. */
 	private setMeaningMode(mode: MeaningMode): void {
-		if (!this.host.meaning?.available() || !this.inputEl.value.trim()) return;
+		if (!this.host.meaning?.available() || !this.box.text.trim()) return;
 		this.meaningPick = mode;
 		this.refresh();
 	}
 
 	/** Empty box, no scope, no filters: a new search. */
 	private clearAll(): void {
-		this.inputEl.value = "";
+		this.box.setText("");
 		// Nothing left selected: the next Esc closes the empty search.
 		this.chipSelected = false;
 		this.filterSel = false;
@@ -1972,7 +1988,7 @@ export class JetModal extends Modal {
 
 	private drawScope(): void {
 		const chip = this.chip;
-		this.clearEl?.toggleClass("is-hidden", !chip && !this.inputEl.value && !this.filters.length);
+		this.clearEl?.toggleClass("is-hidden", !chip && !this.box.text && !this.filters.length);
 		this.chipEl.toggleClass("is-hidden", !chip);
 		this.chipEl.toggleClass("is-selected", !!chip && this.chipSelected);
 		this.chipEl.toggleClass("is-pinned", !!chip && this.pinned());
@@ -1981,7 +1997,7 @@ export class JetModal extends Modal {
 		);
 		this.drawKept();
 		const names = this.where().map((s) => s.name);
-		this.inputEl.placeholder = chip ? `Search in ${joinNames(names, this.joinAll())}…` : this.host.placeholder;
+		this.box.placeholder = chip ? `Search in ${joinNames(names, this.joinAll())}…` : this.host.placeholder;
 		const hint = !chip ? this.typing.hint : undefined;
 		this.ihintEl.toggleClass("is-hidden", !hint && !this.orOffer);
 		this.ihintEl.empty();
@@ -2189,32 +2205,20 @@ export class JetModal extends Modal {
 		this.placeTints();
 		const f = this.fix;
 		this.fixEl.toggleClass("is-hidden", !f);
-		if (f) {
-			const raw = this.inputEl.value;
-			const left = this.inputEl.offsetLeft + this.textWidth(raw.slice(0, f.from)) - this.inputEl.scrollLeft;
-			this.fixEl.style.left = `${left}px`;
-			this.fixEl.style.width = `${this.textWidth(f.wrong)}px`;
-		}
+		if (f)
+			this.box.place("fix", [[f.from, f.from + f.wrong.length]], ([at]) => {
+				if (!at) return;
+				this.fixEl.style.left = `${at.left}px`;
+				this.fixEl.style.width = `${at.width}px`;
+			});
 		const s = this.typing.suggest;
 		this.ghostEl.toggleClass("is-hidden", !s);
 		if (!s) return;
-		const raw = this.inputEl.value;
-		const left = this.inputEl.offsetLeft + this.textWidth(raw.slice(0, s.at)) - this.inputEl.scrollLeft;
-		this.ghostEl.style.left = `${left - 5}px`;
-		this.ghostEl.style.width = `${this.textWidth(raw.slice(s.at, s.at + s.name.length)) + 10}px`;
-	}
-
-	private textWidth(text: string): number {
-		if (this.measureCtx === undefined) {
-			const canvas = this.contentEl.createEl("canvas");
-			canvas.remove();
-			this.measureCtx = canvas.getContext?.("2d") ?? null;
-		}
-		const ctx = this.measureCtx;
-		if (!ctx) return text.length * 9;
-		const cs = this.inputEl.win.getComputedStyle(this.inputEl);
-		ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-		return ctx.measureText(text).width;
+		this.box.place("ghost", [[s.at, s.at + s.name.length]], ([at]) => {
+			if (!at) return;
+			this.ghostEl.style.left = `${at.left - 5}px`;
+			this.ghostEl.style.width = `${at.width + 10}px`;
+		});
 	}
 
 	/**
@@ -2230,7 +2234,7 @@ export class JetModal extends Modal {
 		});
 		const a = this.actPanel;
 		if (!a) {
-			this.footer(this.inputEl.value);
+			this.footer(this.box.text);
 			return;
 		}
 		// The panel's first action reads as ↵ does: asked again only when that flips.
@@ -2437,8 +2441,7 @@ export class JetModal extends Modal {
 
 	/** Text selected in the search box, or anywhere in the window (the preview): ⌘C copies it. */
 	private textSelected(): boolean {
-		const i = this.inputEl;
-		if ((i.selectionStart ?? 0) !== (i.selectionEnd ?? 0)) return true;
+		if (this.box.from !== this.box.to) return true;
 		const sel = this.modalEl.win?.getSelection?.() ?? window.getSelection?.();
 		return !!sel && !sel.isCollapsed && this.modalEl.contains(sel.anchorNode) && !!sel.toString();
 	}
@@ -2479,7 +2482,7 @@ export class JetModal extends Modal {
 		const el = this.pool[i];
 		if (!e || !el || !selectable(e)) {
 			this.selectedKey = null;
-			this.inputEl.removeAttribute("aria-activedescendant");
+			this.box.setActive(null);
 			// No note selected: the preview lets go of the last one.
 			this.schedulePreview();
 			this.explainSelect();
@@ -2489,10 +2492,10 @@ export class JetModal extends Modal {
 		this.schedulePreview();
 		this.explainSelect();
 		// A file's keys differ from a note's (open at page, more pages): the footer follows the row.
-		if (!this.actPanel) this.footer(this.inputEl.value);
+		if (!this.actPanel) this.footer(this.box.text);
 		el.addClass("is-selected");
 		el.setAttr("aria-selected", "true");
-		this.inputEl.setAttr("aria-activedescendant", el.id);
+		this.box.setActive(el.id);
 		if (scroll) el.scrollIntoView({ block: "nearest" });
 	}
 
@@ -2517,7 +2520,7 @@ export class JetModal extends Modal {
 		const e = this.entries[i];
 		if (!e) return;
 		if (e.type === "search") {
-			this.inputEl.value = e.query;
+			this.box.setText(e.query);
 			this.restoring = true;
 			try {
 				this.refresh(true);
@@ -2605,7 +2608,7 @@ export class JetModal extends Modal {
 				return false;
 			}
 			if (this.ac) {
-				this.acClosedFor = this.inputEl.value.slice(this.ac.from, this.ac.to);
+				this.acClosedFor = this.box.text.slice(this.ac.from, this.ac.to);
 				this.closeAC();
 				return false;
 			}
@@ -2618,11 +2621,11 @@ export class JetModal extends Modal {
 				this.chipSelected = false;
 				this.hideCard();
 				this.drawScope();
-				this.footer(this.inputEl.value);
+				this.footer(this.box.text);
 			}
 			// Results opened in the background: Esc closes, the search kept as it is (it is remembered).
 			else if (this.behind.size) this.close();
-			else if (this.inputEl.value || this.chip || this.filters.length) this.clearAll();
+			else if (this.box.text || this.chip || this.filters.length) this.clearAll();
 			else this.close();
 			return false;
 		});
@@ -2687,7 +2690,7 @@ export class JetModal extends Modal {
 				return false;
 			}
 			// Nothing typed: the open note's scope (the empty state's first chip).
-			if (!this.inputEl.value.trim()) {
+			if (!this.box.text.trim()) {
 				const row = this.entries.find((x) => x.type === "scopes");
 				const here = row?.type === "scopes" ? row.chips.find((c) => c.here) : undefined;
 				if (here) {
@@ -2750,7 +2753,7 @@ export class JetModal extends Modal {
 			if (!this.chipSelected) {
 				this.chipSelected = true;
 				this.drawScope();
-				this.footer(this.inputEl.value);
+				this.footer(this.box.text);
 			} else this.removeChip(true);
 			return false;
 		});
@@ -2763,7 +2766,7 @@ export class JetModal extends Modal {
 			this.chipSelected = true;
 			this.drawScope();
 			this.showCard();
-			this.footer(this.inputEl.value);
+			this.footer(this.box.text);
 			return false;
 		});
 		this.scope.register([], "ArrowDown", (e) => {
@@ -2952,7 +2955,7 @@ export class JetModal extends Modal {
 			return false;
 		});
 		reg("create", () => {
-			const text = this.inputEl.value.trim();
+			const text = this.box.text.trim();
 			if (!text || !this.host.create) return false;
 			this.opened = true;
 			this.host.create(text, this.where()[0]?.id);
@@ -3042,7 +3045,7 @@ export class JetModal extends Modal {
 		const { mode, both } = this.explainMode();
 		this.modalEl.addClass("is-explaining");
 		pane.open(e?.type === "item" ? { path: e.path, name: e.title } : null, mode, both);
-		this.footer(this.inputEl.value);
+		this.footer(this.box.text);
 	}
 
 	private closeExplain(): void {
@@ -3051,8 +3054,8 @@ export class JetModal extends Modal {
 		// The preview comes back on the selected row.
 		this.preview.path = null;
 		this.schedulePreview();
-		this.inputEl.focus();
-		this.footer(this.inputEl.value);
+		this.box.focus();
+		this.footer(this.box.text);
 	}
 
 	private footerExplain(): void {
@@ -3099,7 +3102,7 @@ export class JetModal extends Modal {
 			content: this.contentEl,
 			foot: this.footEl,
 			modal: this.modalEl,
-			input: this.inputEl,
+			box: this.box,
 			scope: this.scope,
 			busy: () => !!this.actPanel,
 			key: (a) => this.lab(a),
@@ -3110,7 +3113,7 @@ export class JetModal extends Modal {
 				nth: this.nth?.keys ?? null,
 			}),
 			refresh: () => this.refresh(),
-			footer: () => this.footer(this.inputEl.value),
+			footer: () => this.footer(this.box.text),
 			opening: () => {
 				if (this.explainPane?.shown) this.closeExplain();
 				this.closeAC();
@@ -3118,8 +3121,8 @@ export class JetModal extends Modal {
 			closed: () => {
 				this.preview.path = null;
 				this.schedulePreview();
-				this.inputEl.focus();
-				this.footer(this.inputEl.value);
+				this.box.focus();
+				this.footer(this.box.text);
 			},
 			covers: () => !this.host.previewOn() || this.modalEl.hasClass("is-narrow"),
 			scopeOp: () => this.scopeOp(),
@@ -3175,8 +3178,8 @@ export class JetModal extends Modal {
 	private closeActions(): void {
 		this.actPanel?.el.remove();
 		this.actPanel = null;
-		this.inputEl.focus();
-		this.footer(this.inputEl.value);
+		this.box.focus();
+		this.footer(this.box.text);
 	}
 
 	/** The actions that match what is typed; the first selected, or `keep` while it is still listed. */
@@ -3334,7 +3337,7 @@ export class JetModal extends Modal {
 	}
 
 	private atStart(): boolean {
-		return this.inputEl.selectionStart === 0 && this.inputEl.selectionEnd === 0;
+		return this.box.from === 0 && this.box.to === 0;
 	}
 }
 

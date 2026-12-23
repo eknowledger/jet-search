@@ -10,6 +10,7 @@ import { type Entry, JetModal, type ModalHost, type OpenAt, type ScopeView, type
 import type { Scope } from "../src/scopes/model";
 import type { Where } from "../src/scopes/where";
 import type { Search } from "../src/search";
+import { edit } from "./box";
 
 afterEach(() => document.body.replaceChildren());
 
@@ -26,9 +27,7 @@ const press = (m: JetModal, key: string, mods: Parameters<KeyScope["register"]>[
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const background = (m: JetModal) => press(m, "Enter", ["Mod", "Shift"]);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const hints = () => [...document.querySelectorAll(".jet-ft .jet-ht")].map((h) => h.textContent ?? "");
@@ -111,7 +110,7 @@ describe("Open in background on a row found through an either-or chip", () => {
 		expect(asked.map(([p]) => p)).toEqual(["Grout receipt.md"]);
 		expect(m.isOpen).toBe(true);
 		expect(chips()).toEqual(["invoiceorreceipt"]);
-		expect(m.inputEl.value).toBe("kitchen");
+		expect(m.box.text).toBe("kitchen");
 		expect(lists).toHaveLength(searched);
 		expect(mark("Grout receipt")).toBe("Opened");
 		expect(mark("Tiler invoice")).toBeUndefined();
@@ -161,7 +160,7 @@ describe("Open in background on a row found through an either-or chip", () => {
 		type(m, "kitchen invoice or receipt");
 		press(m, "Tab");
 		background(m);
-		m.inputEl.setSelectionRange(0, 0);
+		m.box.select(0);
 		press(m, "Backspace");
 		expect($(".jet-fchip")?.hasClass("is-selected")).toBe(true);
 		press(m, "Escape");
@@ -274,7 +273,7 @@ describe("Open in background with several scopes, in any or all of them", () => 
 		expect(behind).toEqual(["c.md"]);
 		expect(m.isOpen).toBe(true);
 		expect(joined()).toEqual(["Health", "and", "Half Marathon"]);
-		expect(m.inputEl.value).toBe("pace");
+		expect(m.box.text).toBe("pace");
 		expect(asked).toHaveLength(searched);
 		expect(mark("c")).toBe("Opened");
 	});
@@ -353,7 +352,7 @@ describe("Open in background on a search of a scope alone, with nothing typed", 
 
 	it("shows both hints, Background right after Open, and Explain still there once a row is opened", () => {
 		const { m } = rig();
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		let h = hints();
 		expect(h.indexOf("⌘⇧↵Background")).toBe(h.indexOf("↵Open") + 1);
 		expect(h).toContain("⌘⇧EExplain");

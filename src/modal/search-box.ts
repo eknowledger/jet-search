@@ -1,0 +1,382 @@
+import { history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
+import {
+	Annotation,
+	type ChangeSpec,
+	Compartment,
+	EditorState,
+	type Extension,
+	StateEffect,
+	StateField,
+	Transaction,
+} from "@codemirror/state";
+import { EditorView, keymap, placeholder } from "@codemirror/view";
+
+/** What the window hears from the box. */
+export type BoxEvents = {
+	/** The text changed by your edit: typing, a paste, a cut, ⌫, undo or redo, an input method. */
+	edited(): void;
+	/** You moved the caret, or the start of a selection, by keys or the pointer; the text stayed. */
+	moved(): void;
+	/** A click in the box. */
+	clicked(): void;
+	/** A key reached the box: a key the window's own keys took never does. */
+	keydown(e: KeyboardEvent): void;
+	/** The text scrolled sideways (a search longer than the box). */
+	scrolled(): void;
+};
+
+export type BoxOptions = {
+	placeholder: string;
+	/** The screen reader's attributes of the box (its role, the list it controls). */
+	attrs: Record<string, string>;
+	on: BoxEvents;
+};
+
+/** A place in the box, from the left edge of the box's parent. */
+export type Span = { left: number; width: number };
+
+/** Text the window wrote, as a script sets an input's value: no edit is heard, and undo starts again from it. */
+const written = Annotation.define<true>();
+
+/** The row the list has selected, which the box names for screen readers (null: none). */
+const setActive = StateEffect.define<string | null>();
+const active = StateField.define<string | null>({
+	create: () => null,
+	update: (v, tr) => {
+		for (const e of tr.effects) if (e.is(setActive)) v = e.value;
+		return v;
+	},
+});
+
+/** Undo and redo only: the history's other keys (the selection's undo) were never the box's. */
+const undoKeys = historyKeymap.filter((b) => b.run === undo || b.run === redo);
+
+/** The text a line break would leave in a one-line box. */
+export const flatten = (text: string): string => text.replace(/[\r\n]+$/u, "").replace(/\r\n|[\r\n]/gu, " ");
+
+/**
+ * One line, as a text input keeps it: a line break pasted or typed inside the text is a space, and the ones it
+ * ends with are dropped (so ↵ alone writes nothing).
+ */
+const oneLine = EditorState.transactionFilter.of((tr) => {
+	if (!tr.docChanged) return tr;
+	let breaks = false;
+	tr.changes.iterChanges((_fa, _ta, _fb, _tb, ins) => {
+		if (ins.lines > 1) breaks = true;
+	});
+	if (!breaks) return tr;
+	const changes: ChangeSpec[] = [];
+	tr.changes.iterChanges((from, to, _fb, _tb, ins) => {
+		changes.push({ from, to, insert: flatten(ins.toString()) });
+	});
+	const set = tr.startState.changes(changes);
+	const userEvent = tr.annotation(Transaction.userEvent);
+	return {
+		changes: set,
+		// The caret after what was written, as typing leaves it.
+		selection: tr.startState.selection.map(set, 1),
+		scrollIntoView: tr.scrollIntoView,
+		effects: tr.effects,
+		annotations: [
+			...(userEvent === undefined ? [] : [Transaction.userEvent.of(userEvent)]),
+			...(tr.annotation(written) ? [written.of(true)] : []),
+			...(tr.annotation(Transaction.addToHistory) === false ? [Transaction.addToHistory.of(false)] : []),
+		],
+	};
+});
+
+/**
+ * Undo by edit, as the input in this window did: each key typed, each ⌫ or ⌥⌫, each paste is a step of its
+ * own (an input method's composing stays one step).
+ */
+const undoSteps = (): Extension => history({ joinToEvent: () => false });
+
+/**
+ * Where the text an undo brought back is, when it only brought text back (undoing a deletion), else null. The
+ * input selected that text; the editor leaves the caret after it.
+ */
+const restored = (tr: Transaction): { anchor: number; head: number } | null => {
+	if (!tr.isUserEvent("undo") || !tr.docChanged) return null;
+	let removes = false;
+	let from = -1;
+	let to = -1;
+	tr.changes.iterChanges((fromA, toA, fromB, toB) => {
+		if (toA > fromA) removes = true;
+		if (toB > fromB) {
+			if (from < 0) from = fromB;
+			to = toB;
+		}
+	});
+	return removes || from < 0 ? null : { anchor: from, head: to };
+};
+
+/** What the box hears while no window holds it. */
+const nobody: BoxEvents = {
+	edited: () => {},
+	moved: () => {},
+	clicked: () => {},
+	keydown: () => {},
+	scrolled: () => {},
+};
+
+/**
+ * The search box: a one-line CodeMirror editor that holds the search's text. The window reads and writes it as
+ * it did an input's value: what it writes is not heard as an edit, and undo starts again from it. One box serves
+ * every opening (`BoxKeeper`): each window attaches it, empty, and lets it go when it closes.
+ */
+export class SearchBox {
+	/** The editor; made again when the box moves to another window's document (`shownIn`). */
+	private editor: EditorView;
+	private on: BoxEvents;
+	private readonly undo = new Compartment();
+	private readonly hint = new Compartment();
+	private shownHint: string;
+
+	constructor(parent: HTMLElement, o: BoxOptions) {
+		this.on = o.on;
+		this.shownHint = o.placeholder;
+		const extensions: Extension[] = [
+			this.undo.of(undoSteps()),
+			keymap.of(undoKeys),
+			oneLine,
+			active,
+			this.hint.of(hintOf(o.placeholder)),
+			EditorView.editorAttributes.of({ class: "jet-q" }),
+			// The editor turns autocorrect and capitals off for code; a text input has them on a phone's keyboard.
+			EditorView.contentAttributes.of({
+				...o.attrs,
+				"aria-multiline": "false",
+				autocorrect: "on",
+				autocapitalize: "sentences",
+			}),
+			EditorView.domEventObservers({
+				click: () => this.on.clicked(),
+				keydown: (e) => this.on.keydown(e),
+				scroll: () => this.on.scrolled(),
+			}),
+			EditorView.contentAttributes.compute([active], (s): Record<string, string> => {
+				const id = s.field(active);
+				return id === null ? {} : { "aria-activedescendant": id };
+			}),
+		];
+		this.editor = new EditorView({
+			parent,
+			root: parent.doc,
+			state: EditorState.create({ extensions }),
+			dispatchTransactions: (trs, view) => this.apply(trs, view),
+		});
+	}
+
+	get view(): EditorView {
+		return this.editor;
+	}
+
+	/**
+	 * A new window takes the box: it moves into `parent`, as empty as a new one (no text, the caret at the start,
+	 * no undo, no row named), with the window's placeholder, and tells that window of your edits from now on.
+	 */
+	attach(parent: HTMLElement, o: Pick<BoxOptions, "placeholder" | "on">): void {
+		// Emptied when the last window let go of it; anything written to it since (or a window that never let go)
+		// empties it now.
+		if (!this.blank()) this.empty();
+		this.on = o.on;
+		parent.append(this.view.dom);
+		this.placeholder = o.placeholder;
+	}
+
+	/**
+	 * The window `on` closed: the box leaves its page, tells it nothing more, and empties for the next window, off
+	 * the page (a window that already took it keeps it as it is).
+	 */
+	release(on: BoxEvents): void {
+		if (this.on !== on) return;
+		this.on = nobody;
+		this.view.dom.remove();
+		this.empty();
+	}
+
+	/** As empty as a new box. */
+	private blank(): boolean {
+		const s = this.view.state;
+		return (
+			!s.doc.length &&
+			s.selection.main.head === 0 &&
+			s.field(active) === null &&
+			undoDepth(s) === 0 &&
+			redoDepth(s) === 0
+		);
+	}
+
+	/** As a new box: no text, the caret at the start, no undo, no row named. */
+	private empty(): void {
+		const empty = this.view.state.update({
+			changes: { from: 0, to: this.view.state.doc.length, insert: "" },
+			selection: { anchor: 0 },
+			effects: [this.undo.reconfigure([]), setActive.of(null)],
+			annotations: written.of(true),
+		});
+		this.view.dispatch([empty, empty.state.update({ effects: this.undo.reconfigure(undoSteps()) })]);
+	}
+
+	/** Every update the editor makes; the window hears of yours once it is drawn. */
+	private apply(trs: readonly Transaction[], view: EditorView): void {
+		const was = view.state.selection.main.from;
+		view.update(trs);
+		// Undo of a deletion selects the text it brought back, as the input did (not a step of its own).
+		const back = trs.length === 1 && trs[0] ? restored(trs[0]) : null;
+		if (back) view.dispatch({ selection: back, annotations: Transaction.addToHistory.of(false) });
+		if (trs.some((t) => t.docChanged && !t.annotation(written))) this.on.edited();
+		else if (view.state.selection.main.from !== was && trs.some((t) => t.selection && t.isUserEvent("select")))
+			this.on.moved();
+	}
+
+	get text(): string {
+		return this.view.state.doc.toString();
+	}
+
+	/** Where the selection starts and ends (the same with only a caret). */
+	get from(): number {
+		return this.view.state.selection.main.from;
+	}
+
+	get to(): number {
+		return this.view.state.selection.main.to;
+	}
+
+	/**
+	 * The window writes the text, the caret at `caret`. As with an input's value, line breaks are dropped, new text
+	 * puts the caret at its end by default, and the same text leaves it where it is.
+	 */
+	setText(value: string, caret?: number): void {
+		const text = value.replace(/[\r\n]/gu, "");
+		const now = this.view.state.doc.toString();
+		if (now === text) {
+			if (caret !== undefined) this.select(caret);
+			return;
+		}
+		// Only what differs, so the rest of the line stays as it is drawn.
+		let a = 0;
+		while (a < now.length && a < text.length && now[a] === text[a]) a++;
+		let b = 0;
+		while (b < now.length - a && b < text.length - a && now[now.length - 1 - b] === text[text.length - 1 - b]) b++;
+		const at = Math.min(Math.max(0, caret ?? text.length), text.length);
+		const write = this.view.state.update({
+			changes: { from: a, to: now.length - b, insert: text.slice(a, text.length - b) },
+			selection: { anchor: at },
+			scrollIntoView: true,
+			effects: this.undo.reconfigure([]),
+			annotations: written.of(true),
+		});
+		// Undo starts again from the written text, as it does in an input.
+		this.view.dispatch([write, write.state.update({ effects: this.undo.reconfigure(undoSteps()) })]);
+	}
+
+	/** The selection from `anchor` to `head` (a caret when they are the same). */
+	select(anchor: number, head = anchor): void {
+		const n = this.view.state.doc.length;
+		const clamp = (x: number): number => Math.min(Math.max(0, x), n);
+		const sel = this.view.state.selection.main;
+		if (sel.anchor === clamp(anchor) && sel.head === clamp(head)) return;
+		this.view.dispatch({ selection: { anchor: clamp(anchor), head: clamp(head) }, scrollIntoView: true });
+	}
+
+	selectAll(): void {
+		this.select(0, this.view.state.doc.length);
+	}
+
+	focus(): void {
+		this.view.focus();
+	}
+
+	/**
+	 * The window opened in `doc`: a pop-out's document, when the window was made in the main one. The editor reads
+	 * the selection and focus from there, and its styles go there.
+	 */
+	shownIn(doc: Document): void {
+		const old = this.editor;
+		const parent = old.dom.parentElement;
+		if (old.root === doc || !parent) return;
+		// An editor keeps to the window it was made in: its frames and listeners are that window's, and a frame it
+		// booked there may never come once that window closes or hides. In another window's document it is made
+		// again, in its place and with the same state; made inside its row there, it books everything on that window.
+		const next = old.dom.nextSibling;
+		old.destroy();
+		this.editor = new EditorView({
+			parent,
+			root: doc,
+			state: old.state,
+			dispatchTransactions: (trs, view) => this.apply(trs, view),
+		});
+		parent.insertBefore(this.editor.dom, next);
+	}
+
+	/** The words shown while the box is empty; screen readers name the box by them, as an input's placeholder. */
+	set placeholder(text: string) {
+		if (text === this.shownHint) return;
+		this.shownHint = text;
+		this.view.dispatch({ effects: this.hint.reconfigure(hintOf(text)) });
+	}
+
+	get placeholder(): string {
+		return this.shownHint;
+	}
+
+	/** The list's selected row, by its element's id (null: none). */
+	setActive(id: string | null): void {
+		if (this.view.state.field(active) === id) return;
+		this.view.dispatch({ effects: setActive.of(id) });
+	}
+
+	/**
+	 * Where the text between each pair of positions is drawn, from the left edge of the box's parent; `draw` gets
+	 * them in the editor's next measure, so placing a mark does not make the page lay out again between edits. A
+	 * position not drawn reads as the box's left edge.
+	 */
+	place(key: string, ranges: ReadonlyArray<readonly [number, number]>, draw: (spans: Span[]) => void): void {
+		this.view.requestMeasure<Span[]>({
+			key: `jet-${key}`,
+			read: (view) => {
+				const base = (view.dom.parentElement ?? view.dom).getBoundingClientRect().left;
+				const edge = view.contentDOM.getBoundingClientRect().left;
+				// The text may have grown shorter since: a place past its end is its end.
+				const n = view.state.doc.length;
+				const x = (pos: number, side: 1 | -1): number => view.coordsAtPos(Math.min(pos, n), side)?.left ?? edge;
+				return ranges.map(([from, to]) => {
+					const left = x(from, 1);
+					return { left: left - base, width: Math.max(0, x(to, -1) - left) };
+				});
+			},
+			write: draw,
+		});
+	}
+
+	/** Jet is turned off: the editor lets go of its listeners. */
+	destroy(): void {
+		this.view.destroy();
+	}
+}
+
+/**
+ * The one search box of a session, made at the first opening (never at Obsidian's start) and given to each window
+ * in turn; destroyed when Jet is turned off.
+ */
+export class BoxKeeper {
+	private box: SearchBox | null = null;
+
+	/** The box for a new window, in `parent`, empty. `attrs` are the box's own: those it was made with stay. */
+	take(parent: HTMLElement, o: BoxOptions): SearchBox {
+		if (!this.box) this.box = new SearchBox(parent, o);
+		else this.box.attach(parent, o);
+		return this.box;
+	}
+
+	destroy(): void {
+		this.box?.destroy();
+		this.box = null;
+	}
+}
+
+const hintOf = (text: string): Extension => [
+	placeholder(text),
+	EditorView.contentAttributes.of({ "aria-label": text }),
+];

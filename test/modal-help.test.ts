@@ -5,6 +5,8 @@ import { keyMap } from "../src/keys/keymap";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import { TIP_PAUSE_MS } from "../src/modal/tip-line";
 import { fakeIdle } from "./fake-idle";
+import { edit, moveCaret } from "./box";
+import { undo } from "@codemirror/commands";
 
 const item = (path: string): Entry => ({
 	type: "item",
@@ -55,14 +57,12 @@ const rig = (over: Partial<ModalHost> = {}) => {
 const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 /** A key typed in the box: the keydown the box sees, then the text it makes. */
 const typeKey = (m: JetModal, key: string) => {
-	m.inputEl.dispatchEvent(new KeyboardEvent("keydown", { key }));
-	type(m, m.inputEl.value + key);
+	m.box.view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+	type(m, m.box.text + key);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const $$ = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
@@ -126,7 +126,7 @@ describe("help for the search syntax", () => {
 		press(m, "ArrowDown");
 		expect(selectedRow()).toBe("-draft");
 		press(m, "Enter");
-		expect(m.inputEl.value).toBe("kitchen -draft ");
+		expect(m.box.text).toBe("kitchen -draft ");
 		expect(asked.at(-1)?.trim()).toBe("kitchen -draft");
 		expect(helping()).toBe(true);
 		// The keys are still help's: ↑ moves its rows.
@@ -148,7 +148,7 @@ describe("help for the search syntax", () => {
 		press(m, "ArrowLeft");
 		expect(tab()).toContain("Dates");
 		expect(press(m, "7")).toBe(true);
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 	});
 
 	it("typing a letter hands the keys back: it goes in the box, ↑↓ move the list, help stays in view", () => {
@@ -157,7 +157,7 @@ describe("help for the search syntax", () => {
 		m.tapped("Control");
 		press(m, "3");
 		typeKey(m, "t");
-		expect(m.inputEl.value).toBe("t");
+		expect(m.box.text).toBe("t");
 		expect(helping()).toBe(true);
 		const before = $(".jet-list .jet-row.is-selected")?.textContent;
 		press(m, "ArrowDown");
@@ -178,7 +178,7 @@ describe("help for the search syntax", () => {
 		press(m, "Backspace");
 		expect(hints()).toContain("↵Open");
 		$(".jet-hp")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-		m.inputEl.dispatchEvent(new MouseEvent("click"));
+		m.box.view.contentDOM.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 		expect(hints()).toContain("↵Open");
 	});
 
@@ -190,7 +190,7 @@ describe("help for the search syntax", () => {
 		press(m, "Escape");
 		expect(helping()).toBe(false);
 		expect(m.shown).toBe(true);
-		expect(m.inputEl.value).toBe("kitchen");
+		expect(m.box.text).toBe("kitchen");
 	});
 
 	it("the same tap closes it, and the hint strip's Help opens it", () => {
@@ -231,7 +231,7 @@ describe("help for the search syntax", () => {
 		expect(helping()).toBe(false);
 		m.tapped("Control");
 		press(m, "Enter");
-		expect(m.inputEl.value).toBe("kitchen kitchen tiles ");
+		expect(m.box.text).toBe("kitchen kitchen tiles ");
 		expect(helping()).toBe(false);
 	});
 
@@ -354,8 +354,8 @@ describe("the tip for the syntax at the caret", () => {
 	};
 	/** The caret put at `at` by a click, then the tip drawn. */
 	const clickAt = (m: JetModal, at: number) => {
-		m.inputEl.setSelectionRange(at, at);
-		m.inputEl.dispatchEvent(new MouseEvent("click"));
+		m.box.view.dispatch({ selection: { anchor: at }, userEvent: "select.pointer" });
+		m.box.view.contentDOM.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 		drawn();
 	};
 	it("says what the piece at the caret does, above the hint strip, and ends with ⌃ Help", () => {
@@ -443,8 +443,7 @@ describe("the tip for the syntax at the caret", () => {
 		typed(m, "kitchen -draft");
 		clickAt(m, 3);
 		expect($(".jet-tip")?.classList.contains("is-hidden")).toBe(true);
-		m.inputEl.setSelectionRange(10, 10);
-		m.inputEl.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight" }));
+		moveCaret(m, 10);
 		drawn();
 		expect($(".jet-tip")?.classList.contains("is-hidden")).toBe(false);
 	});
@@ -463,12 +462,9 @@ describe("the tip for the syntax at the caret", () => {
 		clickAt(m, 3);
 		const changes = watch();
 		// The phrase is edited; the caret stays in -draft.
-		m.inputEl.value = '-draft "floor tile"';
-		m.inputEl.setSelectionRange(3, 3);
-		m.inputEl.dispatchEvent(new Event("input"));
+		edit(m, '-draft "floor tile"', 3);
 		drawn();
-		m.inputEl.setSelectionRange(5, 5);
-		m.inputEl.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight" }));
+		moveCaret(m, 5);
 		drawn();
 		expect(changes.count()).toBe(0);
 		expect(said()).toBe("-draft · leaves out notes with the word draft");
@@ -598,5 +594,81 @@ describe("the tip for the syntax at the caret", () => {
 		typed(m, "status:dr");
 		expect($(".jet-tip")).toBeNull();
 		expect(looked).toBe(0);
+	});
+});
+
+describe("help and the tip, in the editor box", () => {
+	let w: ReturnType<typeof fakeIdle>;
+	beforeEach(() => {
+		w = fakeIdle();
+		w.install(window, { timers: true });
+	});
+	afterEach(() => w.restore());
+	const shownTip = () => `${$(".jet-tip-p")?.textContent} · ${$(".jet-tip-s")?.textContent}`;
+
+	it("Try writes the example at the caret, the caret after it, as the window writes the box (undo cannot take it back)", () => {
+		const { host, asked } = rig();
+		const m = open(host);
+		type(m, "kitchen tiles");
+		m.box.select(8);
+		m.tapped("Control");
+		press(m, "ArrowDown");
+		press(m, "ArrowDown");
+		expect(selectedRow()).toBe("-draft");
+		press(m, "Enter");
+		expect(m.box.text).toBe("kitchen -draft tiles");
+		expect([m.box.from, m.box.to]).toEqual([15, 15]);
+		expect(asked.at(-1)).toBe("kitchen -draft tiles");
+		expect(undo(m.box.view)).toBe(false);
+	});
+
+	it("the tip follows text the box reads from the page, as typing reaches it", async () => {
+		const { host } = rig();
+		const m = open(host);
+		const line = m.box.view.contentDOM.querySelector(".cm-line");
+		if (!line) throw new Error("no line");
+		line.textContent = "kitchen -draft";
+		// The page's caret after what was typed, as typing leaves it.
+		const text = line.firstChild;
+		if (text) document.getSelection()?.collapse(text, 14);
+		// The editor reads the page's change a moment later, as a browser tells it.
+		await Promise.resolve();
+		await Promise.resolve();
+		expect([m.box.text, m.box.from]).toEqual(["kitchen -draft", 14]);
+		w.advance(TIP_PAUSE_MS);
+		w.settle();
+		expect(shownTip()).toBe("-draft · leaves out notes with the word draft");
+	});
+
+	it("each key typed in the box puts the tip off again; it shows a pause after the last one", () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "#r");
+		w.advance(TIP_PAUSE_MS - 50);
+		type(m, "#re");
+		w.advance(100);
+		w.settle();
+		expect($(".jet-tip")).toBeNull();
+		w.advance(TIP_PAUSE_MS);
+		w.settle();
+		expect(shownTip()).toBe("#re · notes with the tag #re, and the tags under it");
+	});
+
+	it("a caret moved by keys into a piece shows its tip; a click hands the keys back to the box", () => {
+		const { host } = rig();
+		const m = open(host);
+		type(m, "kitchen -draft");
+		moveCaret(m, 2);
+		w.advance(TIP_PAUSE_MS);
+		w.settle();
+		expect($(".jet-tip")?.classList.contains("is-hidden") ?? true).toBe(true);
+		moveCaret(m, 10);
+		w.advance(TIP_PAUSE_MS);
+		w.settle();
+		expect(shownTip()).toBe("-draft · leaves out notes with the word draft");
+		m.tapped("Control");
+		expect(helping()).toBe(true);
+		m.box.view.contentDOM.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		expect(hints()).toContain("↵Open");
 	});
 });

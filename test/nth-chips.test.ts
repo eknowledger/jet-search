@@ -14,6 +14,7 @@ import { type Entry, JetModal, type ModalHost, type OpenHow, type ScopeView } fr
 import type { Scope } from "../src/scopes/model";
 import type { Where } from "../src/scopes/where";
 import type { Search } from "../src/search";
+import { edit } from "./box";
 
 type Item = Extract<Entry, { type: "item" }>;
 const item = (path: string): Item => ({
@@ -30,9 +31,7 @@ type Opened = [path: string, how: OpenHow];
 const press = (m: JetModal, key: string, mods: Modifier[] = []): boolean =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const type = (m: JetModal, text: string): void => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const hint = (): string => ($(".jet-ihint")?.hasClass("is-hidden") ? "" : ($(".jet-ihint")?.textContent ?? ""));
@@ -257,7 +256,7 @@ describe("the number keys with scopes joined by and", () => {
 		expect(h.slice(0, 3)).toEqual(["↵Open", "⌘⇧↵Background", "⌃1–9Open 1–9"]);
 		expect(h).toContain("⌫Notes in either");
 		// ⌫ still makes it notes in either, and the rows it brings are counted.
-		m.inputEl.setSelectionRange(0, 0);
+		m.box.select(0);
 		press(m, "Backspace");
 		expect(row()).toEqual(["Home", "or", "Cooking"]);
 		type(m, "pace");
@@ -318,7 +317,7 @@ describe("the footer with Explain for scopes alone", () => {
 		const again = new JetModal(new App() as never, explaining);
 		again.open();
 		type(again, "in:cobalt ");
-		expect(again.inputEl.value).toBe("");
+		expect(again.box.text).toBe("");
 		const h = hints();
 		expect(h.slice(0, 2)).toEqual(["↵Open", "⌃1–9Open 1–9"]);
 		expect(h.some((x) => x.endsWith("Explain"))).toBe(true);

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App, type Scope } from "obsidian";
 import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
+import { edit } from "./box";
 
 const PROJECT: ScopeView = { id: "amb-p", name: "Amber Studio", kind: "Projects", members: 138 };
 const AREA: ScopeView = { id: "amb-a", name: "Amber Studio", kind: "Areas", members: 17 };
@@ -67,9 +68,7 @@ const fakeHost = () => {
 const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const chipText = () => $(".jet-chip:not(.is-hidden) .jet-chl")?.textContent ?? null;
@@ -106,13 +105,13 @@ describe("ambiguous names, Auto, widen, empty scope, create in scope", () => {
 		expect(chipText()).toBeNull();
 		type(m, "Moonbridge ");
 		expect(chipText()).toBe("Moonbridge");
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		expect($(".jet-ban")?.textContent).toContain("Scoped to Moonbridge · Auto");
 		expect(lists.at(-1)).toEqual(["", "bridge"]);
-		m.inputEl.setSelectionRange(0, 0);
+		m.box.select(0);
 		expect(press(m, "Backspace")).toBe(true);
 		expect(chipText()).toBeNull();
-		expect(m.inputEl.value).toBe("Moonbridge ");
+		expect(m.box.text).toBe("Moonbridge ");
 		// Undone: no Auto again in this search, the suggestion instead.
 		type(m, "Moonbridge invoices");
 		expect(chipText()).toBeNull();
@@ -126,7 +125,7 @@ describe("ambiguous names, Auto, widen, empty scope, create in scope", () => {
 		type(m, "Moonbridge invoices ");
 		expect(chipText()).toBe("Moonbridge");
 		// The space typed after it stays: the next word does not stick to this one.
-		expect(m.inputEl.value).toBe("invoices ");
+		expect(m.box.text).toBe("invoices ");
 		type(m, "invoices q");
 		expect($(".jet-ban")?.isConnected ?? false).toBe(false);
 	});
@@ -140,7 +139,7 @@ describe("ambiguous names, Auto, widen, empty scope, create in scope", () => {
 		press(m, "Tab");
 		expect(m.widen()).toBe(true);
 		expect(chipText()).toBeNull();
-		expect(m.inputEl.value).toBe("plugin");
+		expect(m.box.text).toBe("plugin");
 		expect(lists.at(-1)).toEqual(["plugin", undefined]);
 		expect($(".jet-ban")?.textContent).toContain("Searching everywhere");
 		expect(m.widen()).toBe(true);

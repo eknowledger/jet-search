@@ -3,6 +3,7 @@ import { App, type Scope } from "obsidian";
 import type { Explained } from "../src/explain/explainer";
 import type { View } from "../src/explain/view";
 import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
+import { edit } from "./box";
 
 const item = (path: string, over: Partial<Extract<Entry, { type: "item" }>> = {}): Entry => ({
 	type: "item",
@@ -55,9 +56,7 @@ const rig = (entries: Entry[], over: Partial<ModalHost> = {}) => {
 const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const hints = () => [...document.querySelectorAll(".jet-ft .jet-ht")].map((h) => h.textContent);
@@ -142,7 +141,7 @@ describe("explaining from the dialog", () => {
 		press(m, "e", ["Mod", "Shift"]);
 		press(m, "Escape");
 		expect($(".jet-modal")?.classList.contains("is-explaining")).toBe(false);
-		expect(m.inputEl.value).toBe("walnut");
+		expect(m.box.text).toBe("walnut");
 	});
 
 	it("keeps the settings button in the footer while the pane is open", async () => {
@@ -278,7 +277,7 @@ describe("explaining from the dialog", () => {
 		const { host, asked } = scoped();
 		const m = open(host);
 		type(m, "in:cobalt ");
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		expect($(".jet-chip")?.textContent).toContain("Cobalt");
 		expect(hints().some((h) => h?.endsWith("Explain"))).toBe(true);
 		press(m, "e", ["Mod", "Shift"]);
@@ -293,7 +292,7 @@ describe("explaining from the dialog", () => {
 		type(m, "in:cobalt ");
 		expect(hints().some((h) => h?.endsWith("Explain"))).toBe(true);
 		$(".jet-chip .jet-chx")?.click();
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		expect($(".jet-chip:not(.is-hidden)")).toBeNull();
 		expect(hints().join(" ")).not.toContain("Explain");
 		press(m, "e", ["Mod", "Shift"]);

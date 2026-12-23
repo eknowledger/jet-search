@@ -92,6 +92,21 @@ const lazyWorker = {
 	},
 };
 
+// The editor's packages: Obsidian gives a plugin its own at run time, so none of them is bundled.
+const EDITOR = [
+	"@codemirror/autocomplete",
+	"@codemirror/collab",
+	"@codemirror/commands",
+	"@codemirror/language",
+	"@codemirror/lint",
+	"@codemirror/search",
+	"@codemirror/state",
+	"@codemirror/view",
+	"@lezer/common",
+	"@lezer/highlight",
+	"@lezer/lr",
+];
+
 const context = await esbuild.context({
 	plugins: [lazyWorker],
 	// Kept where they are: the lazy workers' sources are such comments.
@@ -100,18 +115,25 @@ const context = await esbuild.context({
 	define: { __JET_BUILD_ID__: JSON.stringify(buildId) },
 	entryPoints: ["src/main.ts"],
 	bundle: true,
-	external: ["obsidian", "electron", "@codemirror/state", "@codemirror/view", ...builtins],
+	external: ["obsidian", "electron", ...EDITOR, ...builtins],
 	format: "cjs",
 	target: "es2020",
 	logLevel: "info",
 	sourcemap: prod || profile ? false : "inline",
 	treeShaking: true,
+	metafile: true,
 	outfile: "main.js",
 	minify: prod,
 });
 
 if (prod || profile) {
-	await context.rebuild();
+	const result = await context.rebuild();
+	// Nothing of the editor's packages may be bundled: Obsidian's own copy is the one that runs.
+	const bundled = Object.keys(result.metafile.inputs).filter((f) => /node_modules\/@(codemirror|lezer)\//u.test(f));
+	if (bundled.length) {
+		console.error(`main.js: the editor's packages must stay outside it: ${bundled.join(", ")}`);
+		process.exit(1);
+	}
 	// Each lazy worker's source must still be in its comment (a minifier that moved or dropped it would
 	// leave Jet unable to start).
 	const { readFileSync } = await import("node:fs");

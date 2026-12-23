@@ -4,6 +4,7 @@ import { findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, type Sort, sortEntries } from "../src/modal/jet-modal";
 import type { PinsHost } from "../src/pins/host-pins";
 import { Ranks } from "../src/pins/ranks";
+import { edit } from "./box";
 
 const item = (path: string, mtime: number, ctime: number, reasons?: string[]): Entry => ({
 	type: "item",
@@ -57,8 +58,7 @@ describe("sort", () => {
 		};
 		const m = new JetModal(new App() as never, host);
 		m.open();
-		m.inputEl.value = "x";
-		m.inputEl.dispatchEvent(new Event("input"));
+		edit(m, "x");
 		const sort = document.querySelector<HTMLElement>(".jet-sort");
 		expect(sort?.textContent).toBe("Best match");
 		// The phone style sizes this header by a class on it, not by looking for the control inside.
@@ -106,8 +106,7 @@ describe("sort", () => {
 		};
 		const m = new JetModal(new App() as never, host);
 		m.open();
-		m.inputEl.value = "x";
-		m.inputEl.dispatchEvent(new Event("input"));
+		edit(m, "x");
 		asked.length = 0;
 		const pick = (title: string): void => {
 			document.querySelector<HTMLElement>(".jet-sort")?.click();
@@ -138,8 +137,7 @@ describe("sort", () => {
 			"Gamma",
 		]);
 		// Nothing typed: the recent notes, whatever the order; ⌘⇧S asks nothing again.
-		m.inputEl.value = "";
-		m.inputEl.dispatchEvent(new Event("input"));
+		edit(m, "");
 		asked.length = 0;
 		again = true;
 		press("s", ["Mod", "Shift"]);
@@ -204,9 +202,7 @@ describe("sort, with only an unfinished filter in the box", () => {
 		const m = new JetModal(new App() as never, host);
 		m.open();
 		const type = (text: string) => {
-			m.inputEl.value = text;
-			m.inputEl.setSelectionRange(text.length, text.length);
-			m.inputEl.dispatchEvent(new Event("input"));
+			edit(m, text);
 		};
 		// Title: A → Z, chosen on a search.
 		type("x");

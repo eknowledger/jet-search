@@ -7,6 +7,7 @@ import { pinsHost } from "../src/pins/host-pins";
 import { PinKeeper } from "../src/pins/keeper";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import { withSearched } from "../src/modal/searched";
+import { edit } from "./box";
 
 const item = (path: string, mtime: number): Entry =>
 	({
@@ -51,9 +52,7 @@ const host = (): ModalHost => ({
 });
 
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const rows = () => [...document.querySelectorAll(".jet-h, .jet-row")].map((r) => r.textContent);

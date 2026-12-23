@@ -4,6 +4,7 @@ import type { KeyAction } from "../keys/keymap";
 import type { HelpTab } from "../help/syntax";
 import { HelpPane } from "./help-pane";
 import type { Hint } from "./hint-strip";
+import type { SearchBox } from "./search-box";
 import { TipLine } from "./tip-line";
 
 /** What help reads of the plugin: only what Jet already holds. */
@@ -28,7 +29,8 @@ export type HelpWindow = {
 	content: HTMLElement;
 	foot: HTMLElement;
 	modal: HTMLElement;
-	input: HTMLInputElement;
+	/** The search box: its text and selection, and the example Try writes there. */
+	box: SearchBox;
 	/** The window's keys: help adds its own (→, the digits) the first time it opens. */
 	scope: Scope;
 	/** Another panel has the keys now (the ⌘K panel): help has none of them while it does. */
@@ -182,21 +184,19 @@ export class HelpControl {
 	 * Help stays beside the results; where it covers the list, the results come back.
 	 */
 	private tryExample(insert: string, open: boolean): void {
-		const i = this.w.input;
-		const v = i.value;
-		const from = i.selectionStart ?? v.length;
-		const to = i.selectionEnd ?? from;
+		const b = this.w.box;
+		const v = b.text;
+		const { from, to } = b;
 		const before = v.slice(0, from);
 		const lead = before && !/\s$/u.test(before) ? " " : "";
 		const after = v.slice(to).replace(/^\s+/u, "");
 		const gap = open && !after ? "" : " ";
-		i.value = `${before}${lead}${insert}${gap}${after}`;
 		const at = before.length + lead.length + insert.length + (open ? 0 : 1);
-		i.setSelectionRange(at, at);
+		b.setText(`${before}${lead}${insert}${gap}${after}`, at);
 		if (open) this.release();
 		this.w.refresh();
 		if (this.w.covers()) this.close();
-		else i.focus();
+		else b.focus();
 	}
 
 	/** What the hint strip says while help has the keys (and the same again: nothing to draw). */

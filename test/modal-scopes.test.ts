@@ -8,6 +8,7 @@ import {
 	type ScopeView,
 	type Typed,
 } from "../src/modal/jet-modal";
+import { edit, layOut } from "./box";
 
 const COBALT: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 };
 
@@ -94,11 +95,9 @@ const fakeHost = () => {
 const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
-const caretToStart = (m: JetModal) => m.inputEl.setSelectionRange(0, 0);
+const caretToStart = (m: JetModal) => m.box.select(0);
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const shown = (sel: string) => {
 	const el = $(sel);
@@ -115,11 +114,14 @@ describe("typing a scope in the modal", () => {
 		type(m, "Cobalt world");
 		expect($(".jet-ban")?.textContent).toContain("Search in Cobalt for “world” · 34 notes");
 		expect(shown(".jet-ghostbox")).toBe(true);
+		// Around the name where it is drawn, 5 px wider each side.
+		layOut(m);
+		expect([$(".jet-ghostbox")?.style.left, $(".jet-ghostbox")?.style.width]).toEqual(["15px", `${9 * 6 + 10}px`]);
 		expect(lists.at(-1)).toEqual(["Cobalt world", undefined]);
 		expect($(".jet-hscope")?.textContent).toBe("· everywhere");
 		expect(hints.at(-1)).toEqual({ suggest: "Cobalt" });
 		expect(press(m, "Tab")).toBe(true);
-		expect(m.inputEl.value).toBe("world");
+		expect(m.box.text).toBe("world");
 		expect($(".jet-chip")?.textContent).toContain("Cobalt");
 		expect(shown(".jet-ban")).toBe(false);
 		expect(shown(".jet-ghostbox")).toBe(false);
@@ -134,15 +136,15 @@ describe("typing a scope in the modal", () => {
 		m.open();
 		type(m, "Cobalt world");
 		press(m, "Tab");
-		m.inputEl.setSelectionRange(2, 2);
+		m.box.select(2);
 		expect(press(m, "Backspace")).toBe(false);
 		caretToStart(m);
 		expect(press(m, "Backspace")).toBe(true);
 		expect($(".jet-chip")?.hasClass("is-selected")).toBe(true);
 		expect(press(m, "Backspace")).toBe(true);
 		expect(shown(".jet-chip")).toBe(false);
-		expect(m.inputEl.value).toBe("Cobalt world");
-		expect(m.inputEl.selectionStart).toBe(7);
+		expect(m.box.text).toBe("Cobalt world");
+		expect(m.box.from).toBe(7);
 		expect(lists.at(-1)).toEqual(["Cobalt world", undefined]);
 		expect(shown(".jet-ban")).toBe(true);
 	});
@@ -177,7 +179,7 @@ describe("typing a scope in the modal", () => {
 		type(n, "Cobalt world");
 		press(n, "Tab");
 		press(n, "Escape");
-		expect(n.inputEl.value).toBe("");
+		expect(n.box.text).toBe("");
 		expect(shown(".jet-chip")).toBe(false);
 		press(n, "Escape");
 		expect(n.isOpen).toBe(false);
@@ -194,7 +196,7 @@ describe("typing a scope in the modal", () => {
 		expect(shown(".jet-chip")).toBe(false);
 		type(m, "@cobalt world");
 		expect(shown(".jet-chip")).toBe(true);
-		expect(m.inputEl.value).toBe("world");
+		expect(m.box.text).toBe("world");
 		expect(lists.at(-1)).toEqual(["world", "cobalt"]);
 	});
 
@@ -207,8 +209,8 @@ describe("typing a scope in the modal", () => {
 		expect($(".jet-ihint")?.textContent).toContain("Search in Cobalt");
 		expect(hints.at(-1)).toEqual({ hint: "Cobalt" });
 		press(m, "Tab");
-		expect(m.inputEl.value).toBe("");
-		expect(m.inputEl.placeholder).toBe("Search in Cobalt…");
+		expect(m.box.text).toBe("");
+		expect(m.box.placeholder).toBe("Search in Cobalt…");
 		expect(lists.at(-1)).toEqual(["", "cobalt"]);
 		expect(shown(".jet-ihint")).toBe(false);
 	});
@@ -243,7 +245,7 @@ describe("typing a scope in the modal", () => {
 		m.open();
 		press(m, "Enter");
 		expect(shown(".jet-chip")).toBe(true);
-		expect(m.inputEl.value).toBe("world");
+		expect(m.box.text).toBe("world");
 		m.close();
 		expect(closed.at(-1)).toEqual(["world", false, "Cobalt"]);
 	});
@@ -256,7 +258,7 @@ describe("typing a scope in the modal", () => {
 		press(m, "Tab");
 		$(".jet-chip .jet-chx")?.click();
 		expect(shown(".jet-chip")).toBe(false);
-		expect(m.inputEl.value).toBe("world");
+		expect(m.box.text).toBe("world");
 		expect(lists.at(-1)).toEqual(["world", undefined]);
 	});
 });

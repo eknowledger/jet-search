@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App, type Scope } from "obsidian";
 import { keyMap } from "../src/keys/keymap";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
+import { edit } from "./box";
 
 const item = (path: string): Entry => ({
 	type: "item",
@@ -51,9 +52,7 @@ const listing = (over: Partial<ModalHost> = {}): ModalHost =>
 const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const $$ = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
@@ -77,7 +76,8 @@ describe("help and the window's other keys", () => {
 		m.tapped("Control");
 		expect($(".jet-ac")).toBeNull();
 		press(m, "ArrowRight");
-		m.inputEl.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight" }));
+		// The key was help's: the caret did not move, and the box heard nothing.
+		m.box.view.contentDOM.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
 		expect($(".jet-ac")).toBeNull();
 		expect(tab()).toContain("Filters");
 	});
@@ -104,7 +104,7 @@ describe("help and the window's other keys", () => {
 		press(m, "ArrowDown");
 		expect(selectedRow()).toBe("area:");
 		press(m, "Enter");
-		expect(m.inputEl.value).toBe("area:");
+		expect(m.box.text).toBe("area:");
 		expect(helping()).toBe(true);
 		expect($(".jet-ac")).not.toBeNull();
 		expect(hints()).not.toContain("1–4Tabs");
@@ -131,7 +131,7 @@ describe("help and the window's other keys", () => {
 		type(m, "kitchen");
 		m.tapped("Control");
 		press(m, "Enter");
-		expect(m.inputEl.value).toBe("kitchen kitchen tiles ");
+		expect(m.box.text).toBe("kitchen kitchen tiles ");
 	});
 
 	it("Ctrl N and Ctrl P move help's rows while it has the keys", () => {
@@ -150,7 +150,7 @@ describe("help and the window's other keys", () => {
 		m.tapped("Control");
 		press(m, "Enter");
 		expect(helping()).toBe(false);
-		expect(m.inputEl.value).toBe("kitchen kitchen tiles ");
+		expect(m.box.text).toBe("kitchen kitchen tiles ");
 	});
 
 	it("reads out the tab and the row the keys move to", () => {

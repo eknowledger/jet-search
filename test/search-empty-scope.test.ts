@@ -12,6 +12,7 @@ import type { Scope } from "../src/scopes/model";
 import type { Where } from "../src/scopes/where";
 import { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
+import { edit } from "./box";
 
 /**
  * Words typed in a scope that holds no note: the list says the scope is empty, calmly, and keeps its ways out
@@ -395,9 +396,7 @@ describe("the window, typed, pasted and recalled", () => {
 		return { m, data };
 	};
 	const put = (m: JetModal, text: string) => {
-		m.inputEl.value = text;
-		m.inputEl.setSelectionRange(text.length, text.length);
-		m.inputEl.dispatchEvent(new Event("input"));
+		edit(m, text);
 	};
 	const press = (m: JetModal, key: string) =>
 		(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, []);
@@ -418,7 +417,7 @@ describe("the window, typed, pasted and recalled", () => {
 		const out = [];
 		for (const how of ["typed", "pasted", "recalled"] as const) {
 			const { m, data } = open(how === "recalled" ? { words, ids, join, filters } : undefined);
-			if (how === "typed") for (const ch of text) put(m, m.inputEl.value + ch);
+			if (how === "typed") for (const ch of text) put(m, m.box.text + ch);
 			if (how === "pasted") put(m, text);
 			if (how === "recalled") {
 				expect(data.searches[0]).toBe(text.trim());
@@ -442,14 +441,14 @@ describe("the window, typed, pasted and recalled", () => {
 			const { m, data } = open(
 				how === "recalled" ? { words: "zebra", ids: ["atlas", "cobalt"], join: "and" } : undefined,
 			);
-			if (how === "typed") for (const ch of text) put(m, m.inputEl.value + ch);
+			if (how === "typed") for (const ch of text) put(m, m.box.text + ch);
 			if (how === "pasted") put(m, text);
 			if (how === "recalled") press(m, "Enter");
 			await settle();
 			// Cobalt is deleted; the list is asked again.
 			DELETED.add("cobalt");
 			data.scopes = data.scopes.filter((s) => s.id !== "cobalt");
-			put(m, m.inputEl.value);
+			put(m, m.box.text);
 			await settle();
 			const list = () => document.querySelector(".jet-list")?.textContent ?? "";
 			expect([how, list()]).toEqual([
@@ -461,7 +460,7 @@ describe("the window, typed, pasted and recalled", () => {
 			await settle();
 			expect([how, request?.scopeNames, request?.scopesGone]).toEqual([how, ["Atlas"], 1]);
 			// ⌫ at the start makes it the notes in either: Atlas's, none of them with the words.
-			m.inputEl.setSelectionRange(0, 0);
+			m.box.select(0);
 			press(m, "Backspace");
 			await settle();
 			expect([how, drawn().title]).toEqual([how, "No results for “zebra” in Atlas"]);

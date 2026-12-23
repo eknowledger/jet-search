@@ -7,6 +7,7 @@ import { type Entry, JetModal } from "../src/modal/jet-modal";
 import type { Scope } from "../src/scopes/model";
 import type { Where } from "../src/scopes/where";
 import type { Search } from "../src/search";
+import { edit } from "./box";
 
 const scope = (id: string, name: string): Scope => ({
 	id,
@@ -96,9 +97,7 @@ const setup = (
 const press = (m: JetModal, key: string, mods: Parameters<KeyScope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const banner = (): string => ($(".jet-ban")?.isConnected ? ($(".jet-ban .jet-bt")?.textContent ?? "") : "");
@@ -109,7 +108,7 @@ const row = (): string[] =>
 	);
 /** Typed key by key: each key goes after what the box holds then (a chip made on the way takes its words). */
 const typeKeys = (m: JetModal, text: string) => {
-	for (const key of text) type(m, m.inputEl.value + key);
+	for (const key of text) type(m, m.box.text + key);
 };
 const header = (): string => $(".jet-list .jet-hn")?.textContent ?? $(".jet-list")?.textContent ?? "";
 /** Where the search runs: no note in all the scopes lists nothing, so the search is not asked. */
@@ -127,7 +126,7 @@ describe("several scopes: any of them, or all of them", () => {
 		addScope(m, "Home");
 		addScope(m, "Cooking");
 		expect(row()).toEqual(["Home", "Cooking"]);
-		expect(m.inputEl.placeholder).toBe("Search in Home or Cooking…");
+		expect(m.box.placeholder).toBe("Search in Home or Cooking…");
 		expect(header()).toContain("in Home or Cooking");
 		type(m, "pace");
 		expect(asked.at(-1)?.scope).toEqual(["home", "cook"]);
@@ -142,8 +141,8 @@ describe("several scopes: any of them, or all of them", () => {
 		expect(document.querySelectorAll(".jet-tint:not(.is-hidden)").length).toBe(1);
 		press(m, "Tab");
 		expect(row()).toEqual(["Health", "and", "Half Marathon"]);
-		expect(m.inputEl.value).toBe("");
-		expect(m.inputEl.placeholder).toBe("Search in Health and Half Marathon…");
+		expect(m.box.text).toBe("");
+		expect(m.box.placeholder).toBe("Search in Health and Half Marathon…");
 		type(m, "pace");
 		expect(asked.at(-1)?.scope).toEqual({ all: ["health", "hm"] });
 	});
@@ -172,7 +171,7 @@ describe("several scopes: any of them, or all of them", () => {
 		addScope(m, "Health");
 		addScope(m, "Half Marathon");
 		expect(row()).toEqual(["Health", "Half Marathon"]);
-		expect(m.inputEl.placeholder).toBe("Search in Health and Half Marathon…");
+		expect(m.box.placeholder).toBe("Search in Health and Half Marathon…");
 		type(m, "pace");
 		expect(asked.at(-1)?.scope).toEqual({ all: ["health", "hm"] });
 	});
@@ -229,11 +228,11 @@ describe("several scopes: any of them, or all of them", () => {
 		addScope(m, "Health");
 		type(m, "and Half Marathon");
 		press(m, "Tab");
-		m.inputEl.setSelectionRange(0, 0);
+		m.box.select(0);
 		press(m, "Backspace");
 		press(m, "Backspace");
 		expect(row()).toEqual(["Health"]);
-		expect(m.inputEl.value).toBe("Half Marathon ");
+		expect(m.box.text).toBe("Half Marathon ");
 	});
 
 	it("no note in both: says so, and ⌫ makes it notes in either", () => {
@@ -243,7 +242,7 @@ describe("several scopes: any of them, or all of them", () => {
 		press(m, "Tab");
 		expect($(".jet-list")?.textContent).toContain("No note is in both Home and Cooking");
 		expect($(".jet-list")?.textContent).toContain("Notes in either");
-		m.inputEl.setSelectionRange(0, 0);
+		m.box.select(0);
 		press(m, "Backspace");
 		expect(row()).toEqual(["Home", "or", "Cooking"]);
 		expect($(".jet-list")?.textContent).not.toContain("No note is in both");
@@ -277,7 +276,7 @@ describe("several scopes: any of them, or all of them", () => {
 		const again = new JetModal(new App() as never, host, 'in:Health and in:"Half Marathon" pace');
 		again.open();
 		expect(row()).toEqual(["Health", "and", "Half Marathon"]);
-		expect(again.inputEl.value).toBe("pace");
+		expect(again.box.text).toBe("pace");
 	});
 
 	it("the chip's card says the join", () => {
@@ -304,7 +303,7 @@ describe("two scope names joined by or, chosen with ⇥", () => {
 		expect(document.querySelectorAll(".jet-tint:not(.is-hidden)").length).toBe(1);
 		press(m, "Tab");
 		expect(row()).toEqual(["Health", "or", "Half Marathon"]);
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		// Nothing typed: the notes in either scope, with the setting on all of them.
 		expect(header()).toContain("in Health or Half Marathon");
 		expect([...document.querySelectorAll(".jet-list .jet-rt")].map((r) => r.textContent)).toEqual([
@@ -323,7 +322,7 @@ describe("two scope names joined by or, chosen with ⇥", () => {
 		type(m, "Health or Half Marathon");
 		press(m, "Tab");
 		expect(row()).toEqual(["Health", "or", "Half Marathon"]);
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		type(m, "pace");
 		expect(asked.at(-1)).toEqual({ text: "pace", scope: ["health", "hm"] });
 	});
@@ -357,7 +356,7 @@ describe("two scope names joined by or, chosen with ⇥", () => {
 			enter(m, text);
 			press(m, "Tab");
 			expect(row()).toEqual(chips);
-			expect(m.inputEl.value).toBe("");
+			expect(m.box.text).toBe("");
 			type(m, "pace");
 			expect(asked.at(-1)).toEqual({ text: "pace", scope: ids });
 			document.body.replaceChildren();
@@ -374,7 +373,7 @@ describe("two scope names joined by or, chosen with ⇥", () => {
 			enter(m, text);
 			press(m, "Tab");
 			expect(row()).toEqual(["Health", "or", "Half Marathon"]);
-			expect(m.inputEl.value.trim()).toBe(rest.trim());
+			expect(m.box.text.trim()).toBe(rest.trim());
 			expect(asked.at(-1)).toEqual({ text: rest.trim(), scope: ["health", "hm"] });
 			document.body.replaceChildren();
 		}
@@ -386,7 +385,7 @@ describe("two scope names joined by or, chosen with ⇥", () => {
 			enter(m, "#run Health or Half Marathon");
 			press(m, "Tab");
 			expect(row()).toEqual(["Health", "or", "Half Marathon"]);
-			expect(m.inputEl.value).toBe("");
+			expect(m.box.text).toBe("");
 			type(m, "pace");
 			expect(asked.at(-1)).toEqual({ text: "pace", scope: ["health", "hm"] });
 			expect($(".jet-fchip")?.textContent).toContain("run");
@@ -429,7 +428,7 @@ describe("two scope names joined by or, chosen with ⇥", () => {
 		const again = new JetModal(new App() as never, host, data.searches[0]);
 		again.open();
 		expect({ row: row(), asked: asked.at(-1) }).toEqual(typed);
-		expect(again.inputEl.value).toBe("pace");
+		expect(again.box.text).toBe("pace");
 	});
 });
 
@@ -449,7 +448,7 @@ describe("two scope names joined by a word, chosen with ⇥ while a scope is on"
 			expect(document.querySelectorAll(".jet-tint:not(.is-hidden)").length).toBe(1);
 			press(m, "Tab");
 			expect(row()).toEqual(["Home", "or", "Health", "or", "Half Marathon"]);
-			expect(m.inputEl.value).toBe("");
+			expect(m.box.text).toBe("");
 			expect(header()).toContain("in Home, Health or Half Marathon");
 			type(m, "pace");
 			expect(asked.at(-1)).toEqual({ text: "pace", scope: ["home", "health", "hm"] });
@@ -465,7 +464,7 @@ describe("two scope names joined by a word, chosen with ⇥ while a scope is on"
 			expect(banner()).toBe("Notes in all of Half Term, Health and Half Marathon · 1 note");
 			press(m, "Tab");
 			expect(row()).toEqual(["Half Term", "and", "Health", "and", "Half Marathon"]);
-			expect(m.inputEl.value).toBe("");
+			expect(m.box.text).toBe("");
 			type(m, "pace");
 			expect(asked.at(-1)).toEqual({ text: "pace", scope: { all: ["term", "health", "hm"] } });
 			document.body.replaceChildren();
@@ -495,7 +494,7 @@ describe("two scope names joined by a word, chosen with ⇥ while a scope is on"
 			enter(m, text);
 			press(m, "Tab");
 			expect(row()).toEqual(chips);
-			expect(m.inputEl.value).toBe("");
+			expect(m.box.text).toBe("");
 			expect(where(m)).toEqual(scope);
 			document.body.replaceChildren();
 		}
@@ -530,7 +529,7 @@ describe("two scope names joined by a word, chosen with ⇥ while a scope is on"
 					text.includes(" and ") ? ["and", "Half Marathon"] : ["or", "Half Marathon"],
 				),
 			);
-			expect(m.inputEl.value.trim()).toBe(rest);
+			expect(m.box.text.trim()).toBe(rest);
 			if (!text.includes(" and ")) expect(asked.at(-1)?.text).toBe(rest);
 			document.body.replaceChildren();
 		}
@@ -624,7 +623,7 @@ describe("two scope names joined by a word, chosen with ⇥ while a scope is on"
 			expect(banner()).toBe("Notes in all of Home, Health and Half Marathon · 0 notes");
 			press(m, "Tab");
 			expect(row()).toEqual(["Home", "and", "Health", "and", "Half Marathon"]);
-			expect(m.inputEl.value).toBe("");
+			expect(m.box.text).toBe("");
 			document.body.replaceChildren();
 		}
 	});
@@ -636,7 +635,7 @@ describe("two scope names joined by a word, chosen with ⇥ while a scope is on"
 		expect($(".jet-ban .jet-bk")?.textContent).toBe("⇥Add both");
 		press(m, "Tab", ["Shift"]);
 		expect(row()).toEqual(["Home"]);
-		expect(m.inputEl.value).toBe("Health or Half Marathon");
+		expect(m.box.text).toBe("Health or Half Marathon");
 	});
 
 	it("a name on through one of two scopes that share it counts as on: no second chip of that name", () => {
@@ -663,7 +662,7 @@ describe("two scope names joined by a word, chosen with ⇥ while a scope is on"
 		expect($(".jet-ban .jet-bk")?.textContent).toBe("⇥Join");
 		press(m, "Tab");
 		expect(row()).toEqual(["Health", "and", "Half Marathon"]);
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 	});
 
 	it("reads the box's scopes once a key", () => {
@@ -693,7 +692,7 @@ describe("two scope names joined by a word, chosen with ⇥ while a scope is on"
 			const again = new JetModal(new App() as never, host, data.searches[0]);
 			again.open();
 			expect({ row: row(), asked: asked.at(-1) }).toEqual(typed);
-			expect(again.inputEl.value).toBe("pace");
+			expect(again.box.text).toBe("pace");
 			document.body.replaceChildren();
 		}
 	});

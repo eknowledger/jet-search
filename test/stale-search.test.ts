@@ -13,6 +13,7 @@ import { type HostScopes, JetHost } from "../src/host";
 import { type Entry, JetModal } from "../src/modal/jet-modal";
 import type { Scope } from "../src/scopes/model";
 import { Search } from "../src/search";
+import { edit } from "./box";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -108,9 +109,7 @@ describe("a note changing after the box is emptied", () => {
 		const m = new JetModal(app as never, host);
 		m.open();
 		const type = (text: string) => {
-			m.inputEl.value = text;
-			m.inputEl.setSelectionRange(text.length, text.length);
-			m.inputEl.dispatchEvent(new Event("input"));
+			edit(m, text);
 		};
 		type("cobalt");
 		await wait(0);

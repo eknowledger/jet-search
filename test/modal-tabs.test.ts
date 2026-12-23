@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "obsidian";
 import { type Entry, type HintState, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import type { OpenTabs } from "../src/tabs/watch";
+import { edit } from "./box";
 
 const KITCHEN = "Projects/Kitchen Renovation.md";
 const TILES = "Projects/Floor tiles.md";
@@ -140,8 +141,7 @@ describe("results already open in a tab", () => {
 });
 
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 
 describe("the ↵ hint for a result open in another tab", () => {

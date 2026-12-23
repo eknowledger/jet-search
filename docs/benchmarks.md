@@ -96,6 +96,48 @@ The tables below have every figure behind these charts.
   <img alt="Bar chart of the index build time inside Obsidian. Jet 0.8 s at 1,000 notes and 6.6 s at 10,000; Omnisearch 2.1 s and 19.9 s." src="assets/bench-index-light.png">
 </picture>
 
+### The search box as an editor
+
+The search box became a one-line CodeMirror editor (it will hold the chips in place). It is made at the first opening and kept for the next ones. It was measured against the input it replaces in paired runs on 23 December 2026:
+
+- the demo vault (239 notes);
+- 16 sessions, each in a fresh Obsidian, with both builds in every session in alternating order;
+- real keys, sent as the system sends them.
+
+In short:
+
+- opening the window is about 0.6 ms slower, and its first frame about 0.9 ms;
+- a key typed is handled about 1 ms faster, and filters that become chips are on screen about 1.8 ms sooner.
+
+That trade was accepted: opening happens once per search, the keys many times.
+
+| Measure (ms, mean of the sessions) | Input | Editor | Change | t |
+|---|---:|---:|---:|---:|
+| Opening, the command | 12.3 | 12.9 | +0.6 | +3.9 |
+| Opening, first frame | 19.6 | 20.5 | +0.9 | +6.3 |
+| Opening, the command, 95th percentile | 14.6 | 15.3 | +0.7 | +2.2 |
+| First opening after the plugin loads, the command | 30.5 | 33.8 | +3.3 | +1.5 |
+| First opening after the plugin loads, first frame | 43.0 | 47.3 | +4.2 | +1.6 |
+| Typing words, the key's task | 9.5 | 8.5 | −1.0 | −9.9 |
+| Typing words, on screen | 26.3 | 25.9 | −0.4 | −1.4 |
+| Typing filters that become chips, the key's task | 10.8 | 9.6 | −1.3 | −12.8 |
+| Typing filters that become chips, on screen | 22.0 | 20.2 | −1.8 | −8.2 |
+| Pasting a search, the key's task | 14.7 | 14.7 | −0.1 | −0.3 |
+| Pasting a search, on screen | 29.3 | 29.8 | +0.4 | +0.7 |
+| ⇥ on a scope's name, the key's task | 9.5 | 9.2 | −0.3 | −2.9 |
+| ⇥ on a scope's name, on screen | 9.8 | 9.6 | −0.2 | −2.5 |
+
+- **Opening costs about 0.6 ms more (+5%), and its first frame about 0.9 ms more.** A profile of warm openings puts it in two places:
+  - focusing the editor is one layout of the window, as the input's `select()` was, 0.14 ms longer;
+  - the editor measures itself in the frame after each update, as CodeMirror does. Nothing hides or delays that pass.
+- **The same build family, against the previous main** (16 sessions the day before, without the syntax help), was within noise when opening: +0.2 ms (t +0.6) and +0.6 ms to the first frame (t +1.4).
+- **The first opening after the plugin loads** is within noise.
+  - In cold profiles it costs +0.3 ms: making the editor (0.7 ms), offset elsewhere.
+  - No styles are added for it and no code is loaded for it, as Obsidian's note editor already uses the same CodeMirror.
+- **A key costs less to handle than in the input**, and the list is on screen as fast or faster.
+- **Memory:** the kept box holds 0.02 MB of heap, 7 DOM nodes and 32 listeners.
+- **Not measured** with Files on, or at 10,000 notes. In the first three sessions the machine was also busy with other work (load 15), in both builds alike.
+
 ## Quality: is the right note on top?
 
 Speed is only useful if the right note is there. Two sets of searches were run on the demo vault (239 notes). A search is **found** when the right note is in the top 3.

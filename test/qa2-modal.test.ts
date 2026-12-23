@@ -21,6 +21,8 @@ import {
 import { sectionAround } from "../src/preview/section";
 import type { Scope } from "../src/scopes/model";
 import { Search } from "../src/search";
+import { edit, moveCaret, shownBox } from "./box";
+import { EditorView } from "@codemirror/view";
 
 type Item = Extract<Entry, { type: "item" }>;
 type Mods = Parameters<KeyScope["register"]>[0];
@@ -66,9 +68,7 @@ const pressEvent = (m: JetModal, key: string, ev: Partial<KeyboardEvent>, mods: 
 };
 
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const selected = () => $(".jet-row.is-selected")?.dataset.index;
@@ -269,7 +269,7 @@ describe("QA2 modal: the ⌘K action panel", () => {
 		press(m, "Backspace");
 		expect(first).toBe(false);
 		expect($(".jet-chip")?.hasClass("is-hidden")).toBe(false);
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		// Ctrl+N is ↓ everywhere else in the modal.
 		q.value = "";
 		q.dispatchEvent(new Event("input"));
@@ -316,7 +316,7 @@ describe("QA2 modal: keys while an input method is composing", () => {
 		// ↓ picks the next conversion candidate; Esc cancels the conversion.
 		const down = pressEvent(m, "ArrowDown", { isComposing: true });
 		pressEvent(m, "Escape", { isComposing: true });
-		expect(m.inputEl.value).toBe("にほんご");
+		expect(m.box.text).toBe("にほんご");
 		expect(m.isOpen).toBe(true);
 		expect(down).toBe(false);
 		expect(selected()).toBe("0");
@@ -326,7 +326,7 @@ describe("QA2 modal: keys while an input method is composing", () => {
 // ── ⇧⇧ while open ──────────────────────────────────────────────────────────────
 
 describe("QA2 modal: ⇧⇧ while Jet is open", () => {
-	it("⇧⇧ with no scope to widen keeps the search you typed", async () => {
+	it("⇧⇧ with no scope to widen keeps the search you typed, and opens again over only spaces", async () => {
 		vi.stubGlobal(
 			"Worker",
 			class {
@@ -344,16 +344,52 @@ describe("QA2 modal: ⇧⇧ while Jet is open", () => {
 		await plugin.onload();
 		try {
 			plugin.open();
-			const box = () => document.querySelector<HTMLInputElement>(".jet-q");
-			const b = box() as HTMLInputElement;
-			b.value = "garden plan";
-			b.dispatchEvent(new Event("input"));
+			const view = EditorView.findFromDOM(document.querySelector(".jet-q") as HTMLElement);
+			view?.dispatch({ changes: { from: 0, insert: "garden plan" }, userEvent: "input.type" });
 			// What a double tap of Shift calls (main.ts listen() → open()).
 			plugin.open();
-			expect(box()?.value).toBe("garden plan");
+			expect(shownBox()).toBe("garden plan");
+			// Only spaces are nothing typed: ⇧⇧ opens Jet again, empty.
+			view?.dispatch({ changes: { from: 0, to: 11, insert: "   " }, userEvent: "input.type" });
+			plugin.open();
+			expect(shownBox()).toBe("");
 		} finally {
 			plugin.unload();
 		}
+	});
+});
+
+describe("QA2 modal: one search box for the session", () => {
+	it("is made at the first opening, not at load; every opening reuses it, empty; turning Jet off ends it", async () => {
+		vi.stubGlobal(
+			"Worker",
+			class {
+				onmessage = null;
+				onerror = null;
+				postMessage() {}
+				terminate() {}
+			},
+		);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const plugin = new JetSearchPlugin(
+			new App() as never,
+			{ id: "jet-search", name: "Jet Search", version: "0.0.1" } as never,
+		);
+		await plugin.onload();
+		const kept = () => (plugin as unknown as { boxes: { box: unknown } }).boxes.box;
+		const modal = () => (plugin as unknown as { modal: JetModal }).modal;
+		expect(kept()).toBe(null);
+		plugin.open();
+		const first = EditorView.findFromDOM(document.querySelector(".jet-q") as HTMLElement);
+		first?.dispatch({ changes: { from: 0, insert: "garden plan" }, userEvent: "input.type" });
+		modal().close();
+		plugin.open();
+		const second = EditorView.findFromDOM(document.querySelector(".jet-q") as HTMLElement);
+		expect(second).toBe(first);
+		expect(shownBox()).toBe("");
+		plugin.unload();
+		expect(kept()).toBe(null);
+		expect(document.querySelector(".jet-q")).toBe(null);
 	});
 });
 
@@ -483,7 +519,7 @@ describe("QA2 modal: the clear × button, Esc and the footer", () => {
 		press(m, "Backspace");
 		expect($(".jet-chip")?.hasClass("is-selected")).toBe(true);
 		$(".jet-clear")?.click();
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		expect($(".jet-chip")?.hasClass("is-hidden")).toBe(true);
 		press(m, "Escape");
 		expect(m.isOpen).toBe(false);
@@ -620,13 +656,16 @@ describe("QA2 modal: the autocomplete list", () => {
 		);
 		m.open();
 		type(m, long);
-		// The box shows the end of the text: scrolled 400 px left. A click in it lists again.
-		m.inputEl.scrollLeft = 400;
-		m.inputEl.dispatchEvent(new MouseEvent("click"));
-		expect(m.inputEl.scrollLeft).toBe(400);
+		// The box shows the end of the text: scrolled 400 px left, 9 px a character, its row 100 px from the
+		// window's edge and its text 20 px into the row. A click in it lists again.
+		const row = $(".jet-in") as HTMLElement;
+		row.getBoundingClientRect = () => ({ left: 100 }) as DOMRect;
+		m.box.view.coordsAtPos = (pos: number) => ({ left: 120 + 9 * pos - 400, right: 0, top: 0, bottom: 0 });
+		moveCaret(m, long.length);
+		m.box.view.measure();
 		const left = Number.parseFloat($(".jet-ac")?.style.left ?? "NaN");
-		// The mock measures 9 px a character; the dashed boxes (placeGhost) subtract the scroll too.
-		expect(left).toBe(9 * c.from - 8 - 400);
+		// Under the piece where it is drawn, 8 px to its left.
+		expect(left).toBe(20 + 9 * c.from - 400 - 8);
 	});
 });
 

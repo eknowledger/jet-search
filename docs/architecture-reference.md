@@ -187,6 +187,7 @@ jet-search/
 │   │   ├── chip.ts                 a filter chip's words, as the box draws them (help draws its chips with it)
 │   │   ├── hint-strip.ts           the footer's key hints on one line that slides
 │   │   ├── nth-rows.ts             the number keys: the rows in view, counted and numbered
+│   │   ├── search-box.ts           the search box: a one-line CodeMirror editor
 │   │   └── theme-mark.ts           the highlight colours measured from the theme
 │   ├── types/worker.d.ts           the type of a `lazy-worker:` import (a worker's source, read when called)
 │   ├── excerpt/, preview/          the line under a hit, and the preview pane (file-picture.ts: a PDF page or an image)
@@ -1156,7 +1157,7 @@ The file is about 3,450 lines. It is one class, plus the entry types and the row
 | Entry types | The union of what a row can be | `Entry`: `header`, `item`, `more`, `search`, `scopes`, `notice`, `create`, `widen`, `core`. Every `notice`, and the `join-empty` line, looks the same, calm with an info icon; one that found nothing has *Why?*, one with `status` (*Searching files…*, *No files match yet* while files are still read) has not |
 | Host contract | Everything the modal may ask for | `ModalHost`, `Completion`, `NoteAction`, `FixView`, `HintState` |
 | Sorting | Result order | `SORTS`, `sortEntries` (the first header keeps its place; "Titles" becomes "Results") |
-| Constructor | The static DOM and its listeners | The input (role `combobox`), the chip and kept-chips spans, the filter chips, the `jet-list` (role `listbox`), the preview, the footer; `input`, click, mousemove and keydown handlers |
+| Constructor | The static DOM and its listeners | The search box (`SearchBox`, role `combobox`), the chip and kept-chips spans, the filter chips, the `jet-list` (role `listbox`), the preview, the footer; the box's edit and caret handlers, click, mousemove and keydown handlers |
 | Open and close | Lifecycle | `onOpen`, `onClose`, `ResizeObserver` for the narrow mode |
 | Painting | Turn entries into rows | `paint` (adds the scope note, the three-way switch and the sort control to the first headers, applies `layoutBoth` or `sortEntries`, restores the selection), `render` (the row pool), `fillRow` (one row per entry type) |
 | Refresh | The text changed | `refresh`: finished filters become chips, typed scope names are parsed (`host.scopes.typed`), meaning state is computed, `host.list` is called with a `listSeq` guarded paint |
@@ -1195,15 +1196,29 @@ Other host duties:
 
 #### Rows and the result list
 
-`render()` keeps a pool of row elements (`pool`). A list of n entries uses the first n elements and detaches the rest. `fillRow` clears and refills each element, because rows are few and small, so reusing element identity is enough and a diffing step would cost more than it saves. Every row gets `id="jet-row-N"`; the selected one gets `is-selected`, `aria-selected`, and the input's `aria-activedescendant` points at it. Focus never leaves the input: `mousedown` on the list, chips and buttons calls `preventDefault`.
+`render()` keeps a pool of row elements (`pool`). A list of n entries uses the first n elements and detaches the rest. `fillRow` clears and refills each element, because rows are few and small, so reusing element identity is enough and a diffing step would cost more than it saves. Every row gets `id="jet-row-N"`; the selected one gets `is-selected`, `aria-selected`, and the box's `aria-activedescendant` points at it. Focus never leaves the box: `mousedown` on the list, chips and buttons calls `preventDefault`.
 
 A result row has up to three lines: the title (ranges drawn with `highlight`, class `jet-th`), the badge, the age; the breadcrumb and the reasons (why a note matched beyond its text: a filter value, a scope rule, a property key); and the excerpt with `mark` elements (class `jet-mark`). Title rows (from Tier 0) have no excerpt line.
 
 #### Opening and closing
 
-`Plugin.open()` (called by the command and the double tap) does one of three things: if the window is open with a scope on, it widens the search (`widen()`); if it is open with typed text, it leaves it alone; otherwise it closes any old modal and makes a new `JetModal`, prefilled with a short single-line selection from the editor. The double tap is 6.9. On open, `onOpen` sets the theme mark colours, restores the last scope and filters if Persist filters is on (pinned chips), calls `refresh(true)`, focuses the input and starts a `ResizeObserver` on the modal's own window (a pop-out window counts). Below `NARROW_PX` (760) the modal gets `is-narrow` and the preview hides; when it is wide again the preview follows the selection. `onClose` is in the lifecycle fragment.
+`Plugin.open()` (called by the command and the double tap) does one of three things: if the window is open with a scope on, it widens the search (`widen()`); if it is open with typed text, it leaves it alone; otherwise it closes any old modal and makes a new `JetModal`, prefilled with a short single-line selection from the editor. The double tap is 6.9. On open, `onOpen` sets the theme mark colours, restores the last scope and filters if Persist filters is on (pinned chips), calls `refresh(true)`, focuses the box and starts a `ResizeObserver` on the modal's own window (a pop-out window counts). Below `NARROW_PX` (760) the modal gets `is-narrow` and the preview hides; when it is wide again the preview follows the selection. `onClose` is in the lifecycle fragment.
 
 Escape is replaced, not added to: the modal removes Obsidian's own Escape handler from its scope and registers one that peels one layer per press: the Command-K panel, the autocomplete list, a selected filter chip, a selected scope chip, then the text, scope and filters together, then the window. A press during input method composition is left to the input method (`e.isComposing`).
+
+#### The search box
+
+The box is a one-line CodeMirror 6 editor (`SearchBox`, `src/modal/search-box.ts`). The plugin keeps one (`BoxKeeper`): it is made at the first opening, never at Obsidian's start, and each window takes it into its own row (`attach`) as empty as a new one: no text, the caret at the start, no undo, no row named, the window's placeholder. The box empties as its window lets go of it (`release`, off the page), so an opening only moves it into the new row; a window that closes after the next one opened takes nothing from it. It is destroyed when Jet is turned off. Kept between openings it holds about 0.02 MB of heap, 7 DOM nodes and 32 listeners (11 of them on the window and the document), measured after a full collection. The window's elements are made in the main document and moved to the window's own when it opens (a pop-out's), so `onOpen` tells the box (`shownIn`): an editor keeps to the window it was made in (its frames and listeners), so in another window's document the box makes its editor again, in its place, with the same state. `onOpen` then focuses the box before the first list is drawn: the editor reads the page's selection on its first update, and reading it on the bare window (as the input's `select()` did) keeps a layout of the whole list out of the first frame. It holds the text and nothing else for now: the chips still sit before it. The window reads and writes it as it did an input:
+
+- `text`, `from` and `to` are the text and the selection; `setText(text, caret)` writes the text with its line breaks dropped, the caret at its end by default, and leaves a caret where it is when the text is the same.
+- An edit you make (typing, a paste, a cut, ⌫, undo or redo, an input method) calls the window's `edited` handler once the editor has drawn it, from the editor's `dispatchTransactions`, so the handler may write the box again. Text the window writes carries an annotation and is not heard, as an input's value set by a script fires no `input` event; it also starts undo again from that text, as an input does.
+- A caret you move (keys or the pointer, the editor's `select` events) calls `moved` when the selection's start moved, which lists the piece the caret is in again (the old box listened to clicks and the arrow keys' key-up for the same). A click in the box (`clicked`) gives it the keys back from help. The keys that reach the box (`keydown`) and its sideways scroll (`scrolled`) come through the same events; while help has the keys, a caret move lists nothing (← → switch its tabs).
+- One line: a transaction filter turns a line break inside pasted or typed text into a space and drops the ones it ends with, which is what a text input does, so ↵ writes nothing.
+- The editor's own keymap holds only undo and redo (from `historyKeymap`; not its selection undo). Undo is by edit, as the input in this window was: each key, each deletion (⌫, ⌥⌫, ⌘⌫) and each paste is a step, never joined by time (an input method's composing stays one step); undoing a deletion selects the text it brings back, as the input did. Every other key stays in the modal's `Scope`: Obsidian runs it before the editor sees the key, and a handler that takes a key stops it there (a key it leaves goes on to the editor, as it went on to the input).
+- The editor turns a phone keyboard's autocorrect and capitals off, as code editors want; the box turns them back on, as a text input has them.
+- Marks over the text (the dashed boxes, the `or` tints, the value list's place) are placed with `coordsAtPos` in the editor's measure (`place`), so no layout is read between edits; this replaces the canvas that measured text widths.
+
+`@codemirror/state`, `@codemirror/view` and `@codemirror/commands` come from Obsidian at run time, so the version that runs is the one Obsidian ships, not the one in `package.json`. Every API the box uses is in CodeMirror 6.0, except `dispatchTransactions` (view 6.17), `domEventObservers` (6.19) and the history's `joinToEvent` (commands 6.2); Obsidian 1.8 (`minAppVersion`) ships view 6.36.
 
 #### Theming
 
@@ -1211,7 +1226,7 @@ The window uses Obsidian's variables (appendix) and defines two of its own, `--j
 
 #### Accessibility, as far as it exists
 
-The input is a `combobox` (`aria-controls="jet-list"`, `aria-autocomplete="list"`, `aria-expanded="true"`, `aria-activedescendant` set by `select`), the list a `listbox`, result rows `option`s with `aria-selected`, and headers, notices and the scopes row have `role` removed. Icon buttons carry `aria-label`s; the keys appear in the labels (`Sort (⌘⇧S)` on macOS, `Sort (Ctrl+Shift+S)` elsewhere). All navigation is by keyboard. There is no `aria-live` region, so a screen reader is not told when results arrive or how many there are. See the limitations.
+The box (the editor's content element) is a `combobox` (`aria-controls="jet-list"`, `aria-autocomplete="list"`, `aria-expanded="true"`, `aria-activedescendant` set by `select`, `aria-label` its placeholder, so it is named as the input was), the list a `listbox`, result rows `option`s with `aria-selected`, and headers, notices and the scopes row have `role` removed. Icon buttons carry `aria-label`s; the keys appear in the labels (`Sort (⌘⇧S)` on macOS, `Sort (Ctrl+Shift+S)` elsewhere). All navigation is by keyboard. There is no `aria-live` region, so a screen reader is not told when results arrive or how many there are. See the limitations.
 
 
 #### Help for the search syntax and the tip
@@ -1221,7 +1236,7 @@ The input is a `combobox` (`aria-controls="jet-list"`, `aria-autocomplete="list"
 | Piece | What it does |
 |---|---|
 | `help/syntax.ts` | The tabs (`HELP_TABS`), each tab's rows as data (what you type, what it inserts, the chip it makes, what it keeps) and the Keys tab's groups (`KEY_GROUPS`). Only syntax this version reads has a row: a later feature adds rows, not code. The property row and the scope rows are made from `HelpFacts` |
-| `HelpControl` | One per window. Makes the pane, and adds help's own keys (→ and the digits) to the window's `Scope`, at help's first opening, and the tip line at the first tip, and holds who has the keys (`keys`): help on opening and on a press in it, the box again after a letter, Backspace or a click there. Tries a row (`tryExample`: the example at the caret, a space after it unless it is still open, like `status:`, then the search) and closes help after Try where it covers the list |
+| `HelpControl` | One per window. Makes the pane, and adds help's own keys (→ and the digits) to the window's `Scope`, at help's first opening, and the tip line at the first tip, and holds who has the keys (`keys`): help on opening and on a press in it, the box again after a letter, Backspace or a click there. Tries a row (`tryExample`: the example at the caret, a space after it unless it is still open, like `status:`, written as the window writes the box, so undo does not take it back, then the search) and closes help after Try where it covers the list |
 | `HelpPane` | Draws help in the preview's slot (`.is-helping` on the window), or in the list's place with *‹ Results* when the preview is off or the window narrow. Only the tab shown is drawn; a row's chip is drawn by `fillChip`, read from the example by Jet's own parser, so it is the chip the box makes |
 | `TipLine` | One muted line inserted before the hint strip, given the piece the window read (`pieceAt`, once per keystroke, shared with the value list). The keystroke only notes the box. In a piece of syntax it sets one timer (`TIP_PAUSE_MS`, 250 ms), cleared by the next keystroke, so nothing is drawn for the tip while you type. Once typing pauses, the line is drawn when the results are on screen (`WhenDrawn`, `src/modal/when-drawn.ts`): after the frame that draws the list's last change, in the window's idle time, for the box as it is then. Each change of the list while it waits (`JetModal.paint` → `HelpControl.painted`) starts the wait over, so a search's later answers are drawn first; it waits 150 ms at most. One wait however many keystrokes come first. A plain word is told apart first (`mayTip`): there, as when the box is emptied or the tip is turned off, the timer is cleared and a tip that shows goes once the list is on screen, with no pause; while none shows, nothing is asked for. While typing goes on, a draw only takes down a tip about another piece (its piece no longer starts where the tip's does, or begins with another letter), so a tip never stays for a piece the box has left. The window's closing clears the timer and cancels any wait. Another piece is looked up (`tipAt`); its words are drawn in place (`Words`): while their kinds stay the same, as when a value is typed on, only the words that changed are written, into the same text nodes. The visible words are hidden from screen readers; a status line beside them, made empty with the first tip and never hidden, reads the tip out politely when it is new: another piece, or other words than the values in bold. It says nothing in the draw it is made in; every draw comes after a frame, so in the next one it has been drawn, and a screen reader knows it is there before it speaks. The line takes its height from the list's view, so no row moves. Its words are laid out in a box of their own (`.jet-tip-in`: contained, sized by the line, and a block in a block, as Chromium never lays a flex item out apart from its container), and the status line is placed and contained, so a change of either is laid out inside it, not with the window's column |
 | `help/tip.ts` | `tipAt`: one table of what each kind of piece does (`SAYS`), for `-word`, a phrase, `or`, `and`/`or` between scopes, the filter keys, a property your notes have and `date>`/`date<`. `mayTip` says whether a piece can have a tip at all, from its first letters; `tipAt` asks it first |
@@ -2282,14 +2297,14 @@ Rules behind the sequence:
 ```mermaid
 sequenceDiagram
   autonumber
-  participant K as Key (input event)
+  participant K as Key (the box's edit)
   participant M as JetModal
   participant S as Search
   participant N as NameIndex
   participant W as Worker
   participant C as composeHits
   participant P as Paint
-  K->>M: input
+  K->>M: edited
   M->>M: refresh(): chips, scope, meaning state, ++listSeq
   M->>S: host.list(text, paint, scope, filters)
   S->>N: match(namesQuery(text), limit 40)
@@ -2311,7 +2326,7 @@ sequenceDiagram
 
 The sequence shows one keystroke with no stale cases and Files off: a synchronous paint from Tier 0, then the worker's reply, then the excerpts. With Files on the same sequence runs inside `FilesSearch.run`, which sends the files query just before step 3 and holds the first paint at most 6 ms for a warm doc worker; 7.11 follows the files side.
 
-1. **The key.** The input's `input` event calls `JetModal.refresh()` directly. There is no debounce: the worker's latest-wins rule does that job. `refresh` finishes any filter pieces into chips, parses the typed scope name, works out the meaning mode, increments `listSeq`, and calls `host.list`.
+1. **The key.** The search box's edit (6.7, the search box) calls `JetModal.refresh()` directly, once the editor has drawn it. There is no debounce: the worker's latest-wins rule does that job. `refresh` finishes any filter pieces into chips, parses the typed scope name, works out the meaning mode, increments `listSeq`, and calls `host.list`.
 2. **The host.** `JetHost.list` wakes the worker (resetting the ten-minute sleep timer) and calls `Search.list`, or, with Files on, `FilesSearch.run`, which sends `docs:query` first and then calls `Search.list` with its own painter (6.6).
 3. **Names, in the same call.** `Search.list` works out the allowed set (scope and filters), strips the operators for names (`namesQuery`), and calls `NameIndex.match` with `limit: 40`. If the index is still building, `MetaIndex.match` runs too. Typical cost of the names index alone is 0.26 ms at 10,000 notes (1.8 ms at 50,000), measured in Node.
 4. **First paint, synchronous.** `compose(tier0, null, ...)` builds the Titles block. `paint` runs inside the same event handler: the pooled rows are refilled and the previously selected note stays selected. In the in-Obsidian comparison (real key events, a result list watched until it settles), the first change of the list lands a median 4.0 ms after the last key at 10,000 notes (3.4 ms at 1,000), including the wait for the next painted frame. If Tier 0 has nothing yet, the status reads "Searching...".
@@ -2885,13 +2900,14 @@ On unload, `main.ts` writes pending settings, stops the feeder's timers and term
 
 ### 9.3 The window
 
-**Open.** `Plugin.open()` makes one `JetModal` per opening and keeps it in `this.modal`. Opening again closes the old one first, except that a window already open with typed text is left alone (and with a scope on, it widens). The constructor builds the DOM and registers the keys; `onOpen` sets the mark colours, restores pinned filters, runs `refresh(true)`, focuses the input and starts the `ResizeObserver`.
+**Open.** `Plugin.open()` makes one `JetModal` per opening and keeps it in `this.modal`. Opening again closes the old one first, except that a window already open with typed text is left alone (and with a scope on, it widens). The constructor builds the DOM and registers the keys; `onOpen` sets the mark colours, restores pinned filters, runs `refresh(true)`, focuses the box and starts the `ResizeObserver`.
 
 **While open.**
 
 | Resource | Owner | Released by |
 |---|---|---|
-| DOM listeners on the input, the list, the chips, the bar, the footer | The elements themselves | `contentEl.empty()` in `onClose`; no `document` or `window` listener is added by the modal |
+| DOM listeners on the list, the chips, the bar, the footer | The elements themselves | `contentEl.empty()` in `onClose`; no `document` or `window` listener is added by the modal |
+| The search box's editor: its listeners on the box and its document, its measure requests | `BoxKeeper` in the plugin, lent to each window (`SearchBox`, CodeMirror's `EditorView`) | The window lets go of it in `onClose` (`release`, before the content is emptied); `BoxKeeper.destroy()` when Jet unloads |
 | Key bindings | The modal's `Scope` (`this.scope.register`) | Obsidian drops the scope with the modal. The modal removes Obsidian's own Escape handler on construction |
 | `ResizeObserver` on `modalEl` (the modal's own window, so pop-outs work) | `onOpen` | `resize.disconnect()` in `onClose` |
 | `previewTimer` (80 ms rest) | `schedulePreview` | `clearTimeout` in `onClose`; each new selection replaces it |
@@ -3082,7 +3098,7 @@ Recipes for the changes people make most. Each says which files to touch, which 
 
 ### 11.2 esbuild and the lazy workers
 
-`esbuild.config.mjs` bundles `src/main.ts` to one CommonJS file, `main.js`, targeting ES2020. Obsidian, Electron, CodeMirror and Node builtins are external (Obsidian provides them). `production` minifies and writes no source map; `dev` writes inline source maps and watches; a `profile` argument builds like production without minifying, so a CPU profile names functions.
+`esbuild.config.mjs` bundles `src/main.ts` to one CommonJS file, `main.js`, targeting ES2020. Obsidian, Electron, every CodeMirror and Lezer package Obsidian gives a plugin, and Node builtins are external (Obsidian provides them); a production build fails if any `@codemirror/*` or `@lezer/*` file was bundled. `production` minifies and writes no source map; `dev` writes inline source maps and watches; a `profile` argument builds like production without minifying, so a CPU profile names functions.
 
 There are four workers, and none is a separate file:
 

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "obsidian";
 import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
+import { edit } from "./box";
 
 const COBALT: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 };
 const BRIDGE: ScopeView = { id: "bridge", name: "Moonbridge", kind: "Projects", members: 35 };
@@ -63,9 +64,7 @@ const fakeHost = (another: "add" | "switch" = "add") => {
 const press = (m: JetModal, key: string) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, []);
 const type = (m: JetModal, text: string) => {
-	m.inputEl.value = text;
-	m.inputEl.setSelectionRange(text.length, text.length);
-	m.inputEl.dispatchEvent(new Event("input"));
+	edit(m, text);
 };
 /** The last chip (⌫ and ⇥ act on it); the chips added before it are `.is-kept`. */
 const chip = () => document.querySelector(".jet-chip:not(.is-kept):not(.is-hidden) .jet-chl")?.textContent ?? null;
@@ -84,11 +83,11 @@ describe("scopes keep working after Esc, ⌫ and an applied chip", () => {
 		const { m } = open();
 		type(m, "Moonbridge ");
 		expect(chip()).toBe("Moonbridge");
-		m.inputEl.setSelectionRange(0, 0);
+		m.box.select(0);
 		press(m, "Backspace");
 		expect(chip()).toBeNull();
 		press(m, "Escape");
-		expect(m.inputEl.value).toBe("");
+		expect(m.box.text).toBe("");
 		type(m, "mb ");
 		expect(chip()).toBe("Moonbridge");
 	});
@@ -98,11 +97,11 @@ describe("scopes keep working after Esc, ⌫ and an applied chip", () => {
 		type(m, "Moonbridge ");
 		type(m, "status");
 		expect(chip()).toBe("Moonbridge");
-		m.inputEl.setSelectionRange(0, 0);
+		m.box.select(0);
 		press(m, "Backspace");
 		press(m, "Backspace");
 		expect(chip()).toBeNull();
-		expect(m.inputEl.value).toBe("Moonbridge status");
+		expect(m.box.text).toBe("Moonbridge status");
 	});
 
 	it("with a chip on, @name switches to that scope, and the same name only leaves the text", () => {
@@ -110,11 +109,11 @@ describe("scopes keep working after Esc, ⌫ and an applied chip", () => {
 		type(m, "Moonbridge ");
 		type(m, "@cob world");
 		expect(chip()).toBe("Cobalt");
-		expect(m.inputEl.value).toBe("world");
+		expect(m.box.text).toBe("world");
 		expect(lists.at(-1)).toEqual(["world", "cobalt"]);
 		type(m, "@cobalt notes");
 		expect(chip()).toBe("Cobalt");
-		expect(m.inputEl.value).toBe("notes");
+		expect(m.box.text).toBe("notes");
 	});
 
 	it("with a chip on, an Auto name switches to it; ⌫ undoes back to the chip before", () => {
@@ -123,11 +122,11 @@ describe("scopes keep working after Esc, ⌫ and an applied chip", () => {
 		expect(chip()).toBe("Cobalt");
 		type(m, "mb status");
 		expect(chip()).toBe("Moonbridge");
-		expect(m.inputEl.value).toBe("status");
-		m.inputEl.setSelectionRange(0, 0);
+		expect(m.box.text).toBe("status");
+		m.box.select(0);
 		press(m, "Backspace");
 		expect(chip()).toBe("Cobalt");
-		expect(m.inputEl.value).toBe("mb status");
+		expect(m.box.text).toBe("mb status");
 	});
 
 	it("with a chip on, a Suggest name offers to switch, and Tab switches", () => {
@@ -138,7 +137,7 @@ describe("scopes keep working after Esc, ⌫ and an applied chip", () => {
 		expect(document.querySelector(".jet-ban")?.textContent).toContain("instead of Moonbridge");
 		press(m, "Tab");
 		expect(chip()).toBe("Cobalt");
-		expect(m.inputEl.value).toBe("world");
+		expect(m.box.text).toBe("world");
 	});
 
 	it("after Esc clears a chip, typing a scope works as on a fresh open", () => {
@@ -167,13 +166,13 @@ describe("several scopes in one search: Add it, the default", () => {
 		expect(kept()).toEqual(["Moonbridge"]);
 		expect(chip()).toBe("Cobalt");
 		expect(lists.at(-1)).toEqual(["world", ["bridge", "cobalt"]]);
-		expect(m.inputEl.placeholder).toBe("Search in Moonbridge or Cobalt…");
+		expect(m.box.placeholder).toBe("Search in Moonbridge or Cobalt…");
 		expect(document.querySelector(".jet-list")?.textContent).toContain("in Moonbridge or Cobalt");
 		// A scope already on: its @name only leaves the text.
 		type(m, "@cobalt notes");
 		expect(kept()).toEqual(["Moonbridge"]);
 		expect(chip()).toBe("Cobalt");
-		expect(m.inputEl.value).toBe("notes");
+		expect(m.box.text).toBe("notes");
 		void note;
 	});
 
@@ -183,11 +182,11 @@ describe("several scopes in one search: Add it, the default", () => {
 		type(m, "mb status");
 		expect(kept()).toEqual(["Cobalt"]);
 		expect(chip()).toBe("Moonbridge");
-		m.inputEl.setSelectionRange(0, 0);
+		m.box.select(0);
 		press(m, "Backspace");
 		expect(kept()).toEqual([]);
 		expect(chip()).toBe("Cobalt");
-		expect(m.inputEl.value).toBe("mb status");
+		expect(m.box.text).toBe("mb status");
 		expect(lists.at(-1)?.[1]).toBe("cobalt");
 	});
 
@@ -200,7 +199,7 @@ describe("several scopes in one search: Add it, the default", () => {
 		press(m, "Tab");
 		expect(kept()).toEqual(["Moonbridge"]);
 		expect(chip()).toBe("Cobalt");
-		expect(m.inputEl.value).toBe("world");
+		expect(m.box.text).toBe("world");
 		press(m, "Escape");
 		type(m, "mb ");
 		type(m, "cobalt world");
@@ -223,7 +222,7 @@ describe("several scopes in one search: Add it, the default", () => {
 		expect(chip()).toBe("Cobalt");
 		expect(kept()).toEqual([]);
 		// Its name is back as text, and stays text in this search (removed on purpose): a new search.
-		expect(m.inputEl.value).toBe("Moonbridge ");
+		expect(m.box.text).toBe("Moonbridge ");
 		press(m, "Escape");
 		type(m, "@cob ");
 		type(m, "Moonbridge ");
@@ -264,7 +263,7 @@ describe("a scope already on, named again", () => {
 		type(m, "@cob plan");
 		expect(kept()).toEqual(["Cobalt"]);
 		expect(chip()).toBe("Moonbridge");
-		expect(m.inputEl.value).toBe("plan");
+		expect(m.box.text).toBe("plan");
 		(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press("Enter", ["Shift"]);
 		expect(created.at(-1)).toEqual(["plan", "cobalt"]);
 	});
