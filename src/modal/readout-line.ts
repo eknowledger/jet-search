@@ -129,10 +129,9 @@ export class ReadoutLine {
 	readonly el: HTMLElement;
 	private readonly sayEl: HTMLElement;
 	private readonly keysEl: HTMLElement;
-	/** What the left side was drawn from, and the right side as a key: the same draws nothing. */
+	/** What the left side was drawn from: the same draws nothing. */
 	private read: Read | null | undefined = undefined;
 	private style: LineStyle | null = null;
-	private keyed = "";
 
 	constructor(parent: HTMLElement, before: HTMLElement | null = null) {
 		this.el = createDiv({ cls: "jet-rl" });
@@ -164,32 +163,48 @@ export class ReadoutLine {
 			// Written in place: what stayed the same is not touched.
 			sync(this.sayEl, parts);
 		}
-		const keyed = JSON.stringify([style, hints]);
-		if (keyed !== this.keyed) {
-			this.keyed = keyed;
-			this.drawKeys(style, hints);
-		}
+		// Written in place too: a hint that stays is not touched.
+		this.drawKeys(style, hints);
 	}
 
-	/** The keys on the right: few and rarely changed, so written again whole when they change. */
+	/**
+	 * The keys on the right, in place as the left side is: a hint keeps its nodes while it says the same sort of
+	 * thing, and a join's preview, which changes as you type, writes only its words that changed.
+	 */
 	private drawKeys(style: LineStyle, hints: readonly LineHint[]): void {
 		const keys = this.keysEl;
-		keys.empty();
 		// A join's preview may give way (it ends in an ellipsis); a hint in words is kept whole.
 		keys.toggleClass(
 			"has-join",
 			hints.some((h) => "join" in h),
 		);
-		for (const h of hints) {
-			const k = keys.createSpan({ cls: "join" in h ? "jet-rl-hint is-join" : "jet-rl-hint" });
-			k.createEl("kbd", { text: h.key });
-			if ("text" in h) k.createSpan({ text: h.text });
-			else if (style === "text") k.createSpan({ text: `join: ${inWords(h.join)}` });
-			else {
-				const parts: Part[] = [{ cls: "jet-rl-lbl", text: "join:" }];
-				partsOf(parts, h.join);
-				sync(k.createSpan({ cls: "jet-rl-join" }), parts);
+		hints.forEach((h, i) => {
+			const parts = "join" in h && style !== "text";
+			const form = parts ? "parts" : "words";
+			let k = keys.children[i] as HTMLElement | undefined;
+			if (!k || k.dataset.form !== form) {
+				const fresh = createSpan({ attr: { "data-form": form } });
+				fresh.createEl("kbd");
+				fresh.createSpan(parts ? { cls: "jet-rl-join" } : {});
+				if (k) keys.replaceChild(fresh, k);
+				else keys.appendChild(fresh);
+				k = fresh;
 			}
-		}
+			const cls = "join" in h ? "jet-rl-hint is-join" : "jet-rl-hint";
+			if (k.className !== cls) k.className = cls;
+			const [kbd, body] = [k.children[0] as HTMLElement, k.children[1] as HTMLElement];
+			if (kbd.textContent !== h.key) kbd.textContent = h.key;
+			if (!("join" in h)) {
+				if (body.textContent !== h.text) body.textContent = h.text;
+			} else if (!parts) {
+				const t = `join: ${inWords(h.join)}`;
+				if (body.textContent !== t) body.textContent = t;
+			} else {
+				const list: Part[] = [{ cls: "jet-rl-lbl", text: "join:" }];
+				partsOf(list, h.join);
+				sync(body, list);
+			}
+		});
+		while (keys.children.length > hints.length) keys.lastElementChild?.remove();
 	}
 }
