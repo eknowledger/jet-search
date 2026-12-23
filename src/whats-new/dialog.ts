@@ -29,7 +29,20 @@ const sizeText = (bytes: number): string => {
 	return kb >= 1000 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
 };
 const what = (m: Media): string => (m.kind === "rec" ? "Recording" : "Screenshot");
-const mediaOf = (r: Release | undefined): Media[] => r?.changes.flatMap((c) => c.media ?? []) ?? [];
+/** A recording's poster, as a file of its own (the same object each time, so a landed file is known by it). */
+const posters = new WeakMap<Media, Media>();
+const posterOf = (m: Media | undefined): Media | null => {
+	if (!m?.poster) return null;
+	let p = posters.get(m);
+	if (!p) {
+		p = { file: m.poster.file, kind: "shot", w: m.w, h: m.h, bytes: m.poster.bytes };
+		posters.set(m, p);
+	}
+	return p;
+};
+/** A release's files: each recording's poster first, so the still lands before the recording. */
+const mediaOf = (r: Release | undefined): Media[] =>
+	r?.changes.flatMap((c) => c.media ?? []).flatMap((m) => [posterOf(m), m].filter((x): x is Media => !!x)) ?? [];
 
 /** A row's key: `c<release>:<change>` for a change, `g<release>` for an earlier release. */
 type Key = string;
@@ -216,7 +229,7 @@ export class WhatsNewModal extends Modal {
 	/** A file changed state: redraw what shows it, and nothing else (a playing recording keeps playing). */
 	private landed(version: string, m: Media): void {
 		const now = this.current();
-		if (now && now.version === version && now.media === m) this.drawMedia();
+		if (now && now.version === version && (now.media === m || posterOf(now.media) === m)) this.drawMedia();
 	}
 
 	/** The change shown and the file of it shown, when there is one. */
@@ -580,6 +593,9 @@ export class WhatsNewModal extends Modal {
 		const blob = this.media.blob(version, m);
 		const id = `${version}/${m.file}`;
 		const playing = m.kind === "rec" && (this.play.get(id) ?? !this.reduce);
+		// The recording's still, once it is here.
+		const poster = posterOf(m);
+		const still = poster && this.media.state(version, poster) === "loaded" ? this.urlOf(version, poster) : null;
 		if (state === "loaded" && blob) {
 			let url = this.urls.get(id);
 			if (!url) {
@@ -595,6 +611,7 @@ export class WhatsNewModal extends Modal {
 				v.loop = true;
 				v.playsInline = true;
 				v.autoplay = playing;
+				if (still) v.setAttr("poster", still);
 				if (!playing) {
 					const big = frame.createEl("button", {
 						cls: "jet-wn-play",
@@ -613,6 +630,13 @@ export class WhatsNewModal extends Modal {
 			});
 			const retry = ph.createEl("button", { cls: "jet-wn-retry", text: "Retry", attr: { "data-k": "retry" } });
 			retry.addEventListener("click", () => this.media?.retry(version, m));
+		} else if (still) {
+			// The still in its place, and the bar while the recording comes.
+			frame.createEl("img", {
+				cls: "jet-wn-img",
+				attr: { src: still, alt: `${what(m)}: ${change.name}, loading` },
+			});
+			frame.createSpan({ cls: "jet-wn-bar is-over" });
 		} else {
 			const ph = frame.createDiv({
 				cls: "jet-wn-ph",
@@ -686,6 +710,18 @@ export class WhatsNewModal extends Modal {
 						: null;
 			(to ?? this.pane).focus();
 		}
+	}
+
+	/** A landed file's object URL, made once and let go when the window closes. */
+	private urlOf(version: string, m: Media): string | null {
+		const id = `${version}/${m.file}`;
+		let url = this.urls.get(id);
+		const blob = this.media?.blob(version, m);
+		if (!url && blob) {
+			url = URL.createObjectURL(blob);
+			this.urls.set(id, url);
+		}
+		return url ?? null;
 	}
 
 	/** Play or pause the recording shown (and its enlarged copy), where it is: a pause holds its frame. */

@@ -51,7 +51,16 @@ const outName = (from, kind) => `${from.replace(/\.webp$/, "")}.${kind === "rec"
 function shrink(from) {
 	const src = join(ROOT, "docs/media", from);
 	const frames = Number(
-		run("ffprobe", ["-v", "error", "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", src]).trim(),
+		run("ffprobe", [
+			"-v",
+			"error",
+			"-count_frames",
+			"-show_entries",
+			"stream=nb_read_frames",
+			"-of",
+			"csv=p=0",
+			src,
+		]).trim(),
 	);
 	const kind = frames > 1 ? "rec" : "shot";
 	const file = outName(from, kind);
@@ -59,7 +68,16 @@ function shrink(from) {
 	if (kind === "rec") {
 		// The last frame holds for its own time (a video otherwise ends as it starts).
 		const last = Number(
-			run("ffprobe", ["-v", "error", "-show_frames", "-show_entries", "frame=duration_time", "-of", "csv=p=0", src])
+			run("ffprobe", [
+				"-v",
+				"error",
+				"-show_frames",
+				"-show_entries",
+				"frame=duration_time",
+				"-of",
+				"csv=p=0",
+				src,
+			])
 				.trim()
 				.split("\n")
 				.at(-1),
@@ -99,7 +117,17 @@ function shrink(from) {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	}
-	const [w, h] = run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", out])
+	const [w, h] = run("ffprobe", [
+		"-v",
+		"error",
+		"-select_streams",
+		"v:0",
+		"-show_entries",
+		"stream=width,height",
+		"-of",
+		"csv=p=0",
+		out,
+	])
 		.trim()
 		.split(",")
 		.map(Number);
@@ -130,7 +158,12 @@ function make(versions, force) {
 /** A release's attached files, by name, with their sizes (gh). */
 const assetsOf = (version) =>
 	new Map(
-		JSON.parse(execFileSync("gh", ["release", "view", version, "--repo", REPO, "--json", "assets"], { cwd: ROOT, encoding: "utf8" })).assets.map((a) => [a.name, a.size]),
+		JSON.parse(
+			execFileSync("gh", ["release", "view", version, "--repo", REPO, "--json", "assets"], {
+				cwd: ROOT,
+				encoding: "utf8",
+			}),
+		).assets.map((a) => [a.name, a.size]),
 	);
 
 /** What a release lacks or holds wrongly, against the manifest. */
@@ -148,7 +181,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const m = readManifest();
 	const versions = rest.includes("--all") ? Object.keys(m) : rest.filter((a) => !a.startsWith("--"));
 	if (cmd === "make") make(versions, rest.includes("--force"));
-	else if (cmd === "files" && versions.length === 1) for (const f of filesOf(m, versions[0])) console.log(`${MEDIA_DIR}/${f}`);
+	else if (cmd === "files" && versions.length === 1)
+		for (const f of filesOf(m, versions[0])) console.log(`${MEDIA_DIR}/${f}`);
 	else if (cmd === "check" || cmd === "upload") {
 		let bad = 0;
 		for (const v of versions) {
@@ -168,14 +202,17 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 				console.log(`${v}: nothing to attach`);
 				continue;
 			}
-			for (const f of r.missing) if (!existsSync(join(ROOT, MEDIA_DIR, f))) throw new Error(`${MEDIA_DIR}/${f} is missing`);
+			for (const f of r.missing)
+				if (!existsSync(join(ROOT, MEDIA_DIR, f))) throw new Error(`${MEDIA_DIR}/${f} is missing`);
 			const args = ["release", "upload", v, "--repo", REPO, ...r.missing.map((f) => `${MEDIA_DIR}/${f}`)];
 			console.log(`gh ${args.join(" ")}`);
 			if (rest.includes("--apply")) execFileSync("gh", args, { cwd: ROOT, stdio: "inherit" });
 		}
 		if (bad) process.exit(1);
 	} else {
-		console.error("Usage: node scripts/whats-new-media.mjs make <version>... | files <version> | check|upload <version>... | --all [--apply]");
+		console.error(
+			"Usage: node scripts/whats-new-media.mjs make <version>... | files <version> | check|upload <version>... | --all [--apply]",
+		);
 		process.exit(2);
 	}
 }

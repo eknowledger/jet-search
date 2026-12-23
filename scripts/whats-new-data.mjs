@@ -42,8 +42,17 @@ export function whatsNewData(changelogText, extras) {
 				const x = extras[v.version]?.[key] ?? {};
 				const media = (x.media ?? []).map((m) => {
 					if (!m.file || !m.bytes)
-						throw new Error(`whats-new.json: ${v.version} ${key}: ${m.from} is not made yet (scripts/whats-new-media.mjs make ${v.version})`);
-					return { file: m.file, kind: m.kind, w: m.w, h: m.h, bytes: m.bytes };
+						throw new Error(
+							`whats-new.json: ${v.version} ${key}: ${m.from} is not made yet (scripts/whats-new-media.mjs make ${v.version})`,
+						);
+					return {
+						file: m.file,
+						kind: m.kind,
+						w: m.w,
+						h: m.h,
+						bytes: m.bytes,
+						...(m.poster ? { poster: { file: m.poster, bytes: m.posterBytes } } : {}),
+					};
 				});
 				return {
 					kind: g.title,

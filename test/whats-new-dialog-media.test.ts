@@ -67,8 +67,8 @@ const key = (el: Element, k: string): void => {
 	el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
 };
 let reduce = false;
-const open = () => {
-	const m = new WhatsNewModal(new App() as never, { open: vi.fn() }, RELEASES, store());
+const open = (releases = RELEASES) => {
+	const m = new WhatsNewModal(new App() as never, { open: vi.fn() }, releases, store());
 	m.open();
 	const el = m.modalEl;
 	const list = el.querySelector<HTMLElement>(".jet-wn-list") as HTMLElement;
@@ -312,6 +312,57 @@ describe("What's new: recordings and screenshots", () => {
 		key(pane, "f");
 		expect(el.querySelector(".jet-wn-big img")?.getAttribute("alt")).toBe("Screenshot: Pins");
 		expect(el.querySelector(".jet-wn-big")?.getAttribute("aria-label")).toBe("Screenshot: Pins, enlarged");
+	});
+
+	describe("a recording's poster", () => {
+		const CLIP: Media = {
+			file: "answers.mp4",
+			kind: "rec",
+			w: 1280,
+			h: 800,
+			bytes: 451_000,
+			poster: { file: "answers.poster.webp", bytes: 38_000 },
+		};
+		const WITH: Release[] = [
+			{
+				version: "0.10.0",
+				date: "2026-12-22",
+				anchor: "0100---2026-12-22",
+				changes: [{ kind: "New", name: "Answers", sentence: "Ask a question.", detail: "", media: [CLIP] }],
+			},
+		];
+		beforeEach(() => {
+			answers[mediaUrl("0.10.0", "answers.mp4")] = new Uint8Array(451_000).buffer;
+			answers[mediaUrl("0.10.0", "answers.poster.webp")] = new Uint8Array(38_000).buffer;
+		});
+
+		it("is downloaded with its recording, first", async () => {
+			open(WITH);
+			await new Promise((r) => setTimeout(r, 20));
+			expect(gets).toEqual([mediaUrl("0.10.0", "answers.poster.webp"), mediaUrl("0.10.0", "answers.mp4")]);
+		});
+
+		it("fills the recording's place while the recording downloads, with the bar still going", async () => {
+			const { pane } = open(WITH);
+			expect(pane.querySelector(".jet-wn-ph")).not.toBeNull();
+			await landOne(0);
+			const img = pane.querySelector<HTMLImageElement>(".jet-wn-frame img.jet-wn-img");
+			expect(img?.getAttribute("src")).toMatch(/^blob:/);
+			expect(img?.getAttribute("alt")).toBe("Recording: Answers, loading");
+			expect(pane.querySelector(".jet-wn-frame .jet-wn-bar")).not.toBeNull();
+			await landOne(1);
+			expect(pane.querySelector(".jet-wn-frame video")).not.toBeNull();
+			expect(pane.querySelector(".jet-wn-frame img")).toBeNull();
+		});
+
+		it("stands for the first frame when motion is reduced", async () => {
+			reduce = true;
+			const { pane } = open(WITH);
+			await land();
+			const v = pane.querySelector("video") as HTMLVideoElement;
+			expect(v.autoplay).toBe(false);
+			expect(v.getAttribute("poster")).toMatch(/^blob:/);
+		});
 	});
 
 	it("lets go of every picture it made when it closes", async () => {

@@ -116,15 +116,18 @@ const INPUTS = {
 	"pp16:PP-OCRv6_small_rec/rec.data": "42e997acd0ee51803805b7de3b833df82acefac98cea243cc3af57a15938bee5",
 	"pp16:PP-OCRv6_tiny_det/det.data": "8616037cbec262bee6b2b4336c10387e33476e80075e9446010981560aaa1dce",
 	"pp16:PP-OCRv6_tiny_det/inference.onnx": "676231dbde7a34ea5a901c9fcd842aee5f07ae6d3014897df627c3f9a3509522",
-	"pp16:arabic_PP-OCRv5_mobile_rec/inference.onnx": "1aba20b2d908f1f0deccedab19b035d9922c01a439ccd2fcf8a4eb584ab4d47d",
+	"pp16:arabic_PP-OCRv5_mobile_rec/inference.onnx":
+		"1aba20b2d908f1f0deccedab19b035d9922c01a439ccd2fcf8a4eb584ab4d47d",
 	"pp16:arabic_PP-OCRv5_mobile_rec/rec.data": "6a4530d0d825538bc55d5cbc9394dd38abf3ef14c2996293350d45951caca132",
-	"pp16:devanagari_PP-OCRv5_mobile_rec/inference.onnx": "3c071f8d2087e845fb4643b94ae6a31a660c2b6c4c62f7d82bdd11b59b8cb312",
+	"pp16:devanagari_PP-OCRv5_mobile_rec/inference.onnx":
+		"3c071f8d2087e845fb4643b94ae6a31a660c2b6c4c62f7d82bdd11b59b8cb312",
 	"pp16:devanagari_PP-OCRv5_mobile_rec/rec.data": "e6f85e0ac208215849ab95aa30cf654ccda030801e530308f848858307ae6498",
 	"pp16:el_PP-OCRv5_mobile_rec/inference.onnx": "6f3345b34247656436c948149c6df7fe6cac3ba77ac16c0074d5a7274caca2a8",
 	"pp16:el_PP-OCRv5_mobile_rec/rec.data": "aa3a67af606b2923099e84165a777dc9bf643af1a3959447a5d2ab436b15c680",
 	"pp16:eslav_PP-OCRv5_mobile_rec/inference.onnx": "4d7c8eb8094b0eadf76138f07c97976ea8af339d7d73534844aa680cd584539c",
 	"pp16:eslav_PP-OCRv5_mobile_rec/rec.data": "48532180c8cf0503f50eae745cffb2c8450a912caa19c4ef02ec218ee8167834",
-	"pp16:korean_PP-OCRv5_mobile_rec/inference.onnx": "59777772490d6fbf3122b48e89bd23549e6fb2b4a290e3b422eb52877b85d64a",
+	"pp16:korean_PP-OCRv5_mobile_rec/inference.onnx":
+		"59777772490d6fbf3122b48e89bd23549e6fb2b4a290e3b422eb52877b85d64a",
 	"pp16:korean_PP-OCRv5_mobile_rec/rec.data": "75a693a599fd58ff05a6962146b5e351bd2564b53267ed213dc595a0c2d59141",
 	"pp16:ta_PP-OCRv5_mobile_rec/inference.onnx": "cd80f757b6089009766d4fcde45d008c98090665d1146131ee73565cc4cdc688",
 	"pp16:ta_PP-OCRv5_mobile_rec/rec.data": "3c03f5fc05e6172fa316d88a089bf3683e909989ebd0fef8ee164655e6ec8f3a",

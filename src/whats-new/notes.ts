@@ -15,6 +15,8 @@ export type Media = {
 	w: number;
 	h: number;
 	bytes: number;
+	/** A recording's still, shown while it downloads and when motion is reduced. */
+	poster?: { file: string; bytes: number };
 };
 
 export type Change = {

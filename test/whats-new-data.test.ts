@@ -69,6 +69,32 @@ describe("what's new: the changelog's text for the plugin", () => {
 		expect(data[0]?.changes[0]?.media).toBeUndefined();
 	});
 
+	it("carries a recording's poster, its file and size", () => {
+		const media = [
+			{
+				from: "share.webp",
+				file: "share.mp4",
+				kind: "rec",
+				w: 1280,
+				h: 800,
+				bytes: 4321,
+				poster: "share.poster.webp",
+				posterBytes: 321,
+			},
+		];
+		const data = whatsNewData(SAMPLE, { "2.1.0": { "Added/Share a link": { media } } }) as Release[];
+		expect(data[0]?.changes[1]?.media).toEqual([
+			{
+				file: "share.mp4",
+				kind: "rec",
+				w: 1280,
+				h: 800,
+				bytes: 4321,
+				poster: { file: "share.poster.webp", bytes: 321 },
+			},
+		]);
+	});
+
 	it("refuses media the script has not made yet", () => {
 		expect(() =>
 			whatsNewData(SAMPLE, { "2.1.0": { "Added/Share a link": { media: [{ from: "share.webp" }] } } }),

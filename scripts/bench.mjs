@@ -24,4 +24,10 @@ await build({
 	outfile,
 	logLevel: "warning",
 });
-process.exit(spawnSync(process.execPath, ["--expose-gc", ...(which.startsWith("files") ? ["--max-old-space-size=16000"] : []), outfile, ...args], { stdio: "inherit" }).status ?? 1);
+process.exit(
+	spawnSync(
+		process.execPath,
+		["--expose-gc", ...(which.startsWith("files") ? ["--max-old-space-size=16000"] : []), outfile, ...args],
+		{ stdio: "inherit" },
+	).status ?? 1,
+);
