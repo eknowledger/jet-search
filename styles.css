@@ -788,6 +788,11 @@
 	color: var(--text-muted);
 }
 
+/* The key in a notice's line (⌫ for the notes in either). */
+.jet-nd kbd {
+	margin-right: 6px;
+}
+
 /* Footer settings popover */
 .jet-fbt {
 	flex: none;
@@ -1403,23 +1408,6 @@
 	margin: 0 6px 0 2px;
 	font-size: 13px;
 	color: var(--text-muted);
-}
-
-/* Scopes joined by "and" with no note in all of them. */
-.jet-joinempty {
-	padding: 48px 24px;
-	text-align: center;
-	color: var(--text-muted);
-	font-size: var(--font-ui-medium);
-}
-
-.jet-joinempty .jet-je2 {
-	margin-top: 10px;
-	font-size: var(--font-ui-small);
-}
-
-.jet-joinempty kbd {
-	margin-right: 6px;
 }
 
 /* The chip's card: what a search in several scopes keeps. */

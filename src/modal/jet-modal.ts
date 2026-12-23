@@ -3399,30 +3399,27 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 		setIcon(el.createSpan({ cls: "fx-hx", attr: { role: "button", "aria-label": "Do not show this again" } }), "x");
 		return;
 	}
-	if (e.type === "join-empty") {
-		// Scopes joined by "and" with no note in all of them: said, with the key that makes it "or".
-		el.className = "jet-joinempty";
-		el.removeAttribute("role");
-		const t = el.createDiv({ cls: "jet-je1" });
-		const two = e.names.length === 2;
-		for (const p of noneHeldSaid(e.names, true, true))
-			if (typeof p === "string") t.appendText(p);
-			else t.createEl("b", { text: p.name });
-		const k = el.createDiv({ cls: "jet-je2" });
-		k.createEl("kbd", { text: "⌫" });
-		k.appendText(two ? "Notes in either" : "Notes in any of them");
-		return;
-	}
-	if (e.type === "notice") {
+	if (e.type === "notice" || e.type === "join-empty") {
 		// Nothing found is never an error: every notice looks the same, calm, with an info icon.
 		el.className = "jet-notice";
 		el.removeAttribute("role");
 		setIcon(el.createSpan({ cls: "jet-ic" }), "info");
 		const b = el.createDiv({ cls: "jet-rb" });
-		b.createDiv({ cls: "jet-nt", text: e.title });
-		if (e.detail) b.createDiv({ cls: "jet-nd", text: e.detail });
+		const t = b.createDiv({ cls: "jet-nt" });
+		if (e.type === "notice") {
+			t.setText(e.title);
+			if (e.detail) b.createDiv({ cls: "jet-nd", text: e.detail });
+		} else {
+			// Scopes joined by "and" with no note in all of them: their names, and the key that makes it "or".
+			for (const p of noneHeldSaid(e.names, true, true))
+				if (typeof p === "string") t.appendText(p);
+				else t.createEl("b", { text: p.name });
+			const k = b.createDiv({ cls: "jet-nd" });
+			k.createEl("kbd", { text: "⌫" });
+			k.appendText(e.names.length === 2 ? "Notes in either" : "Notes in any of them");
+		}
 		// Nothing found is where people are most puzzled: the explanation is one key away.
-		if (!e.status && keys.explain) {
+		if ((e.type === "join-empty" || !e.status) && keys.explain) {
 			const why = b.createDiv({ cls: "jet-nwhy", attr: { role: "button" } });
 			why.appendText("Why? ");
 			why.createEl("kbd", { text: keys.explain });

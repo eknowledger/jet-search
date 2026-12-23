@@ -402,14 +402,14 @@ describe("the window, typed, pasted and recalled", () => {
 			expect(x).toMatchObject({ icon: "info", title: "No note is in Woodworking or Pottery", why: true });
 	});
 
-	it("scopes joined by and with no note in all of them: the list's own line, no notice", async () => {
+	it("scopes joined by and with no note in all of them: the list's own line, calm, with Why?", async () => {
 		for (const [one, two] of [
 			["atlas", "cobalt"],
 			["wood", "pottery"],
 		] as const)
 			for (const x of await threeWays([one, two], "pace", "and")) {
 				expect(x.list).toContain(`No note is in both ${NAMES[one]} and ${NAMES[two]}`);
-				expect(x.icon).toBeUndefined();
+				expect([x.icon, x.why]).toEqual(["info", true]);
 			}
 	});
 

@@ -102,6 +102,27 @@ describe("a notice in the list: nothing found is never shown as an error", () =>
 			});
 	});
 
+	it("scopes joined by and with no note in all of them: the same calm look, with Why?, and ⌫ for the notes in either", () => {
+		const m = new JetModal(new App() as never, host([{ type: "join-empty", names: ["Home", "Cooking"] }]));
+		m.open();
+		const el = document.querySelector<HTMLElement>(".jet-notice");
+		expect({
+			icon: el?.querySelector(".jet-ic")?.getAttribute("data-icon"),
+			title: el?.querySelector(".jet-nt")?.textContent,
+			names: [...(el?.querySelectorAll(".jet-nt b") ?? [])].map((b) => b.textContent),
+			key: el?.querySelector(".jet-nd")?.textContent,
+			why: el?.querySelector(".jet-nwhy")?.textContent,
+			red: el?.classList.contains("is-error"),
+		}).toEqual({
+			icon: "info",
+			title: "No note is in both Home and Cooking",
+			names: ["Home", "Cooking"],
+			key: "⌫Notes in either",
+			why: "Why? ⌘⇧E",
+			red: false,
+		});
+	});
+
 	it("the styles hold no red notice", () => {
 		const css = readFileSync("styles.css", "utf8");
 		expect(/\.jet-notice[^{]*\{[^}]*--text-error/u.test(css)).toBe(false);
