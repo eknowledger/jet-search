@@ -1421,6 +1421,11 @@
 	display: block;
 	width: 12px;
 	height: 12px;
+	opacity: 0.85;
+}
+
+.jet-rl-bad .jet-rl-ic {
+	margin-right: 0;
 }
 
 .jet-rl-tk.is-offer {

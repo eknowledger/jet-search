@@ -97,6 +97,10 @@ describe("the line under the box", () => {
 		).toEqual(["join:", "(", "[kitchen]", "and", "[invoice]", ")", "or", "[receipt]"]);
 		line.draw(read("kitchen invoice or receipt"), "text", [{ key: "⇥", join }]);
 		expect(keys(line)).toEqual(["⇥:join: (kitchen and invoice) or receipt"]);
+		// In words too the preview is the part that gives way (with an ellipsis).
+		expect(line.el.querySelector(".jet-rl-hint.is-join .jet-rl-join")?.textContent).toBe(
+			"join: (kitchen and invoice) or receipt",
+		);
 	});
 
 	it("writes in place: a part that stays keeps its node, and only the words that changed are written", () => {

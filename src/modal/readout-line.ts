@@ -185,7 +185,7 @@ export class ReadoutLine {
 			if (!k || k.dataset.form !== form) {
 				const fresh = createSpan({ attr: { "data-form": form } });
 				fresh.createEl("kbd");
-				fresh.createSpan(parts ? { cls: "jet-rl-join" } : {});
+				fresh.createSpan();
 				if (k) keys.replaceChild(fresh, k);
 				else keys.appendChild(fresh);
 				k = fresh;
@@ -193,6 +193,8 @@ export class ReadoutLine {
 			const cls = "join" in h ? "jet-rl-hint is-join" : "jet-rl-hint";
 			if (k.className !== cls) k.className = cls;
 			const [kbd, body] = [k.children[0] as HTMLElement, k.children[1] as HTMLElement];
+			// A join's preview, in words or as parts, gives way with an ellipsis; a hint in words is kept whole.
+			body.toggleClass("jet-rl-join", "join" in h);
 			if (kbd.textContent !== h.key) kbd.textContent = h.key;
 			if (!("join" in h)) {
 				if (body.textContent !== h.text) body.textContent = h.text;

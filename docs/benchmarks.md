@@ -167,6 +167,10 @@ The box reads its own text on every edit and draws the filters as chips where th
 - **Filters joined by `or` now run as what they say**, so `#recipe or #journal pasta` is a different and larger search than the input ran, where `or` was a word: its slowest keys take 9 ms more to reach the screen, and the mean is lower. The same search on both builds (`or` between words) is within noise on screen.
 - Along the way two things the window did on every key were made cheaper, for both what this adds and what was there: the host's filters are made once instead of on each of the window's eleven asks, and each key's label is written once instead of some 500 times a key (about 0.15 ms).
 
+## Quality: is the right note on top?
+
+Speed is only useful if the right note is there. Two sets of searches were run on the demo vault (239 notes). A search is **found** when the right note is in the top 3.
+
 ### 175 generated searches
 
 The searches are generated from the vault itself, with a fixed seed, so every run asks the same questions. There are 25 in each of seven groups:
