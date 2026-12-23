@@ -303,11 +303,12 @@ describe("help for the search syntax", () => {
 		const m = open(host);
 		m.tapped("Control");
 		press(m, "2");
-		const chips = $$(".jet-hp .jet-fchip").map((c) => c.textContent);
-		// As the box draws a tag chip: with its #.
-		expect(chips).toContain("tag#recipe");
-		expect(chips).toContain("statusdraft");
-		expect(chips).toContain("in folderProjects");
+		const chips = $$(".jet-hp .jet-fchip").map((c) => c.getAttribute("aria-label"));
+		// As the box draws them: each chip says what it keeps (the tag beside its icon, without its #).
+		expect(chips).toContain("tagged #recipe");
+		expect(chips).toContain("status draft");
+		expect(chips).toContain("in folder Projects");
+		expect($(".jet-hp .jet-fchip .jet-fv")?.textContent).toBe("recipe");
 		expect($(".jet-hp-note")?.textContent).toBe("Spaceafter a filter makes it a chip.");
 	});
 
@@ -559,7 +560,7 @@ describe("the tip for the syntax at the caret", () => {
 		const { host } = rig();
 		const m = open(host);
 		typed(m, "invoice or");
-		expect(shownTip()).toBe("or · either word; ⇥ makes an either-or chip");
+		expect(shownTip()).toBe("or · either side; between words alone, ⇥ writes the brackets");
 		expect($(".jet-tip-s kbd")?.textContent).toBe("⇥");
 	});
 

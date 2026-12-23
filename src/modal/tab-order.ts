@@ -46,11 +46,12 @@ export type TabRow =
 export const TAB_ORDER: ReadonlyArray<readonly [TabRow, (f: TabFacts) => boolean]> = [
 	["value", (f) => f.values],
 	["explain", (f) => f.explain],
+	["pages", (f) => f.pages && !f.suggest && !f.hint],
 	["date-fix", (f) => f.dateFix],
+	// Before the brackets while the reader holds no scopes: a pair's joining word reads as an or between words.
 	["scope-pair", (f) => f.pair],
 	["brackets", (f) => f.brackets && !f.suggest && !f.hint],
 	["key-fix", (f) => f.keyFix && !f.suggest],
-	["pages", (f) => f.pages && !f.suggest && !f.hint],
 	["cycle-scope", (f) => f.scopeOn && !f.suggest && !f.hint],
 	["here", (f) => f.here],
 	["suggest", (f) => f.suggest],

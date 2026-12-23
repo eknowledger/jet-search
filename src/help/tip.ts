@@ -188,7 +188,7 @@ export const tipAt = (text: string, caret: number, facts: TipFacts, at: Piece = 
 			from,
 			to,
 			piece: [{ op: piece }],
-			said: ["either word; ", { kbd: "accept" }, " makes an either-or chip"],
+			said: ["either side; between words alone, ", { kbd: "accept" }, " writes the brackets"],
 		};
 	return null;
 };

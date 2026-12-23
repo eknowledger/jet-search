@@ -1,5 +1,4 @@
 import { setIcon } from "obsidian";
-import { findOr } from "../filters/either";
 import { type Filter, findFilters } from "../filters/filter";
 import type { KeyAction } from "../keys/keymap";
 import {
@@ -12,7 +11,8 @@ import {
 	type Row,
 	tabContent,
 } from "../help/syntax";
-import { chipText, fillChip } from "./chip";
+import { termOf } from "../query/readout";
+import { chipPhrase, drawChip } from "./box-chips";
 
 /** What the pane needs of the window. */
 export type HelpIo = {
@@ -33,14 +33,8 @@ export type HelpIo = {
 const text = (parts: readonly Part[]): string => parts.map((p) => (typeof p === "string" ? p : p.op)).join("");
 
 /** The chip Jet makes of a row's example, read by Jet's own parser (so it is drawn as Jet draws it). */
-const chipOf = (r: Row): Filter | null => {
-	if (r.makes === "filter") return findFilters(`${r.insert} `, () => true)[0]?.filter ?? null;
-	if (r.makes === "either") {
-		const g = findOr(r.insert, [])?.groups[0];
-		return g ? { kind: "either", choices: g.choices } : null;
-	}
-	return null;
-};
+const chipOf = (r: Row): Filter | null =>
+	r.makes === "filter" ? (findFilters(`${r.insert} `, () => true)[0]?.filter ?? null) : null;
 
 /**
  * Help for the search syntax, in the preview's place (or the list's): a tab each for words, filters, dates
@@ -216,7 +210,7 @@ export class HelpPane {
 		const i = this.rows.length;
 		const chip = chipOf(r);
 		const meaning = r.meaning?.replace("{accept}", this.io.key("accept"));
-		const said = meaning ?? (chip ? chipText(chip) : "");
+		const said = meaning ?? (chip ? chipPhrase(termOf({ t: "filter", filter: chip })) : "");
 		const row = list.createDiv({
 			cls: `jet-hp-r${oneLine ? " is-one" : ""}`,
 			attr: { role: "listitem", "aria-label": `${text(r.typed)}: ${said}` },
@@ -247,10 +241,10 @@ export class HelpPane {
 		this.rowEls.push(row);
 	}
 
+	/** The chip, as the box draws it. */
 	private chip(parent: HTMLElement, f: Filter): void {
-		const c = parent.createSpan({ cls: "jet-fchip", attr: { "aria-hidden": "true" } });
-		fillChip(c, f);
-		setIcon(c.createSpan({ cls: "jet-chx" }), "x");
+		const c = parent.appendChild(drawChip(parent.doc, termOf({ t: "filter", filter: f }), "icons"));
+		c.setAttribute("aria-hidden", "true");
 	}
 
 	/** The scope chips a row's example makes (one, or two joined by a word), as the box draws them. */

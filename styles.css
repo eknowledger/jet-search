@@ -105,13 +105,13 @@
 	line-height: 22px;
 }
 
-.jet-in .jet-q .jet-ichip .jet-fi {
+.jet-ichip .jet-fi {
 	display: inline-flex;
 	color: var(--text-muted);
 	--icon-size: 13px;
 }
 
-.jet-in .jet-q .jet-ichip .jet-fi svg {
+.jet-ichip .jet-fi svg {
 	width: 13px;
 	height: 13px;
 }

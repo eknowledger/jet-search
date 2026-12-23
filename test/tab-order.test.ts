@@ -42,11 +42,11 @@ describe("the ⇥ order", () => {
 		expect(TAB_ORDER.map(([r]) => r)).toEqual([
 			"value",
 			"explain",
+			"pages",
 			"date-fix",
 			"scope-pair",
 			"brackets",
 			"key-fix",
-			"pages",
 			"cycle-scope",
 			"here",
 			"suggest",
@@ -67,18 +67,20 @@ describe("the ⇥ order", () => {
 		expect(tabRow({ ...NONE, pair: true, brackets: true })).toBe("scope-pair"));
 
 	it("brackets for a dotted joiner, unless a scope's name is offered or hinted", () => {
-		expect(tabRow({ ...NONE, brackets: true, keyFix: true, pages: true, scopeOn: true })).toBe("brackets");
+		expect(tabRow({ ...NONE, brackets: true, keyFix: true, scopeOn: true })).toBe("brackets");
 		expect(tabRow({ ...NONE, brackets: true, suggest: true })).toBe("suggest");
 		expect(tabRow({ ...NONE, brackets: true, hint: true })).toBe("hint");
 	});
 
 	it("a key's fix, unless a scope's name is offered", () => {
-		expect(tabRow({ ...NONE, keyFix: true, pages: true, scopeOn: true, hint: true })).toBe("key-fix");
+		expect(tabRow({ ...NONE, keyFix: true, scopeOn: true, hint: true })).toBe("key-fix");
 		expect(tabRow({ ...NONE, keyFix: true, suggest: true })).toBe("suggest");
 	});
 
-	it("a file's other pages, unless a scope's name is offered or hinted", () => {
-		expect(tabRow({ ...NONE, pages: true, scopeOn: true, here: true })).toBe("pages");
+	it("a file's other pages, before a fix or the brackets, unless a scope's name is offered or hinted", () => {
+		expect(tabRow({ ...NONE, pages: true, dateFix: true, brackets: true, keyFix: true, scopeOn: true })).toBe(
+			"pages",
+		);
 		expect(tabRow({ ...NONE, pages: true, suggest: true })).toBe("suggest");
 		expect(tabRow({ ...NONE, pages: true, hint: true })).toBe("hint");
 	});

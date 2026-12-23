@@ -65,6 +65,38 @@ export const chipSelection = StateField.define<number | null>({
 /** A chip's words, as a screen reader hears it and as the line under the box says it. */
 export const chipPhrase = (t: Term): string => `${t.key} ${t.value}`.trim();
 
+/**
+ * A chip as the box draws it: the kind's icon and the key where the icon cannot tell, or the key in words; the value;
+ * its ×. Read out as its phrase. Help draws its examples with it too, so they look as the box does.
+ */
+export const drawChip = (doc: Document, term: Term, face: ChipFace, selected = false, pinned = false): HTMLElement => {
+	const el = doc.createElement("span");
+	el.className = `jet-fchip jet-ichip${selected ? " is-selected" : ""}${pinned ? " is-pinned" : ""}`;
+	el.setAttribute("role", "img");
+	el.setAttribute("aria-label", chipPhrase(term));
+	const part = (cls: string, text: string): void => {
+		const s = el.appendChild(doc.createElement("span"));
+		s.className = cls;
+		s.setAttribute("aria-hidden", "true");
+		s.textContent = text;
+	};
+	if (face === "icons") {
+		const i = el.appendChild(doc.createElement("span"));
+		i.className = "jet-fi";
+		i.setAttribute("aria-hidden", "true");
+		setIcon(i, KIND_ICON[term.kind]);
+		if (term.keyOnIcon) part("jet-fh", term.key);
+	} else if (term.key) part("jet-fh", term.key);
+	// Beside the tag's icon, the tag without its `#` (as the line under the box writes it).
+	part("jet-fv", face === "icons" && term.kind === "tag" ? term.value.replace(/^#/u, "") : term.value);
+	// × takes the piece out with its joiner (the box hears the press).
+	const x = el.appendChild(doc.createElement("span"));
+	x.className = "jet-chx";
+	x.setAttribute("aria-hidden", "true");
+	setIcon(x, "x");
+	return el;
+};
+
 /** A finished filter or scope, drawn in place of its text. */
 class ChipWidget extends WidgetType {
 	constructor(
@@ -88,33 +120,7 @@ class ChipWidget extends WidgetType {
 	}
 
 	toDOM(view: EditorView): HTMLElement {
-		const doc = view.dom.ownerDocument;
-		const el = doc.createElement("span");
-		el.className = `jet-fchip jet-ichip${this.selected ? " is-selected" : ""}${this.pinned ? " is-pinned" : ""}`;
-		el.setAttribute("role", "img");
-		el.setAttribute("aria-label", chipPhrase(this.term));
-		const part = (cls: string, text: string): void => {
-			const s = el.appendChild(doc.createElement("span"));
-			s.className = cls;
-			s.setAttribute("aria-hidden", "true");
-			s.textContent = text;
-		};
-		if (this.face === "icons") {
-			const i = el.appendChild(doc.createElement("span"));
-			i.className = "jet-fi";
-			i.setAttribute("aria-hidden", "true");
-			setIcon(i, KIND_ICON[this.term.kind]);
-			if (this.term.keyOnIcon) part("jet-fh", this.term.key);
-		} else if (this.term.key) part("jet-fh", this.term.key);
-		// Beside the tag's icon, the tag without its `#` (as the line under the box writes it).
-		const icons = this.face === "icons";
-		part("jet-fv", icons && this.term.kind === "tag" ? this.term.value.replace(/^#/u, "") : this.term.value);
-		// × takes the piece out with its joiner (the box hears the press).
-		const x = el.appendChild(doc.createElement("span"));
-		x.className = "jet-chx";
-		x.setAttribute("aria-hidden", "true");
-		setIcon(x, "x");
-		return el;
+		return drawChip(view.dom.ownerDocument, this.term, this.face, this.selected, this.pinned);
 	}
 
 	ignoreEvent(): boolean {
