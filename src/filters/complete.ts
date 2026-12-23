@@ -109,7 +109,8 @@ export const findFix = (
 	keys: ReadonlyArray<readonly [name: string, notes: number]>,
 	known: (key: string) => boolean,
 ): Fix | null => {
-	for (const m of text.matchAll(/(^|\s)([^\s:"[\]#@]+):("[^"]*"?|[^\s]+)/gu)) {
+	// A key may follow a bracket (`(stauts:draft or …)`); a closing one after the value is not the value's.
+	for (const m of text.matchAll(/(^|[\s(])([^\s:"[\]#@()]+):("[^"]*"?|[^\s()]+)/gu)) {
 		const wrong = m[2] ?? "";
 		const k = wrong.toLowerCase();
 		// `-status:draft` is Obsidian's minus: "fixing" it would keep the opposite notes.

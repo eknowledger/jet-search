@@ -64,4 +64,15 @@ describe("fix-it for an unknown key", () => {
 		expect(findFix("https://example.com", KEYS, known)).toBeNull();
 		expect(findFix("colour:blue", KEYS, known)).toBeNull();
 	});
+
+	it("a key in brackets is read without them: a known one is not “fixed”, a misspelt one is", () => {
+		expect(findFix("#home and (status:draft or edited:2025) tiles", KEYS, known)).toBeNull();
+		expect(findFix("(stauts:draft or tiles)", KEYS, known)).toEqual({
+			from: 1,
+			to: 13,
+			wrong: "stauts",
+			key: "status",
+			value: "draft",
+		});
+	});
 });
