@@ -57,8 +57,10 @@ export type BoxEvents = {
 
 export type BoxOptions = {
 	placeholder: string;
-	/** The screen reader's attributes of the box (its role, the list it controls). */
+	/** The screen reader's attributes of the box (its role, how it completes). */
 	attrs: Record<string, string>;
+	/** The lists the box controls, by their ids (`aria-controls`); each window names its own. */
+	controls?: string;
 	on: BoxEvents;
 };
 
@@ -74,6 +76,10 @@ const active = StateField.define<string | null>({
 		return v;
 	},
 });
+
+/** The box's `aria-controls`, when a window names lists. */
+const listsOf = (ids: string | undefined): Extension =>
+	ids ? EditorView.contentAttributes.of({ "aria-controls": ids }) : [];
 
 /** Undo and redo only: the history's other keys (the selection's undo) were never the box's. */
 const undoKeys = historyKeymap.filter((b) => b.run === undo || b.run === redo);
@@ -212,11 +218,18 @@ export class SearchBox {
 	private readonly undo = new Compartment();
 	private readonly hint = new Compartment();
 	private shownHint: string;
+	/** Another window's lists, over the ones the box was made with (empty while they are the same: nothing more to combine at each edit). */
+	private readonly lists = new Compartment();
+	private readonly madeWith: string | undefined;
+	private shownLists: string | undefined;
 
 	constructor(parent: HTMLElement, o: BoxOptions) {
 		this.on = o.on;
 		this.shownHint = o.placeholder;
+		this.shownLists = this.madeWith = o.controls;
 		const extensions: Extension[] = [
+			// First, so it wins over the box's own attributes below.
+			this.lists.of([]),
 			this.undo.of(undoSteps()),
 			keymap.of([...undoKeys, ...motionKeys]),
 			oneLine,
@@ -228,6 +241,7 @@ export class SearchBox {
 			// The editor turns autocorrect and capitals off for code; a text input has them on a phone's keyboard.
 			EditorView.contentAttributes.of({
 				...o.attrs,
+				...(o.controls ? { "aria-controls": o.controls } : {}),
 				"aria-multiline": "false",
 				autocorrect: "on",
 				autocapitalize: "sentences",
@@ -269,13 +283,21 @@ export class SearchBox {
 	 * A new window takes the box: it moves into `parent`, as empty as a new one (no text, the caret at the start,
 	 * no undo, no row named), with the window's placeholder, and tells that window of your edits from now on.
 	 */
-	attach(parent: HTMLElement, o: Pick<BoxOptions, "placeholder" | "on">): void {
+	attach(parent: HTMLElement, o: Pick<BoxOptions, "placeholder" | "on" | "controls">): void {
 		// Emptied when the last window let go of it; anything written to it since (or a window that never let go)
 		// empties it now.
 		if (!this.blank()) this.empty();
 		this.on = o.on;
 		parent.append(this.view.dom);
 		this.placeholder = o.placeholder;
+		this.setControls(o.controls);
+	}
+
+	/** The lists the box controls now (a row above the list came or went). Nothing is done when they are the same. */
+	setControls(ids: string | undefined): void {
+		if (ids === this.shownLists) return;
+		this.shownLists = ids;
+		this.view.dispatch({ effects: this.lists.reconfigure(ids === this.madeWith ? [] : listsOf(ids)) });
 	}
 
 	/**
@@ -510,6 +532,11 @@ export class SearchBox {
 
 	get placeholder(): string {
 		return this.shownHint;
+	}
+
+	/** The row the box names for screen readers, by its element's id (null: none). */
+	get active(): string | null {
+		return this.view.state.field(active);
 	}
 
 	/** The list's selected row, by its element's id (null: none). */
