@@ -521,7 +521,7 @@ When nothing matches, Jet offers the spelling your notes use, and to create a no
 ![Did you mean](media/did-you-mean.webp)
 
 ### In a scope that holds no note
-With words typed in a scope that holds no note, the list says *Woodworking holds no note*, not that nothing was found for the words. *Search everywhere*, with how many notes it finds, and *Create* in the scope stay below it. The same goes for a search by meaning or with Title only, without the count. Several scopes with no note in any of them say *No note is in Woodworking or Pottery*. Scopes joined by *and* with no note in all of them say *No note is in both Woodworking and Pottery*, with *Why?* as on every list that finds nothing, and **Backspace** goes back to the notes in either. A scope with notes, none of them with the words, still says *No results for …*.
+With words typed in a scope that holds no note, the list says *Woodworking holds no note*, not that nothing was found for the words. *Search everywhere*, with how many notes it finds, and *Create* in the scope stay below it. The same goes for a search by meaning or with Title only, without the count. Several scopes with no note in any of them say *No note is in Woodworking or Pottery*. Scopes joined by *and* with no note in all of them say *No note is in both Woodworking and Pottery*, with *Why?* as on every list that finds nothing, and **Backspace** goes back to the notes in either. A scope deleted from such a search while its chip is on is still part of it: *No note is in both Atlas and a deleted scope*, not that Atlas holds no note. A scope with notes, none of them with the words, still says *No results for …*.
 
 With nothing typed, the scope alone or with filters (`#cooking`), it says the same, not that no note matches the filters. Nothing is offered below it then: remove the scope, or type a name to create the note.
 
@@ -555,7 +555,7 @@ With only filters and nothing typed, the list is the notes they keep, and the ta
 ### The search
 How each word was read: as typed, as the start of a longer word, as another form of the word, or as a typo, and how many notes each way found. It also says why the list is what it is, for example that 13 notes hold every word, so only those are listed.
 
-With nothing typed and a scope on, it says which notes are listed. Several scopes are named the way the list takes them: *Health or Half Marathon* when it keeps the notes in any of them, *Health and Half Marathon* only when they are joined by *and*. A scope that holds no note is said to hold none, so nothing is listed. With words typed in it, the tab says the same, *Woodworking holds no note, so no note is listed.*, not that no note holds the words, and so does the list; scopes joined by *and* with no note in both say *No note is in both Home and Cooking*, as the list does.
+With nothing typed and a scope on, it says which notes are listed. Several scopes are named the way the list takes them: *Health or Half Marathon* when it keeps the notes in any of them, *Health and Half Marathon* only when they are joined by *and*. A scope that holds no note is said to hold none, so nothing is listed. With words typed in it, the tab says the same, *Woodworking holds no note, so no note is listed.*, not that no note holds the words, and so does the list; scopes joined by *and* with no note in both say *No note is in both Home and Cooking*, as the list does, and *No note is in both Atlas and a deleted scope* when one of them was deleted.
 
 ![The search, in a scope that holds no note](media/explain-empty-scope.webp)
 
