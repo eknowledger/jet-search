@@ -716,17 +716,17 @@ The command *What's new*, then → twice: 0.9.0's *Files*, across the window.
 
 ### A change's recordings
 
-0.3.0 opened in What's new, and *Scopes* chosen: the first of its two recordings, playing.
+0.3.0's *Scopes*, its first of two recordings playing, and the same recording enlarged with **F**.
 
 ![A change's recordings](media/ref-whats-new-media.webp)
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Has a recording** | A change with a recording; a picture marks one with screenshots. |
-| 2 | **The recording** | Downloaded from the release when the window, or the release in it, is opened, and kept on this device. It plays by itself, muted, unless the system asks for reduced motion. |
-| 3 | **Pause** | Pauses the recording where it is; Play goes on. |
-| 4 | **Size** | How much it downloads. |
-| 5 | **1 of 2** | The change's other recordings and screenshots. |
+| 1 | **The recording** | What changed, close up, with the keys pressed under it. As large as the change's text leaves it, at its own shape. Downloaded from the release when the window opens, or when an earlier release is opened in the map or one of its changes is shown, and kept on this device. It plays by itself, muted, unless the system asks for reduced motion; then its still shows, with a play button. |
+| 2 | **1 of 2** | The change's other recordings and screenshots. |
+| 3 | **Pause** | Pauses the recording where it is; Play goes on. **Space** does the same. |
+| 4 | **Enlarge** | The recording at the size of Obsidian's window. **F** does the same. |
+| 5 | **Enlarged** | ← → go on to the next change's recording; **F**, Esc or *Back to What's new* returns to the window at the same moment. |
 
 ### A recording on its way
 
@@ -736,7 +736,7 @@ The command *What's new*, then → twice: 0.9.0's *Files*, across the window.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **On its way** | Its place, at the recording's own size, with what it is and how big; the text above is there at once. |
+| 1 | **On its way** | Its place, at the recording's own size, with what it is and how big, and its still as soon as that lands; the text above is there at once. |
 
 ### A recording that could not be loaded
 
