@@ -59,6 +59,47 @@ describe("chips in the box's text", () => {
 		expect(box.from).toBe(5);
 	});
 
+	it("the keys that move the caret step over a chip, as typed keys reach the box", () => {
+		const mac = /Mac/u.test(navigator.platform);
+		const box = make("tiles #home status:draft grout");
+		const key = (k: string, mods: { shift?: boolean; alt?: boolean; mod?: boolean } = {}): boolean => {
+			const e = new KeyboardEvent("keydown", {
+				key: k,
+				shiftKey: !!mods.shift,
+				altKey: !!mods.alt,
+				metaKey: !!mods.mod && mac,
+				ctrlKey: !!mods.mod && !mac,
+				bubbles: true,
+				cancelable: true,
+			});
+			box.view.contentDOM.dispatchEvent(e);
+			return e.defaultPrevented;
+		};
+		box.select(12);
+		expect(key("ArrowLeft")).toBe(true);
+		expect(box.from).toBe(11);
+		key("ArrowLeft");
+		expect(box.from).toBe(6);
+		key("ArrowRight");
+		expect(box.from).toBe(11);
+		key("ArrowRight", { shift: true });
+		expect([box.view.state.selection.main.anchor, box.view.state.selection.main.head]).toEqual([11, 12]);
+		box.select(24);
+		key("ArrowLeft", { shift: true });
+		expect(box.view.state.selection.main.head).toBe(12);
+		key("Home");
+		expect(box.from).toBe(0);
+		key("End");
+		expect(box.from).toBe(box.text.length);
+	});
+
+	it("copies a selection holding chips as its text, as written", () => {
+		const box = make("tiles #home status:draft grout");
+		box.select(6, 24);
+		const sel = box.view.state.selection.main;
+		expect(box.view.state.sliceDoc(sel.from, sel.to)).toBe("#home status:draft");
+	});
+
 	it("says icons by default, the key only where the icon cannot tell; or the key in words", () => {
 		const box = make("#home status:draft");
 		const parts = () =>

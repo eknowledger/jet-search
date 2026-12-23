@@ -567,6 +567,8 @@ export class JetModal extends Modal {
 	private previewKey: string | null = null;
 	private previewTimer: number | null = null;
 	private resize: ResizeObserver | null = null;
+	/** Stops hearing the window lose focus (which finishes the piece being typed). */
+	private stopBlur: (() => void) | null = null;
 	/** The open tabs while the window is open (Switch to opened tab), and how to stop following them. */
 	private tabs: OpenTabs | null = null;
 	private stopTabs: (() => void) | null = null;
@@ -617,6 +619,8 @@ export class JetModal extends Modal {
 	private readonly barEl: HTMLElement;
 	/** Each list request; a paint for an older one is dropped. */
 	private listSeq = 0;
+	/** ↵ finished a piece: the row to open once the search that holds it is painted (`openByKey`). */
+	private openOnPaint: OpenHow | null = null;
 	/** Result order for this search. */
 	private sort: Sort = "best";
 	/** The chips as restored: marked pinned while they stay so. */
@@ -687,6 +691,8 @@ export class JetModal extends Modal {
 		setIcon(x, "x");
 		this.boxOn = {
 			edited: () => {
+				// An open still waiting for its list is let go: what is typed now is another search.
+				this.openOnPaint = null;
 				this.bar?.hide();
 				// Typing goes to the box: the keys are its again (help stays in view).
 				this.help?.release();
@@ -919,6 +925,13 @@ export class JetModal extends Modal {
 		this.box.focus();
 		// The modal's own window (it may be a popout): its ResizeObserver.
 		const win = this.modalEl.win as Window & { ResizeObserver: typeof ResizeObserver };
+		// Going to another app or window finishes the piece being typed (the modal's own panels do not: they are in
+		// this window).
+		const blur = (): void => {
+			if (this.finishTyping()) this.refresh();
+		};
+		win.addEventListener("blur", blur);
+		this.stopBlur = () => win.removeEventListener("blur", blur);
 		const ro = new win.ResizeObserver(() => {
 			const was = this.modalEl.hasClass("is-narrow");
 			this.modalEl.toggleClass("is-narrow", this.modalEl.clientWidth < NARROW_PX);
@@ -939,6 +952,8 @@ export class JetModal extends Modal {
 		this.stopTabs = null;
 		this.tabs = null;
 		this.resize?.disconnect();
+		this.stopBlur?.();
+		this.stopBlur = null;
 		this.nth?.destroy();
 		if (this.previewTimer !== null) window.clearTimeout(this.previewTimer);
 		this.preview.destroy();
@@ -1155,6 +1170,9 @@ export class JetModal extends Modal {
 		// Only under the Ranked lower line can a late file land above the selected row (it stays above the
 		// line): the row, moved down, is kept in view.
 		this.select(sel, later && underLowerLine(entries, sel));
+		const open = this.openOnPaint;
+		this.openOnPaint = null;
+		if (open) this.choose(open);
 	}
 
 	/**
@@ -2536,6 +2554,25 @@ export class JetModal extends Modal {
 	}
 
 	/** Open the selected row (or row `i`) as `how` says. */
+	/**
+	 * ↵ (or a key that opens as ↵ does): the piece being typed is finished first. When that changes the search,
+	 * the selected row of the search that holds it opens, once it is painted.
+	 */
+	private openByKey(how: OpenHow): void {
+		if (this.finishTyping()) {
+			this.openOnPaint = how;
+			this.refresh();
+		} else this.choose(how);
+	}
+
+	/** The piece being typed is finished where it stands; true when the search reads otherwise now. */
+	private finishTyping(): boolean {
+		if (!this.box.read?.typing) return false;
+		const before = JSON.stringify(this.planNow());
+		this.box.finish();
+		return JSON.stringify(this.planNow()) !== before;
+	}
+
 	private choose(how: OpenHow, i = this.selected): void {
 		const e = this.entries[i];
 		if (!e) return;
@@ -2853,7 +2890,7 @@ export class JetModal extends Modal {
 			}
 			if (this.actPanel) this.runAction();
 			else if (this.ac) this.acceptAC();
-			else this.choose("default");
+			else this.openByKey("default");
 			return false;
 		});
 		// The number keys: the Nth result in view opens as ↵ opens it; in the ⌘K panel and a value list they
@@ -2876,11 +2913,11 @@ export class JetModal extends Modal {
 				return false;
 			});
 		reg("openOther", () => {
-			this.choose("other");
+			this.openByKey("other");
 			return false;
 		});
 		reg("split", () => {
-			this.choose("split");
+			this.openByKey("split");
 			return false;
 		});
 		// ⌘⇧↓: the files (their block), or in one list the next file.
@@ -2988,7 +3025,7 @@ export class JetModal extends Modal {
 		// that action (the settings show the clash). A new window: the desktop app only.
 		if (Platform.isDesktopApp)
 			reg("window", () => {
-				this.choose("window");
+				this.openByKey("window");
 				return false;
 			});
 		if (this.host.background)

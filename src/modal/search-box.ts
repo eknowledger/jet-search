@@ -1,4 +1,27 @@
-import { history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
+import {
+	cursorCharLeft,
+	cursorCharRight,
+	cursorGroupLeft,
+	cursorGroupRight,
+	cursorLineBoundaryBackward,
+	cursorLineBoundaryForward,
+	cursorLineBoundaryLeft,
+	cursorLineBoundaryRight,
+	history,
+	historyKeymap,
+	redo,
+	redoDepth,
+	selectCharLeft,
+	selectCharRight,
+	selectGroupLeft,
+	selectGroupRight,
+	selectLineBoundaryBackward,
+	selectLineBoundaryForward,
+	selectLineBoundaryLeft,
+	selectLineBoundaryRight,
+	undo,
+	undoDepth,
+} from "@codemirror/commands";
 import {
 	type ChangeSpec,
 	Compartment,
@@ -8,7 +31,7 @@ import {
 	StateField,
 	Transaction,
 } from "@codemirror/state";
-import { EditorView, keymap, placeholder } from "@codemirror/view";
+import { EditorView, type KeyBinding, keymap, placeholder } from "@codemirror/view";
 import type { ReaderContext } from "../query/read";
 import type { Read } from "../query/types";
 import { boxChips, type ChipFace, chipSelection, pinned, selectChip, setFace, setPinned } from "./box-chips";
@@ -53,6 +76,28 @@ const active = StateField.define<string | null>({
 
 /** Undo and redo only: the history's other keys (the selection's undo) were never the box's. */
 const undoKeys = historyKeymap.filter((b) => b.run === undo || b.run === redo);
+
+/**
+ * The keys that move the caret, as the editor's own: the page's caret cannot step over a chip (its text is not
+ * editable), the editor's skips it as one character. ← → by letter, ⌥ by word (Ctrl off a Mac), ⌘ or Home/End to
+ * either end; ⇧ selects. ↑ ↓ stay the list's.
+ */
+const motionKeys: KeyBinding[] = [
+	{ key: "ArrowLeft", run: cursorCharLeft, shift: selectCharLeft, preventDefault: true },
+	{ key: "ArrowRight", run: cursorCharRight, shift: selectCharRight, preventDefault: true },
+	{ key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: cursorGroupLeft, shift: selectGroupLeft, preventDefault: true },
+	{
+		key: "Mod-ArrowRight",
+		mac: "Alt-ArrowRight",
+		run: cursorGroupRight,
+		shift: selectGroupRight,
+		preventDefault: true,
+	},
+	{ mac: "Cmd-ArrowLeft", run: cursorLineBoundaryLeft, shift: selectLineBoundaryLeft, preventDefault: true },
+	{ mac: "Cmd-ArrowRight", run: cursorLineBoundaryRight, shift: selectLineBoundaryRight, preventDefault: true },
+	{ key: "Home", run: cursorLineBoundaryBackward, shift: selectLineBoundaryBackward, preventDefault: true },
+	{ key: "End", run: cursorLineBoundaryForward, shift: selectLineBoundaryForward, preventDefault: true },
+];
 
 /** The text a line break would leave in a one-line box. */
 export const flatten = (text: string): string => text.replace(/[\r\n]+$/u, "").replace(/\r\n|[\r\n]/gu, " ");
@@ -141,7 +186,7 @@ export class SearchBox {
 		this.shownHint = o.placeholder;
 		const extensions: Extension[] = [
 			this.undo.of(undoSteps()),
-			keymap.of(undoKeys),
+			keymap.of([...undoKeys, ...motionKeys]),
 			oneLine,
 			active,
 			reading,

@@ -167,6 +167,43 @@ describe("filters as chips", () => {
 		expect(m.box.text).toBe("kitchen created:past 2024 tiles");
 	});
 
+	it("↵ finishes the piece being typed, then opens from the search that holds it", () => {
+		const { host, lists } = fakeHost();
+		const opened: string[] = [];
+		host.open = (p) => void opened.push(`${p}:${lists.at(-1)?.[2].join(",")}`);
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "world status:draft");
+		expect(lists.at(-1)?.[2]).toEqual([]);
+		press(m, "Enter");
+		expect(opened).toEqual(["a.md:prop"]);
+	});
+
+	it("↵ opens as before when nothing is being typed", () => {
+		const { host } = fakeHost();
+		const opened: string[] = [];
+		host.open = (p) => void opened.push(p);
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "status:draft world");
+		press(m, "Enter");
+		expect(opened).toEqual(["a.md"]);
+	});
+
+	it("the window losing focus finishes the piece being typed", () => {
+		const { host, lists } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "world status:draft");
+		expect(chips()).toEqual([]);
+		window.dispatchEvent(new Event("blur"));
+		expect(chips()).toEqual(["statusdraft"]);
+		expect(lists.at(-1)?.[2]).toEqual(["prop"]);
+		m.close();
+		// Closed, it no longer listens.
+		window.dispatchEvent(new Event("blur"));
+	});
+
 	it("⌘F shows the bar: Edited, Type, Tags, In, Title only and Clear", () => {
 		const { host, lists } = fakeHost();
 		const m = new JetModal(new App() as never, host);
