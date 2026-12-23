@@ -58,6 +58,8 @@ describe("where the words are on a drawn page", () => {
 		// Letters 4–8 of 13 (one width each), counted from the right end at 130.
 		expect(box).toEqual({ x: 50, y: 90, w: 40, h: 11.5 });
 		expect(markBoxes([item("\ufefb\ufee3\ufe8e\ufee5", 0, 100)], ["لامان"], same, 1, chars)).toHaveLength(1);
+		// The word without its article, as the list finds it in the same text.
+		expect(markBoxes([run], ["حب"], same, 1, chars)).toEqual([box]);
 	});
 
 	it("marks a Chinese word once, not once per pair", () => {

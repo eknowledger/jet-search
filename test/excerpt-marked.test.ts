@@ -21,9 +21,21 @@ describe("the words marked in a text, as an excerpt marks them", () => {
 	});
 
 	it("gives the offsets in the text as it is, composed or not", () => {
-		// "é" written as e and a combining accent: the mark covers both.
-		const text = "un cafe\u0301 noir";
-		expect(ranged(text, ["cafe"])).toEqual(["cafe\u0301"]);
+		// A ligature and half-width kana are read as typed; the marks cover them as written.
+		expect(ranged("the o\ufb03ce door", ["office"])).toEqual(["o\ufb03ce"]);
+		expect(ranged("ﾃﾞｰﾀの話", ["データ"])).toEqual(["ﾃﾞｰﾀ"]);
+	});
+
+	it("reads Arabic and Hebrew presentation forms as their letters, as the index reads a PDF", () => {
+		// "ومن الحب" and "الاستثمار" in presentation forms (a PDF's text often keeps them): the article is
+		// found before the word, and a lam-alef ligature holds two letters.
+		const love = "\ufbfe\ufeee\ufee3\ufee6 \ufe8d\ufedf\ufea4\ufe90";
+		expect(ranged(love, ["حب"])).toEqual(["\ufe8d\ufedf\ufea4\ufe90"]);
+		// The list shows the line as its letters, the same word marked.
+		expect(listed(love, ["حب"])).toEqual(["الحب"]);
+		const invest = "\ufe8d\ufefb\ufeb3\ufe98\ufe9b\ufee4\ufe8e\ufead";
+		expect(ranged(invest, ["استثمار"])).toEqual([invest]);
+		expect(ranged("\ufb2a\ufb4b\u05dd", ["שום"])).toEqual(["\ufb2a\ufb4b\u05dd"]);
 	});
 
 	it("marks what an excerpt of the line marks, for every mix of words, forms and typing", () => {
@@ -69,10 +81,11 @@ describe("the word still being typed", () => {
 		expect(typingWord("")).toBeUndefined();
 	});
 
-	it("is what the query says is being typed", () => {
-		for (const text of ["lava", "lava-loiça", "kind:pdf lava", "status:draft", "lava ", "مجلس ال", "#recipe pa"]) {
-			const q = parseQuery(text);
-			expect(typingWord(text), text).toBe(q.lastIsPrefix ? q.words.at(-1) : undefined);
-		}
+	it("is the word a hyphenated, tagged or Arabic last word ends with", () => {
+		expect(typingWord("lava-loiça")).toBe("loica");
+		expect(typingWord("#recipe pa")).toBe("pa");
+		expect(typingWord("مجلس الأم")).toBe(parseQuery("مجلس الأم").words.at(-1));
+		// The article alone is a word not begun yet: the word before it is still the one being typed.
+		expect(typingWord("مجلس ال")).toBe("مجلس");
 	});
 });

@@ -146,8 +146,12 @@ const patternFor = (c: Compiled, scan: string): RegExp | null => {
 	return remember(c.withVariants, key, new RegExp(termsSource(c.terms, p), "gu"), VARIANT_PATTERNS);
 };
 
-/** Text the patterns cannot read as typed: decomposed Hangul or kana, half-width kana, Latin ligatures. */
-const NEEDS_COMPOSE = /[\u1100-\u11ff\uff61-\uff9f\ufb00-\ufb06]|\u3099|\u309a/;
+/**
+ * Text the patterns cannot read as typed: decomposed Hangul or kana, half-width kana, Latin ligatures, and the
+ * Hebrew and Arabic presentation forms a PDF's text often keeps (the index reads them as their letters: the
+ * article before a word, both letters of lam-alef).
+ */
+const NEEDS_COMPOSE = /[\u1100-\u11ff\uff61-\uff9f\ufb00-\ufb06\ufb1d-\ufdff\ufe70-\ufefc]|\u3099|\u309a/;
 
 /**
  * The text composed (NFKC, one base and what joins it at a time), and a way back to the raw offsets:
