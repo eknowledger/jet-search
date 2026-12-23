@@ -286,7 +286,14 @@ export class SearchBox {
 		view.update(trs);
 		// Undo of a deletion selects the text it brought back, as the input did (not a step of its own).
 		const back = trs.length === 1 && trs[0] ? restored(trs[0]) : null;
-		if (back) view.dispatch({ selection: back, annotations: Transaction.addToHistory.of(false) });
+		// The piece the undo left being typed stays so while its text is selected.
+		const open = view.state.field(reading).open;
+		if (back)
+			view.dispatch({
+				selection: back,
+				annotations: Transaction.addToHistory.of(false),
+				...(open ? { effects: typeAt.of(open.from) } : {}),
+			});
 		if (trs.some((t) => t.docChanged && !t.annotation(written) && !t.annotation(byJet))) this.on.edited();
 		else if (view.state.selection.main.from !== was && trs.some((t) => t.selection && t.isUserEvent("select")))
 			this.on.moved();

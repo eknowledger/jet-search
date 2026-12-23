@@ -1,5 +1,5 @@
 import "./obsidian-mock";
-import { cursorCharLeft, cursorCharRight } from "@codemirror/commands";
+import { cursorCharLeft, cursorCharRight, undo } from "@codemirror/commands";
 import { describe, expect, it } from "vitest";
 import { selectChip } from "../src/modal/box-chips";
 import { SearchBox } from "../src/modal/search-box";
@@ -10,7 +10,14 @@ const make = (text = "") => {
 	const box = new SearchBox(document.body.createDiv(), {
 		placeholder: "",
 		attrs: {},
-		on: { edited: () => {}, moved: () => {}, clicked: () => {}, keydown: () => {}, scrolled: () => {} },
+		on: {
+			edited: () => {},
+			moved: () => {},
+			clicked: () => {},
+			removeAt: () => {},
+			keydown: () => {},
+			scrolled: () => {},
+		},
 	});
 	box.setReader(ctx);
 	if (text) box.setText(text);
@@ -48,6 +55,18 @@ describe("chips in the box's text", () => {
 		expect(marks(box, "jet-q-miss")).toEqual(["created:past 2024"]);
 		const plain = make("bread or butter");
 		expect(marks(plain, "jet-q-offer")).toEqual(["or"]);
+	});
+
+	it("undoing a ⌫ leaves the piece being typed, as it was before the ⌫", () => {
+		const box = make();
+		keys(box, "status:draft");
+		const at = box.view.state.selection.main.head;
+		box.view.dispatch({ changes: { from: at - 1, to: at }, userEvent: "delete.backward" });
+		expect(box.text).toBe("status:draf");
+		expect(undo(box.view)).toBe(true);
+		expect(box.text).toBe("status:draft");
+		expect(chips(box)).toEqual([]);
+		expect(box.read?.typing).toBe(true);
 	});
 
 	it("the caret steps over a chip as one character", () => {

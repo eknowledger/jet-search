@@ -564,6 +564,8 @@ export class JetModal extends Modal {
 	private ranText = "";
 	/** The refresh is for your edit (not the window's own): a piece still being typed may keep the list. */
 	private typed = false;
+	/** The list shows a search that was not run (said why instead): it is never kept for the text typed next. */
+	private ranStop = false;
 	private ranScope: Where | undefined;
 	private ranFilters: readonly Filter[] = [];
 	/** The last reading's search, so it is worked out once per text. */
@@ -628,7 +630,7 @@ export class JetModal extends Modal {
 	 * ↵ finished a piece: how to open the selected row once the search that holds it paints one (`openByKey`);
 	 * `seq` is that search, -1 until it is asked.
 	 */
-	private openOnPaint: { how: OpenHow; seq: number } | null = null;
+	private openOnPaint: { how: OpenHow; seq: number; until: number } | null = null;
 	/** Result order for this search. */
 	private sort: Sort = "best";
 	/** The chips as restored: marked pinned while they stay so. */
@@ -717,7 +719,10 @@ export class JetModal extends Modal {
 			// The caret moved without typing: the list follows the piece it is in (while help has the keys, ← →
 			// switch its tabs and the caret stays).
 			moved: () => {
-				if (!this.helpHasKeys()) this.updateAC();
+				// Moving on finishes the piece being typed: when the search reads otherwise now, it is asked.
+				this.openOnPaint = null;
+				if (this.readsOtherwise()) this.refresh();
+				else if (!this.helpHasKeys()) this.updateAC();
 			},
 			// × on a chip: the piece goes with its joiner, as ⌘⌫ takes it out.
 			removeAt: (from) => {
@@ -734,6 +739,8 @@ export class JetModal extends Modal {
 			},
 			// Any key but the chip's own keeps the chip and unselects it.
 			keydown: (e) => {
+				// A key after ↵ (↑ ↓, another key): the open it was waiting to make is let go.
+				if (e.key !== "Enter") this.openOnPaint = null;
 				if (!this.chipSelected || CHIP_KEYS.has(e.key)) return;
 				this.chipSelected = false;
 				this.hideCard();
@@ -1189,7 +1196,7 @@ export class JetModal extends Modal {
 		this.select(sel, later && underLowerLine(entries, sel));
 		// ↵ waits for a row of the search that holds the piece it finished; another search lets it go.
 		const open = this.openOnPaint;
-		if (open && open.seq >= 0 && open.seq !== this.listSeq) this.openOnPaint = null;
+		if (open && ((open.seq >= 0 && open.seq !== this.listSeq) || Date.now() > open.until)) this.openOnPaint = null;
 		else if (open && sel >= 0) {
 			this.openOnPaint = null;
 			this.choose(open.how);
@@ -1320,9 +1327,10 @@ export class JetModal extends Modal {
 		if (
 			this.typed &&
 			plan?.t === "query" &&
+			!this.ranStop &&
 			this.box.read?.typing &&
 			text === this.ranText &&
-			scope === this.ranScope &&
+			JSON.stringify(scope) === JSON.stringify(this.ranScope) &&
 			sameFilters(filters, this.ranFilters)
 		) {
 			this.footer(shown);
@@ -1342,6 +1350,7 @@ export class JetModal extends Modal {
 		this.ranText = text;
 		this.ranScope = scope;
 		this.ranFilters = filters;
+		this.ranStop = !!plan && plan.t !== "query";
 		// A search that does not read (a date Jet cannot read, more choices than it holds): said, not run.
 		if (plan && plan.t !== "query") {
 			this.paint([
@@ -1416,7 +1425,20 @@ export class JetModal extends Modal {
 	/** The filters the text reads as now (an either-or chip among them), for the bar and the value list. */
 	private filtersNow(): Filter[] {
 		const p = this.planNow();
-		return p?.t === "query" ? p.filters : [];
+		if (p?.t === "query") return p.filters;
+		// A search not run (a date that does not read): the filters its chips hold, for the bar and the pins.
+		const resolve = (f: Filter): Filter => this.host.filters?.resolve?.(f) ?? f;
+		return (this.box.read?.tokens ?? []).flatMap((t) =>
+			t.t === "piece" && t.finished && t.read.t === "filter" ? [resolve(t.read.filter)] : [],
+		);
+	}
+
+	/** The search the text reads as is not the one the list was asked for (a piece finished by moving on). */
+	private readsOtherwise(): boolean {
+		const p = this.planNow();
+		if (!p) return false;
+		if (p.t !== "query") return !this.ranStop;
+		return this.ranStop || p.text !== this.ranText || !sameFilters(p.filters, this.ranFilters);
 	}
 
 	// ── Autocomplete and fix-it ────────────────────────────────────────
@@ -2616,7 +2638,8 @@ export class JetModal extends Modal {
 	 */
 	private openByKey(how: OpenHow): void {
 		if (this.finishTyping()) {
-			this.openOnPaint = { how, seq: -1 };
+			// It waits a moment at most: a row that comes later (a file found late) is not opened by itself.
+			this.openOnPaint = { how, seq: -1, until: Date.now() + OPEN_WAIT_MS };
 			this.refresh();
 			// Not painted yet: it waits for this search's rows.
 			if (this.openOnPaint) this.openOnPaint.seq = this.listSeq;
@@ -3480,6 +3503,9 @@ const plainEnter = (e: KeyboardEvent): boolean =>
 
 /** Keys the chip handles itself; any other key unselects it. */
 const CHIP_KEYS = new Set(["Backspace", "ArrowLeft", "Escape", "Tab", "Shift", "Meta", "Alt", "Control"]);
+
+/** How long ↵ on a piece being typed waits for the first row of the search that holds it. */
+const OPEN_WAIT_MS = 1500;
 
 /** The same filters, in the same order (a list asked for them again would be the same). */
 const sameFilters = (a: readonly Filter[], b: readonly Filter[]): boolean =>

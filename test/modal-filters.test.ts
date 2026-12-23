@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
 import { type Filter, findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
-import { edit } from "./box";
+import { edit, moveCaret } from "./box";
 
 const COBALT: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 };
 const typed = (text: string): Typed => {
@@ -185,6 +185,63 @@ describe("filters as chips", () => {
 		const empty = lists.length;
 		for (const t of ["s", "st", "status:", "status:d", "status:dr"]) type(m, t);
 		expect(lists.slice(empty).map((l) => l[0])).toEqual(["s", "st", "status:", ""]);
+	});
+
+	it("moving the caret off the piece being typed finishes it, and the search with it is asked", () => {
+		const { host, lists } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "world status:draft");
+		expect(lists.at(-1)?.[2]).toEqual([]);
+		moveCaret(m, 0);
+		expect(chips()).toEqual(["statusdraft"]);
+		expect(lists.at(-1)?.[2]).toEqual(["prop"]);
+		expect(document.querySelector(".jet-rl-say")?.textContent).toContain("status draft");
+	});
+
+	it("a search that does not read is not kept: typing on asks again", () => {
+		const { host, lists } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "created:lunch ");
+		const asked = lists.length;
+		expect(document.querySelector(".jet-notice")?.textContent).toContain("isn't a date Jet reads");
+		type(m, "created:lunc");
+		expect(lists.length).toBe(asked + 1);
+		expect(document.querySelector(".jet-notice")?.textContent ?? "").not.toContain("isn't a date Jet reads");
+	});
+
+	it("with a date that does not read, the bar still lights the filters the chips hold", () => {
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "title:only created:lunch ");
+		press(m, "f", ["Mod"]);
+		const title = [...document.querySelectorAll<HTMLElement>(".jet-fbar .jet-fb")].find((b) =>
+			b.textContent?.startsWith("Title only"),
+		);
+		expect(title?.hasClass("is-on")).toBe(true);
+	});
+
+	it("↵ on a piece whose search finds nothing opens nothing later", async () => {
+		const { host } = fakeHost();
+		const opened: string[] = [];
+		host.open = (p) => void opened.push(p);
+		const list = host.list;
+		let late: (() => void) | null = null;
+		host.list = (text, paint, ...rest) => {
+			paint([{ type: "header", label: "Results", count: 0 }]);
+			late = () => list(text, paint, ...rest);
+		};
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "world status:draft");
+		press(m, "Enter");
+		// ↑ (a key after ↵): the open is let go; the rows that come later open nothing.
+		m.box.view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+		(late as (() => void) | null)?.();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(opened).toEqual([]);
 	});
 
 	it("↵ finishes the piece being typed, then opens from the search that holds it", () => {
