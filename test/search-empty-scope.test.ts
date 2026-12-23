@@ -25,13 +25,20 @@ const MEMBERS: Record<string, string[]> = {
 	cobalt: ["Cobalt/Glaze.md"],
 	// Its one note was deleted, and the keeper has not caught up yet.
 	hazel: ["Hazel/Gone.md"],
+	// The one note both held was deleted too.
+	moonbridge: ["Shared/Gone.md", "Moonbridge/Plan.md"],
+	nebula: ["Shared/Gone.md"],
 };
+/** Notes the scopes still name that the vault no longer has. */
+const GONE = new Set(["Hazel/Gone.md", "Shared/Gone.md"]);
 const NAMES: Record<string, string> = {
 	wood: "Woodworking",
 	pottery: "Pottery",
 	atlas: "Atlas",
 	cobalt: "Cobalt",
 	hazel: "Hazel",
+	moonbridge: "Moonbridge",
+	nebula: "Nebula",
 };
 
 /** Scopes deleted meanwhile: the keeper no longer names them or keeps their notes. */
@@ -40,7 +47,7 @@ const DELETED = new Set<string>();
 const setup = () => {
 	const app = new App();
 	const files = (app.vault as unknown as { files: Map<string, TFile> }).files;
-	for (const p of Object.values(MEMBERS).flat()) if (p !== "Hazel/Gone.md") files.set(p, new TFile(p));
+	for (const p of Object.values(MEMBERS).flat()) if (!GONE.has(p)) files.set(p, new TFile(p));
 	const asked: string[] = [];
 	// The worker finds nothing for the words in any scope; everywhere it counts 12 notes.
 	const client = {
@@ -310,6 +317,32 @@ describe("a scope deleted from an and search while its chip is on", () => {
 	});
 });
 
+describe("a scope whose last note was just deleted, before Jet catches up", () => {
+	// Hazel still names its one note; the vault no longer has it.
+	const calm = { type: "notice", title: "Hazel holds no note" };
+
+	it("words typed: it holds no note, as with nothing typed, not that nothing was found", async () => {
+		const { s, asked } = setup();
+		const paints: Entry[][] = [];
+		s.list("zebra", (e) => paints.push(e), "hazel");
+		await settle();
+		const e = paints.at(-1) ?? [];
+		expect(noticeOf(e)).toEqual({ ...calm, detail: "Search everywhere, or create the note in it." });
+		expect(cards(e).map((c) => c.split(":")[0])).toEqual(["widen", "create"]);
+		// Nothing more is asked for it than for a scope with no note: no other spelling.
+		expect(asked).toEqual(["query", "count"]);
+	});
+
+	it("filters alone, Title only and by meaning: the same", async () => {
+		expect(await last("", "hazel", [{ kind: "tag", tag: "#glaze" }])).toEqual([calm]);
+		expect(noticeOf(await last("zebra", "hazel", [], { on: false, offered: false, both: true }))).toMatchObject(
+			calm,
+		);
+		expect(noticeOf(await last("zebra", "hazel", [{ kind: "title" }]))).toMatchObject(calm);
+		expect(noticeOf(await last("zebra", "hazel", [], { on: true, offered: false }))).toMatchObject(calm);
+	});
+});
+
 /** The window over the real host and search: what the list draws, typed key by key, pasted at once, or recalled. */
 describe("the window, typed, pasted and recalled", () => {
 	let asked = 0;
@@ -509,9 +542,25 @@ describe("the window, typed, pasted and recalled", () => {
 			});
 		for (const x of await threeWays(["wood", "pottery"], "", "or"))
 			expect(x).toMatchObject({ icon: "info", title: "No note is in Woodworking or Pottery", why: true });
-		// Its members name a note that is gone: no note is there to list either.
-		for (const x of await threeWays(["hazel"], ""))
-			expect(x).toMatchObject({ icon: "info", title: "Hazel holds no note", why: true });
+		// Its members name a note that is gone: no note is there to list either; the same with words typed or a
+		// filter alone.
+		for (const [words, filters] of [
+			["", []],
+			["zebra", []],
+			["", [{ kind: "tag", tag: "#glaze" }]],
+		] as Array<[string, Filter[]]>)
+			for (const x of await threeWays(["hazel"], words, undefined, filters))
+				expect([words, x]).toMatchObject([words, { icon: "info", title: "Hazel holds no note", why: true }]);
+	});
+
+	it("scopes joined by and whose one shared note was just deleted: no note is in both, typed, pasted and recalled", async () => {
+		for (const words of ["", "zebra"])
+			for (const x of await threeWays(["moonbridge", "nebula"], words, "and"))
+				expect([words, x.how, x.list]).toEqual([
+					words,
+					x.how,
+					"No note is in both Moonbridge and Nebula⌫Notes in eitherWhy? ⌘⇧E",
+				]);
 	});
 
 	it("a filter alone in a scope with notes, none of them kept: no notes match these filters, as before, calm", async () => {

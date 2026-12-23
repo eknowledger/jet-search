@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	goneFrom,
+	holdsNote,
 	joinNames,
 	noneHeld,
 	noneHeldSaid,
@@ -34,6 +35,17 @@ describe("where a search runs", () => {
 		expect(joinNames(["Home", "Cooking", "Finances"])).toBe("Home, Cooking or Finances");
 		expect(joinNames(["Home", "Cooking"], true)).toBe("Home and Cooking");
 		expect(joinNames(["Home"])).toBe("Home");
+	});
+
+	it("knows a scope holds a note only while the vault still has one, looking no further than the first", () => {
+		const looked: string[] = [];
+		const exists = (p: string) => (looked.push(p), p !== "Hazel/Gone.md");
+		expect(holdsNote(new Set(["Hazel/Gone.md"]), exists)).toBe(false);
+		expect(holdsNote(new Set<string>(), exists)).toBe(false);
+		looked.length = 0;
+		expect(holdsNote(new Set(["Atlas/Maps.md", "Atlas/Pace notes.md"]), exists)).toBe(true);
+		expect(looked).toEqual(["Atlas/Maps.md"]);
+		expect(holdsNote(new Set(["Hazel/Gone.md", "Atlas/Maps.md"]), exists)).toBe(true);
 	});
 
 	it("counts the scopes of an and join deleted meanwhile, once each, only while one is left to name", () => {
