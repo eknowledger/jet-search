@@ -1,10 +1,14 @@
 import "./obsidian-mock";
 import { cursorCharLeft, cursorCharRight, undo } from "@codemirror/commands";
-import { describe, expect, it } from "vitest";
-import { selectChip } from "../src/modal/box-chips";
+import { describe, expect, it, vi } from "vitest";
+import { Decoration } from "@codemirror/view";
+import { mapShape, sameShape, selectChip, shapeOf } from "../src/modal/box-chips";
+import { ChangeSet } from "@codemirror/state";
+import { readSearch } from "../src/query/read";
 import { SearchBox } from "../src/modal/search-box";
 import { readerContext } from "../src/query/read";
 
+const read = (t: string, c: typeof ctx, open?: { from: number; to: number }) => readSearch(t, c, open);
 const ctx = readerContext({ known: (k) => k === "status", scopes: [], scopeJoin: "any" });
 const make = (text = "") => {
 	const box = new SearchBox(document.body.createDiv(), {
@@ -36,6 +40,43 @@ describe("chips in the box's text", () => {
 		const box = make("kitchen #home status:draft tiles");
 		expect(chips(box)).toEqual(["tagged #home", "status draft"]);
 		expect(box.text).toBe("kitchen #home status:draft tiles");
+	});
+
+	it("a letter typed onto the piece being typed moves its tint with it: nothing is drawn again", () => {
+		const box = make();
+		keys(box, "kitchen #ho");
+		const tint = box.view.contentDOM.querySelector(".jet-q-typing");
+		// Drawings made by the box's own chips (the editor makes some of its own on every update).
+		const ours: string[] = [];
+		const set = Decoration.set.bind(Decoration);
+		const built = vi.spyOn(Decoration, "set").mockImplementation((...a: Parameters<typeof Decoration.set>) => {
+			if (new Error().stack?.includes("box-chips.ts")) ours.push("drawn");
+			return set(...a);
+		});
+		keys(box, "m");
+		expect(ours).toEqual([]);
+		built.mockRestore();
+		expect(marks(box, "jet-q-typing")).toEqual(["#hom"]);
+		expect(box.view.contentDOM.querySelector(".jet-q-typing")).toBe(tint);
+		// A chip and a joiner stay as drawn while the word after them is typed.
+		keys(box, "e or status:draft tiles");
+		const chip = box.view.contentDOM.querySelector(".jet-ichip");
+		const join = box.view.contentDOM.querySelector(".jet-q-join");
+		keys(box, "x");
+		expect(box.view.contentDOM.querySelector(".jet-ichip")).toBe(chip);
+		expect(box.view.contentDOM.querySelector(".jet-q-join")).toBe(join);
+		expect(chips(box)).toEqual(["tagged #home", "status draft"]);
+	});
+
+	it("the shape of what is drawn, moved by an edit, is the next one's when only a typed piece grew", () => {
+		const r1 = read("kitchen #ho", ctx, { from: 11, to: 11 });
+		const r2 = read("kitchen #hom", ctx, { from: 12, to: 12 });
+		const typed = ChangeSet.of({ from: 11, insert: "m" }, 11);
+		expect(sameShape(mapShape(shapeOf(r1, "icons", null), typed), shapeOf(r2, "icons", null))).toBe(true);
+		// Finished, the piece is a chip: another shape.
+		const r3 = read("kitchen #hom ", ctx);
+		const space = ChangeSet.of({ from: 12, insert: " " }, 12);
+		expect(sameShape(mapShape(shapeOf(r2, "icons", null), space), shapeOf(r3, "icons", null))).toBe(false);
 	});
 
 	it("a piece being typed is tinted text, not a chip, until it is finished", () => {

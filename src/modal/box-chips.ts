@@ -1,4 +1,4 @@
-import { type Range, StateEffect, StateField } from "@codemirror/state";
+import { type ChangeDesc, type Range, StateEffect, StateField } from "@codemirror/state";
 import {
 	Decoration,
 	type DecorationSet,
@@ -128,61 +128,106 @@ class ChipWidget extends WidgetType {
 	}
 }
 
-const mark = (cls: string): Decoration => Decoration.mark({ class: cls });
+const mark = (cls: string, inclusiveEnd = false): Decoration => Decoration.mark({ class: cls, inclusiveEnd });
 const JOIN = mark("jet-q-join");
 const OFFER = mark("jet-q-offer");
 const BRACKET = mark("jet-q-br");
-const TYPING = mark("jet-q-typing");
+// The piece being typed grows with each letter typed at its end: the tint takes the letter in, so the mark need
+// not be made again for it.
+const TYPING = mark("jet-q-typing", true);
 const MISS = mark("jet-q-miss");
+const MARKS = { join: JOIN, offer: OFFER, br: BRACKET, typing: TYPING, miss: MISS };
 
-/** The chips and marks of a reading: `chips` alone are atomic (the caret steps over them as one character). */
+/**
+ * What is drawn over the text, and where: a chip (`term` and how it looks, its identity) or a mark. Two shapes
+ * that are the same draw the same, so an edit that leaves the shape as it was, mapped, draws nothing new.
+ */
+export type Shape = Array<{ from: number; to: number; kind: "chip" | keyof typeof MARKS; chip?: string; term?: Term }>;
+
+export const shapeOf = (r: Read | null, f: ChipFace, selected: number | null, pin = false): Shape => {
+	const out: Shape = [];
+	const chip = (read: Reading, from: number, to: number): void => {
+		const term = termOf(read);
+		out.push({
+			from,
+			to,
+			kind: "chip",
+			term,
+			chip: `${f}|${selected === from}|${pin}|${term.kind}|${term.key}|${term.value}`,
+		});
+	};
+	for (const t of r?.tokens ?? []) {
+		if (t.t === "piece") {
+			if (t.read.t === "miss") out.push({ from: t.from, to: t.to, kind: t.finished ? "miss" : "typing" });
+			else if (t.finished) chip(t.read, t.from, t.to);
+			else if (t.head) {
+				// The part of a longer date already read stays a chip while the rest is typed.
+				chip(t.head.read, t.from, t.head.to);
+				if (t.to > t.head.to) out.push({ from: t.head.to, to: t.to, kind: "typing" });
+			} else out.push({ from: t.from, to: t.to, kind: "typing" });
+		} else if (t.t === "join") {
+			if (t.state === "on") out.push({ from: t.from, to: t.to, kind: "join" });
+			else if (t.state === "offer") out.push({ from: t.from, to: t.to, kind: "offer" });
+		} else if (t.t === "open" || t.t === "close") out.push({ from: t.from, to: t.to, kind: "br" });
+	}
+	return out;
+};
+
+/** A shape moved by an edit, as the editor moves its decorations: only the tint of a piece being typed grows at its end. */
+export const mapShape = (s: Shape, changes: ChangeDesc): Shape =>
+	s.map((x) => ({ ...x, from: changes.mapPos(x.from, 1), to: changes.mapPos(x.to, x.kind === "typing" ? 1 : -1) }));
+
+export const sameShape = (a: Shape, b: Shape): boolean =>
+	a.length === b.length &&
+	a.every((x, i) => {
+		const y = b[i];
+		return !!y && x.from === y.from && x.to === y.to && x.kind === y.kind && x.chip === y.chip;
+	});
+
+/** The chips and marks of a shape: `chips` alone are atomic (the caret steps over them as one character). */
+const drawShape = (
+	s: Shape,
+	f: ChipFace,
+	selected: number | null,
+	pin: boolean,
+): { all: DecorationSet; chips: DecorationSet } => {
+	const all: Range<Decoration>[] = [];
+	const chips: Range<Decoration>[] = [];
+	for (const x of s) {
+		if (x.to <= x.from && x.kind !== "chip") continue;
+		if (x.kind === "chip" && x.term) {
+			const d = Decoration.replace({ widget: new ChipWidget(x.term, f, selected === x.from, pin) }).range(
+				x.from,
+				x.to,
+			);
+			all.push(d);
+			chips.push(d);
+		} else if (x.kind !== "chip") all.push(MARKS[x.kind].range(x.from, x.to));
+	}
+	return { all: Decoration.set(all, true), chips: Decoration.set(chips, true) };
+};
+
+/** The chips and marks of a reading. */
 export const decorate = (
 	r: Read | null,
 	f: ChipFace,
 	selected: number | null,
 	pin = false,
-): { all: DecorationSet; chips: DecorationSet } => {
-	const all: Range<Decoration>[] = [];
-	const chips: Range<Decoration>[] = [];
-	const chip = (read: Reading, from: number, to: number): void => {
-		const d = Decoration.replace({ widget: new ChipWidget(termOf(read), f, selected === from, pin) }).range(
-			from,
-			to,
-		);
-		all.push(d);
-		chips.push(d);
-	};
-	for (const t of r?.tokens ?? []) {
-		if (t.t === "piece") {
-			if (t.read.t === "miss") all.push((t.finished ? MISS : TYPING).range(t.from, t.to));
-			else if (t.finished) chip(t.read, t.from, t.to);
-			else if (t.head) {
-				// The part of a longer date already read stays a chip while the rest is typed.
-				chip(t.head.read, t.from, t.head.to);
-				if (t.to > t.head.to) all.push(TYPING.range(t.head.to, t.to));
-			} else all.push(TYPING.range(t.from, t.to));
-		} else if (t.t === "join") {
-			if (t.state === "on") all.push(JOIN.range(t.from, t.to));
-			else if (t.state === "offer") all.push(OFFER.range(t.from, t.to));
-		} else if (t.t === "open" || t.t === "close") all.push(BRACKET.range(t.from, t.to));
-	}
-	return { all: Decoration.set(all, true), chips: Decoration.set(chips, true) };
-};
+): { all: DecorationSet; chips: DecorationSet } => drawShape(shapeOf(r, f, selected, pin), f, selected, pin);
 
 /** Draws the reading in the box; while an input method composes, the drawing waits for it to end. */
 class Chips implements PluginValue {
 	all: DecorationSet;
 	chips: DecorationSet;
+	/** What is drawn, as a shape: an edit that leaves it as it was moves the drawing with the text instead. */
+	private shape: Shape;
 	/** Held back while an input method composed: drawn at the next update after it ends. */
 	private behind = false;
 
 	constructor(view: EditorView) {
-		const d = decorate(
-			view.state.field(reading).read,
-			view.state.field(face),
-			view.state.field(chipSelection),
-			view.state.field(pinned),
-		);
+		const s = view.state;
+		this.shape = shapeOf(s.field(reading).read, s.field(face), s.field(chipSelection), s.field(pinned));
+		const d = drawShape(this.shape, s.field(face), s.field(chipSelection), s.field(pinned));
 		this.all = d.all;
 		this.chips = d.chips;
 	}
@@ -198,12 +243,26 @@ class Chips implements PluginValue {
 			// The text moves under the decorations as typed; they are drawn again when composing ends.
 			this.all = this.all.map(u.changes);
 			this.chips = this.chips.map(u.changes);
+			this.shape = mapShape(this.shape, u.changes);
 			this.behind = true;
 			return;
 		}
 		if (!changed && !u.docChanged && !this.behind) return;
 		this.behind = false;
-		const d = decorate(s.field(reading).read, s.field(face), s.field(chipSelection), s.field(pinned));
+		const [f, sel, pin] = [s.field(face), s.field(chipSelection), s.field(pinned)];
+		const next = shapeOf(s.field(reading).read, f, sel, pin);
+		const moved = u.docChanged ? mapShape(this.shape, u.changes) : this.shape;
+		this.shape = next;
+		if (sameShape(moved, next)) {
+			// The same chips and marks where the edit moved them (a letter typed onto the piece being typed): the
+			// drawing moves with the text, and nothing is drawn again.
+			if (u.docChanged) {
+				this.all = this.all.map(u.changes);
+				this.chips = this.chips.map(u.changes);
+			}
+			return;
+		}
+		const d = drawShape(next, f, sel, pin);
 		this.all = d.all;
 		this.chips = d.chips;
 	}
