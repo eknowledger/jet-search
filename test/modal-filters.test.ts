@@ -362,6 +362,23 @@ describe("filters as chips", () => {
 		expect(made).toEqual(["kitchen plan"]);
 	});
 
+	it("a key draws the key hints once when the list is painted at once", () => {
+		const { host } = fakeHost();
+		let asked = 0;
+		const hints = host.hints;
+		host.hints = (...a) => {
+			asked++;
+			return hints(...a);
+		};
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "kitchen");
+		asked = 0;
+		type(m, "kitchen t");
+		expect(asked).toBe(1);
+		expect(document.querySelector(".jet-ft")?.textContent).toContain("Open");
+	});
+
 	it("⌘F shows the bar: Edited, Type, Tags, In, Title only and Clear", () => {
 		const { host, lists } = fakeHost();
 		const m = new JetModal(new App() as never, host);

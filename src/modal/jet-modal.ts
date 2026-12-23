@@ -624,6 +624,8 @@ export class JetModal extends Modal {
 	private readonly tintEls: HTMLElement[] = [];
 	private readonly barEl: HTMLElement;
 	private readonly line: ReadoutLine | null;
+	/** How many times the footer was drawn (a search's own draw is skipped when its first paint drew it). */
+	private footers = 0;
 	/** Each list request; a paint for an older one is dropped. */
 	private listSeq = 0;
 	/**
@@ -1369,6 +1371,7 @@ export class JetModal extends Modal {
 			this.drawLine();
 			return;
 		}
+		const footed = this.footers;
 		this.host.list(
 			text,
 			(entries, status) => {
@@ -1381,7 +1384,8 @@ export class JetModal extends Modal {
 				: undefined,
 			this.sort,
 		);
-		this.footer(shown);
+		// The list painted at once already drew the footer for this search (its selected row's keys): once is enough.
+		if (this.footers === footed) this.footer(shown);
 		this.updateAC();
 		this.drawLine();
 	}
@@ -2481,6 +2485,7 @@ export class JetModal extends Modal {
 	}
 
 	private footer(text: string): void {
+		this.footers++;
 		if (this.help && this.helpHasKeys()) {
 			const h = this.help.hints();
 			if (h.sig !== this.footSig) {
