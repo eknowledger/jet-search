@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "obsidian";
+import type { View } from "../src/explain/view";
+import { findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import { edit } from "./box";
 
@@ -59,8 +61,8 @@ const fakeHost = (
 	};
 	return { host, opened, offer, later };
 };
-const press = (m: JetModal, key: string) =>
-	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, []);
+const press = (m: JetModal, key: string, mods: string[] = []) =>
+	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const type = (m: JetModal, text: string): void => edit(m, text);
 const footer = (): string => $(".jet-ft")?.textContent ?? "";
@@ -123,6 +125,60 @@ describe("What's new: the row at the top of Jet's list", () => {
 		// Help's own entry, as help writes it while it is open.
 		expect(footer()).toContain("⌃Close help");
 		expect(plain).toContain("Help");
+		m.close();
+	});
+
+	it("is not reached while Explain is open, and opening Explain lets a chosen row go", async () => {
+		const view = (head: string): View => ({ tone: "ok", head, detail: null, tables: [], notes: [], setup: [] });
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, {
+			...host,
+			explain: {
+				run: () => Promise.resolve({ search: view("3 notes hold the word."), note: null, lines: () => [] }),
+				find: () => [],
+				keep: () => {},
+			},
+		});
+		m.open();
+		type(m, "kitchen");
+		press(m, "ArrowUp");
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(true);
+		press(m, "e", ["Mod", "Shift"]);
+		await new Promise((r) => setTimeout(r, 20));
+		expect(m.modalEl.hasClass("is-explaining")).toBe(true);
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(false);
+		expect(document.querySelectorAll(".jet-row")[0]?.hasClass("is-selected")).toBe(true);
+		press(m, "ArrowUp");
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(false);
+		m.close();
+	});
+
+	it("lets go when a filter chip is chosen with ⌫, so Esc and the footer are the chip's", () => {
+		const known = (k: string) => k.toLowerCase() === "status";
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, {
+			...host,
+			filters: {
+				find: (t) => findFilters(t, known),
+				values: () => [],
+				tags: () => [],
+				keys: () => [["status", 9]],
+				scopes: () => [],
+				complete: () => null,
+				fix: () => null,
+				preview: () => [],
+			},
+		});
+		m.open();
+		type(m, "status:draft ");
+		// The filter stays in the box as its text, drawn as a chip.
+		expect(m.box.text).toBe("status:draft ");
+		press(m, "ArrowUp");
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(true);
+		press(m, "Backspace");
+		expect(m.box.chosen).toBeTruthy();
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(false);
+		expect(footer()).not.toContain("What's new");
 		m.close();
 	});
 

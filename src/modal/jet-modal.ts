@@ -2762,6 +2762,13 @@ export class JetModal extends Modal {
 		this.close();
 	}
 
+	/** Something else takes the keys (a chip, a filter, Explain): a chosen row goes back to the first result. */
+	private releaseWhatsNew(): void {
+		if (!this.wnSelected) return;
+		this.selectWhatsNew(false);
+		this.select(this.entries.findIndex(selectable));
+	}
+
 	/** × : the row goes, until the next update; the selection goes back to the first result. */
 	private hideWhatsNew(): void {
 		const was = this.wnSelected;
@@ -2805,7 +2812,8 @@ export class JetModal extends Modal {
 		this.bar?.hide();
 		const n = this.entries.length;
 		// The row above the list: ↑ from the first result reaches it; from it, ↓ is the first result and ↑ the last.
-		if (this.wnRow) {
+		// Not while Explain is open: it may hide the row, and it has its own keys.
+		if (this.wnRow && !this.explainPane?.shown) {
 			const first = this.entries.findIndex(selectable);
 			if (this.wnSelected) {
 				this.selectWhatsNew(false);
@@ -3073,6 +3081,7 @@ export class JetModal extends Modal {
 			}
 			const behind = this.box.chipBehind();
 			if (behind) {
+				this.releaseWhatsNew();
 				this.chipSelected = false;
 				this.box.choose(behind.from);
 				return false;
@@ -3098,6 +3107,7 @@ export class JetModal extends Modal {
 				return false;
 			}
 			if (!this.chipSelected) {
+				this.releaseWhatsNew();
 				this.chipSelected = true;
 				this.drawScope();
 				this.footer(this.box.text);
@@ -3114,6 +3124,7 @@ export class JetModal extends Modal {
 				return false;
 			}
 			if (this.actPanel || e.isComposing || !this.chip || !this.atStart()) return;
+			this.releaseWhatsNew();
 			this.chipSelected = true;
 			this.drawScope();
 			this.showCard();
@@ -3390,8 +3401,9 @@ export class JetModal extends Modal {
 			return;
 		}
 		if (!this.explainable()) return;
-		// Explain takes help's place.
+		// Explain takes help's place, and the row's: it explains the first result.
 		if (this.help?.shown) this.help.close();
+		this.releaseWhatsNew();
 		const e = this.entries[this.selected];
 		const { mode, both } = this.explainMode();
 		this.modalEl.addClass("is-explaining");

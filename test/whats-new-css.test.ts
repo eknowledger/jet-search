@@ -24,6 +24,17 @@ describe("the list's column, with the row offering What's new", () => {
 		}
 	});
 
+	it("keeps What's new's play button a 58 px circle, its triangle nudged right inside it", () => {
+		const all = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((m) => (m[1] ?? "").split(",").some((s) => s.trim() === ".jet-wn button.jet-wn-play"))
+			.map((m) => m[2] ?? "")
+			.join(";");
+		expect(all).toMatch(/width:\s*58px/);
+		expect(all).toMatch(/height:\s*58px/);
+		expect(all).toMatch(/border-radius:\s*50%/);
+		expect(all).toMatch(/box-sizing:\s*border-box/);
+	});
+
 	it("lets only the list scroll, under the row", () => {
 		expect(rule(".jet-lcol")).toMatch(/flex-direction:\s*column/);
 		expect(rule(".jet-list")).toMatch(/overflow-y:\s*auto/);
