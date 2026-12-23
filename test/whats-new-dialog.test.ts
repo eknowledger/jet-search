@@ -110,6 +110,13 @@ describe("What's new: the window", () => {
 		expect(btn.getAttribute("aria-controls")).toBe(side.id);
 	});
 
+	it("keeps the change focused when Obsidian gives the keys to the window's first button as it opens", async () => {
+		const { pane, btn } = open();
+		btn.focus();
+		await new Promise((r) => requestAnimationFrame(() => r(null)));
+		expect(document.activeElement).toBe(pane);
+	});
+
 	it("moves with → and ← across releases, in the map's order, and says where you are", () => {
 		const { pane, shown, where, prev, next } = open();
 		expect(where()).toBe("1 of 3 in 0.10.0");

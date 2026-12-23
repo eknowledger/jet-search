@@ -150,6 +150,12 @@ export class WhatsNewModal extends Modal {
 
 		this.show(this.shown, false);
 		this.pane.focus();
+		// Obsidian gives a new window's first button the keys once it is drawn: the change takes them back.
+		this.modalEl.win.requestAnimationFrame(() => {
+			const a = activeDocument.activeElement;
+			if (this.modalEl.isConnected && !this.mapOpen && (a === this.mapBtn || !this.modalEl.contains(a)))
+				this.pane.focus();
+		});
 		this.observer = new ResizeObserver((entries) => {
 			const w = entries[0]?.contentRect.width;
 			if (w !== undefined) el.toggleClass("is-narrow", w < NARROW);
