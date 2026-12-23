@@ -516,12 +516,12 @@ The command *Jet Search: Search in this note* lists every hit in the open note; 
 ## When nothing matches
 
 ### Did you mean…?
-When nothing matches, Jet offers the spelling your notes use, and to create a note.
+When nothing matches, Jet offers the spelling your notes use, and to create a note. Nothing found is never shown as an error: the notice is calm, with an info icon, and *Why?* opens the explanation.
 
 ![Did you mean](media/did-you-mean.webp)
 
 ### In a scope that holds no note
-With words typed in a scope that holds no note, the list says *Woodworking holds no note*, not that nothing was found for the words, and not in red. *Search everywhere*, with how many notes it finds, and *Create* in the scope stay below it. The same goes for a search by meaning or with Title only, without the count. Several scopes with no note in any of them say *No note is in Woodworking or Pottery*. Scopes joined by *and* with no note in all of them say *No note is in both Woodworking and Pottery*, and **Backspace** goes back to the notes in either. A scope with notes, none of them with the words, still says *No results for …*.
+With words typed in a scope that holds no note, the list says *Woodworking holds no note*, not that nothing was found for the words. *Search everywhere*, with how many notes it finds, and *Create* in the scope stay below it. The same goes for a search by meaning or with Title only, without the count. Several scopes with no note in any of them say *No note is in Woodworking or Pottery*. Scopes joined by *and* with no note in all of them say *No note is in both Woodworking and Pottery*, and **Backspace** goes back to the notes in either. A scope with notes, none of them with the words, still says *No results for …*.
 
 With nothing typed, the scope alone or with filters (`#cooking`), it says the same, not that no note matches the filters. Nothing is offered below it then: remove the scope, or type a name to create the note.
 
@@ -537,7 +537,7 @@ With nothing typed, the scope alone or with filters (`#cooking`), it says the sa
 Jet can say why a search lists what it does, and why a note you expected is missing. It asks nothing until you open it.
 
 ### Open it
-In Jet's window press **Ctrl / ⌘ + Shift + E**: the preview turns into the explanation. **Esc** or **Ctrl / ⌘ + E** goes back. When nothing matches, **Why?** in the red notice opens it. A scope that holds no note has no **Why?**: its line already says why. Outside the window, run the command *Explain why a note is found*, or go to Settings → Advanced → *Why is a note not found?* → *Explain a search*: Jet opens on your last search with the explanation showing.
+In Jet's window press **Ctrl / ⌘ + Shift + E**: the preview turns into the explanation. **Esc** or **Ctrl / ⌘ + E** goes back. When nothing matches, **Why?** in the notice opens it, in a scope that holds no note too. Outside the window, run the command *Explain why a note is found*, or go to Settings → Advanced → *Why is a note not found?* → *Explain a search*: Jet opens on your last search with the explanation showing.
 
 The explanation has three tabs, and **Tab** moves between them.
 
@@ -572,7 +572,7 @@ With search by meaning on, the explanation has a switch at the right. *By words*
 ![By words, then by meaning](media/explain-meaning.webp)
 
 ### When nothing is found
-The red notice says *Why?*, with its key. The explanation then says that no note holds the words, even as a longer word, another form or a typo.
+The notice says *Why?*, with its key. The explanation then says that no note holds the words, even as a longer word, another form or a typo.
 
 ![Why? when nothing matches](media/explain-nothing.webp)
 

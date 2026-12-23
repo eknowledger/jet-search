@@ -596,7 +596,7 @@ The same scope, `pace` typed.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **The list** | *Woodworking holds no note*, not red, as the tab says it. |
+| 1 | **The list** | *Woodworking holds no note*, as the tab says it. |
 | 2 | **Why** | *Woodworking holds no note, so no note is listed.*, not *No note holds these words.*: there was nothing to search in. |
 
 ### Explain, for a note listed by a filter alone
@@ -787,7 +787,7 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **No results** | Nothing matched, even with typos forgiven. |
+| 1 | **No results** | Nothing matched, even with typos forgiven. Calm, with an info icon, not an error: every list that finds nothing looks the same. *Why?*, with its key, opens the explanation. |
 | 2 | **Did you mean** | The spelling your notes use (*ryokan*, with how many notes); Enter searches it. |
 | 3 | **Create** | A new note with this name: Shift + Enter. |
 
@@ -799,7 +799,7 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **The scope holds no note** | *Woodworking holds no note*, in the calm colour, not red, and with no *Why?*: the words were not the problem. Several scopes, none with a note: *No note is in Woodworking or Pottery*. A scope with notes, none of them with the words, still says *No results for …*. (Scopes joined by *and* with no note in all of them have their own line, *No note is in both Woodworking and Pottery*, and no cards: Backspace makes it the notes in either.) |
+| 1 | **The scope holds no note** | *Woodworking holds no note*, not *No results for …*: the words were not the problem. *Why?* opens the explanation, as on every list that finds nothing. Several scopes, none with a note: *No note is in Woodworking or Pottery*. A scope with notes, none of them with the words, still says *No results for …*. (Scopes joined by *and* with no note in all of them have their own line, *No note is in both Woodworking and Pottery*, and no cards: Backspace makes it the notes in either.) |
 | 2 | **What to do** | *Search everywhere, or create the note in it.* (*in Woodworking*, the first scope, for several). With chips alone there is no text to name a note after: *Search everywhere.* No other spelling is offered: it would be searched in the same empty scope. |
 | 3 | **Search everywhere** | The same search in the whole vault, with how many notes it finds there. By meaning or with Title only it has no count, as the count is of the words. |
 | 4 | **Create** | A note named after the words, in the scope: Shift + Enter. |
@@ -812,7 +812,7 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **The scope holds no note** | *Woodworking holds no note*, calm, not the red *No notes match these filters*: the filters were not the problem. The same with the scope alone, with Title only, by meaning and in any order; a scope with notes, none of them kept by the filters, still says *No notes match these filters*. |
+| 1 | **The scope holds no note** | *Woodworking holds no note*, not *No notes match these filters*: the filters were not the problem. The same with the scope alone, with Title only, by meaning and in any order; a scope with notes, none of them kept by the filters, still says *No notes match these filters*. |
 | 2 | **The way out** | No line and no card under the notice: with nothing typed there is no name for a note. Backspace takes the scope off; type a name to create the note in it. |
 
 ### Obsidian's own operators
