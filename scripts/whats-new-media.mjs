@@ -97,13 +97,16 @@ const assetsOf = (version) =>
 		).assets.map((a) => [a.name, a.size]),
 	);
 
-/** What a release lacks or holds wrongly, against the manifest. */
+/**
+ * What a release lacks or holds wrongly, against the manifest. Only What's new's own kinds of file (MP4, WebP)
+ * count as extra, and a release the manifest does not name is left as it is.
+ */
 export function compare(manifest, version, assets) {
+	if (!manifest[version]) return { missing: [], wrong: [], extra: [] };
 	const want = sizesOf(manifest, version);
 	const missing = [...want].filter(([f]) => !assets.has(f)).map(([f]) => f);
 	const wrong = [...want].filter(([f, b]) => assets.has(f) && assets.get(f) !== b).map(([f]) => f);
-	const plugin = new Set(["main.js", "manifest.json", "styles.css"]);
-	const extra = [...assets.keys()].filter((f) => !want.has(f) && !plugin.has(f));
+	const extra = [...assets.keys()].filter((f) => !want.has(f) && /\.(mp4|webp)$/.test(f));
 	return { missing, wrong, extra };
 }
 

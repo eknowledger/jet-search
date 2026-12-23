@@ -101,6 +101,13 @@ describe("what's new: the changelog's text for the plugin", () => {
 		).toThrow(/2\.1\.0 Added\/Share a link: share\.mp4 is not measured yet/);
 	});
 
+	it("refuses a poster the script has not measured yet", () => {
+		const media = [{ file: "share.mp4", kind: "rec", w: 1280, h: 800, bytes: 4321, poster: "share.poster.webp" }];
+		expect(() => whatsNewData(SAMPLE, { "2.1.0": { "Added/Share a link": { media } } })).toThrow(
+			/share\.poster\.webp is not measured yet/,
+		);
+	});
+
 	it("refuses extras for a change the changelog does not have", () => {
 		expect(() => whatsNewData(SAMPLE, { "2.1.0": { "Fixed/Share a link": { guide: "x" } } })).toThrow(
 			/2\.1\.0 Fixed\/Share a link/,

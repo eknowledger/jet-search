@@ -24,13 +24,14 @@ describe("What's new: each release's files", () => {
 		expect(filesOf(M, "1.0.0")).toEqual([]);
 	});
 
-	it("finds what a release lacks, holds at another size, or holds besides the plugin's own three files", () => {
+	it("finds what a release lacks, holds at another size, or holds of What's new's kinds besides (never another file)", () => {
 		const assets = new Map([
 			["main.js", 1],
 			["manifest.json", 1],
 			["styles.css", 1],
 			["reset.mp4", 11],
 			["old.webp", 3],
+			["notes.zip", 9],
 		]);
 		expect(compare(M, "2.0.0", assets)).toEqual({
 			missing: ["reset.poster.webp", "reset-panel.webp"],
@@ -52,6 +53,10 @@ describe("What's new: each release's files", () => {
 			wrong: [],
 			extra: [],
 		});
+	});
+
+	it("leaves a release the manifest does not name as it is", () => {
+		expect(compare(M, "9.9.9", new Map([["old.mp4", 3]]))).toEqual({ missing: [], wrong: [], extra: [] });
 	});
 
 	it("attaches what a release lacks, replaces what it holds at another size, and removes what it no longer names", () => {

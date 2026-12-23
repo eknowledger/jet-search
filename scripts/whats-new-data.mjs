@@ -41,6 +41,10 @@ export function whatsNewData(changelogText, extras) {
 				const key = `${g.heading}/${e.name}`;
 				const x = extras[v.version]?.[key] ?? {};
 				const media = (x.media ?? []).map((m) => {
+					if (m.poster && !m.posterBytes)
+						throw new Error(
+							`whats-new.json: ${v.version} ${key}: ${m.poster} is not measured yet (scripts/whats-new-media.mjs measure ${v.version})`,
+						);
 					if (!m.file || !m.bytes)
 						throw new Error(
 							`whats-new.json: ${v.version} ${key}: ${m.file ?? "a file"} is not measured yet (scripts/whats-new-media.mjs measure ${v.version})`,
