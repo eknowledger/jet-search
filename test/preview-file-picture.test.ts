@@ -451,6 +451,24 @@ describe("the file itself in the preview", () => {
 		expect(marks()).toBe(3);
 	});
 
+	it("marks a page shown again as it was drawn anew for the words, the word being typed or done", async () => {
+		const calls = fakePdf({ text: () => [item("lava lavar lavável", 0, 400)] });
+		const p = new Preview(new App() as never, document.body, () => {});
+		const file = new TFile("Files/a.pdf");
+		const row = (typing?: string) => ({ ...pdfRow(), terms: ["lava"], ...(typing ? { typing } : {}) });
+		const marks = () => p.el.querySelectorAll(".fx-pv-pic .fx-pv-mark").length;
+		p.showFile(file, row("lava"), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(marks()).toBe(3);
+		// The same page again, the word now done: it is not drawn again, only marked.
+		p.showFile(file, row(), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls.rendered).toBe(1);
+		expect(marks()).toBe(1);
+	});
+
 	it("opens nothing while you move through results, keeps one PDF open for its pages, and lets go on clear", async () => {
 		const calls = fakePdf();
 		const p = new Preview(new App() as never, document.body, () => {});
