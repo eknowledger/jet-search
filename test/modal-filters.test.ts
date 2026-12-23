@@ -179,6 +179,26 @@ describe("filters as chips", () => {
 		expect(opened).toEqual(["a.md:prop"]);
 	});
 
+	it("↵ on a piece being typed waits for the rows: a first paint with none opens nothing", async () => {
+		const { host } = fakeHost();
+		const opened: string[] = [];
+		host.open = (p) => void opened.push(p);
+		const list = host.list;
+		host.list = (text, paint, ...rest) => {
+			// The rows come later, after a paint with only the header.
+			paint([{ type: "header", label: "Results", count: 0 }]);
+			setTimeout(() => list(text, paint, ...rest), 0);
+		};
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "world status:draft");
+		await new Promise((r) => setTimeout(r, 5));
+		press(m, "Enter");
+		expect(opened).toEqual([]);
+		await new Promise((r) => setTimeout(r, 5));
+		expect(opened).toEqual(["a.md"]);
+	});
+
 	it("↵ opens as before when nothing is being typed", () => {
 		const { host } = fakeHost();
 		const opened: string[] = [];

@@ -622,8 +622,11 @@ export class JetModal extends Modal {
 	private readonly line: ReadoutLine | null;
 	/** Each list request; a paint for an older one is dropped. */
 	private listSeq = 0;
-	/** ↵ finished a piece: the row to open once the search that holds it is painted (`openByKey`). */
-	private openOnPaint: OpenHow | null = null;
+	/**
+	 * ↵ finished a piece: how to open the selected row once the search that holds it paints one (`openByKey`);
+	 * `seq` is that search, -1 until it is asked.
+	 */
+	private openOnPaint: { how: OpenHow; seq: number } | null = null;
 	/** Result order for this search. */
 	private sort: Sort = "best";
 	/** The chips as restored: marked pinned while they stay so. */
@@ -1177,9 +1180,13 @@ export class JetModal extends Modal {
 		// Only under the Ranked lower line can a late file land above the selected row (it stays above the
 		// line): the row, moved down, is kept in view.
 		this.select(sel, later && underLowerLine(entries, sel));
+		// ↵ waits for a row of the search that holds the piece it finished; another search lets it go.
 		const open = this.openOnPaint;
-		this.openOnPaint = null;
-		if (open) this.choose(open);
+		if (open && open.seq >= 0 && open.seq !== this.listSeq) this.openOnPaint = null;
+		else if (open && sel >= 0) {
+			this.openOnPaint = null;
+			this.choose(open.how);
+		}
 	}
 
 	/**
@@ -2587,8 +2594,10 @@ export class JetModal extends Modal {
 	 */
 	private openByKey(how: OpenHow): void {
 		if (this.finishTyping()) {
-			this.openOnPaint = how;
+			this.openOnPaint = { how, seq: -1 };
 			this.refresh();
+			// Not painted yet: it waits for this search's rows.
+			if (this.openOnPaint) this.openOnPaint.seq = this.listSeq;
 		} else this.choose(how);
 	}
 
