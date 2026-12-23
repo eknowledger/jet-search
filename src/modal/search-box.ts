@@ -1,4 +1,4 @@
-import { history, historyKeymap, redo, undo } from "@codemirror/commands";
+import { history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import {
 	Annotation,
 	type ChangeSpec,
@@ -176,8 +176,9 @@ export class SearchBox {
 	 * no undo, no row named), with the window's placeholder, and tells that window of your edits from now on.
 	 */
 	attach(parent: HTMLElement, o: Pick<BoxOptions, "placeholder" | "on">): void {
-		// Emptied when the last window let go of it; one still held (that window did not close) is emptied now.
-		if (this.on !== nobody) this.empty();
+		// Emptied when the last window let go of it; anything written to it since (or a window that never let go)
+		// empties it now.
+		if (!this.blank()) this.empty();
 		this.on = o.on;
 		parent.append(this.view.dom);
 		this.placeholder = o.placeholder;
@@ -192,6 +193,18 @@ export class SearchBox {
 		this.on = nobody;
 		this.view.dom.remove();
 		this.empty();
+	}
+
+	/** As empty as a new box. */
+	private blank(): boolean {
+		const s = this.view.state;
+		return (
+			!s.doc.length &&
+			s.selection.main.head === 0 &&
+			s.field(active) === null &&
+			undoDepth(s) === 0 &&
+			redoDepth(s) === 0
+		);
 	}
 
 	/** As a new box: no text, the caret at the start, no undo, no row named. */
@@ -281,17 +294,20 @@ export class SearchBox {
 	 */
 	shownIn(doc: Document): void {
 		const old = this.editor;
-		if (old.root === doc) return;
+		const parent = old.dom.parentElement;
+		if (old.root === doc || !parent) return;
 		// An editor keeps to the window it was made in: its frames and listeners are that window's, and a frame it
 		// booked there may never come once that window closes or hides. In another window's document it is made
-		// again, in its place, with the same state.
+		// again, in its place and with the same state; made inside its row there, it books everything on that window.
+		const next = old.dom.nextSibling;
+		old.destroy();
 		this.editor = new EditorView({
+			parent,
 			root: doc,
 			state: old.state,
 			dispatchTransactions: (trs, view) => this.apply(trs, view),
 		});
-		old.dom.replaceWith(this.editor.dom);
-		old.destroy();
+		parent.insertBefore(this.editor.dom, next);
 	}
 
 	/** The words shown while the box is empty; screen readers name the box by them, as an input's placeholder. */

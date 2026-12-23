@@ -1,6 +1,7 @@
 import "./obsidian-mock";
 import { redo, undo } from "@codemirror/commands";
-import { describe, expect, it } from "vitest";
+import { Window } from "happy-dom";
+import { describe, expect, it, vi } from "vitest";
 import { BoxKeeper, flatten, SearchBox } from "../src/modal/search-box";
 
 const make = (placeholder = "Search notes…") => {
@@ -153,12 +154,19 @@ describe("the search box", () => {
 		const { box, parent, heard } = make();
 		typeIn(box, "kitchen");
 		const before = box.view;
-		const drawn: unknown[] = [];
-		// A measure booked on the window it leaves, which may never draw there.
-		box.place("t", [[0, 0]], (spans) => drawn.push(spans));
-		const other = document.implementation.createHTMLDocument("pop-out");
+		// A pop-out: another window, with its own document.
+		const win = new Window() as unknown as typeof window;
+		const other = win.document;
 		other.body.append(other.adoptNode(parent));
+		// What the editor books from now on: frames and the page's selection, on the pop-out's window.
+		const frames = vi.spyOn(win, "requestAnimationFrame");
+		const mainFrames = vi.spyOn(window, "requestAnimationFrame");
+		const listens = vi.spyOn(other, "addEventListener");
 		box.shownIn(other);
+		box.place("t", [[0, 0]], () => {});
+		expect(frames).toHaveBeenCalled();
+		expect(mainFrames).not.toHaveBeenCalled();
+		expect(listens.mock.calls.map((c) => c[0])).toContain("selectionchange");
 		expect(box.view).not.toBe(before);
 		expect(box.view.root).toBe(other);
 		expect(box.view.dom.parentElement).toBe(parent);
@@ -170,6 +178,7 @@ describe("the search box", () => {
 		expect(heard).toEqual(["edited:x"]);
 		box.shownIn(other);
 		expect(box.view.root).toBe(other);
+		mainFrames.mockRestore();
 	});
 
 	it("keeps a phone keyboard's capitals and autocorrect, as a text input has them", () => {
@@ -310,10 +319,25 @@ describe("one box for every window", () => {
 		const box = keeper.take(document.body.createDiv(), { placeholder: "", attrs, on });
 		typeIn(box, "kitchen");
 		box.setActive("jet-row-1");
+		undo(box.view);
 		box.release(on);
 		expect(box.view.dom.isConnected).toBe(false);
 		expect([box.text, box.from, box.to]).toEqual(["", 0, 0]);
 		expect(undo(box.view)).toBe(false);
+		expect(redo(box.view)).toBe(false);
+		expect(box.view.contentDOM.hasAttribute("aria-activedescendant")).toBe(false);
+		keeper.destroy();
+	});
+
+	it("is emptied when taken after something wrote to it once its window let go", () => {
+		const keeper = new BoxKeeper();
+		const on = events([], "one");
+		const box = keeper.take(document.body.createDiv(), { placeholder: "", attrs, on });
+		box.release(on);
+		box.setActive("jet-row-4");
+		box.setText("late");
+		keeper.take(document.body.createDiv(), { placeholder: "", attrs, on: events([], "two") });
+		expect(box.text).toBe("");
 		expect(box.view.contentDOM.hasAttribute("aria-activedescendant")).toBe(false);
 		keeper.destroy();
 	});
