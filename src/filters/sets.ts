@@ -5,7 +5,17 @@
  * One pass over the notes per new filter (a few ms at 1,500 notes), then a lookup.
  */
 import { type App, getAllTags, moment, type TFile } from "obsidian";
-import { createdAt, type Filter, type FilterFacts, isWhen, passes, type WhenFilter, whenSpan } from "./filter";
+import {
+	choiceFilters,
+	choiceWords,
+	createdAt,
+	type Filter,
+	type FilterFacts,
+	isWhen,
+	passes,
+	type WhenFilter,
+	whenSpan,
+} from "./filter";
 import { type Clock, dayOf, type Span } from "./dates";
 import { fold } from "../scopes/names";
 
@@ -91,7 +101,12 @@ export class FilterSets {
 	notes(f: Filter, now = this.clock.now()): ReadonlySet<string> {
 		if (f.kind === "either") {
 			const out = new Set<string>();
-			for (const c of f.choices) if ("filter" in c) for (const p of this.notes(c.filter, now)) out.add(p);
+			for (const c of f.choices) {
+				const fs = choiceFilters(c);
+				if (!fs.length || choiceWords(c)) continue;
+				const [first, ...rest] = fs.map((x) => this.notes(x, now));
+				for (const p of first ?? []) if (rest.every((r) => r.has(p))) out.add(p);
+			}
 			return out;
 		}
 		if (isWhen(f)) return this.dated(f, now);
@@ -138,8 +153,10 @@ export class FilterSets {
 	reason(f: Filter, path: string): string | null {
 		if (f.kind === "either") {
 			for (const c of f.choices) {
-				const r = "filter" in c && this.notes(c.filter).has(path) ? this.reason(c.filter, path) : null;
-				if (r) return r;
+				for (const x of choiceFilters(c)) {
+					const r = this.notes(x).has(path) ? this.reason(x, path) : null;
+					if (r) return r;
+				}
 			}
 			return null;
 		}

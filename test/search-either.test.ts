@@ -66,7 +66,15 @@ const vault = async (notes: Array<{ path: string; text: string; tags?: string[];
 		f.kind === "tag"
 			? tagged(f.tag)
 			: f.kind === "either"
-				? new Set(f.choices.flatMap((c) => ("filter" in c ? [...keeps(c.filter)] : [])))
+				? new Set(
+						f.choices.flatMap((c) =>
+							"filter" in c
+								? [...keeps(c.filter)]
+								: "all" in c && !c.words
+									? [...keeps(c.all[0] as Filter)].filter((p) => c.all.every((x) => keeps(x).has(p)))
+									: [],
+						),
+					)
 				: new Set<string>();
 	const s = new Search(app, client, feeder, () => data, undefined, { notes: keeps });
 	return { s, asked };
@@ -125,6 +133,19 @@ describe("searching with either-or chips", () => {
 		expect(rows).toEqual(["Boiler.md", "Plan.md", "Lamp.md"]);
 		expect(asked.at(-1)?.either).toEqual([[{ paths: ["Boiler.md", "Lamp.md"] }, { text: "budget" }]]);
 		expect(asked.at(-1)?.allow).toBeUndefined();
+	});
+
+	it("a choice of filters with words needs them all: (#home budget) or a lamp", async () => {
+		const { s, asked } = await vault([
+			{ path: "Boiler.md", text: "boiler budget", tags: ["#home"] },
+			{ path: "Plan.md", text: "the budget" },
+			{ path: "Lamp.md", text: "a lamp" },
+			{ path: "Rug.md", text: "a rug", tags: ["#home"] },
+		]);
+		const chip: Filter = { kind: "either", choices: [{ all: [HOME], words: "budget" }, { text: "lamp" }] };
+		const rows = items(await settled(s, "", [chip]));
+		expect(rows.sort()).toEqual(["Boiler.md", "Lamp.md"]);
+		expect(asked.at(-1)?.either).toEqual([[{ text: "budget", paths: ["Boiler.md", "Rug.md"] }, { text: "lamp" }]]);
 	});
 
 	it("narrows to the notes of a chip of filters, as a filter does", async () => {

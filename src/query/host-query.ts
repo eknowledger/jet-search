@@ -6,8 +6,8 @@
  * and choices than the engine holds: it is never run as something else.
  */
 import { EITHER_MAX, parseQuery, withEither, type ChoiceIn } from "../engine/query";
-import type { Filter } from "../filters/filter";
-import { type Chip, normal, notesOnly, type Unsupported } from "./normal";
+import type { Choice, Filter } from "../filters/filter";
+import { type Chip, type HostChoice, normal, notesOnly, type Unsupported } from "./normal";
 import type { ScopeName } from "./scopes";
 import type { Node, Read } from "./types";
 
@@ -146,3 +146,18 @@ export const hostPlan = (r: Read): HostPlan => {
 	if (chips.length && !fits(text, chips)) return { t: "too-many" };
 	return { t: "query", query: { text, scopes: scopeList, scopeAll, filters, chips } };
 };
+
+const choiceOf = (c: HostChoice): Choice => {
+	const words = c.words.join(" ");
+	const [only, ...more] = c.filters;
+	if (!only) return { text: words };
+	if (!words && !more.length) return { filter: only };
+	return { all: [...c.filters], ...(words ? { words } : {}) };
+};
+
+/**
+ * A chip as the host's either-or filter takes it: a choice of words, of one filter, or of filters with words.
+ * Null for a chip with a scope among its choices, which the host does not take as a filter.
+ */
+export const eitherOf = (chip: Chip): Filter | null =>
+	chip.some((c) => c.scopes.length) ? null : { kind: "either", choices: chip.map(choiceOf) };

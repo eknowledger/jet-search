@@ -4,7 +4,7 @@
  * changes and `or` is a word. Case never decides: `or`, `OR` and `Or` read the same. Two scope names joined by a
  * word (`Health or Half Marathon`) are the scopes' offer, not this one: none of their words is a choice.
  */
-import { type Choice, type Filter, type Found, sameFilter } from "./filter";
+import { type Choice, choiceFilters, choiceWords, type Filter, type Found, sameFilter } from "./filter";
 import { fold } from "../scopes/names";
 
 /** A run of terms with `or` between them: where it is in the text, its choices, and its filter pieces. */
@@ -75,7 +75,11 @@ const termsOf = (text: string, found: readonly Found[], names?: NamePair): Term[
 };
 
 const key = (c: Choice): string =>
-	"text" in c ? `t${fold(c.text.replace(/"/g, ""))}` : `f${JSON.stringify(c.filter)}`;
+	"text" in c
+		? `t${fold(c.text.replace(/"/g, ""))}`
+		: "all" in c
+			? `a${JSON.stringify(c)}`
+			: `f${JSON.stringify(c.filter)}`;
 
 /** The choices once each, in order. */
 const distinct = (choices: readonly Choice[]): Choice[] => {
@@ -182,30 +186,46 @@ const orRun = (
 export type EitherChip = Extract<Filter, { kind: "either" }>;
 
 /** Whether a chip narrows the search as a filter does: any filter, or an either-or chip of filters only. */
-export const narrows = (f: Filter): boolean => f.kind !== "either" || f.choices.every((c) => "filter" in c);
+export const narrows = (f: Filter): boolean => f.kind !== "either" || f.choices.every((c) => !choiceWords(c));
 
 /** An either-or chip with a word among its choices: the index answers it, so it cannot narrow the search first. */
-export const hasWords = (f: Filter): f is EitherChip => f.kind === "either" && f.choices.some((c) => "text" in c);
+export const hasWords = (f: Filter): f is EitherChip => f.kind === "either" && f.choices.some((c) => !!choiceWords(c));
 
 /**
  * The either-or chips among the filters as the notes worker takes them: each choice as typed, or its filter's
  * notes (the worker keeps them to the scope and the other filters, as it does every note).
  */
+/** The notes in every set, the smallest walked. */
+const allOf = (sets: ReadonlyArray<ReadonlySet<string>>): ReadonlySet<string> => {
+	if (sets.length === 1) return sets[0] as ReadonlySet<string>;
+	const [small, ...rest] = [...sets].sort((a, b) => a.size - b.size);
+	const out = new Set<string>();
+	for (const p of small ?? []) if (rest.every((r) => r.has(p))) out.add(p);
+	return out;
+};
+
 export const wireChips = (
 	filters: readonly Filter[],
 	notes: (f: Filter) => ReadonlySet<string>,
-): Array<Array<{ text: string } | { paths: string[] }>> =>
+): Array<Array<{ text?: string; paths?: string[] }>> =>
 	filters.flatMap((f) =>
 		f.kind === "either"
-			? [f.choices.map((c) => ("text" in c ? { text: c.text } : { paths: [...notes(c.filter)] }))]
+			? [
+					f.choices.map((c) => {
+						const words = choiceWords(c);
+						const fs = choiceFilters(c);
+						return {
+							...(words ? { text: words } : {}),
+							...(fs.length ? { paths: [...allOf(fs.map(notes))] } : {}),
+						};
+					}),
+				]
 			: [],
 	);
 
 /** The words of a chip's choices, as plain text (search by meaning reads them so). */
 export const chipWords = (chips: readonly Filter[]): string =>
-	chips
-		.flatMap((f) => (f.kind === "either" ? f.choices.flatMap((c) => ("text" in c ? [c.text] : [])) : []))
-		.join(" ");
+	chips.flatMap((f) => (f.kind === "either" ? f.choices.map(choiceWords).filter(Boolean) : [])).join(" ");
 
 /**
  * Chips written as a remembered search writes them, `(a or b)`, taken out of the text: a recent search

@@ -9,7 +9,7 @@ export const fillChip = (c: HTMLElement, f: Filter): void => {
 	if (f.kind === "either")
 		f.choices.forEach((x, k) => {
 			if (k) c.createSpan({ cls: "jet-for", text: "or" });
-			const [h, v] = "filter" in x ? filterLabel(x.filter) : ["", x.text];
+			const [h, v] = "filter" in x ? filterLabel(x.filter) : ["", "text" in x ? x.text : choiceLabel(x)];
 			if (h) c.createSpan({ cls: "jet-fh", text: h });
 			c.createSpan({ cls: "jet-fv", text: v });
 		});

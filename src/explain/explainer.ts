@@ -1,7 +1,7 @@
 import { folderName, type Ranks } from "../pins/ranks";
 import type { Recent } from "./recent";
 import type { App } from "obsidian";
-import { type Filter, filterLabel } from "../filters/filter";
+import { choiceLabel, type Filter, filterLabel } from "../filters/filter";
 import { excluder } from "../index/gather";
 import type { Progress } from "../index/feeder";
 import { filterPhrases, quotedPhrases } from "../rank";
@@ -92,7 +92,11 @@ const filterWords = (f: Filter): FilterWords => {
 		case "either":
 			return {
 				text,
-				hidden: f.choices.map((c) => ("text" in c ? "a word" : filterWords(c.filter).hidden)).join(" or "),
+				hidden: f.choices
+					.map((c) =>
+						"text" in c ? "a word" : "all" in c ? "several filters" : filterWords(c.filter).hidden,
+					)
+					.join(" or "),
 			};
 		case "prop":
 			return { text, hidden: "property" };
@@ -152,7 +156,11 @@ export class Explainer {
 							hasWords(f)
 								? [
 										f.choices.map((c) =>
-											"text" in c ? { word: c.text } : { filter: filterWords(c.filter) },
+											"text" in c
+												? { word: c.text }
+												: "all" in c
+													? { word: choiceLabel(c) }
+													: { filter: filterWords(c.filter) },
 										),
 									]
 								: [],
