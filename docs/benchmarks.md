@@ -138,6 +138,29 @@ That trade was accepted: opening happens once per search, the keys many times.
 - **Memory:** the kept box holds 0.02 MB of heap, 7 DOM nodes and 32 listeners.
 - **Not measured** with Files on, or at 10,000 notes. In the first three sessions the machine was also busy with other work (load 15), in both builds alike.
 
+### Filters in place
+
+The box reads its own text on every edit and draws the filters as chips where they were typed, with the line under it. It was measured against the box before it (the editor of the section above), in the same kind of paired runs on 23 December 2026: the demo vault, 16 sessions in a fresh Obsidian, both builds in every session in alternating order, real keys.
+
+| Measure (ms, mean of the sessions) | Before | In place | Change | t |
+|---|---:|---:|---:|---:|
+| Opening, the command | 13.4 | 14.1 | +0.7 | +5.2 |
+| Opening, first frame | 19.0 | 19.6 | +0.6 | +3.8 |
+| First opening after the plugin loads, the command | 35.4 | 39.2 | +3.8 | +1.1 |
+| Typing words, the key's task | 8.9 | 9.9 | +1.0 | +30.2 |
+| Typing words, on screen | 26.6 | 27.4 | +0.8 | +4.3 |
+| Typing filters that become chips, the key's task | 10.0 | 10.5 | +0.5 | +8.2 |
+| Typing filters that become chips, on screen | 20.8 | 15.4 | −5.4 | −67.9 |
+| Typing filters joined by or, in brackets, on screen | 19.1 | 18.9 | −0.2 | −2.8 |
+| Typing filters joined by or, in brackets, on screen, 95th percentile | 25.7 | 36.0 | +10.4 | +16.2 |
+| Pasting a search, on screen | 30.1 | 29.7 | −0.4 | −1.6 |
+| ⇥ on a scope's name, on screen | 8.6 | 8.7 | +0.1 | +0.6 |
+
+- **A word typed costs about 1 ms more to handle, 0.8 ms more on screen.** Reading the text (the reader: 7 to 14 µs for 200 characters, `npm run bench:reader`), the chips and the line under the box, and the editor drawing them, measured in the window: the window's own work on a key +0.2 ms, the editor's update +0.1 ms, the line 0.15 ms, the rest in the frame after it.
+- **A filter typed is on screen 5 ms sooner.** While a piece is being typed only it changes, so the list stays and nothing is asked again; the input searched each letter as a word.
+- **Filters joined by `or` now run as what they say**, so a search such as `#recipe or #journal pasta` is a different and larger one than the input ran (there, `or` was a word): its slowest keys (95th percentile) take 10 ms more on screen, the mean is the same.
+- **Opening costs about 0.7 ms more**: the box is given its reader and the chips' look, and the line is drawn.
+
 ## Quality: is the right note on top?
 
 Speed is only useful if the right note is there. Two sets of searches were run on the demo vault (239 notes). A search is **found** when the right note is in the top 3.
