@@ -51,6 +51,8 @@ import { type ReaderContext, readerContext } from "../query/read";
 import type { Read } from "../query/types";
 import { eitherOf, hostPlan } from "../query/host-query";
 import { adding, filtersOnly, removing, replacing } from "../query/edit";
+import { dateFixOf } from "../query/readout";
+import { type TabFacts, tabRow } from "./tab-order";
 import { missOf } from "../query/readout";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
@@ -1495,6 +1497,42 @@ export class JetModal extends Modal {
 		return true;
 	}
 
+	/** What ⇥ may do now (`tab-order.ts` picks the row). */
+	private tabFacts(here: ScopeView | null): TabFacts {
+		const r = this.box.read;
+		return {
+			values: !!this.ac,
+			explain: !!this.explainPane?.shown,
+			dateFix: !!r && dateFixOf(r) !== null,
+			pair: !!this.typing.pair,
+			brackets: !!r?.tokens.some((t) => t.t === "join" && t.state === "offer"),
+			keyFix: !!this.fix,
+			pages: this.hasMorePages(),
+			scopeOn: !!this.chip,
+			suggest: !!this.typing.suggest,
+			hint: !!this.typing.hint,
+			here: !!here,
+		};
+	}
+
+	/** Nothing typed: the open note's scope, the empty state's first chip. */
+	private hereScope(): ScopeView | null {
+		if (this.box.text.trim()) return null;
+		const row = this.entries.find((x) => x.type === "scopes");
+		return (row?.type === "scopes" ? row.chips.find((c) => c.here)?.scope : undefined) ?? null;
+	}
+
+	/** ⇥ on a date that does not read: the form that does in its place, an undo step; the caret keeps its place. */
+	private fixDate(): void {
+		const r = this.box.read;
+		const f = r && dateFixOf(r);
+		if (!f) return;
+		const head = this.box.from;
+		const grow = f.text.length - (f.to - f.from);
+		this.box.edit({ from: f.from, to: f.to, insert: f.text }, head >= f.to ? head + grow : f.from + f.text.length);
+		this.refresh();
+	}
+
 	/** ⌘⌫ on a selected chip: it goes, with the joiner that joined it. False when no chip is selected. */
 	private removeChosen(): boolean {
 		const c = this.box.chosen;
@@ -1926,6 +1964,12 @@ export class JetModal extends Modal {
 	}
 
 	/** ⇥ on a file with other pages holding the words: they show under its row, or hide. */
+	/** The selected row is a file whose other pages hold the words (or shows them). */
+	private hasMorePages(): boolean {
+		const e = this.entries[this.selected];
+		return e?.type === "item" && !!e.file && (this.morePages.has(e.path) || subRows(e as FileItem).length > 0);
+	}
+
 	private toggleMorePages(): boolean {
 		const e = this.entries[this.selected];
 		if (e?.type !== "item" || !e.file) return false;
@@ -2635,52 +2679,53 @@ export class JetModal extends Modal {
 		});
 		reg("accept", (e) => {
 			if (e.isComposing) return;
-			if (this.ac) {
-				this.acceptAC();
-				return false;
-			}
-			if (this.explainPane?.shown) {
-				this.explainPane.cycle(1);
-				return false;
-			}
-			// Two names joined by a word: both scopes, beside the ones on (the word is theirs, not an offer).
-			if (this.typing.pair) {
-				this.applyPair(this.typing.pair);
-				return false;
-			}
-			// `or` between plain words only: brackets around the search make it join (a scope's name, which may
-			// hold the word, comes first).
-			if (!this.typing.suggest && !this.typing.hint && this.bracketOffer()) return false;
-			if (this.fix && !this.typing.suggest) {
-				this.applyFix();
-				return false;
-			}
-			// A file with other pages that hold the words: ⇥ shows them under it (again: hides them).
-			if (!this.typing.suggest && !this.typing.hint && this.toggleMorePages()) return false;
-			if (this.chip && !this.typing.suggest && !this.typing.hint) {
-				if (this.choices.length < 2) return;
-				this.cycle(1);
-				return false;
-			}
-			// Nothing typed: the open note's scope (the empty state's first chip).
-			if (!this.box.text.trim()) {
-				const row = this.entries.find((x) => x.type === "scopes");
-				const here = row?.type === "scopes" ? row.chips.find((c) => c.here) : undefined;
-				if (here) {
-					this.applyChip(here.scope, "");
-					return false;
-				}
-			}
 			const s = this.typing.suggest;
-			if (s) {
-				// After a joining word: added beside the scopes on, every scope joined so.
-				if (s.join) this.scopeJoin = s.join;
-				this.applyChip(s.scope, s.rest, [s.scope, ...s.others], s.join ? "add" : this.another());
-				return false;
-			}
-			if (this.typing.hint) {
-				this.applyChip(this.typing.hint, "", [this.typing.hint, ...(this.typing.hintOthers ?? [])]);
-				return false;
+			const here = this.hereScope();
+			switch (tabRow(this.tabFacts(here))) {
+				case "value":
+					this.acceptAC();
+					return false;
+				case "explain":
+					this.explainPane?.cycle(1);
+					return false;
+				case "date-fix":
+					this.fixDate();
+					return false;
+				// Two names joined by a word: both scopes, beside the ones on (the word is theirs, not an offer).
+				case "scope-pair":
+					if (this.typing.pair) this.applyPair(this.typing.pair);
+					return false;
+				// `or` between plain words only: brackets around the search make it join.
+				case "brackets":
+					this.bracketOffer();
+					return false;
+				case "key-fix":
+					this.applyFix();
+					return false;
+				// A file with other pages that hold the words: ⇥ shows them under it (again: hides them).
+				case "pages":
+					this.toggleMorePages();
+					return false;
+				case "cycle-scope":
+					if (this.choices.length < 2) return;
+					this.cycle(1);
+					return false;
+				// Nothing typed: the open note's scope (the empty state's first chip).
+				case "here":
+					if (here) this.applyChip(here, "");
+					return false;
+				case "suggest":
+					if (!s) return;
+					// After a joining word: added beside the scopes on, every scope joined so.
+					if (s.join) this.scopeJoin = s.join;
+					this.applyChip(s.scope, s.rest, [s.scope, ...s.others], s.join ? "add" : this.another());
+					return false;
+				case "hint":
+					if (this.typing.hint)
+						this.applyChip(this.typing.hint, "", [this.typing.hint, ...(this.typing.hintOthers ?? [])]);
+					return false;
+				case null:
+					return;
 			}
 		});
 		// ⌫ at the start selects the chip, then removes it; ← at the start opens its card.

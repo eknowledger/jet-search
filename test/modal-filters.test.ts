@@ -153,6 +153,20 @@ describe("filters as chips", () => {
 		expect(m.box.text).toBe("status:draft or type:note world ");
 	});
 
+	it("⇥ on a date that does not read writes the form that does, an undo step", () => {
+		const { host, lists } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "kitchen created:past 2024 tiles");
+		expect(lists.at(-1)?.[0]).not.toBe("kitchen tiles");
+		press(m, "Tab");
+		expect(m.box.text).toBe("kitchen created:after 2024 tiles");
+		expect(m.box.from).toBe(m.box.text.length);
+		expect(chips()).toEqual(["createdafter 2024"]);
+		expect(undo(m.box.view)).toBe(true);
+		expect(m.box.text).toBe("kitchen created:past 2024 tiles");
+	});
+
 	it("⌘F shows the bar: Edited, Type, Tags, In, Title only and Clear", () => {
 		const { host, lists } = fakeHost();
 		const m = new JetModal(new App() as never, host);

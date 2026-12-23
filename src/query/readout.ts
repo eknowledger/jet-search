@@ -111,6 +111,12 @@ const words = (s: Say, within?: "and" | "or"): string => {
 	return within && within !== s.t ? `(${joined})` : joined;
 };
 
+/** The fix of the first finished miss (the one the line says), when it has one: the words it replaces, and what ⇥ writes. */
+export const dateFixOf = (r: Read): { from: number; to: number; text: string } | null => {
+	const t = r.tokens.find((x) => x.t === "piece" && x.finished && x.read.t === "miss");
+	return t?.t === "piece" && t.read.t === "miss" ? (t.read.fix ?? null) : null;
+};
+
 /** What the first finished miss says, and the fix ⇥ would write. */
 export const missOf = (r: Read): { says: string; fix?: string } | null => {
 	for (const t of r.tokens) {
