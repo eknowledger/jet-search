@@ -3,7 +3,7 @@ import { App, type Scope } from "obsidian";
 import { findFix, pieceAt, wantOf } from "../src/filters/complete";
 import { findFilters } from "../src/filters/filter";
 import { type Completion, type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
-import { edit } from "./box";
+import { edit, layOut } from "./box";
 
 const known = (k: string) => ["status", "type"].includes(k.toLowerCase());
 const VALUES: Array<[string, number]> = [
@@ -121,6 +121,12 @@ describe("autocomplete and fix-it", () => {
 		type(m, "stauts:draft");
 		expect($(".jet-ban")?.textContent).toContain("Did you mean status:? · on 173 notes");
 		expect($(".jet-ghostbox.is-fix")?.hasClass("is-hidden")).toBe(false);
+		// Under the typed key where it is drawn.
+		layOut(m);
+		expect([$(".jet-ghostbox.is-fix")?.style.left, $(".jet-ghostbox.is-fix")?.style.width]).toEqual([
+			"20px",
+			"54px",
+		]);
 		expect(
 			$(".jet-h .jet-hl")?.textContent ??
 				[...document.querySelectorAll(".jet-h")].map((h) => h.textContent).join("|"),

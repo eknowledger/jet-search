@@ -695,6 +695,21 @@ export class JetModal extends Modal {
 				moved: () => {
 					if (!this.helpHasKeys()) this.updateAC();
 				},
+				// A click in the box gives it the keys again.
+				clicked: () => {
+					this.help?.release();
+					this.updateAC();
+				},
+				// Any key but the chip's own keeps the chip and unselects it.
+				keydown: (e) => {
+					if ((!this.chipSelected && !this.filterSel) || CHIP_KEYS.has(e.key)) return;
+					this.chipSelected = false;
+					this.filterSel = false;
+					this.hideCard();
+					this.drawScope();
+					this.footer(this.box.text);
+				},
+				scrolled: () => this.placeGhost(),
 			},
 		});
 		this.ghostEl = top.createSpan({ cls: "jet-ghostbox is-hidden" });
@@ -771,21 +786,6 @@ export class JetModal extends Modal {
 		if (host.help) this.help = new HelpControl(this.helpWindow(host.help, body));
 		this.settingsButton();
 
-		this.box.view.scrollDOM.addEventListener("scroll", () => this.placeGhost());
-		// A click in the box gives it the keys again.
-		this.box.view.contentDOM.addEventListener("click", () => {
-			this.help?.release();
-			this.updateAC();
-		});
-		// Any key but the chip's own keeps the chip and unselects it.
-		this.box.view.contentDOM.addEventListener("keydown", (e) => {
-			if ((!this.chipSelected && !this.filterSel) || CHIP_KEYS.has(e.key)) return;
-			this.chipSelected = false;
-			this.filterSel = false;
-			this.hideCard();
-			this.drawScope();
-			this.footer(this.box.text);
-		});
 		this.chipEl.addEventListener("mousedown", (e) => e.preventDefault());
 		x.addEventListener("click", (e) => {
 			e.stopPropagation();
@@ -867,6 +867,8 @@ export class JetModal extends Modal {
 
 	onOpen(): void {
 		this.shown = true;
+		// The window was made in the main document; it may open in a pop-out's.
+		this.box.shownIn(this.modalEl.doc);
 		// Marks in the theme's own highlight colours (some themes pair an opaque highlight with dark text).
 		this.modalEl.setCssProps(themeMark(this.modalEl.doc));
 		this.box.setText(this.initial);

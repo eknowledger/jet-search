@@ -65,9 +65,8 @@
 	outline: none;
 }
 
-/* One line, centred in the row; it scrolls sideways to the caret with no scrollbar, as a text box does. */
+/* One line; it scrolls sideways to the caret with no scrollbar, as a text box does. */
 .jet-in .jet-q .cm-scroller {
-	align-items: center;
 	font-family: inherit;
 	line-height: normal;
 	scrollbar-width: none;
@@ -77,8 +76,11 @@
 	display: none;
 }
 
+/* The whole row's height takes a click, as the input did; the line sits in its middle. */
 .jet-in .jet-q .cm-content {
-	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
 	padding: 0;
 	caret-color: var(--text-normal);
 }

@@ -9,7 +9,13 @@ const make = (placeholder = "Search notes…") => {
 	const box = new SearchBox(parent, {
 		placeholder,
 		attrs: { role: "combobox", "aria-controls": "jet-list", "aria-expanded": "true", "aria-autocomplete": "list" },
-		on: { edited: () => heard.push(`edited:${box.text}`), moved: () => heard.push(`moved:${box.from}`) },
+		on: {
+			edited: () => heard.push(`edited:${box.text}`),
+			moved: () => heard.push(`moved:${box.from}`),
+			keydown: (e) => heard.push(`key:${e.key}`),
+			scrolled: () => heard.push("scrolled"),
+			clicked: () => heard.push("clicked"),
+		},
 	});
 	return { box, heard, parent };
 };
@@ -93,6 +99,69 @@ describe("the search box", () => {
 		// The window's own moves are not heard.
 		box.select(1);
 		expect(heard).toEqual(["moved:3", "moved:5"]);
+	});
+
+	it("hears a move only when the caret, or the selection's start, moved", () => {
+		const { box, heard } = make();
+		box.setText("kitchen tiles");
+		box.select(3);
+		box.view.dispatch({ selection: { anchor: 3, head: 7 }, userEvent: "select.pointer" });
+		box.view.dispatch({ selection: { anchor: 3, head: 9 }, userEvent: "select.pointer" });
+		expect(heard).toEqual([]);
+		box.view.dispatch({ selection: { anchor: 3, head: 1 }, userEvent: "select" });
+		expect(heard).toEqual(["moved:1"]);
+	});
+
+	it("drops line breaks from text the window writes, as an input's value does", () => {
+		const { box } = make();
+		box.setText("kitchen\nreno\r\n");
+		expect(box.text).toBe("kitchenreno");
+		expect(box.from).toBe(11);
+	});
+
+	it("hears the keys that reach it, and its text scrolling", () => {
+		const { box, heard } = make();
+		box.view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
+		box.view.scrollDOM.dispatchEvent(new Event("scroll"));
+		expect(heard).toContain("key:x");
+		expect(heard).toContain("scrolled");
+	});
+
+	it("binds only undo and redo of the history's keys", () => {
+		const { box } = make();
+		// Mod is ⌘ on a Mac and Ctrl elsewhere: whichever the editor reads here.
+		const mac = /Mac/u.test(navigator.platform);
+		const press = (key: string): boolean => {
+			const e = new KeyboardEvent("keydown", {
+				key,
+				metaKey: mac,
+				ctrlKey: !mac,
+				bubbles: true,
+				cancelable: true,
+			});
+			box.view.contentDOM.dispatchEvent(e);
+			return e.defaultPrevented;
+		};
+		typeIn(box, "kitchen");
+		expect(press("u")).toBe(false);
+		expect(box.text).toBe("kitchen");
+		expect(press("z")).toBe(true);
+		expect(box.text).toBe("");
+	});
+
+	it("goes with the window to the document it opens in (a pop-out)", () => {
+		const { box, parent } = make();
+		const other = document.implementation.createHTMLDocument("pop-out");
+		other.body.append(other.adoptNode(parent));
+		box.shownIn(other);
+		expect(box.view.root).toBe(other);
+	});
+
+	it("keeps a phone keyboard's capitals and autocorrect, as a text input has them", () => {
+		const { box } = make();
+		expect(box.view.contentDOM.getAttribute("autocorrect")).toBe("on");
+		expect(box.view.contentDOM.getAttribute("autocapitalize")).toBe("sentences");
+		expect(box.view.contentDOM.getAttribute("spellcheck")).toBe("false");
 	});
 
 	it("keeps one line: a pasted line break is a space, the ones at the end are dropped", () => {

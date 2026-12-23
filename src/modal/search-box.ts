@@ -1,4 +1,4 @@
-import { history, historyKeymap } from "@codemirror/commands";
+import { history, historyKeymap, redo, undo } from "@codemirror/commands";
 import {
 	Annotation,
 	type ChangeSpec,
@@ -15,8 +15,14 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 export type BoxEvents = {
 	/** The text changed by your edit: typing, a paste, a cut, ⌫, undo or redo, an input method. */
 	edited(): void;
-	/** You moved the caret or the selection, by keys or the pointer, and the text stayed. */
+	/** You moved the caret, or the start of a selection, by keys or the pointer; the text stayed. */
 	moved(): void;
+	/** A click in the box. */
+	clicked(): void;
+	/** A key reached the box: a key the window's own keys took never does. */
+	keydown(e: KeyboardEvent): void;
+	/** The text scrolled sideways (a search longer than the box). */
+	scrolled(): void;
 };
 
 export type BoxOptions = {
@@ -41,6 +47,9 @@ const active = StateField.define<string | null>({
 		return v;
 	},
 });
+
+/** Undo and redo only: the history's other keys (the selection's undo) were never the box's. */
+const undoKeys = historyKeymap.filter((b) => b.run === undo || b.run === redo);
 
 /** The text a line break would leave in a one-line box. */
 export const flatten = (text: string): string => text.replace(/[\r\n]+$/u, "").replace(/\r\n|[\r\n]/gu, " ");
@@ -92,12 +101,23 @@ export class SearchBox {
 		this.shownHint = o.placeholder;
 		const extensions: Extension[] = [
 			this.undo.of(history()),
-			keymap.of(historyKeymap),
+			keymap.of(undoKeys),
 			oneLine,
 			active,
 			this.hint.of(hintOf(o.placeholder)),
 			EditorView.editorAttributes.of({ class: "jet-q" }),
-			EditorView.contentAttributes.of({ ...o.attrs, "aria-multiline": "false" }),
+			// The editor turns autocorrect and capitals off for code; a text input has them on a phone's keyboard.
+			EditorView.contentAttributes.of({
+				...o.attrs,
+				"aria-multiline": "false",
+				autocorrect: "on",
+				autocapitalize: "sentences",
+			}),
+			EditorView.domEventObservers({
+				click: () => this.on.clicked(),
+				keydown: (e) => this.on.keydown(e),
+				scroll: () => this.on.scrolled(),
+			}),
 			EditorView.contentAttributes.compute([active], (s): Record<string, string> => {
 				const id = s.field(active);
 				return id === null ? {} : { "aria-activedescendant": id };
@@ -113,9 +133,11 @@ export class SearchBox {
 
 	/** Every update the editor makes; the window hears of yours once it is drawn. */
 	private apply(trs: readonly Transaction[], view: EditorView): void {
+		const was = view.state.selection.main.from;
 		view.update(trs);
 		if (trs.some((t) => t.docChanged && !t.annotation(written))) this.on.edited();
-		else if (trs.some((t) => t.selection && t.isUserEvent("select"))) this.on.moved();
+		else if (view.state.selection.main.from !== was && trs.some((t) => t.selection && t.isUserEvent("select")))
+			this.on.moved();
 	}
 
 	get text(): string {
@@ -132,10 +154,11 @@ export class SearchBox {
 	}
 
 	/**
-	 * The window writes the text, the caret at `caret`. As with an input's value, new text puts the caret at its
-	 * end by default, and the same text leaves it where it is.
+	 * The window writes the text, the caret at `caret`. As with an input's value, line breaks are dropped, new text
+	 * puts the caret at its end by default, and the same text leaves it where it is.
 	 */
-	setText(text: string, caret?: number): void {
+	setText(value: string, caret?: number): void {
+		const text = value.replace(/[\r\n]/gu, "");
 		const now = this.view.state.doc.toString();
 		if (now === text) {
 			if (caret !== undefined) this.select(caret);
@@ -175,8 +198,12 @@ export class SearchBox {
 		this.view.focus();
 	}
 
-	get hasFocus(): boolean {
-		return this.view.hasFocus;
+	/**
+	 * The window opened in `doc`: a pop-out's document, when the window was made in the main one. The editor reads
+	 * the selection and focus from there, and its styles go there.
+	 */
+	shownIn(doc: Document): void {
+		if (this.view.root !== doc) this.view.setRoot(doc);
 	}
 
 	/** The words shown while the box is empty; screen readers name the box by them, as an input's placeholder. */

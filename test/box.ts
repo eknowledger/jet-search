@@ -24,3 +24,14 @@ export const shownBox = (): string | null => {
 	const el = document.querySelector<HTMLElement>(".jet-modal .jet-q");
 	return el ? (EditorView.findFromDOM(el)?.state.doc.toString() ?? null) : null;
 };
+
+/**
+ * Lay the box out as a page would: its row `row` px from the window's edge, its text from `text` px, `px` a
+ * character (happy-dom draws nothing). Marks are placed in the editor's next measure: `measure()` runs it.
+ */
+export const layOut = (m: { box: SearchBox; modalEl: HTMLElement }, row = 100, text = 120, px = 9): void => {
+	const el = m.modalEl.querySelector<HTMLElement>(".jet-in");
+	if (el) el.getBoundingClientRect = () => ({ left: row }) as DOMRect;
+	m.box.view.coordsAtPos = (pos: number) => ({ left: text + px * pos, right: text + px * pos, top: 0, bottom: 20 });
+	m.box.view.measure();
+};

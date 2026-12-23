@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App, type Scope } from "obsidian";
 import { type Filter, filterText, findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
-import { edit } from "./box";
+import { edit, layOut } from "./box";
 
 const PROJECTS: ScopeView = { id: "projects", name: "Projects", kind: "", members: 34 };
 /** "Projects" anywhere in the text is a scope's name. */
@@ -88,6 +88,10 @@ describe("either-or chips in the box", () => {
 		type(m, "kitchen invoice or rec");
 		expect(hint()).toBe("⇥Either invoice or rec");
 		expect(tints()).toBe(1);
+		// Over the `or` where it is drawn (16 characters in), 3 px wider each side.
+		layOut(m);
+		const tint = document.querySelector<HTMLElement>(".jet-tint:not(.is-hidden)");
+		expect([tint?.style.left, tint?.style.width]).toEqual([`${20 + 9 * 16 - 3}px`, `${9 * 2 + 6}px`]);
 		expect(lists.at(-1)).toEqual({ text: "kitchen invoice or rec", filters: [] });
 	});
 

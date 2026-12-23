@@ -50,6 +50,16 @@ const setup = () => {
 		setPreviewOn: () => {},
 		create: (t) => created.push(t),
 		meaning: { available: () => true, questions: () => "both" },
+		explain: {
+			run: () =>
+				Promise.resolve({
+					search: { tone: "ok", head: "", detail: null, tables: [], notes: [], setup: [] },
+					note: null,
+					lines: () => [],
+				}),
+			find: () => [],
+			keep: () => {},
+		},
 		scopes: {
 			typed,
 			card: () => ({ name: "", kind: "", mode: "", rules: [], total: 0, aliases: [] }),
@@ -123,11 +133,17 @@ describe("nothing typed, read from the box's text", () => {
 		expect(lists.at(-1)?.meaning).toMatchObject({ on: true });
 	});
 
-	it("the search's words: spaces only are no word, so the list is the empty state's", () => {
+	it("⌘⇧E: spaces only are nothing to explain, as the list has them; words are", () => {
 		const { m, lists } = setup();
+		const explaining = () => m.modalEl.hasClass("is-explaining");
 		edit(m, "   ");
+		// The list is asked with the text as typed, and lists the empty state.
 		expect(lists.at(-1)?.text).toBe("   ");
-		expect(document.querySelector(".jet-list")?.textContent).toContain("Cobalt");
+		press(m, "e", ["Mod", "Shift"]);
+		expect(explaining()).toBe(false);
+		edit(m, "budget");
+		press(m, "e", ["Mod", "Shift"]);
+		expect(explaining()).toBe(true);
 	});
 
 	it("an Auto scope you undid stays words until the box is empty again (spaces only count as empty)", () => {

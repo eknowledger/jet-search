@@ -8,7 +8,7 @@ import {
 	type ScopeView,
 	type Typed,
 } from "../src/modal/jet-modal";
-import { edit } from "./box";
+import { edit, layOut } from "./box";
 
 const COBALT: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 };
 
@@ -114,6 +114,9 @@ describe("typing a scope in the modal", () => {
 		type(m, "Cobalt world");
 		expect($(".jet-ban")?.textContent).toContain("Search in Cobalt for “world” · 34 notes");
 		expect(shown(".jet-ghostbox")).toBe(true);
+		// Around the name where it is drawn, 5 px wider each side.
+		layOut(m);
+		expect([$(".jet-ghostbox")?.style.left, $(".jet-ghostbox")?.style.width]).toEqual(["15px", `${9 * 6 + 10}px`]);
 		expect(lists.at(-1)).toEqual(["Cobalt world", undefined]);
 		expect($(".jet-hscope")?.textContent).toBe("· everywhere");
 		expect(hints.at(-1)).toEqual({ suggest: "Cobalt" });

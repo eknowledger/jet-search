@@ -161,6 +161,28 @@ describe("filters as chips", () => {
 		expect(lists.at(-1)).toEqual(["", undefined, []]);
 	});
 
+	it("+ Filter writes the key at the end of the box, after a space when the box holds any text", () => {
+		const { host } = fakeHost();
+		const filterButton = () =>
+			[...document.querySelectorAll<HTMLElement>(".jet-fbar .jet-fb")].find((b) => b.textContent === "Filter");
+		for (const [before, after] of [
+			["", "status:"],
+			["  ", "   status:"],
+			["kitchen", "kitchen status:"],
+		] as const) {
+			const m = new JetModal(new App() as never, host);
+			m.open();
+			type(m, before);
+			press(m, "f", ["Mod"]);
+			filterButton()?.click();
+			pick("status");
+			expect(m.box.text).toBe(after);
+			expect(m.box.from).toBe(after.length);
+			m.close();
+			document.body.replaceChildren();
+		}
+	});
+
 	it("closing tells the host its filters (a recent search keeps them)", () => {
 		const { host, closed } = fakeHost();
 		const m = new JetModal(new App() as never, host);
