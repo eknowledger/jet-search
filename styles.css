@@ -93,6 +93,50 @@
 	color: var(--text-faint);
 }
 
+/* A finished filter in the box's text: the chip's own look, sized to the line, and one character to the caret. */
+.jet-in .jet-q .jet-ichip {
+	display: inline-flex;
+	vertical-align: baseline;
+	height: 24px;
+	margin: 0 2px;
+	padding: 0 8px;
+	border-radius: 12px;
+	font-size: 14px;
+	line-height: 22px;
+}
+
+.jet-in .jet-q .jet-ichip .jet-fi {
+	display: inline-flex;
+	color: var(--text-muted);
+	--icon-size: 13px;
+}
+
+.jet-in .jet-q .jet-ichip .jet-fi svg {
+	width: 13px;
+	height: 13px;
+}
+
+/* How the text joins: and/or that join and brackets in the accent, an and/or that may join dotted, a piece being
+   typed tinted, a date that does not read with a red wavy line. */
+.jet-in .jet-q .jet-join,
+.jet-in .jet-q .jet-br {
+	color: var(--text-accent);
+}
+
+.jet-in .jet-q .jet-offer {
+	text-decoration: underline dotted var(--text-muted);
+	text-underline-offset: 3px;
+}
+
+.jet-in .jet-q .jet-typing {
+	color: var(--text-accent);
+}
+
+.jet-in .jet-q .jet-miss {
+	text-decoration: underline wavy var(--text-error);
+	text-underline-offset: 3px;
+}
+
 .jet-status {
 	flex: none;
 	font-size: var(--font-ui-smaller);

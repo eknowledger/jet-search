@@ -1,0 +1,101 @@
+import "./obsidian-mock";
+import { cursorCharLeft, cursorCharRight } from "@codemirror/commands";
+import { describe, expect, it } from "vitest";
+import { selectChip } from "../src/modal/box-chips";
+import { SearchBox } from "../src/modal/search-box";
+import { readerContext } from "../src/query/read";
+
+const ctx = readerContext({ known: (k) => k === "status", scopes: [], scopeJoin: "any" });
+const make = (text = "") => {
+	const box = new SearchBox(document.body.createDiv(), {
+		placeholder: "",
+		attrs: {},
+		on: { edited: () => {}, moved: () => {}, clicked: () => {}, keydown: () => {}, scrolled: () => {} },
+	});
+	box.setReader(ctx);
+	if (text) box.setText(text);
+	return box;
+};
+const chips = (box: SearchBox) =>
+	[...box.view.contentDOM.querySelectorAll<HTMLElement>(".jet-ichip")].map((c) => c.getAttribute("aria-label"));
+const marks = (box: SearchBox, cls: string) =>
+	[...box.view.contentDOM.querySelectorAll(`.${cls}`)].map((c) => c.textContent);
+const keys = (box: SearchBox, text: string) => {
+	for (const ch of text) box.view.dispatch(box.view.state.replaceSelection(ch), { userEvent: "input.type" });
+};
+
+describe("chips in the box's text", () => {
+	it("draws each finished filter as a chip in its place; the text stays as typed", () => {
+		const box = make("kitchen #home status:draft tiles");
+		expect(chips(box)).toEqual(["tagged #home", "status draft"]);
+		expect(box.text).toBe("kitchen #home status:draft tiles");
+	});
+
+	it("a piece being typed is tinted text, not a chip, until it is finished", () => {
+		const box = make();
+		keys(box, "kitchen #ho");
+		expect(chips(box)).toEqual([]);
+		expect(marks(box, "jet-typing")).toEqual(["#ho"]);
+		keys(box, "me ");
+		expect(chips(box)).toEqual(["tagged #home"]);
+		expect(marks(box, "jet-typing")).toEqual([]);
+	});
+
+	it("joiners that join are tinted, an offered one (between plain words only) is dotted, brackets tinted, a miss underlined", () => {
+		const box = make("#home or (tiles and grout) created:past 2024");
+		expect(marks(box, "jet-join")).toEqual(["or", "and"]);
+		expect(marks(box, "jet-br")).toEqual(["(", ")"]);
+		expect(marks(box, "jet-miss")).toEqual(["created:past 2024"]);
+		const plain = make("bread or butter");
+		expect(marks(plain, "jet-offer")).toEqual(["or"]);
+	});
+
+	it("the caret steps over a chip as one character", () => {
+		const box = make("#home tiles");
+		box.select(5);
+		cursorCharLeft(box.view);
+		expect(box.from).toBe(0);
+		cursorCharRight(box.view);
+		expect(box.from).toBe(5);
+	});
+
+	it("says icons by default, the key only where the icon cannot tell; or the key in words", () => {
+		const box = make("#home status:draft");
+		const parts = () =>
+			[...box.view.contentDOM.querySelectorAll(".jet-ichip")].map((c) =>
+				[...c.querySelectorAll(".jet-fh, .jet-fv")].map((x) => x.textContent).join(" "),
+			);
+		expect(parts()).toEqual(["#home", "status draft"]);
+		expect(box.view.contentDOM.querySelectorAll(".jet-ichip .jet-fi")).toHaveLength(2);
+		box.setFace("text");
+		expect(parts()).toEqual(["tagged #home", "status draft"]);
+		expect(box.view.contentDOM.querySelectorAll(".jet-ichip .jet-fi")).toHaveLength(0);
+	});
+
+	it("is read out as its phrase, its parts hidden", () => {
+		const box = make("#home");
+		const c = box.view.contentDOM.querySelector(".jet-ichip");
+		expect(c?.getAttribute("role")).toBe("img");
+		expect([...(c?.children ?? [])].every((x) => x.getAttribute("aria-hidden") === "true")).toBe(true);
+	});
+
+	it("a selected chip is drawn selected, and lets go when the text changes", () => {
+		const box = make("#home tiles");
+		box.view.dispatch({ effects: selectChip.of(0) });
+		expect(box.view.contentDOM.querySelector(".jet-ichip.is-selected")).not.toBeNull();
+		keys(box, "x");
+		expect(box.view.contentDOM.querySelector(".jet-ichip.is-selected")).toBeNull();
+	});
+
+	it("draws the same chips however the text came: typed, pasted or written", () => {
+		const text = "kitchen status:draft or #home (tiles and grout) created:2026 ";
+		const a = make();
+		keys(a, text);
+		const b = make();
+		b.view.dispatch(b.view.state.replaceSelection(text), { userEvent: "input.paste" });
+		const c = make(text);
+		expect(chips(a)).toEqual(chips(c));
+		expect(chips(b)).toEqual(chips(c));
+		expect(chips(c)).toEqual(["status draft", "tagged #home", "created 2026"]);
+	});
+});

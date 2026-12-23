@@ -34,7 +34,7 @@ export type Say = Term | { t: "and" | "or"; items: Say[] };
  */
 export type Readout = { must: Say[]; ranked: Term[]; whole: boolean };
 
-const termOf = (r: Reading): Term => {
+export const termOf = (r: Reading): Term => {
 	if (r.t === "scope")
 		return { t: "term", kind: "scope", key: "in", value: r.scopes[0]?.name ?? "", keyOnIcon: false };
 	const f = r.filter;

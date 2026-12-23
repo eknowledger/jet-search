@@ -1,6 +1,5 @@
 import { history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import {
-	Annotation,
 	type ChangeSpec,
 	Compartment,
 	EditorState,
@@ -12,7 +11,8 @@ import {
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import type { ReaderContext } from "../query/read";
 import type { Read } from "../query/types";
-import { boxReading, finishPiece, setReader } from "./box-read";
+import { boxChips, type ChipFace, setFace } from "./box-chips";
+import { finishPiece, reading, setReader, written } from "./box-read";
 
 /** What the window hears from the box. */
 export type BoxEvents = {
@@ -37,12 +37,6 @@ export type BoxOptions = {
 
 /** A place in the box, from the left edge of the box's parent. */
 export type Span = { left: number; width: number };
-
-/** Text the window wrote, as a script sets an input's value: no edit is heard, and undo starts again from it. */
-const written = Annotation.define<true>();
-
-/** What the box's text reads as: the window's own text is finished at once. */
-const reading = boxReading((tr) => !!tr.annotation(written));
 
 /** The row the list has selected, which the box names for screen readers (null: none). */
 const setActive = StateEffect.define<string | null>();
@@ -147,6 +141,7 @@ export class SearchBox {
 			oneLine,
 			active,
 			reading,
+			boxChips,
 			this.hint.of(hintOf(o.placeholder)),
 			EditorView.editorAttributes.of({ class: "jet-q" }),
 			// The editor turns autocorrect and capitals off for code; a text input has them on a phone's keyboard.
@@ -245,6 +240,11 @@ export class SearchBox {
 	/** What the reader knows: your keys and the settings (null: the box is plain text). */
 	setReader(ctx: ReaderContext | null): void {
 		this.view.dispatch({ effects: setReader.of(ctx) });
+	}
+
+	/** How chips say what they keep: icons, or the key in words. */
+	setFace(f: ChipFace): void {
+		this.view.dispatch({ effects: setFace.of(f) });
 	}
 
 	/** The piece being typed is finished where the caret is: ↵, or the window losing focus. */
