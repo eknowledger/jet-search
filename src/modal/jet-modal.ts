@@ -2758,9 +2758,10 @@ export class JetModal extends Modal {
 		this.footer(this.box.text);
 	}
 
+	/** Jet closes first, so nothing of its closing (Obsidian giving the keys back) reaches What's new. */
 	private openWhatsNew(): void {
-		this.host.whatsNew?.("open");
 		this.close();
+		this.host.whatsNew?.("open");
 	}
 
 	/** Something else takes the keys (a chip, a filter, Explain): a chosen row goes back to the first result. */

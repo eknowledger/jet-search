@@ -233,8 +233,16 @@ describe("What's new: the row at the top of Jet's list", () => {
 		expect($(".jet-row.is-selected")).toBeNull();
 		expect(m.box.view.contentDOM.getAttribute("aria-activedescendant")).toBe(row?.id);
 		expect(footer()).toContain("What's new");
+		// Jet is gone before What's new opens, so nothing of Jet's closing moves the keys out of What's new.
+		let jetThere: boolean | null = null;
+		const open = host.whatsNew;
+		host.whatsNew = (what) => {
+			jetThere = m.modalEl.isConnected;
+			open?.(what);
+		};
 		press(m, "Enter");
 		expect(offer).toEqual(["open"]);
+		expect(jetThere).toBe(false);
 		expect(opened).toEqual([]);
 		expect(m.modalEl.isConnected).toBe(false);
 	});
