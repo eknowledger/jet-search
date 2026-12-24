@@ -11,6 +11,7 @@ import { hasWords, narrows, wireChips } from "../src/filters/either";
 import { choiceFilters, choiceWords, type Filter } from "../src/filters/filter";
 import { chipWire, type NoteLookups } from "../src/query/chip-notes";
 import { eitherOf, hostPlan, type HostQuery } from "../src/query/host-query";
+import { planOf as windowPlan } from "../src/query/plan";
 import type { Node } from "../src/query/types";
 import { unionOf } from "../src/scopes/where";
 import { read } from "./query-fixture";
@@ -44,16 +45,23 @@ const intersect = (sets: ReadonlyArray<ReadonlySet<string>>): ReadonlySet<string
 };
 
 /** Today's either-or search, as the window runs it: chips of filters narrow, chips with words go to the worker. */
-const today = (e: JetEngine, look: NoteLookups, text: string, filters: readonly Filter[]): Hit[] => {
+const today = (
+	e: JetEngine,
+	look: NoteLookups,
+	text: string,
+	filters: readonly Filter[],
+	where?: { ids: string[]; all: boolean },
+): Hit[] => {
+	const one = (f: Filter): ReadonlySet<string> => (f.kind === "scope" ? unionOf(f.ids, look.members) : look.notes(f));
 	const notes = (f: Filter): ReadonlySet<string> =>
 		f.kind === "either"
 			? new Set(
-					f.choices.flatMap((c) =>
-						choiceWords(c) ? [] : [...(intersect(choiceFilters(c).map(look.notes)) ?? [])],
-					),
+					f.choices.flatMap((c) => (choiceWords(c) ? [] : [...(intersect(choiceFilters(c).map(one)) ?? [])])),
 				)
-			: look.notes(f);
-	const narrowed = intersect(filters.filter(narrows).map(notes));
+			: one(f);
+	const scoped = where && where.ids.map(look.members);
+	const inScope = scoped && (where.all ? intersect(scoped) : new Set(scoped.flatMap((s) => [...s])));
+	const narrowed = intersect([...filters.filter(narrows).map(notes), ...(inScope ? [inScope] : [])]);
 	const { q, sets } = withEitherPaths(parseQuery(text), wireChips(filters.filter(hasWords), notes));
 	return e.query(q, { limit: 500, now: 0, sets, ...(narrowed ? { allow: (p) => narrowed.has(p) } : {}) }).hits;
 };
@@ -195,6 +203,33 @@ describe("random searches through the engine", () => {
 					: [...(x.allow ?? samples.map((s) => s.path))];
 				if (JSON.stringify([...got].sort()) !== JSON.stringify([...want].sort()))
 					bad.push(`${text}: got ${[...got].sort().join(" ")}; want ${want.join(" ")}`);
+				ran++;
+			}
+		}
+		expect(bad).toEqual([]);
+		expect(ran).toBeGreaterThan(300);
+	});
+});
+
+describe("the window's search with scopes: where it runs, and a scope in a choice as a filter", () => {
+	it("finds the same notes, in the same order, as full boolean search", () => {
+		const next = rng(0x5c0be);
+		const bad: string[] = [];
+		let ran = 0;
+		for (let v = 0; v < 6; v++) {
+			const samples = randomSamples(next);
+			const e = build(samples);
+			const look = lookups(samples);
+			for (let k = 0; k < 60; k++) {
+				const text = expr(next, 3);
+				const r = read(text);
+				const p = hostPlan(r);
+				const w = windowPlan(r, (f) => f);
+				if (p.t !== "query" || w.t !== "query") continue;
+				const via = today(e, look, w.text, w.filters, w.where).map((h) => h.path);
+				const want = boolean(e, look, p.query).hits.map((h) => h.path);
+				if (JSON.stringify(via) !== JSON.stringify(want))
+					bad.push(`${text}: ${via.join(" ")} | ${want.join(" ")}`);
 				ran++;
 			}
 		}

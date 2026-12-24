@@ -10,6 +10,7 @@ import type { NoteFacts } from "../scopes/members";
 import { fold } from "../scopes/names";
 import { type KindWant, parseExt, parseKind } from "../files/ui/kinds";
 import { readWhen, type Span, spanOf, whenLabel } from "./dates";
+import { scopeText } from "../query/scope-text";
 
 export type Filter =
 	| { kind: "prop"; key: string; value: string; target?: string }
@@ -34,7 +35,12 @@ export type Filter =
 	 * An either-or chip (`invoice or receipt`, `#home or budget`): notes with any of its choices. Made with ⇥
 	 * from text with `or` between its terms; its words are searched as words, its filters keep their notes.
 	 */
-	| { kind: "either"; choices: Choice[] };
+	| { kind: "either"; choices: Choice[] }
+	/**
+	 * A scope as one choice of an either-or chip (`(in:Health or #home)`): the notes in any of its scopes (several
+	 * share its name). Only ever inside a chip, as the search runs it; never saved, offered or typed alone.
+	 */
+	| { kind: "scope"; ids: string[]; name: string };
 
 /**
  * One choice of an either-or chip: a word or a quoted phrase as typed (several words: all of them), a finished
@@ -230,6 +236,8 @@ export const filterText = (f: Filter): string => {
 			return `ext:${f.value}`;
 		case "either":
 			return `(${f.choices.map(choiceText).join(" or ")})`;
+		case "scope":
+			return scopeText({ name: f.name, kind: "" });
 	}
 };
 
@@ -281,6 +289,8 @@ export const filterLabel = (f: Filter): [head: string, value: string] => {
 			return ["ext", f.value];
 		case "either":
 			return ["", f.choices.map(choiceLabel).join(" or ")];
+		case "scope":
+			return ["in", f.name];
 	}
 };
 
@@ -359,6 +369,9 @@ export const passes = (f: Filter, n: FilterFacts, now: number, weekStart = 0): b
 			return f.value === "note";
 		case "ext":
 			return f.value === "md";
+		// A scope's notes are the scopes keeper's, not facts of the note: `FilterSets` gives them.
+		case "scope":
+			return false;
 		// By its filters only: whether a note has a word is the index's to say.
 		case "either":
 			return f.choices.some(

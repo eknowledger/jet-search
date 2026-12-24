@@ -4,9 +4,12 @@
  */
 import { beside } from "./joins";
 import { type ReaderContext, readSearch } from "./read";
+import { scopeText } from "./scope-text";
 import { explicitAt } from "./scopes";
 import { tokenize } from "./tokens";
 import type { Node, Read, Token } from "./types";
+
+export { scopeText };
 
 /** Replace `from`–`to` with `insert`. */
 export type Edit = { from: number; to: number; insert: string };
@@ -114,16 +117,6 @@ export const filtersOnly = (r: Read): string => {
 	if (t.t === "or" && !hasPiece(t)) return written(r.text, { t: "group", e: t });
 	const parts = (t.t === "and" ? t.all : [t]).filter((n) => n.t !== "word");
 	return written(r.text, { t: "and", all: parts });
-};
-
-/**
- * A scope as Jet writes it: `in:` and its own name, in quotes when the name holds a space, a quote, a bracket or a
- * colon (a quote in a name is dropped), or when `closed` says the words after it must not be read as part of it.
- * `shared`: another scope has its name, so it is written `"Name Kind"`, which names this one alone.
- */
-export const scopeText = (s: { name: string; kind: string }, shared = false, closed = false): string => {
-	const name = (shared && s.kind ? `${s.name} ${s.kind}` : s.name).replace(/"/gu, "").trim();
-	return closed || /[\s():]/u.test(name) ? `in:"${name}"` : `in:${name}`;
 };
 
 /** The edits applied in order of place: each `from`–`to` is in the text before any of them. */

@@ -127,9 +127,15 @@ export const hostPlan = (r: Read): HostPlan => {
 
 	// Scopes all side by side, each on its own (all of them), or one choice of several (any of them). Several
 	// groups: each scope on its own is kept as before, and each group of any is a chip of its scopes.
-	const ones = scopes.flatMap((s) => ("one" in s ? [s.one] : []));
+	let ones = scopes.flatMap((s) => ("one" in s ? [s.one] : []));
 	const anys = scopes.flatMap((s) => ("any" in s ? [s.any] : []));
 	const today = anys.length === 0 || (anys.length === 1 && scopes.length === 1);
+	// Each in all of them: a piece that names several scopes (they share its name) is any of those, a chip of its
+	// own, so the scopes all of which a note must be in are each one scope.
+	if (today && !anys[0] && ones.length > 1) {
+		for (const one of ones) if (one.length > 1) chips.push([{ words: [], filters: [], scopes: [one] }]);
+		ones = ones.filter((one) => one.length === 1);
+	}
 	const scopeList = today && anys[0] ? anys[0] : ones;
 	if (!today) for (const any of anys) chips.push(any.map((s) => ({ words: [], filters: [], scopes: [s] })));
 	const scopeAll = ones.length > 1;
@@ -144,17 +150,24 @@ export const hostPlan = (r: Read): HostPlan => {
 	return { t: "query", query: { text, scopes: scopeList, scopeAll, filters, chips } };
 };
 
+/** A scope piece as a filter of a choice: the notes in any of its scopes (several share its name). */
+const scopeFilter = (s: readonly ScopeName[]): Filter => ({
+	kind: "scope",
+	ids: s.map((x) => x.id),
+	name: s[0]?.name ?? "",
+});
+
 const choiceOf = (c: HostChoice): Choice => {
 	const words = c.words.join(" ");
-	const [only, ...more] = c.filters;
+	const fs = [...c.filters, ...c.scopes.map(scopeFilter)];
+	const [only, ...more] = fs;
 	if (!only) return { text: words };
 	if (!words && !more.length) return { filter: only };
-	return { all: [...c.filters], ...(words ? { words } : {}) };
+	return { all: fs, ...(words ? { words } : {}) };
 };
 
 /**
- * A chip as the host's either-or filter takes it: a choice of words, of one filter, or of filters with words.
- * Null for a chip with a scope among its choices, which the host does not take as a filter.
+ * A chip as the host's either-or filter takes it: a choice of words, of one filter, or of filters with words; a
+ * scope among a choice's filters as a filter of its own kind.
  */
-export const eitherOf = (chip: Chip): Filter | null =>
-	chip.some((c) => c.scopes.length) ? null : { kind: "either", choices: chip.map(choiceOf) };
+export const eitherOf = (chip: Chip): Filter => ({ kind: "either", choices: chip.map(choiceOf) });

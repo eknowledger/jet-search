@@ -50,7 +50,7 @@ import { type BoxEvents, BoxKeeper, type SearchBox } from "./search-box";
 import { type ReaderContext, readerContext } from "../query/read";
 import { beside } from "../query/joins";
 import type { Read, Token } from "../query/types";
-import { eitherOf, hostPlan } from "../query/host-query";
+import { type Plan, planOf } from "../query/plan";
 import { adding, filtersOnly, removing, replacing } from "../query/edit";
 import { type TabFacts, tabRow } from "./tab-order";
 import { dateFixOf, readout, searchWords } from "../query/readout";
@@ -4150,39 +4150,4 @@ const offeredScopes = (t: Typed, r: Read | null): Typed => {
 		// The tinted joining word: the pair's, else the one before the name.
 		...(op && (pair ? both : name) ? { op } : {}),
 	};
-};
-
-/**
- * The search a reading of the box runs: its words to rank by and its filters (each either-or chip one of them),
- * or why it does not run (a choice it cannot search, more choices than it holds). A miss does not stop it: the
- * line says it, and its words are searched.
- */
-type Plan = { t: "query"; text: string; filters: Filter[] } | { t: "stop"; says: string; detail?: string };
-
-const planOf = (r: Read, resolve: (f: Filter) => Filter): Plan => {
-	const p = hostPlan(r);
-	switch (p.t) {
-		case "query": {
-			const chips = p.query.chips.map(eitherOf).filter((c): c is Filter => !!c);
-			return { t: "query", text: p.query.text, filters: [...p.query.filters, ...chips].map(resolve) };
-		}
-		case "too-many":
-			return {
-				t: "stop",
-				says: "Too many choices to search at once",
-				detail: "Take a few words or choices out, or join fewer with or",
-			};
-		case "unsupported":
-			return p.why === "left-out word in a choice"
-				? {
-						t: "stop",
-						says: "A left-out word can't be one of the choices",
-						detail: "Put it beside the brackets: -draft (invoice or receipt)",
-					}
-				: {
-						t: "stop",
-						says: "Title only can't be one of the choices",
-						detail: "Put title:only beside the brackets",
-					};
-	}
 };

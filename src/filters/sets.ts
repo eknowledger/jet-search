@@ -18,6 +18,7 @@ import {
 } from "./filter";
 import { type Clock, dayOf, type Span } from "./dates";
 import { fold } from "../scopes/names";
+import { unionOf } from "../scopes/where";
 
 /** Now, and the first day of the week in Obsidian's language setting. */
 export const obsidianClock: Clock = {
@@ -39,6 +40,8 @@ export class FilterSets {
 	constructor(
 		private readonly app: App,
 		readonly clock: Clock = obsidianClock,
+		/** A scope's members (the scopes keeper's), for a scope that is one choice of an either-or chip. */
+		private readonly scopes?: { ensure(): void; membersOf(id: string): ReadonlySet<string> },
 	) {}
 
 	/** The vault changed: sets and keys are worked out again when next asked. */
@@ -108,6 +111,13 @@ export class FilterSets {
 				for (const p of first ?? []) if (rest.every((r) => r.has(p))) out.add(p);
 			}
 			return out;
+		}
+		// A scope's notes: any of its scopes', kept up to date by the scopes keeper (not kept here).
+		if (f.kind === "scope") {
+			const sc = this.scopes;
+			if (!sc) return new Set();
+			sc.ensure();
+			return unionOf(f.ids, (id) => sc.membersOf(id));
 		}
 		if (isWhen(f)) return this.dated(f, now);
 		// A window's notes change with the clock too: its key holds the hour.
