@@ -364,7 +364,12 @@ export class SearchBox {
 		return ctx ? readSearch(text, ctx) : null;
 	}
 
-	/** What the reader knows: your keys and the settings (null: the box is plain text). */
+	/** What the reader knows now: your keys, the scopes and the settings (null: the box is plain text). */
+	get reader(): ReaderContext | null {
+		return this.view.state.field(reading).ctx;
+	}
+
+	/** What the reader knows: your keys, the scopes and the settings (null: the box is plain text). */
 	setReader(ctx: ReaderContext | null): void {
 		// The same context, as each opening gives it: nothing to read again.
 		if (this.view.state.field(reading).ctx === ctx) return;
@@ -464,19 +469,28 @@ export class SearchBox {
 	}
 
 	/**
-	 * An edit the window makes: a button, the value list, a chip's ×, a recent search. It is an undo step as your
-	 * edits are, its pieces are finished at once, and it is not heard as typing (the window searches itself). The
-	 * caret goes to `caret`, or to the end of what was written; `open`: the piece there is still being typed (a key
-	 * whose values come next).
+	 * An edit the window makes: a button, the value list, a chip's ×, a recent search, ⇥ on a scope's name. It is an
+	 * undo step as your edits are, its pieces are finished at once, and it is not heard as typing (the window
+	 * searches itself). The caret goes to `caret`, or to the end of what was written (a list of edits: where the text
+	 * moved it); `open`: the piece there is still being typed (a key whose values come next).
 	 */
-	edit(e: Edit, caret?: number, open = false): void {
-		const insert = e.insert.replace(/[\r\n]/gu, "");
+	edit(e: Edit | readonly Edit[], caret?: number, open = false): void {
+		// Several edits (a list), each in the places of the text before any of them, are one change and one undo
+		// step; the caret moves with the text unless it is given.
+		const list: readonly Edit[] = Array.isArray(e) ? e : [e as Edit];
+		if (!list.length) return;
+		const state = this.view.state;
+		const changes = state.changes(list.map((x) => ({ ...x, insert: x.insert.replace(/[\r\n]/gu, "") })));
+		const one = Array.isArray(e) ? null : (e as Edit);
 		const at = Math.min(
-			caret ?? e.from + insert.length,
-			this.view.state.doc.length - (e.to - e.from) + insert.length,
+			caret ??
+				(one
+					? one.from + one.insert.replace(/[\r\n]/gu, "").length
+					: changes.mapPos(state.selection.main.head, 1)),
+			changes.newLength,
 		);
 		this.view.dispatch({
-			changes: { from: e.from, to: e.to, insert },
+			changes,
 			selection: { anchor: at },
 			scrollIntoView: true,
 			annotations: [byJet.of(true), isolateHistory.of("full")],

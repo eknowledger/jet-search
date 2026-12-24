@@ -3,6 +3,7 @@
  * the code as it is.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readSearch } from "../src/query/read";
 import { App, TFile } from "obsidian";
 import JetSearchPlugin from "../src/main";
 import { frecency, normalizeData } from "../src/data";
@@ -64,13 +65,20 @@ describe("scopes edited in settings reach typing (withModes cache)", () => {
 			settings: { scopeMode: "suggest" },
 			scopes: [folderScope("Alpha")],
 		});
-		const host = (plugin as unknown as { host: { scopes: NonNullable<ModalHost["scopes"]> } }).host;
-		// The modal was used once (the resolved list is cached)…
-		expect(host.scopes.typed("@Alpha ").applied?.scope.name).toBe("Alpha");
+		const host = (plugin as unknown as { host: { filters: NonNullable<ModalHost["filters"]> } }).host;
+		// The scope the box reads `@name` as, with the reader the host gives it at an opening.
+		const named = (text: string): string | undefined => {
+			const ctx = host.filters.reader?.();
+			const t = ctx ? readSearch(text, ctx).tokens[0] : undefined;
+			return t?.t === "piece" && t.read.t === "scope" ? t.read.scopes[0]?.name : undefined;
+		};
+		// The modal was used once (the reader is kept)…
+		expect(named("@Alpha ")).toBe("Alpha");
 		// …then the scope is renamed in settings.
 		rename(tab, "Alpha", "Beta");
 		expect(plugin.data.scopes[0]?.name).toBe("Beta");
-		expect(host.scopes.typed("@Beta ").applied?.scope.name).toBe("Beta");
+		expect(named("@Beta ")).toBe("Beta");
+		expect(named("@Alpha ")).toBeUndefined();
 	});
 
 	it("deleting one scope and adding another (same count, same modes) does not keep the deleted one", () => {

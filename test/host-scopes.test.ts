@@ -8,6 +8,13 @@ import type { Entry } from "../src/modal/jet-modal";
 import type { Rule, Scope } from "../src/scopes/model";
 import type { Search } from "../src/search";
 import type { Explainer, ExplainRequest } from "../src/explain/explainer";
+import { type ReaderContext, readSearch } from "../src/query/read";
+
+/** The tokens the box reads, short: a scope piece as `in Name`, a word as typed. */
+const tokensOf = (text: string, ctx: ReaderContext): string[] =>
+	readSearch(text, ctx).tokens.map((t) =>
+		t.t === "piece" && t.read.t === "scope" ? `in ${t.read.scopes[0]?.name ?? ""}` : text.slice(t.from, t.to),
+	);
 
 const COBALT: Scope = {
 	id: "cobalt",
@@ -77,14 +84,22 @@ describe("the host's scopes", () => {
 		expect(setup([]).host.scopes).toBeUndefined();
 	});
 
-	it("tells the modal what the text says, with the scope's size known for the banner", () => {
-		const { host, ensured } = setup();
-		const t = host.scopes?.typed("  Cobalt world");
-		expect(t?.suggest).toMatchObject({ scope: { id: "cobalt", name: "Cobalt", members: 3 }, rest: "world", at: 2 });
-		expect(ensured()).toBe(1);
-		expect(host.scopes?.typed("Cobalt")?.hint?.id).toBe("cobalt");
-		expect(host.scopes?.typed("@cob world")?.applied).toMatchObject({ text: "world", complete: true });
-		expect(host.scopes?.typed("garden")).toEqual({});
+	it("gives the box a reader with the scopes in their modes, kept while they and the join stay", () => {
+		const { host, data, ensured } = setup();
+		const ctx = host.filters?.reader?.();
+		if (!ctx) throw new Error("no reader");
+		const r = readSearch("  Cobalt world", ctx);
+		expect(r.suggest.map((x) => [x.from, x.to, x.scopes.map((s) => s.id)])).toEqual([[2, 8, ["cobalt"]]]);
+		expect(tokensOf("@cob world", ctx)).toEqual(["in Cobalt", "world"]);
+		expect(tokensOf("garden", ctx)).toEqual(["garden"]);
+		// Nothing is counted to read the text.
+		expect(ensured()).toBe(0);
+		// The same context at the next opening; another once the join setting or a scope changes.
+		expect(host.filters?.reader?.()).toBe(ctx);
+		data.settings.scopeJoin = "all";
+		const all = host.filters?.reader?.();
+		expect(all).not.toBe(ctx);
+		expect(all?.scopeJoin).toBe("all");
 	});
 
 	it("the card: each rule in words with its count, the total and the aliases", () => {
@@ -121,12 +136,17 @@ describe("the host's scopes", () => {
 	it("hints follow the scope state", () => {
 		const { host } = setup();
 		expect(host.hints("Cobalt world", { suggest: "Cobalt" })[0]).toEqual(["⇥", "Search in Cobalt"]);
-		expect(host.hints("Cobalt", { hint: "Cobalt" })[0]).toEqual(["⇥", "Search in Cobalt"]);
-		expect(host.hints("world", { chip: "Cobalt" }).map((h) => h[0])).toContain("⌫");
+		// The chip is in the text: ⌫ after the words takes a letter, not the scope.
+		expect(host.hints("world", { chip: "Cobalt" }).map((h) => h[0])).not.toContain("⌫");
+		expect(host.hints("world", { chip: "Cobalt" })).toContainEqual(["⇧↵", "Create in Cobalt"]);
 		expect(host.hints("", { chip: "Cobalt" })).toContainEqual(["Esc", "Clear"]);
 		expect(host.hints("world", { chip: "Cobalt", selected: true })[0]).toEqual([
 			"⌫",
 			"Remove Cobalt (it returns as text)",
+		]);
+		expect(host.hints("", { chip: "Cobalt", selected: true, auto: true })).toEqual([
+			["⌫", "Keep as a word"],
+			["↵", "Open"],
 		]);
 	});
 
@@ -145,27 +165,29 @@ describe("the host's scopes", () => {
 		expect(edited).toEqual(["cobalt"]);
 	});
 
-	it("Auto applies for the name or an alias in any casing, measured or not, common or not", () => {
+	it("Auto reads the name or an alias in any casing as the scope, measured or not, common or not", () => {
 		const bridge: Scope = { ...COBALT, id: "bridge", name: "Moonbridge", aliases: ["mb"], mode: "auto" };
 		const { host, amb } = setup([bridge, STUDIO]);
-		expect(host.scopes?.typed("moonbridge invoices")?.auto).toBe(true);
-		expect(host.scopes?.typed("Moonbridge invoices")?.auto).toBe(true);
-		expect(host.scopes?.typed("MB invoices")?.auto).toBe(true);
-		expect(host.scopes?.typed("mb")?.auto).toBe(true);
+		const ctx = host.filters?.reader?.();
+		if (!ctx) throw new Error("no reader");
+		expect(tokensOf("moonbridge invoices", ctx)).toEqual(["in Moonbridge", "invoices"]);
+		expect(tokensOf("Moonbridge invoices", ctx)).toEqual(["in Moonbridge", "invoices"]);
+		expect(tokensOf("MB invoices", ctx)).toEqual(["in Moonbridge", "invoices"]);
 		amb.set("bridge", 9);
-		expect(host.scopes?.typed("mb invoices")?.auto).toBe(true);
-		expect(host.scopes?.typed("Amber Studio invoices")?.auto).toBeUndefined();
+		expect(tokensOf("mb invoices", ctx)).toEqual(["in Moonbridge", "invoices"]);
+		expect(tokensOf("Amber Studio invoices", ctx)).toEqual(["Amber", "Studio", "invoices"]);
 	});
 
-	it("scopes of one name are listed biggest first, and never apply by themselves", () => {
+	it("scopes of one name: the name is any of them, never the biggest", () => {
 		const small: Scope = { ...COBALT, id: "c2", kind: "Areas", mode: "auto" };
-		const { host, amb } = setup([small, { ...COBALT, mode: "auto" }]);
-		amb.set("cobalt", 0);
-		amb.set("c2", 0);
-		const t = host.scopes?.typed("Cobalt world");
-		expect(t?.suggest?.scope.id).toBe("cobalt");
-		expect(t?.suggest?.others.map((o) => o.id)).toEqual(["c2"]);
-		expect(t?.auto).toBeUndefined();
+		const { host } = setup([small, { ...COBALT, mode: "auto" }]);
+		const ctx = host.filters?.reader?.();
+		if (!ctx) throw new Error("no reader");
+		const t = readSearch("Cobalt world", ctx).tokens[0];
+		expect(t?.t === "piece" && t.read.t === "scope" ? t.read.scopes.map((s) => s.id) : null).toEqual([
+			"c2",
+			"cobalt",
+		]);
 	});
 
 	it("creates a note in the chip's scope: its folder, its property filled in", async () => {

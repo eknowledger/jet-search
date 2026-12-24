@@ -2,10 +2,16 @@ import { undo } from "@codemirror/commands";
 import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
 import { type Entry, JetModal, type ModalHost, type ScopeView } from "../src/modal/jet-modal";
+import { readerContext } from "../src/query/read";
 import { edit } from "./box";
 
 const COBALT: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 };
 const OKR: ScopeView = { id: "okr", name: "OKR", kind: "Areas", members: 92 };
+const READER = readerContext({
+	known: () => false,
+	scopes: [COBALT, OKR].map((v) => ({ id: v.id, name: v.name, aliases: [], kind: v.kind, mode: "suggest" as const })),
+	scopeJoin: "any",
+});
 
 const fakeHost = (restore: ReturnType<NonNullable<ModalHost["restore"]>> = null) => {
 	const lists: Array<[string, string | undefined, number]> = [];
@@ -50,9 +56,9 @@ const fakeHost = (restore: ReturnType<NonNullable<ModalHost["restore"]>> = null)
 			complete: () => null,
 			fix: () => null,
 			preview: () => [],
+			reader: () => READER,
 		},
 		scopes: {
-			typed: () => ({}),
 			card: () => ({ name: "", kind: "", mode: "", rules: [], total: 0, aliases: [] }),
 			edit: () => {},
 		},
@@ -75,6 +81,8 @@ describe("the empty state with scopes; persisted filters", () => {
 			.last.items;
 		expect(items.map((i) => i.title)).toEqual(["Cobalt · [Projects] (34)", "OKR · [Areas] (92)"]);
 		items[1]?.click?.();
+		// Written into the box, a chip.
+		expect(m.box.text).toBe("in:OKR ");
 		expect(lists.at(-1)).toEqual(["", "okr", 0]);
 	});
 
@@ -115,10 +123,10 @@ describe("the empty state with scopes; persisted filters", () => {
 		const m = new JetModal(new App() as never, host);
 		m.open();
 		expect(lists.at(-1)).toEqual(["", "cobalt", 1]);
-		expect($(".jet-chip")?.hasClass("is-pinned")).toBe(true);
-		// The kept filter is written into the box, a chip drawn pinned.
-		expect(m.box.text).toBe("edited:7d ");
-		expect($(".jet-q .jet-ichip")?.hasClass("is-pinned")).toBe(true);
+		// The kept scope and filter are written into the box, each a chip drawn pinned.
+		expect(m.box.text).toBe("in:Cobalt edited:7d ");
+		const pins = [...document.querySelectorAll(".jet-q .jet-ichip")].map((c) => c.hasClass("is-pinned"));
+		expect(pins).toEqual([true, true]);
 		press(m, "Escape");
 		expect($(".jet-q .jet-ichip")).toBeNull();
 	});

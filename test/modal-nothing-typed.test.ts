@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App, type Scope } from "obsidian";
-import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
+import { type Entry, JetModal, type ModalHost, type ScopeView } from "../src/modal/jet-modal";
+import { readerContext } from "../src/query/read";
 import { edit } from "./box";
 
 // Each place the window asks whether anything is typed, with the box empty, holding only spaces, and holding
@@ -10,13 +11,14 @@ const COBALT: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", memb
 const BRIDGE: ScopeView = { id: "bridge", name: "Moonbridge", kind: "Projects", members: 4 };
 
 /** Moonbridge is on Auto: its name and a space make it the scope. */
-const typed = (text: string): Typed => {
-	const p = /^(moonbridge)(\s+(\S.*))?\s*$/i.exec(text);
-	if (!p) return {};
-	return p[3]
-		? { suggest: { scope: BRIDGE, others: [], name: p[1] ?? "", rest: p[3].trim(), at: 0 }, auto: true }
-		: { hint: BRIDGE, auto: true };
-};
+const READER = readerContext({
+	known: () => false,
+	scopes: [
+		{ id: COBALT.id, name: COBALT.name, aliases: [], kind: COBALT.kind, mode: "suggest" },
+		{ id: BRIDGE.id, name: BRIDGE.name, aliases: [], kind: BRIDGE.kind, mode: "auto" },
+	],
+	scopeJoin: "any",
+});
 
 const item = (path: string): Entry => ({
 	type: "item",
@@ -61,9 +63,19 @@ const setup = () => {
 			keep: () => {},
 		},
 		scopes: {
-			typed,
 			card: () => ({ name: "", kind: "", mode: "", rules: [], total: 0, aliases: [] }),
 			edit: () => {},
+		},
+		filters: {
+			find: () => [],
+			values: () => [],
+			tags: () => [],
+			keys: () => [],
+			scopes: () => [COBALT, BRIDGE],
+			complete: () => null,
+			fix: () => null,
+			preview: () => [],
+			reader: () => READER,
 		},
 	};
 	const m = new JetModal(new App() as never, host);
@@ -73,9 +85,10 @@ const setup = () => {
 
 const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] = []) =>
 	(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press(key, mods);
+/** The first scope chip in the box: its scope's name. */
 const chip = (m: JetModal): string | null => {
-	const c = m.modalEl.querySelector(".jet-in .jet-chip:not(.is-hidden) .jet-chl");
-	return c ? (c.textContent ?? "") : null;
+	const c = m.modalEl.querySelector('.jet-in .jet-ichip[data-kind="scope"]');
+	return c ? (c.getAttribute("aria-label") ?? "").replace(/^in /u, "") : null;
 };
 
 describe("nothing typed, read from the box's text", () => {
@@ -137,8 +150,8 @@ describe("nothing typed, read from the box's text", () => {
 		const { m, lists } = setup();
 		const explaining = () => m.modalEl.hasClass("is-explaining");
 		edit(m, "   ");
-		// The list is asked with the text as typed, and lists the empty state.
-		expect(lists.at(-1)?.text).toBe("   ");
+		// The list is asked with the words (none), and lists the empty state.
+		expect(lists.at(-1)?.text).toBe("");
 		press(m, "e", ["Mod", "Shift"]);
 		expect(explaining()).toBe(false);
 		edit(m, "budget");
@@ -146,17 +159,16 @@ describe("nothing typed, read from the box's text", () => {
 		expect(explaining()).toBe(true);
 	});
 
-	it("an Auto scope you undid stays words until the box is empty again (spaces only count as empty)", () => {
-		const { m } = setup();
+	it("an Auto scope's name kept as a word is quoted, and stays a word; typed bare it is the scope", () => {
+		const { m, lists } = setup();
 		edit(m, "Moonbridge ");
 		expect(chip(m)).toBe("Moonbridge");
-		m.box.select(0);
 		press(m, "Backspace");
+		press(m, "Backspace");
+		expect(m.box.text).toBe('"Moonbridge" ');
 		expect(chip(m)).toBe(null);
-		// Typed again in the same search: still words.
-		edit(m, "Moonbridge ");
-		expect(chip(m)).toBe(null);
-		// A box with only spaces is a new search: Auto applies again.
+		expect(lists.at(-1)?.scope).toBeUndefined();
+		// The text is the search: the same name typed bare is the scope, whatever was kept before.
 		edit(m, "  ");
 		edit(m, "Moonbridge ");
 		expect(chip(m)).toBe("Moonbridge");

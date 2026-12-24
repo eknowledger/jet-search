@@ -74,6 +74,8 @@ export const drawChip = (doc: Document, term: Term, face: ChipFace, selected = f
 	el.className = `jet-fchip jet-ichip${selected ? " is-selected" : ""}${pinned ? " is-pinned" : ""}`;
 	el.setAttribute("role", "img");
 	el.setAttribute("aria-label", chipPhrase(term));
+	// A scope's chip has its card (on hover, a click, or selected).
+	if (term.kind === "scope") el.dataset.kind = "scope";
 	const part = (cls: string, text: string): void => {
 		const s = el.appendChild(doc.createElement("span"));
 		s.className = cls;
@@ -136,7 +138,9 @@ const BRACKET = mark("jet-q-br");
 // not be made again for it.
 const TYPING = mark("jet-q-typing", true);
 const MISS = mark("jet-q-miss");
-const MARKS = { join: JOIN, offer: OFFER, br: BRACKET, typing: TYPING, miss: MISS };
+// A Suggest scope's name among the words: ⇥ makes it the scope.
+const NAME = mark("jet-q-name");
+const MARKS = { join: JOIN, offer: OFFER, br: BRACKET, typing: TYPING, miss: MISS, name: NAME };
 
 /**
  * What is drawn over the text, and where: a chip (`term` and how it looks, its identity) or a mark. Two shapes
@@ -170,6 +174,7 @@ export const shapeOf = (r: Read | null, f: ChipFace, selected: number | null, pi
 			else if (t.state === "offer") out.push({ from: t.from, to: t.to, kind: "offer" });
 		} else if (t.t === "open" || t.t === "close") out.push({ from: t.from, to: t.to, kind: "br" });
 	}
+	for (const s of r?.suggest ?? []) out.push({ from: s.from, to: s.to, kind: "name" });
 	return out;
 };
 

@@ -137,6 +137,13 @@
 	text-underline-offset: 3px;
 }
 
+/* A Suggest scope's name in the text: a dashed mark, ⇥ makes it the scope. */
+.jet-in .jet-q .jet-q-name {
+	outline: 1px dashed var(--text-muted);
+	outline-offset: 2px;
+	border-radius: 4px;
+}
+
 .jet-status {
 	flex: none;
 	font-size: var(--font-ui-smaller);

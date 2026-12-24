@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, type Scope } from "obsidian";
 import type { Explained } from "../src/explain/explainer";
 import type { View } from "../src/explain/view";
-import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
+import { type Entry, JetModal, type ModalHost, type ScopeView } from "../src/modal/jet-modal";
+import { readerContext } from "../src/query/read";
 import { edit } from "./box";
 
 const item = (path: string, over: Partial<Extract<Entry, { type: "item" }>> = {}): Entry => ({
@@ -72,24 +73,32 @@ const SCOPES: ScopeView[] = [
 	{ id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 },
 	{ id: "atlas", name: "Atlas", kind: "Projects", members: 12 },
 ];
-/** A tiny stand-in for the parser: `in:cobalt` and `in:atlas` anywhere, applied once a space follows. */
-const typed = (text: string): Typed => {
-	const ex = /(^|\s)in:(\S+)(\s|$)/i.exec(text);
-	const scope = ex && SCOPES.find((s) => s.id === ex[2]?.toLowerCase());
-	if (!ex || !scope) return {};
-	const rest = (text.slice(0, ex.index) + (ex[1] ?? "") + text.slice(ex.index + ex[0].length)).trim();
-	return { applied: { scope, text: rest, complete: ex[3] !== "" } };
-};
-/** A host with scopes, whose chips are typed as `in:name `. */
+const READER = readerContext({
+	known: () => false,
+	scopes: SCOPES.map((s) => ({ id: s.id, name: s.name, aliases: [], kind: s.kind, mode: "suggest" as const })),
+	scopeJoin: "any",
+});
+/** A host with scopes, read in the box's text (`in:cobalt `). */
 const scoped = (over: Partial<ModalHost> = {}) =>
 	rig([item("Pilot.md"), item("Other.md")], {
 		scopes: {
-			typed,
 			card: () => ({ name: "Cobalt", kind: "Projects", mode: "Suggest", rules: [], total: 34, aliases: [] }),
 			edit: () => {},
 		},
+		filters: {
+			find: () => [],
+			values: () => [],
+			tags: () => [],
+			keys: () => [],
+			scopes: () => SCOPES,
+			complete: () => null,
+			fix: () => null,
+			preview: () => [],
+			reader: () => READER,
+		},
 		...over,
 	});
+const scopeChips = () => document.querySelectorAll('.jet-q .jet-ichip[data-kind="scope"]');
 
 describe("explaining from the dialog", () => {
 	it("shows the key in the footer once there is a search, and not before", () => {
@@ -277,8 +286,7 @@ describe("explaining from the dialog", () => {
 		const { host, asked } = scoped();
 		const m = open(host);
 		type(m, "in:cobalt ");
-		expect(m.box.text).toBe("");
-		expect($(".jet-chip")?.textContent).toContain("Cobalt");
+		expect(scopeChips()[0]?.getAttribute("aria-label")).toBe("in Cobalt");
 		expect(hints().some((h) => h?.endsWith("Explain"))).toBe(true);
 		press(m, "e", ["Mod", "Shift"]);
 		await wait();
@@ -291,9 +299,12 @@ describe("explaining from the dialog", () => {
 		const m = open(host);
 		type(m, "in:cobalt ");
 		expect(hints().some((h) => h?.endsWith("Explain"))).toBe(true);
-		$(".jet-chip .jet-chx")?.click();
+		// × on the chip (the box hears the press).
+		m.box.view.contentDOM
+			.querySelector(".jet-chx")
+			?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
 		expect(m.box.text).toBe("");
-		expect($(".jet-chip:not(.is-hidden)")).toBeNull();
+		expect(scopeChips()).toHaveLength(0);
 		expect(hints().join(" ")).not.toContain("Explain");
 		press(m, "e", ["Mod", "Shift"]);
 		await wait();
@@ -304,9 +315,8 @@ describe("explaining from the dialog", () => {
 	it("explains two scopes with nothing typed, both of them", async () => {
 		const { host, asked } = scoped();
 		const m = open(host);
-		type(m, "in:cobalt ");
-		type(m, "in:atlas ");
-		expect(document.querySelectorAll(".jet-chip")).toHaveLength(2);
+		type(m, "in:cobalt in:atlas ");
+		expect(scopeChips()).toHaveLength(2);
 		press(m, "e", ["Mod", "Shift"]);
 		await wait();
 		expect(asked.at(-1)?.scope).toEqual(["cobalt", "atlas"]);

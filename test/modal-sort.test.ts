@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { readerContext } from "../src/query/read";
 import { App, Menu, type Scope } from "obsidian";
 import { findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, type Sort, sortEntries } from "../src/modal/jet-modal";
@@ -149,6 +150,11 @@ describe("sort, with only an unfinished filter in the box", () => {
 	afterEach(() => document.body.replaceChildren());
 
 	const HEALTH = { id: "health", name: "Health", kind: "", members: 3 };
+	const READER = readerContext({
+		known: () => true,
+		scopes: [{ id: "health", name: "Health", aliases: [], kind: "", mode: "suggest" }],
+		scopeJoin: "any",
+	});
 	const RECENT: Entry[] = [
 		{ type: "header", label: "Recent", count: 3 },
 		item("Beta.md", 3, 1),
@@ -180,16 +186,13 @@ describe("sort, with only an unfinished filter in the box", () => {
 				keep: () => {},
 			},
 			scopes: {
-				typed: (t) =>
-					/^in:health\s/.test(t)
-						? { applied: { scope: HEALTH, text: t.replace(/^in:health\s*/, ""), complete: true } }
-						: {},
 				card: () => ({ name: "", kind: "", mode: "", rules: [], total: 0, aliases: [] }),
 				edit: () => {},
 			},
 			filters: {
 				find: (t) => findFilters(t, () => true),
 				known: () => true,
+				reader: () => READER,
 				values: () => [],
 				tags: () => [],
 				keys: () => [],
@@ -218,7 +221,7 @@ describe("sort, with only an unfinished filter in the box", () => {
 		const { m, type, lists, asked } = setup();
 		type("in:health ");
 		expect(rows()).toEqual(["Beta", "Gamma", "Alpha"]);
-		type("tag:wal");
+		type("in:health tag:wal");
 		// The search had nothing to search for: the host listed the recents.
 		expect(lists.at(-1)?.slice(0, 2)).toEqual(["", []]);
 		expect(rows()).toEqual(["Beta", "Gamma", "Alpha"]);

@@ -9,11 +9,12 @@ import { normalizeData } from "../src/data";
 import { findFix } from "../src/filters/complete";
 import { findFilters } from "../src/filters/filter";
 import { FilterSets } from "../src/filters/sets";
-import { type HostScopes, JetHost, scopedSearch } from "../src/host";
+import { type HostScopes, JetHost } from "../src/host";
 import { JetModal, type ModalHost, type ScopeView } from "../src/modal/jet-modal";
 import { type Scope, withModes } from "../src/scopes/model";
 import { stripName } from "../src/scopes/names";
-import { parseScope } from "../src/scopes/parse";
+import { scopeText } from "../src/query/edit";
+import { readerContext, readSearch } from "../src/query/read";
 import type { Search } from "../src/search";
 import { addScope, type ScopesHost } from "../src/settings/scopes-page";
 import { edit } from "./box";
@@ -75,33 +76,44 @@ const type = (m: JetModal, text: string) => {
 	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
-/** The last chip (the one ⌫ and ⇥ act on); chips added before it are `.is-kept`. */
-const chip = () => $(".jet-chip:not(.is-kept):not(.is-hidden) .jet-chl")?.textContent ?? null;
-const kept = () => [...document.querySelectorAll(".jet-chip.is-kept .jet-chl")].map((e) => e.textContent);
-const banner = () => $(".jet-ban")?.textContent ?? "";
+/** The scope chips in the box, as a screen reader hears them. */
+const chips = () =>
+	[...document.querySelectorAll('.jet-q .jet-ichip[data-kind="scope"]')].map((c) => c.getAttribute("aria-label"));
+/** The scope pieces the host's reader finds in a text: each one's scope ids, and the words left. */
+const readWith = (host: JetHost, text: string) => {
+	const ctx = host.filters?.reader?.();
+	if (!ctx) throw new Error("no reader");
+	const r = readSearch(text, ctx);
+	return {
+		scopes: r.tokens.flatMap((t) =>
+			t.t === "piece" && t.read.t === "scope" ? [t.read.scopes.map((x) => x.id).join("|")] : [],
+		),
+		words: r.tokens.flatMap((t) => (t.t === "word" ? [t.text] : [])).join(" "),
+		offered: r.suggest.map((x) => x.scopes.map((y) => y.id).join("|")),
+	};
+};
 
 describe("QA: scopes typed in the search box", () => {
 	afterEach(() => document.body.replaceChildren());
 
-	// withModes keeps stale copies after an in-place edit on the settings page.
-	it("a scope renamed on its settings page (edited in place) is typed by its new name", () => {
+	it("a scope renamed on its settings page (edited in place) is read by its new name", () => {
 		const scopes = [sc("c", "Cobalt", { mode: "default" })];
-		expect(withModes(scopes, "suggest")[0]?.name).toBe("Cobalt");
+		const { host, data } = real(scopes);
+		data.settings.scopeMode = "suggest";
+		expect(readWith(host, "cobalt").offered).toEqual(["c"]);
 		// What the Name and Aliases fields do (scopes-page.ts: `s.name = name`, `s.aliases = aliases`).
 		const s = scopes[0] as Scope;
 		s.name = "Roe";
 		s.aliases = ["sturgeon"];
-		const now = withModes(scopes, "suggest");
-		expect(now[0]?.name).toBe("Roe");
-		expect(parseScope("roe", now).hint?.id).toBe("c");
-		expect(parseScope("cobalt", now).hint).toBeUndefined();
+		expect(withModes(scopes, "suggest")[0]?.name).toBe("Roe");
+		expect(readWith(host, "roe").offered).toEqual(["c"]);
+		expect(readWith(host, "cobalt").offered).toEqual([]);
 	});
 
-	// applying a scope from typed text drops the space the user just typed.
 	it("`meeting @cobalt ` then `notes`: the words stay apart", () => {
 		const { m, searched } = real([sc("cobalt", "Cobalt")]);
 		type(m, "meeting @cobalt ");
-		expect(chip()).toBe("Cobalt");
+		expect(chips()).toEqual(["in Cobalt"]);
 		type(m, `${m.box.text}notes`);
 		expect(searched.at(-1)).toEqual(["meeting notes", "cobalt"]);
 	});
@@ -109,51 +121,60 @@ describe("QA: scopes typed in the search box", () => {
 	it("Auto, `roe cobalt ` then `prices`: the words stay apart", () => {
 		const { m, searched } = real([sc("cobalt", "Cobalt", { mode: "auto" })]);
 		type(m, "roe cobalt ");
-		expect(chip()).toBe("Cobalt");
+		expect(chips()).toEqual(["in Cobalt"]);
 		type(m, `${m.box.text}prices`);
 		expect(searched.at(-1)).toEqual(["roe prices", "cobalt"]);
 	});
 
-	// a shared name typed alone loses the other scope of that name.
-	it("a name two scopes share, typed alone and a space, never applies by itself (Auto)", () => {
-		const { m } = real([sc("g1", "Garden", { mode: "auto" }), sc("g2", "Garden", { kind: "Areas", mode: "auto" })]);
-		type(m, "garden ");
-		expect(chip()).toBeNull();
+	it("a name two scopes share, typed alone and a space (Auto): the chip searches both, never the biggest", () => {
+		const { m, searched } = real(
+			[sc("g1", "Garden", { mode: "auto" }), sc("g2", "Garden", { kind: "Areas", mode: "auto" })],
+			{ g1: 2, g2: 9 },
+		);
+		type(m, "garden roses");
+		expect(chips()).toEqual(["in Garden"]);
+		expect(searched.at(-1)).toEqual(["roses", ["g1", "g2"]]);
 	});
 
-	it("a name two scopes share, typed alone then ⇥: both offered, the biggest first", () => {
-		const { m } = real([sc("g1", "Garden"), sc("g2", "Garden", { kind: "Areas" })], { g1: 2, g2: 9 });
-		type(m, "garden");
+	it("a name two scopes share, typed then ⇥: in:Garden, both; ⇥ again picks each in turn", () => {
+		const { m, searched } = real([sc("g1", "Garden"), sc("g2", "Garden", { kind: "Areas" })], { g1: 2, g2: 9 });
+		type(m, "garden roses ");
 		expect(press(m, "Tab")).toBe(true);
-		expect(banner()).toContain("Two scopes are named “Garden”");
-		expect(chip()).toBe("Garden · Areas");
+		expect(m.box.text).toBe("in:Garden roses ");
+		expect(searched.at(-1)).toEqual(["roses ", ["g1", "g2"]]);
+		press(m, "Tab");
+		expect(m.box.text).toBe('in:"Garden Projects" roses ');
+		expect(searched.at(-1)).toEqual(["roses ", "g1"]);
 	});
 
-	// `@Name` / `in:Name` apply the first scope of a name, whichever one was picked.
 	it("the @ list's first row (Garden · Areas, the biggest) applies that scope, not the other Garden", () => {
 		const { m, searched } = real([sc("g1", "Garden"), sc("g2", "Garden", { kind: "Areas" })], { g1: 2, g2: 9 });
 		type(m, "@gar");
 		const rows = [...document.querySelectorAll(".jet-ac .jet-acr")].map((r) => r.textContent ?? "");
 		expect(rows[0]).toContain("Areas");
 		expect(press(m, "Tab")).toBe(true);
-		type(m, "roses");
+		type(m, `${m.box.text}roses`);
 		expect(searched.at(-1)).toEqual(["roses", "g2"]);
 	});
 
-	it("a recent search made in the second “Garden” applies that one again", () => {
+	it("a recent search made in the second “Garden” searches that one again", () => {
 		const { m, open, host, searched } = real([sc("g1", "Garden"), sc("g2", "Garden", { kind: "Areas" })]);
 		m.close();
-		host.closed("roses", true, { id: "g2", name: "Garden", kind: "Areas", members: 1 });
+		host.closed('in:"Garden Areas" roses', true);
 		const again = open();
-		// Nothing typed: the first selectable row is the recent search "in:Garden roses".
+		// Nothing typed: the first selectable row is the recent search.
 		expect(press(again, "Enter")).toBe(true);
 		expect(searched.at(-1)).toEqual(["roses", "g2"]);
 	});
 
-	// the banner offers ⇥ Fix while a scope chip is on, but ⇥ does nothing then.
 	it("with a scope chip on, ⇥ applies the fix the line offers", () => {
 		const COB: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 3 };
 		const known = (k: string) => k.toLowerCase() === "status";
+		const reader = readerContext({
+			known,
+			scopes: [{ id: "cobalt", name: "Cobalt", aliases: [], kind: "Projects", mode: "suggest" }],
+			scopeJoin: "any",
+		});
 		const host: ModalHost = {
 			placeholder: "Search notes…",
 			list: (_t, paint) => paint([]),
@@ -167,7 +188,6 @@ describe("QA: scopes typed in the search box", () => {
 			create: () => {},
 			restore: () => ({ scope: COB, filters: "" }),
 			scopes: {
-				typed: () => ({}),
 				card: () => ({ name: "", kind: "", mode: "", rules: [], total: 0, aliases: [] }),
 				edit: () => {},
 			},
@@ -183,131 +203,105 @@ describe("QA: scopes typed in the search box", () => {
 					return f ? { ...f, notes: 9 } : null;
 				},
 				preview: () => [],
+				reader: () => reader,
 			},
 		};
 		const m = new JetModal(new App() as never, host);
 		m.open();
-		expect(chip()).toBe("Cobalt");
-		type(m, "stauts:draft");
+		expect(chips()).toEqual(["in Cobalt"]);
+		type(m, `${m.box.text}stauts:draft`);
 		expect($(".jet-rl-keys")?.textContent).toContain("Fix to status:");
 		expect(press(m, "Tab")).toBe(true);
-		expect([...document.querySelectorAll(".jet-fchip")].map((c) => c.textContent)).toEqual(["statusdraft"]);
+		expect([...document.querySelectorAll(".jet-fchip")].map((c) => c.getAttribute("aria-label"))).toEqual([
+			"in Cobalt",
+			"status draft",
+		]);
 	});
 
-	// Esc / × (a new search) keep the widened state from ⇧⇧.
-	it("after ⇧⇧ widen, Esc clears to a new search: no “was in Cobalt”, ⇧⇧ does not bring it back", () => {
+	it("after ⇧⇧ widen, Esc clears to a new search, and ⇧⇧ does not bring the scope back", () => {
 		const { m } = real([sc("cobalt", "Cobalt")]);
-		type(m, "@cobalt ");
-		type(m, "world");
+		type(m, "@cobalt world");
 		expect(m.widen()).toBe(true);
-		expect(banner()).toContain("was in Cobalt");
+		expect($(".jet-rl-keys")?.textContent).toContain("Back to Cobalt");
 		press(m, "Escape");
 		expect(m.box.text).toBe("");
-		expect(banner()).not.toContain("was in Cobalt");
+		expect($(".jet-rl-keys")?.textContent ?? "").not.toContain("Back to Cobalt");
 		expect(m.widen()).toBe(false);
-		expect(chip()).toBeNull();
+		expect(chips()).toEqual([]);
 	});
 
-	// `@Two Words` without quotes leaves the second word as search text.
-	it("`@Amber Studio plugin` applies Amber Studio and searches for “plugin”", () => {
-		const p = parseScope("@Amber Studio plugin", [sc("amb", "Amber Studio")]);
-		expect(p.applied?.id).toBe("amb");
-		expect(p.text).toBe("plugin");
+	it("`@Amber Studio plugin` is Amber Studio and the word “plugin”", () => {
+		const { host } = real([sc("amb", "Amber Studio")]);
+		expect(readWith(host, "@Amber Studio plugin")).toMatchObject({ scopes: ["amb"], words: "plugin" });
 	});
 
-	// only the first `@word` / `in:word` is looked at.
-	it("`@ann @cobalt notes`: a non-scope @word first does not hide the scope after it", () => {
-		const p = parseScope("@ann @cobalt notes", [sc("cobalt", "Cobalt")]);
-		expect(p.applied?.id).toBe("cobalt");
-		expect(p.text).toBe("@ann notes");
+	it("`@ann @cobalt notes`: an @word that names no scope does not hide the scope after it", () => {
+		const { host } = real([sc("cobalt", "Cobalt")]);
+		expect(readWith(host, "@ann @cobalt notes")).toMatchObject({ scopes: ["cobalt"], words: "notes" });
 	});
 
-	// a generated order-index alias ("2" from "2.Projects") matches every bare number typed.
-	it("the alias “2” of “2.Projects” does not turn “week 2 review” into a scope suggestion", () => {
+	it("the alias “2” of “2.Projects” does not turn “week 2 review” into a scope's name", () => {
 		const s = stripName("2.Projects", true);
 		expect(s).toEqual({ name: "Projects", alias: "2" });
-		const projects = sc("p", s.name, { aliases: [s.alias as string] });
-		expect(parseScope("week 2 review", [projects]).suggest).toBeUndefined();
+		const { host } = real([sc("p", s.name, { aliases: [s.alias as string] })]);
+		expect(readWith(host, "week 2 review")).toEqual({ scopes: [], words: "week 2 review", offered: [] });
+		expect(readWith(host, "@2 review").scopes).toEqual(["p"]);
 	});
 
 	it("every scope on Auto: typing “top 2 ideas” is not scoped to Projects", () => {
 		const { m, searched } = real([sc("p", "Projects", { aliases: ["2"], mode: "auto" })]);
 		type(m, "top 2 ideas");
-		expect(chip()).toBeNull();
+		expect(chips()).toEqual([]);
 		expect(searched.at(-1)).toEqual(["top 2 ideas", undefined]);
 	});
 
-	// an Auto scope that is already the chip eats its own name from the text.
-	it("in Cobalt (Auto), typing “cobalt grading” keeps the word: the chip's own name is just a word", () => {
+	it("in Cobalt (Auto), “cobalt” typed again is the same scope, not a word", () => {
 		const { m, searched } = real([sc("cobalt", "Cobalt", { mode: "auto" })]);
-		type(m, "@cobalt ");
-		expect(chip()).toBe("Cobalt");
-		type(m, "cobalt grading");
-		expect(m.box.text).toBe("cobalt grading");
-		expect(searched.at(-1)).toEqual(["cobalt grading", "cobalt"]);
+		type(m, "@cobalt cobalt grading");
+		expect(chips()).toEqual(["in Cobalt", "in Cobalt"]);
+		expect(searched.at(-1)).toEqual(["grading", "cobalt"]);
 	});
 
-	// the two-scopes banner says ⇥ next, but ⇥ switches to a scope suggested in the text.
-	it("chip with two of its name, text naming another scope: the banner says what ⇥ does", () => {
-		const { m } = real(
-			[sc("a1", "Amber Studio"), sc("a2", "Amber Studio", { kind: "Areas" }), sc("cobalt", "Cobalt")],
-			{
-				a1: 9,
-				a2: 2,
-			},
-		);
-		type(m, "Amber Studio plugin");
+	it("a chip of a shared name, and another scope's name typed: ⇥ adds it (the default), or switches to it", () => {
+		const scopes = [sc("a1", "Amber Studio"), sc("a2", "Amber Studio", { kind: "Areas" }), sc("cobalt", "Cobalt")];
+		const { m, searched } = real(scopes, { a1: 9, a2: 2 });
+		type(m, 'in:"Amber Studio Projects" plugin cobalt');
+		expect(m.modalEl.querySelector(".jet-rl-keys")?.textContent).toContain("in Amber Studio or Cobalt");
 		press(m, "Tab");
-		expect(chip()).toBe("Amber Studio · Projects");
-		type(m, "cobalt roe");
-		const said = banner();
-		press(m, "Tab");
-		// ⇥ went to Cobalt, so the banner should have offered Cobalt, not "⇥ next": added (the default).
-		expect(chip()).toBe("Cobalt");
-		expect(kept()).toEqual(["Amber Studio"]);
-		expect(said).toContain("Add Cobalt to this search");
+		expect(m.box.text).toBe('in:"Amber Studio Projects" plugin in:Cobalt ');
+		expect(searched.at(-1)).toEqual(["plugin ", ["a1", "cobalt"]]);
+		m.close();
+		const sw = real(scopes, { a1: 9, a2: 2 });
+		sw.data.settings.scopeAnother = "switch";
+		type(sw.m, 'in:"Amber Studio Projects" plugin cobalt');
+		expect(sw.m.modalEl.querySelector(".jet-rl-keys")?.textContent).toContain("in Cobalt");
+		press(sw.m, "Tab");
+		expect(sw.m.box.text).toBe("plugin in:Cobalt ");
+		expect(sw.searched.at(-1)).toEqual(["plugin ", "cobalt"]);
 	});
 
-	it("Switch to it: the banner offers Cobalt instead, and ⇥ switches", () => {
-		const { m, data } = real(
-			[sc("a1", "Amber Studio"), sc("a2", "Amber Studio", { kind: "Areas" }), sc("cobalt", "Cobalt")],
-			{
-				a1: 9,
-				a2: 2,
-			},
-		);
-		data.settings.scopeAnother = "switch";
-		type(m, "Amber Studio plugin");
-		press(m, "Tab");
-		type(m, "cobalt roe");
-		expect(banner()).toContain("Search in Cobalt instead of Amber Studio");
-		press(m, "Tab");
-		expect(chip()).toBe("Cobalt");
-		expect(kept()).toEqual([]);
-	});
-
-	// an Auto name that starts a longer scope name hides the longer one.
-	it("Cobalt on Auto, “Cobalt Research” on Suggest: typing “cobalt research notes” suggests Cobalt Research", () => {
-		const { m } = real([sc("c", "Cobalt", { mode: "auto" }), sc("cr", "Cobalt Research")]);
+	it("Cobalt on Auto, “Cobalt Research” on Suggest: “cobalt research notes” offers Cobalt Research", () => {
+		const { m, host } = real([sc("c", "Cobalt", { mode: "auto" }), sc("cr", "Cobalt Research")]);
 		type(m, "cobalt");
 		type(m, "cobalt ");
-		// Typing goes on after the space: whatever the box holds now, then the rest of the name.
+		// No Cobalt chip while a longer name may follow.
+		expect(chips()).toEqual([]);
 		type(m, `${m.box.text}research notes`);
-		// Either Auto waited (a suggestion for Cobalt Research) or it moved to it; not Cobalt + "research notes".
-		expect(chip()).not.toBe("Cobalt");
+		expect(chips()).toEqual([]);
+		expect(readWith(host, "cobalt research notes").offered).toEqual(["cr"]);
 	});
 
-	// a name with a double quote is never applied again from its recent search.
-	it("a scope named with a double quote is applied again by its recent search", () => {
-		const s = sc("q", 'The "Big" Plan');
-		const q = scopedSearch(s.name, "budget");
-		expect(parseScope(q, [s]).applied?.id).toBe("q");
+	it("a scope named with a double quote reads back from the form Jet writes", () => {
+		const { host } = real([sc("q", 'The "Big" Plan')]);
+		expect(readWith(host, `${scopeText({ name: 'The "Big" Plan', kind: "" })} budget`)).toMatchObject({
+			scopes: ["q"],
+			words: "budget",
+		});
 	});
 
-	// the @ list matches prefixes with spaces kept; the parser matches them without.
-	it("`@amberst` lists Amber Studio, the scope the space after it applies", () => {
-		expect(parseScope("@amberst plugin", [sc("amb", "Amber Studio")]).applied?.id).toBe("amb");
-		const { m } = real([sc("amb", "Amber Studio"), sc("cobalt", "Cobalt")]);
+	it("`@amberst` lists Amber Studio, and reads as it", () => {
+		const { m, host } = real([sc("amb", "Amber Studio"), sc("cobalt", "Cobalt")]);
+		expect(readWith(host, "@amberst plugin").scopes).toEqual(["amb"]);
 		type(m, "@amberst");
 		const rows = [...document.querySelectorAll(".jet-ac .jet-acr")].map((r) => r.textContent ?? "");
 		expect(rows.join(" | ")).toContain("Amber Studio");

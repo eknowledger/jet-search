@@ -3,6 +3,7 @@
  * draw, digits still type while ⇥ offers an either-or chip, and the footer carries both features' hints.
  */
 import { afterEach, describe, expect, it } from "vitest";
+import { readerContext } from "../src/query/read";
 import { App, type Modifier, TFile } from "obsidian";
 import { normalizeData } from "../src/data";
 import { type Filter, findFilters } from "../src/filters/filter";
@@ -37,10 +38,10 @@ const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 /** The `or` the box dots: between plain words, searched as a word until ⇥ joins with it. */
 const offer = (): string => $(".jet-q .jet-q-offer")?.textContent ?? "";
 const hints = (): string[] => [...document.querySelectorAll(".jet-ft .jet-ht")].map((h) => h.textContent ?? "");
-/** The chips and the joining words between them, in order. */
-const row = (): string[] =>
-	[...document.querySelectorAll(".jet-in .jet-chip:not(.is-hidden) .jet-chl, .jet-in .jet-join")].map(
-		(e) => e.textContent ?? "",
+/** The scope chips in the box and the joining words between them, in order, as the box reads them. */
+const row = (m: JetModal): string[] =>
+	(m.box.read?.tokens ?? []).flatMap((t) =>
+		t.t === "piece" && t.read.t === "scope" ? [t.read.scopes[0]?.name ?? ""] : t.t === "join" ? [t.op] : [],
 	);
 /** The list laid out 600 px tall: a header 30 px, a row 44, one under the other. */
 const layout = (): void => {
@@ -228,11 +229,9 @@ const addScope = (m: JetModal, name: string): void => {
 describe("the number keys with scopes joined by and", () => {
 	it("⌃2 opens the second note in both scopes", () => {
 		const { m, opened, asked } = scopesHost("Ctrl");
-		addScope(m, "Health");
-		type(m, "and Half Marathon");
-		press(m, "Tab");
-		expect(row()).toEqual(["Health", "and", "Half Marathon"]);
-		type(m, "pace");
+		addScope(m, "Health and Half Marathon");
+		expect(row(m)).toEqual(["Health", "and", "Half Marathon"]);
+		type(m, `${m.box.text} pace`);
 		expect(asked.at(-1)).toEqual({ all: ["health", "hm"] });
 		layout();
 		expect(press(m, "2", ["Ctrl"])).toBe(true);
@@ -241,9 +240,7 @@ describe("the number keys with scopes joined by and", () => {
 
 	it("no note in both: nothing to count, so ⌃1 opens nothing; the footer has ⌫'s Notes in either and ⌃1–9", () => {
 		const { m, opened } = scopesHost("Ctrl");
-		addScope(m, "Home");
-		type(m, "and Cooking");
-		press(m, "Tab");
+		addScope(m, "Home and Cooking");
 		expect($(".jet-list")?.textContent).toContain("No note is in both Home and Cooking");
 		layout();
 		expect(press(m, "1", ["Ctrl"])).toBe(true);
@@ -255,8 +252,8 @@ describe("the number keys with scopes joined by and", () => {
 		// ⌫ still makes it notes in either, and the rows it brings are counted.
 		m.box.select(0);
 		press(m, "Backspace");
-		expect(row()).toEqual(["Home", "or", "Cooking"]);
-		type(m, "pace");
+		expect(row(m)).toEqual(["Home", "or", "Cooking"]);
+		type(m, `${m.box.text} pace`);
 		layout();
 		press(m, "1", ["Ctrl"]);
 		expect(opened).toEqual([["c.md", "default"]]);
@@ -264,9 +261,7 @@ describe("the number keys with scopes joined by and", () => {
 
 	it("with the key unset, the same footer as before: no ⌃1–9", () => {
 		const { m } = scopesHost(null);
-		addScope(m, "Home");
-		type(m, "and Cooking");
-		press(m, "Tab");
+		addScope(m, "Home and Cooking");
 		const h = hints();
 		expect(h).toContain("⌫Notes in either");
 		expect(h.join(" ")).not.toContain("Open 1–9");
@@ -292,18 +287,24 @@ describe("the footer with Explain for scopes alone", () => {
 			setPreviewOn: () => {},
 			keys: () => ({ map: keyMap(), tap: null, nth: "Ctrl" }),
 			scopes: {
-				typed: (t) =>
-					/^in:cobalt\s/.test(t)
-						? {
-								applied: {
-									scope: { id: "cobalt", name: "Cobalt", kind: "", members: 2 },
-									text: "",
-									complete: true,
-								},
-							}
-						: {},
 				card: () => ({ name: "Cobalt", kind: "", mode: "", rules: [], total: 2, aliases: [] }),
 				edit: () => {},
+			},
+			filters: {
+				find: () => [],
+				values: () => [],
+				tags: () => [],
+				keys: () => [],
+				scopes: () => [{ id: "cobalt", name: "Cobalt", kind: "", members: 2 }],
+				complete: () => null,
+				fix: () => null,
+				preview: () => [],
+				reader: () =>
+					readerContext({
+						known: () => false,
+						scopes: [{ id: "cobalt", name: "Cobalt", aliases: [], kind: "", mode: "suggest" }],
+						scopeJoin: "any",
+					}),
 			},
 			explain: {
 				run: () => Promise.resolve({ search: null, note: null, lines: () => [] }),
@@ -314,7 +315,6 @@ describe("the footer with Explain for scopes alone", () => {
 		const again = new JetModal(new App() as never, explaining);
 		again.open();
 		type(again, "in:cobalt ");
-		expect(again.box.text).toBe("");
 		const h = hints();
 		expect(h.slice(0, 2)).toEqual(["↵Open", "⌃1–9Open 1–9"]);
 		expect(h.some((x) => x.endsWith("Explain"))).toBe(true);

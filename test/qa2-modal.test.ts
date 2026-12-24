@@ -4,6 +4,7 @@
  * on the code as it is, for the reason in its name.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readerContext } from "../src/query/read";
 import { App, FuzzySuggestModal, Menu, Notice, type Scope as KeyScope, TFile, TFolder } from "obsidian";
 import { normalizeData } from "../src/data";
 import type { Filter } from "../src/filters/filter";
@@ -91,6 +92,23 @@ const previewTitle = () => $(".jet-pv .jet-pti")?.textContent ?? "";
 const REST = 120;
 
 const SCOPE: ScopeView = { id: "garden", name: "Garden", kind: "Areas", members: 3 };
+/** Filters whose box reads the Garden scope in its text. */
+const GARDEN_READER = readerContext({
+	known: () => false,
+	scopes: [{ id: "garden", name: "Garden", aliases: [], kind: "Areas", mode: "suggest" }],
+	scopeJoin: "any",
+});
+const gardenFilters: NonNullable<ModalHost["filters"]> = {
+	find: () => [],
+	values: () => [],
+	tags: () => [],
+	keys: () => [],
+	scopes: () => [SCOPE],
+	complete: () => null,
+	fix: () => null,
+	preview: () => [],
+	reader: () => GARDEN_READER,
+};
 
 afterEach(() => {
 	document.body.replaceChildren();
@@ -256,10 +274,12 @@ describe("QA2 modal: the ⌘K action panel", () => {
 				restore: () => ({ scope: SCOPE, filters: "" }),
 				actions: () => ACTIONS,
 				act: () => false,
+				filters: gardenFilters,
 			}),
 		);
 		m.open();
-		expect($(".jet-chip")?.hasClass("is-hidden")).toBe(false);
+		const chip = () => $('.jet-q .jet-ichip[data-kind="scope"]');
+		expect(chip()).not.toBeNull();
 		press(m, "k", ["Mod"]);
 		const q = $(".jet-actq") as HTMLInputElement;
 		q.value = "cx";
@@ -268,8 +288,8 @@ describe("QA2 modal: the ⌘K action panel", () => {
 		const first = press(m, "Backspace");
 		press(m, "Backspace");
 		expect(first).toBe(false);
-		expect($(".jet-chip")?.hasClass("is-hidden")).toBe(false);
-		expect(m.box.text).toBe("");
+		expect(chip()).not.toBeNull();
+		expect(m.box.text).toBe("in:Garden ");
 		// Ctrl+N is ↓ everywhere else in the modal.
 		q.value = "";
 		q.dispatchEvent(new Event("input"));
@@ -512,15 +532,16 @@ describe("QA2 modal: the clear × button, Esc and the footer", () => {
 			baseHost({
 				list: (_t, paint) => paint([item("a.md")]),
 				restore: () => ({ scope: SCOPE, filters: "" }),
+				filters: gardenFilters,
 			}),
 		);
 		m.open();
-		// ⌫ at the start selects the chip; then the mouse clears everything with ×.
+		// ⌫ right after the chip selects it; then the mouse clears everything with ×.
 		press(m, "Backspace");
-		expect($(".jet-chip")?.hasClass("is-selected")).toBe(true);
+		expect($(".jet-q .jet-ichip")?.hasClass("is-selected")).toBe(true);
 		$(".jet-clear")?.click();
 		expect(m.box.text).toBe("");
-		expect($(".jet-chip")?.hasClass("is-hidden")).toBe(true);
+		expect($(".jet-q .jet-ichip")).toBeNull();
 		press(m, "Escape");
 		expect(m.isOpen).toBe(false);
 	});

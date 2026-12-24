@@ -29,12 +29,12 @@ import {
 	type ScopeView,
 	SORTS,
 	type Sort,
-	type Typed,
 	scopeListLabel,
 } from "./modal/jet-modal";
 import { findFix, type Piece, pieceAt, wantOf } from "./filters/complete";
 import { type Filter, filterLabel, findFilters } from "./filters/filter";
-import { readerContext, readSearch } from "./query/read";
+import { type ReaderContext, readerContext, readSearch } from "./query/read";
+import type { ScopeName } from "./query/scopes";
 import type { FilterSets } from "./filters/sets";
 import { hasWords, narrows, wireChips } from "./filters/either";
 import type { Rule, Scope } from "./scopes/model";
@@ -281,6 +281,7 @@ export class JetHost implements ModalHost {
 			known: (key) => f.known(key),
 			resolve: (x) => f.resolve(x),
 			readout: () => this.data().settings.readout,
+			reader: () => this.reader(f),
 			fix: (text) => {
 				// Off in the settings (Results → Filters): no fix offered.
 				if (!this.data().settings.fixKeys) return null;
@@ -719,110 +720,37 @@ export class JetHost implements ModalHost {
 	/** Rule counts for the chip's card, kept while the modal is open (each is a pass over the vault). */
 	private readonly ruleCounts = new Map<string, number>();
 
-	/** Scope typing for the modal, when there are scopes. */
+	/** Scopes for the modal, when there are scopes: a chip's card, its settings, and the Switch setting. */
 	get scopes(): ModalHost["scopes"] {
 		const a = this.scopeAccess;
 		if (!a?.all().length) return undefined;
 		return {
-			typed: (t) => this.typed(a, t),
 			card: (id) => this.card(a, id),
 			edit: (id) => a.edit(id),
 			another: () => this.data().settings.scopeAnother,
-			join: () => this.data().settings.scopeJoin,
-			together: (ids) => {
-				a.ensure();
-				return notesIn({ all: ids }, (id) => a.membersOf(id)).size;
-			},
 		};
 	}
 
-	private typed(a: HostScopes, text: string): Typed {
-		const p = parseScope(text, a.all());
-		if (!p.applied && !p.suggest && !p.hint) return {};
-		a.ensure();
-		const view = (s: Scope): ScopeView => ({ id: s.id, name: s.name, kind: s.kind, members: a.count(s.id) });
-		const biggest = (xs: readonly Scope[]): Scope[] => [...xs].sort((x, y) => a.count(y.id) - a.count(x.id));
-		const join = p.joined ? { join: p.joined.op, op: [p.joined.from, p.joined.to] as [number, number] } : null;
-		if (p.applied) {
-			// A name several scopes share: the biggest, the others one ⇥ away.
-			const [first = p.applied, ...others] = biggest(p.appliedAll ?? [p.applied]);
-			return {
-				applied: {
-					scope: view(first),
-					text: p.text,
-					complete: !!p.complete,
-					others: others.map(view),
-					...(join ? { join: join.join } : {}),
-				},
-			};
-		}
-		// Two names joined by a word: the biggest scope of each name.
-		const pairFirst = p.pair ? biggest(p.pair.first)[0] : undefined;
-		const pairSecond = p.pair ? biggest(p.pair.second)[0] : undefined;
-		const pair: Partial<Typed> =
-			p.pair && pairFirst && pairSecond
-				? {
-						pair: {
-							first: view(pairFirst),
-							second: view(pairSecond),
-							join: p.pair.op,
-							rest: p.pair.rest,
-							at: p.pair.from,
-							to: p.pair.to,
-							...(p.pair.lead ? { lead: true as const } : {}),
-						},
-						op: p.pair.opAt,
-					}
-				: {};
-		if (p.suggest) {
-			// Scopes of one name: the biggest first.
-			const [first, ...others] = [...p.suggest.scopes].sort((x, y) => a.count(y.id) - a.count(x.id));
-			if (!first) return {};
-			const t: Typed = {
-				suggest: {
-					scope: view(first),
-					others: others.map(view),
-					name: p.suggest.name,
-					rest: p.suggest.rest,
-					at: p.suggest.at,
-					...(join ? { join: join.join } : {}),
-				},
-				...pair,
-				// Two names joined by a word are the offer: their word is the one tinted.
-				...(join && !p.pair ? { op: join.op } : {}),
-			};
-			// A name two scopes share never applies by itself; nor one that starts a longer scope's name
-			// while what follows could still be the rest of it ("cobalt re…" for Cobalt Research).
-			if (
-				!others.length &&
-				this.autoFor(first) &&
-				!this.longerName(a, p.suggest.name, text.slice(p.suggest.at + p.suggest.name.length))
-			)
-				t.auto = true;
-			return t;
-		}
-		if (!p.hint) return {};
-		const [first = p.hint, ...others] = biggest(p.hintAll ?? [p.hint]);
-		const t: Typed = { hint: view(first), ...(others.length ? { hintOthers: others.map(view) } : {}), ...pair };
-		if (!others.length && this.autoFor(first) && !this.longerName(a, text.trim(), "")) t.auto = true;
-		return t;
-	}
+	/** The box's reader, while your keys, the scopes, their modes and the join setting stay as they were. */
+	private readerMade: { key: string; ctx: ReaderContext } | null = null;
 
-	/** Whether another scope's name starts with `name` and `next` (what follows it) could still be its rest. */
-	private longerName(a: HostScopes, name: string, next: string): boolean {
-		const n = fold(name);
-		const after = fold(next.trim().split(/\s+/)[0] ?? "");
-		return a.all().some((s) =>
-			[s.name, ...s.aliases].some((x) => {
-				const f = fold(x);
-				return f.startsWith(`${n} `) && f.slice(n.length + 1).startsWith(after);
-			}),
-		);
-	}
-
-	/** Whether a scope applies at once for its name or alias as typed: when you set it to Auto, in any casing. */
-	private autoFor(s: Scope): boolean {
-		return s.mode === "auto";
+	/**
+	 * What the box reads its text with: your keys, the scopes with their modes resolved, and how scopes side by side
+	 * join. Checked once per opening, and made again only when one of them changed.
+	 */
+	private reader(f: FilterSets): ReaderContext {
+		const scopes: ScopeName[] = (this.scopeAccess?.all() ?? []).map((s) => ({
+			id: s.id,
+			name: s.name,
+			aliases: [...s.aliases],
+			kind: s.kind,
+			mode: s.mode === "default" ? "suggest" : s.mode,
+		}));
+		const scopeJoin = this.data().settings.scopeJoin;
+		const key = JSON.stringify([scopeJoin, scopes]);
+		if (this.readerMade?.key !== key)
+			this.readerMade = { key, ctx: readerContext({ known: (k) => f.known(k), scopes, scopeJoin }) };
+		return this.readerMade.ctx;
 	}
 
 	private card(a: HostScopes, id: string): ScopeCard {
@@ -1446,7 +1374,7 @@ export class JetHost implements ModalHost {
 
 	hints(text: string, state: HintState = {}): Array<[string, string]> {
 		const out = this.noteHints(text, state);
-		const scoped = state.chip || state.suggest || state.hint || state.widened;
+		const scoped = state.chip || state.suggest || state.widened;
 		const k = (a: KeyAction): string => this.lab(a);
 		// A file selected: open at its page, more pages with ⇥, and the layout switch.
 		if (state.file && !scoped)
@@ -1479,8 +1407,12 @@ export class JetHost implements ModalHost {
 		// Widen (⇧⇧) follows your double tap; with none, it is not offered as a key.
 		const tap = tapLabel(this.data().settings.tapKey);
 		const widen = (label: string): Array<[string, string]> => (tap ? [[tap, label]] : []);
-		if (state.chip && state.auto)
-			return [["⌫", "Undo scope"], [k("open"), open], [k("openOther"), tab], ...widen("Widen")];
+		// An Auto scope's chip chosen: ⌫ keeps its name as a word.
+		if (state.chip && state.selected && state.auto)
+			return [
+				["⌫", "Keep as a word"],
+				[k("open"), open],
+			];
 		if (state.widened)
 			return [
 				...widen(`Back to ${state.widened}`),
@@ -1489,13 +1421,7 @@ export class JetHost implements ModalHost {
 				[k("insertLink"), "Insert link"],
 			];
 		if (state.chip && state.more && !state.selected)
-			return [
-				[k("accept"), "Next scope"],
-				[k("back"), "Back"],
-				[k("open"), open],
-				["⌫", `Remove ${state.chip}`],
-				...widen("Widen"),
-			];
+			return [[k("accept"), "Next scope"], [k("back"), "Back"], [k("open"), open], ...widen("Widen")];
 		if (state.chip && state.selected)
 			return [
 				["⌫", `Remove ${state.chip} (it returns as text)`],
@@ -1508,23 +1434,20 @@ export class JetHost implements ModalHost {
 						[k("open"), open],
 						[k("openOther"), tab],
 						[k("create"), `Create in ${state.create ?? state.chip}`],
-						["⌫", `Remove ${state.chip}`],
 						...widen("Widen"),
 					]
 				: [
 						[k("open"), open],
 						["↑↓", "Choose"],
-						["⌫", `Remove ${state.chip}`],
 						["Esc", "Clear"],
 					];
-		const named = state.suggest ?? state.hint;
-		if (named)
+		if (state.suggest)
 			return [
-				[k("accept"), `Search in ${named}`],
+				[k("accept"), `Search in ${state.suggest}`],
 				[k("open"), open],
 				[k("openOther"), tab],
 				[k("insertLink"), "Insert link"],
-				state.hint ? [k("create"), `Create “${short}”`] : [k("preview"), "Preview"],
+				[k("preview"), "Preview"],
 			];
 		return t
 			? [
