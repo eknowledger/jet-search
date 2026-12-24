@@ -110,8 +110,10 @@ describe("What's new: the row at the top of Jet's list", () => {
 
 	it("says Esc closes help while help is open, and keeps help's own entry in the footer", () => {
 		const { host } = fakeHost();
+		// With the preview on, help sits beside the list, and the row stays in view.
 		const m = new JetModal(new App() as never, {
 			...host,
+			previewOn: () => true,
 			help: { property: () => "status", known: () => false, scopes: () => [], tip: () => true, tab: "words" },
 		});
 		m.open();
@@ -125,6 +127,22 @@ describe("What's new: the row at the top of Jet's list", () => {
 		// Help's own entry, as help writes it while it is open.
 		expect(footer()).toContain("⌃Close help");
 		expect(plain).toContain("Help");
+		m.close();
+	});
+
+	it("is not reached while help takes the list's place, the row hidden with it", () => {
+		const { host, offer } = fakeHost();
+		const m = new JetModal(new App() as never, {
+			...host,
+			help: { property: () => "status", known: () => false, scopes: () => [], tip: () => true, tab: "words" },
+		});
+		m.open();
+		m.tapped("Control");
+		type(m, "kitchen");
+		press(m, "ArrowUp");
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(false);
+		press(m, "Enter");
+		expect(offer).not.toContain("open");
 		m.close();
 	});
 

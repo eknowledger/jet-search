@@ -2809,12 +2809,18 @@ export class JetModal extends Modal {
 		if (scroll) el.scrollIntoView({ block: "nearest" });
 	}
 
+	/** Help takes the list's place (the preview off, or the window narrow) rather than sitting beside it. */
+	private helpCovers(): boolean {
+		return !this.host.previewOn() || this.modalEl.hasClass("is-narrow");
+	}
+
 	private move(step: number): void {
 		this.bar?.hide();
 		const n = this.entries.length;
 		// The row above the list: ↑ from the first result reaches it; from it, ↓ is the first result and ↑ the last.
-		// Not while Explain is open: it may hide the row, and it has its own keys.
-		if (this.wnRow && !this.explainPane?.shown) {
+		// Not while Explain is open (it may hide the row, and it has its own keys), nor while help takes the list's
+		// place, the row with it.
+		if (this.wnRow && !this.explainPane?.shown && !(this.help?.shown && this.helpCovers())) {
 			const first = this.entries.findIndex(selectable);
 			if (this.wnSelected) {
 				this.selectWhatsNew(false);
@@ -3488,7 +3494,7 @@ export class JetModal extends Modal {
 				this.box.focus();
 				this.footer(this.box.text);
 			},
-			covers: () => !this.host.previewOn() || this.modalEl.hasClass("is-narrow"),
+			covers: () => this.helpCovers(),
 			scopeOp: () => this.scopeOp(),
 		};
 	}
