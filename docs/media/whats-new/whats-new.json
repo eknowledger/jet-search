@@ -15,7 +15,7 @@
 					"kind": "rec",
 					"w": 1280,
 					"h": 800,
-					"bytes": 522928,
+					"bytes": 298638,
 					"posterBytes": 50810
 				}
 			]
@@ -71,8 +71,8 @@
 					"kind": "rec",
 					"w": 1280,
 					"h": 800,
-					"bytes": 523724,
-					"posterBytes": 58158
+					"bytes": 193261,
+					"posterBytes": 24172
 				}
 			]
 		},
@@ -113,7 +113,7 @@
 					"kind": "rec",
 					"w": 1280,
 					"h": 800,
-					"bytes": 525868,
+					"bytes": 258237,
 					"posterBytes": 54226
 				}
 			]
