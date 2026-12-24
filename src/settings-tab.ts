@@ -1084,7 +1084,7 @@ export class JetSettingTab extends PluginSettingTab {
 			settingRow(
 				o,
 				"Another scope while one is on",
-				"When Jet writes a scope (Tab on a name, or the menus). Add it: the search covers both. Switch to it: the new one replaces the first. A scope you type is never taken out.",
+				"When Jet writes a scope (Tab on a name, or the menus). Add it: the search covers both. Switch to it: the new one replaces the first. A scope you type never takes one out.",
 			),
 			"scopeAnother",
 			[
