@@ -35,6 +35,13 @@ describe("the list's column, with the row offering What's new", () => {
 		expect(all).toMatch(/box-sizing:\s*border-box/);
 	});
 
+	it("darkens What's new's kind labels in a light theme, so their words read on their tint", () => {
+		expect(rule(".theme-light .jet-wn-pill")).toMatch(
+			/color:\s*color-mix\(in srgb, rgb\(var\(--jet-wn-hue\)\) 55%, var\(--text-normal\)\)/,
+		);
+		expect(rule(".jet-wn-pill")).toMatch(/color:\s*rgb\(var\(--jet-wn-hue\)\)/);
+	});
+
 	it("lets only the list scroll, under the row", () => {
 		expect(rule(".jet-lcol")).toMatch(/flex-direction:\s*column/);
 		expect(rule(".jet-list")).toMatch(/overflow-y:\s*auto/);

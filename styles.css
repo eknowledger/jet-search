@@ -4319,6 +4319,10 @@ table.jet-set-keys {
 	color: rgb(var(--jet-wn-hue));
 	background: rgba(var(--jet-wn-hue), 0.16);
 }
+/* The theme's light green and orange are too pale for words on their tint: mixed with the text colour they read. */
+.theme-light .jet-wn-pill {
+	color: color-mix(in srgb, rgb(var(--jet-wn-hue)) 55%, var(--text-normal));
+}
 .jet-wn-pill.is-new {
 	--jet-wn-hue: var(--color-green-rgb);
 }
