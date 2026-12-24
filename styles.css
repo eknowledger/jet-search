@@ -1447,9 +1447,9 @@
 	font-weight: 600;
 }
 
-/* One scope of a shared name: its kind, muted, after its name. */
+/* One scope of a shared name: its kind after its name, fainter than the line's own muted words. */
 .jet-rl-sub {
-	color: var(--text-muted);
+	color: var(--text-faint);
 	font-weight: 400;
 }
 
