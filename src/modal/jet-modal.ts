@@ -1454,7 +1454,9 @@ export class JetModal extends Modal {
 			!!this.fix ||
 			!!r?.tokens.some(
 				(t) =>
-					(t.t === "join" && t.state === "offer") || (t.t === "piece" && t.finished && t.read.t === "miss"),
+					(t.t === "join" && t.state === "offer") ||
+					// A finished miss, or a near miss still being typed: ⇥ offers its fix while it waits.
+					(t.t === "piece" && t.read.t === "miss" && (t.finished || !!t.read.fix)),
 			);
 		if (!may) {
 			line.draw(r, this.lineStyle(), hints);

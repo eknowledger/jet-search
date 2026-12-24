@@ -377,6 +377,19 @@ describe("filters as chips", () => {
 		expect(document.querySelector(".jet-rl-keys")?.textContent).toBe("");
 	});
 
+	it("a near miss still being typed waits, and the line offers its fix: ⇥ writes it", () => {
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "created:past 2024 ");
+		expect(document.querySelector(".jet-rl-miss")).toBeNull();
+		expect(document.querySelector(".jet-rl-say")?.textContent).toBe("Typing a filter…");
+		expect(document.querySelector(".jet-rl-keys")?.textContent).toBe("⇥after 2024");
+		press(m, "Tab");
+		expect(m.box.text).toBe("created:after 2024 ");
+		expect(chips()).toEqual(["createdafter 2024"]);
+	});
+
 	it("no line where the box reads no filters", () => {
 		const { host } = fakeHost();
 		delete host.filters;
