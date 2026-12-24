@@ -67,7 +67,10 @@ export const scopeHost = (o: ScopeHostOptions = {}) => {
 		[];
 	const created: Array<[string, string | undefined]> = [];
 	const edited: string[] = [];
-	const settings = { another: o.another ?? "add" };
+	const settings: { another: "add" | "switch"; readout: "icons" | "text" | "none" } = {
+		another: o.another ?? "add",
+		readout: o.readout ?? "icons",
+	};
 	const views = (): ScopeView[] =>
 		scopes.map((s) => ({ id: s.id, name: s.name, kind: s.kind, members: 10 + s.name.length }));
 	const host: ModalHost = {
@@ -118,7 +121,7 @@ export const scopeHost = (o: ScopeHostOptions = {}) => {
 			preview: () => [],
 			known: (k) => KEYS.has(k.toLowerCase()),
 			reader: () => ctx,
-			readout: () => o.readout ?? "icons",
+			readout: () => settings.readout,
 		},
 	};
 	return { host, ctx, lists, hints, closed, created, edited, settings, views };

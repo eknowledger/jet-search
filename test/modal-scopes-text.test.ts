@@ -155,7 +155,7 @@ describe("two scopes of one name", () => {
 	});
 
 	it("the chip of one of them shows its kind, muted, as the chip above the box did; of both, or of a name no other scope has, just the name", () => {
-		const { host } = scopeHost();
+		const { host, settings } = scopeHost();
 		const m = opened(host);
 		edit(m, "in:Photography tiles");
 		expect(drawn()).toEqual(["Photography"]);
@@ -163,6 +163,13 @@ describe("two scopes of one name", () => {
 		expect(drawn()).toEqual(["Photography · Area"]);
 		expect($(".jet-in .jet-fk")?.textContent).toBe("· Area");
 		expect(chips()).toEqual(["in Photography · Area"]);
+		// The line under the box says which one too.
+		expect($(".jet-rl-say")?.textContent).toBe("OnlyPhotography · Area· ranked bytiles");
+		settings.readout = "text";
+		edit(m, 'in:"Photography Area" tiles ');
+		expect($(".jet-rl-say")?.textContent).toBe("Only in Photography (Area) · ranked by tiles");
+		settings.readout = "icons";
+		edit(m, 'in:"Photography Area" tiles');
 		press(m, "Tab");
 		expect(drawn()).toEqual(["Photography · Resource"]);
 		edit(m, 'in:"Photography Resource" in:Atlas tiles');

@@ -7,7 +7,7 @@
  */
 import { setIcon } from "obsidian";
 import type { Readout as LineStyle } from "../data";
-import { missOf, readout, type Say, type Term } from "../query/readout";
+import { missOf, readout, type Say, type Term, termWords } from "../query/readout";
 import type { Read } from "../query/types";
 import { KIND_ICON } from "./box-chips";
 
@@ -17,13 +17,22 @@ export type LineHint = { key: string; text: string } | { key: string; join: Say 
 /** One part of the line: a label, a joiner, a bracket (`text`), or a token (`icon`, with its key where it shows). */
 type Part = { cls: string; text: string; icon?: string; key?: string };
 
-/** A term's value as the line writes it: a tag without its `#` beside the tag's icon. */
+/**
+ * A term's value as the line writes it: a tag without its `#` beside the tag's icon; one scope of a shared name with
+ * its kind, as its chip shows it.
+ */
 const shown = (t: Term, icons: boolean): string =>
-	t.kind === "word" ? (t.text ?? t.value) : icons && t.kind === "tag" ? t.value.replace(/^#/u, "") : t.value;
+	t.kind === "word"
+		? (t.text ?? t.value)
+		: icons && t.kind === "tag"
+			? t.value.replace(/^#/u, "")
+			: icons && t.sub
+				? `${t.value} · ${t.sub}`
+				: t.value;
 
 /** A part in words, the sentence's vocabulary; brackets where an or sits in an and, or an and in an or. */
 const inWords = (s: Say, within?: "and" | "or"): string => {
-	if (s.t === "term") return s.kind === "word" ? shown(s, false) : `${s.key} ${s.value}`.trim();
+	if (s.t === "term") return s.kind === "word" ? shown(s, false) : termWords(s);
 	const joined = s.items.map((x) => inWords(x, s.t)).join(` ${s.t} `);
 	return within && within !== s.t ? `(${joined})` : joined;
 };

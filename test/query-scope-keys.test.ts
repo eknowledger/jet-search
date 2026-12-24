@@ -5,9 +5,16 @@
 import { describe, expect, it } from "vitest";
 import { applyAll } from "../src/query/edit";
 import { cycled, cycleSaid, scopeJoinAt, scopesIn, scopesSaid, scopeWritten, sharedAt } from "../src/query/scope-keys";
+import { sentence } from "../src/query/readout";
 import { CTX, read } from "./query-fixture";
 
 describe("the scopes of a reading, in words", () => {
+	it("one scope of a name another scope has: the line's sentence says its kind (in brackets: · parts the sentence), as its chip does", () => {
+		expect(sentence(read('in:"Photography Area" tiles'))).toBe("Reads as in Photography (Area) · the words tiles");
+		expect(sentence(read("in:Photography tiles"))).toBe("Reads as in Photography · the words tiles");
+		expect(sentence(read("in:atlas tiles"))).toBe("Reads as in Atlas · the words tiles");
+	});
+
 	it("its scopes only, joined as the text joins them, an or in an and in brackets", () => {
 		expect(scopesSaid(read("in:atlas tiles"))).toBe("in Atlas");
 		expect(scopesSaid(read('in:atlas or in:"amber studio"'))).toBe("in Atlas or Amber Studio");
