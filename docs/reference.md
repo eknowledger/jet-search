@@ -685,7 +685,7 @@ The same scope, `pace` typed.
 
 ### The What's new window, part by part
 
-The command *What's new*: the installed release's first change across the window, and the map of every release opened over it with **L**.
+The command *What's new*, then → twice: 0.9.0's *Files*, across the window.
 
 ![The What's new window, part by part](media/ref-whats-new.webp)
 
@@ -693,13 +693,26 @@ The command *What's new*: the installed release's first change across the window
 |---|---|---|
 | 1 | **All changes** | Opens and closes the map of every release, over the change. **L** does the same. It starts closed each time. |
 | 2 | **Version** | The installed release and the day it came out. |
-| 3 | **This release** | In the map: its changes, as New, Changed and Fixed. |
-| 4 | **Earlier releases** | In the map: every earlier release, each a group that starts closed. → or Enter opens it, ← closes it. |
-| 5 | **The change** | What it is and in which release, its name, its sentence and the detail from the changelog. Enter or a click in the map shows a change and closes the map. |
-| 6 | **Read more in the guide** | Its section of the guide, in your browser. |
-| 7 | **Previous, Next** | The change before and after, across releases, each button naming it; **←** and **→** do the same. Between them, where you are: *2 of 9 in 0.9.0*. |
-| 8 | **Full changelog** | The whole changelog, in your browser, at this release. |
-| 9 | **Done** | Closes the window, as Esc and × do. With the map open, Esc closes the map first. |
+| 3 | **The change** | What it is and in which release, its name, its sentence and the detail from the changelog. |
+| 4 | **Its recording** | What changed, close up. |
+| 5 | **Read more in the guide** | Its section of the guide, in your browser. |
+| 6 | **Previous, Next** | The change before and after, across releases, each button naming it; **←** and **→** do the same. Between them, where you are. |
+| 7 | **Full changelog** | The whole changelog, in your browser, at this release. |
+| 8 | **Done** | Closes the window, as Esc and × do. With the map open, Esc closes the map first. |
+
+### The map of every release
+
+**L** on 0.9.0's *Files*: the map over the change, 0.9.0 open, *Files* selected.
+
+![The map of every release](media/ref-whats-new-map.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **This release** | Its changes, as New, Changed and Fixed. |
+| 2 | **Earlier releases** | Every earlier release, each a group that starts closed. |
+| 3 | **A release** | Its version, its date and how many changes. → or Enter opens it; ← closes it. |
+| 4 | **The change shown** | ↑ ↓ move without changing the change; Enter or a click shows a change and closes the map. |
+| 5 | **Keys** | The map's keys. **L** or Esc closes it without moving. |
 
 ---
 
