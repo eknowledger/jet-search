@@ -17,7 +17,8 @@ export default defineConfig({
 		// would hold them to the rules for plugin code, leaves them out; they must not be run as tests.
 		include: ["test/**/*.test.ts"],
 		environment: "happy-dom",
-		setupFiles: ["./test/setup-globals.ts"],
+		// The box every window is given is destroyed after each test, as Jet's unload does.
+		setupFiles: ["./test/setup-globals.ts", "./test/setup-box.ts"],
 		// A CI runner is several times slower: a test gets as much more time there as its budgets do.
 		testTimeout: budget(5_000),
 	},
