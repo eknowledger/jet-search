@@ -337,6 +337,28 @@ describe("saved data for several scopes", () => {
 		});
 	});
 
+	it("a recent search an older version wrote with scopes joined by or keeps its meaning: in brackets, once", () => {
+		const old = normalizeData({
+			searches: [
+				'in:Atlas or in:"Amber Studio" tiles',
+				"in:Atlas and in:Cobalt tiles",
+				"in:Atlas or in:Cobalt",
+				"garden",
+			],
+		});
+		expect(old.searches).toEqual([
+			'(in:Atlas or in:"Amber Studio") tiles',
+			"in:Atlas and in:Cobalt tiles",
+			"in:Atlas or in:Cobalt",
+			"garden",
+		]);
+		expect(old.searchesWritten).toBe(true);
+		// Saved since: a search typed so is kept as written.
+		const now = normalizeData({ ...JSON.parse(JSON.stringify(old)), searches: ["in:Atlas or in:Cobalt tiles"] });
+		expect(now.searches).toEqual(["in:Atlas or in:Cobalt tiles"]);
+		expect(normalizeData(null).searchesWritten).toBe(true);
+	});
+
 	it("a scope deleted since is left out; one of two that share a name is written with its kind", () => {
 		expect(normalizeData({ scopes: SCOPES, last: { scope: "gone", also: ["c"], filters: "" } }).last).toEqual({
 			filters: "in:Cobalt",

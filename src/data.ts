@@ -187,7 +187,14 @@ export type Opened = [score: number, at: number];
 export type JetData = {
 	settings: JetSettings;
 	opened: Record<string, Opened>;
+	/** Your recent searches, each as written in the box. */
 	searches: string[];
+	/**
+	 * The recent searches are as written in the box. A version before wrote a search's scopes in front of its words,
+	 * joined by the word typed between them; joined by or, they are put in brackets once, at load, so they still
+	 * hold the words in any of them.
+	 */
+	searchesWritten: true;
 	/** When this vault's index was first built (null: never; the first build then starts on its own). */
 	indexedAt: number | null;
 	/** Scopes. */
@@ -337,12 +344,14 @@ export const normalizeData = (raw: unknown): JetData => {
 			// A score below 0 or a time that is not a number would make the boost NaN.
 			if (Array.isArray(v) && Number.isFinite(v[0]) && v[0] >= 0 && Number.isFinite(v[1]))
 				opened[p] = [v[0], v[1]];
-	const searches = Array.isArray(r.searches) ? r.searches.filter((x): x is string => typeof x === "string") : [];
+	const kept = Array.isArray(r.searches) ? r.searches.filter((x): x is string => typeof x === "string") : [];
+	const searches = r.searchesWritten === true ? kept : kept.map(scopesAhead);
 	const indexedAt = typeof r.indexedAt === "number" ? r.indexedAt : null;
 	return {
 		settings,
 		opened,
 		searches: searches.slice(0, MAX_SEARCHES),
+		searchesWritten: true,
 		indexedAt,
 		scopes,
 		scopeUses,
@@ -414,6 +423,15 @@ const lastText = (
 	const joined = named.join(last.join === "and" || last.join === "or" ? ` ${last.join} ` : " ");
 	const scoped = last.join === "or" && named.length > 1 ? `(${joined})` : joined;
 	return [scoped, filters].filter(Boolean).join(" ");
+};
+
+/** Scopes joined by or in front of a search's words, as a version before wrote a recent search. */
+const AHEAD_OR = /^((?:in:(?:"[^"]*"|[^\s"()]+) or )+in:(?:"[^"]*"|[^\s"()]+)) (\S.*)$/u;
+
+/** A recent search an older version wrote: its scopes joined by or, then words, the scopes put in brackets. */
+const scopesAhead = (q: string): string => {
+	const m = AHEAD_OR.exec(q);
+	return m ? `(${m[1] as string}) ${m[2] as string}` : q;
 };
 
 /** Renames and deletions keep the history right. */
