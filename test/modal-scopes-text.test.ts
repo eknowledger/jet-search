@@ -6,7 +6,7 @@
 import { redo, undo } from "@codemirror/commands";
 import { afterEach, describe, expect, it } from "vitest";
 import { edit, layOut } from "./box";
-import { lastList, opened, press, scopeHost } from "./scope-host";
+import { lastList, opened, press, scope, scopeHost } from "./scope-host";
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const chips = (): string[] =>
@@ -147,6 +147,23 @@ describe("two scopes of one name", () => {
 		expect(m.box.text).toBe('in:"Photography Resource" tiles');
 		undo(m.box.view);
 		expect(m.box.text).toBe("in:Photography tiles");
+	});
+});
+
+describe("two scopes of one name, one on Auto", () => {
+	it("the Auto one is the chip; the line says ⇥ goes to the other before it does", () => {
+		const { host, lists } = scopeHost({
+			scopes: [
+				scope("Photography", "auto", { id: "photo-area", kind: "Area" }),
+				scope("Photography", "suggest", { id: "photo-res", kind: "Resource" }),
+			],
+		});
+		const m = opened(host);
+		edit(m, "photography tiles");
+		expect(lastList(lists)?.where).toBe("photo-area");
+		expect(lineKeys()).toBe("⇥Only Photography · Resource");
+		press(m, "Tab");
+		expect(m.box.text).toBe('in:"Photography Resource" tiles');
 	});
 });
 

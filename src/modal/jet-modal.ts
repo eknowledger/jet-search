@@ -1373,11 +1373,11 @@ export class JetModal extends Modal {
 			!!r?.tokens.some(
 				(t) =>
 					(t.t === "join" && t.state === "offer") ||
-					(t.t === "piece" && t.finished && t.read.t === "scope" && t.read.scopes.length > 1) ||
-					(t.t === "piece" && t.read.t === "scope" && t.read.how === "in") ||
 					// A finished miss, or a near miss still being typed: ⇥ offers its fix while it waits.
 					(t.t === "piece" && t.read.t === "miss" && (t.finished || !!t.read.fix)),
-			);
+			) ||
+			// A scope chip whose name other scopes share: ⇥ writes the next of them.
+			(!!r?.tokens.some((t) => t.t === "piece" && t.finished && t.read.t === "scope") && !!this.shared());
 		const key = this.lab("accept");
 		// The value list and the explain pane take ⇥ for a moment; the hint says what it does in the text.
 		const row = may ? tabRow({ ...this.tabFacts(this.hereScope()), values: false, explain: false }) : null;
