@@ -398,7 +398,7 @@ export class WhatsNewModal extends Modal {
 			const rt = g.createSpan({ cls: "jet-wn-rt" });
 			rt.createSpan({ cls: "jet-wn-rn", text: r.version });
 			rt.createSpan({ cls: "jet-wn-rd", text: dateText(r.date, false) });
-			g.createSpan({ cls: "jet-wn-cnt", text: String(r.changes.length), attr: { title: counts(r) } });
+			g.createSpan({ cls: "jet-wn-cnt", text: String(r.changes.length) });
 			if (open) r.changes.forEach((c, i) => this.changeRow(ri, i, c, 2));
 		});
 		list.scrollTop = top;
@@ -421,10 +421,7 @@ export class WhatsNewModal extends Modal {
 		});
 		const gl = row.createSpan({ cls: "jet-wn-gl" });
 		const first = c.media?.[0];
-		if (first) {
-			setIcon(gl, first.kind === "rec" ? "circle-play" : "image");
-			gl.setAttr("title", first.kind === "rec" ? "Has a recording" : "Has screenshots");
-		}
+		if (first) setIcon(gl, first.kind === "rec" ? "circle-play" : "image");
 		const rt = row.createSpan({ cls: "jet-wn-rt" });
 		rt.createSpan({ cls: "jet-wn-rn", text: c.name });
 		// Shown on a narrow window only; a screen reader has it as the row's description.
@@ -576,7 +573,7 @@ export class WhatsNewModal extends Modal {
 			const g = p.createEl("a", {
 				cls: "jet-wn-guide",
 				text: "Read more in the guide",
-				attr: { href: url, title: "Opens the guide in your browser" },
+				attr: { href: url },
 			});
 			setIcon(g.createSpan(), "external-link");
 			g.addEventListener("click", (e) => {

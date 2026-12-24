@@ -438,3 +438,15 @@ describe("What's new: a narrow window", () => {
 		expect(el.hasClass("is-narrow")).toBe(false);
 	});
 });
+
+describe("the window's hover", () => {
+	it("gives nothing a hover title, on any change or in the map", () => {
+		const { el, btn } = open();
+		for (let i = 0; i < 5; i++) {
+			expect(el.querySelectorAll("[title]").length).toBe(0);
+			key(el, "ArrowRight");
+		}
+		btn.click();
+		expect(el.querySelectorAll("[title]").length).toBe(0);
+	});
+});

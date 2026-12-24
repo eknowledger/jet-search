@@ -41,3 +41,10 @@ describe("the list's column, with the row offering What's new", () => {
 		expect(rule(".jet-wnrs")).toMatch(/flex:\s*none/);
 	});
 });
+
+describe("What's new's window", () => {
+	it("shows no tooltips: its labels are read out, not shown on hover", () => {
+		// Obsidian draws a tooltip for each element with a label unless --no-tooltip is true where it is.
+		for (const at of [".modal.jet-wn", ".jet-wn-big"]) expect(rule(at), at).toMatch(/--no-tooltip:\s*true/);
+	});
+});

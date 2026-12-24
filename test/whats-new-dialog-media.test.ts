@@ -142,9 +142,11 @@ describe("What's new: recordings and screenshots", () => {
 	it("marks a change in the map that has a recording or screenshots", () => {
 		const { el, list } = open();
 		el.querySelector<HTMLElement>(".jet-wn-mapbtn")?.click();
+		// An icon only: no hover title.
 		const gl = list.querySelector('[data-key="c0:0"] .jet-wn-gl');
-		expect(gl?.getAttribute("title")).toBe("Has a recording");
-		expect(list.querySelector('[data-key="c0:1"] .jet-wn-gl')?.getAttribute("title")).toBeNull();
+		expect(gl?.getAttribute("data-icon")).toBe("circle-play");
+		expect(gl?.hasAttribute("title")).toBe(false);
+		expect(list.querySelector('[data-key="c0:1"] .jet-wn-gl')?.getAttribute("data-icon")).toBeNull();
 	});
 
 	it("shows the text at once, and the recording's place at its own size until it lands", () => {

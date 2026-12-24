@@ -4063,7 +4063,9 @@ table.jet-set-keys {
 .modal.jet-wn > .jet-wn-off {
 	display: none;
 }
+/* Its labels are read out, never shown as tooltips (Obsidian draws one for each label unless this is true). */
 .modal.jet-wn {
+	--no-tooltip: true;
 	position: relative;
 	width: min(1240px, calc(100vw - 48px));
 	max-width: none;
@@ -4615,6 +4617,7 @@ table.jet-set-keys {
 }
 /* Enlarged: the file at the size of Obsidian's window, over everything; Esc or F goes back. */
 .jet-wn-big {
+	--no-tooltip: true;
 	position: fixed;
 	inset: 0;
 	z-index: 10;
