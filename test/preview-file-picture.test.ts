@@ -10,6 +10,7 @@ import {
 	type TextItem,
 } from "../src/preview/file-picture";
 import { Preview } from "../src/preview/preview";
+import { cutExcerpt } from "../src/excerpt/excerpt";
 
 const item = (str: string, x: number, y: number, size = 10, turned = false): TextItem => ({
 	str,
@@ -21,9 +22,24 @@ const same = (t: readonly number[]) => [...t];
 const chars = (s: string) => s.length;
 
 describe("where the words are on a drawn page", () => {
-	it("marks a whole word from its start, as the index matched it, in the run's proportions", () => {
-		const boxes = markBoxes([item("the climate change", 50, 700)], ["climat"], same, 1, chars);
+	it("marks a whole word, as the list does, in the run's proportions", () => {
+		const boxes = markBoxes([item("the climate change", 50, 700)], ["climate"], same, 1, chars);
 		expect(boxes).toEqual([{ x: 90, y: 690, w: 70, h: 11.5 }]);
+		// A word that only starts with a searched word is not marked, but for the word still being typed.
+		expect(markBoxes([item("the climate change", 50, 700)], ["climat"], same, 1, chars)).toEqual([]);
+		expect(markBoxes([item("the climate change", 50, 700)], ["climat"], same, 1, chars, "climat")).toEqual(boxes);
+	});
+
+	it("marks the words the list marks: lava, not lavar or lavável, unless lava is still being typed", () => {
+		const line = pieces(["l", "a", "v", "a", " ", "la", "var", " ", "lav", "áv", "el"], 0, 100);
+		const words = (typing?: string) =>
+			markBoxes(line, ["lava"], same, 1, chars, typing).map((b) => [b.x / 10, b.w / 10]);
+		expect(words()).toEqual([[0, 4]]);
+		expect(words("lava")).toEqual([
+			[0, 4],
+			[5, 5],
+			[11, 7],
+		]);
 	});
 
 	it("never marks inside a word, finds every word and folds case and accents", () => {
@@ -42,6 +58,8 @@ describe("where the words are on a drawn page", () => {
 		// Letters 4–8 of 13 (one width each), counted from the right end at 130.
 		expect(box).toEqual({ x: 50, y: 90, w: 40, h: 11.5 });
 		expect(markBoxes([item("\ufefb\ufee3\ufe8e\ufee5", 0, 100)], ["لامان"], same, 1, chars)).toHaveLength(1);
+		// The word without its article, as the list finds it in the same text.
+		expect(markBoxes([run], ["حب"], same, 1, chars)).toEqual([box]);
 	});
 
 	it("marks a Chinese word once, not once per pair", () => {
@@ -97,6 +115,61 @@ const pieces = (parts: readonly string[], x: number, y: number, gap = 0, dir?: s
 	return out;
 };
 
+describe("the words marked on a drawn page are the list's", () => {
+	/** A seeded generator, so a failure is the same on every run. */
+	const random = (seed: number) => () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647;
+	/** The line cut in runs of 1 to 4 characters, as many PDFs give it. */
+	const cut = (line: string, r: () => number): string[] => {
+		const out: string[] = [];
+		for (let i = 0; i < line.length;) {
+			const n = 1 + Math.floor(r() * 4);
+			out.push(line.slice(i, i + n));
+			i += n;
+		}
+		return out;
+	};
+
+	it("marks what the list marks in the same line, however it is cut, for words, forms and the word typed", () => {
+		const lines = [
+			"Mudança do lava-loiça 60 cm, lavar loiça e tinta lavável",
+			"the climate change, climates and climatic CLIMATE",
+			"NebulaSDK and Atlas2026 at the Atlas office",
+			"syntax tax Tax taxes",
+			"首都東京都庁 联合国安全理事会决议",
+		];
+		const termSets = [
+			["lava", "loica"],
+			["mudanca"],
+			["climate"],
+			["climat"],
+			["atlas"],
+			["nebula", "sdk"],
+			["tax"],
+			["東京", "安全", "全理", "理事", "事会"],
+		];
+		const r = random(98);
+		for (const line of lines)
+			for (let round = 0; round < 4; round++) {
+				const runs = pieces(cut(line, r), 0, 100);
+				for (const terms of termSets)
+					for (const typing of [undefined, terms.at(-1), terms.at(-1)?.slice(0, 3)]) {
+						const page = markBoxes(runs, terms, same, 1, chars, typing).map((b) =>
+							line.slice(b.x / 10, (b.x + b.w) / 10),
+						);
+						const x = cutExcerpt(line, terms, {
+							whole: true,
+							width: 10_000,
+							...(typing ? { typing } : {}),
+						});
+						const list = x ? x.marks.map(([a, b]) => x.text.slice(a, b)) : [];
+						expect(page, `${runs.map((p) => p.str).join("|")} / ${terms.join(" ")} / ${typing}`).toEqual(
+							list,
+						);
+					}
+			}
+	});
+});
+
 describe("where the words are on a page whose text comes in pieces", () => {
 	it("marks a word whose letters come in several runs, as one box over them", () => {
 		const line = pieces(["M", "u", "d", "a", "n", "ç", "a", " ", "d", "o"], 50, 700);
@@ -107,8 +180,11 @@ describe("where the words are on a page whose text comes in pieces", () => {
 	it("marks an accented word cut next to its accented letters, from its start only", () => {
 		const line = pieces(["Ca", "naliza", "ç", "ão ", "e ", "re", "canaliza", "ção"], 0, 100);
 		expect(markBoxes(line, ["canalizacao"], same, 1, chars)).toEqual([{ x: 0, y: 90, w: 110, h: 11.5 }]);
-		// A word found as the start of a longer one is marked whole, across its runs.
-		expect(markBoxes(pieces(["ca", "nal", "iza", "ções"], 0, 100), ["canaliza"], same, 1, chars)[0]?.w).toBe(120);
+		// A word, and the word being typed that starts a longer one, are marked whole across their runs.
+		const plural = pieces(["ca", "nal", "iza", "ções"], 0, 100);
+		expect(markBoxes(plural, ["canalizacoes"], same, 1, chars)[0]?.w).toBe(120);
+		expect(markBoxes(plural, ["canaliza"], same, 1, chars)).toEqual([]);
+		expect(markBoxes(plural, ["canaliza"], same, 1, chars, "canaliza")[0]?.w).toBe(120);
 	});
 
 	it("marks both halves of a hyphenated word, and the word as one when the search kept the hyphen", () => {
@@ -358,6 +434,39 @@ describe("the file itself in the preview", () => {
 		await vi.advanceTimersByTimeAsync(200);
 		await flush();
 		expect(marks()).toEqual([["0.1px", "0.1px"]]);
+	});
+
+	it("marks on the drawn page the longer words the word being typed starts, as the list does", async () => {
+		fakePdf({ text: () => [item("lava lavar lavável", 0, 400)] });
+		const p = new Preview(new App() as never, document.body, () => {});
+		const row = (typing?: string) => ({ ...pdfRow(), terms: ["lava"], ...(typing ? { typing } : {}) });
+		const marks = () => p.el.querySelectorAll(".fx-pv-pic .fx-pv-mark").length;
+		p.showFile(new TFile("Files/a.pdf"), row(), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(marks()).toBe(1);
+		p.showFile(new TFile("Files/b.pdf"), row("lava"), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(marks()).toBe(3);
+	});
+
+	it("marks a page shown again as it was drawn anew for the words, the word being typed or done", async () => {
+		const calls = fakePdf({ text: () => [item("lava lavar lavável", 0, 400)] });
+		const p = new Preview(new App() as never, document.body, () => {});
+		const file = new TFile("Files/a.pdf");
+		const row = (typing?: string) => ({ ...pdfRow(), terms: ["lava"], ...(typing ? { typing } : {}) });
+		const marks = () => p.el.querySelectorAll(".fx-pv-pic .fx-pv-mark").length;
+		p.showFile(file, row("lava"), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(marks()).toBe(3);
+		// The same page again, the word now done: it is not drawn again, only marked.
+		p.showFile(file, row(), 2);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(calls.rendered).toBe(1);
+		expect(marks()).toBe(1);
 	});
 
 	it("opens nothing while you move through results, keeps one PDF open for its pages, and lets go on clear", async () => {

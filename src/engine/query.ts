@@ -120,6 +120,15 @@ export const withEither = (q: Query, chips: ReadonlyArray<ReadonlyArray<ChoiceIn
 };
 
 /**
+ * The word still being typed at the end of `text`, which a longer word may start (`lava` while `lavar` may come);
+ * none once the last word is done (a space, a closing quote) or is a minus word.
+ */
+export const typingWord = (text: string): string | undefined => {
+	const q = parseQuery(text);
+	return q.lastIsPrefix ? q.words.at(-1) : undefined;
+};
+
+/**
  * The query with its chips as they travel (a choice's words as typed, and the paths of the notes it is kept to),
  * and those paths as the engine's sets.
  */

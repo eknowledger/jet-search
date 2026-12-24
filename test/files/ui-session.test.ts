@@ -501,3 +501,29 @@ describe("a date filter on the files", () => {
 		expect(await shown(0)).toBe(false);
 	});
 });
+
+describe("the words a file's line is marked with", () => {
+	it("are the ones the search found, the either-or chips' words included, as on its drawn page", async () => {
+		const c = clock();
+		// "budget" typed, with a chip (report | summary): the reply's terms hold the chip's words.
+		const answer = (): DocQueryReply => ({ ...reply(["x.pdf"]), terms: ["budget", "report", "summary"] });
+		const api = fakeApi({ warm: false, answer: async () => answer() });
+		const asked: Array<readonly string[] | undefined> = [];
+		api.excerpts = async (_t, items, _w, terms) => {
+			asked.push(terms);
+			return items.map((i) => ({ path: i.path, n: i.n, label: `page ${i.n}`, text: "budget report", marks: [] }));
+		};
+		const paints: Entry[][] = [];
+		session(api, c).run(
+			"budget",
+			[],
+			undefined,
+			(e) => paints.push(e),
+			(p) => p(NOTES),
+		);
+		await c.to(50);
+		expect(asked).toEqual([["budget", "report", "summary"]]);
+		const row = paints.at(-1)?.find((e) => e.type === "item" && e.path === "x.pdf");
+		expect(row?.type === "item" ? row.hit?.terms : null).toEqual(["budget", "report", "summary"]);
+	});
+});

@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { cutExcerpt, markedRanges } from "../src/excerpt/excerpt";
+import { parseQuery, typingWord } from "../src/engine/query";
+
+/** The words an excerpt of one line marks, and the words `markedRanges` marks in it, in order. */
+const listed = (text: string, terms: string[], typing?: string): string[] => {
+	const x = cutExcerpt(text, terms, { whole: true, width: 10_000, ...(typing ? { typing } : {}) });
+	return x ? x.marks.map(([a, b]) => x.text.slice(a, b)) : [];
+};
+const ranged = (text: string, terms: string[], typing?: string): string[] =>
+	markedRanges(text, terms, { whole: true, ...(typing ? { typing } : {}) }).map(([a, b]) => text.slice(a, b));
+
+describe("the words marked in a text, as an excerpt marks them", () => {
+	it("marks whole words only, but a longer word that starts with the word being typed", () => {
+		expect(ranged("lava, lavar e lavável", ["lava"])).toEqual(["lava"]);
+		expect(ranged("lava, lavar e lavável", ["lava"], "lava")).toEqual(["lava", "lavar", "lavável"]);
+	});
+
+	it("marks a Chinese word once, not every other pair", () => {
+		expect(ranged("联合国安全理事会决议", ["安全", "全理", "理事", "事会"])).toEqual(["安全理事会"]);
+	});
+
+	it("gives the offsets in the text as it is, composed or not", () => {
+		// A ligature and half-width kana are read as typed; the marks cover them as written.
+		expect(ranged("the o\ufb03ce door", ["office"])).toEqual(["o\ufb03ce"]);
+		expect(ranged("ﾃﾞｰﾀの話", ["データ"])).toEqual(["ﾃﾞｰﾀ"]);
+	});
+
+	it("reads Arabic and Hebrew presentation forms as their letters, as the index reads a PDF", () => {
+		// "ومن الحب" and "الاستثمار" in presentation forms (a PDF's text often keeps them): the article is
+		// found before the word, and a lam-alef ligature holds two letters.
+		const love = "\ufbfe\ufeee\ufee3\ufee6 \ufe8d\ufedf\ufea4\ufe90";
+		expect(ranged(love, ["حب"])).toEqual(["\ufe8d\ufedf\ufea4\ufe90"]);
+		// The list shows the line as its letters, the same word marked.
+		expect(listed(love, ["حب"])).toEqual(["الحب"]);
+		const invest = "\ufe8d\ufefb\ufeb3\ufe98\ufe9b\ufee4\ufe8e\ufead";
+		expect(ranged(invest, ["استثمار"])).toEqual([invest]);
+		expect(ranged("\ufb2a\ufb4b\u05dd", ["שום"])).toEqual(["\ufb2a\ufb4b\u05dd"]);
+	});
+
+	it("marks what an excerpt of the line marks, for every mix of words, forms and typing", () => {
+		const lines = [
+			"Mudança do lava-loiça 60 cm, lavar loiça e tinta lavável",
+			"the climate change, climates and climatic CLIMATE",
+			"NebulaSDK and Atlas2026 at the Atlas office",
+			"syntax tax Tax taxes",
+			"بشأن البيئة والكتاب زكتاب",
+			'הדו"ח השנתי למדעי המחשב',
+			"首都東京都庁 联合国安全理事会决议",
+			"plan b, plan B and planning",
+		];
+		const termSets = [
+			["lava", "loica"],
+			["mudanca"],
+			["climate"],
+			["climat"],
+			["atlas"],
+			["nebula", "sdk"],
+			["tax"],
+			["بيئه", "كتاب"],
+			["דוח", "מחשב"],
+			["東京", "安全", "全理", "理事", "事会"],
+			["plan", "b"],
+		];
+		for (const line of lines)
+			for (const terms of termSets)
+				for (const typing of [undefined, terms.at(-1), terms.at(-1)?.slice(0, 3)])
+					expect(ranged(line, terms, typing), `${line} / ${terms.join(" ")} / ${typing}`).toEqual(
+						listed(line, terms, typing),
+					);
+	});
+});
+
+describe("the word still being typed", () => {
+	it("is the last word to find while the search does not end with a space or a quote", () => {
+		expect(typingWord("lava")).toBe("lava");
+		expect(typingWord("mudança do lava")).toBe("lava");
+		expect(typingWord("lava ")).toBeUndefined();
+		expect(typingWord('"lava loiça"')).toBeUndefined();
+		expect(typingWord("tarte -pommes")).toBeUndefined();
+		expect(typingWord("")).toBeUndefined();
+	});
+
+	it("is the word a hyphenated, tagged or Arabic last word ends with", () => {
+		expect(typingWord("lava-loiça")).toBe("loica");
+		expect(typingWord("#recipe pa")).toBe("pa");
+		expect(typingWord("مجلس الأم")).toBe(parseQuery("مجلس الأم").words.at(-1));
+		// The article alone is a word not begun yet: the word before it is still the one being typed.
+		expect(typingWord("مجلس ال")).toBe("مجلس");
+	});
+});

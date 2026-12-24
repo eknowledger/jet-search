@@ -208,6 +208,8 @@ export class Preview {
 			kind?: string;
 			/** The search's words, marked on the drawn page. */
 			terms?: readonly string[];
+			/** The word still being typed: a longer word it starts is marked too, as in the list. */
+			typing?: string;
 			/** A page's text from the index, for a page the row came without (rows below the first few). */
 			more?: (
 				n: number,
@@ -327,7 +329,7 @@ export class Preview {
 	/** A PDF's page above its text, once the selection has rested a little more than the text waits. */
 	private pagePicture(
 		file: TFile,
-		f: { terms?: readonly string[]; size?: number },
+		f: { terms?: readonly string[]; typing?: string; size?: number },
 		n: number,
 		box: HTMLElement,
 		alive: () => boolean,
@@ -344,6 +346,7 @@ export class Preview {
 						size: f.size ?? file.stat.size,
 						n,
 						terms: f.terms ?? [],
+						...(f.typing ? { typing: f.typing } : {}),
 					},
 					box,
 					alive,

@@ -146,8 +146,12 @@ const patternFor = (c: Compiled, scan: string): RegExp | null => {
 	return remember(c.withVariants, key, new RegExp(termsSource(c.terms, p), "gu"), VARIANT_PATTERNS);
 };
 
-/** Text the patterns cannot read as typed: decomposed Hangul or kana, half-width kana, Latin ligatures. */
-const NEEDS_COMPOSE = /[\u1100-\u11ff\uff61-\uff9f\ufb00-\ufb06]|\u3099|\u309a/;
+/**
+ * Text the patterns cannot read as typed: decomposed Hangul or kana, half-width kana, Latin ligatures, and the
+ * Hebrew and Arabic presentation forms a PDF's text often keeps (the index reads them as their letters: the
+ * article before a word, both letters of lam-alef).
+ */
+const NEEDS_COMPOSE = /[\u1100-\u11ff\uff61-\uff9f\ufb00-\ufb06\ufb1d-\ufdff\ufe70-\ufefc]|\u3099|\u309a/;
 
 /**
  * The text composed (NFKC, one base and what joins it at a time), and a way back to the raw offsets:
@@ -224,6 +228,29 @@ const nextHit = (re: RegExp, scan: string, joined: boolean, whole: Whole = null)
 		re.lastIndex = nextChar(scan, i);
 	}
 	return null;
+};
+
+/**
+ * Each hit from `re.lastIndex` on, in order, to `take` (until it returns false): the match, where its word starts
+ * (with the letters joined before it) and where its word part ends. What an excerpt marks, and what the words
+ * marked in a text (`markedRanges`) are, both come from here.
+ */
+const eachHit = (
+	re: RegExp,
+	text: string,
+	scan: string,
+	joined: boolean,
+	whole: Whole,
+	take: (m: RegExpExecArray, at: number, end: number) => boolean,
+): void => {
+	for (let m = nextHit(re, scan, joined, whole); m; m = nextHit(re, scan, joined, whole)) {
+		const at = hitStart(scan, m.index, joined);
+		const end = wordEnd(text, m.index, m.index + m[0].length);
+		// Chinese, Japanese and Korean pairs overlap (デー, ータ): look again from the next character,
+		// so the whole word is marked, not every other pair.
+		if (isFree(m[0])) re.lastIndex = nextChar(scan, m.index);
+		if (!take(m, at, end)) return;
+	}
 };
 
 /** Where a hit's word starts: a word with the Arabic article or Hebrew prefixes is marked whole (البيئة, המחשב). */
@@ -333,20 +360,11 @@ const excerptIn = (
 	// words as typed, "world" is still told from its form "worlds".
 	const single = c.terms.length <= 1 && !exact.length;
 	const whole: Whole = opts.whole ? { typing } : null;
-	for (
-		let m = nextHit(re, scan, c.joined, whole);
-		m && found.length <= MORE_CAP;
-		m = nextHit(re, scan, c.joined, whole)
-	) {
-		const at = hitStart(scan, m.index, c.joined);
-		const end = wordEnd(text, m.index, m.index + m[0].length);
-		// Chinese, Japanese and Korean pairs overlap (デー, ータ): look again from the next character,
-		// so the whole word is marked, not every other pair.
-		if (isFree(m[0])) re.lastIndex = nextChar(scan, m.index);
+	eachHit(re, text, scan, c.joined, whole, (m, at, end) => {
 		// Only the hits the choice can look at are told apart by word (the rest are counted).
 		if (single || found.length >= GROUPED) {
 			found.push({ at, end, group: "", weight: 0 });
-			continue;
+			return found.length <= MORE_CAP;
 		}
 		const word = normalize(text.slice(m.index, end));
 		// The word as typed counts fully; "category" for `cat` or "worlds" for `world` is a form of it and
@@ -355,7 +373,8 @@ const excerptIn = (
 		const full = own !== undefined && (word === own || (typing === own && word.startsWith(own)));
 		const term = own ?? c.terms.find((t) => word.startsWith(t)) ?? word;
 		found.push({ at, end, group: own ? `w:${own}` : `t:${term}`, weight: full ? 1 : 0.5 });
-	}
+		return found.length <= MORE_CAP;
+	});
 	const first = found[0];
 	if (!first) return null;
 	// The best hit: the one whose line, near it, holds the most of your words; the first among equals.
@@ -427,6 +446,44 @@ const excerptIn = (
 		more,
 		offset: at,
 	};
+};
+
+/**
+ * The words an excerpt marks, everywhere in `text` (for marks placed over a drawn page): [start, end) offsets in
+ * order, joined where they overlap, as `cutExcerpt` marks its line. The same terms, `whole` and `typing` mark the
+ * same words; the whole text is read, from its start, up to `limit` marks (1000).
+ */
+export const markedRanges = (
+	text: string,
+	terms: readonly string[],
+	opts: { whole?: boolean; typing?: string; limit?: number } = {},
+): Array<[number, number]> => {
+	const cmp = composed(text);
+	if (!cmp) return rangesIn(text, terms, opts);
+	return rangesIn(cmp.s, terms, opts).map(([a, b]) => [cmp.back(a), cmp.back(b)]);
+};
+
+/** `markedRanges` on text already composed (see `excerptIn`). */
+const rangesIn = (
+	text: string,
+	terms: readonly string[],
+	opts: { whole?: boolean; typing?: string; limit?: number },
+): Array<[number, number]> => {
+	const out: Array<[number, number]> = [];
+	const scan = scanned(text, undefined);
+	const c = compiled(coveredByTyping(terms, opts.typing));
+	const re = patternFor(c, scan);
+	if (!re) return out;
+	re.lastIndex = 0;
+	const typing = opts.typing ? normalize(opts.typing) : null;
+	const cap = opts.limit ?? HIT_LIMIT;
+	eachHit(re, text, scan, c.joined, opts.whole ? { typing } : null, (_m, at, end) => {
+		const last = out.at(-1);
+		if (last && at < last[1]) last[1] = Math.max(last[1], end);
+		else out.push([at, end]);
+		return out.length < cap;
+	});
+	return out;
 };
 
 /**

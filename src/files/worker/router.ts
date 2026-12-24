@@ -1,5 +1,5 @@
 import { hebrewAbbreviations, runPhrases } from "../../engine/analyzer";
-import { parseQuery, withEither } from "../../engine/query";
+import { parseQuery, typingWord, withEither } from "../../engine/query";
 import { cutExcerpt, hasPhrase } from "../../excerpt/excerpt";
 import { DocEngine, type DocEngineState } from "../engine/engine";
 import { type DocFileInput, DocSegment, UnitKind } from "../engine/segment";
@@ -1426,8 +1426,7 @@ export class DocRouter {
 		await this.open();
 		const words = terms ?? this.query(text, { limit: 1 }).terms;
 		// The terms are whole words; the last word as typed may still be growing.
-		const q = parseQuery(text);
-		const typing = q.lastIsPrefix ? q.words.at(-1) : undefined;
+		const typing = typingWord(text);
 		const out: DocExcerpt[] = [];
 		for (const it of items) {
 			const row = this.byPath.get(it.path);

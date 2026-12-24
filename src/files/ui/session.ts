@@ -412,7 +412,8 @@ export class FilesSearch {
 				.slice(0, LINE_ROWS)
 				.flatMap((h) => h.units.filter((u) => u.n > 0).map((u) => ({ path: h.path, n: u.n })));
 			if (!want.length || w.nameOnly) return;
-			const ex = await api.excerpts(text, want).catch(() => []);
+			// Marked with the words this search found, chips included, as the drawn page is.
+			const ex = await api.excerpts(text, want, undefined, r.terms).catch(() => []);
 			if (seq !== this.seq || !ex.length) return;
 			for (const x of ex) {
 				const f = this.facts.get(x.path);
