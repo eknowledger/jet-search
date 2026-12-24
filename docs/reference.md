@@ -895,15 +895,16 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 
 ### Two scopes of one name
 
-`photography exposure`, then Tab: an area and a resource folder are both called *Photography*.
+`photography exposure`, then Tab twice: an area and a resource folder are both called *Photography*; the first Tab searches both, the second the area alone.
 
 ![Two scopes of one name](media/ref-scope-two.webp)
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Both** | `in:Photography`: the notes in either scope of the name, never just the bigger one. |
-| 2 | **Which one** | Tab writes the next one in its place (`in:"Photography Areas"`), then the other, then both again; Shift + Tab goes back. The chip of one of them shows its kind, muted: *Photography · Areas*, and the line under the box does too. |
-| 3 | **Where from** | The list comes from the scopes. |
+| 1 | **One of them** | `in:"Photography Areas"`: the area alone, its kind muted on its chip. `in:Photography`, the name alone, is both scopes, never just the bigger one. |
+| 2 | **How Jet reads it** | *Only Photography (Areas)*: the kind in brackets and muted, as the line says it in every style. |
+| 3 | **Which one** | Tab writes the next one in its place, then both again; Shift + Tab goes back. |
+| 4 | **Where from** | The list comes from the scope. |
 
 ### Filters with words
 

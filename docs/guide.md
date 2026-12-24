@@ -167,7 +167,8 @@ each other and with words, joined by a space (and), `and` or `or` ([Either, or b
 A filter is a chip once it is finished: a space after it, the caret moved away, **Enter**, or another window
 taking the focus. While you type it, it is tinted and not searched yet; the list stays as it was. With nothing
 else in the box, the line under it says *Typing a filter…* and the list waits for it. A scope's name being typed
-(`in:cob`, or an Auto scope's name before its space) is searched as its words until then.
+(`in:cob`, `in:"Photography Ar`, or an Auto scope's name before its space) is searched as its words until then,
+and quotes typed around a name never make it a phrase.
 
 - **← →** step over a chip as one character, **Shift** selects across it, and **Alt / ⌥** or **Ctrl / ⌘**
   move by word or to either end.
@@ -187,7 +188,7 @@ else in the box, the line under it says *Typing a filter…* and the list waits 
 Under the box, one line says how Jet reads the search: *Only* what a note must have, then *ranked by* the
 words that only rank. On its right, what a key would do: **Tab** fixes a date or a key, writes the brackets for
 an `or` between words, makes the scope names in the text scopes (*Tab in Atlas or Amber Studio*), or moves to
-the next scope of a shared name (*Tab Only Photography · Areas*); **Backspace** keeps a selected Auto scope as a
+the next scope of a shared name (*Tab Only Photography (Areas)*); **Backspace** keeps a selected Auto scope as a
 word; **Shift Shift** goes back to the scope you widened from. Settings → Results → Filters → *Search box readout* picks how it says it: **Icons** (the
 default, the chips' own icons), **Text** (in words, and the chips with them), or **None** (no reading; the
 key on the right stays). With nothing to say, the line is the window's own colour and keeps its height, so the
@@ -272,8 +273,9 @@ after a name may still make a longer one (`in:Cobalt Re` for Cobalt Research), t
 ### Two scopes of one name
 A name two scopes share is both of them: `in:Photography` searches the notes in either. **Tab** on its chip
 picks one (`in:"Photography Areas"`), **Tab** again the next, then both again; **Shift + Tab** goes back. The line
-says which comes next. The chip of one of them shows its kind, muted (*Photography · Areas*), and so does the
-line under the box.
+says which comes next. One of them shows its kind, muted: its chip reads *Photography · Areas* (*in Photography
+(Areas)* with the line in words), the line under the box *Photography (Areas)*, and its recent search's row
+*Photography · Areas*.
 
 ![Two scopes named Photography](media/scope-two-names.webp)
 
