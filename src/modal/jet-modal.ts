@@ -347,6 +347,11 @@ export type ModalHost = {
 	/** Footer hints for the current text and scope state. */
 	hints(text: string, state?: HintState): Array<[key: string, label: string]>;
 	/**
+	 * Nothing to search yet (a filter being typed is all the box holds): the last search is let go, so nothing runs
+	 * it again; the window keeps the list it shows until the filter is finished.
+	 */
+	idle?(): void;
+	/**
 	 * The modal closed: its text, whether a note was opened, the first scope if one was applied, its
 	 * filters as written (its words left out), and the scopes added beside the first.
 	 */
@@ -1343,6 +1348,32 @@ export class JetModal extends Modal {
 			JSON.stringify(scope) === JSON.stringify(this.ranScope) &&
 			sameFilters(filters, this.ranFilters)
 		) {
+			this.footer(shown);
+			this.updateAC();
+			this.drawLine();
+			return;
+		}
+		// A filter being typed is all the box holds: there is nothing to search yet. The list shown stays until it is
+		// finished (the line says a filter is being typed), and the host lets go of the search it came from, so
+		// nothing runs it again or paints it as the box's.
+		if (
+			this.typed &&
+			this.host.idle &&
+			plan?.t === "query" &&
+			this.box.read?.typing &&
+			!text.trim() &&
+			!filters.length &&
+			scope === undefined &&
+			!this.chip
+		) {
+			this.host.idle();
+			// A late answer of the search let go is dropped; a list that said why a search was not run says it no more.
+			this.listSeq++;
+			if (this.ranStop) this.paint([]);
+			this.ranText = "";
+			this.ranScope = undefined;
+			this.ranFilters = [];
+			this.ranStop = false;
 			this.footer(shown);
 			this.updateAC();
 			this.drawLine();

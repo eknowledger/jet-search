@@ -244,6 +244,25 @@ describe("filters as chips", () => {
 		expect(opened).toEqual([]);
 	});
 
+	it("a filter typed alone after a search: the list stays, nothing is asked, the host lets the search go", () => {
+		const { host, lists } = fakeHost();
+		let idle = 0;
+		host.idle = () => void idle++;
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "kitchen");
+		const asked = lists.length;
+		const rows = [...document.querySelectorAll(".jet-row")];
+		for (const t of ["kitchen:", "status:", "status:d", "status:dr"]) type(m, t);
+		// `kitchen:` is a word; `status:d` is a filter being typed, alone: nothing to search yet.
+		expect(lists.length).toBe(asked + 2);
+		expect(idle).toBe(1);
+		expect([...document.querySelectorAll(".jet-row")]).toEqual(rows);
+		expect(document.querySelector(".jet-rl-say")?.textContent).toBe("Typing a filter…");
+		type(m, "status:draft ");
+		expect(lists.at(-1)).toEqual(["", undefined, ["prop"]]);
+	});
+
 	it("↵ finishes the piece being typed, then opens from the search that holds it", () => {
 		const { host, lists } = fakeHost();
 		const opened: string[] = [];

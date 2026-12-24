@@ -153,11 +153,14 @@ export class ReadoutLine {
 						{ cls: "jet-rl-bad", text: "", icon: "x" },
 						{ cls: "jet-rl-miss", text: miss.says },
 					]
-				: !o
-					? []
-					: style === "icons"
+				: o && (o.must.length || o.ranked.length)
+					? style === "icons"
 						? iconParts(o.must, o.ranked, o.whole)
-						: wordParts(o.must, o.ranked, o.whole);
+						: wordParts(o.must, o.ranked, o.whole)
+					: // A filter being typed is all there is: it is not searched until it is finished.
+						r?.typing && style !== "none"
+						? [{ cls: "jet-rl-lbl", text: "Typing a filter…" }]
+						: [];
 			// In words the parts carry their own spaces; tokens are set apart by the line's own spacing.
 			this.sayEl.toggleClass("is-words", !miss && style === "text");
 			// Written in place: what stayed the same is not touched.

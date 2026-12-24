@@ -1036,6 +1036,11 @@ export class JetHost implements ModalHost {
 	}
 
 	/** The box has nothing to search for: the last search, notes and files, is let go, so no change runs it again. */
+	/** The window has nothing to search yet (a filter being typed alone): the last search is let go. */
+	idle(): void {
+		this.nothingToSearch();
+	}
+
 	private nothingToSearch(): void {
 		this.search().idle();
 		this.filesSearch?.idle();
