@@ -171,6 +171,11 @@ describe("a scope's name being typed", () => {
 		edit(m, "in:cob");
 		expect(lastList(lists)?.text).toBe("in:cob");
 		expect(document.querySelector(".jet-list")?.textContent).not.toContain("filter");
+		for (const t of ["@", "@c", "in:", "in:c", "in:n", "@a"]) {
+			edit(m, t);
+			expect(document.querySelector(".jet-rl-say")?.textContent).not.toContain("filter");
+			expect(document.querySelector(".jet-notice")).toBeNull();
+		}
 		edit(m, "status:dr");
 		expect(document.querySelector(".jet-notice")?.textContent).toContain("Searched once the filter is finished");
 		expect(document.querySelector(".jet-rl-say")?.textContent).toBe("Typing a filter…");
