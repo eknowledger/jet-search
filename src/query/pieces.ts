@@ -67,6 +67,8 @@ export const readPieces = (
 	const tokens: Token[] = [];
 	const suggest: Suggestion[] = [];
 	const end = (k: number): number => (raws[k] as Raw).to;
+	/** The words up to here are a Suggest scope's name offered: words, not pieces or joiners of their own. */
+	let named = 0;
 
 	/** A date's value from the word at `at` (its first word `first`, what follows the key), up to `stop`. */
 	const date = (kind: "edited" | "created", lead: number, at: number, first: string, stop: number): Found => {
@@ -161,9 +163,12 @@ export const readPieces = (
 				};
 			}
 			const offered = hit?.scopes.filter((s) => s.mode === "suggest");
-			const last = suggest.at(-1);
-			if (hit && offered?.length && (!last || last.to <= (raws[i] as Raw).from))
+			// The longest name starting here wins, as it does for an Auto scope's: its words are the name's.
+			if (hit && offered?.length) {
 				suggest.push({ from: (raws[i] as Raw).from, to: end(i + hit.n - 1), scopes: offered });
+				named = i + hit.n;
+				return null;
+			}
 		}
 		const key = DATE_KEY.exec(w);
 		if (key)
@@ -206,10 +211,10 @@ export const readPieces = (
 			continue;
 		}
 		if (stop <= i) for (stop = i; stop < n && (raws[stop] as Raw).t === "word";) stop++;
-		const p = pieceAt(i, stop);
+		const p = i < named ? null : pieceAt(i, stop);
 		if (!p) {
 			const w = words[i] as string;
-			const op = w.length <= 3 ? w.toLowerCase() : "";
+			const op = w.length <= 3 && i >= named ? w.toLowerCase() : "";
 			if (op === "and" || op === "or")
 				tokens.push({ t: "join", op, state: "dangling", from: r.from, to: r.to, depth: 0 });
 			else tokens.push({ t: "word", text: w, from: r.from, to: r.to, depth: 0 });

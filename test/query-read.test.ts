@@ -225,6 +225,14 @@ describe("scopes", () => {
 		expect(tokens("cobalt re")).toBe("[in Cobalt] re");
 	});
 
+	it("a Suggest name's words are its own: no piece or joiner of their own inside it", () => {
+		// Cobalt Research is offered; Research and Development (Auto) starts inside it, and is not read there.
+		const r = read("cobalt research and development");
+		expect(r.tokens.map((t) => t.t)).toEqual(["word", "word", "join", "word"]);
+		expect(r.suggest.map((s) => s.scopes.map((x) => x.name))).toEqual([["Cobalt Research"]]);
+		expect(tokens("tiles research and development")).toBe("tiles [in Research and Development]");
+	});
+
 	it("a quoted name, or a left-out one, is never a scope", () => {
 		expect(tokens('"cobalt" kitchen')).toBe('"cobalt" kitchen');
 		expect(tokens("-cobalt kitchen")).toBe("-cobalt kitchen");
