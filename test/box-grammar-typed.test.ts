@@ -50,6 +50,23 @@ describe("date: with a date's words reads as a date", () => {
 		expect(read("date:after 2024")).toEqual(["date:after 2024=created"]);
 		expect(read("date: after 2024")).toEqual(["date: after 2024=created"]);
 	});
+	it("date:up, and a near miss's word after date:, are a date being typed, never the property", () => {
+		const box = make();
+		keys(box, "date:up ");
+		expect(pieces(box.read)).toEqual(["date:up=miss…"]);
+		keys(box, "to 2024");
+		expect(pieces(box.read)).toEqual(["date:up to 2024=created…"]);
+		expect(read("date:up")).toEqual(["date:up=miss"]);
+		expect(read("date:from 2024")).toEqual(["date:from 2024=miss"]);
+		expect(read("date: until 2024")).toEqual(["date: until 2024=miss"]);
+	});
+	it("a date's words cut short stay being typed until the date reads", () => {
+		const box = make();
+		keys(box, "edited:between 14 Jan ");
+		expect(pieces(box.read)).toEqual(["edited:between 14 Jan=miss…"]);
+		keys(box, "2025 and 3 Mar 2026 ");
+		expect(pieces(box.read)).toEqual(["edited:between 14 Jan 2025 and 3 Mar 2026=edited"]);
+	});
 	it("date: with a value that is no date's word is still the property", () => {
 		expect(read("date:2026-10-14")).toEqual(["date:2026-10-14=prop"]);
 	});
@@ -104,7 +121,7 @@ describe("the spaced form reads as the glued one", () => {
 	it("a value glued or spaced: -1 and a link are values, a joiner and a filter are not", () => {
 		expect(read("status: -1")).toEqual(read("status:-1").map((x) => x.replace("status:", "status: ")));
 		expect(read("status: https://x.y")).toEqual(["status: https://x.y=prop"]);
-		expect(read("status: or draft")).toEqual(["draft".length ? [] : []].flat());
+		expect(read("status: or draft")).toEqual([]);
 		expect(read("status: -draft")).toEqual([]);
 		expect(read("status: edited:2025")).toEqual(["edited:2025=edited"]);
 	});

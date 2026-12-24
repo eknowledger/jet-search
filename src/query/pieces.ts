@@ -95,7 +95,7 @@ export const readPieces = (
 		const next = words[i + 1] as string;
 		if (!valueWord(next, ctx.known)) return null;
 		if (key === "edited" || key === "created") return date(key, i, i + 1, next, stop);
-		if (key === "date" && dateLead(i + 1, stop)) return date("created", i, i + 1, next, stop);
+		if (key === "date" && datedBy(next, words[i + 2], true)) return date("created", i, i + 1, next, stop);
 		if (key === "in" && table.size) {
 			const hit = explicitAt(table, next, words.slice(i + 2, stop));
 			return hit
@@ -104,13 +104,6 @@ export const readPieces = (
 		}
 		const f = keyFilter(bare[1] as string, next, ctx.known);
 		return f ? { n: 2, read: filter(f) } : null;
-	};
-
-	/** Whether the word at `at` starts a date's words after `date` (`past`, `after`, `up to`…). */
-	const dateLead = (at: number, stop: number): boolean => {
-		if (at >= stop) return false;
-		const lead = (words[at] as string).toLowerCase();
-		return DATE_LEADS.has(lead) || (lead === "up" && at + 1 < stop && words[at + 1]?.toLowerCase() === "to");
 	};
 
 	/** The piece starting at word `i`, in the run of words up to `stop`; null when it is a word. */
@@ -142,14 +135,12 @@ export const readPieces = (
 		// `date:past 3 weeks`: a date's words after `date:` make it a date, as after `date`; any other value is the
 		// property's.
 		const dated = DATE_COLON.exec(w);
-		const lead = dated ? (dated[1] as string).toLowerCase() : "";
-		if (dated && (DATE_LEADS.has(lead) || (lead === "up" && words[i + 1]?.toLowerCase() === "to")))
+		if (dated && datedBy(dated[1] as string, i + 1 < stop ? words[i + 1] : undefined, true))
 			return date("created", i, i, w.slice(5), stop);
 		if (w.toLowerCase() === "date" && i + 1 < stop) {
-			const next = (words[i + 1] as string).toLowerCase();
-			const up = next === "up" && words[i + 2]?.toLowerCase() === "to";
-			if (DATE_LEADS.has(next) || up) return date("created", i, i + 1, words[i + 1] as string, stop);
-			if (NEAR_LEADS.has(next)) {
+			const by = datedBy(words[i + 1] as string, i + 2 < stop ? words[i + 2] : undefined, false);
+			if (by === "date") return date("created", i, i + 1, words[i + 1] as string, stop);
+			if (by === "near") {
 				const d = date("created", i, i + 1, words[i + 1] as string, stop);
 				return d.read.t !== "miss" || d.read.fix ? d : null;
 			}
@@ -190,28 +181,19 @@ export const readPieces = (
 		}
 		let last = i + p.n - 1;
 		let finished = !touches(open, r.from, end(last));
-		// A date miss with the caret just after it, past spaces only: its words may go on (`past`, then `3 weeks`).
-		if (
-			open &&
-			p.date &&
-			p.read.t === "miss" &&
-			!p.read.fix &&
-			finished &&
-			onlySpaces(text, end(last), open.from) &&
-			p.date.every((x) => !x || datey(x.replace(/^[<>]/u, "")))
-		)
-			finished = false;
-		// A date miss being typed: the words typed after it that may still make it a date are part of it.
-		if (open && p.date && p.read.t === "miss") {
+		// A date that does not read yet is still being typed while each of its words and each word typed after it,
+		// up to the caret, may still be part of a date (`past`, then `3 weeks`; `14 Jan`, then `2026`): those words
+		// are its own. A near miss shows its fix once the caret is past it.
+		if (open && p.date && p.read.t === "miss" && p.date.every(mayDate)) {
 			let j = last;
 			while (
 				j + 1 < stop &&
 				j + 1 <= i + DATE_WORDS &&
 				(raws[j + 1] as Raw).from < open.to &&
-				datey(words[j + 1] as string)
+				mayDate(words[j + 1] as string)
 			)
 				j++;
-			if (touches(open, r.from, end(j))) {
+			if (touches(open, r.from, end(j)) || (!p.read.fix && onlySpaces(text, end(j), open.from))) {
 				last = j;
 				finished = false;
 			}
@@ -229,6 +211,23 @@ export const readPieces = (
 		i = last + 1;
 	}
 	return { tokens, suggest };
+};
+
+/** A word that may still be part of a date as it is typed, a `<` or `>` before it or not. */
+const mayDate = (w: string): boolean => !w || datey(w.replace(/^[<>]/u, ""));
+
+/**
+ * Whether the word after `date` makes it a date, and the word after that: a date's first words always do (`past`,
+ * `after`…), and `up` before `to`. After `date:`, with its colon, so do `up` alone and the near misses' words
+ * (`from`, `until`…), which then read as a date or a miss, never as the property's value; after the plain word
+ * `date`, a near miss's words are only offered.
+ */
+const datedBy = (lead: string, after: string | undefined, colon: boolean): "date" | "near" | null => {
+	const l = lead.toLowerCase();
+	if (DATE_LEADS.has(l)) return "date";
+	if (l === "up") return colon || after?.toLowerCase() === "to" ? "date" : null;
+	if (NEAR_LEADS.has(l)) return colon ? "date" : "near";
+	return null;
 };
 
 /** Whether the span being typed is in a piece or at its end (not just before it). */

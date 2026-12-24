@@ -106,6 +106,9 @@ const DATES = [
 	"before lunch",
 	"over 3",
 	"betw",
+	"up",
+	"up to",
+	"past",
 	"",
 ];
 const DATE_FORMS = (d: string, pick: <T>(xs: readonly T[]) => T): string =>
@@ -113,6 +116,8 @@ const DATE_FORMS = (d: string, pick: <T>(xs: readonly T[]) => T): string =>
 		`edited:${d}`,
 		`created:${d}`,
 		`date ${pick(["after", "before", "over", "since", "past", "from"])} ${d}`,
+		`date:${d}`,
+		`date:${pick(["after", "before", "past", "up", "up to", "from", "until"])} ${d}`,
 		`date<${d}`,
 		`date>${d}`,
 	]);
