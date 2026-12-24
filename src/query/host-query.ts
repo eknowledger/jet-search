@@ -32,8 +32,18 @@ export type HostPlan =
 
 type ScopePart = { one: readonly ScopeName[] } | { any: Array<readonly ScopeName[]> };
 
-const scopesOf = (n: Node): readonly ScopeName[] | null =>
-	n.t === "piece" && n.read.t === "scope" ? n.read.scopes : null;
+/** A choice of scopes alone, each piece's scopes: a scope piece, or scopes side by side merged into one. */
+const scopesOf = (n: Node): Array<readonly ScopeName[]> | null => {
+	if (n.t === "piece") return n.read.t === "scope" ? [n.read.scopes] : null;
+	if (n.t !== "or" || !n.scopes) return null;
+	const out: Array<readonly ScopeName[]> = [];
+	for (const a of n.alts) {
+		const s = scopesOf(a);
+		if (!s) return null;
+		out.push(...s);
+	}
+	return out;
+};
 
 /** An or's alternatives with brackets around an or taken off: `a or (b or c)` is three choices. */
 const altsOf = (alts: readonly Node[], out: Node[] = []): Node[] => {
@@ -108,8 +118,8 @@ export const hostPlan = (r: Read): HostPlan => {
 				return null;
 			case "or": {
 				const all = altsOf(n.alts).map(scopesOf);
-				if (n.scopes || all.every(Boolean)) {
-					scopes.push({ any: all.filter((s): s is readonly ScopeName[] => !!s) });
+				if (all.every(Boolean)) {
+					scopes.push({ any: all.flatMap((s) => s ?? []) });
 					return null;
 				}
 				const o = normal(n);

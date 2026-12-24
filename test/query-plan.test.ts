@@ -23,6 +23,11 @@ describe("where a search runs", () => {
 		expect(plan("in:atlas in:cobalt", ALL).where).toEqual({ ids: ["atlas", "cobalt"], all: true });
 		expect(plan("in:atlas and in:cobalt").where).toEqual({ ids: ["atlas", "cobalt"], all: true });
 		expect(plan("in:atlas or in:cobalt").where).toEqual({ ids: ["atlas", "cobalt"], all: false });
+		// Scopes side by side, or another: any of all three.
+		expect(plan("in:atlas in:cobalt or in:nebula ").where).toEqual({
+			ids: ["atlas", "cobalt", "nebula"],
+			all: false,
+		});
 		expect(plan("tiles").where).toBeUndefined();
 		expect(plan("in:atlas tiles ").text).toBe("tiles ");
 	});
