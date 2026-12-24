@@ -725,7 +725,7 @@ The last page of 0.9.0: the changes without a recording, a screenshot or a long 
 |---|---|---|
 | 1 | **More in 0.9.0** | One page at the end of the release; a release with no other page calls it *What changed in 0.9.2*. |
 | 2 | **New, Changed, Fixed** | Its changes under the kind of change, only the kinds it has. |
-| 3 | **A change** | Its name, its sentence and the detail from the changelog. |
+| 3 | **A change** | Its name, its sentence and the detail from the changelog, and *Read more in the guide* when the guide has a section for it. |
 
 ### After an update
 

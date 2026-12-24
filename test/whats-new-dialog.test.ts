@@ -253,7 +253,20 @@ describe("What's new: the window", () => {
 		expect(item?.querySelector(".jet-wn-ms")?.textContent).toBe("The last search stops.");
 		expect(item?.querySelector(".jet-wn-md")?.textContent).toBe("Typing again starts a new one.");
 		expect(groups[0]?.querySelector(".jet-wn-md")).toBeNull();
-		expect(pane.querySelector(".jet-wn-guide")).toBeNull();
+	});
+
+	it("keeps a listed change's link to its guide section, and gives a change without one none", () => {
+		const { h, pane } = open();
+		key(pane, "ArrowRight");
+		key(pane, "ArrowRight");
+		const [dark, empty] = [...pane.querySelectorAll(".jet-wn-more li")];
+		expect(dark?.querySelector(".jet-wn-guide")).toBeNull();
+		const link = empty?.querySelector<HTMLElement>(".jet-wn-guide");
+		expect(link?.textContent).toBe("Read more in the guide");
+		expect(link?.hasAttribute("title")).toBe(false);
+		link?.click();
+		expect(h.open).toHaveBeenCalledWith("https://github.com/eknowledger/jet-search/blob/main/docs/guide.md#search");
+		expect(pane.querySelectorAll(".jet-wn-guide")).toHaveLength(1);
 	});
 
 	it("calls a release's only page What changed in it", () => {

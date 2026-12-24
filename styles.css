@@ -4390,6 +4390,9 @@ table.jet-set-keys {
 .jet-wn-guide:hover {
 	color: var(--text-accent);
 }
+.jet-wn-mit .jet-wn-guide {
+	margin-top: 2px;
+}
 .jet-wn-guide,
 .jet-wn-full {
 	--icon-size: 12px;

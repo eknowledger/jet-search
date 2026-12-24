@@ -744,7 +744,7 @@ What each release changed, without leaving Obsidian.
 ### Open it
 Run the command *What's new*, or go to Settings → Advanced → *Version* → *What's new*. It opens on the installed release's first change, across the whole window: whether it is *New*, *Changed* or *Fixed*, as a label in your theme's green, blue or orange, its name, its sentence, the detail from the changelog, and *Read more in the guide*, which opens its section of this guide in your browser.
 
-A change with a recording or a screenshot has a page of its own, and so has a new or changed one with a long detail. A release's other changes share one page at its end, *More in 0.9.0*, under New, Changed and Fixed, each with its sentence and its detail; a release with nothing else is that one page, *What changed in 0.9.2*.
+A change with a recording or a screenshot has a page of its own, and so has a new or changed one with a long detail. A release's other changes share one page at its end, *More in 0.9.0*, under New, Changed and Fixed, each with its sentence, its detail and, when the guide has one, *Read more in the guide*; a release with nothing else is that one page, *What changed in 0.9.2*.
 
 **→** or *Next* in the footer goes to the next page, and **←** or *Previous* to the one before, from release to release; the footer says where you are (*3 of 11 in 0.9.0*) and names the page each button goes to. Esc closes the window, and *Full changelog* opens the whole changelog in your browser.
 

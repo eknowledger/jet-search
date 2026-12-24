@@ -606,6 +606,7 @@ export class WhatsNewModal extends Modal {
 					li.createEl("b", { cls: "jet-wn-mn", text: x.name });
 					appendInline(li.createEl("p", { cls: "jet-wn-ms" }), x.sentence);
 					if (x.detail) appendInline(li.createEl("p", { cls: "jet-wn-md" }), x.detail);
+					if (x.guide) this.guideLink(li, x.guide);
 				}
 			}
 			return;
@@ -618,19 +619,18 @@ export class WhatsNewModal extends Modal {
 			p.createDiv({ cls: "jet-wn-media" });
 			this.drawMedia();
 		}
-		if (c.guide) {
-			const url = `${BLOB}/docs/guide.md#${c.guide}`;
-			const g = p.createEl("a", {
-				cls: "jet-wn-guide",
-				text: "Read more in the guide",
-				attr: { href: url },
-			});
-			setIcon(g.createSpan(), "external-link");
-			g.addEventListener("click", (e) => {
-				e.preventDefault();
-				this.host.open(url);
-			});
-		}
+		if (c.guide) this.guideLink(p, c.guide);
+	}
+
+	/** "Read more in the guide", opening the change's section of the guide. */
+	private guideLink(parent: HTMLElement, guide: string): void {
+		const url = `${BLOB}/docs/guide.md#${guide}`;
+		const g = parent.createEl("a", { cls: "jet-wn-guide", text: "Read more in the guide", attr: { href: url } });
+		setIcon(g.createSpan(), "external-link");
+		g.addEventListener("click", (e) => {
+			e.preventDefault();
+			this.host.open(url);
+		});
 	}
 
 	/**
