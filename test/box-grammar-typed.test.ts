@@ -1,6 +1,7 @@
 import "./obsidian-mock";
 import { describe, expect, it } from "vitest";
 import { readerContext, readSearch } from "../src/query/read";
+import { dateFixOf } from "../src/query/readout";
 import type { Read } from "../src/query/types";
 import { SearchBox } from "../src/modal/search-box";
 
@@ -105,11 +106,29 @@ describe("a bracket that closes nothing is a miss", () => {
 	});
 });
 
-describe("a near-miss date is finished by its space, with its fix", () => {
-	it("date:past 2024 then a space offers after 2024", () => {
+describe("a near-miss date waits for its words, its fix offered", () => {
+	it("date:past 2024 then a space waits, and ⇥ would write after 2024", () => {
 		const box = make();
 		keys(box, "date:past 2024 ");
+		expect(pieces(box.read)).toEqual(["date:past 2024=miss…"]);
+		expect(box.read && dateFixOf(box.read)?.text).toBe("after 2024");
+		box.finish();
 		expect(pieces(box.read)).toEqual(["date:past 2024=miss"]);
+	});
+	it("date:from 3 weeks then ago grows the same near miss, never shown finished on the way", () => {
+		const box = make();
+		keys(box, "date:from 3 weeks ");
+		expect(pieces(box.read)).toEqual(["date:from 3 weeks=miss…"]);
+		keys(box, "ago ");
+		expect(pieces(box.read)).toEqual(["date:from 3 weeks ago=miss…"]);
+		expect(box.read && dateFixOf(box.read)?.text).toBe("since 3 weeks ago");
+	});
+	it("a date's words stop at a piece of its own", () => {
+		expect(read("edited:up to links:[[Hazel notes]]")).toEqual([
+			"edited:up to=miss",
+			"links:[[Hazel notes]]=links",
+		]);
+		expect(read("edited:past #home")).toEqual(["edited:past=miss", "#home=tag"]);
 	});
 });
 

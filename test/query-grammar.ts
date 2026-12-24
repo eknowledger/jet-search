@@ -109,6 +109,10 @@ const DATES = [
 	"up",
 	"up to",
 	"past",
+	"3 weeks ago",
+	"from 3 weeks ago",
+	"newer than 3 weeks ago",
+	"in 2025",
 	"",
 ];
 const DATE_FORMS = (d: string, pick: <T>(xs: readonly T[]) => T): string =>
@@ -117,7 +121,8 @@ const DATE_FORMS = (d: string, pick: <T>(xs: readonly T[]) => T): string =>
 		`created:${d}`,
 		`date ${pick(["after", "before", "over", "since", "past", "from"])} ${d}`,
 		`date:${d}`,
-		`date:${pick(["after", "before", "past", "up", "up to", "from", "until"])} ${d}`,
+		`date:${pick(["after", "before", "past", "up", "up to", "from", "until", "in"])} ${d}`,
+		`${pick(["edited", "created", "date", "Date", "status"])}:${pick([" ", "  "])}${d}`,
 		`date<${d}`,
 		`date>${d}`,
 	]);

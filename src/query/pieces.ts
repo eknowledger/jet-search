@@ -65,7 +65,7 @@ export const readPieces = (
 		const quoted = first.startsWith('"');
 		const ws = quoted
 			? [first.replace(/^"|"$/gu, "")]
-			: [first, ...words.slice(at + 1, Math.min(stop, at + DATE_WORDS))];
+			: [first, ...upToOwn(words, at + 1, Math.min(stop, at + DATE_WORDS))];
 		const r = readDateWords(ws);
 		const taken = at - lead + r.n;
 		if (r.ok) {
@@ -182,8 +182,8 @@ export const readPieces = (
 		let last = i + p.n - 1;
 		let finished = !touches(open, r.from, end(last));
 		// A date that does not read yet is still being typed while each of its words and each word typed after it,
-		// up to the caret, may still be part of a date (`past`, then `3 weeks`; `14 Jan`, then `2026`): those words
-		// are its own. A near miss shows its fix once the caret is past it.
+		// up to the caret, may still be part of a date (`past`, then `3 weeks`; `14 Jan`, then `2026`; `from 3
+		// weeks`, then `ago`): those words are its own. A near miss's fix is offered while it waits.
 		if (open && p.date && p.read.t === "miss" && p.date.every(mayDate)) {
 			let j = last;
 			while (
@@ -193,7 +193,7 @@ export const readPieces = (
 				mayDate(words[j + 1] as string)
 			)
 				j++;
-			if (touches(open, r.from, end(j)) || (!p.read.fix && onlySpaces(text, end(j), open.from))) {
+			if (touches(open, r.from, end(j)) || onlySpaces(text, end(j), open.from)) {
 				last = j;
 				finished = false;
 			}
@@ -213,20 +213,31 @@ export const readPieces = (
 	return { tokens, suggest };
 };
 
+/** A word that starts a piece of its own: a key and its colon, a tag, a scope, a bracketed filter, a link, a phrase. */
+const OWN = /^(?:[#@"[]|-\p{L}|[^\s:"[\]#@()]+:)/u;
+
+/** The words from `from` up to `to`, cut at the first that starts a piece of its own: a date never takes one. */
+const upToOwn = (words: readonly string[], from: number, to: number): string[] => {
+	const out: string[] = [];
+	for (let k = from; k < to && !OWN.test(words[k] as string); k++) out.push(words[k] as string);
+	return out;
+};
+
 /** A word that may still be part of a date as it is typed, a `<` or `>` before it or not. */
 const mayDate = (w: string): boolean => !w || datey(w.replace(/^[<>]/u, ""));
 
 /**
  * Whether the word after `date` makes it a date, and the word after that: a date's first words always do (`past`,
  * `after`…), and `up` before `to`. After `date:`, with its colon, so do `up` alone and the near misses' words
- * (`from`, `until`…), which then read as a date or a miss, never as the property's value; after the plain word
- * `date`, a near miss's words are only offered.
+ * (`from`, `until`, `in`…), which then read as a date or a miss, never as the property's value; after the plain
+ * word `date`, a near miss's words are only offered (`in` not at all: `date in Lisbon` is words).
  */
 const datedBy = (lead: string, after: string | undefined, colon: boolean): "date" | "near" | null => {
 	const l = lead.toLowerCase();
 	if (DATE_LEADS.has(l)) return "date";
 	if (l === "up") return colon || after?.toLowerCase() === "to" ? "date" : null;
 	if (NEAR_LEADS.has(l)) return colon ? "date" : "near";
+	if (l === "in" && colon) return "date";
 	return null;
 };
 
