@@ -176,7 +176,11 @@ describe("the piece under the caret", () => {
 describe("scopes", () => {
 	it("in: and @, whatever the mode; quoted; the longest run of words naming one; a start", () => {
 		expect(tokens("in:atlas tiles")).toBe("[in Atlas] tiles");
-		expect(tokens("@cob tiles")).toBe("[in Cobalt] tiles");
+		expect(tokens("@amb tiles")).toBe("[in Amber Studio] tiles");
+		// The start of two names (Cobalt, Cobalt Research) names neither.
+		expect(tokens("@cob tiles")).toBe("[!scope] tiles");
+		expect(tokens("@7 tiles")).toBe("[in Atlas] tiles");
+		expect(tokens('in:"Q3 (draft)" tiles')).toBe("[in Q3 (draft)] tiles");
 		expect(tokens("in:nebula")).toBe("[in Nebula]");
 		expect(tokens('in:"Amber Studio" tiles')).toBe("[in Amber Studio] tiles");
 		expect(tokens("@Amber Studio plugin")).toBe("[in Amber Studio] plugin");
@@ -194,6 +198,31 @@ describe("scopes", () => {
 		expect(tokens("cobalt kitchen")).toBe("[in Cobalt] kitchen");
 		expect(tokens("research and development budget")).toBe("[in Research and Development] budget");
 		expect(tokens("Research-and-Development")).toBe("[in Research and Development]");
+	});
+
+	it("a name waits while the words typed after it may still make a longer name", () => {
+		const at = (text: string) => tokens(text, CTX, { from: text.length, to: text.length });
+		// Cobalt (Auto) and Cobalt Research (Suggest): no Cobalt chip that the next letters would take back.
+		expect(at("cobalt")).toBe("…[in Cobalt]");
+		expect(at("cobalt ")).toBe("…[in Cobalt]");
+		expect(at("cobalt re")).toBe("…[in Cobalt]");
+		expect(at("cobalt research")).toBe("cobalt research");
+		expect(at("cobalt tiles")).toBe("[in Cobalt] tiles");
+		expect(at("cobalt re ")).toBe("[in Cobalt] re");
+		expect(at("@cobalt res")).toBe("…[in Cobalt]");
+		expect(at("@cobalt research")).toBe("…[in Cobalt Research]");
+		expect(at("@cobalt tiles")).toBe("[in Cobalt] tiles");
+		expect(at("in: cobalt res")).toBe("…[in Cobalt]");
+		// Two scopes named Photography: the name waits for its kind while it may come.
+		expect(at("@photography ")).toBe("…[in Photography|Photography]");
+		expect(at("@photography ar")).toBe("…[in Photography|Photography]");
+		expect(at("@photography tiles")).toBe("[in Photography|Photography] tiles");
+		// A quoted name is closed; a name no longer one starts is finished at once.
+		expect(at('in:"Cobalt" ')).toBe("[in Cobalt]");
+		expect(at("in:atlas ")).toBe("[in Atlas]");
+		// Not where the caret is: finished, as before.
+		expect(tokens("cobalt re", CTX, { from: 0, to: 0 })).toBe("[in Cobalt] re");
+		expect(tokens("cobalt re")).toBe("[in Cobalt] re");
 	});
 
 	it("a quoted name, or a left-out one, is never a scope", () => {

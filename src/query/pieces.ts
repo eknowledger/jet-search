@@ -6,7 +6,8 @@
 import { bracketFilter, type Filter, keyFilter } from "../filters/filter";
 import { whenText } from "../filters/dates";
 import { datey, MAX_WORDS, readDateWords } from "./dates";
-import { explicitAt, foldWord, nameAt, type ScopeTable } from "./scopes";
+import { compact } from "../scopes/names";
+import { explicitAt, explicitGrows, foldWord, nameAt, nameGrows, type ScopeTable } from "./scopes";
 import type { Raw } from "./tokens";
 import type { Miss, Reading, Span, Suggestion, Token } from "./types";
 
@@ -30,6 +31,8 @@ const DATE_LEADS = new Set(["before", "after", "over", "since", "past", "between
 const NEAR_LEADS = new Set(["from", "until", "till", "older", "newer"]);
 /** A date takes its key's word and at most this many more. */
 const DATE_WORDS = MAX_WORDS;
+/** A scope's name waits for at most this many words typed after it. */
+const MAX_GROW = 8;
 
 /** A piece starting at a word: how many words it takes, and what it reads as. */
 type Found = {
@@ -38,6 +41,11 @@ type Found = {
 	head?: { n: number; read: Reading };
 	/** A date's value words, as read. */
 	date?: readonly string[];
+	/**
+	 * A scope's name: whether it may still be the start of a longer name while these words are typed after it (the
+	 * last done once a space follows it).
+	 */
+	grows?: (more: readonly string[], done: boolean) => boolean;
 };
 
 const filter = (f: Filter): Reading => ({ t: "filter", filter: f });
@@ -85,6 +93,19 @@ export const readPieces = (
 	};
 
 	/**
+	 * Whether the scope `in:value` or `@value` names, with the `n` words from `at` it took, may grow into a longer
+	 * name as more is typed. A quoted value is closed: it never does.
+	 */
+	const explicitly =
+		(value: string, at: number, n: number): Found["grows"] =>
+		(more) => {
+			if (value.startsWith('"')) return false;
+			let key = compact(value);
+			for (let k = at; k < at + n; k++) key += compact(words[k] as string);
+			return explicitGrows(table, key, more);
+		};
+
+	/**
 	 * A key and its colon alone (`edited:`, `status:`, `date:`), with a word after it: the spaces between are
 	 * nothing, and the value is that word and what follows it, as if typed against the colon.
 	 */
@@ -99,7 +120,11 @@ export const readPieces = (
 		if (key === "in" && table.size) {
 			const hit = explicitAt(table, next, words.slice(i + 2, stop));
 			return hit
-				? { n: 2 + hit.n, read: { t: "scope", scopes: hit.scopes, how: "in" } }
+				? {
+						n: 2 + hit.n,
+						read: { t: "scope", scopes: hit.scopes, how: "in" },
+						grows: explicitly(next, i + 2, hit.n),
+					}
 				: { n: 2, read: { t: "miss", of: "scope" } };
 		}
 		const f = keyFilter(bare[1] as string, next, ctx.known);
@@ -114,15 +139,27 @@ export const readPieces = (
 		if (sp) return sp;
 		const explicit = table.size ? EXPLICIT.exec(w) : null;
 		if (explicit) {
-			const hit = explicitAt(table, w.slice(explicit[0].length), words.slice(i + 1, stop));
+			const value = w.slice(explicit[0].length);
+			const hit = explicitAt(table, value, words.slice(i + 1, stop));
 			return hit
-				? { n: 1 + hit.n, read: { t: "scope", scopes: hit.scopes, how: "in" } }
+				? {
+						n: 1 + hit.n,
+						read: { t: "scope", scopes: hit.scopes, how: "in" },
+						grows: explicitly(value, i + 1, hit.n),
+					}
 				: { n: 1, read: { t: "miss", of: "scope" } };
 		}
 		if (folded) {
 			const hit = nameAt(table, folded, i, stop);
 			const autos = hit?.scopes.filter((s) => s.mode === "auto");
-			if (hit && autos?.length) return { n: hit.n, read: { t: "scope", scopes: autos, how: "name" } };
+			if (hit && autos?.length) {
+				const name = folded.slice(i, i + hit.n).join(" ");
+				return {
+					n: hit.n,
+					read: { t: "scope", scopes: autos, how: "name" },
+					grows: (more, done) => nameGrows(table, name, more.map(foldWord), done),
+				};
+			}
 			const offered = hit?.scopes.filter((s) => s.mode === "suggest");
 			const last = suggest.at(-1);
 			if (hit && offered?.length && (!last || last.to <= (raws[i] as Raw).from))
@@ -194,6 +231,19 @@ export const readPieces = (
 			)
 				j++;
 			if (touches(open, r.from, end(j)) || onlySpaces(text, end(j), open.from)) {
+				last = j;
+				finished = false;
+			}
+		}
+		// A scope's name waits while the words typed after it, up to the caret, may still make a longer name
+		// (`cobalt re` for Cobalt Research, `@cobalt res`): those words are its own until they cannot.
+		if (open && finished && p.grows) {
+			let j = last;
+			while (j + 1 < stop && j < last + MAX_GROW && (raws[j + 1] as Raw).from < open.to) j++;
+			const more = words.slice(last + 1, j + 1);
+			const done = onlySpaces(text, end(j), open.from);
+			const at = j > last ? touches(open, (raws[last + 1] as Raw).from, end(j)) || done : done;
+			if (at && more.every(nameable) && p.grows(more, done)) {
 				last = j;
 				finished = false;
 			}

@@ -15,6 +15,8 @@ export type ScopeTable = {
 	readonly byName: ReadonlyMap<string, readonly ScopeName[]>;
 	/** Every folded name's starts at a word's end ("research", "research and"): a longer name may follow. */
 	readonly starts: ReadonlySet<string>;
+	/** Each of those starts → the folded names it starts ("cobalt" → "cobalt research"). */
+	readonly longer: ReadonlyMap<string, readonly string[]>;
 	/** Name, alias or "Name Kind" with no spaces → the scopes `in:` and `@` can name with it. */
 	readonly explicit: ReadonlyMap<string, readonly ScopeName[]>;
 	readonly size: number;
@@ -44,6 +46,7 @@ const add = (map: Map<string, ScopeName[]>, key: string, s: ScopeName): void => 
 export const scopeTable = (scopes: readonly ScopeName[]): ScopeTable => {
 	const byName = new Map<string, ScopeName[]>();
 	const starts = new Set<string>();
+	const longer = new Map<string, string[]>();
 	const explicit = new Map<string, ScopeName[]>();
 	for (const s of scopes) {
 		for (const n of [s.name, ...s.aliases, `${s.name} ${s.kind}`]) {
@@ -57,10 +60,16 @@ export const scopeTable = (scopes: readonly ScopeName[]): ScopeTable => {
 			if (!f) continue;
 			add(byName, f, s);
 			const words = f.split(" ");
-			for (let k = 1; k < words.length; k++) starts.add(words.slice(0, k).join(" "));
+			for (let k = 1; k < words.length; k++) {
+				const start = words.slice(0, k).join(" ");
+				starts.add(start);
+				const list = longer.get(start);
+				if (!list) longer.set(start, [f]);
+				else if (!list.includes(f)) list.push(f);
+			}
 		}
 	}
-	return { byName, starts, explicit, size: scopes.length };
+	return { byName, starts, longer, explicit, size: scopes.length };
 };
 
 /**
@@ -126,4 +135,28 @@ export const explicitAt = (
 		}
 	}
 	return found.length ? { n: 0, scopes: found } : null;
+};
+
+/**
+ * Whether a name read anywhere (`name`, folded) may still be the start of a longer one while `more` is typed after
+ * it: the words after it up to the caret, folded, the last maybe cut short; `done`: a space follows the last (none:
+ * only spaces follow the name).
+ */
+export const nameGrows = (table: ScopeTable, name: string, more: readonly string[], done: boolean): boolean => {
+	const longer = table.longer.get(name);
+	if (!longer) return false;
+	const typed = more.length ? `${name} ${more.join(" ")}${done ? " " : ""}` : `${name} `;
+	return longer.some((n) => n.startsWith(typed));
+};
+
+/**
+ * Whether the scope `in:` or `@` named by `key` (the value and the words it took, compact) may still be the start of
+ * a longer name, alias or "Name Kind" while `more` is typed after it (none: only spaces follow it). Only a name
+ * matched whole can grow with nothing typed after it: the start of one name is that name already.
+ */
+export const explicitGrows = (table: ScopeTable, key: string, more: readonly string[]): boolean => {
+	if (!more.length && !table.explicit.has(key)) return false;
+	const typed = key + more.map(compact).join("");
+	for (const k of table.explicit.keys()) if (k.length > typed.length && k.startsWith(typed)) return true;
+	return false;
 };
