@@ -28,7 +28,7 @@ export type Token =
 	/** A word as typed: a quoted phrase with its quotes, a left-out `-word`. */
 	| (At & { t: "word"; text: string })
 	/**
-	 * A filter or scope, or a miss. `finished`: not being typed (only a finished piece is searched). `head`: while a
+	 * A filter or scope, or a miss. `finished`: not being typed (a filter being typed is not searched yet; a scope being typed is, as its words). `head`: while a
 	 * longer date is typed, the part of it already read.
 	 */
 	| (At & { t: "piece"; read: Reading | Miss; finished: boolean; head?: { to: number; read: Reading } })

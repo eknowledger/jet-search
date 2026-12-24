@@ -153,8 +153,13 @@ export const hostPlan = (r: Read): HostPlan => {
 	spans.sort((a, b) => a.from - b.from);
 	let text = spans.map((s) => s.text).join(" ");
 	const last = r.tokens.at(-1);
-	// The last word is still being typed (read as the start of longer words) only when it ends the text.
-	const typing = !!last && last.t === "word" && last.to === r.text.length && spans.at(-1)?.from === last.from;
+	// The last word is still being typed (read as the start of longer words) only when it ends the text; so is a
+	// scope's name being typed there, searched as its words.
+	const typing =
+		!!last &&
+		(last.t === "word" || (last.t === "piece" && !last.finished)) &&
+		last.to === r.text.length &&
+		spans.at(-1)?.from === last.from;
 	if (text && !typing) text += " ";
 	if (chips.length && !fits(text, chips)) return { t: "too-many" };
 	return { t: "query", query: { text, scopes: scopeList, scopeAll, filters, chips } };

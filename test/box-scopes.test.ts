@@ -19,6 +19,7 @@ import { redo, undo } from "@codemirror/commands";
 import { EditorState, Transaction } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import "./obsidian-mock";
+import { parseQuery } from "../src/engine/query";
 import { finishPiece, reading, setReader } from "../src/modal/box-read";
 import { SearchBox } from "../src/modal/search-box";
 import { applyAll, apply, naming, removing } from "../src/query/edit";
@@ -101,6 +102,39 @@ describe("scopes in the text, over random searches typed letter by letter", () =
 		}
 		expect(seen).toBeGreaterThan(100);
 		expect([...bad]).toEqual([]);
+	});
+});
+
+describe("a scope's name being typed", () => {
+	it("is searched as the words it is made of at every state while typing: the results never go empty for it", () => {
+		const bad: string[] = [];
+		let seen = 0;
+		for (const s of searches.slice(0, 800)) {
+			let st = fresh();
+			for (let i = 0; i < s.length; i++) {
+				st = typeLetter(st, s[i] as string);
+				const r = readOf(st);
+				const p = hostPlan(r);
+				if (p.t !== "query") continue;
+				const searched = [p.query.text, ...p.query.chips.flatMap((c) => c.flatMap((x) => x.words))].join(" ");
+				for (const t of r.tokens) {
+					if (
+						t.t !== "piece" ||
+						t.finished ||
+						(t.read.t !== "scope" && !(t.read.t === "miss" && t.read.of === "scope"))
+					)
+						continue;
+					seen++;
+					const typed = r.text.slice(t.from, t.to).trim();
+					// What reads as no word (`@`, `in:n`) asks nothing of a note, as the same word typed would not.
+					if (!parseQuery(`${typed} `).words.length) continue;
+					if (!searched.includes(typed))
+						bad.push(`${s.slice(0, i + 1)}\n    "${typed}" is not searched (${searched})`);
+				}
+			}
+		}
+		expect(seen).toBeGreaterThan(200);
+		expect(bad.slice(0, 20)).toEqual([]);
 	});
 });
 

@@ -150,6 +150,33 @@ describe("two scopes of one name", () => {
 	});
 });
 
+describe("a scope's name being typed", () => {
+	it("an Auto name alone is searched as its words while typed: no waiting row, no word of a filter", () => {
+		const { host, lists } = scopeHost();
+		const m = opened(host);
+		edit(m, "tiles");
+		edit(m, "cobalt");
+		expect(lastList(lists)).toMatchObject({ text: "cobalt", where: "everywhere" });
+		expect(document.querySelector(".jet-list")?.textContent).not.toContain("filter");
+		expect(document.querySelector(".jet-rl-say")?.textContent).not.toContain("filter");
+		edit(m, "cobalt ");
+		expect(lastList(lists)).toMatchObject({ where: "cobalt" });
+	});
+
+	it("in: being typed is searched as its words too; only a filter being typed waits", () => {
+		const { host, lists } = scopeHost();
+		host.idle = () => undefined;
+		const m = opened(host);
+		edit(m, "tiles");
+		edit(m, "in:cob");
+		expect(lastList(lists)?.text).toBe("in:cob");
+		expect(document.querySelector(".jet-list")?.textContent).not.toContain("filter");
+		edit(m, "status:dr");
+		expect(document.querySelector(".jet-notice")?.textContent).toContain("Searched once the filter is finished");
+		expect(document.querySelector(".jet-rl-say")?.textContent).toBe("Typing a filter…");
+	});
+});
+
 describe("two scopes of one name, one on Auto", () => {
 	it("the Auto one is the chip; the line says ⇥ goes to the other before it does", () => {
 		const { host, lists } = scopeHost({
