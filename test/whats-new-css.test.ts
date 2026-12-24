@@ -58,4 +58,13 @@ describe("What's new's window", () => {
 			.join(";");
 		expect(right).toMatch(/justify-content:\s*flex-end/);
 	});
+
+	it("colours each kind's label from the theme, so it reads in light and dark", () => {
+		for (const [k, c] of [
+			["new", "green"],
+			["changed", "blue"],
+			["fixed", "orange"],
+		])
+			expect(rule(`.jet-wn-pill.is-${k}`), k).toMatch(new RegExp(`--color-${c}-rgb`));
+	});
 });

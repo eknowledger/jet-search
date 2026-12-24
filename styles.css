@@ -4308,9 +4308,32 @@ table.jet-set-keys {
 	padding: 16px 28px 18px;
 }
 .jet-wn-kind {
-	margin-bottom: 2px;
+	display: flex;
+	align-items: center;
+	margin-bottom: 4px;
 	font-size: 12px;
 	color: var(--text-faint);
+}
+/* New, Changed, Fixed: a label in the theme's own green, blue and orange, in light and dark. */
+.jet-wn-pill {
+	display: inline-block;
+	margin-right: 8px;
+	padding: 1px 8px;
+	border-radius: 99px;
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 1.5;
+	color: rgb(var(--jet-wn-hue));
+	background: rgba(var(--jet-wn-hue), 0.16);
+}
+.jet-wn-pill.is-new {
+	--jet-wn-hue: var(--color-green-rgb);
+}
+.jet-wn-pill.is-changed {
+	--jet-wn-hue: var(--color-blue-rgb);
+}
+.jet-wn-pill.is-fixed {
+	--jet-wn-hue: var(--color-orange-rgb);
 }
 .jet-wn-h {
 	margin: 0 0 4px;

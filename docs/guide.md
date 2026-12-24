@@ -742,7 +742,7 @@ In the report, *Trace* sums it up (how many searches, the median and the slowest
 What each release changed, without leaving Obsidian.
 
 ### Open it
-Run the command *What's new*, or go to Settings → Advanced → *Version* → *What's new*. It opens on the installed release's first change, across the whole window: its name, its sentence, the detail from the changelog, and *Read more in the guide*, which opens its section of this guide in your browser.
+Run the command *What's new*, or go to Settings → Advanced → *Version* → *What's new*. It opens on the installed release's first change, across the whole window: whether it is *New*, *Changed* or *Fixed*, as a label in your theme's green, blue or orange, its name, its sentence, the detail from the changelog, and *Read more in the guide*, which opens its section of this guide in your browser.
 
 **→** or *Next* in the footer goes to the next change, and **←** or *Previous* to the one before, from release to release; the footer says where you are (*2 of 9 in 0.9.0*) and names the change each button goes to. Esc closes the window, and *Full changelog* opens the whole changelog in your browser.
 

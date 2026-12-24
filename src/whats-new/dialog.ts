@@ -46,6 +46,10 @@ const posterOf = (m: Media | undefined): Media | null => {
 const mediaOf = (r: Release | undefined): Media[] =>
 	r?.changes.flatMap((c) => c.media ?? []).flatMap((m) => [posterOf(m), m].filter((x): x is Media => !!x)) ?? [];
 
+/** New, Changed or Fixed, as a label in the theme's colour for it. */
+const pill = (el: HTMLElement, kind: ChangeKind): HTMLElement =>
+	el.createSpan({ cls: `jet-wn-pill is-${kind.toLowerCase()}`, text: kind });
+
 /** A row's key: `c<release>:<change>` for a change, `g<release>` for an earlier release. */
 type Key = string;
 
@@ -560,9 +564,11 @@ export class WhatsNewModal extends Modal {
 	private drawPane(): void {
 		const p = this.pane;
 		p.empty();
-		const { ri: a, r, c } = this.at(this.shown);
+		const { r, c } = this.at(this.shown);
 		if (!r || !c) return;
-		p.createDiv({ cls: "jet-wn-kind", text: `${c.kind} in ${r.version}${a ? ` · ${dateText(r.date)}` : ""}` });
+		const line = p.createDiv({ cls: "jet-wn-kind" });
+		pill(line, c.kind);
+		line.appendText(`${r.version} · ${dateText(r.date)}`);
 		p.createEl("h3", { cls: "jet-wn-h", text: c.name });
 		appendInline(p.createEl("p", { cls: "jet-wn-s" }), c.sentence);
 		if (c.detail) appendInline(p.createEl("p", { cls: "jet-wn-d" }), c.detail);
