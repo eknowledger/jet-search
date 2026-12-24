@@ -262,7 +262,7 @@ Settings → Open & keys → *Keys in Jet*, with ⌘ chosen.
 
 ### Files in the results
 
-With *Search files* on, `Calacatta`: notes first, then the files block; Ctrl / ⌘ + Shift + ↓ jumped to the scanned invoice.
+With *Search files* on, `lava-loiça`: notes first, then the files block; Ctrl / ⌘ + Shift + ↓ jumped to the quote, its page drawn with the words marked.
 
 ![Files in the results](media/ref-files.webp)
 

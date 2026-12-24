@@ -85,11 +85,128 @@ describe("where the words are on a drawn page", () => {
 });
 
 /**
+ * A line as many PDFs give it: in runs of a letter or a few (each kerning step starts one), side by side
+ * from `x`, one letter 10 wide. `parts` are the runs; `gap` puts space between them without a space run.
+ */
+const pieces = (parts: readonly string[], x: number, y: number, gap = 0, dir?: string): TextItem[] => {
+	const out: TextItem[] = [];
+	for (const s of parts) {
+		out.push({ ...item(s, x, y), ...(dir ? { dir } : {}) });
+		x += s.length * 10 + gap;
+	}
+	return out;
+};
+
+describe("where the words are on a page whose text comes in pieces", () => {
+	it("marks a word whose letters come in several runs, as one box over them", () => {
+		const line = pieces(["M", "u", "d", "a", "n", "ç", "a", " ", "d", "o"], 50, 700);
+		expect(markBoxes(line, ["mudanca"], same, 1, chars)).toEqual([{ x: 50, y: 690, w: 70, h: 11.5 }]);
+		expect(markBoxes(line, ["do"], same, 1, chars)).toEqual([{ x: 130, y: 690, w: 20, h: 11.5 }]);
+	});
+
+	it("marks an accented word cut next to its accented letters, from its start only", () => {
+		const line = pieces(["Ca", "naliza", "ç", "ão ", "e ", "re", "canaliza", "ção"], 0, 100);
+		expect(markBoxes(line, ["canalizacao"], same, 1, chars)).toEqual([{ x: 0, y: 90, w: 110, h: 11.5 }]);
+		// A word found as the start of a longer one is marked whole, across its runs.
+		expect(markBoxes(pieces(["ca", "nal", "iza", "ções"], 0, 100), ["canaliza"], same, 1, chars)[0]?.w).toBe(120);
+	});
+
+	it("marks both halves of a hyphenated word, and the word as one when the search kept the hyphen", () => {
+		const line = pieces(["l", "a", "v", "a", "-", "l", "o", "iç", "a"], 0, 100);
+		expect(markBoxes(line, ["lava", "loica"], same, 1, chars)).toEqual([
+			{ x: 0, y: 90, w: 40, h: 11.5 },
+			{ x: 50, y: 90, w: 50, h: 11.5 },
+		]);
+		expect(markBoxes(line, ["lava-loica"], same, 1, chars)).toEqual([{ x: 0, y: 90, w: 100, h: 11.5 }]);
+	});
+
+	it("takes a gap between runs for a space, so the word after it is marked", () => {
+		// "climate" then "change" a letter's width further on, with no space run between them.
+		const line = [...pieces(["clim", "ate"], 0, 100), ...pieces(["chan", "ge"], 80, 100)];
+		expect(markBoxes(line, ["change"], same, 1, chars)).toEqual([{ x: 80, y: 90, w: 60, h: 11.5 }]);
+		// Kerned runs that touch, or overlap a little, are one word.
+		expect(markBoxes(pieces(["Or", "te", "ga"], 0, 100, -0.5), ["ortega"], same, 1, chars)).toHaveLength(1);
+	});
+
+	it("takes a gap for a space from 0.12 of the text's size, as the index reads a line", () => {
+		const two = (gap: number, dir?: string) => [
+			...pieces(["clim"], 0, 100, 0, dir),
+			...pieces(["ate"], 40 + gap, 100, 0, dir),
+		];
+		expect(markBoxes(two(1), ["climate"], same, 1, chars)).toHaveLength(1);
+		expect(markBoxes(two(1.5), ["climate"], same, 1, chars)).toEqual([]);
+		expect(markBoxes(two(1.5), ["ate"], same, 1, chars)).toHaveLength(1);
+	});
+
+	it("never joins runs of different lines, or marks inside a word across runs", () => {
+		expect(markBoxes([item("cli", 0, 100), item("mate", 0, 88)], ["climate"], same, 1, chars)).toEqual([]);
+		// Going on in x, but on another baseline; on the same baseline, but further back than half its size.
+		expect(markBoxes([item("cli", 0, 100), item("mate", 30, 97.5)], ["climate"], same, 1, chars)).toEqual([]);
+		expect(markBoxes([item("cli", 10, 100), item("mate", 34, 100)], ["climate"], same, 1, chars)).toEqual([]);
+		expect(markBoxes(pieces(["syn", "tax", " ", "t", "ax"], 0, 100), ["tax"], same, 1, chars)).toEqual([
+			{ x: 70, y: 90, w: 30, h: 11.5 },
+		]);
+	});
+
+	it("orders right-to-left runs by where they are on the line, whichever order they come in", () => {
+		// "الحب" in two runs: "ال" on the right, "حب" on its left.
+		const right = { ...item("\u0627\u0644", 20, 100), dir: "rtl" };
+		const left = { ...item("\u062d\u0628", 0, 100), dir: "rtl" };
+		for (const line of [
+			[right, left],
+			[left, right],
+		])
+			expect(markBoxes(line, ["الحب"], same, 1, chars)).toEqual([{ x: 0, y: 90, w: 40, h: 11.5 }]);
+	});
+
+	it("takes a gap for a space from 0.18 of the size in right-to-left text, as the index does", () => {
+		const right = { ...item("\u0627\u0644", 21.5, 100), dir: "rtl" };
+		const left = { ...item("\u062d\u0628", 0, 100), dir: "rtl" };
+		expect(markBoxes([right, left], ["الحب"], same, 1, chars)).toHaveLength(1);
+	});
+
+	it("reads digits and Latin in a right-to-left line from left to right", () => {
+		// "2024" in Arabic-Indic digits, one run a digit (pdf.js says they are right to left), after a word.
+		const digits = pieces(["\u0662", "\u0660", "\u0662", "\u0664"], 0, 100, 0, "rtl");
+		const word = { ...item("\u0639\u0627\u0645", 50, 100), dir: "rtl" };
+		expect(markBoxes([word, ...digits], ["2024"], same, 1, chars)).toEqual([{ x: 0, y: 90, w: 40, h: 11.5 }]);
+		expect(markBoxes([word, ...pieces(["20", "24"], 0, 100)], ["2024"], same, 1, chars)).toHaveLength(1);
+	});
+
+	it("keeps a run without letters in the line of the letters round it, whatever its direction", () => {
+		// The quote mark of a Hebrew abbreviation comes as a left-to-right run between two right-to-left ones.
+		const line = [
+			{ ...item("\u05d7", 0, 100), dir: "rtl" },
+			item('"', 10, 100),
+			{ ...item("\u05d3\u05d5", 13, 100), dir: "rtl" },
+		];
+		expect(markBoxes(line, ["דוח"], same, 1, chars)).toHaveLength(1);
+	});
+
+	it("marks a word in bold drawn twice, run by run, once", () => {
+		const twice = ["Mu", "da", "nça"].flatMap((s, i) => {
+			const x = [0, 20, 40][i]!;
+			return [item(s, x, 100), item(s, x + 0.3, 100)];
+		});
+		expect(markBoxes(twice, ["mudanca"], same, 1, chars)).toEqual([{ x: 0, y: 90, w: 70, h: 11.5 }]);
+		// A letter twice in a row is two letters, not a copy.
+		expect(markBoxes(pieces(["ba", "l", "l", "et"], 0, 100), ["ballet"], same, 1, chars)[0]?.w).toBe(60);
+	});
+});
+
+/**
  * A stand-in for Obsidian's PDF engine: counts what it was asked. `hold` keeps each drawing going until
- * `calls.finish()`; `textFails` makes reading a page's text fail; `page` is the pages' size in points.
+ * `calls.finish()`; `textFails` makes reading a page's text fail; `page` is the pages' size in points; `text`
+ * gives a page's text runs.
  */
 const fakePdf = (
-	o: { fail?: boolean; hold?: boolean; textFails?: boolean; page?: { width: number; height: number } } = {},
+	o: {
+		fail?: boolean;
+		hold?: boolean;
+		textFails?: boolean;
+		page?: { width: number; height: number };
+		text?: (n: number) => TextItem[];
+	} = {},
 ) => {
 	const size = o.page ?? { width: 600, height: 800 };
 	const held: Array<() => void> = [];
@@ -150,7 +267,7 @@ const fakePdf = (
 								},
 								getTextContent: async () => {
 									if (o.textFails) throw new Error("UnknownErrorException");
-									return { items: [item("adverse climate change", 60, 200)] };
+									return { items: o.text?.(n) ?? [item("adverse climate change", 60, 200)] };
 								},
 								cleanup: () => {
 									calls.cleanup++;
@@ -218,6 +335,29 @@ describe("the file itself in the preview", () => {
 		expect(pic.querySelectorAll(".fx-pv-mark")).toHaveLength(1);
 		// The picture comes before the text.
 		expect(pic.nextElementSibling?.classList.contains("fx-page")).toBe(true);
+	});
+
+	it("marks the words on the page drawn, in runs of a few letters, on each page of the file", async () => {
+		// The words in pieces, at another place on each page (a page is 600 points wide, the box 1 pixel).
+		fakePdf({
+			text: (n) =>
+				n === 2
+					? pieces(["cl", "i", "mate"], 60, 200)
+					: [item("the", 0, 400), ...pieces(["Cli", "mate"], 300, 400)],
+		});
+		const p = new Preview(new App() as never, document.body, () => {});
+		const unit = (n: number) => ({ n, label: `page ${n}`, text: "climate", marks: [[0, 7]] as [number, number][] });
+		p.showFile(new TFile("Files/UN/resolution.pdf"), { ...pdfRow(), units: [unit(2), unit(3)] }, 3);
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		const marks = () =>
+			[...p.el.querySelectorAll<HTMLElement>(".fx-pv-pic .fx-pv-mark")].map((m) => [m.style.left, m.style.width]);
+		expect(marks()).toEqual([["0.5px", "0.1px"]]);
+		// Its other page, from the chips: its own words are marked.
+		p.el.querySelector<HTMLElement>(".fx-pg:not(.is-on)")!.click();
+		await vi.advanceTimersByTimeAsync(200);
+		await flush();
+		expect(marks()).toEqual([["0.1px", "0.1px"]]);
 	});
 
 	it("opens nothing while you move through results, keeps one PDF open for its pages, and lets go on clear", async () => {

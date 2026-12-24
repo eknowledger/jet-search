@@ -1285,7 +1285,14 @@ The result is `{ text, marks, line, more, offset }`: `more` feeds the `+N more` 
 
 `Preview` (`src/preview/preview.ts`) shows the selected note: breadcrumb, title, a few properties (`PROPS`: type, status, project, area, created, date, tags), and the section around the hit, rendered by Obsidian, with every hit marked and ticked on a rail.
 
-A file row is shown by `Preview.showFile` instead. Nothing of the file is read for its text: its pages that hold the words are chips, and one page's text comes from the files index (`docs:excerpts` with a width of about 1,600 characters), with the words marked. For a PDF, its page is drawn above the text by Obsidian's own PDF.js (`loadPdfJs`, `src/preview/file-picture.ts`) once the selection has rested 150 ms more, for files up to 64 MB; an image is shown as the picture.
+A file row is shown by `Preview.showFile` instead. Nothing of the file is read for its text: its pages that hold the words are chips, and one page's text comes from the files index (`docs:excerpts` with a width of about 1,600 characters), with the words marked. For a PDF, its page is drawn above the text by Obsidian's own PDF.js (`loadPdfJs`, `src/preview/file-picture.ts`) once the selection has rested 150 ms more, for files up to 64 MB; an image is shown as the picture. The words are marked on the drawn page from its text as PDF.js gives it (`markBoxes`). That text comes in runs, often of a letter or a few (one per kerning step), so the runs are first joined into lines, read as the index reads a page:
+
+- runs side by side on one baseline make a line, in the direction of its first run with letters; a run without letters (a space, a quote mark, digits) stays in the line round it;
+- a gap between two runs over 0.12 of the text's size is a space (0.18 in right-to-left text);
+- right to left, the runs are read from the right end of the line, and digits and Latin within it from left to right;
+- a run drawn twice in place (bold made that way) counts once.
+
+Each word found in a line, at a word's start, gets one box over its letters, across the runs it is in.
 
 How it is driven:
 
