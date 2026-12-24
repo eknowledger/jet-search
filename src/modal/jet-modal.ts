@@ -1353,9 +1353,10 @@ export class JetModal extends Modal {
 			this.drawLine();
 			return;
 		}
-		// A filter being typed is all the box holds: there is nothing to search yet. The list shown stays until it is
-		// finished (the line says a filter is being typed), and the host lets go of the search it came from, so
-		// nothing runs it again or paints it as the box's.
+		// A filter being typed is all the box holds, after a search: there is nothing to search yet. The host lets go
+		// of that search (nothing runs it again), and the list says it waits for the filter, in one calm row, instead
+		// of drawing the recent notes again for the key that started it. (Typed into an empty box, the recents the
+		// box shows stay: they are what nothing typed lists.)
 		if (
 			this.typed &&
 			this.host.idle &&
@@ -1364,16 +1365,17 @@ export class JetModal extends Modal {
 			!text.trim() &&
 			!filters.length &&
 			scope === undefined &&
-			!this.chip
+			!this.chip &&
+			(this.ranStop || !nothingTyped(this.ranText, this.ranFilters))
 		) {
 			this.host.idle();
-			// A late answer of the search let go is dropped; a list that said why a search was not run says it no more.
+			// A late answer of the search let go is dropped.
 			this.listSeq++;
-			if (this.ranStop) this.paint([]);
 			this.ranText = "";
 			this.ranScope = undefined;
 			this.ranFilters = [];
 			this.ranStop = false;
+			this.paint([{ type: "notice", title: WAITING, status: true }]);
 			this.footer(shown);
 			this.updateAC();
 			this.drawLine();
@@ -3578,6 +3580,9 @@ const CHIP_KEYS = new Set(["Backspace", "ArrowLeft", "Escape", "Tab", "Shift", "
 
 /** The reader's context for each host's filters (the keys are asked as the text is read, so it stays right). */
 const READERS = new WeakMap<NonNullable<ModalHost["filters"]>, ReaderContext>();
+
+/** The list while a filter being typed is all the box holds. */
+const WAITING = "Searched once the filter is finished";
 
 /** How long ↵ on a piece being typed waits for the first row of the search that holds it. */
 const OPEN_WAIT_MS = 1500;
