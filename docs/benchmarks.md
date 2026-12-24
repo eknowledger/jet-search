@@ -316,11 +316,25 @@ The whole of What's new (the window, its recordings and the row) against the bui
 With the row hidden, which is every window but those between an update and opening What's new, nothing is a cost: every difference is within what the sessions cannot tell from zero (|t| < 2). With the row offered:
 - Typing is the same.
 - Turning Jet on reads +0.19 ms (t 2.31), but it is the same build as the row hidden, which reads +0.01 ms, and the row is not looked at until a window opens: the order of the loads, not the row.
-- Opening Jet's window is +0.19 ms against the build before (t 1.72) and +0.39 ms against the row hidden (t 2.73): drawing the row and its column costs a few tenths of a millisecond in the windows that offer it.
+- Opening Jet's window was +0.19 ms against the build before (t 1.72) and +0.39 ms against the row hidden (t 2.73).
 
-Two changes keep the rest at nothing:
+A profile of the opens found where: drawing the row took 0.13 ms, and the style pass about 0.17 ms more, with more passes. Most of both was its two icons: each was an SVG whose paths are matched against every `svg` and `path` rule of Obsidian and its theme. The row now draws them in its own styles (a mask each, in the text's colour), with no SVG. The row offered against hidden, the same build, in 16 sessions (order A B B A or B A A B):
+
+| Measure | Row hidden (ms) | Row offered (ms) | Δ mean | paired t |
+|---|---:|---:|---:|---:|
+| Obsidian start, until the workspace is ready | 289.8 | 287.2 | −2.6 | −0.72 |
+| Obsidian start, until Jet is loaded | 219.7 | 217.5 | −2.2 | −0.77 |
+| Turning Jet on | 18.21 | 18.35 | +0.13 | +1.05 |
+| Opening Jet's window | 22.84 | 22.86 | +0.02 | +0.14 |
+| A keystroke, until it is on screen | 26.28 | 26.16 | −0.11 | −0.72 |
+| A keystroke's handler | 2.55 | 2.52 | −0.02 | −2.43 |
+
+Opening the window costs nothing with the row offered now (+0.02 ms, t 0.14). The keystroke handler's t is past 2 the other way: 0.02 ms quicker with the row, which the row cannot cause.
+
+Three changes keep it all at nothing:
 - Every style of the What's new window and the row is keyed on their own classes, so none is checked against Jet's window as it draws a search.
 - Jet's window is built exactly as before unless the row is offered: the column that holds the row and the list exists only then.
+- The row's icons are drawn by its own styles, with no SVG nodes.
 
 ## Files: search inside PDFs, Office files, scans and images
 
