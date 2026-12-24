@@ -54,19 +54,24 @@ export const scopeTable = (scopes: readonly ScopeName[]): ScopeTable => {
 	const longer = new Map<string, string[]>();
 	const explicit = new Map<string, ScopeName[]>();
 	const grows = new Set<string>();
-	const sharing = new Map<string, number>();
+	// "Name Kind" for each scope, kept for a name several scopes share once all are read.
+	const kinds = new Map<string, string[]>();
 	for (const s of scopes) {
-		const k = compact(s.name.replace(/"/g, ""));
-		sharing.set(k, (sharing.get(k) ?? 0) + 1);
-	}
-	for (const s of scopes) {
-		for (const n of [s.name, ...s.aliases, `${s.name} ${s.kind}`]) {
+		const names = [s.name, ...s.aliases];
+		for (const n of names) {
 			const k = compact(n.replace(/"/g, ""));
-			if (k) add(explicit, k, s);
+			if (!k) continue;
+			add(explicit, k, s);
+			grows.add(k);
 		}
-		for (const n of [s.name, ...s.aliases]) grows.add(compact(n.replace(/"/g, "")));
-		if (s.kind && (sharing.get(compact(s.name.replace(/"/g, ""))) ?? 0) > 1)
-			grows.add(compact(`${s.name} ${s.kind}`.replace(/"/g, "")));
+		const kind = compact(`${s.name} ${s.kind}`.replace(/"/g, ""));
+		if (kind) add(explicit, kind, s);
+		if (s.kind) {
+			const name = compact(s.name.replace(/"/g, ""));
+			const list = kinds.get(name);
+			if (list) list.push(kind);
+			else kinds.set(name, [kind]);
+		}
 		if (s.mode === "in-only") continue;
 		// A numbers-only alias ("2" from "2.Projects") is for in: and @ only: anywhere, it is just a number.
 		for (const n of [s.name, ...s.aliases.filter((a) => !/^\d+$/u.test(a.trim()))]) {
@@ -83,6 +88,9 @@ export const scopeTable = (scopes: readonly ScopeName[]): ScopeTable => {
 			}
 		}
 	}
+	for (const [name, list] of kinds)
+		if ((explicit.get(name)?.filter((x) => compact(x.name.replace(/"/g, "")) === name).length ?? 0) > 1)
+			for (const k of list) grows.add(k);
 	return { byName, starts, longer, explicit, grows, size: scopes.length };
 };
 
