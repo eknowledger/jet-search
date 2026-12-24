@@ -715,6 +715,18 @@ The command *What's new*, then → twice: 0.9.0's *Files*, across the window.
 | 4 | **More in 0.9.0** | The release's other changes, together on its last page, and how many. |
 | 5 | **Keys** | The map's keys. **L** or Esc closes it without moving. |
 
+### A release's other changes
+
+The last page of 0.9.0: the changes without a recording, a screenshot or a long detail.
+
+![A release's other changes](media/ref-whats-new-more.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **More in 0.9.0** | One page at the end of the release; a release with no other page calls it *What changed in 0.9.2*. |
+| 2 | **New, Changed, Fixed** | Its changes under the kind of change, only the kinds it has. |
+| 3 | **A change** | Its name, its sentence and the detail from the changelog. |
+
 ### After an update
 
 Shift Shift after an update, with nothing typed.
@@ -740,6 +752,17 @@ Shift Shift after an update, with nothing typed.
 | 3 | **Pause** | Pauses the recording where it is; Play goes on. **Space** does the same. |
 | 4 | **Enlarge** | The recording at the size of Obsidian's window. **F** does the same. |
 
+### A change's annotated screenshot
+
+0.9.0's *Files in the window*: this reference's own still of the Files line, with its numbers beside it.
+
+![A change's annotated screenshot](media/ref-whats-new-shot.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **New** | The kind of change: *New*, *Changed* or *Fixed*, in your theme's green, blue or orange. |
+| 2 | **Its numbers** | What each number on the screenshot points at, as in this reference; under it on a narrow window. A screenshot stands where nothing moves, after the recording (*1 of 2*) where something does. **F** or *Enlarge* shows it at the size of Obsidian's window. |
+
 ### A recording, enlarged
 
 **F** on 0.3.0's *Scopes*: the recording at the size of Obsidian's window.
@@ -748,9 +771,9 @@ Shift Shift after an update, with nothing typed.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **The change** | Its name, and where it is among the changes. |
+| 1 | **The change** | Its name, and where it is among the pages. |
 | 2 | **Back to What's new** | Back to the window, the recording at the same moment; **F** and Esc do the same. |
-| 3 | **Keys** | **Space** pauses, **← →** go on to the next change's recording (back to the window at a change without one). |
+| 3 | **Keys** | **Space** pauses, **← →** go on to the next page's recording or screenshot (back to the window at a page without one). |
 
 ### A recording on its way
 
@@ -770,7 +793,7 @@ Shift Shift after an update, with nothing typed.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Couldn't load** | Offline, or when the download fails: the text still says what changed. |
+| 1 | **Couldn't load** | Offline, or when the download fails: the text still says what changed. A screenshot says the same, its numbered list still there. |
 | 2 | **Retry** | Downloads it again. |
 
 ---

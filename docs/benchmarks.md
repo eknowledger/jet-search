@@ -289,6 +289,8 @@ Jet's index lives in a worker, whose heap could not be read from outside, so Jet
 
 What's new carries every release's text from the changelog in `main.js`, so the file Obsidian reads at every start grew: from 1,141,950 to 1,166,837 bytes (+25 KB, 2.2%), of which about 18 KB is the text, kept as one string until the window opens. Measured in the demo lab (239 notes, Obsidian 1.13.7, Electron 43) against the build before it, in 8 sessions, each a fresh Obsidian for every load in the order A B B A or B A A B; the t is paired over the sessions, and the 95th percentile is over every value of that build.
 
+The pages, the kind labels and the reference's annotated stills add 10,374 bytes to `main.js` (1,254,474 to 1,264,848, +0.8%), nearly all of it the stills' numbered lists, read from the reference when the plugin is built: the text What's new carries is about 33 KB now, still one string until the window opens. The stills themselves are downloaded, not carried: 370 KB for the eight. The grouping into pages runs when the window opens.
+
 | Measure | Before (ms) | With What's new (ms) | Δ mean | 95% CI of Δ | paired t | 95th percentile before | 95th percentile after |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Obsidian start, until the workspace is ready | 331.9 | 324.6 | −7.3 | −13.1 to −1.4 | −2.95 | 357.5 | 337.4 |
