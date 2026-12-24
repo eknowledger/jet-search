@@ -47,4 +47,15 @@ describe("What's new's window", () => {
 		// Obsidian draws a tooltip for each element with a label unless --no-tooltip is true where it is.
 		for (const at of [".modal.jet-wn", ".jet-wn-big"]) expect(rule(at), at).toMatch(/--no-tooltip:\s*true/);
 	});
+
+	it("keeps Previous, where you are and Next in the middle of the footer", () => {
+		const foot = rule(".jet-wn-foot");
+		expect(foot).toMatch(/display:\s*grid/);
+		expect(foot).toMatch(/grid-template-columns:\s*1fr auto 1fr/);
+		const right = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((m) => (m[1] ?? "").split(",").some((x) => x.trim() === ".jet-wn-fr"))
+			.map((m) => m[2] ?? "")
+			.join(";");
+		expect(right).toMatch(/justify-content:\s*flex-end/);
+	});
 });

@@ -439,7 +439,25 @@ describe("What's new: a narrow window", () => {
 	});
 });
 
-describe("the window's hover", () => {
+describe("the window's footer and hover", () => {
+	it("is in three parts, Previous, where you are and Next in the middle", () => {
+		const { el } = open();
+		const foot = el.querySelector(".jet-wn-foot") as HTMLElement;
+		expect([...foot.children].map((c) => c.className.split(" ")[0])).toEqual([
+			"jet-wn-fl",
+			"jet-wn-nav",
+			"jet-wn-fr",
+		]);
+		expect(foot.querySelector(".jet-wn-fl .jet-wn-tell")).toBeNull();
+		expect(foot.querySelector(".jet-wn-fr .jet-wn-full")).not.toBeNull();
+		expect(foot.querySelector(".jet-wn-fr .jet-wn-done")).not.toBeNull();
+	});
+
+	it("keeps the left part when it offers to stop telling, so the middle stays the middle", () => {
+		const { el } = open({ open: vi.fn(), stopTelling: vi.fn() });
+		expect(el.querySelector(".jet-wn-foot > .jet-wn-fl > .jet-wn-tell")).not.toBeNull();
+	});
+
 	it("gives nothing a hover title, on any change or in the map", () => {
 		const { el, btn } = open();
 		for (let i = 0; i < 5; i++) {

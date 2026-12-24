@@ -4347,18 +4347,26 @@ table.jet-set-keys {
 	gap: 6px;
 	align-items: center;
 }
+/* Three parts, the middle one centred in the window whatever the sides hold. */
 .jet-wn-foot {
-	display: flex;
-	flex-wrap: wrap;
+	display: grid;
+	grid-template-columns: 1fr auto 1fr;
 	gap: 8px;
 	align-items: center;
 	padding: 10px 16px;
 	border-top: 1px solid var(--background-modifier-border);
 }
-.jet-wn-sp {
-	flex: 1;
+.jet-wn-fl,
+.jet-wn-fr {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	min-width: 0;
 }
-/* Previous, where you are, Next: beside Done, across every release. */
+.jet-wn-fr {
+	justify-content: flex-end;
+}
+/* Previous, where you are, Next: in the middle, across every release. */
 .jet-wn-nav {
 	display: flex;
 	gap: 6px;

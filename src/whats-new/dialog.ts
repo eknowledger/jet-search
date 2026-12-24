@@ -156,27 +156,29 @@ export class WhatsNewModal extends Modal {
 		// Each move is said once, by this line; the change itself is not read again on every redraw.
 		this.live = body.createDiv({ cls: "jet-wn-live", attr: { "aria-live": "polite", "aria-atomic": "true" } });
 
+		// Three parts: the option at the left, Previous, where you are and Next in the middle, the rest at the right.
 		const foot = body.createDiv({ cls: "jet-wn-foot" });
+		const left = foot.createDiv({ cls: "jet-wn-fl" });
 		if (this.host.stopTelling) {
-			const tell = foot.createEl("button", { cls: "jet-wn-tell", text: "Don't tell me after updates" });
+			const tell = left.createEl("button", { cls: "jet-wn-tell", text: "Don't tell me after updates" });
 			tell.addEventListener("click", () => {
 				this.host.stopTelling?.();
 				tell.setText("Turned off. Turn it on in Settings, Advanced.");
 			});
 		}
-		foot.createDiv({ cls: "jet-wn-sp" });
 		const nav = foot.createDiv({ cls: "jet-wn-nav" });
 		this.prevBtn = nav.createEl("button", { cls: "jet-wn-prev", attr: { "aria-keyshortcuts": "ArrowLeft" } });
 		this.whereEl = nav.createSpan({ cls: "jet-wn-where" });
 		this.nextBtn = nav.createEl("button", { cls: "jet-wn-next", attr: { "aria-keyshortcuts": "ArrowRight" } });
 		this.prevBtn.addEventListener("click", () => this.step(-1));
 		this.nextBtn.addEventListener("click", () => this.step(1));
-		const full = foot.createEl("button", { cls: "jet-wn-full", text: "Full changelog" });
+		const right = foot.createDiv({ cls: "jet-wn-fr" });
+		const full = right.createEl("button", { cls: "jet-wn-full", text: "Full changelog" });
 		setIcon(full.createSpan(), "external-link");
 		full.addEventListener("click", () => this.host.open(`${BLOB}/CHANGELOG.md#${now.anchor}`));
-		foot.createEl("button", { cls: "jet-wn-done mod-cta", text: "Done" }).addEventListener("click", () =>
-			this.close(),
-		);
+		right
+			.createEl("button", { cls: "jet-wn-done mod-cta", text: "Done" })
+			.addEventListener("click", () => this.close());
 
 		// Last in the window, so the change, not ×, is where focus starts.
 		const x = body.createEl("button", { cls: "jet-wn-x clickable-icon", attr: { "aria-label": "Close" } });
