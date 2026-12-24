@@ -62,9 +62,6 @@ export const chipSelection = StateField.define<number | null>({
 	},
 });
 
-/** A chip's words, as a screen reader hears it and as the line under the box says it. */
-export const chipPhrase = (t: Term): string => termWords(t);
-
 /**
  * A chip as the box draws it: the kind's icon and the key where the icon cannot tell, or the key in words; the value;
  * its ×. Read out as its phrase. Help draws its examples with it too, so they look as the box does.
@@ -73,7 +70,8 @@ export const drawChip = (doc: Document, term: Term, face: ChipFace, selected = f
 	const el = doc.createElement("span");
 	el.className = `jet-fchip jet-ichip${selected ? " is-selected" : ""}${pinned ? " is-pinned" : ""}`;
 	el.setAttribute("role", "img");
-	el.setAttribute("aria-label", chipPhrase(term));
+	// Read out in the line's own words.
+	el.setAttribute("aria-label", termWords(term));
 	// A scope's chip has its card (on hover, a click, or selected).
 	if (term.kind === "scope") el.dataset.kind = "scope";
 	const part = (cls: string, text: string): void => {

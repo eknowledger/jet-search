@@ -35,6 +35,7 @@ import {
 import { findFix, type Piece, pieceAt, wantOf } from "./filters/complete";
 import { type Filter, filterLabel, findFilters } from "./filters/filter";
 import { type ReaderContext, readerContext, readSearch } from "./query/read";
+import { termOf } from "./query/readout";
 import type { ScopeName } from "./query/scopes";
 import type { FilterSets } from "./filters/sets";
 import { hasWords, narrows, wireChips } from "./filters/either";
@@ -1072,9 +1073,9 @@ export class JetHost implements ModalHost {
 			words(t.from);
 			if (t.read.t === "filter") out.push({ chip: filterLabel(t.read.filter) });
 			else {
-				// One scope of a name another scope has: its kind too, as the box's chip says it.
-				const { name = "", kind = "" } = t.read.scopes[0] ?? {};
-				out.push({ chip: t.read.shared && kind ? ["", name, kind] : ["", name] });
+				// A scope as the box's chip says it: its name, and its kind where another scope has the name.
+				const { value, sub } = termOf(t.read);
+				out.push({ chip: sub ? ["", value, sub] : ["", value] });
 			}
 			at = t.to;
 			chips++;

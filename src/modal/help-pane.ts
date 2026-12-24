@@ -12,8 +12,8 @@ import {
 	tabContent,
 } from "../help/syntax";
 import { type ReaderContext, readerContext, readSearch } from "../query/read";
-import { termOf } from "../query/readout";
-import { chipPhrase, drawChip } from "./box-chips";
+import { termOf, termWords } from "../query/readout";
+import { drawChip } from "./box-chips";
 
 /** What the pane needs of the window. */
 export type HelpIo = {
@@ -211,7 +211,7 @@ export class HelpPane {
 		const i = this.rows.length;
 		const chip = chipOf(r);
 		const meaning = r.meaning?.replace("{accept}", this.io.key("accept"));
-		const said = meaning ?? (chip ? chipPhrase(termOf({ t: "filter", filter: chip })) : "");
+		const said = meaning ?? (chip ? termWords(termOf({ t: "filter", filter: chip })) : "");
 		const row = list.createDiv({
 			cls: `jet-hp-r${oneLine ? " is-one" : ""}`,
 			attr: { role: "listitem", "aria-label": `${text(r.typed)}: ${said}` },
