@@ -115,6 +115,8 @@ line under the box reads the whole search: `(#garden or #home) compost` is *Only
 - A choice can be words, a phrase in quotes, a filter, or several of them: `"floor tiles" or countertop`,
   `#home or budget`.
 - `or` or `and` with nothing after it yet is left out while you type; inside quotes it is a word.
+- A `(` still open reads to the end of the search while you type. A `)` that closes no `(` is said on the line
+  under the box, and nothing is searched until it is taken out.
 - The *Either A or B* chip is gone: the joiners stay in the text as you typed them, so a search reads the same
   typed, pasted or chosen again from the recent searches. `or` between two scope names joins the scopes (see
   [Several scopes in one search](#several-scopes-in-one-search)).
@@ -165,8 +167,9 @@ else in the box, the line under it says *Typing a filter…* and the list waits 
 - **Backspace** right after a chip, or one space past it, selects it; a second **Backspace** turns it back
   into its text, to edit. **Ctrl / ⌘ + Backspace** on a selected chip, or its ×, removes it with the `and`
   or `or` that joined it, so what is left still reads.
-- **Ctrl / ⌘ + Z** undoes each change, the ones Jet writes too: a value taken from the list, a fix, the bar,
-  Clear, a recent search. A scope made from the text still starts undo again.
+- **Ctrl / ⌘ + Z** undoes a run of typing at a time, or of **Backspace**, as a text field does; a pause or a
+  caret move starts the next. Each change Jet writes is a step of its own: a value taken from the list, a fix,
+  the bar, a chip's ×, Clear, a recent search. A scope made from the text still starts undo again.
 - Copying gives the text as written (`edited:past 3 weeks`), so pasting makes the same chips.
 - **Enter** finishes the filter you are typing, then opens the first result of the search with it (with the
   value list open, it takes the value, as before).
@@ -199,9 +202,11 @@ key on the right stays). The line keeps its height when it has nothing to say, s
 (`2026-03-14`, `2026-03`, `2026`, `today`, `this month`), a bound (`before 2026-03`, `after last week`,
 `over 3 months ago`, `since 2026-01`, `up to 2026-03`, `<2026`, `>2026-01`) or a range (`2026-01..2026-03`,
 `between 2026-01 and 2026-03`). `date` takes a bound, by the note's `date` property (else the day it was made):
-`date after 2024`, `date over 2023`, `date<2026-01-01`.
+`date after 2024`, `date over 2023`, `date<2026-01-01`, and with a colon too: `date:past 3 weeks`,
+`date:up to 2024`. Spaces after a key's colon change nothing: `edited: past 3 weeks` is `edited:past 3 weeks`.
 
-A date Jet cannot read is underlined in red once it is finished, and nothing is searched until it reads.
+A date whose words may still go on (`past `, `between 14 Jan `) waits for the rest, with no chip yet. A date Jet
+cannot read is underlined in red once it is finished, and nothing is searched until it reads.
 When it is close to a form that reads, the line under the box offers it and **Tab** writes it: `past 2024`
 becomes `after 2024`, `from 2024` `since 2024`, `until 2024` `up to 2024`, `older than 3 months`
 `over 3 months ago`, `in 2025` `2025`.

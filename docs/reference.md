@@ -818,7 +818,7 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 | 3 | **What Tab makes** | Tab writes brackets around the search: *(kitchen and invoice) or receipt*, as `and` goes before `or`. |
 
 - **Where you type them**: `or` and `and` stay in the text. Beside a filter or brackets they join at once; between words alone, Tab writes brackets around the search first, so *to be or not to be* stays whole.
-- **What goes first**: `and` before `or`, and a space is `and`; brackets group.
+- **What goes first**: `and` before `or`, and a space is `and`; brackets group. A `(` still open reads to the end; a `)` that closes no `(` is said on the line, and nothing is searched until it goes.
 - **What words mean**: words at the top rank the notes; words in brackets or on one side of `or` must be there.
 - **No more Either chip**: the *Either A or B* chip is gone. The joiners are the text, so a search reads the same typed, pasted or chosen again.
 - **The order**: notes with more of the choices first; with a filter among them, the notes with the word before the ones that only pass the filter.
