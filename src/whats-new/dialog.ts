@@ -346,11 +346,9 @@ export class WhatsNewModal extends Modal {
 			else b.append(ver, name, ic);
 			b.setAttr(
 				"aria-label",
-				there?.c
-					? `${dir} change: ${there.c.name}, in ${there.r?.version ?? ""}`
-					: there?.page
-						? `${dir}: ${titleOf(there.page)}`
-						: dir,
+				there?.page
+					? `${dir} page: ${titleOf(there.page)}${there.c ? `, in ${there.r?.version ?? ""}` : ""}`
+					: dir,
 			);
 		}
 		// At an end the button that had the keys goes; the other one takes them.

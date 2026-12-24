@@ -187,16 +187,16 @@ describe("What's new: the window", () => {
 
 	it("names the page Previous and Next go to, with its release when it is another one", () => {
 		const { pane, prev, next } = open();
-		expect(next.getAttribute("aria-label")).toBe("Next change: Months by name, in 0.10.0");
+		expect(next.getAttribute("aria-label")).toBe("Next page: Months by name, in 0.10.0");
 		expect(next.querySelector(".jet-wn-nn")?.textContent).toBe("Months by name");
 		expect(next.querySelector(".jet-wn-nv")?.textContent).toBe("");
 		key(pane, "ArrowRight");
-		expect(next.getAttribute("aria-label")).toBe("Next: More in 0.10.0");
+		expect(next.getAttribute("aria-label")).toBe("Next page: More in 0.10.0");
 		expect(next.querySelector(".jet-wn-nn")?.textContent).toBe("More in 0.10.0");
 		key(pane, "ArrowRight");
-		expect(next.getAttribute("aria-label")).toBe("Next: What changed in 0.9.2");
+		expect(next.getAttribute("aria-label")).toBe("Next page: What changed in 0.9.2");
 		expect(next.querySelector(".jet-wn-nv")?.textContent).toBe("0.9.2");
-		expect(prev.getAttribute("aria-label")).toBe("Previous change: Months by name, in 0.10.0");
+		expect(prev.getAttribute("aria-label")).toBe("Previous page: Months by name, in 0.10.0");
 		next.click();
 		expect(prev.querySelector(".jet-wn-nv")?.textContent).toBe("0.10.0");
 		// The button keeps the keys, so it can be pressed again.
