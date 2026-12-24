@@ -8,6 +8,7 @@ import type { Entry } from "../src/modal/jet-modal";
 import type { Rule, Scope } from "../src/scopes/model";
 import type { Search } from "../src/search";
 import type { Explainer, ExplainRequest } from "../src/explain/explainer";
+import { planOf } from "../src/query/plan";
 import { type ReaderContext, readSearch } from "../src/query/read";
 
 /** The tokens the box reads, short: a scope piece as `in Name`, a word as typed. */
@@ -100,6 +101,21 @@ describe("the host's scopes", () => {
 		const all = host.filters?.reader?.();
 		expect(all).not.toBe(ctx);
 		expect(all?.scopeJoin).toBe("all");
+	});
+
+	it("where a search runs never depends on how many notes a scope holds", () => {
+		const small: Scope = { ...COBALT, id: "c2", kind: "Areas" };
+		const where = (counts: Record<string, number>): string => {
+			const { host } = setup([small, COBALT, STUDIO]);
+			const access = (host as unknown as { scopeAccess: HostScopes }).scopeAccess;
+			access.count = (id) => counts[id] ?? 0;
+			const ctx = host.filters?.reader?.();
+			if (!ctx) throw new Error("no reader");
+			const p = planOf(readSearch("in:Cobalt and in:amber tiles ", ctx), (f) => f);
+			return JSON.stringify(p.t === "query" ? [p.where, p.filters] : p.t);
+		};
+		expect(where({ cobalt: 3, c2: 900, amb: 1 })).toBe(where({ cobalt: 900, c2: 3, amb: 50 }));
+		expect(where({})).toContain("c2");
 	});
 
 	it("the card: each rule in words with its count, the total and the aliases", () => {
