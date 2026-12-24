@@ -1055,12 +1055,10 @@ export class JetHost implements ModalHost {
 	}
 
 	/**
-	 * A recent search's row, read as the box reads it: its text in order, each finished scope and filter a chip
-	 * where it was typed. Undefined when it holds neither.
+	 * A recent search's row, read as the box reads it (`ctx`, the box's own reader): its text in order, each finished
+	 * scope and filter a chip where it was typed. Undefined when it holds neither.
 	 */
-	private parts(q: string): Array<{ chip: [string, string] } | { text: string }> | undefined {
-		const f = this.filterSets;
-		if (!f) return undefined;
+	private parts(q: string, ctx: ReaderContext): Array<{ chip: [string, string] } | { text: string }> | undefined {
 		const out: Array<{ chip: [string, string] } | { text: string }> = [];
 		let chips = 0;
 		let at = 0;
@@ -1068,7 +1066,7 @@ export class JetHost implements ModalHost {
 			const t = q.slice(at, to).trim();
 			if (t) out.push({ text: t });
 		};
-		for (const t of readSearch(q, this.reader(f)).tokens) {
+		for (const t of readSearch(q, ctx).tokens) {
 			if (t.t !== "piece" || !t.finished || t.read.t === "miss") continue;
 			words(t.from);
 			out.push({ chip: t.read.t === "scope" ? ["", t.read.scopes[0]?.name ?? ""] : filterLabel(t.read.filter) });
@@ -1094,8 +1092,10 @@ export class JetHost implements ModalHost {
 		const searches = this.data().searches.slice(0, 3);
 		if (searches.length) {
 			out.push({ type: "header", label: "Recent searches" });
+			// The box's reader, once for the rows (it is checked against the scopes as it is asked for).
+			const ctx = this.filterSets ? this.reader(this.filterSets) : null;
 			for (const q of searches) {
-				const parts = this.parts(q);
+				const parts = ctx ? this.parts(q, ctx) : undefined;
 				out.push(parts ? { type: "search", query: q, parts } : { type: "search", query: q });
 			}
 		}
