@@ -157,7 +157,8 @@ each other and with words, joined by a space (and), `and` or `or` ([Either, or b
 
 ### Chips in the box
 A filter is a chip once it is finished: a space after it, the caret moved away, **Enter**, or another window
-taking the focus. While you type it, it is tinted and not searched yet; the list stays as it was.
+taking the focus. While you type it, it is tinted and not searched yet; the list stays as it was, and with nothing
+else in the box the line under it says *Typing a filter…*.
 
 - **← →** step over a chip as one character, **Shift** selects across it, and **Alt / ⌥** or **Ctrl / ⌘**
   move by word or to either end.
