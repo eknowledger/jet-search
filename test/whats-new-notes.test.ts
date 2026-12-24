@@ -104,14 +104,14 @@ describe("what's new: a release's pages", () => {
 		expect(titles(rel([c("New", "Pins", { media: [rec] })]))).toEqual(["Pins"]);
 	});
 
-	it("comes to 10 pages for 0.9.0 and 46 for every release", () => {
+	it("comes to 11 pages for 0.9.0 and 47 for every release", () => {
 		const all = releases();
-		expect(
-			all.find((r) => r.version === "0.9.0") && pagesOf(all.find((r) => r.version === "0.9.0") as Release).length,
-		).toBe(10);
-		expect(all.reduce((n, r) => n + pagesOf(r).length, 0)).toBe(46);
-		const p = all.find((r) => r.version === "0.9.0");
-		const more = p ? pagesOf(p).at(-1) : undefined;
-		expect(more?.type === "more" && [more.title, more.count]).toEqual(["More in 0.9.0", 9]);
+		const p = all.find((r) => r.version === "0.9.0") as Release;
+		expect(pagesOf(p).length).toBe(11);
+		expect(all.reduce((n, r) => n + pagesOf(r).length, 0)).toBe(47);
+		const more = pagesOf(p).at(-1);
+		expect(more?.type === "more" && [more.title, more.count]).toEqual(["More in 0.9.0", 8]);
+		const only = all.find((r) => r.version === "0.9.2") as Release;
+		expect(pagesOf(only).map((x) => x.type === "more" && x.title)).toEqual(["What changed in 0.9.2"]);
 	});
 });

@@ -4510,6 +4510,65 @@ table.jet-set-keys {
 	overflow: hidden;
 	background: var(--background-secondary-alt, var(--background-secondary));
 }
+/*
+ * A still from the reference, its numbered list beside it: the still takes the room the list leaves, at the
+ * top. A list longer than the room makes the page longer (the page scrolls, not the list).
+ */
+.jet-wn-media.has-legend {
+	flex-shrink: 0;
+	display: flex;
+	gap: 18px;
+	align-items: stretch;
+	container-type: normal;
+}
+.jet-wn-stage {
+	flex: 1 1 auto;
+	min-width: 0;
+	container-type: size;
+	display: grid;
+	place-items: start;
+}
+.jet-wn-legend {
+	flex: 0 0 min(300px, 34%);
+	margin: 0;
+	padding: 2px 4px 0 0;
+	list-style: none;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	font-size: 13px;
+}
+.jet-wn-li {
+	display: flex;
+	gap: 8px;
+}
+/* The still's own numbers: the same orange disc. */
+.jet-wn-ln {
+	flex: none;
+	min-width: 20px;
+	height: 20px;
+	padding: 0 4px;
+	box-sizing: border-box;
+	border-radius: 10px;
+	display: grid;
+	place-items: center;
+	background: #ff7a1a;
+	color: #fff;
+	font-size: 11px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+.jet-wn-lt {
+	min-width: 0;
+}
+.jet-wn-lp {
+	display: block;
+	font-weight: 600;
+	color: var(--text-normal);
+}
+.jet-wn-lw {
+	color: var(--text-muted);
+}
 .jet-wn-img {
 	position: absolute;
 	top: 0;
@@ -4810,6 +4869,22 @@ table.jet-set-keys {
 }
 .jet-wn.is-narrow .jet-wn-pane {
 	padding: 14px 16px 18px;
+}
+/* Narrow: the still across the window, its list under it. */
+.jet-wn.is-narrow .jet-wn-media.has-legend {
+	flex: none;
+	flex-direction: column;
+	min-height: 0;
+}
+.jet-wn.is-narrow .jet-wn-stage {
+	container-type: normal;
+	display: block;
+}
+.jet-wn.is-narrow .jet-wn-stage .jet-wn-frame {
+	width: 100%;
+}
+.jet-wn.is-narrow .jet-wn-legend {
+	flex: none;
 }
 .jet-wn.is-narrow .jet-wn-more {
 	columns: 1;

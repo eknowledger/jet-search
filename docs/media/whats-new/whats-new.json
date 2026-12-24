@@ -38,13 +38,12 @@
 			"guide": "files-in-the-results",
 			"media": [
 				{
-					"file": "files-line.mp4",
-					"poster": "files-line.poster.webp",
-					"kind": "rec",
-					"w": 1280,
-					"h": 800,
-					"bytes": 404784,
-					"posterBytes": 41002
+					"file": "ref-files.webp",
+					"kind": "shot",
+					"ref": "ref-files.webp",
+					"w": 1120,
+					"h": 794,
+					"bytes": 37564
 				}
 			]
 		},
@@ -132,6 +131,18 @@
 				}
 			]
 		},
+		"Changed/Settings → Meaning": {
+			"media": [
+				{
+					"file": "ref-settings-meaning.webp",
+					"kind": "shot",
+					"ref": "ref-settings-meaning.webp",
+					"w": 1120,
+					"h": 1174,
+					"bytes": 68690
+				}
+			]
+		},
 		"Fixed/Words in many scripts": {
 			"guide": "every-language",
 			"media": []
@@ -177,6 +188,14 @@
 					"h": 800,
 					"bytes": 403881,
 					"posterBytes": 40780
+				},
+				{
+					"file": "ref-explain.webp",
+					"kind": "shot",
+					"ref": "ref-explain.webp",
+					"w": 1120,
+					"h": 790,
+					"bytes": 44794
 				}
 			]
 		},
@@ -202,7 +221,16 @@
 	"0.7.0": {
 		"Added/Jet on mobile": {
 			"guide": "mobile",
-			"media": []
+			"media": [
+				{
+					"file": "ref-narrow.webp",
+					"kind": "shot",
+					"ref": "ref-narrow.webp",
+					"w": 1120,
+					"h": 957,
+					"bytes": 36154
+				}
+			]
 		}
 	},
 	"0.6.0": {
@@ -259,6 +287,14 @@
 					"h": 800,
 					"bytes": 240722,
 					"posterBytes": 24534
+				},
+				{
+					"file": "ref-settings-keys.webp",
+					"kind": "shot",
+					"ref": "ref-settings-keys.webp",
+					"w": 1120,
+					"h": 1569,
+					"bytes": 64198
 				}
 			]
 		},
@@ -344,6 +380,14 @@
 					"h": 800,
 					"bytes": 362261,
 					"posterBytes": 33926
+				},
+				{
+					"file": "ref-actions.webp",
+					"kind": "shot",
+					"ref": "ref-actions.webp",
+					"w": 1120,
+					"h": 824,
+					"bytes": 40210
 				}
 			]
 		},
@@ -406,6 +450,14 @@
 					"h": 800,
 					"bytes": 304010,
 					"posterBytes": 36692
+				},
+				{
+					"file": "ref-filters-bar.webp",
+					"kind": "shot",
+					"ref": "ref-filters-bar.webp",
+					"w": 1120,
+					"h": 794,
+					"bytes": 39742
 				}
 			]
 		},
@@ -513,13 +565,12 @@
 			"guide": "the-index",
 			"media": [
 				{
-					"file": "index.mp4",
-					"poster": "index.poster.webp",
-					"kind": "rec",
-					"w": 1280,
-					"h": 800,
-					"bytes": 156086,
-					"posterBytes": 19780
+					"file": "ref-settings-open.webp",
+					"kind": "shot",
+					"ref": "ref-settings-open.webp",
+					"w": 1120,
+					"h": 1008,
+					"bytes": 39028
 				}
 			]
 		}

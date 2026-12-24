@@ -695,7 +695,7 @@ The command *What's new*, then → twice: 0.9.0's *Files*, across the window.
 | 1 | **All changes** | Opens and closes the map of every release, over the change. **L** does the same. It starts closed each time. |
 | 2 | **Version** | The installed release and the day it came out. |
 | 3 | **The change** | *New*, *Changed* or *Fixed* as a coloured label, its release and date, its name, its sentence and the detail from the changelog. |
-| 4 | **Its recording** | What changed, close up (see [A change's recordings](#a-changes-recordings)). |
+| 4 | **Its recording** | What changed, close up (see [A change's recordings](#a-changes-recordings)), or an annotated screenshot with its numbered list. |
 | 5 | **Read more in the guide** | Its section of the guide, in your browser. |
 | 6 | **Previous, Next** | The page before and after, across releases, each button naming it; **←** and **→** do the same. Between them, where you are: *3 of 11 in 0.9.0*. |
 | 7 | **Full changelog** | The whole changelog, in your browser, at this release. |

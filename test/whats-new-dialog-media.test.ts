@@ -7,7 +7,17 @@ import { MediaStore, mediaUrl } from "../src/whats-new/media-store";
 import type { Media, Release } from "../src/whats-new/notes";
 
 const PINS: Media = { file: "pins.mp4", kind: "rec", w: 560, h: 362, bytes: 89_009 };
-const RANKED: Media = { file: "ranked.webp", kind: "shot", w: 1120, h: 794, bytes: 31_850 };
+const RANKED: Media = {
+	file: "ranked.webp",
+	kind: "shot",
+	w: 1120,
+	h: 794,
+	bytes: 31_850,
+	legend: [
+		{ part: "Pinned", what: "First whenever it matches." },
+		{ part: "Ranked lower", what: "Last, under `ranked lower`." },
+	],
+};
 const FILES: Media = { file: "files-on.mp4", kind: "rec", w: 560, h: 370, bytes: 56_431 };
 
 const RELEASES: Release[] = [
@@ -337,6 +347,50 @@ describe("What's new: recordings and screenshots", () => {
 		const ev = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
 		pane.dispatchEvent(ev);
 		expect(ev.defaultPrevented).toBe(false);
+	});
+
+	it("shows a still with its numbered list beside it, the parts read out in order", async () => {
+		const { pane } = open();
+		await land();
+		expect(pane.querySelector(".jet-wn-legend")).toBeNull();
+		pane.querySelector<HTMLElement>('[data-k="next"]')?.click();
+		const media = pane.querySelector(".jet-wn-media");
+		expect(media?.classList.contains("has-legend")).toBe(true);
+		expect(media?.querySelector(".jet-wn-stage .jet-wn-frame img")).not.toBeNull();
+		const list = media?.querySelector("ol.jet-wn-legend");
+		expect(list?.getAttribute("aria-label")).toBe("The numbers on the screenshot");
+		const items = [...(list?.querySelectorAll("li") ?? [])];
+		expect(items.map((li) => li.querySelector(".jet-wn-ln")?.textContent)).toEqual(["1", "2"]);
+		expect(items[0]?.querySelector(".jet-wn-ln")?.getAttribute("aria-hidden")).toBe("true");
+		expect(items.map((li) => li.querySelector(".jet-wn-lp")?.textContent)).toEqual(["Pinned", "Ranked lower"]);
+		expect(items[1]?.querySelector(".jet-wn-lw code")?.textContent).toBe("ranked lower");
+	});
+
+	it("downloads a still alone, with no poster, and says so calmly with Retry when it fails", async () => {
+		const SHOT: Media = { ...RANKED, file: "keys.webp" };
+		const ONE: Release[] = [
+			{
+				version: "0.10.0",
+				date: "2026-12-22",
+				anchor: "0100---2026-12-22",
+				changes: [{ kind: "New", name: "Your keys", sentence: "Choose them.", detail: "", media: [SHOT] }],
+			},
+		];
+		answers[mediaUrl("0.10.0", "keys.webp")] = "fail";
+		const { pane } = open(ONE);
+		await land();
+		expect(gets).toEqual([mediaUrl("0.10.0", "keys.webp")]);
+		expect(pane.querySelector(".jet-wn-ph-t")?.textContent).toBe(
+			"Couldn't load the screenshot. The text above says what changed.",
+		);
+		// Its list is text, and stays.
+		expect(pane.querySelectorAll(".jet-wn-legend li")).toHaveLength(2);
+		answers[mediaUrl("0.10.0", "keys.webp")] = body(SHOT);
+		pane.querySelector<HTMLElement>(".jet-wn-retry")?.click();
+		await land();
+		expect(pane.querySelector(".jet-wn-frame img")?.getAttribute("alt")).toBe("Screenshot: Your keys");
+		expect(pane.querySelector('[data-k="toggle"]')).toBeNull();
+		expect(pane.querySelector('[data-k="big"]')?.getAttribute("aria-label")).toBe("Enlarge the screenshot");
 	});
 
 	it("enlarges a screenshot too", async () => {

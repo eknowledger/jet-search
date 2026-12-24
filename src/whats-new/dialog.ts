@@ -633,7 +633,10 @@ export class WhatsNewModal extends Modal {
 		}
 	}
 
-	/** The chosen change's file: its place at its own size, then the file when it lands; its caption under it. */
+	/**
+	 * The chosen change's file: its place at its own size, then the file when it lands. A still from the
+	 * reference has its numbered list beside it (under it on a narrow window), as text that does not wait.
+	 */
 	private drawMedia(): void {
 		const box = this.pane.querySelector<HTMLElement>(".jet-wn-media");
 		const shown = this.current();
@@ -645,7 +648,9 @@ export class WhatsNewModal extends Modal {
 			? (activeDocument.activeElement as HTMLElement).dataset.k
 			: null;
 		box.empty();
-		const frame = box.createDiv({ cls: "jet-wn-frame" });
+		const legend = m.kind === "shot" && m.legend?.length ? m.legend : null;
+		box.toggleClass("has-legend", !!legend);
+		const frame = (legend ? box.createDiv({ cls: "jet-wn-stage" }) : box).createDiv({ cls: "jet-wn-frame" });
 		frame.setCssProps({ "--jet-wn-ratio": `${m.w} / ${m.h}`, "--jet-wn-ar": String(m.w / m.h) });
 		const state = this.media.state(version, m);
 		const blob = this.media.blob(version, m);
@@ -756,6 +761,20 @@ export class WhatsNewModal extends Modal {
 			big.addEventListener("click", () => this.openBig());
 		}
 		if (!ctl.childElementCount) ctl.remove();
+		if (legend) {
+			const ol = box.createEl("ol", {
+				cls: "jet-wn-legend",
+				attr: { role: "list", "aria-label": "The numbers on the screenshot" },
+			});
+			legend.forEach((x, i) => {
+				const li = ol.createEl("li", { cls: "jet-wn-li" });
+				// The list's own numbering is read out; this one is drawn, as on the still.
+				li.createSpan({ cls: "jet-wn-ln", text: String(i + 1), attr: { "aria-hidden": "true" } });
+				const t = li.createDiv({ cls: "jet-wn-lt" });
+				t.createEl("b", { cls: "jet-wn-lp", text: x.part });
+				appendInline(t.createSpan({ cls: "jet-wn-lw" }), x.what);
+			});
+		}
 		if (was) {
 			// The same button, or the pager's other one at an end, or else the change itself (Retry has gone).
 			const same = box.querySelector<HTMLButtonElement>(`[data-k="${was}"]`);

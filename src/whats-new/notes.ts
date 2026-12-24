@@ -17,6 +17,8 @@ export type Media = {
 	bytes: number;
 	/** A recording's still, shown while it downloads and when motion is reduced. */
 	poster?: { file: string; bytes: number };
+	/** A still's numbered parts, from the table under it in the reference. */
+	legend?: Array<{ part: string; what: string }>;
 };
 
 export type Change = {

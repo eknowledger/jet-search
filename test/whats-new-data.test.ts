@@ -5,7 +5,15 @@ import { guideAnchors, rowLine, whatsNewData, whatsNewModule } from "../scripts/
 // @ts-expect-error The script is plain JavaScript, run by the release workflow too.
 import { parseChangelog } from "../scripts/release-notes.mjs";
 
-type Media = { file: string; kind: string; w: number; h: number; bytes: number };
+type Media = {
+	file: string;
+	kind: string;
+	w: number;
+	h: number;
+	bytes: number;
+	ref?: string;
+	legend?: Array<{ part: string; what: string }>;
+};
 type Change = { kind: string; name: string; sentence: string; detail: string; guide?: string; media?: Media[] };
 type Release = { version: string; date: string; anchor: string; changes: Change[] };
 
@@ -16,6 +24,7 @@ const extras = JSON.parse(readFileSync("docs/media/whats-new/whats-new.json", "u
 	Record<string, { guide?: string; media?: Array<Media & { from?: string }> }>
 >;
 const guide = readFileSync("docs/guide.md", "utf8");
+const reference = readFileSync("docs/reference.md", "utf8");
 
 const SAMPLE = `# Changelog
 
@@ -115,6 +124,57 @@ describe("what's new: the changelog's text for the plugin", () => {
 		expect(() => whatsNewData(SAMPLE, { "9.0.0": {} })).toThrow(/9\.0\.0/);
 	});
 
+	it("gives a still the numbered list under its image in the reference, read as text", () => {
+		const ref = `## Reset
+
+![The reset button](media/ref-reset.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Reset** | Puts the inputs back; **R** does the same. |
+| 2 | **Draft** | Kept as \`draft\`, see [Drafts](#drafts) and *the list*. |
+
+![Another](media/ref-other.webp)
+
+| # | Setting | What it does | Default |
+|---|---|---|---|
+| 1 | **Labels** | Their size. | Small |
+`;
+		const media = [{ file: "ref-reset.webp", ref: "ref-reset.webp", kind: "shot", w: 1120, h: 700, bytes: 99 }];
+		const other = [{ file: "ref-other.webp", ref: "ref-other.webp", kind: "shot", w: 1120, h: 700, bytes: 9 }];
+		const data = whatsNewData(
+			SAMPLE,
+			{ "2.1.0": { "Added/Reset button": { media }, "Added/Share a link": { media: other } } },
+			ref,
+		) as Release[];
+		expect(data[0]?.changes[0]?.media).toEqual([
+			{
+				file: "ref-reset.webp",
+				kind: "shot",
+				w: 1120,
+				h: 700,
+				bytes: 99,
+				legend: [
+					{ part: "Reset", what: "Puts the inputs back; R does the same." },
+					{ part: "Draft", what: "Kept as `draft`, see Drafts and the list." },
+				],
+			},
+		]);
+		// A settings table's default is left out.
+		expect(data[0]?.changes[1]?.media?.[0]?.legend).toEqual([{ part: "Labels", what: "Their size." }]);
+	});
+
+	it("refuses a still whose image has no numbered list in the reference", () => {
+		const media = [{ file: "ref-reset.webp", ref: "ref-reset.webp", kind: "shot", w: 1120, h: 700, bytes: 99 }];
+		const extras = { "2.1.0": { "Added/Reset button": { media } } };
+		expect(() => whatsNewData(SAMPLE, extras, "![x](media/ref-other.webp)\n")).toThrow(
+			/2\.1\.0 Added\/Reset button: docs\/reference\.md has no numbered table under ref-reset\.webp/,
+		);
+		expect(() => whatsNewData(SAMPLE, extras, "![x](media/ref-reset.webp)\n\nSome text.\n")).toThrow(
+			/no numbered table under ref-reset\.webp/,
+		);
+	});
+
 	it("gives the same module text every time, so a release can be rebuilt and compared", () => {
 		expect(whatsNewModule(SAMPLE, {}, "2.1.0")).toBe(whatsNewModule(SAMPLE, {}, "2.1.0"));
 	});
@@ -142,7 +202,7 @@ describe("what's new: the row's line", () => {
 
 	it("reads well for every release in the changelog", () => {
 		expect(
-			(whatsNewData(changelog, extras) as Release[]).map((r) => {
+			(whatsNewData(changelog, extras, reference) as Release[]).map((r) => {
 				const l = rowLine(r);
 				return `${l.version} · ${l.line}`;
 			}),
@@ -167,7 +227,7 @@ describe("what's new: the row's line", () => {
 
 describe("what's new: the real changelog", () => {
 	it("has every change's extras pointing at a change that exists", () => {
-		expect(() => whatsNewData(changelog, extras)).not.toThrow();
+		expect(() => whatsNewData(changelog, extras, reference)).not.toThrow();
 	});
 
 	it("points every guide link at a heading of the guide", () => {
@@ -175,6 +235,32 @@ describe("what's new: the real changelog", () => {
 		for (const [version, changes] of Object.entries(extras))
 			for (const [key, x] of Object.entries(changes))
 				if (x.guide) expect(anchors.has(x.guide), `${version} ${key}: #${x.guide}`).toBe(true);
+	});
+
+	it("has a numbered list for every still, from the reference", () => {
+		const data = whatsNewData(changelog, extras, reference) as Release[];
+		const stills = data.flatMap((r) =>
+			r.changes.flatMap((c) =>
+				(c.media ?? []).filter((m) => m.kind === "shot").map((m) => [r.version, c.name, m]),
+			),
+		) as Array<[string, string, Media]>;
+		expect(stills.map(([v, n, m]) => `${v} ${n}: ${m.file}`)).toEqual([
+			"0.9.0 Files in the window: ref-files.webp",
+			"0.9.0 Settings → Meaning: ref-settings-meaning.webp",
+			"0.8.0 Explain: ref-explain.webp",
+			"0.7.0 Jet on mobile: ref-narrow.webp",
+			"0.6.0 Choose your keys: ref-settings-keys.webp",
+			"0.4.0 Action panel: ref-actions.webp",
+			"0.3.0 Filters: ref-filters-bar.webp",
+			"0.2.0 Settings page: ref-settings-open.webp",
+		]);
+		for (const [v, n, m] of stills) expect(m.legend?.length, `${v} ${n}`).toBeGreaterThan(1);
+		expect(stills[0]?.[2].legend?.[0]).toEqual({
+			part: "The Files line",
+			what: "How many files were found, and where they are: below the notes or in the list.",
+		});
+		const text = JSON.stringify(stills.map(([, , m]) => m.legend));
+		expect(text).not.toMatch(/\*\*|\]\(#/);
 	});
 
 	it("has every recording, poster and still it names, at the size it says, each in one release only, and no other file", () => {
@@ -196,8 +282,14 @@ describe("what's new: the real changelog", () => {
 					expect(existsSync(`docs/media/whats-new/${m.file}`), `${where} is missing`).toBe(true);
 					expect(statSync(`docs/media/whats-new/${m.file}`).size, where).toBe(m.bytes);
 					expect(m.file.endsWith(m.kind === "rec" ? ".mp4" : ".webp"), where).toBe(true);
+					if (m.kind !== "rec") {
+						// The reference's still, shrunk to 1120 px wide.
+						expect(m.ref, where).toBe(m.file);
+						expect(m.w, where).toBe(1120);
+						expect(m.h, where).toBeGreaterThan(0);
+						continue;
+					}
 					expect([m.w, m.h], where).toEqual([1280, 800]);
-					if (m.kind !== "rec") continue;
 					expect(m.poster, where).toBe(m.file.replace(/\.mp4$/, ".poster.webp"));
 					named.add(m.poster as string);
 					once(m.poster as string, version);
@@ -211,9 +303,9 @@ describe("what's new: the real changelog", () => {
 		expect(files.filter((f) => !named.has(f))).toEqual([]);
 	});
 
-	it("keeps the text it adds to main.js under 32 KB", () => {
-		const text = whatsNewModule(changelog, extras, manifest.version) as string;
-		expect(text.length).toBeLessThan(32 * 1024);
+	it("keeps the text it adds to main.js under 40 KB, the stills' numbered lists with it", () => {
+		const text = whatsNewModule(changelog, extras, manifest.version, reference) as string;
+		expect(text.length).toBeLessThan(40 * 1024);
 	});
 
 	it("carries every entry the changelog has", () => {
@@ -221,7 +313,10 @@ describe("what's new: the real changelog", () => {
 			(n, v) => n + Object.values(v.groups).flat().length,
 			0,
 		);
-		const changes = (whatsNewData(changelog, extras) as Release[]).reduce((n, r) => n + r.changes.length, 0);
+		const changes = (whatsNewData(changelog, extras, reference) as Release[]).reduce(
+			(n, r) => n + r.changes.length,
+			0,
+		);
 		expect(changes).toBe(entries);
 	});
 });

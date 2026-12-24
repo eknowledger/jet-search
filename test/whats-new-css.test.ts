@@ -67,4 +67,14 @@ describe("What's new's window", () => {
 		])
 			expect(rule(`.jet-wn-pill.is-${k}`), k).toMatch(new RegExp(`--color-${c}-rgb`));
 	});
+
+	it("puts a still's numbered list beside it, and under it on a narrow window", () => {
+		expect(rule(".jet-wn-media.has-legend")).toMatch(/display:\s*flex/);
+		// A long list makes the page longer, which scrolls as a whole: the list never scrolls on its own.
+		expect(rule(".jet-wn-media.has-legend")).toMatch(/flex-shrink:\s*0/);
+		expect(rule(".jet-wn-legend")).not.toMatch(/overflow/);
+		// The still beside its list, at the top, as the text above it starts.
+		expect(rule(".jet-wn-stage")).toMatch(/place-items:\s*start/);
+		expect(rule(".jet-wn.is-narrow .jet-wn-media.has-legend")).toMatch(/flex-direction:\s*column/);
+	});
 });

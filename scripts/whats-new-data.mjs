@@ -9,6 +9,9 @@
  *
  * docs/media/whats-new/whats-new.json adds to a change what the changelog does not say: the guide section it
  * links to, and its recordings, their posters and its stills (measured by scripts/whats-new-media.mjs, downloaded from the repository). Its keys are a version, then "Heading/Name" (one release can have the same name under two headings).
+ *
+ * A still with `ref` is one of docs/reference.md's annotated images: its numbered list is the table under that
+ * image there, read here, so the text is written once. A still whose image has no such table stops the build.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,8 +22,42 @@ const PROPER = new Set(["Jet", "Obsidian", "GitHub", "Doubleshift"]);
 
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** A table cell as plain text: links as their words, bold and italics as text, `code` kept for the window. */
+const plain = (cell) =>
+	cell
+		.split("`")
+		.map((part, i) =>
+			i % 2
+				? part
+				: part
+						.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+						.replace(/\*\*([^*]+)\*\*/g, "$1")
+						.replace(/\*([^*\s][^*]*?)\*/g, "$1"),
+		)
+		.join("`")
+		.trim();
+
+/**
+ * The numbered table under an image of the reference (`| # | Part | What it does |`, a settings table's Default
+ * left out): each row's part and what it does. Null when the image is not there or has no such table under it.
+ */
+export function legendOf(reference, file) {
+	const lines = reference.split("\n");
+	const at = lines.findIndex((l) => l.includes(`](media/${file})`));
+	if (at < 0) return null;
+	let i = at + 1;
+	while (i < lines.length && !lines[i].trim()) i++;
+	if (!/^\|\s*#\s*\|/.test(lines[i] ?? "") || !/^\|[\s|:-]+$/.test(lines[i + 1] ?? "")) return null;
+	const out = [];
+	for (i += 2; i < lines.length && lines[i].startsWith("|"); i++) {
+		const [, part = "", what = ""] = lines[i].split(/(?<!\\)\|/).slice(1, -1);
+		out.push({ part: plain(part), what: plain(what) });
+	}
+	return out.length ? out : null;
+}
+
 /** Every release, newest first: its version, date, changelog anchor, and its changes as New, Changed, Fixed. */
-export function whatsNewData(changelogText, extras) {
+export function whatsNewData(changelogText, extras, reference = "") {
 	const versions = parseChangelog(changelogText);
 	for (const [version, changes] of Object.entries(extras)) {
 		const v = versions.find((x) => x.version === version);
@@ -49,6 +86,11 @@ export function whatsNewData(changelogText, extras) {
 						throw new Error(
 							`whats-new.json: ${v.version} ${key}: ${m.file ?? "a file"} is not measured yet (scripts/whats-new-media.mjs measure ${v.version})`,
 						);
+					const legend = m.ref ? legendOf(reference, m.ref) : null;
+					if (m.ref && !legend)
+						throw new Error(
+							`whats-new.json: ${v.version} ${key}: docs/reference.md has no numbered table under ${m.ref}`,
+						);
 					return {
 						file: m.file,
 						kind: m.kind,
@@ -56,6 +98,7 @@ export function whatsNewData(changelogText, extras) {
 						h: m.h,
 						bytes: m.bytes,
 						...(m.poster ? { poster: { file: m.poster, bytes: m.posterBytes } } : {}),
+						...(legend ? { legend } : {}),
 					};
 				});
 				return {
@@ -83,15 +126,15 @@ export function rowLine(release) {
 }
 
 /** The module's text for a build of `version`. */
-export function whatsNewModule(changelogText, extras, version) {
-	const data = whatsNewData(changelogText, extras);
+export function whatsNewModule(changelogText, extras, version, reference = "") {
+	const data = whatsNewData(changelogText, extras, reference);
 	const current = data.find((r) => r.version === version);
 	if (!current) throw new Error(`CHANGELOG.md has no section for ${version}`);
 	return `export const DATA = ${JSON.stringify(JSON.stringify(data))};\nexport const HEAD = ${JSON.stringify(rowLine(current))};\n`;
 }
 
 /** The files the module is made from, under the repository's root. */
-export const SOURCES = ["CHANGELOG.md", "docs/media/whats-new/whats-new.json", "manifest.json"];
+export const SOURCES = ["CHANGELOG.md", "docs/media/whats-new/whats-new.json", "docs/reference.md", "manifest.json"];
 
 /** The module's text, read from the repository at `root`. */
 export function whatsNewModuleAt(root) {
@@ -100,6 +143,7 @@ export function whatsNewModuleAt(root) {
 		read("CHANGELOG.md"),
 		JSON.parse(read("docs/media/whats-new/whats-new.json")),
 		JSON.parse(read("manifest.json")).version,
+		read("docs/reference.md"),
 	);
 }
 

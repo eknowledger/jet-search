@@ -1,6 +1,7 @@
 /**
  * What's new's recordings, their posters and its stills: recorded per change in the demo vault at 1280 × 800
- * (a recording a 6-9 s H.264 MP4 cut from frames at twice the pixels, its poster a WebP of its key moment),
+ * (a recording a 6-9 s H.264 MP4 cut from frames at twice the pixels, its poster a WebP of its key moment;
+ * a still one of the reference's annotated images, shrunk to 1120 px wide, with `ref` naming that image),
  * kept in docs/media/whats-new/ and named per change in docs/media/whats-new/whats-new.json. The window
  * downloads them from the repository at the installed version's tag; the releases carry only the plugin.
  *
