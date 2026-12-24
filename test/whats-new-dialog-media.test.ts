@@ -279,7 +279,8 @@ describe("What's new: recordings and screenshots", () => {
 		const bv = big?.querySelector("video") as HTMLVideoElement;
 		expect(bv.getAttribute("src")).toBe(v.getAttribute("src"));
 		expect(bv.currentTime).toBe(2.5);
-		expect(document.activeElement).toBe(big?.querySelector(".jet-wn-bx"));
+		// The enlarged view itself takes the keys, so Space is its Pause, not its Back button's click.
+		expect(document.activeElement).toBe(big);
 		bv.currentTime = 4;
 		key(big as HTMLElement, "F");
 		expect(el.querySelector(".jet-wn-big")).toBeNull();
@@ -290,6 +291,19 @@ describe("What's new: recordings and screenshots", () => {
 		m.scope.press("Escape");
 		expect(el.querySelector(".jet-wn-big")).toBeNull();
 		expect(m.isOpen).toBe(true);
+	});
+
+	it("pauses and plays with Space in the enlarged view, which stays open", async () => {
+		const { el, pane } = open();
+		await land();
+		key(pane, "f");
+		const big = el.querySelector<HTMLElement>(".jet-wn-big") as HTMLElement;
+		const bv = big.querySelector("video") as HTMLVideoElement;
+		const pause = vi.spyOn(bv, "pause");
+		key(document.activeElement as HTMLElement, " ");
+		expect(el.querySelector(".jet-wn-big")).toBe(big);
+		expect(pause).toHaveBeenCalled();
+		expect(big.querySelector(".jet-wn-bp")?.textContent).toBe("Play");
 	});
 
 	it("goes to the next change's file with → in the enlarged view, and back to the window at a change without one", async () => {

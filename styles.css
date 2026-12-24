@@ -4742,6 +4742,10 @@ table.jet-set-keys {
 	display: inline-grid;
 }
 /* Enlarged: the file at the size of Obsidian's window, over everything; Esc or F goes back. */
+/* The enlarged view takes the keys itself (Space pauses), with no ring around the whole window. */
+.jet-wn-big:focus {
+	outline: none;
+}
 .jet-wn-big {
 	--no-tooltip: true;
 	position: fixed;

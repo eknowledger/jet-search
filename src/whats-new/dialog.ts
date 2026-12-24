@@ -90,6 +90,8 @@ export class WhatsNewModal extends Modal {
 	private readonly fetched = new Set<number>();
 	/** The file shown at the size of Obsidian's window, while it is. */
 	private big: HTMLElement | null = null;
+	/** What had the keys when the map opened (All changes, or the page with L): it has them again when it closes. */
+	private mapFrom: Element | null = null;
 	private reduce = false;
 	private motion: MediaQueryList | null = null;
 	private offMedia: (() => void) | null = null;
@@ -101,6 +103,12 @@ export class WhatsNewModal extends Modal {
 		private readonly media: MediaStore | null = null,
 	) {
 		super(app);
+	}
+
+	/** Obsidian gives a new window's first button (All changes) the keys as it opens it: the page takes them. */
+	open(): void {
+		super.open();
+		if (this.modalEl.isConnected && !this.mapOpen) this.pane.focus();
 	}
 
 	onOpen(): void {
@@ -201,7 +209,7 @@ export class WhatsNewModal extends Modal {
 		this.scope.register([], "Escape", (e) => {
 			if (e.isComposing) return;
 			if (this.big) this.closeBig();
-			else if (this.mapOpen) this.closeMap(this.mapBtn);
+			else if (this.mapOpen) this.closeMap(this.back());
 			else this.close();
 			return false;
 		});
@@ -214,12 +222,6 @@ export class WhatsNewModal extends Modal {
 		// The installed release's files, all at once, in the background; the text does not wait for them.
 		this.show(this.shown, false);
 		this.pane.focus();
-		// Obsidian gives a new window's first button the keys once it is drawn: the change takes them back.
-		this.modalEl.win.requestAnimationFrame(() => {
-			const a = activeDocument.activeElement;
-			if (this.modalEl.isConnected && !this.mapOpen && (a === this.mapBtn || !this.modalEl.contains(a)))
-				this.pane.focus();
-		});
 		this.observer = new ResizeObserver((entries) => {
 			const w = entries[0]?.contentRect.width;
 			if (w !== undefined) el.toggleClass("is-narrow", w < NARROW);
@@ -358,12 +360,22 @@ export class WhatsNewModal extends Modal {
 	}
 
 	private toggleMap(): void {
-		if (this.mapOpen) this.closeMap(this.mapBtn);
+		if (this.mapOpen) this.closeMap(this.back());
 		else this.openMap();
+	}
+
+	/** Where the keys go when L or Esc closes the map: back where they were, the page if that is gone. */
+	private back(): HTMLElement {
+		const to = this.mapFrom;
+		// Only the window's own buttons and its page take the keys there, all of them HTML elements.
+		return to?.isConnected && this.modalEl.contains(to) && !this.side.contains(to)
+			? (to as HTMLElement)
+			: this.pane;
 	}
 
 	/** The map, over the change: on the change shown, its release open. */
 	private openMap(): void {
+		this.mapFrom = activeDocument.activeElement;
 		this.opened.add(this.at(this.shown).ri);
 		this.sel = this.shown;
 		this.modalEl.addClass("is-map");
@@ -834,7 +846,10 @@ export class WhatsNewModal extends Modal {
 	/** The file shown, at the size of Obsidian's window (F or Enlarge). */
 	private openBig(): void {
 		if (!this.current()?.media || !this.media) return;
-		this.big = this.modalEl.createDiv({ cls: "jet-wn-big", attr: { role: "dialog", "aria-modal": "true" } });
+		this.big = this.modalEl.createDiv({
+			cls: "jet-wn-big",
+			attr: { role: "dialog", "aria-modal": "true", tabindex: "-1" },
+		});
 		// Under it, the window is out of reach until it goes.
 		this.contentEl.setAttr("inert", "");
 		this.drawBig();
@@ -901,7 +916,8 @@ export class WhatsNewModal extends Modal {
 		if (m.kind === "rec") hint("Space", playing ? "Pause" : "Play", "jet-wn-bp");
 		hint("← →", "Previous / next page");
 		hint("F", "Back to the window");
-		x.focus();
+		// The view itself takes the keys, so Space is its Pause, not a click of Back.
+		big.focus();
 	}
 
 	/** Back to the window, the recording where the enlarged one was. */

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { App } from "obsidian";
+import { App, Modal } from "obsidian";
 import { WhatsNewModal, type WhatsNewHost } from "../src/whats-new/dialog";
 import type { Media, Release } from "../src/whats-new/notes";
 
@@ -151,11 +151,20 @@ describe("What's new: the window", () => {
 		expect(btn.getAttribute("aria-controls")).toBe(side.id);
 	});
 
-	it("keeps the change focused when Obsidian gives the keys to the window's first button as it opens", async () => {
-		const { pane, btn } = open();
-		btn.focus();
-		await new Promise((r) => requestAnimationFrame(() => r(null)));
-		expect(document.activeElement).toBe(pane);
+	it("keeps the page focused when Obsidian gives the keys to the window's first button as it opens", () => {
+		// As Obsidian's own open does: after the window is drawn, its first button takes the keys.
+		const real = Modal.prototype.open;
+		const spy = vi.spyOn(Modal.prototype, "open").mockImplementation(function (this: Modal) {
+			real.call(this);
+			this.modalEl.querySelector<HTMLElement>("button")?.focus();
+		});
+		try {
+			const { pane, btn } = open();
+			expect(btn.textContent).toContain("All changes");
+			expect(document.activeElement).toBe(pane);
+		} finally {
+			spy.mockRestore();
+		}
 	});
 
 	it("moves with → and ← across releases, page by page, and says where you are", () => {
@@ -340,9 +349,22 @@ describe("What's new: the map of every release", () => {
 		expect(list.querySelector('[data-key="g1"]')?.getAttribute("aria-expanded")).toBe("true");
 		key(list, "L");
 		expect(mapOpen()).toBe(false);
-		expect(document.activeElement).toBe(btn);
+		// Opened with L from the page, closed: the keys go back to the page, so Space is the recording's again.
+		expect(document.activeElement).toBe(pane);
 		btn.click();
 		expect(mapOpen()).toBe(true);
+	});
+
+	it("gives the keys back to where the map was opened from when L or Esc closes it", () => {
+		const { m, pane, btn, list, mapOpen } = open();
+		key(pane, "l");
+		m.scope.press("Escape");
+		expect(mapOpen()).toBe(false);
+		expect(document.activeElement).toBe(pane);
+		btn.focus();
+		btn.click();
+		key(list, "l");
+		expect(document.activeElement).toBe(btn);
 	});
 
 	it("lists every release, the one shown open with its pages as New, Changed and Fixed, its other changes last", () => {
@@ -436,6 +458,8 @@ describe("What's new: the map of every release", () => {
 
 	it("closes with Esc, the change shown as it was and the button focused; a second Esc closes the window", () => {
 		const { m, btn, list, shown, mapOpen } = open();
+		// A click gives the button the keys, as in Obsidian.
+		btn.focus();
 		btn.click();
 		key(list, "ArrowDown");
 		m.scope.press("Escape");
