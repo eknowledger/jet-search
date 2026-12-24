@@ -12,6 +12,7 @@ type Internals = {
 		openPage?: (page: SettingPage) => void;
 		closePage?: () => void;
 		open?: () => void;
+		close?: () => void;
 		openTabById?: (
 			id: string,
 		) => { searchComponent?: { setValue(v: string): void; inputEl?: HTMLInputElement } } | void;
@@ -95,6 +96,7 @@ const PROBES: ReadonlyArray<readonly [string, (i: Internals) => boolean]> = [
 	["plugins.enabledPlugins", (i) => i.plugins?.enabledPlugins instanceof Set],
 	["appId", (i) => typeof i.appId === "string" && i.appId !== ""],
 	["setting.open", (i) => typeof i.setting?.open === "function"],
+	["setting.close", (i) => typeof i.setting?.close === "function"],
 	["setting.openTabById", (i) => typeof i.setting?.openTabById === "function"],
 	["setting.openPage", (i) => typeof i.setting?.openPage === "function"],
 	["setting.closePage", (i) => typeof i.setting?.closePage === "function"],
@@ -181,3 +183,6 @@ export const openJetSettings = (app: App, id: string): unknown => {
  */
 export const submenuOf = (item: MenuItem): Menu | null =>
 	(item as unknown as { setSubmenu?: () => Menu }).setSubmenu?.() ?? null;
+
+/** Close Settings, wherever they are: a window opened from them is then drawn in front, at its full size. Internal API. */
+export const closeSettings = (app: App): void => internals(app).setting?.close?.();

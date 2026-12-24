@@ -423,12 +423,16 @@ describe("settings tab", () => {
 				disconnect(): void {}
 			},
 		);
-		const { tab } = await loaded();
+		const { tab, plugin } = await loaded();
+		// Settings close first: opened from Settings' own window, What's new would be drawn behind it.
+		const close = vi.fn(() => expect(document.querySelector(".jet-wn")).toBeNull());
+		(plugin.app as unknown as { setting: { close: () => void } }).setting = { close };
 		const el = goTo(tab, "advanced");
 		const card = [...el.querySelectorAll<HTMLElement>(".jet-set-card")].find(
 			(c) => c.querySelector(".jet-set-name")?.textContent === "Version",
 		) as HTMLElement;
 		buttonNamed(card, "What's new")?.click();
+		expect(close).toHaveBeenCalledOnce();
 		expect(document.querySelector(".jet-wn")).not.toBeNull();
 		vi.unstubAllGlobals();
 	});
