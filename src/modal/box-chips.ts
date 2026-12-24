@@ -9,7 +9,7 @@ import {
 	WidgetType,
 } from "@codemirror/view";
 import { setIcon } from "obsidian";
-import { type Term, type TermKind, termOf } from "../query/readout";
+import { type Term, type TermKind, termOf, termWords } from "../query/readout";
 import type { Read, Reading } from "../query/types";
 import { reading } from "./box-read";
 
@@ -63,7 +63,7 @@ export const chipSelection = StateField.define<number | null>({
 });
 
 /** A chip's words, as a screen reader hears it and as the line under the box says it. */
-export const chipPhrase = (t: Term): string => `${t.key} ${t.value}${t.sub ? ` · ${t.sub}` : ""}`.trim();
+export const chipPhrase = (t: Term): string => termWords(t);
 
 /**
  * A chip as the box draws it: the kind's icon and the key where the icon cannot tell, or the key in words; the value;

@@ -162,7 +162,7 @@ describe("two scopes of one name", () => {
 		press(m, "Tab");
 		expect(drawn()).toEqual(["Photography · Area"]);
 		expect($(".jet-in .jet-fk")?.textContent).toBe("· Area");
-		expect(chips()).toEqual(["in Photography · Area"]);
+		expect(chips()).toEqual(["in Photography (Area)"]);
 		// The line under the box says which one too.
 		expect($(".jet-rl-say")?.textContent).toBe("OnlyPhotography · Area· ranked bytiles");
 		settings.readout = "text";
