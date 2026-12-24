@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { hostPlan } from "../src/query/host-query";
 import { ALL, planText, read } from "./query-fixture";
 
-const plan = (text: string, ctx = undefined as Parameters<typeof read>[1]): string =>
-	planText(hostPlan(read(text, ctx)));
+const plan = (text: string, ctx = undefined as Parameters<typeof read>[1], open?: Parameters<typeof read>[2]): string =>
+	planText(hostPlan(read(text, ctx, open)));
 
 describe("the search today's engine runs", () => {
 	it.each([
@@ -94,11 +94,25 @@ describe("what full boolean search does not run", () => {
 		["title:only or #home", "title in a choice"],
 	])("%s", (text, why) => expect(plan(text)).toBe(`unsupported: ${why}`));
 
-	it("a finished miss is not run", () => {
-		expect(plan("date past 2024 or date past 2025")).toBe("miss");
-		expect(plan("kitchen edited:lunch")).toBe("miss");
+	it("a finished miss is searched as the words it is made of, as text that reads no filter is", () => {
+		expect(plan("kitchen edited:lunch")).toBe('text "kitchen edited:lunch "');
+		// A miss is text: it turns no joiner on, as a word would not.
+		expect(plan("date past 2024 or date past 2025")).toBe('text "date past 2024 or date past 2025 "');
+		expect(plan("cake or pie edited:lunch")).toBe('text "cake or pie edited:lunch "');
+		expect(plan("in:nowhere tiles")).toBe('text "in:nowhere tiles"');
+		expect(plan("#home edited:lunch")).toBe('text "edited:lunch " · #home');
 		// While it is typed it is left out instead.
-		expect(hostPlan(read("kitchen edited:lunch", undefined, { from: 20, to: 20 })).t).toBe("query");
+		expect(plan("kitchen edited:lunch", undefined, { from: 20, to: 20 })).toBe('text "kitchen "');
+	});
+
+	it("a ) that closes no ( is left out: the rest is searched as it reads", () => {
+		expect(plan(") health")).toBe('text "health"');
+		expect(plan("health ) #home")).toBe('text "health " · #home');
+		expect(plan("(kitchen or tiles) )")).toBe('text "" · either(kitchen | tiles)');
+		// A joiner's sides are beyond it: it joins, or dangles, as if the ) were not there.
+		expect(plan("#home ) or tiles")).toBe(plan("#home or tiles"));
+		expect(plan(") or tiles")).toBe(plan("or tiles"));
+		expect(plan("#home or ) tiles")).toBe(plan("#home or tiles"));
 	});
 
 	it("spreads an or the way that makes fewer choices", () => {

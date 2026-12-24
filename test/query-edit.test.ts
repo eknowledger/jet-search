@@ -28,6 +28,9 @@ describe("taking a piece out of the text", () => {
 		["#cobalt or (#home) tiles", "#home", "#cobalt tiles"],
 		["((#home)) grout", "#home", "grout"],
 		["((#home) or tiles)", "#home", "(tiles)"],
+		// A ) that closes nothing reads as nothing: the joiner beyond it goes, and the ) with it.
+		["#home ) or tiles", "#home", "tiles"],
+		["tiles or ) #home", "#home", "tiles"],
 	])("%s without %s: %s", (text, piece, want) => {
 		expect(without(text, piece)).toBe(want);
 	});

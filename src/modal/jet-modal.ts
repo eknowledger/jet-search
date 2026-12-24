@@ -52,7 +52,7 @@ import type { Read } from "../query/types";
 import { eitherOf, hostPlan } from "../query/host-query";
 import { adding, filtersOnly, removing, replacing } from "../query/edit";
 import { type TabFacts, tabRow } from "./tab-order";
-import { dateFixOf, missOf, readout, searchWords } from "../query/readout";
+import { dateFixOf, readout, searchWords } from "../query/readout";
 import { type LineHint, ReadoutLine } from "./readout-line";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
@@ -1398,7 +1398,8 @@ export class JetModal extends Modal {
 		this.ranScope = scope;
 		this.ranFilters = filters;
 		this.ranStop = !!plan && plan.t !== "query";
-		// A search that does not read (a date Jet cannot read, more choices than it holds): said, not run.
+		// A search the engine cannot run (more choices than it holds, a left-out word or Title only in a choice):
+		// said, not run.
 		if (plan && plan.t !== "query") {
 			this.paint([
 				{ type: "notice", title: plan.says, status: true, ...(plan.detail ? { detail: plan.detail } : {}) },
@@ -1505,7 +1506,7 @@ export class JetModal extends Modal {
 	private filtersNow(): Filter[] {
 		const p = this.planNow();
 		if (p?.t === "query") return p.filters;
-		// A search not run (a date that does not read): the filters its chips hold, for the bar and the pins.
+		// A search not run (one the engine cannot hold): the filters its chips hold, for the bar and the pins.
 		const resolve = (f: Filter): Filter => this.host.filters?.resolve?.(f) ?? f;
 		return (this.box.read?.tokens ?? []).flatMap((t) =>
 			t.t === "piece" && t.finished && t.read.t === "filter" ? [resolve(t.read.filter)] : [],
@@ -3971,7 +3972,8 @@ const fillLine = (el: HTMLElement, l: LineView, keys: RowKeys): void => {
 
 /**
  * The search a reading of the box runs: its words to rank by and its filters (each either-or chip one of them),
- * or why it does not run (a date Jet cannot read, a choice it cannot search, more choices than it holds).
+ * or why it does not run (a choice it cannot search, more choices than it holds). A miss does not stop it: the
+ * line says it, and its words are searched.
  */
 type Plan = { t: "query"; text: string; filters: Filter[] } | { t: "stop"; says: string; detail?: string };
 
@@ -3981,16 +3983,6 @@ const planOf = (r: Read, resolve: (f: Filter) => Filter): Plan => {
 		case "query": {
 			const chips = p.query.chips.map(eitherOf).filter((c): c is Filter => !!c);
 			return { t: "query", text: p.query.text, filters: [...p.query.filters, ...chips].map(resolve) };
-		}
-		case "miss": {
-			const m = missOf(r);
-			return {
-				t: "stop",
-				says: m
-					? `${m.says}: nothing is searched until it reads`
-					: "Nothing is searched until the search reads",
-				...(m?.fix ? { detail: `⇥ makes it ${m.fix}` } : {}),
-			};
 		}
 		case "too-many":
 			return {

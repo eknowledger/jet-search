@@ -116,7 +116,7 @@ line under the box reads the whole search: `(#garden or #home) compost` is *Only
   `#home or budget`.
 - `or` or `and` with nothing after it yet is left out while you type; inside quotes it is a word.
 - A `(` still open reads to the end of the search while you type. A `)` that closes no `(` is said on the line
-  under the box, and nothing is searched until it is taken out.
+  under the box and left out: the rest is searched as it reads.
 - The *Either A or B* chip is gone: the joiners stay in the text as you typed them, so a search reads the same
   typed, pasted or chosen again from the recent searches. `or` between two scope names joins the scopes (see
   [Several scopes in one search](#several-scopes-in-one-search)).
@@ -206,7 +206,8 @@ key on the right stays). The line keeps its height when it has nothing to say, s
 `date:up to 2024`. Spaces after a key's colon change nothing: `edited: past 3 weeks` is `edited:past 3 weeks`.
 
 A date whose words may still go on (`past `, `between 14 Jan `) waits for the rest, with no chip yet. A date Jet
-cannot read is underlined in red once it is finished, and nothing is searched until it reads.
+cannot read is underlined in red once it is finished, and the line says so; meanwhile it is searched as plain
+text, as a value that reads as no filter always is.
 When it is close to a form that reads, the line under the box offers it and **Tab** writes it: `past 2024`
 becomes `after 2024`, `from 2024` `since 2024`, `until 2024` `up to 2024`, `older than 3 months`
 `over 3 months ago`, `in 2025` `2025`.

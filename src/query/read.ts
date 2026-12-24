@@ -34,26 +34,12 @@ export const readerContext = (s: ReaderSetup): ReaderContext => ({
 export const readSearch = (text: string, ctx: ReaderContext, open?: Span): Read => {
 	const { tokens, suggest } = readPieces(text, tokenize(text), ctx, open);
 	settle(tokens);
-	let typing = false;
-	let misses = 0;
-	for (const t of tokens)
-		if (t.t === "piece") {
-			if (!t.finished) typing = true;
-			else if (t.read.t === "miss") misses++;
-		}
-	const stray = strayClose(tokens);
-	if (stray) misses++;
-	return { text, tokens, tree: treeOf(text, tokens, ctx.scopeJoin), suggest, typing, misses, stray };
+	const typing = tokens.some((t) => t.t === "piece" && !t.finished);
+	return { text, tokens, tree: treeOf(text, tokens, ctx.scopeJoin), suggest, typing, stray: strayClose(tokens) };
 };
 
-/** The first `)` that closes no `(` before it. A `(` still open reads to the end, as it does while typed. */
+/** The first `)` that closes no `(` before it (`settle` marks them). A `(` still open reads to the end, as while typed. */
 const strayClose = (tokens: readonly Token[]): Span | null => {
-	let depth = 0;
-	for (const t of tokens)
-		if (t.t === "open") depth++;
-		else if (t.t === "close") {
-			if (depth === 0) return { from: t.from, to: t.to };
-			depth--;
-		}
-	return null;
+	const t = tokens.find((x) => x.t === "close" && x.stray);
+	return t ? { from: t.from, to: t.to } : null;
 };

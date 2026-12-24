@@ -2,6 +2,7 @@
  * Edits of the search's text, pure: what a button, a chip's ×, or a key writes. Each keeps what is left reading
  * as it did: a piece goes with the joiner that joined it, and brackets left empty go too.
  */
+import { beside } from "./joins";
 import type { Node, Read } from "./types";
 
 /** Replace `from`–`to` with `insert`. */
@@ -21,8 +22,9 @@ export const removing = (r: Read, from: number): Edit | null => {
 		i0--;
 		i1++;
 	}
-	const prev = ts[i0 - 1];
-	const next = ts[i1 + 1];
+	// The joiner beside it, past a `)` that closes nothing (it reads as nothing, and goes with the joiner).
+	const prev = beside(ts, i0, -1);
+	const next = beside(ts, i1, 1);
 	const text = r.text;
 	let a = ts[i0]?.from ?? from;
 	let b = ts[i1]?.to ?? from;
@@ -88,7 +90,8 @@ const written = (text: string, n: Node): string => {
 
 /**
  * The search's filters as text, the words that only rank left out: what "Persist filters" keeps. What a note must
- * have stays as written, a choice or a group with its words too; a miss and a piece being typed go.
+ * have stays as written, a choice or a group with its words too; a piece being typed goes, and a miss, which is
+ * text, goes with the words at the top.
  */
 export const filtersOnly = (r: Read): string => {
 	const t = r.tree;

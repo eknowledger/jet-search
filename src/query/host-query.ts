@@ -27,8 +27,6 @@ export type HostQuery = {
 export type HostPlan =
 	| { t: "query"; query: HostQuery }
 	| { t: "unsupported"; why: Unsupported }
-	/** A finished miss: nothing is searched until it is fixed. */
-	| { t: "miss" }
 	/** More words and choices than the engine's either-or search holds. */
 	| { t: "too-many" };
 
@@ -80,8 +78,7 @@ const fits = (text: string, chips: readonly Chip[]): boolean => {
 };
 
 export const hostPlan = (r: Read): HostPlan => {
-	if (r.misses) return { t: "miss" };
-	const spans: Array<{ from: number; to: number }> = [];
+	const spans: Array<{ text: string; from: number }> = [];
 	const must: string[] = [];
 	const filters: Filter[] = [];
 	const chips: Chip[] = [];
@@ -138,7 +135,7 @@ export const hostPlan = (r: Read): HostPlan => {
 	const scopeAll = ones.length > 1;
 
 	spans.sort((a, b) => a.from - b.from);
-	let text = spans.map((s) => r.text.slice(s.from, s.to)).join(" ");
+	let text = spans.map((s) => s.text).join(" ");
 	const last = r.tokens.at(-1);
 	// The last word is still being typed (read as the start of longer words) only when it ends the text.
 	const typing = !!last && last.t === "word" && last.to === r.text.length && spans.at(-1)?.from === last.from;

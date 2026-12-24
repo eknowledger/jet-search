@@ -1,11 +1,15 @@
 /**
  * The tokens joined into a tree, pure. `and` binds closer than `or`, and a space is `and`: everything before an
  * `or`, back to a bracket or the start, is one side, and everything after it, up to a bracket or the end, the
- * other. Brackets group, and an unclosed one runs to the end. An offered joiner is a word; a dangling one, a piece
- * being typed and a miss are left out. Scopes side by side with no `and` typed between them (words may be) join as
+ * other. Brackets group, and an unclosed one runs to the end. An offered joiner is a word, and so is a finished
+ * miss: what reads as no filter is searched as text. A dangling joiner, a piece being typed and a `)` that closes
+ * no `(` are left out. Scopes side by side with no `and` typed between them (words may be) join as
  * the setting says: any of them (merged into one choice), or all.
  */
 import type { Node, Token } from "./types";
+
+/** A miss as the words it is searched by: one space between them, and a key's colon beside its value, as read. */
+const missWords = (typed: string): string => typed.replace(/\s+/gu, " ").replace(/^([^\s:]+:) /u, "$1");
 
 const isScope = (n: Node): boolean => n.t === "piece" && n.read.t === "scope";
 
@@ -22,7 +26,10 @@ export const treeOf = (text: string, tokens: readonly Token[], scopeJoin: "any" 
 				return e && { t: "group", e };
 			}
 			case "piece":
-				return t.finished && t.read.t !== "miss" ? { t: "piece", read: t.read, from: t.from, to: t.to } : null;
+				if (!t.finished) return null;
+				return t.read.t === "miss"
+					? { t: "word", text: missWords(text.slice(t.from, t.to)), from: t.from, to: t.to }
+					: { t: "piece", read: t.read, from: t.from, to: t.to };
 			case "word":
 				return { t: "word", text: t.text, from: t.from, to: t.to };
 			case "join":

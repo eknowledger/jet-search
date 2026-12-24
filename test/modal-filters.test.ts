@@ -199,16 +199,24 @@ describe("filters as chips", () => {
 		expect(document.querySelector(".jet-rl-say")?.textContent).toContain("status draft");
 	});
 
-	it("a search that does not read is not kept: typing on asks again", () => {
+	it("a date that does not read is searched as its words, and the line says it", () => {
 		const { host, lists } = fakeHost();
 		const m = new JetModal(new App() as never, host);
 		m.open();
-		type(m, "created:lunch ");
-		const asked = lists.length;
-		expect(document.querySelector(".jet-notice")?.textContent).toContain("isn't a date Jet reads");
-		type(m, "created:lunc");
-		expect(lists.length).toBe(asked + 1);
-		expect(document.querySelector(".jet-notice")?.textContent ?? "").not.toContain("isn't a date Jet reads");
+		type(m, "kitchen created:lunch ");
+		expect(lists.at(-1)).toEqual(["kitchen created:lunch ", undefined, []]);
+		expect(document.querySelector(".jet-rl-miss")?.textContent).toContain("isn't a date Jet reads");
+		expect(document.querySelector(".jet-notice")).toBeNull();
+	});
+
+	it("a ) that closes no ( is said on the line, and the rest is searched", () => {
+		const { host, lists } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, ") health");
+		expect(lists.at(-1)).toEqual(["health", undefined, []]);
+		expect(document.querySelector(".jet-rl-miss")?.textContent).toContain("closes no “(”");
+		expect(document.querySelector(".jet-notice")).toBeNull();
 	});
 
 	it("with a date that does not read, the bar still lights the filters the chips hold", () => {

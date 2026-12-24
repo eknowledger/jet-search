@@ -5,7 +5,9 @@
  * - A chip that shows while you type is the chip the search ends with: a later word may lengthen a date, never
  *   turn a piece into another kind or into a miss.
  * - Spaces are nothing: after a key's colon, between words, or any number of them, the search is the same.
- * - A `)` that closes no `(` is a miss, wherever it is.
+ * - A `)` that closes no `(` is a miss, wherever it is, and never stops the search. At the start or the end it
+ *   changes nothing else; between words it ends what is before it, as any `)` does.
+ * - A miss never stops the search: what it is made of is searched as words, as text that reads no filter is.
  * - ⌘Z takes back a run of ⌫, then the typing before it, however long the search; ⇧⌘Z puts both back.
  *
  * A failure prints the searches that broke.
@@ -16,6 +18,7 @@ import { EditorState, Transaction } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { finishPiece, reading, setReader } from "../src/modal/box-read";
 import { SearchBox } from "../src/modal/search-box";
+import { parseQuery } from "../src/engine/query";
 import { hostPlan } from "../src/query/host-query";
 import { readerContext } from "../src/query/read";
 import { sentence } from "../src/query/readout";
@@ -61,6 +64,23 @@ const ran = (r: Read): string =>
 	JSON.stringify({ plan: hostPlan(r), say: sentence(r)?.replace(/“[^”]*”/gu, "“…”") }, (k, v: unknown) =>
 		k === "from" || k === "to" || k === "spans" || k === "text" ? undefined : v,
 	);
+
+/** The search as the engine is asked it: its words and its filters, without where they are in the text. */
+const planned = (r: Read): string =>
+	JSON.stringify(hostPlan(r), (k, v: unknown) => (k === "from" || k === "to" ? undefined : v));
+
+/** The text with each `)` that closes no `(` made a space. */
+const withoutStrays = (r: Read): string => {
+	let out = r.text;
+	let depth = 0;
+	for (const t of r.tokens)
+		if (t.t === "open") depth++;
+		else if (t.t === "close") {
+			if (depth === 0) out = `${out.slice(0, t.from)} ${out.slice(t.to)}`;
+			else depth--;
+		}
+	return out;
+};
 
 /** A key's colon with spaces after it: `status: draft`, `edited:   past 3 weeks`. */
 const KEYS =
@@ -122,19 +142,57 @@ describe("the reader's rules, over random searches", () => {
 		expect(bad).toEqual([]);
 	});
 
-	it("a ')' that closes no '(' is a miss, at the start, the end, or between", () => {
+	it("a ')' that closes no '(' is a miss, at the start, the end, or between, and never stops the search", () => {
 		const bad: string[] = [];
 		for (const s of searches) {
 			const ws = s.split(" ");
 			const mid = [...ws.slice(0, ws.length >> 1), ")", ...ws.slice(ws.length >> 1)].join(" ");
-			for (const t of [`) ${s}`, `${s} )`, mid]) {
+			// The search may hold a stray `)` of its own, between words.
+			const whole = !read(s, DATED).stray;
+			for (const [t, ends] of [
+				[`) ${s}`, whole],
+				[`${s} )`, whole],
+				[mid, false],
+			] as const) {
 				const r = read(t, DATED);
 				const opens = r.tokens.filter((x) => x.t === "open").length;
 				const closes = r.tokens.filter((x) => x.t === "close").length;
 				if (closes > opens && !r.stray) bad.push(t);
-				if (r.stray && hostPlan(r).t !== "miss") bad.push(`runs: ${t}`);
+				if (!r.stray) continue;
+				const without = read(withoutStrays(r), DATED);
+				if (ends ? planned(r) !== planned(without) : hostPlan(r).t !== hostPlan(without).t)
+					bad.push(`searches otherwise: ${t}`);
 			}
 		}
+		expect(bad).toEqual([]);
+	});
+
+	it("a miss never stops the search: the words it is made of are searched", () => {
+		const bad: string[] = [];
+		let seen = 0;
+		for (const s of searches) {
+			const r = read(s, DATED);
+			const misses = finishedPieces(r).filter((p) => p.read.t === "miss");
+			if (!misses.length) continue;
+			seen++;
+			const p = hostPlan(r);
+			// Only what the engine cannot run stops a search (too many choices, a left-out word in one), and then
+			// it stops the search without the miss too.
+			const first = misses[0] as Piece;
+			const without = hostPlan(read(`${s.slice(0, first.from)} ${s.slice(first.to)}`, DATED));
+			if (p.t !== "query") {
+				if (without.t === "query") bad.push(`stops: ${s}`);
+				continue;
+			}
+			// A miss among the words at the top is searched with them, its key's value as a word, as with any text.
+			if (r.tree?.t !== "and" && r.tree?.t !== "word") continue;
+			const searched = new Set(parseQuery(p.query.text).words);
+			for (const m of misses.filter((x) => x.depth === 0))
+				// Spaces after its key's colon change nothing: `date:  past` is `date:past`.
+				for (const w of parseQuery(`${s.slice(m.from, m.to).replace(/^([^\s:]+:)\s+/u, "$1")} `).words)
+					if (!searched.has(w)) bad.push(`${s}\n    "${w}" of ${tokenText(m)} is not searched`);
+		}
+		expect(seen).toBeGreaterThan(50);
 		expect(bad).toEqual([]);
 	});
 

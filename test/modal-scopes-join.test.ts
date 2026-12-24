@@ -719,13 +719,14 @@ describe("⇥ never takes words out of a bracketed search", () => {
 		expect(m.box.text).toBe("(health or half marathon)");
 	});
 
-	it(") health or half marathon ) then ⇥: nothing rewritten, and the line says the bracket", () => {
-		const { m } = setup();
+	it(") health or half marathon ) then ⇥: nothing rewritten, the line says the bracket, the words are searched", () => {
+		const { m, asked } = setup();
 		typeKeys(m, ") health or half marathon )");
+		expect(asked.at(-1)).toEqual({ text: "health or half marathon ", scope: undefined });
 		press(m, "Tab");
 		expect(row()).toEqual([]);
 		expect(m.box.text).toBe(") health or half marathon )");
-		expect(document.querySelector(".modal")?.textContent ?? document.body.textContent).toContain("closes no “(”");
+		expect($(".jet-rl-miss")?.textContent).toContain("closes no “(”");
 	});
 
 	it("health or half marathon without brackets still offers the pair on ⇥", () => {

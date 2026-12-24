@@ -33,7 +33,9 @@ export type Token =
 	 */
 	| (At & { t: "piece"; read: Reading | Miss; finished: boolean; head?: { to: number; read: Reading } })
 	| (At & { t: "join"; op: "and" | "or"; state: JoinState })
-	| (At & { t: "open" | "close" });
+	| (At & { t: "open" })
+	/** `stray`: it closes no `(` before it, and is left out. */
+	| (At & { t: "close"; stray?: true });
 
 /** A Suggest scope's name among the words: ⇥ would make it a scope. */
 export type Suggestion = { from: number; to: number; scopes: readonly ScopeName[] };
@@ -43,6 +45,7 @@ export type Suggestion = { from: number; to: number; scopes: readonly ScopeName[
  * scopes side by side merged, as the setting joins them.
  */
 export type Node =
+	/** A word as typed, an offered joiner, or a finished miss (searched as the text it is). */
 	| { t: "word"; text: string; from: number; to: number; offer?: true }
 	| { t: "piece"; read: Reading; from: number; to: number }
 	| { t: "and"; all: Node[] }
@@ -56,8 +59,6 @@ export type Read = {
 	suggest: Suggestion[];
 	/** A piece is being typed. */
 	typing: boolean;
-	/** Finished misses, a stray bracket among them: the search is not run while there is one. */
-	misses: number;
-	/** The first `)` that closes no `(`, or null. */
+	/** The first `)` that closes no `(`, or null: said on the line, and left out of the search. */
 	stray: Span | null;
 };

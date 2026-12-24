@@ -1,7 +1,7 @@
 import "./obsidian-mock";
 import { describe, expect, it } from "vitest";
 import { readerContext, readSearch } from "../src/query/read";
-import { dateFixOf } from "../src/query/readout";
+import { dateFixOf, searchWords } from "../src/query/readout";
 import type { Read } from "../src/query/types";
 import { SearchBox } from "../src/modal/search-box";
 
@@ -93,10 +93,10 @@ describe("a date is not finished while its words may go on", () => {
 });
 
 describe("a bracket that closes nothing is a miss", () => {
-	it("a ) with no ( before it is said, and nothing is searched", () => {
+	it("a ) with no ( before it is said, and left out of the search", () => {
 		const r = readSearch(") health or half marathon )", ctx);
 		expect(r.stray).toEqual({ from: 0, to: 1 });
-		expect(r.misses).toBe(1);
+		expect(searchWords(r)).toBe("health or half marathon");
 		expect(readSearch("(health or half marathon) )", ctx).stray).toEqual({ from: 26, to: 27 });
 	});
 	it("balanced brackets, and one still open while typed, are no miss", () => {
