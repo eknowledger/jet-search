@@ -323,6 +323,16 @@ describe("What's new: the row at the top of Jet's list", () => {
 		m.close();
 	});
 
+	it("draws its two icons in its own styles, with no SVG to match against every svg and path rule", () => {
+		const { host } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		expect($(".jet-wnr svg")).toBeNull();
+		expect($(".jet-wnr-ic")?.getAttribute("aria-hidden")).toBe("true");
+		expect($(".jet-wnr-x")?.childElementCount).toBe(0);
+		m.close();
+	});
+
 	it("does not touch the list's rows: no row is added, and the first result is still row 0", () => {
 		const { host } = fakeHost();
 		const m = new JetModal(new App() as never, host);

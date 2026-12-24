@@ -2722,15 +2722,16 @@ export class JetModal extends Modal {
 				"aria-label": `What's new in ${wn.version}: ${wn.line}`,
 			},
 		});
-		setIcon(row.createSpan({ cls: "jet-wnr-ic" }), "sparkles");
+		// The icons are drawn by the row's own styles (a mask each): an SVG's paths would be matched against every
+		// svg and path rule of Obsidian and its theme in the window that offers the row.
+		row.createSpan({ cls: "jet-wnr-ic", attr: { "aria-hidden": "true" } });
 		const t = row.createSpan({ cls: "jet-wnr-t" });
 		t.createEl("b", { cls: "jet-wnr-v", text: wn.version });
 		t.appendText(` · ${wn.line}`);
-		const x = row.createSpan({
+		row.createSpan({
 			cls: "jet-wnr-x",
 			attr: { role: "button", "aria-label": "Hide until the next update" },
 		});
-		setIcon(x, "x");
 		row.addEventListener("mousedown", (e) => e.preventDefault());
 		row.addEventListener("click", (e) => {
 			if ((e.target as HTMLElement).closest(".jet-wnr-x")) {
