@@ -9,7 +9,10 @@ import type { Where } from "../scopes/where";
 import { eitherOf, hostPlan } from "./host-query";
 import type { Read } from "./types";
 
-/** The scopes the whole search is in: a note in any of them, or (`all`) in every one of them. */
+/**
+ * The scopes the whole search is in: a note in any of them, or (`all`) in every one of them (`all` with one id: the
+ * others are chips of their own, as a shared name in an and is).
+ */
 export type PlanWhere = { ids: string[]; all: boolean };
 
 export type Plan =
@@ -26,7 +29,7 @@ export const planOf = (r: Read, resolve: (f: Filter) => Filter): Plan => {
 			const ids = q.scopeAll
 				? q.scopes.flatMap((s) => s.slice(0, 1).map((x) => x.id))
 				: [...new Set(q.scopes.flatMap((s) => s.map((x) => x.id)))];
-			const where = ids.length ? { where: { ids, all: q.scopeAll && ids.length > 1 } } : {};
+			const where = ids.length ? { where: { ids, all: q.scopeAll } } : {};
 			return { t: "query", text: q.text, filters: [...q.filters, ...chips].map(resolve), ...where };
 		}
 		case "too-many":

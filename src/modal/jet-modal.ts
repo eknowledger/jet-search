@@ -1080,9 +1080,9 @@ export class JetModal extends Modal {
 		this.help?.painted();
 		this.lastEntries = entries;
 		// The first header says where the search runs (inside the chip's scope, or everywhere while one
-		// is suggested) and how many filters narrow it (an either-or chip of words alone is no filter).
+		// is suggested) and how many filters narrow it (an either-or chip of words or scopes alone is no filter).
 		const n = this.filtersNow().filter(
-			(f) => f.kind !== "either" || f.choices.some((c) => choiceFilters(c).length),
+			(f) => f.kind !== "either" || f.choices.some((c) => choiceFilters(c).some((x) => x.kind !== "scope")),
 		).length;
 		const on = this.where();
 		const where = on.length

@@ -16,7 +16,7 @@ export type HostQuery = {
 	text: string;
 	/** Each scope piece's scopes (several when scopes share a name). */
 	scopes: Array<readonly ScopeName[]>;
-	/** A note must be in every scope, not any. */
+	/** A note must be in every scope, not any (a shared name among them is a chip of its own, any of its scopes). */
 	scopeAll: boolean;
 	/** The filters, all of which a note must pass. */
 	filters: Filter[];
@@ -141,14 +141,14 @@ export const hostPlan = (r: Read): HostPlan => {
 	const anys = scopes.flatMap((s) => ("any" in s ? [s.any] : []));
 	const today = anys.length === 0 || (anys.length === 1 && scopes.length === 1);
 	// Each in all of them: a piece that names several scopes (they share its name) is any of those, a chip of its
-	// own, so the scopes all of which a note must be in are each one scope.
-	if (today && !anys[0] && ones.length > 1) {
+	// own, so the scopes all of which a note must be in are each one scope; the search is still in all of them.
+	const scopeAll = ones.length > 1;
+	if (scopeAll) {
 		for (const one of ones) if (one.length > 1) chips.push([{ words: [], filters: [], scopes: [one] }]);
 		ones = ones.filter((one) => one.length === 1);
 	}
 	const scopeList = today && anys[0] ? anys[0] : ones;
 	if (!today) for (const any of anys) chips.push(any.map((s) => ({ words: [], filters: [], scopes: [s] })));
-	const scopeAll = ones.length > 1;
 
 	spans.sort((a, b) => a.from - b.from);
 	let text = spans.map((s) => s.text).join(" ");

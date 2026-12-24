@@ -38,9 +38,9 @@ describe("where a search runs", () => {
 			all: false,
 		});
 		expect(plan('in:"Photography Area"').where).toEqual({ ids: ["photography-area"], all: false });
-		// In all of them: the shared name is a choice of its own, the other scope where it runs.
+		// In all of them: the shared name is a choice of its own, the other scope where it runs, still all of them.
 		const p = plan("in:photography and in:atlas");
-		expect(p.where).toEqual({ ids: ["atlas"], all: false });
+		expect(p.where).toEqual({ ids: ["atlas"], all: true });
 		expect(p.filters).toEqual([
 			{
 				kind: "either",
@@ -55,6 +55,19 @@ describe("where a search runs", () => {
 				],
 			},
 		]);
+	});
+
+	it("a shared name beside scopes joined by and and a choice of scopes: any of its scopes, none dropped", () => {
+		const p = plan("in:photography and in:atlas and (in:cobalt or in:nebula) tiles ");
+		expect(p.where).toEqual({ ids: ["atlas"], all: true });
+		const scopeChoices = p.filters.flatMap((f) =>
+			f.kind === "either"
+				? [f.choices.map((c) => ("filter" in c && c.filter.kind === "scope" ? c.filter.ids : []))]
+				: [],
+		);
+		expect(scopeChoices).toEqual([[["photography-area", "photography-resource"]], [["cobalt"], ["nebula"]]]);
+		// Side by side with the setting at all, the same.
+		expect(plan("in:photography in:atlas tiles ", ALL).where).toEqual({ ids: ["atlas"], all: true });
 	});
 
 	it("as the host takes it", () => {

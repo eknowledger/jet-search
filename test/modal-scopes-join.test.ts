@@ -49,6 +49,17 @@ describe("several scopes: any of them, or all of them", () => {
 		expect(lastList(lists)?.filters[0]?.kind).toBe("either");
 	});
 
+	it("a shared name joined by and: the search is in all of them, said so, and ⌘K offers any", () => {
+		const { host, lists } = scopeHost();
+		const m = opened(host);
+		edit(m, "in:Photography and in:Atlas tiles");
+		expect(lastList(lists)?.where).toBe("atlas");
+		expect($(".jet-hscope")?.textContent).toBe("· in Photography and Atlas");
+		(m as unknown as { runNoteAction(id: string, p: string): void }).runNoteAction("scope-join", "x.md");
+		expect(m.box.text).toBe("(in:Photography or in:Atlas) tiles");
+		expect(lastList(lists)?.where).toBe("photo-area|photo-res|atlas");
+	});
+
 	it("the card says how the search joins them", () => {
 		const { host } = scopeHost();
 		const m = opened(host);
