@@ -71,6 +71,9 @@ import { type LineHint, ReadoutLine } from "./readout-line";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
 
+/** A chip in a recent search's row: its key, its value, and a scope's kind where another scope has its name. */
+export type RowChip = [key: string, value: string, kind?: string];
+
 /** One line of the result list: a group header, a result, or a recent search. */
 export type Entry =
 	/** `note`: where the search runs ("in Cobalt", "everywhere"), set by the modal. */
@@ -153,7 +156,7 @@ export type Entry =
 			type: "search";
 			query: string;
 			detail?: string;
-			parts?: Array<{ chip: [string, string] } | { text: string }>;
+			parts?: Array<{ chip: RowChip } | { text: string }>;
 			/** The spelling your notes use, offered when nothing matched: "Did you mean …?". */
 			spelling?: boolean;
 	  }
@@ -3618,6 +3621,7 @@ const fillRow = (el: HTMLElement, e: Entry, i: number, keys: RowKeys): void => {
 					const c = t.createSpan({ cls: "jet-mchip" });
 					if (p.chip[0]) c.createSpan({ cls: "jet-fh", text: p.chip[0] });
 					c.createSpan({ cls: "jet-fv", text: p.chip[1] });
+					if (p.chip[2]) c.createSpan({ cls: "jet-fk", text: `· ${p.chip[2]}` });
 				} else t.appendText(` ${p.text}`);
 		} else l1.createSpan({ cls: "jet-rt", text: label });
 		if (e.detail) b.createDiv({ cls: "jet-l2" }).createSpan({ cls: "jet-cr", text: e.detail });

@@ -15,7 +15,7 @@ import { byJet, finishPiece, reading, setReader, written } from "../src/modal/bo
 import { filtersOnly } from "../src/query/edit";
 import { planOf } from "../src/query/plan";
 import type { ReaderContext } from "../src/query/read";
-import { readout } from "../src/query/readout";
+import { readout, termOf } from "../src/query/readout";
 import type { Read } from "../src/query/types";
 import type { Scope } from "../src/scopes/model";
 import type { Search } from "../src/search";
@@ -105,11 +105,14 @@ const musts = (r: Read): string =>
 				? v.replace(/"$/u, "")
 				: v,
 	);
+/** A scope's chip as the box draws it: its name, and its kind where another scope has the name. */
+const scopeChip = (t: ReturnType<typeof termOf>): string[] => ["", t.value, ...(t.sub ? [t.sub] : [])];
+
 /** The chips of a reading, in order, as a recent row draws them. */
 const chipsOf = (r: Read): string[] =>
 	r.tokens.flatMap((t) =>
 		t.t === "piece" && t.finished && t.read.t !== "miss"
-			? [(t.read.t === "scope" ? ["", t.read.scopes[0]?.name ?? ""] : filterLabel(t.read.filter)).join(":")]
+			? [(t.read.t === "scope" ? scopeChip(termOf(t.read)) : filterLabel(t.read.filter)).join(":")]
 			: [],
 	);
 

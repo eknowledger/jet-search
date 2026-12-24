@@ -1742,6 +1742,10 @@
 	color: var(--text-accent);
 }
 
+.jet-mchip .jet-fk {
+	color: var(--text-muted);
+}
+
 .jet-fchip.is-pinned {
 	position: relative;
 }

@@ -25,6 +25,7 @@ import {
 	type ModalHost,
 	type OpenAt,
 	type OpenHow,
+	type RowChip,
 	type ScopeCard,
 	type ScopeView,
 	SORTS,
@@ -1058,8 +1059,8 @@ export class JetHost implements ModalHost {
 	 * A recent search's row, read as the box reads it (`ctx`, the box's own reader): its text in order, each finished
 	 * scope and filter a chip where it was typed. Undefined when it holds neither.
 	 */
-	private parts(q: string, ctx: ReaderContext): Array<{ chip: [string, string] } | { text: string }> | undefined {
-		const out: Array<{ chip: [string, string] } | { text: string }> = [];
+	private parts(q: string, ctx: ReaderContext): Array<{ chip: RowChip } | { text: string }> | undefined {
+		const out: Array<{ chip: RowChip } | { text: string }> = [];
 		let chips = 0;
 		let at = 0;
 		const words = (to: number): void => {
@@ -1069,7 +1070,12 @@ export class JetHost implements ModalHost {
 		for (const t of readSearch(q, ctx).tokens) {
 			if (t.t !== "piece" || !t.finished || t.read.t === "miss") continue;
 			words(t.from);
-			out.push({ chip: t.read.t === "scope" ? ["", t.read.scopes[0]?.name ?? ""] : filterLabel(t.read.filter) });
+			if (t.read.t === "filter") out.push({ chip: filterLabel(t.read.filter) });
+			else {
+				// One scope of a name another scope has: its kind too, as the box's chip says it.
+				const { name = "", kind = "" } = t.read.scopes[0] ?? {};
+				out.push({ chip: t.read.shared && kind ? ["", name, kind] : ["", name] });
+			}
 			at = t.to;
 			chips++;
 		}

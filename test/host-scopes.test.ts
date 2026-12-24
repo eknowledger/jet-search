@@ -324,6 +324,20 @@ describe("the empty state and persisted filters", () => {
 	});
 });
 
+describe("a recent search with one scope of a shared name", () => {
+	it("its row's chip says the scope's kind, as the box's does; both of them, or a name no other scope has, just the name", () => {
+		const area = { ...STUDIO, id: "photo-area", name: "Photography", kind: "Areas" };
+		const res = { ...STUDIO, id: "photo-res", name: "Photography", kind: "Resources" };
+		const { host, data } = setup([COBALT, area, res]);
+		data.searches = ['in:"Photography Resources" in:Cobalt prints', "in:Photography prints"];
+		const rows = host.recents().flatMap((e) => (e.type === "search" && e.parts ? [e.parts] : []));
+		expect(rows).toEqual([
+			[{ chip: ["", "Photography", "Resources"] }, { chip: ["", "Cobalt"] }, { text: "prints" }],
+			[{ chip: ["", "Photography"] }, { text: "prints" }],
+		]);
+	});
+});
+
 describe("explaining a scope's recent note", () => {
 	const rig = () => {
 		const asked: ExplainRequest[] = [];
