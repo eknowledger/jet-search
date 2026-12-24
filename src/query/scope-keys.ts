@@ -22,11 +22,19 @@ const isScope = (t: Token): t is Piece => t.t === "piece" && t.finished && t.rea
 /** The scopes the search is in, taken out: what Switch does when Jet writes another. */
 const switched = (r: Read, ctx: ReaderContext): Edit[] => withoutScopes(r, ctx, (_p, top) => top);
 
-/** ⇥ on the names: `in:Name` in place of each; `swap`, the scopes the search was in go in the same change. */
-export const namesWritten = (r: Read, ctx: ReaderContext, swap: boolean): Edit[] => [
-	...(swap ? switched(r, ctx) : []),
-	...naming(r, ctx),
-];
+/**
+ * ⇥ on the names: `in:Name` in place of each; `swap`, the scopes the search was in go in the same change. A name the
+ * text ends with once they are out gets a space after it, so what is typed next is not part of it.
+ */
+export const namesWritten = (r: Read, ctx: ReaderContext, swap: boolean): Edit[] => {
+	const names = naming(r, ctx);
+	const out = swap ? switched(r, ctx) : [];
+	const last = names.at(-1);
+	if (!out.length || !last || /\s$/u.test(last.insert)) return [...out, ...names];
+	const text = applyAll(r.text, [...out, ...names]);
+	const ends = text.endsWith(last.insert);
+	return [...out, ...names.slice(0, -1), ends ? { ...last, insert: `${last.insert} ` } : last];
+};
 
 /**
  * A scope written at the end, finished (the bar's In menu, the empty state's row, ⇥ on the open note's scope);

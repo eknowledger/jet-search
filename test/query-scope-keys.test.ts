@@ -63,3 +63,13 @@ describe("a scope written at the end", () => {
 		expect(applyAll(t, scopeWritten(read(t), { name: "Cobalt", kind: "" }, CTX, true))).toBe("tiles in:Cobalt ");
 	});
 });
+
+describe("⇥ on names with Switch on", () => {
+	it("the scopes the search was in go in the same change; the name left at the end gets its space", async () => {
+		const { namesWritten } = await import("../src/query/scope-keys");
+		const w = (text: string) => applyAll(text, namesWritten(read(text), CTX, true));
+		expect(w("atlas in:cobalt")).toBe("in:Atlas ");
+		expect(w("in:cobalt atlas tiles")).toBe("in:Atlas tiles");
+		expect(w("tiles atlas")).toBe("tiles in:Atlas ");
+	});
+});
