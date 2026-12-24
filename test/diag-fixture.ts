@@ -77,6 +77,7 @@ export const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({
 		excludeRules: 2,
 		questionShows: "both",
 		bothLayout: "groups",
+		readout: "icons",
 		meaningLong: false,
 		answers: true,
 		scopesWhenNew: "tell",

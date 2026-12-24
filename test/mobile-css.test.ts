@@ -63,8 +63,8 @@ describe("phone styles", () => {
 		expect(code).not.toMatch(/display:\s*contents/);
 	});
 
-	it("the chip boxes in the search field lay out their chips in a row, and take no room when empty", () => {
-		for (const box of [".jet-kept", ".jet-fchips"]) {
+	it("the box of kept scope chips lays them out in a row, and takes no room when empty", () => {
+		for (const box of [".jet-kept"]) {
 			const body = new RegExp(`${box.replace(".", "\\.")}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
 			expect(body, box).toMatch(/display:\s*flex/);
 			expect(body, box).toMatch(/align-items:\s*center/);

@@ -385,3 +385,32 @@ describe("by words and by meaning at once: the search and the settings", () => {
 		expect(tab.getControlValue("bothLayout")).toBe("first");
 	});
 });
+
+describe("the search box readout setting", () => {
+	it("is Icons by default; Text and None are kept; anything else is Icons", () => {
+		expect(normalizeData(null).settings.readout).toBe("icons");
+		expect(normalizeData({ settings: { readout: "text" } }).settings.readout).toBe("text");
+		expect(normalizeData({ settings: { readout: "none" } }).settings.readout).toBe("none");
+		expect(normalizeData({ settings: { readout: "loud" } }).settings.readout).toBe("icons");
+	});
+
+	it("sits on the Filters card, under Fix a misspelt key, and writes the setting", async () => {
+		const { plugin, tab } = await loaded();
+		const page = goTo(tab, "results");
+		const names = [...page.querySelectorAll(".setting-item-name")].map((n) => n.textContent);
+		expect(names.indexOf("Search box readout")).toBe(names.indexOf("Fix a misspelt key") + 1);
+		const sel = rowNamed(page, "Search box readout")?.querySelector<HTMLSelectElement>(
+			'select[data-key="readout"]',
+		);
+		expect([...(sel?.options ?? [])].map((o) => [o.value, o.text])).toEqual([
+			["icons", "Icons"],
+			["text", "Text"],
+			["none", "None"],
+		]);
+		expect(sel?.value).toBe("icons");
+		tab.setControlValue("readout", "text");
+		expect(plugin.data.settings.readout).toBe("text");
+		tab.setControlValue("readout", "nope");
+		expect(tab.getControlValue("readout")).toBe("text");
+	});
+});

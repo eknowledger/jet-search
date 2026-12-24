@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type FilterFacts, filterLabel, filterText, findFilters, passes, withoutPieces } from "../src/filters/filter";
+import { type FilterFacts, filterLabel, filterText, findFilters, passes } from "../src/filters/filter";
 
 const KNOWN = new Set(["status", "type", "project", "area", "date"]);
 const known = (k: string) => KNOWN.has(k.toLowerCase());
@@ -41,11 +41,6 @@ describe("filters in the text", () => {
 		expect(kinds("colour:blue ")).toEqual([]);
 		expect(kinds("in:cobalt ")).toEqual([]);
 		expect(kinds("edited:soon ")).toEqual([]);
-	});
-
-	it("the text without the filters' pieces", () => {
-		const t = "status:draft garden #cobalt plan";
-		expect(withoutPieces(t, findFilters(t, known))).toBe("garden plan");
 	});
 
 	it("labels and text for chips", () => {

@@ -34,9 +34,9 @@ const type = (m: JetModal, text: string): void => {
 	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
-const hint = (): string => ($(".jet-ihint")?.hasClass("is-hidden") ? "" : ($(".jet-ihint")?.textContent ?? ""));
+/** The `or` the box dots: between plain words, searched as a word until ⇥ joins with it. */
+const offer = (): string => $(".jet-q .jet-q-offer")?.textContent ?? "";
 const hints = (): string[] => [...document.querySelectorAll(".jet-ft .jet-ht")].map((h) => h.textContent ?? "");
-const chips = (): string[] => [...document.querySelectorAll(".jet-fchip")].map((c) => c.textContent ?? "");
 /** The chips and the joining words between them, in order. */
 const row = (): string[] =>
 	[...document.querySelectorAll(".jet-in .jet-chip:not(.is-hidden) .jet-chl, .jet-in .jet-join")].map(
@@ -104,19 +104,17 @@ const eitherHost = (nth: Modifier | null) => {
 describe("the number keys with an either-or chip", () => {
 	it("⌃2 opens the second row of the chip's search", () => {
 		const { m, opened, asked } = eitherHost("Ctrl");
-		type(m, "kitchen invoice or receipt");
-		press(m, "Tab");
-		expect(chips()).toEqual(["invoiceorreceipt"]);
+		type(m, "kitchen (invoice or receipt)");
 		expect(asked.at(-1)?.[0]?.kind).toBe("either");
 		layout();
 		expect(press(m, "2", ["Ctrl"])).toBe(true);
 		expect(opened).toEqual([["Bills/Receipt — oven.md", "default"]]);
 	});
 
-	it("while ⇥ offers the chip, ⌃1 opens the first row shown, and the offer was not taken", () => {
+	it("while ⇥ offers to join, ⌃1 opens the first row shown, and the offer was not taken", () => {
 		const { m, opened, asked } = eitherHost("Ctrl");
 		type(m, "invoice or rec");
-		expect(hint()).toBe("⇥Either invoice or rec");
+		expect(offer()).toBe("or");
 		layout();
 		press(m, "1", ["Ctrl"]);
 		expect(opened).toEqual([["Notes/Kitchen plan.md", "default"]]);
@@ -129,26 +127,25 @@ describe("the number keys with an either-or chip", () => {
 		layout();
 		expect(press(m, "3")).toBe(false);
 		type(m, "invoice or rec3");
-		expect(hint()).toBe("⇥Either invoice or rec3");
+		expect(m.box.text).toBe("invoice or rec3");
 		expect(opened).toEqual([]);
 	});
 
 	it("with the key unset, digits are left to the box while the offer shows, with a modifier or without", () => {
 		const { m, opened } = eitherHost(null);
 		type(m, "invoice or rec");
-		expect(hint()).toBe("⇥Either invoice or rec");
+		expect(offer()).toBe("or");
 		layout();
 		expect(press(m, "3")).toBe(false);
 		expect(press(m, "3", ["Ctrl"])).toBe(false);
 		type(m, "invoice or rec3");
-		expect(hint()).toBe("⇥Either invoice or rec3");
 		press(m, "Tab");
-		expect(chips()).toEqual(["invoiceorrec3"]);
+		expect(m.box.text).toBe("(invoice or rec3)");
 		expect(opened).toEqual([]);
 		expect(hints().join(" ")).not.toContain("Open 1–9");
 	});
 
-	it("the modal puts ⌃1–9 right after the host's ↵ while the offer shows, and after the chip is made", () => {
+	it("the modal puts ⌃1–9 right after the host's ↵ while the offer shows, and after ⇥ joins", () => {
 		const { m } = eitherHost("Ctrl");
 		type(m, "invoice or rec");
 		expect(hints().slice(0, 2)).toEqual(["↵Open", "⌃1–9Open 1–9"]);

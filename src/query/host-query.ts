@@ -6,8 +6,8 @@
  * and choices than the engine holds: it is never run as something else.
  */
 import { EITHER_MAX, parseQuery, withEither, type ChoiceIn } from "../engine/query";
-import type { Filter } from "../filters/filter";
-import { type Chip, normal, notesOnly, type Unsupported } from "./normal";
+import type { Choice, Filter } from "../filters/filter";
+import { type Chip, type HostChoice, normal, notesOnly, type Unsupported } from "./normal";
 import type { ScopeName } from "./scopes";
 import type { Node, Read } from "./types";
 
@@ -27,8 +27,6 @@ export type HostQuery = {
 export type HostPlan =
 	| { t: "query"; query: HostQuery }
 	| { t: "unsupported"; why: Unsupported }
-	/** A finished miss: nothing is searched until it is fixed. */
-	| { t: "miss" }
 	/** More words and choices than the engine's either-or search holds. */
 	| { t: "too-many" };
 
@@ -80,8 +78,7 @@ const fits = (text: string, chips: readonly Chip[]): boolean => {
 };
 
 export const hostPlan = (r: Read): HostPlan => {
-	if (r.misses) return { t: "miss" };
-	const spans: Array<{ from: number; to: number }> = [];
+	const spans: Array<{ text: string; from: number }> = [];
 	const must: string[] = [];
 	const filters: Filter[] = [];
 	const chips: Chip[] = [];
@@ -138,7 +135,7 @@ export const hostPlan = (r: Read): HostPlan => {
 	const scopeAll = ones.length > 1;
 
 	spans.sort((a, b) => a.from - b.from);
-	let text = spans.map((s) => r.text.slice(s.from, s.to)).join(" ");
+	let text = spans.map((s) => s.text).join(" ");
 	const last = r.tokens.at(-1);
 	// The last word is still being typed (read as the start of longer words) only when it ends the text.
 	const typing = !!last && last.t === "word" && last.to === r.text.length && spans.at(-1)?.from === last.from;
@@ -146,3 +143,18 @@ export const hostPlan = (r: Read): HostPlan => {
 	if (chips.length && !fits(text, chips)) return { t: "too-many" };
 	return { t: "query", query: { text, scopes: scopeList, scopeAll, filters, chips } };
 };
+
+const choiceOf = (c: HostChoice): Choice => {
+	const words = c.words.join(" ");
+	const [only, ...more] = c.filters;
+	if (!only) return { text: words };
+	if (!words && !more.length) return { filter: only };
+	return { all: [...c.filters], ...(words ? { words } : {}) };
+};
+
+/**
+ * A chip as the host's either-or filter takes it: a choice of words, of one filter, or of filters with words.
+ * Null for a chip with a scope among its choices, which the host does not take as a filter.
+ */
+export const eitherOf = (chip: Chip): Filter | null =>
+	chip.some((c) => c.scopes.length) ? null : { kind: "either", choices: chip.map(choiceOf) };

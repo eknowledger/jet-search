@@ -105,10 +105,11 @@ const PROBES: Probe[] = [
 	},
 	{
 		text: "date past 2024 or date past 2025",
-		tokens: "[!date ⇥ after 2024] or:on [!date ⇥ after 2025]",
-		tree: "-",
+		tokens: "[!date ⇥ after 2024] or:offer [!date ⇥ after 2025]",
+		// Said on the line, and searched as text meanwhile: the or between them stays a word.
+		tree: "and(date past 2024, ~or, date past 2025)",
 		says: "“date past 2024” isn't a date Jet reads",
-		runs: "miss",
+		runs: 'text "date past 2024 or date past 2025 "',
 	},
 	{
 		text: "edited:2025 some text date over 2024",

@@ -226,7 +226,7 @@ describe("Files in the window", () => {
 		kind?.click();
 		expect(Menu.last?.items.map((i) => i.title)).toEqual(["Files · 3", "PDF · 2", "Notes · 3"]);
 		Menu.last?.items[0]?.click?.();
-		expect(document.querySelector(".jet-fchip")?.textContent).toBe("kindfiles");
+		expect(document.querySelector(".jet-q .jet-ichip")?.getAttribute("aria-label")).toBe("kind files");
 		expect(lists.at(-1)).toEqual([{ kind: "kind", value: "files" }]);
 	});
 });

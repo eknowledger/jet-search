@@ -160,11 +160,12 @@ export const correctedWays = (
 export const correctedChip = (chip: EitherChip, fixes: readonly Fix[]): { chip: EitherChip; to: string[] } => {
 	const to: string[] = [];
 	const choices = chip.choices.map((c) => {
-		if (!("text" in c)) return c;
-		const way = correctedWays(c.text, fixes, 1)[0];
+		const words = "text" in c ? c.text : "all" in c ? c.words : undefined;
+		if (!words) return c;
+		const way = correctedWays(words, fixes, 1)[0];
 		if (!way) return c;
 		to.push(...way.to);
-		return { ...c, text: way.text };
+		return "text" in c ? { ...c, text: way.text } : { ...c, words: way.text };
 	});
 	return { chip: { ...chip, choices }, to };
 };

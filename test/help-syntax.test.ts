@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findOr } from "../src/filters/either";
+import { hostPlan } from "../src/query/host-query";
+import { read } from "./query-fixture";
 import { filterLabel, findFilters } from "../src/filters/filter";
 import { KEY_ACTIONS } from "../src/keys/keymap";
 import type { Scope } from "../src/scopes/model";
@@ -72,13 +73,16 @@ describe("the syntax help's content", () => {
 		expect(label("date>2026-03-14")).toBe("date after 2026-03-14");
 	});
 
-	it("either-or: the words with or between them are one offer ⇥ makes a chip of", () => {
-		const r = rows("words").find((x) => x.makes === "either");
-		const o = r ? findOr(r.insert, []) : null;
-		expect(o?.groups[0]?.choices).toEqual([{ text: "invoice" }, { text: "receipt" }]);
-		expect(r?.key).toBe("accept");
+	it("or: written in brackets between words, and joining filters where it is typed, as the box reads them", () => {
+		const words = rows("words").find((x) => x.insert.includes(" or "));
+		const filters = rows("filters").find((x) => x.insert.includes(" or "));
+		for (const r of [words, filters]) {
+			const p = r ? hostPlan(read(r.insert)) : null;
+			expect(p?.t === "query" && p.query.chips.length + p.query.filters.length).toBeGreaterThan(0);
+		}
+		expect(words?.insert).toBe("(invoice or receipt)");
+		expect(filters?.insert).toBe("#garden or #home");
 	});
-
 	it("names your scopes, and joins two of them, as the box reads them", () => {
 		const f = facts({ scopes: ["Cobalt", "Amber Studio"] });
 		const [one, two] = rows("filters", f).filter((r) => r.makes === "scopes");

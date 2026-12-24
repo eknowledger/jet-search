@@ -14,24 +14,25 @@ A question, `how much was the quartz countertop?`: the list on the left, the sel
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Search box** | Names, words, filters (`#tag`, `key:value`, `path:`, `kind:`) and scopes (`in:`, `@`) as you type; `or` between two terms offers one chip of either. |
-| 2 | **Clear** | Empties the box, then the scope and filters. |
-| 3 | **Filters** | The filters bar: title only, tags, properties, dates. Ctrl / ⌘ + F. |
-| 4 | **Why this list** | What Jet made of the search: here, a question, so notes come by the line that answers it. |
-| 5 | **Words · Meaning · Both** | How the search goes. Ctrl / ⌘ + J switches. |
-| 6 | **Order and count** | Best match, last edited, created, title (Ctrl / ⌘ + Shift + S); then how many notes match. |
-| 7 | **A result** | The note's name and folder; ↑ ↓ move, Enter opens. *Already open* when it is open in a tab. With *Open the first nine results* set, its key (⌃1 to ⌃9) ends its second line. |
-| 8 | **Found by** | By words, by meaning, or both. |
-| 9 | **Closeness** | How close its line is to your question, against the first row: close, fair, loose. |
-| 10 | **Edited** | When the note last changed. |
-| 11 | **The line** | The line that matched: your words marked, the answer's figures coloured. |
-| 12 | **Hits** | Hit 2 of 4 in this note. Ctrl / ⌘ + G next, + Shift previous. |
-| 13 | **Note actions** | Copy a link, open to the right, open. |
-| 14 | **Properties** | The note's properties, as Obsidian shows them. |
-| 15 | **The answer** | The line closest to your question, outlined where it stands. |
-| 16 | **Hit marks** | Every hit in the note, ticked on the scroll bar. |
-| 17 | **Keys** | What the keys do now; they follow your own keys. The last, *Help*, opens help for the search syntax (a tap of Ctrl / ⌃). |
-| 18 | **Settings** | Jet's settings. |
+| 1 | **Search box** | Names, words, filters (`#tag`, `key:value`, `path:`, `kind:`) as chips where you type them, joined by `and` or `or`, and scopes (`in:`, `@`). |
+| 2 | **How Jet reads it** | *Only* what a note must have, then *ranked by* the words that only rank; on the right, what Tab would do. Settings → Results → *Search box readout*. |
+| 3 | **Clear** | Empties the box, then the scope. |
+| 4 | **Filters** | The filters bar: title only, tags, properties, dates. Ctrl / ⌘ + F. |
+| 5 | **Why this list** | What Jet made of the search: here, a question, so notes come by the line that answers it. |
+| 6 | **Words · Meaning · Both** | How the search goes. Ctrl / ⌘ + J switches. |
+| 7 | **Order and count** | Best match, last edited, created, title (Ctrl / ⌘ + Shift + S); then how many notes match. |
+| 8 | **A result** | The note's name and folder; ↑ ↓ move, Enter opens. *Already open* when it is open in a tab. With *Open the first nine results* set, its key (⌃1 to ⌃9) ends its second line. |
+| 9 | **Found by** | By words, by meaning, or both. |
+| 10 | **Closeness** | How close its line is to your question, against the first row: close, fair, loose. |
+| 11 | **Edited** | When the note last changed. |
+| 12 | **The line** | The line that matched: your words marked, the answer's figures coloured. |
+| 13 | **Hits** | Hit 2 of 4 in this note. Ctrl / ⌘ + G next, + Shift previous. |
+| 14 | **Note actions** | Copy a link, open to the right, open. |
+| 15 | **Properties** | The note's properties, as Obsidian shows them. |
+| 16 | **The answer** | The line closest to your question, outlined where it stands. |
+| 17 | **Hit marks** | Every hit in the note, ticked on the scroll bar. |
+| 18 | **Keys** | What the keys do now; they follow your own keys. The last, *Help*, opens help for the search syntax (a tap of Ctrl / ⌃). |
+| 19 | **Settings** | Jet's settings. |
 
 ### Before you type
 
@@ -50,14 +51,14 @@ Shift Shift with nothing selected: your scopes, your last searches, and the note
 
 ### The filters bar
 
-`type:book ` became a chip; Ctrl / ⌘ + F opened the bar under the box.
+`type:book ` became a chip where it was typed; Ctrl / ⌘ + F opened the bar under the box.
 
 ![The filters bar](media/ref-filters-bar.webp)
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **A filter** | The chip *type* = *book*; × removes it, as Backspace in an empty box does. |
-| 2 | **The bar** | *Title only* (names alone), *In* (a folder), *Type*, *Tags*, *Edited* (today, 7, 30, 90 days), *Filter* (any property), *Clear*. A lit button has a filter on. |
+| 1 | **A filter** | The chip *type* = *book*, in the text; × removes it, as Backspace twice and Ctrl / ⌘ + Backspace do. |
+| 2 | **The bar** | *Title only* (names alone), *In* (a folder), *Type*, *Tags*, *Edited* (today, 7, 30, 90 days), *Filter* (any property), *Clear*. A lit button has a filter on; what it adds or takes away is written in the box. |
 | 3 | **Filters on** | How many filters the list passed. |
 | 4 | **Why it is here** | The filter the note matched: *type = book*. |
 | 5 | **Its properties** | In the preview: the property the filter read. |
@@ -96,8 +97,8 @@ What each tab lists. Only what this version can read has a row, so help never of
 
 | Tab | What it lists |
 |---|---|
-| **Words** | Every word (the last one as you type it), `"a phrase"`, `-word`, and `invoice or receipt`, which Tab makes an either-or chip. |
-| **Filters** | `#tag`, `key:value` (with a property your notes have), `path:`, `edited:` and `created:`, `links:[[…]]`, `has:links`, `kind:` and `ext:` (while files are searched), and your scopes with `@`, two of them joined by `and`; each with the chip it makes. |
+| **Words** | Every word (the last one as you type it), `"a phrase"`, `-word`, and `(invoice or receipt)`: `or` joins inside brackets, and between words alone it is a word until Tab writes them. |
+| **Filters** | `#tag`, `#garden or #home` (filters joined where they are typed), `key:value` (with a property your notes have), `path:`, `edited:` and `created:`, `links:[[…]]`, `has:links`, `kind:` and `ext:` (while files are searched), and your scopes with `@`, two of them joined by `and`; each with the chip it makes. |
 | **Dates** | A time back (`edited:3d`, `created:2w`) and a day before or after (`date>2026-03-14`, `date<2026-01-01`), each with its chip. |
 | **Keys** | Your own keys, as you set them, in four groups: Open (with the number keys once you choose them), Look, Act, Explain. Nothing here can be tried. |
 
@@ -434,12 +435,13 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 |---|---|---|---|
 | 1 | **Excerpts** | The line around the best hit, under each result found in the text. | On |
 | 2 | **Preview** | The selected note beside the list. Ctrl / ⌘ + . shows or hides it. | On |
-| 3 | **Keep the last scope and filters** | Jet reopens with them; a kept chip shows a pin dot. | Off |
+| 3 | **Keep the last scope and filters** | Jet reopens with them, the filters written in the box as you typed them (their words left out); a kept chip shows a pin dot. | Off |
 | 4 | **Filters** | Typed (`status:draft`, `#tag`, `edited:7d`, `kind:pdf`) or from the bar, with keys and values suggested. | — |
-| 5 | **Fix a misspelt key** | `stauts:draft` offers *status:*; Tab fixes it. | On |
-| 6 | **Pinned and ranked lower** | The pinned notes and files, and the notes and folders ranked lower, each with ×; *Pin a note* and *Rank a folder lower* add one. A pinned note comes first in its section; the ones ranked lower are listed in one section at the end. | None |
-| 7 | **Pins and lower ranks apply** | *In every order*: sorted by date or name, the pinned still come first and the lowered last. *In Best match only*: other orders ignore them. | In every order |
-| 8 | **Quick actions** | A preview of the bar, then four slots, left to right on the row under the pointer, then ⋯. Drag a slot's handle, press ↑ ↓ on it, or click it for its moves, to move it; a slot's menu offers the actions in no other slot. With four filled, ⋯ opens the note's actions. | Open in background, Pin, None, None |
+| 5 | **Fix a misspelt key** | `stauts:draft` offers *status:* on the line under the box; Tab fixes it. | On |
+| 6 | **Search box readout** | How the line under the box says what Jet reads: *Icons* (the chips' icons), *Text* (in words, and the chips with them), or *None* (no reading; what Tab would do stays). | Icons |
+| 7 | **Pinned and ranked lower** | The pinned notes and files, and the notes and folders ranked lower, each with ×; *Pin a note* and *Rank a folder lower* add one. A pinned note comes first in its section; the ones ranked lower are listed in one section at the end. | None |
+| 8 | **Pins and lower ranks apply** | *In every order*: sorted by date or name, the pinned still come first and the lowered last. *In Best match only*: other orders ignore them. | In every order |
+| 9 | **Quick actions** | A preview of the bar, then four slots, left to right on the row under the pointer, then ⋯. Drag a slot's handle, press ↑ ↓ on it, or click it for its moves, to move it; a slot's menu offers the actions in no other slot. With four filled, ⋯ opens the note's actions. | Open in background, Pin, None, None |
 
 ### Settings → Results → Quick actions
 
@@ -611,7 +613,7 @@ From the command *Report issue*, or Settings → Advanced → *Report issue* →
 | 5 | **How this search was set** | Words or meaning, where (several scopes joined as the list takes them, by *or* or by *and*), the filters, the order and how many are listed. |
 | 6 | **Report issue** | Adds this explanation to the report and opens the Report issue window, with the lines marked. |
 
-A search with an either-or chip lists each of its choices with the notes it finds on its own: *Either word: invoice (12 notes) · receipt (9 notes)*.
+A search with `or` lists each of its choices with the notes it finds on its own: *Either word: invoice (12 notes) · receipt (9 notes)*.
 
 With a scope and nothing typed, *This note* says the selected note is one of the scope's recent notes: *Listed as a recent note in Health: one you opened.*, or *…, by its last edit.*, then *No word typed: the ones you opened last come first, then the ones edited last.* A pinned or lowered note keeps its place there, and says so. A note made while Jet is open says it is listed, and, until Jet has indexed it, that it has not yet.
 
@@ -797,19 +799,42 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Tag chip** | A tag as a filter; a parent tag (`#recipe`) keeps its children. |
+| 1 | **Tag chip** | A tag as a filter, where it was typed; a parent tag (`#recipe`) keeps its children. ← → step over it. |
 | 2 | **Words** | Searched in the notes the chip keeps. |
-| 3 | **The tag it has** | Why it passed the filter. |
-| 4 | **More hits** | More hits in the note than its line shows. |
+| 3 | **How Jet reads it** | *Only* the tag, *ranked by* the words. |
+| 4 | **The tag it has** | Why it passed the filter. |
+| 5 | **More hits** | More hits in the note than its line shows. |
 
-### Either of two words
+### Joined by or and and
 
-`kitchen invoice or receipt`: `or` is tinted and the box offers *Either invoice or receipt*; Tab makes the chip.
+`kitchen invoice or receipt`: between words alone, `or` is a word, underlined with dots; the line under the box says what Tab would make.
 
-- **The offer**, at the right of the box: Tab turns the words around `or` into one chip. Without Tab, `or` is a word.
-- **The chip**: *invoice or receipt*, with *or* muted; × or Backspace removes it.
-- **The rest**: `kitchen` stays text and still means and.
+![or between words: what Tab would make](media/ref-join.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **A dotted or** | A word for now: *to be or not to be* stays whole. |
+| 2 | **As it reads** | Every word ranks the notes, `or` among them. |
+| 3 | **What Tab makes** | Tab writes brackets around the search: *(kitchen and invoice) or receipt*, as `and` goes before `or`. |
+
+- **Where you type them**: `or` and `and` stay in the text. Beside a filter or brackets they join at once; between words alone, Tab writes brackets around the search first, so *to be or not to be* stays whole.
+- **What goes first**: `and` before `or`, and a space is `and`; brackets group. A `(` still open reads to the end; a `)` that closes no `(` is said on the line and left out of the search.
+- **What words mean**: words at the top rank the notes; words in brackets or on one side of `or` must be there.
+- **No more Either chip**: the *Either A or B* chip is gone. The joiners are the text, so a search reads the same typed, pasted or chosen again.
 - **The order**: notes with more of the choices first; with a filter among them, the notes with the word before the ones that only pass the filter.
+
+### The line under the box
+
+`#recipe (rating:5 or #vegetarian) pasta`: what a note must have, grouped as typed, then the word that ranks.
+
+![The line under the box](media/ref-readout.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **A joiner** | `or` beside a filter joins at once; brackets group. |
+| 2 | **Only** | What a note must have, joined as the text says: here *#recipe and (rating 5 or #vegetarian)*. |
+| 3 | **Ranked by** | The words that only rank the notes. |
+| 4 | **The line** | Its height stays when it has nothing to say. *Search box readout* (Settings → Results) says it with icons, in words, or not at all. |
 
 ### Several scopes joined by and
 
@@ -830,9 +855,8 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 | # | Part | What it does |
 |---|---|---|
 | 1 | **Underlined** | The key no note has. |
-| 2 | **Did you mean** | *status:*, and how many notes have it. |
-| 3 | **Fix** | Tab fixes the key; the value stays. |
-| 4 | **Meanwhile** | Until it is fixed, the text is searched as words. |
+| 2 | **Fix** | Tab writes *status:* in its place; the value stays. |
+| 3 | **Meanwhile** | Until it is fixed, the text is searched as words. |
 
 ### A word with a wrong first letter
 

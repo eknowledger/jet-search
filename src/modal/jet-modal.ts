@@ -1,6 +1,5 @@
 import { type App, Menu, Modal, Platform, setIcon } from "obsidian";
-import { choiceLabel, cutPieces, type Filter, type Found, sameFilter, withoutPieces } from "../filters/filter";
-import { chipsIn, findOr, type OrGroup, type OrOffer } from "../filters/either";
+import { choiceFilters, type Filter, filterText, type Found } from "../filters/filter";
 import { type Piece, pieceAt } from "../filters/complete";
 import { isLongSearch, isQuestion } from "../meaning/question";
 import { typingWord } from "../engine/query";
@@ -25,7 +24,6 @@ import { NthRows } from "./nth-rows";
 import { HelpControl, type HelpSource } from "./help-control";
 import { type Candidate, ExplainPane, type Mode as ExplainMode } from "./explain-pane";
 import { highlight } from "./format";
-import { fillChip } from "./chip";
 import { closeness } from "../answers/show";
 import { themeMark } from "./theme-mark";
 import type { Corrected, SearchedPart } from "../corrected";
@@ -49,6 +47,14 @@ import { QuickBar } from "./quick-bar";
 import { RANK_ACTIONS } from "../pins/actions";
 import { LOWER } from "../pins/ranks";
 import { type BoxEvents, BoxKeeper, type SearchBox } from "./search-box";
+import { type ReaderContext, readerContext } from "../query/read";
+import { beside } from "../query/joins";
+import type { Read, Token } from "../query/types";
+import { eitherOf, hostPlan } from "../query/host-query";
+import { adding, filtersOnly, removing, replacing } from "../query/edit";
+import { type TabFacts, tabRow } from "./tab-order";
+import { dateFixOf, readout, searchWords } from "../query/readout";
+import { type LineHint, ReadoutLine } from "./readout-line";
 
 export type Ranges = ReadonlyArray<readonly [number, number]>;
 
@@ -342,14 +348,19 @@ export type ModalHost = {
 	/** Footer hints for the current text and scope state. */
 	hints(text: string, state?: HintState): Array<[key: string, label: string]>;
 	/**
+	 * Nothing to search yet (a filter being typed is all the box holds): the last search is let go, so nothing runs
+	 * it again; the window keeps the list it shows until the filter is finished.
+	 */
+	idle?(): void;
+	/**
 	 * The modal closed: its text, whether a note was opened, the first scope if one was applied, its
-	 * filters, and the scopes added beside the first.
+	 * filters as written (its words left out), and the scopes added beside the first.
 	 */
 	closed(
 		text: string,
 		opened: boolean,
 		scope?: ScopeView,
-		filters?: readonly Filter[],
+		filters?: string,
 		also?: readonly ScopeView[],
 		/** The word typed (or chosen) between the scopes, when one was. */
 		join?: Join,
@@ -379,7 +390,7 @@ export type ModalHost = {
 	/** Open Obsidian's core Search with this query. */
 	coreSearch?(query: string): void;
 	/** The last scopes and filters to reopen with, or null. */
-	restore?(): { scope?: ScopeView; also?: ScopeView[]; filters: Filter[]; join?: Join } | null;
+	restore?(): { scope?: ScopeView; also?: ScopeView[]; filters: string; join?: Join } | null;
 	/** The footer's settings popover, if this host has one. */
 	renderSettings?(el: HTMLElement): void;
 	/**
@@ -474,8 +485,14 @@ export type ModalHost = {
 			filters?: readonly Filter[],
 			at?: Piece,
 		): Completion | null;
+		/** How the line under the box says what the search reads as (the readout setting). */
+		readout?(): "icons" | "text" | "none";
 		/** An unknown key a used key is two edits from (`stauts:draft`). */
 		fix(text: string): FixView | null;
+		/** Whether your notes use a property key: `status:draft` is a filter only then (absent: the keys listed). */
+		known?(key: string): boolean;
+		/** A filter as the search takes it (a link's note found); absent: as read. */
+		resolve?(f: Filter): Filter;
 		/** The notes the fixed filter would keep, as rows (shown dimmed under the results). */
 		preview(filter: Filter, scope?: Where, filters?: readonly Filter[]): Entry[];
 	};
@@ -551,11 +568,19 @@ export class JetModal extends Modal {
 	private readonly help: HelpControl | null = null;
 	/** The text, scope and filters the last list was asked for: what an explanation explains. */
 	private ranText = "";
+	/** The refresh is for your edit (not the window's own): a piece still being typed may keep the list. */
+	private typed = false;
+	/** The list shows a search that was not run (said why instead): it is never kept for the text typed next. */
+	private ranStop = false;
 	private ranScope: Where | undefined;
 	private ranFilters: readonly Filter[] = [];
+	/** The last reading's search, so it is worked out once per text. */
+	private planned: { read: Read; plan: Plan } | null = null;
 	private previewKey: string | null = null;
 	private previewTimer: number | null = null;
 	private resize: ResizeObserver | null = null;
+	/** Stops hearing the window lose focus (which finishes the piece being typed). */
+	private stopBlur: (() => void) | null = null;
 	/** The open tabs while the window is open (Switch to opened tab), and how to stop following them. */
 	private tabs: OpenTabs | null = null;
 	private stopTabs: (() => void) | null = null;
@@ -600,17 +625,20 @@ export class JetModal extends Modal {
 	private widened: { chip: ScopeView; choices: ScopeView[]; kept: ScopeView[] } | null = null;
 	/** Between onOpen and onClose. */
 	shown = false;
-	// Filters: chips after the scope's, the last one selected by ⌫, and the bar.
-	private filters: Filter[] = [];
-	private filterSel = false;
-	/** `or` between terms of the text: ⇥ makes them either-or chips. */
-	private orOffer: OrOffer | null = null;
+	// The filters bar, and the tint over a word joining two scope names.
 	/** The tints over each `or` of the offer, made as needed and reused. */
 	private readonly tintEls: HTMLElement[] = [];
-	private readonly fchipsEl: HTMLElement;
 	private readonly barEl: HTMLElement;
+	private readonly line: ReadoutLine | null;
+	/** How many times the footer was drawn (a search's own draw is skipped when its first paint drew it). */
+	private footers = 0;
 	/** Each list request; a paint for an older one is dropped. */
 	private listSeq = 0;
+	/**
+	 * ↵ finished a piece: how to open the selected row once the search that holds it paints one (`openByKey`);
+	 * `seq` is that search, -1 until it is asked.
+	 */
+	private openOnPaint: { how: OpenHow; seq: number; until: number } | null = null;
 	/** Result order for this search. */
 	private sort: Sort = "best";
 	/** The chips as restored: marked pinned while they stay so. */
@@ -652,9 +680,17 @@ export class JetModal extends Modal {
 	private readonly tap: string | null;
 	/** The number keys (⌃1 to ⌃9 open the rows in view), while they are set. */
 	private readonly nth: NthRows | null;
+	/** An action's key as the hints write it; the window's keys are fixed while it is open, so each is written once. */
 	private lab(a: KeyAction): string {
-		return comboLabel(this.k[a]);
+		let l = this.labs.get(a);
+		if (l === undefined) {
+			l = comboLabel(this.k[a]);
+			this.labs.set(a, l);
+		}
+		return l;
 	}
+
+	private readonly labs = new Map<KeyAction, string>();
 
 	constructor(
 		app: App,
@@ -679,22 +715,38 @@ export class JetModal extends Modal {
 		this.chipLabel = this.chipEl.createSpan({ cls: "jet-chl" });
 		const x = this.chipEl.createSpan({ cls: "jet-chx", attr: { "aria-label": "Remove scope", role: "button" } });
 		setIcon(x, "x");
-		this.fchipsEl = top.createSpan({ cls: "jet-fchips" });
 		this.boxOn = {
 			edited: () => {
+				// An open still waiting for its list is let go: what is typed now is another search.
+				this.openOnPaint = null;
 				this.bar?.hide();
 				// Typing goes to the box: the keys are its again (help stays in view).
 				this.help?.release();
 				this.expanded.clear();
 				this.chipSelected = false;
-				this.filterSel = false;
 				this.autoUndo = false;
-				this.refresh();
+				this.typed = true;
+				try {
+					this.refresh();
+				} finally {
+					this.typed = false;
+				}
 			},
 			// The caret moved without typing: the list follows the piece it is in (while help has the keys, ← →
 			// switch its tabs and the caret stays).
 			moved: () => {
-				if (!this.helpHasKeys()) this.updateAC();
+				// Moving on finishes the piece being typed: when the search reads otherwise now, it is asked.
+				this.openOnPaint = null;
+				if (this.readsOtherwise()) this.refresh();
+				else if (!this.helpHasKeys()) this.updateAC();
+			},
+			// × on a chip: the piece goes with its joiner, as ⌘⌫ takes it out.
+			removeAt: (from) => {
+				const r = this.box.read;
+				const e = r && removing(r, from);
+				if (!e) return;
+				this.box.edit(e, e.from);
+				this.refresh();
 			},
 			// A click in the box gives it the keys again.
 			clicked: () => {
@@ -703,9 +755,10 @@ export class JetModal extends Modal {
 			},
 			// Any key but the chip's own keeps the chip and unselects it.
 			keydown: (e) => {
-				if ((!this.chipSelected && !this.filterSel) || CHIP_KEYS.has(e.key)) return;
+				// A key after ↵ (↑ ↓, another key): the open it was waiting to make is let go.
+				if (e.key !== "Enter") this.openOnPaint = null;
+				if (!this.chipSelected || CHIP_KEYS.has(e.key)) return;
 				this.chipSelected = false;
-				this.filterSel = false;
 				this.hideCard();
 				this.drawScope();
 				this.footer(this.box.text);
@@ -747,6 +800,8 @@ export class JetModal extends Modal {
 			fb.addEventListener("click", () => this.toggleBar());
 		}
 		this.barEl = this.contentEl.createDiv({ cls: "jet-fbar is-hidden" });
+		// The line under the box: how the search reads, and what ⇥ would do (where the box reads filters).
+		this.line = host.filters ? new ReadoutLine(this.contentEl, this.barEl) : null;
 
 		const body = this.contentEl.createDiv({ cls: "jet-body" });
 		this.listEl = body.createDiv({ cls: "jet-list", attr: { id: "jet-list", role: "listbox" } });
@@ -881,6 +936,10 @@ export class JetModal extends Modal {
 		this.box.shownIn(this.modalEl.doc);
 		// Marks in the theme's own highlight colours (some themes pair an opaque highlight with dark text).
 		this.modalEl.setCssProps(themeMark(this.modalEl.doc));
+		// What the box reads its text with: your property keys; no syntax where the host has no filters.
+		this.box.setReader(this.readerFor());
+		// The chips say what they keep as the line does: in icons (also with no readout) or in words.
+		this.box.setFace(this.lineStyle() === "text" ? "text" : "icons");
 		this.box.setText(this.initial);
 		this.box.selectAll();
 		// Focused before the list is drawn, as the input was selected then: the editor reads the page's selection
@@ -894,7 +953,8 @@ export class JetModal extends Modal {
 			this.kept = all.slice(0, -1);
 			this.choices = this.chip ? [this.chip] : [];
 			this.scopeJoin = r.join ?? null;
-			this.filters = [...r.filters];
+			// The kept filters, written as you would type them (only where the box reads filters).
+			if (r.filters && this.host.filters) this.box.setText(`${r.filters} `);
 			this.pinnedKey = this.chipsKey();
 		}
 		// The open tabs, read once before the first paint; again only when the layout changes or you go to
@@ -905,6 +965,13 @@ export class JetModal extends Modal {
 		this.box.focus();
 		// The modal's own window (it may be a popout): its ResizeObserver.
 		const win = this.modalEl.win as Window & { ResizeObserver: typeof ResizeObserver };
+		// Going to another app or window finishes the piece being typed (the modal's own panels do not: they are in
+		// this window).
+		const blur = (): void => {
+			if (this.finishTyping()) this.refresh();
+		};
+		win.addEventListener("blur", blur);
+		this.stopBlur = () => win.removeEventListener("blur", blur);
 		const ro = new win.ResizeObserver(() => {
 			const was = this.modalEl.hasClass("is-narrow");
 			this.modalEl.toggleClass("is-narrow", this.modalEl.clientWidth < NARROW_PX);
@@ -925,6 +992,8 @@ export class JetModal extends Modal {
 		this.stopTabs = null;
 		this.tabs = null;
 		this.resize?.disconnect();
+		this.stopBlur?.();
+		this.stopBlur = null;
 		this.nth?.destroy();
 		if (this.previewTimer !== null) window.clearTimeout(this.previewTimer);
 		this.preview.destroy();
@@ -936,7 +1005,7 @@ export class JetModal extends Modal {
 			this.box.text,
 			this.opened,
 			first,
-			this.filters,
+			this.box.read ? filtersOnly(this.box.read) : "",
 			also,
 			also.length ? (this.scopeJoin ?? undefined) : undefined,
 		);
@@ -1002,7 +1071,7 @@ export class JetModal extends Modal {
 				file,
 				e.hit?.terms ?? [],
 				e.hit?.offset,
-				e.answer?.line ? { line: e.answer.line, question: this.box.text } : undefined,
+				e.answer?.line ? { line: e.answer.line, question: this.ranText } : undefined,
 			);
 		}, PREVIEW_REST_MS);
 	}
@@ -1046,7 +1115,9 @@ export class JetModal extends Modal {
 		this.lastEntries = entries;
 		// The first header says where the search runs (inside the chip's scope, or everywhere while one
 		// is suggested) and how many filters narrow it (an either-or chip of words alone is no filter).
-		const n = this.filters.filter((f) => f.kind !== "either" || f.choices.some((c) => "filter" in c)).length;
+		const n = this.filtersNow().filter(
+			(f) => f.kind !== "either" || f.choices.some((c) => choiceFilters(c).length),
+		).length;
 		const where = this.chip
 			? `in ${joinNames(
 					this.where().map((s) => s.name),
@@ -1139,6 +1210,13 @@ export class JetModal extends Modal {
 		// Only under the Ranked lower line can a late file land above the selected row (it stays above the
 		// line): the row, moved down, is kept in view.
 		this.select(sel, later && underLowerLine(entries, sel));
+		// ↵ waits for a row of the search that holds the piece it finished; another search lets it go.
+		const open = this.openOnPaint;
+		if (open && ((open.seq >= 0 && open.seq !== this.listSeq) || Date.now() > open.until)) this.openOnPaint = null;
+		else if (open && sel >= 0) {
+			this.openOnPaint = null;
+			this.choose(open.how);
+		}
 	}
 
 	/**
@@ -1178,72 +1256,32 @@ export class JetModal extends Modal {
 
 	/** `keepSelection`: the same search in another order, so the selected row and the scroll stay. */
 	private refresh(final = false, keepSelection = false): void {
-		let raw = this.box.text;
+		const raw = this.box.text;
 		// One scope left: no join to keep (the word went with the chip).
 		if (this.where().length < 2) this.scopeJoin = null;
-		// Filters first: finished ones become chips; unfinished ones are left out of the search.
-		let pending: Found[] = [];
-		/** Finished filters held as text for the or offer: searched as filters until ⇥ or the or goes. */
-		let held: Found[] = [];
-		this.orOffer = null;
-		// The scopes in the text, read once per text: the or offer and the scope chips ask the same.
-		let read: { text: string; typed: Typed | undefined } | null = null;
+		// The scopes in the text, read once per text: the scope chips and offers ask it.
+		let scoped: { text: string; typed: Typed | undefined } | null = null;
 		const typedIn = (text: string): Typed | undefined =>
-			(read?.text === text ? read : (read = { text, typed: this.host.scopes?.typed(text) })).typed;
-		const fs = this.host.filters;
-		if (fs) {
-			// A recent search's chips, written `(a or b)`, are chips again.
-			if (final) {
-				const back = chipsIn(raw, (t) => fs.find(t));
-				if (back.chips.length) {
-					for (const c of back.chips) if (!this.filters.some((x) => sameFilter(x, c))) this.filters.push(c);
-					raw = back.text;
-					this.box.setText(raw);
-				}
-			}
-			// Only a text with `or` as a word can make an offer: the others cost one test.
-			const offerOf = (text: string, found: readonly Found[]): OrOffer | null => {
-				if (!OR_WORD.test(text) || this.meaningState(text).mode !== "words") return null;
-				const t = typedIn(text);
-				// A leading `or` adds to the last chip, unless a scope's name follows it while a scope is on: that
-				// joins the scopes. Two names joined by a word are the scopes' offer.
-				const last = this.chip && t?.suggest?.join ? null : (this.filters.at(-1) ?? null);
-				return findOr(text, found, last, t?.pair ? [t.pair.at, t.pair.to] : undefined);
-			};
-			const found = fs.find(raw);
-			const offered = new Set(this.offerPieces(offerOf(raw, found)));
-			const done = found.filter((f) => (f.complete || final) && !offered.has(`${f.from}:${f.to}`));
-			let now = found;
-			if (done.length) {
-				for (const d of done)
-					if (!this.filters.some((x) => sameFilter(x, d.filter))) this.filters.push(d.filter);
-				// The space you typed after a chip stays, and so does the caret.
-				const cut = cutPieces(raw, done, this.box.from);
-				raw = cut.text;
-				this.box.setText(raw, cut.caret);
-				now = fs.find(raw);
-			}
-			this.orOffer = offerOf(raw, now);
-			const inOffer = new Set(this.offerPieces(this.orOffer));
-			held = now.filter((f) => (f.complete || final) && inOffer.has(`${f.from}:${f.to}`));
-			pending = now.filter((f) => !f.complete && !held.includes(f));
-		}
-		this.drawFilters();
+			(scoped?.text === text ? scoped : (scoped = { text, typed: this.host.scopes?.typed(text) })).typed;
+		// What the text reads as: finished filters are searched where they stand; one being typed is not yet.
+		const plan = this.planNow();
+		// The bar's buttons say which filters the text holds.
+		this.drawBar();
 		const fx = this.host.filters?.fix(raw) ?? null;
 		this.fix = fx;
 		this.fixPreview = fx
 			? (this.host.filters?.preview(
 					{ kind: "prop", key: fx.key, value: fx.value },
 					this.whereArg(),
-					this.filters,
+					this.filtersNow(),
 				) ?? [])
 			: [];
 		this.typing = {};
 		// A cleared box is a new search: Auto scopes you turned off apply again.
-		if (!raw.trim() && !this.chip && !this.filters.length) this.suppressAuto.clear();
+		if (!raw.trim() && !this.chip) this.suppressAuto.clear();
 		if (this.host.scopes) {
 			// With a chip on too: `@name`, an Auto name or a suggestion switch scopes (they were ignored).
-			const t = typedIn(raw) ?? {};
+			const t = offeredScopes(typedIn(raw) ?? {}, this.box.read);
 			const current = this.chip;
 			const on = this.where();
 			const same = (v: ScopeView | undefined): boolean => !!v && on.some((x) => x.id === v.id);
@@ -1261,12 +1299,12 @@ export class JetModal extends Modal {
 				);
 				return;
 			}
-			// Auto: once a space follows the name, the scope applies without Tab. An or offer wins over a name.
+			// Auto: once a space follows the name, the scope applies without Tab.
 			// A joining word before the name with no chip on: words, nothing applies.
 			const joinWords = !!t.suggest?.join && !current;
 			// Two names joined by a word wait for ⇥, even when one is on Auto.
 			const pairing = !!t.pair;
-			const auto = t.auto && !this.orOffer && !joinWords && !pairing ? (t.suggest?.scope ?? t.hint) : undefined;
+			const auto = t.auto && !joinWords && !pairing ? (t.suggest?.scope ?? t.hint) : undefined;
 			// The chip's own name is just a word (it is already applied).
 			if (auto && !same(auto) && !this.suppressAuto.has(auto.id)) {
 				const s = t.suggest;
@@ -1289,16 +1327,61 @@ export class JetModal extends Modal {
 				}
 			}
 			// The chip's own name is just a word.
-			if (!t.applied && !same(t.suggest?.scope) && !same(t.hint) && !this.orOffer && !joinWords) this.typing = t;
+			if (!t.applied && !same(t.suggest?.scope) && !same(t.hint) && !joinWords) this.typing = t;
 			// Two names joined by a word: offered together, the chip's own name among them too.
-			else if (t.pair && !this.orOffer) this.typing = { pair: t.pair, ...(t.op ? { op: t.op } : {}) };
+			else if (t.pair) this.typing = { pair: t.pair, ...(t.op ? { op: t.op } : {}) };
 		}
 		const shown = this.box.text;
-		const out = [...pending, ...held];
-		const text = out.length ? withoutPieces(shown, out) : shown;
+		// The words to rank by and the filters, as the text reads; plain text when the box reads no syntax.
+		const text = plan ? (plan.t === "query" ? plan.text : "") : shown;
 		this.meaningNow = this.meaningState(text);
 		this.drawScope();
 		const scope = this.whereArg();
+		const filters = plan?.t === "query" ? plan.filters : [];
+		// A piece being typed is not searched yet: while only it changes, the list shown stays, and nothing is
+		// asked again.
+		if (
+			this.typed &&
+			plan?.t === "query" &&
+			!this.ranStop &&
+			this.box.read?.typing &&
+			text === this.ranText &&
+			JSON.stringify(scope) === JSON.stringify(this.ranScope) &&
+			sameFilters(filters, this.ranFilters)
+		) {
+			this.footer(shown);
+			this.updateAC();
+			this.drawLine();
+			return;
+		}
+		// A filter being typed is all the box holds, after a search: there is nothing to search yet. The host lets go
+		// of that search (nothing runs it again), and the list says it waits for the filter, in one calm row, instead
+		// of drawing the recent notes again for the key that started it. (Typed into an empty box, the recents the
+		// box shows stay: they are what nothing typed lists.)
+		if (
+			this.typed &&
+			this.host.idle &&
+			plan?.t === "query" &&
+			this.box.read?.typing &&
+			!text.trim() &&
+			!filters.length &&
+			scope === undefined &&
+			!this.chip &&
+			(this.ranStop || !nothingTyped(this.ranText, this.ranFilters))
+		) {
+			this.host.idle();
+			// A late answer of the search let go is dropped.
+			this.listSeq++;
+			this.ranText = "";
+			this.ranScope = undefined;
+			this.ranFilters = [];
+			this.ranStop = false;
+			this.paint([{ type: "notice", title: WAITING, status: true }]);
+			this.footer(shown);
+			this.updateAC();
+			this.drawLine();
+			return;
+		}
 		if (!keepSelection) {
 			this.selectedKey = null;
 			this.moved = false;
@@ -1308,13 +1391,22 @@ export class JetModal extends Modal {
 			this.nth?.top();
 		}
 		const seq = ++this.listSeq;
-		const filters = [
-			...this.filters,
-			...held.map((h) => h.filter).filter((f) => !this.filters.some((x) => sameFilter(x, f))),
-		];
 		this.ranText = text;
 		this.ranScope = scope;
 		this.ranFilters = filters;
+		this.ranStop = !!plan && plan.t !== "query";
+		// A search the engine cannot run (more choices than it holds, a left-out word or Title only in a choice):
+		// said, not run.
+		if (plan && plan.t !== "query") {
+			this.paint([
+				{ type: "notice", title: plan.says, status: true, ...(plan.detail ? { detail: plan.detail } : {}) },
+			]);
+			this.footer(shown);
+			this.updateAC();
+			this.drawLine();
+			return;
+		}
+		const footed = this.footers;
 		this.host.list(
 			text,
 			(entries, status) => {
@@ -1327,8 +1419,103 @@ export class JetModal extends Modal {
 				: undefined,
 			this.sort,
 		);
-		this.footer(shown);
+		// The list painted at once already drew the footer for this search (its selected row's keys): once is enough.
+		if (this.footers === footed) this.footer(shown);
 		this.updateAC();
+		this.drawLine();
+	}
+
+	/** What a note made from the search is named: its words, without the filters (the box's text where it reads none). */
+	private noteName(text: string): string {
+		const r = this.box.read;
+		if (!r) return text.trim();
+		// Once per reading (the hints ask for it several times a key).
+		if (this.named?.read !== r) this.named = { read: r, name: searchWords(r).trim() };
+		return this.named.name;
+	}
+
+	private named: { read: Read; name: string } | null = null;
+
+	/** The readout setting: icons, words or none (icons where the host does not say). */
+	private lineStyle(): "icons" | "text" | "none" {
+		return this.host.filters?.readout?.() ?? "icons";
+	}
+
+	/** The line under the box: the reading, and the hint for what ⇥ does now when it fixes or joins the text. */
+	private drawLine(): void {
+		const line = this.line;
+		if (!line) return;
+		const r = this.box.read;
+		const hints: LineHint[] = [];
+		// A hint is only for a fix or a joiner to write: with neither in the text there is no ⇥ to say.
+		const may =
+			!!this.fix ||
+			!!r?.tokens.some(
+				(t) =>
+					(t.t === "join" && t.state === "offer") ||
+					// A finished miss, or a near miss still being typed: ⇥ offers its fix while it waits.
+					(t.t === "piece" && t.read.t === "miss" && (t.finished || !!t.read.fix)),
+			);
+		if (!may) {
+			line.draw(r, this.lineStyle(), hints);
+			return;
+		}
+		const key = this.lab("accept");
+		// The value list and the explain pane take ⇥ for a moment; the hint says what it does in the text.
+		const row = tabRow({ ...this.tabFacts(this.hereScope()), values: false, explain: false });
+		const fix = row === "date-fix" && r ? dateFixOf(r) : null;
+		if (fix) hints.push({ key, text: fix.text });
+		else if (row === "brackets" && r) {
+			const join = this.box.readOther(`(${r.text.trim()})`);
+			const say = join && readout(join)?.must[0];
+			if (say) hints.push({ key, join: say });
+		} else if (row === "key-fix" && this.fix) hints.push({ key, text: `Fix to ${this.fix.key}:` });
+		line.draw(r, this.lineStyle(), hints);
+	}
+
+	/** What the box reads its text with: your property keys (scopes are read apart, as before). */
+	private readerFor(): ReaderContext | null {
+		const f = this.host.filters;
+		if (!f) return null;
+		// One context for a host's filters: each opening gives the box the same one, so it has nothing to read again.
+		let ctx = READERS.get(f);
+		if (!ctx) {
+			const known = f.known
+				? (k: string) => f.known?.(k) ?? false
+				: (k: string) => f.keys().some(([x]) => x.toLowerCase() === k.toLowerCase());
+			ctx = readerContext({ known, scopes: [], scopeJoin: "any" });
+			READERS.set(f, ctx);
+		}
+		return ctx;
+	}
+
+	/** The search the box's text reads as, worked out once per reading; null while it reads no syntax. */
+	private planNow(): Plan | null {
+		const r = this.box.read;
+		if (!r) return null;
+		if (this.planned?.read === r) return this.planned.plan;
+		const plan = planOf(r, (f) => this.host.filters?.resolve?.(f) ?? f);
+		this.planned = { read: r, plan };
+		return plan;
+	}
+
+	/** The filters the text reads as now (an either-or chip among them), for the bar and the value list. */
+	private filtersNow(): Filter[] {
+		const p = this.planNow();
+		if (p?.t === "query") return p.filters;
+		// A search not run (one the engine cannot hold): the filters its chips hold, for the bar and the pins.
+		const resolve = (f: Filter): Filter => this.host.filters?.resolve?.(f) ?? f;
+		return (this.box.read?.tokens ?? []).flatMap((t) =>
+			t.t === "piece" && t.finished && t.read.t === "filter" ? [resolve(t.read.filter)] : [],
+		);
+	}
+
+	/** The search the text reads as is not the one the list was asked for (a piece finished by moving on). */
+	private readsOtherwise(): boolean {
+		const p = this.planNow();
+		if (!p) return false;
+		if (p.t !== "query") return !this.ranStop;
+		return this.ranStop || p.text !== this.ranText || !sameFilters(p.filters, this.ranFilters);
 	}
 
 	// ── Autocomplete and fix-it ────────────────────────────────────────
@@ -1340,7 +1527,7 @@ export class JetModal extends Modal {
 		// The piece at the caret is read once, for the value list and the tip.
 		const at = f || this.help ? pieceAt(v, caret) : null;
 		if (at) this.help?.tipAt(v, caret, at);
-		const c = f && at ? f.complete(v, caret, this.whereArg(), this.filters, at) : null;
+		const c = f && at ? f.complete(v, caret, this.whereArg(), this.filtersNow(), at) : null;
 		const piece = c ? v.slice(c.from, c.to) : null;
 		if (!c || piece === this.acClosedFor) {
 			this.closeAC();
@@ -1405,12 +1592,12 @@ export class JetModal extends Modal {
 		const c = this.ac;
 		const it = c?.items[this.acIndex];
 		if (!c || !it) return;
-		const v = this.box.text;
-		// The space after is dropped only when the insert brings its own (a key is not finished).
-		const tail = v.slice(c.to);
-		const next = v.slice(0, c.from) + it.insert + (/\s$/u.test(it.insert) ? tail.replace(/^\s+/u, "") : tail);
+		const tail = this.box.text.slice(c.to);
+		// The space after is dropped only when the insert brings its own (a key is not finished: its values come next).
+		const done = /\s$/u.test(it.insert);
+		const spaces = done ? tail.length - tail.replace(/^\s+/u, "").length : 0;
 		this.closeAC();
-		this.box.setText(next, c.from + it.insert.length);
+		this.box.edit({ from: c.from, to: c.to + spaces, insert: it.insert }, c.from + it.insert.length, !done);
 		this.refresh();
 		this.box.focus();
 	}
@@ -1420,17 +1607,17 @@ export class JetModal extends Modal {
 		const f = this.fix;
 		if (!f) return;
 		const v = this.box.text;
-		const end = f.to - f.wrong.length + f.key.length;
-		let next = v.slice(0, f.from) + f.key + v.slice(f.from + f.wrong.length);
-		if (!/\s/u.test(next[end] ?? "")) next = `${next.slice(0, end)} ${next.slice(end)}`;
-		this.box.setText(next, next.length);
+		// The key in place of the typed one, and a space after the piece when none follows, so it is finished.
+		const space = /\s/u.test(v[f.to] ?? "") ? "" : " ";
+		const e = { from: f.from, to: f.to, insert: f.key + v.slice(f.from + f.wrong.length, f.to) + space };
+		this.box.edit(e, v.length - (f.to - f.from) + e.insert.length);
 		this.refresh();
 	}
 
 	// ── Filters ────────────────────────────────────
 
 	private chipsKey(): string {
-		return JSON.stringify([this.where().map((s) => s.id), this.filters]);
+		return JSON.stringify([this.where().map((s) => s.id), this.filtersNow()]);
 	}
 
 	private pinned(): boolean {
@@ -1454,123 +1641,106 @@ export class JetModal extends Modal {
 		this.box.focus();
 	}
 
-	private drawFilters(): void {
-		this.fchipsEl.empty();
-		const pinned = this.pinned();
-		this.filters.forEach((f, i) => {
-			const last = i === this.filters.length - 1;
-			const c = this.fchipsEl.createSpan({
-				cls: `jet-fchip${last && this.filterSel ? " is-selected" : ""}${pinned ? " is-pinned" : ""}`,
-			});
-			fillChip(c, f);
-			const x = c.createSpan({ cls: "jet-chx", attr: { "aria-label": "Remove filter", role: "button" } });
-			setIcon(x, "x");
-			c.addEventListener("mousedown", (e) => e.preventDefault());
-			x.addEventListener("click", () => {
-				this.filters = this.filters.filter((y) => y !== f);
-				this.filterSel = false;
-				this.refresh();
-			});
-		});
-		this.drawBar();
-	}
-
+	/**
+	 * A filter from the bar, written into the text: at the end, after a space (after a dangling joiner, it joins
+	 * there, as typed). A second Edited or Created window replaces the first, in place.
+	 */
 	private addFilter(f: Filter): void {
-		// A second Edited or Created window replaces the first: beside it, it would change nothing.
-		if (f.kind === "edited" || f.kind === "created") this.filters = this.filters.filter((x) => x.kind !== f.kind);
-		if (!this.filters.some((x) => sameFilter(x, f))) this.filters.push(f);
-		this.filterSel = false;
+		const r = this.box.read;
+		const text = this.box.text;
+		const typed = filterText(f);
+		const same =
+			r && (f.kind === "edited" || f.kind === "created")
+				? r.tokens.find(
+						(t) => t.t === "piece" && t.read.t === "filter" && t.read.filter.kind === f.kind && t.finished,
+					)
+				: undefined;
+		const e = same && r ? replacing(r, same.from, typed) : null;
+		this.box.edit(e ?? adding(text, typed));
 		this.refresh();
 		this.box.focus();
 	}
 
-	/** Where the filter pieces of an or offer are in the text ("from:to"), so they stay text until ⇥. */
-	private offerPieces(o: OrOffer | null): string[] {
-		if (!o) return [];
-		return [...o.groups, ...(o.extend ? [o.extend] : [])].flatMap((g) => g.pieces.map((p) => `${p.from}:${p.to}`));
+	/**
+	 * ⇥ on an `or` or `and` between plain words only (dotted, searched as words): brackets around the search make
+	 * it join. False when there is none.
+	 */
+	private bracketOffer(): boolean {
+		const r = this.box.read;
+		if (!r?.tokens.some((t) => t.t === "join" && t.state === "offer")) return false;
+		const text = r.text;
+		const from = text.length - text.trimStart().length;
+		const to = text.trimEnd().length;
+		this.box.edit({ from, to, insert: `(${text.slice(from, to)})` });
+		this.refresh();
+		return true;
 	}
 
-	/**
-	 * ⇥ on an or offer: each group of the text becomes an either-or chip, and the words after a leading `or`
-	 * join the last chip; the rest of the text stays.
-	 */
-	private makeChips(): void {
-		const o = this.orOffer;
-		if (!o) return;
-		const raw = this.box.text;
-		const spans: OrGroup[] = [...(o.extend ? [o.extend] : []), ...o.groups];
-		if (o.extend) {
-			const last = this.filters.pop();
-			if (last) {
-				const before = last.kind === "either" ? last.choices : [{ filter: last }];
-				this.filters.push({ kind: "either", choices: [...before, ...o.extend.choices] });
-			}
-		}
-		for (const g of o.groups) {
-			const chip: Filter = { kind: "either", choices: g.choices };
-			if (!this.filters.some((x) => sameFilter(x, chip))) this.filters.push(chip);
-		}
-		const cut = cutPieces(
-			raw,
-			spans.map((g) => ({ filter: { kind: "title" }, from: g.from, to: g.to, complete: true })),
-			this.box.from,
-		);
-		this.filterSel = false;
-		// The space before the chip's words goes with them unless you typed one after them too.
-		const rest = /\s$/u.test(raw) ? cut.text : cut.text.trimEnd();
-		const text = rest.trim() ? rest : "";
-		this.box.setText(text, text.length);
+	/** What ⇥ may do now (`tab-order.ts` picks the row). */
+	private tabFacts(here: ScopeView | null): TabFacts {
+		const r = this.box.read;
+		return {
+			values: !!this.ac,
+			explain: !!this.explainPane?.shown,
+			dateFix: !!r && dateFixOf(r) !== null,
+			pair: !!this.typing.pair,
+			// Not while a bracket closes nothing: brackets written round it would not read either.
+			brackets: !!r && !r.stray && r.tokens.some((t) => t.t === "join" && t.state === "offer"),
+			keyFix: !!this.fix,
+			pages: this.hasMorePages(),
+			scopeOn: !!this.chip,
+			suggest: !!this.typing.suggest,
+			hint: !!this.typing.hint,
+			here: !!here,
+		};
+	}
+
+	/** Nothing typed: the open note's scope, the empty state's first chip. */
+	private hereScope(): ScopeView | null {
+		if (this.box.text.trim()) return null;
+		const row = this.entries.find((x) => x.type === "scopes");
+		return (row?.type === "scopes" ? row.chips.find((c) => c.here)?.scope : undefined) ?? null;
+	}
+
+	/** ⇥ on a date that does not read: the form that does in its place, an undo step; the caret keeps its place. */
+	private fixDate(): void {
+		const r = this.box.read;
+		const f = r && dateFixOf(r);
+		if (!f) return;
+		const head = this.box.from;
+		const grow = f.text.length - (f.to - f.from);
+		this.box.edit({ from: f.from, to: f.to, insert: f.text }, head >= f.to ? head + grow : f.from + f.text.length);
 		this.refresh();
 	}
 
-	/** The or offer as the hint at the right of the box says it: the last group, and how many more. */
-	private drawOrHint(el: HTMLElement): void {
-		const o = this.orOffer;
-		if (!o) return;
-		const raw = this.box.text;
-		el.createEl("kbd", { text: this.lab("accept") });
-		const t = el.createSpan();
-		const said = (g: OrGroup, k: number): string => {
-			const c = g.choices[k];
-			const piece = c && "filter" in c ? g.pieces.find((p) => sameFilter(p.filter, c.filter)) : undefined;
-			return piece ? raw.slice(piece.from, piece.to) : c ? choiceLabel(c) : "";
-		};
-		const names = (items: string[], join: string): void =>
-			items.forEach((x, i) => {
-				if (i) t.appendText(i === items.length - 1 ? ` ${join} ` : ", ");
-				t.createEl("b", { text: x });
-			});
-		const last = o.groups.at(-1);
-		const others = o.groups.length - 1 + (o.extend ? 1 : 0);
-		const chip = this.filters.at(-1);
-		if (last) {
-			t.appendText("Either ");
-			names(
-				last.choices.map((_, k) => said(last, k)),
-				"or",
-			);
-		} else if (o.extend && chip?.kind === "either") {
-			const ext = o.extend;
-			t.appendText("Add ");
-			names(
-				ext.choices.map((_, k) => said(ext, k)),
-				"and",
-			);
-			t.appendText(ext.choices.length === 1 ? " as another choice" : " as other choices");
-		} else if (o.extend && chip) {
-			const ext = o.extend;
-			t.appendText("Either ");
-			names([choiceLabel({ filter: chip }), ...ext.choices.map((_, k) => said(ext, k))], "or");
-		}
-		if (last && others > 0) t.appendText(` (+${others})`);
+	/** ⌘⌫ on a selected chip: it goes, with the joiner that joined it. False when no chip is selected. */
+	private removeChosen(): boolean {
+		const c = this.box.chosen;
+		const r = this.box.read;
+		const e = c && r ? removing(r, c.from) : null;
+		if (!e) return false;
+		this.box.edit(e, e.from);
+		this.refresh();
+		return true;
 	}
 
-	/** A tint over each `or` of the offer: the text does not move. */
+	/** The pieces of the text the filter `is` says, taken out with their joiners (last first, so places hold). */
+	private removeFilters(is: (f: Filter) => boolean): void {
+		for (;;) {
+			const r = this.box.read;
+			const t = [...(r?.tokens ?? [])]
+				.reverse()
+				.find((x) => x.t === "piece" && x.read.t === "filter" && is(x.read.filter));
+			const e = t && r ? removing(r, t.from) : null;
+			if (!e) break;
+			this.box.edit(e, e.from);
+		}
+	}
+
+	/** A tint over the word joining two scope names while they are offered: the text does not move. */
 	private placeTints(): void {
-		const o = this.orOffer;
-		// The joining word of a scope offer is tinted too.
 		const op = this.scopeOp();
-		const at = [...(o?.tints ?? []), ...(op ? [op] : [])];
+		const at = op ? [op] : [];
 		const els = at.map((_, i) => {
 			let el = this.tintEls[i];
 			if (!el) {
@@ -1626,12 +1796,13 @@ export class JetModal extends Modal {
 			m.showAtPosition({ x: r.left, y: r.bottom + 4 });
 		};
 		const scope = this.whereArg();
-		const title = this.filters.some((x) => x.kind === "title");
-		button("Title only", "type", title, () =>
-			title
-				? ((this.filters = this.filters.filter((x) => x.kind !== "title")), this.refresh())
-				: this.addFilter({ kind: "title" }),
-		);
+		const now = this.filtersNow();
+		const title = now.some((x) => x.kind === "title");
+		button("Title only", "type", title, () => {
+			if (!title) return this.addFilter({ kind: "title" });
+			this.removeFilters((x) => x.kind === "title");
+			this.refresh();
+		});
 		const inLabel = this.chip
 			? `In: ${joinNames(
 					this.where().map((s) => s.name),
@@ -1653,12 +1824,12 @@ export class JetModal extends Modal {
 			button(
 				"Type",
 				"shapes",
-				this.filters.some((x) => x.kind === "prop" && x.key.toLowerCase() === "type"),
+				now.some((x) => x.kind === "prop" && x.key.toLowerCase() === "type"),
 				(el) =>
 					menu(
 						el,
 						f
-							.values("type", scope, this.filters)
+							.values("type", scope, now)
 							.map(([v, n]) => [
 								`${v} · ${n}`,
 								() => this.addFilter({ kind: "prop", key: "type", value: v }),
@@ -1668,19 +1839,17 @@ export class JetModal extends Modal {
 		button(
 			"Tags",
 			"hash",
-			this.filters.some((x) => x.kind === "tag"),
+			now.some((x) => x.kind === "tag"),
 			(el) =>
 				menu(
 					el,
-					f
-						.tags(scope, this.filters)
-						.map(([t, n]) => [`${t} · ${n}`, () => this.addFilter({ kind: "tag", tag: t })]),
+					f.tags(scope, now).map(([t, n]) => [`${t} · ${n}`, () => this.addFilter({ kind: "tag", tag: t })]),
 				),
 		);
 		button(
 			"Edited",
 			"calendar",
-			this.filters.some((x) => x.kind === "edited"),
+			now.some((x) => x.kind === "edited"),
 			(el) =>
 				menu(
 					el,
@@ -1700,14 +1869,14 @@ export class JetModal extends Modal {
 			button(
 				"Kind",
 				"files",
-				this.filters.some((x) => x.kind === "kind"),
+				now.some((x) => x.kind === "kind"),
 				(el) => {
 					const m = new Menu();
 					// Lit while its menu is open.
 					el.addClass("is-on");
 					(m as Menu & { onHide?: (f: () => void) => void }).onHide?.(() => this.drawBar());
 					const all = fx.kinds();
-					const on = this.filters.find((x) => x.kind === "kind");
+					const on = now.find((x) => x.kind === "kind");
 					all.forEach((k, i) => {
 						// Files first, then each kind, then notes: a line between.
 						if (i === 1 || (k.want === "note" && i > 0)) m.addSeparator();
@@ -1716,7 +1885,7 @@ export class JetModal extends Modal {
 								.setTitle(`${k.label} · ${k.count.toLocaleString()}`)
 								.setChecked(on?.kind === "kind" && on.value === k.want)
 								.onClick(() => {
-									this.filters = this.filters.filter((x) => x.kind !== "kind");
+									this.removeFilters((x) => x.kind === "kind");
 									this.addFilter({ kind: "kind", value: k.want });
 								}),
 						);
@@ -1731,8 +1900,8 @@ export class JetModal extends Modal {
 				f.keys().map(([k, n]) => [
 					`${k} · ${n}`,
 					() => {
-						const v = this.box.text;
-						this.box.setText(`${v ? `${v} ` : ""}${k}:`);
+						// The key alone, for its value list: still open.
+						this.box.edit(adding(this.box.text, `${k}:`, true));
 						this.box.focus();
 						this.refresh();
 					},
@@ -1740,10 +1909,9 @@ export class JetModal extends Modal {
 			),
 		);
 		bar.createSpan({ cls: "jet-sp" });
-		if (this.filters.length || this.chip)
+		if (now.length || this.chip)
 			button("Clear", "x", false, () => {
-				this.filters = [];
-				this.filterSel = false;
+				this.removeFilters(() => true);
 				this.chip = null;
 				this.kept = [];
 				this.choices = [];
@@ -1794,7 +1962,7 @@ export class JetModal extends Modal {
 		this.autoPrev = null;
 		this.chipSelected = false;
 		this.hideCard();
-		this.box.setText(rest, rest.length);
+		this.writeRest(rest);
 		this.refresh();
 	}
 
@@ -1806,6 +1974,16 @@ export class JetModal extends Modal {
 		const all = this.where();
 		for (const s of [p.first, p.second]) if (!all.some((x) => x.id === s.id || x.name === s.name)) all.push(s);
 		return all;
+	}
+
+	/**
+	 * The text left once a scope took its name out of it, the caret at its end. A chip it ends with gets a space
+	 * after it, so what you type next is not part of it.
+	 */
+	private writeRest(text: string): void {
+		this.box.setText(text, text.length);
+		const last = this.box.read?.tokens.at(-1);
+		if (last?.t === "piece" && last.to === text.length) this.box.setText(`${text} `);
 	}
 
 	/** Another scope while one is on: your setting, Add it by default; a recent search adds each it names. */
@@ -1837,7 +2015,7 @@ export class JetModal extends Modal {
 		this.autoPrev = null;
 		this.chipSelected = false;
 		this.hideCard();
-		this.box.setText(text, text.length);
+		this.writeRest(text);
 		// A recent search names its scopes one after the other: each applies as typed whole.
 		this.refresh(this.restoring);
 	}
@@ -1966,6 +2144,12 @@ export class JetModal extends Modal {
 	}
 
 	/** ⇥ on a file with other pages holding the words: they show under its row, or hide. */
+	/** The selected row is a file whose other pages hold the words (or shows them). */
+	private hasMorePages(): boolean {
+		const e = this.entries[this.selected];
+		return e?.type === "item" && !!e.file && (this.morePages.has(e.path) || subRows(e as FileItem).length > 0);
+	}
+
 	private toggleMorePages(): boolean {
 		const e = this.entries[this.selected];
 		if (e?.type !== "item" || !e.file) return false;
@@ -1991,24 +2175,24 @@ export class JetModal extends Modal {
 
 	/** Empty box, no scope, no filters: a new search. */
 	private clearAll(): void {
-		this.box.setText("");
+		// An undo step, as every edit the window makes (the scopes are not in the text yet: they stay cleared).
+		if (this.box.text) this.box.edit({ from: 0, to: this.box.text.length, insert: "" });
 		// Nothing left selected: the next Esc closes the empty search.
 		this.chipSelected = false;
-		this.filterSel = false;
 		this.widened = null;
 		this.chip = null;
 		this.kept = [];
 		this.choices = [];
-		this.filters = [];
 		this.refresh();
 	}
 
 	private drawScope(): void {
 		const chip = this.chip;
-		this.clearEl?.toggleClass("is-hidden", !chip && !this.box.text && !this.filters.length);
+		this.clearEl?.toggleClass("is-hidden", !chip && !this.box.text);
 		this.chipEl.toggleClass("is-hidden", !chip);
 		this.chipEl.toggleClass("is-selected", !!chip && this.chipSelected);
 		this.chipEl.toggleClass("is-pinned", !!chip && this.pinned());
+		this.box.setPinned(this.pinned());
 		this.chipLabel.setText(
 			chip ? (this.choices.length > 1 && chip.kind ? `${chip.name} · ${chip.kind}` : chip.name) : "",
 		);
@@ -2016,10 +2200,9 @@ export class JetModal extends Modal {
 		const names = this.where().map((s) => s.name);
 		this.box.placeholder = chip ? `Search in ${joinNames(names, this.joinAll())}…` : this.host.placeholder;
 		const hint = !chip ? this.typing.hint : undefined;
-		this.ihintEl.toggleClass("is-hidden", !hint && !this.orOffer);
+		this.ihintEl.toggleClass("is-hidden", !hint);
 		this.ihintEl.empty();
-		if (this.orOffer) this.drawOrHint(this.ihintEl);
-		else if (hint) {
+		if (hint) {
 			this.ihintEl.createEl("kbd", { text: this.lab("accept") });
 			this.ihintEl.appendText(`Search in ${hint.name}`);
 		}
@@ -2204,12 +2387,6 @@ export class JetModal extends Modal {
 							: "A question, so by meaning: notes about what you asked, even in other words",
 			);
 			keys([[this.lab("meaning"), "Words · Meaning · Both"]]);
-		} else if (this.fix) {
-			const t = head("lightbulb");
-			t.appendText("Did you mean ");
-			t.createEl("code", { text: `${this.fix.key}:` });
-			t.appendText(`? · on ${notes(this.fix.notes)}`);
-			keys([[this.lab("accept"), "Fix"]]);
 		} else {
 			b.remove();
 			return;
@@ -2293,7 +2470,7 @@ export class JetModal extends Modal {
 		if (this.widened) return { widened: this.widened.chip.name };
 		if (this.typing.suggest) return { suggest: this.typing.suggest.scope.name };
 		if (this.typing.hint) return { hint: this.typing.hint.name };
-		return this.filters.length ? { filters: true } : {};
+		return this.filtersNow().length ? { filters: true } : {};
 	}
 
 	private cardSoon(open: boolean): void {
@@ -2357,6 +2534,7 @@ export class JetModal extends Modal {
 	}
 
 	private footer(text: string): void {
+		this.footers++;
 		if (this.help && this.helpHasKeys()) {
 			const h = this.help.hints();
 			if (h.sig !== this.footSig) {
@@ -2381,7 +2559,7 @@ export class JetModal extends Modal {
 						[this.lab("open"), this.hintState().switchTab ? "Switch to tab" : "Open"],
 						["Esc", "Clear"],
 					]
-				: this.host.hints(text, this.hintState());
+				: this.host.hints(this.noteName(text), this.hintState());
 		// No note in all the scopes: ⌫ makes it notes in any of them, as the list says.
 		if (this.joinEmpty())
 			for (const h of hints)
@@ -2533,11 +2711,33 @@ export class JetModal extends Modal {
 	}
 
 	/** Open the selected row (or row `i`) as `how` says. */
+	/**
+	 * ↵ (or a key that opens as ↵ does): the piece being typed is finished first. When that changes the search,
+	 * the selected row of the search that holds it opens, once it is painted.
+	 */
+	private openByKey(how: OpenHow): void {
+		if (this.finishTyping()) {
+			// It waits a moment at most: a row that comes later (a file found late) is not opened by itself.
+			this.openOnPaint = { how, seq: -1, until: Date.now() + OPEN_WAIT_MS };
+			this.refresh();
+			// Not painted yet: it waits for this search's rows.
+			if (this.openOnPaint) this.openOnPaint.seq = this.listSeq;
+		} else this.choose(how);
+	}
+
+	/** The piece being typed is finished where it stands; true when the search reads otherwise now. */
+	private finishTyping(): boolean {
+		if (!this.box.read?.typing) return false;
+		const before = JSON.stringify(this.planNow());
+		this.box.finish();
+		return JSON.stringify(this.planNow()) !== before;
+	}
+
 	private choose(how: OpenHow, i = this.selected): void {
 		const e = this.entries[i];
 		if (!e) return;
 		if (e.type === "search") {
-			this.box.setText(e.query);
+			this.box.edit({ from: 0, to: this.box.text.length, insert: e.query });
 			this.restoring = true;
 			try {
 				this.refresh(true);
@@ -2629,9 +2829,8 @@ export class JetModal extends Modal {
 				this.closeAC();
 				return false;
 			}
-			if (this.filterSel) {
-				this.filterSel = false;
-				this.drawFilters();
+			if (this.box.chosen) {
+				this.box.choose(null);
 				return false;
 			}
 			if (this.chipSelected) {
@@ -2642,7 +2841,7 @@ export class JetModal extends Modal {
 			}
 			// Results opened in the background: Esc closes, the search kept as it is (it is remembered).
 			else if (this.behind.size) this.close();
-			else if (this.box.text || this.chip || this.filters.length) this.clearAll();
+			else if (this.box.text || this.chip) this.clearAll();
 			else this.close();
 			return false;
 		});
@@ -2677,54 +2876,53 @@ export class JetModal extends Modal {
 		});
 		reg("accept", (e) => {
 			if (e.isComposing) return;
-			if (this.ac) {
-				this.acceptAC();
-				return false;
-			}
-			if (this.explainPane?.shown) {
-				this.explainPane.cycle(1);
-				return false;
-			}
-			// `or` between terms: they become an either-or chip (before a scope's name or a fix).
-			if (this.orOffer) {
-				this.makeChips();
-				return false;
-			}
-			// Two names joined by a word: both scopes, beside the ones on.
-			if (this.typing.pair) {
-				this.applyPair(this.typing.pair);
-				return false;
-			}
-			if (this.fix && !this.typing.suggest) {
-				this.applyFix();
-				return false;
-			}
-			// A file with other pages that hold the words: ⇥ shows them under it (again: hides them).
-			if (!this.typing.suggest && !this.typing.hint && this.toggleMorePages()) return false;
-			if (this.chip && !this.typing.suggest && !this.typing.hint) {
-				if (this.choices.length < 2) return;
-				this.cycle(1);
-				return false;
-			}
-			// Nothing typed: the open note's scope (the empty state's first chip).
-			if (!this.box.text.trim()) {
-				const row = this.entries.find((x) => x.type === "scopes");
-				const here = row?.type === "scopes" ? row.chips.find((c) => c.here) : undefined;
-				if (here) {
-					this.applyChip(here.scope, "");
-					return false;
-				}
-			}
 			const s = this.typing.suggest;
-			if (s) {
-				// After a joining word: added beside the scopes on, every scope joined so.
-				if (s.join) this.scopeJoin = s.join;
-				this.applyChip(s.scope, s.rest, [s.scope, ...s.others], s.join ? "add" : this.another());
-				return false;
-			}
-			if (this.typing.hint) {
-				this.applyChip(this.typing.hint, "", [this.typing.hint, ...(this.typing.hintOthers ?? [])]);
-				return false;
+			const here = this.hereScope();
+			switch (tabRow(this.tabFacts(here))) {
+				case "value":
+					this.acceptAC();
+					return false;
+				case "explain":
+					this.explainPane?.cycle(1);
+					return false;
+				case "date-fix":
+					this.fixDate();
+					return false;
+				// Two names joined by a word: both scopes, beside the ones on (the word is theirs, not an offer).
+				case "scope-pair":
+					if (this.typing.pair) this.applyPair(this.typing.pair);
+					return false;
+				// `or` between plain words only: brackets around the search make it join.
+				case "brackets":
+					this.bracketOffer();
+					return false;
+				case "key-fix":
+					this.applyFix();
+					return false;
+				// A file with other pages that hold the words: ⇥ shows them under it (again: hides them).
+				case "pages":
+					this.toggleMorePages();
+					return false;
+				case "cycle-scope":
+					if (this.choices.length < 2) return;
+					this.cycle(1);
+					return false;
+				// Nothing typed: the open note's scope (the empty state's first chip).
+				case "here":
+					if (here) this.applyChip(here, "");
+					return false;
+				case "suggest":
+					if (!s) return;
+					// After a joining word: added beside the scopes on, every scope joined so.
+					if (s.join) this.scopeJoin = s.join;
+					this.applyChip(s.scope, s.rest, [s.scope, ...s.others], s.join ? "add" : this.another());
+					return false;
+				case "hint":
+					if (this.typing.hint)
+						this.applyChip(this.typing.hint, "", [this.typing.hint, ...(this.typing.hintOthers ?? [])]);
+					return false;
+				case null:
+					return;
 			}
 		});
 		// ⌫ at the start selects the chip, then removes it; ← at the start opens its card.
@@ -2733,24 +2931,24 @@ export class JetModal extends Modal {
 			if (this.actPanel) return;
 			// ⌫ goes to the box: the keys are its again.
 			this.help?.release();
-			if (e.isComposing || !this.atStart()) return;
-			// No note in all the scopes: notes in any of them.
-			if (this.joinEmpty()) {
-				this.scopeJoin = "or";
+			if (e.isComposing) return;
+			// A selected chip turns back into its text, being typed; ⌫ right after a chip (or a space past it)
+			// selects it.
+			if (this.box.chosen) {
+				this.box.unchip();
 				this.refresh();
 				return false;
 			}
-			// The last chip first: filters, then the scope.
-			if (this.filters.length) {
-				if (!this.filterSel) {
-					this.filterSel = true;
-					this.chipSelected = false;
-					this.drawFilters();
-					return false;
-				}
-				// Removed, as a chip's × does (putting it back as text re-made a quoted one at once).
-				this.filters.pop();
-				this.filterSel = false;
+			const behind = this.box.chipBehind();
+			if (behind) {
+				this.chipSelected = false;
+				this.box.choose(behind.from);
+				return false;
+			}
+			if (!this.atStart()) return;
+			// No note in all the scopes: notes in any of them.
+			if (this.joinEmpty()) {
+				this.scopeJoin = "or";
 				this.refresh();
 				return false;
 			}
@@ -2773,6 +2971,10 @@ export class JetModal extends Modal {
 				this.footer(this.box.text);
 			} else this.removeChip(true);
 			return false;
+		});
+		this.scope.register(["Mod"], "Backspace", (e) => {
+			if (this.actPanel || e.isComposing) return;
+			return this.removeChosen() ? false : undefined;
 		});
 		this.scope.register([], "ArrowLeft", (e) => {
 			if (this.helpHasKeys()) {
@@ -2848,7 +3050,7 @@ export class JetModal extends Modal {
 			}
 			if (this.actPanel) this.runAction();
 			else if (this.ac) this.acceptAC();
-			else this.choose("default");
+			else this.openByKey("default");
 			return false;
 		});
 		// The number keys: the Nth result in view opens as ↵ opens it; in the ⌘K panel and a value list they
@@ -2871,11 +3073,11 @@ export class JetModal extends Modal {
 				return false;
 			});
 		reg("openOther", () => {
-			this.choose("other");
+			this.openByKey("other");
 			return false;
 		});
 		reg("split", () => {
-			this.choose("split");
+			this.openByKey("split");
 			return false;
 		});
 		// ⌘⇧↓: the files (their block), or in one list the next file.
@@ -2972,7 +3174,7 @@ export class JetModal extends Modal {
 			return false;
 		});
 		reg("create", () => {
-			const text = this.box.text.trim();
+			const text = this.noteName(this.box.text);
 			if (!text || !this.host.create) return false;
 			this.opened = true;
 			this.host.create(text, this.where()[0]?.id);
@@ -2983,7 +3185,7 @@ export class JetModal extends Modal {
 		// that action (the settings show the clash). A new window: the desktop app only.
 		if (Platform.isDesktopApp)
 			reg("window", () => {
-				this.choose("window");
+				this.openByKey("window");
 				return false;
 			});
 		if (this.host.background)
@@ -3374,15 +3576,25 @@ type RowKeys = {
 export const scopeListLabel = (v: ScopeView): string =>
 	`${v.name}${v.kind ? ` · [${v.kind}]` : ""} (${v.members.toLocaleString()})`;
 
-/** `or` as a word, in any case: the text may hold an either-or offer. */
-const OR_WORD = /(^|\s)or(?=\s|$)/iu;
-
 /** ↵ alone (help's Try), not a key held with it. */
 const plainEnter = (e: KeyboardEvent): boolean =>
 	e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
 
 /** Keys the chip handles itself; any other key unselects it. */
 const CHIP_KEYS = new Set(["Backspace", "ArrowLeft", "Escape", "Tab", "Shift", "Meta", "Alt", "Control"]);
+
+/** The reader's context for each host's filters (the keys are asked as the text is read, so it stays right). */
+const READERS = new WeakMap<NonNullable<ModalHost["filters"]>, ReaderContext>();
+
+/** The list while a filter being typed is all the box holds. */
+const WAITING = "Searched once the filter is finished";
+
+/** How long ↵ on a piece being typed waits for the first row of the search that holds it. */
+const OPEN_WAIT_MS = 1500;
+
+/** The same filters, in the same order (a list asked for them again would be the same). */
+const sameFilters = (a: readonly Filter[], b: readonly Filter[]): boolean =>
+	a.length === b.length && JSON.stringify(a) === JSON.stringify(b);
 
 const selectable = (e: Entry): boolean =>
 	e.type !== "header" &&
@@ -3752,5 +3964,73 @@ const fillLine = (el: HTMLElement, l: LineView, keys: RowKeys): void => {
 			text: name,
 			attr: { role: "button", "data-files": m, "aria-pressed": String(on) },
 		});
+	}
+};
+
+/**
+ * The scopes a text offers, without a name that is part of the search's expression: one inside brackets, or one
+ * side of an `or` that joins (`#home or health`). ⇥ and Auto never take such words out, as what is left would
+ * read otherwise. A name beside brackets or beside an `and` is offered as anywhere else, and a scope written as
+ * one (`in:Home`, `@Home`, as a recent search keeps it) applies wherever it is.
+ */
+const offeredScopes = (t: Typed, r: Read | null): Typed => {
+	if (!r || (!t.suggest && !t.pair)) return t;
+	const ts = r.tokens;
+	const joins = (x: Token | undefined): boolean => x?.t === "join" && x.op === "or" && x.state === "on";
+	const held = (from: number, to: number): boolean => {
+		const first = ts.findIndex((x) => x.from < to && from < x.to);
+		if (first < 0) return false;
+		let last = first;
+		while (ts[last + 1] && (ts[last + 1] as Token).from < to) last++;
+		return (
+			ts.slice(first, last + 1).some((x) => x.depth > 0 || x.t === "open" || x.t === "close") ||
+			joins(beside(ts, first, -1)) ||
+			joins(beside(ts, last, 1))
+		);
+	};
+	const { applied, suggest, pair, op, auto } = t;
+	const name = !!suggest && !held(suggest.at, suggest.at + suggest.name.length);
+	const both = !!pair && !held(pair.at, pair.to);
+	return {
+		...(applied ? { applied } : {}),
+		...(name ? { suggest, ...(auto ? { auto } : {}) } : {}),
+		...(both ? { pair } : {}),
+		// The tinted joining word: the pair's, else the one before the name.
+		...(op && (pair ? both : name) ? { op } : {}),
+	};
+};
+
+/**
+ * The search a reading of the box runs: its words to rank by and its filters (each either-or chip one of them),
+ * or why it does not run (a choice it cannot search, more choices than it holds). A miss does not stop it: the
+ * line says it, and its words are searched.
+ */
+type Plan = { t: "query"; text: string; filters: Filter[] } | { t: "stop"; says: string; detail?: string };
+
+const planOf = (r: Read, resolve: (f: Filter) => Filter): Plan => {
+	const p = hostPlan(r);
+	switch (p.t) {
+		case "query": {
+			const chips = p.query.chips.map(eitherOf).filter((c): c is Filter => !!c);
+			return { t: "query", text: p.query.text, filters: [...p.query.filters, ...chips].map(resolve) };
+		}
+		case "too-many":
+			return {
+				t: "stop",
+				says: "Too many choices to search at once",
+				detail: "Take a few words or choices out, or join fewer with or",
+			};
+		case "unsupported":
+			return p.why === "left-out word in a choice"
+				? {
+						t: "stop",
+						says: "A left-out word can't be one of the choices",
+						detail: "Put it beside the brackets: -draft (invoice or receipt)",
+					}
+				: {
+						t: "stop",
+						says: "Title only can't be one of the choices",
+						detail: "Put title:only beside the brackets",
+					};
 	}
 };

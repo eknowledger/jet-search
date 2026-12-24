@@ -1,6 +1,8 @@
+import { undo } from "@codemirror/commands";
 import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
 import { type Entry, JetModal, type ModalHost, type ScopeView } from "../src/modal/jet-modal";
+import { edit } from "./box";
 
 const COBALT: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 };
 const OKR: ScopeView = { id: "okr", name: "OKR", kind: "Areas", members: 92 };
@@ -39,6 +41,16 @@ const fakeHost = (restore: ReturnType<NonNullable<ModalHost["restore"]>> = null)
 		insertLink: () => {},
 		create: () => {},
 		restore: () => restore,
+		filters: {
+			find: () => [],
+			values: () => [],
+			tags: () => [],
+			keys: () => [],
+			scopes: () => [COBALT, OKR],
+			complete: () => null,
+			fix: () => null,
+			preview: () => [],
+		},
 		scopes: {
 			typed: () => ({}),
 			card: () => ({ name: "", kind: "", mode: "", rules: [], total: 0, aliases: [] }),
@@ -99,14 +111,51 @@ describe("the empty state with scopes; persisted filters", () => {
 	});
 
 	it("restores the last scope and filters, pinned, until you change them", () => {
-		const { host, lists } = fakeHost({ scope: COBALT, filters: [{ kind: "edited", days: 7 }] });
+		const { host, lists } = fakeHost({ scope: COBALT, filters: "edited:7d" });
 		const m = new JetModal(new App() as never, host);
 		m.open();
 		expect(lists.at(-1)).toEqual(["", "cobalt", 1]);
 		expect($(".jet-chip")?.hasClass("is-pinned")).toBe(true);
-		expect($(".jet-fchip")?.hasClass("is-pinned")).toBe(true);
+		// The kept filter is written into the box, a chip drawn pinned.
+		expect(m.box.text).toBe("edited:7d ");
+		expect($(".jet-q .jet-ichip")?.hasClass("is-pinned")).toBe(true);
 		press(m, "Escape");
-		expect($(".jet-fchip")).toBeNull();
+		expect($(".jet-q .jet-ichip")).toBeNull();
+	});
+
+	it("a recent search chosen and Clear are undo steps: ⌘Z brings back the text before", () => {
+		const { host } = fakeHost();
+		// A recent search with no scope (a scope's name is still taken out of the text as it was).
+		const list = host.list;
+		host.list = (text, paint, ...rest) =>
+			list(
+				text,
+				(e) => paint(e.map((x) => (x.type === "search" ? { ...x, query: "status:draft world" } : x))),
+				...rest,
+			);
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		edit(m, "kitchen");
+		press(m, "Escape");
+		expect(m.box.text).toBe("");
+		expect(undo(m.box.view)).toBe(true);
+		expect(m.box.text).toBe("kitchen");
+		press(m, "Escape");
+		document.querySelector<HTMLElement>(".jet-row-search")?.click();
+		expect(m.box.text).toBe("status:draft world");
+		expect(undo(m.box.view)).toBe(true);
+		expect(m.box.text).toBe("");
+	});
+
+	it("keeps the filters as written when it closes, the words left out", () => {
+		const { host } = fakeHost();
+		const kept: Array<string | undefined> = [];
+		host.closed = (_t, _o, _s, filters) => kept.push(filters);
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		m.box.setText("kitchen (#home or #cobalt) edited:7d tiles");
+		m.close();
+		expect(kept).toEqual(["(#home or #cobalt) edited:7d"]);
 	});
 });
 

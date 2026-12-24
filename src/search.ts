@@ -8,7 +8,7 @@ import { iconOf } from "./host";
 import { Cancelled, type Feeder } from "./index/feeder";
 import { yieldTask } from "./index/slice";
 import { age, crumb, titleOf } from "./modal/format";
-import { type Filter, filterLabel, filterText } from "./filters/filter";
+import { choiceFilters, choiceWords, type Filter, filterLabel, filterText } from "./filters/filter";
 import { chipWords, type EitherChip, hasWords, narrows, wireChips } from "./filters/either";
 import type { Entry, Sort } from "./modal/jet-modal";
 import { type MetaField, type MetaHit, MetaIndex, type MetaNote } from "./tier0/meta";
@@ -532,14 +532,13 @@ export class Search {
 			for (const w of ways)
 				for (const c of chip.choices) {
 					if (next.length >= NAME_WAYS) break;
-					next.push(
-						"text" in c
-							? { words: [...w.words, namesQuery(c.text).text.trim()], sets: w.sets }
-							: {
-									words: w.words,
-									sets: [...w.sets, this.filterNotes?.notes(c.filter) ?? new Set<string>()],
-								},
-					);
+					next.push({
+						words: choiceWords(c) ? [...w.words, namesQuery(choiceWords(c)).text.trim()] : w.words,
+						sets: [
+							...w.sets,
+							...choiceFilters(c).map((x) => this.filterNotes?.notes(x) ?? new Set<string>()),
+						],
+					});
 				}
 			ways = next;
 		}
@@ -846,7 +845,14 @@ export class Search {
 			if (f.kind === "title") continue;
 			// An either-or chip is its choices ORed, when Obsidian can say every one of them.
 			const w =
-				f.kind === "either" ? f.choices.map((x) => ("text" in x ? x.text : written(x.filter))) : [written(f)];
+				f.kind === "either"
+					? f.choices.map((x) => {
+							const ws = choiceFilters(x).map(written);
+							if (ws.some((y) => y === null)) return null;
+							const all = [...ws, choiceWords(x)].filter(Boolean);
+							return all.length > 1 ? `(${all.join(" ")})` : (all[0] ?? null);
+						})
+					: [written(f)];
 			if (w.every((x): x is string => x !== null))
 				parts.push(f.kind === "either" ? `(${w.join(" OR ")})` : (w[0] as string));
 			else left.push(filterLabel(f).join(" ").trim());

@@ -34,7 +34,7 @@ export type Say = Term | { t: "and" | "or"; items: Say[] };
  */
 export type Readout = { must: Say[]; ranked: Term[]; whole: boolean };
 
-const termOf = (r: Reading): Term => {
+export const termOf = (r: Reading): Term => {
 	if (r.t === "scope")
 		return { t: "term", kind: "scope", key: "in", value: r.scopes[0]?.name ?? "", keyOnIcon: false };
 	const f = r.filter;
@@ -111,8 +111,20 @@ const words = (s: Say, within?: "and" | "or"): string => {
 	return within && within !== s.t ? `(${joined})` : joined;
 };
 
+/**
+ * The fix ⇥ writes, when there is one: the first finished miss's (the one the line says), else the near miss
+ * being typed (`date:past 2024 `, its words maybe still coming); the words it replaces, and what it writes.
+ */
+export const dateFixOf = (r: Read): { from: number; to: number; text: string } | null => {
+	const misses = r.tokens.filter((x) => x.t === "piece" && x.read.t === "miss");
+	// The first finished miss; else the one being typed, which waits for its words but is offered its fix.
+	const t = misses.find((x) => x.t === "piece" && x.finished) ?? misses.find((x) => x.t === "piece" && !x.finished);
+	return t?.t === "piece" && t.read.t === "miss" ? (t.read.fix ?? null) : null;
+};
+
 /** What the first finished miss says, and the fix ⇥ would write. */
 export const missOf = (r: Read): { says: string; fix?: string } | null => {
+	if (r.stray) return { says: "A “)” closes no “(” before it" };
 	for (const t of r.tokens) {
 		if (t.t !== "piece" || !t.finished || t.read.t !== "miss") continue;
 		const typed = r.text.slice(t.from, t.to).replace(/\s+/gu, " ");

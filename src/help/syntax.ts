@@ -19,11 +19,8 @@ export const HELP_TABS: ReadonlyArray<{ id: HelpTab; name: string; icon: string 
 /** A piece of what you type: plain text, or the syntax itself (drawn in the accent). */
 export type Part = string | { op: string };
 
-/**
- * What a row's example becomes, drawn as Jet draws it: the filter chip it makes once a space follows, the
- * either-or chip ⇥ makes, or the scope chips.
- */
-export type Makes = "filter" | "either" | "scopes";
+/** What a row's example becomes, drawn as Jet draws it: the filter chip it makes once a space follows, or the scope chips. */
+export type Makes = "filter" | "scopes";
 
 export type Row = {
 	/** What you type. */
@@ -34,7 +31,7 @@ export type Row = {
 	insert: string;
 	/** The example is still open (`area:`): no space after it, and the box takes the keys, for its value list. */
 	open?: true;
-	/** A key you press after it (⇥ for an either-or chip), drawn before what it makes. */
+	/** A key you press after it, drawn before what it makes. */
 	key?: KeyAction;
 	makes?: Makes;
 	/** What it keeps. `{accept}` is that key as you set it. Rows of one line (dates) may have none. */
@@ -98,11 +95,9 @@ const WORDS: RowOf[] = [
 	},
 	{ typed: [{ op: "-" }, "draft"], insert: "-draft", meaning: "Leaves out notes with the word." },
 	{
-		typed: ["invoice ", { op: "or" }, " receipt"],
-		insert: "invoice or receipt",
-		key: "accept",
-		makes: "either",
-		meaning: "Either word. {accept} makes it an either-or chip.",
+		typed: [{ op: "(" }, "invoice ", { op: "or" }, " receipt", { op: ")" }],
+		insert: "(invoice or receipt)",
+		meaning: "Either word. Between words alone, or is a word until {accept} writes the brackets.",
 	},
 ];
 
@@ -128,6 +123,11 @@ const FILTERS: RowOf[] = [
 		insert: "has:links",
 		makes: "filter",
 		meaning: "Notes with at least one link.",
+	},
+	{
+		typed: [{ op: "#" }, "garden ", { op: "or" }, " ", { op: "#" }, "home"],
+		insert: "#garden or #home",
+		meaning: "Either filter. and and or join where you type them; and goes first, brackets group.",
 	},
 	(f) =>
 		f.files

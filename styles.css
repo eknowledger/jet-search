@@ -93,6 +93,50 @@
 	color: var(--text-faint);
 }
 
+/* A finished filter in the box's text: the chip's own look, sized to the line, and one character to the caret. */
+.jet-in .jet-q .jet-ichip {
+	display: inline-flex;
+	vertical-align: baseline;
+	height: 24px;
+	margin: 0 2px;
+	padding: 0 8px;
+	border-radius: 12px;
+	font-size: 14px;
+	line-height: 22px;
+}
+
+.jet-ichip .jet-fi {
+	display: inline-flex;
+	color: var(--text-muted);
+	--icon-size: 13px;
+}
+
+.jet-ichip .jet-fi svg {
+	width: 13px;
+	height: 13px;
+}
+
+/* How the text joins: and/or that join and brackets in the accent, an and/or that may join dotted, a piece being
+   typed tinted, a date that does not read with a red wavy line. */
+.jet-in .jet-q .jet-q-join,
+.jet-in .jet-q .jet-q-br {
+	color: var(--text-accent);
+}
+
+.jet-in .jet-q .jet-q-offer {
+	text-decoration: underline dotted var(--text-muted);
+	text-underline-offset: 3px;
+}
+
+.jet-in .jet-q .jet-q-typing {
+	color: var(--text-accent);
+}
+
+.jet-in .jet-q .jet-q-miss {
+	text-decoration: underline wavy var(--text-error);
+	text-underline-offset: 3px;
+}
+
 .jet-status {
 	flex: none;
 	font-size: var(--font-ui-smaller);
@@ -1225,16 +1269,7 @@
 }
 
 /* Filters: chips in the box, the bar under it */
-.jet-fchips {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	flex: none;
-}
 
-.jet-fchips:empty {
-	display: none;
-}
 
 .jet-fchip {
 	flex: none;
@@ -1286,6 +1321,138 @@
 .jet-fbtn svg {
 	width: 17px;
 	height: 17px;
+}
+
+/* The line under the box: a recessed bar, the box's divider above it and its own below. On the left how the search
+   reads, in flat muted tokens (an icon and words; and/or and brackets a step bolder); on the right what ⇥ would do. It
+   keeps its height when it says nothing, so the rows never move. */
+.jet-rl {
+	flex: none;
+	/* Its size is its own (the window's width, a fixed height), so what it draws is laid out and painted in it
+	   alone: a word typed does not lay out or paint the window around it. */
+	contain: strict;
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	height: 30px;
+	padding: 0 14px 0 17px;
+	white-space: nowrap;
+	overflow: hidden;
+	font-size: 12.5px;
+	color: var(--text-muted);
+	background: var(--background-secondary);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.jet-rl-say {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	contain: layout paint style;
+}
+
+.jet-rl-say > *,
+.jet-rl-join > * {
+	margin-right: 5px;
+}
+
+.jet-rl-say.is-words > * {
+	margin-right: 0;
+}
+
+.jet-rl-keys {
+	contain: layout paint style;
+	flex: none;
+	max-width: 75%;
+	min-width: 0;
+	overflow: hidden;
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	margin-left: auto;
+}
+
+.jet-rl-keys.has-join {
+	flex: 0 1 auto;
+}
+
+.jet-rl-hint {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.jet-rl-hint.is-join {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+
+.jet-rl-join {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.jet-rl kbd {
+	display: inline-grid;
+	place-items: center;
+	min-width: 18px;
+	height: 18px;
+	padding: 0 5px;
+	border-radius: 4px;
+	font: 500 11px var(--font-interface);
+	line-height: 1;
+	color: var(--text-muted);
+	background: var(--background-modifier-hover);
+	border: 1px solid var(--background-modifier-border);
+}
+
+/* A token is plain inline text after its icon: laid out with the line's words, with no box of its own. */
+.jet-rl-ic {
+	display: inline-block;
+	margin-right: 3px;
+	vertical-align: -1px;
+	--icon-size: 12px;
+}
+
+.jet-rl-ic svg {
+	display: block;
+	width: 12px;
+	height: 12px;
+	opacity: 0.85;
+}
+
+.jet-rl-bad .jet-rl-ic {
+	margin-right: 0;
+}
+
+.jet-rl-tk.is-offer {
+	text-decoration: underline dashed;
+	text-underline-offset: 3px;
+}
+
+.jet-rl-jn,
+.jet-rl-br,
+.jet-rl-b {
+	font-weight: 600;
+}
+
+.jet-rl-say > .jet-rl-br,
+.jet-rl-join > .jet-rl-br {
+	margin: 0 3px 0 -2px;
+}
+
+/* A date that does not read: muted words after a small red ✕ (the wavy line in the box is the red part). */
+.jet-rl-bad {
+	color: var(--text-error);
+	--icon-size: 12px;
+}
+
+.jet-rl-bad svg {
+	width: 12px;
+	height: 12px;
 }
 
 .jet-fbar {
@@ -1442,11 +1609,6 @@
 }
 
 /* The "or" between an either-or chip's choices. */
-.jet-fchip .jet-for {
-	margin: 0 2px;
-	font-size: 12px;
-	color: var(--text-faint);
-}
 
 .jet-ghostbox.is-fix {
 	top: auto;

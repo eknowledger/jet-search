@@ -36,8 +36,11 @@ export type Filter =
 	 */
 	| { kind: "either"; choices: Choice[] };
 
-/** One choice of an either-or chip: a word or a quoted phrase as typed, or a finished filter. */
-export type Choice = { text: string } | { filter: Filter };
+/**
+ * One choice of an either-or chip: a word or a quoted phrase as typed (several words: all of them), a finished
+ * filter, or several filters with words, all of which a note must have (`(#home tiles) or status:draft`).
+ */
+export type Choice = { text: string } | { filter: Filter } | { all: Filter[]; words?: string };
 
 /**
  * Whether a saved value is a filter this version can draw and test: a kept filter from a
@@ -79,6 +82,16 @@ export const validFilter = (x: unknown): x is Filter => {
 					if (!c || typeof c !== "object") return false;
 					const x = c as Record<string, unknown>;
 					if ("text" in x) return str(x.text);
+					if ("all" in x)
+						return (
+							Array.isArray(x.all) &&
+							x.all.length > 0 &&
+							(x.words === undefined || str(x.words)) &&
+							x.all.every((g: unknown) => {
+								const h = g as Record<string, unknown> | null;
+								return !!h && h.kind !== "either" && h.kind !== "title" && validFilter(h);
+							})
+						);
 					const g = x.filter as Record<string, unknown> | undefined;
 					return !!g && g.kind !== "either" && g.kind !== "title" && validFilter(g);
 				})
@@ -190,45 +203,6 @@ export const findFilters = (input: string, known: (key: string) => boolean): Fou
 	return out;
 };
 
-/**
- * The text without the given pieces, as it stays in the box: spaces collapsed but the one you typed
- * last kept, and the caret moved back by what was cut before it.
- */
-export const cutPieces = (input: string, pieces: readonly Found[], caret: number): { text: string; caret: number } => {
-	let out = "";
-	let at = 0;
-	let c = caret;
-	for (const p of [...pieces].sort((a, b) => a.from - b.from)) {
-		out += input.slice(at, p.from);
-		if (caret >= p.to) c -= p.to - p.from;
-		else if (caret > p.from) c = out.length;
-		at = p.to;
-	}
-	out += input.slice(at);
-	let text = "";
-	let nc = c;
-	for (let i = 0; i < out.length; i++) {
-		const ch = out[i] ?? "";
-		if (/\s/u.test(ch) && (text === "" || /\s/u.test(text.at(-1) ?? ""))) {
-			if (i < c) nc--;
-			continue;
-		}
-		text += /\s/u.test(ch) ? " " : ch;
-	}
-	return { text, caret: Math.max(0, Math.min(nc, text.length)) };
-};
-
-/** The text without the given filters' pieces (spaces collapsed). */
-export const withoutPieces = (input: string, pieces: readonly Found[]): string => {
-	let out = "";
-	let at = 0;
-	for (const p of [...pieces].sort((a, b) => a.from - b.from)) {
-		out += input.slice(at, p.from);
-		at = p.to;
-	}
-	return (out + input.slice(at)).replace(/\s+/g, " ").trim();
-};
-
 /** A filter as you would type it (a chip's ⌫ puts this back; remembered searches keep it). */
 export const filterText = (f: Filter): string => {
 	const q = (v: string): string => (/\s/.test(v) ? `"${v}"` : v);
@@ -260,10 +234,22 @@ export const filterText = (f: Filter): string => {
 };
 
 /** A choice as typed. */
-export const choiceText = (c: Choice): string => ("text" in c ? c.text : filterText(c.filter));
+export const choiceText = (c: Choice): string =>
+	"text" in c
+		? c.text
+		: "all" in c
+			? `(${[...c.all.map(filterText), ...(c.words ? [c.words] : [])].join(" ")})`
+			: filterText(c.filter);
+
+/** A choice's words (all of which it needs), or "" with none. */
+export const choiceWords = (c: Choice): string => ("text" in c ? c.text : "all" in c ? (c.words ?? "") : "");
+
+/** A choice's filters, all of which a note must pass. */
+export const choiceFilters = (c: Choice): readonly Filter[] => ("text" in c ? [] : "all" in c ? c.all : [c.filter]);
 
 /** A choice as its chip says it ("budget", "tag #home"). */
-export const choiceLabel = (c: Choice): string => ("text" in c ? c.text : filterLabel(c.filter).join(" ").trim());
+export const choiceLabel = (c: Choice): string =>
+	[...choiceFilters(c).map((f) => filterLabel(f).join(" ").trim()), choiceWords(c)].filter(Boolean).join(" and ");
 
 /** A chip's label: what it keeps. */
 export const filterLabel = (f: Filter): [head: string, value: string] => {
@@ -375,7 +361,9 @@ export const passes = (f: Filter, n: FilterFacts, now: number, weekStart = 0): b
 			return f.value === "md";
 		// By its filters only: whether a note has a word is the index's to say.
 		case "either":
-			return f.choices.some((c) => "filter" in c && passes(c.filter, n, now, weekStart));
+			return f.choices.some(
+				(c) => !choiceWords(c) && choiceFilters(c).every((x) => passes(x, n, now, weekStart)),
+			);
 	}
 };
 

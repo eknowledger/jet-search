@@ -1,4 +1,4 @@
-import { type Filter, validFilter } from "./filters/filter";
+import { filterText, validFilter } from "./filters/filter";
 import { normalizeScopes, type OwnMode, type Scope } from "./scopes/model";
 import { type Combo, KEY_ACTIONS, TAP_KEYS, type TapKey } from "./keys/keymap";
 import { NTH } from "./keys/nth";
@@ -23,6 +23,9 @@ const migrateModes = (scopes: Scope[], before: boolean): Scope[] => {
  * What Jet keeps in its data.json (settings and the frecency store): settings,
  * the notes you opened (for recents and the frecency boost) and your recent searches.
  */
+
+/** The line under the search box: icons, words, or no readout. */
+export type Readout = "icons" | "text" | "none";
 
 export type JetSettings = {
 	/**
@@ -74,6 +77,11 @@ export type JetSettings = {
 	persistFilters: boolean;
 	/** Offer the property key a misspelt one is close to; on by default. */
 	fixKeys: boolean;
+	/**
+	 * How the line under the box says what the search reads as, and the chips' look with it: icons (the default),
+	 * in words, or not at all (the line's key hints stay, the chips keep their icons).
+	 */
+	readout: Readout;
 	/** A tip above the key hints for the piece of search syntax at the caret; on by default. */
 	syntaxTip: boolean;
 	/** How long a trace runs (minutes), for the button, the command and the next start. */
@@ -138,6 +146,7 @@ export const DEFAULT_SETTINGS: JetSettings = {
 	answers: true,
 	persistFilters: false,
 	fixKeys: true,
+	readout: "icons",
 	syntaxTip: true,
 	traceMinutes: DEFAULT_TRACE_MINUTES,
 	traceNextStart: false,
@@ -181,8 +190,11 @@ export type JetData = {
 	scopes: Scope[];
 	/** How often each scope was searched in and a note opened (the empty state's order). */
 	scopeUses: Record<string, number>;
-	/** The last scope and filters, kept when "Persist filters" is on. */
-	last: { scope?: string; also?: string[]; filters: Filter[]; join?: "and" | "or" } | null;
+	/**
+	 * The last scope and filters, kept when "Persist filters" is on. `filters`: as written in the box, words left
+	 * out (a version before kept them as a list; it is written as text once, at load).
+	 */
+	last: { scope?: string; also?: string[]; filters: string; join?: "and" | "or" } | null;
 	/** Settings imported from other plugins, once each ("jade-search"). */
 	imported: string[];
 	/** The installed meaning model: its id and the packed file's size; null: not installed. */
@@ -260,6 +272,7 @@ export const normalizeData = (raw: unknown): JetData => {
 		answers: s.answers !== false,
 		persistFilters: typeof s.persistFilters === "boolean" ? s.persistFilters : DEFAULT_SETTINGS.persistFilters,
 		fixKeys: s.fixKeys !== false,
+		readout: s.readout === "text" || s.readout === "none" ? s.readout : "icons",
 		syntaxTip: s.syntaxTip !== false,
 		traceMinutes: (TRACE_MINUTES as readonly unknown[]).includes(s.traceMinutes)
 			? (s.traceMinutes as number)
@@ -319,7 +332,12 @@ export const normalizeData = (raw: unknown): JetData => {
 			? {
 					scope: typeof lastRaw.scope === "string" ? lastRaw.scope : undefined,
 					...(also.length ? { also } : {}),
-					filters: Array.isArray(lastRaw.filters) ? lastRaw.filters.filter(validFilter) : [],
+					filters:
+						typeof lastRaw.filters === "string"
+							? lastRaw.filters.replace(/[\r\n]/gu, " ").trim()
+							: Array.isArray(lastRaw.filters)
+								? lastRaw.filters.filter(validFilter).map(filterText).join(" ")
+								: "",
 					// The word typed between the scopes, when one was.
 					...(also.length && join ? { join } : {}),
 				}

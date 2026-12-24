@@ -28,7 +28,9 @@ describe("the tip for the syntax at the caret", () => {
 	});
 
 	it("or between words: either word, and the key that makes the chip", () => {
-		expect(shown(at("invoice o|r receipt"))).toBe("<or> · either word; [accept] makes an either-or chip");
+		expect(shown(at("invoice o|r receipt"))).toBe(
+			"<or> · either side; between words alone, [accept] writes the brackets",
+		);
 	});
 
 	it("a joining word between scopes: notes in all of them, or in any", () => {

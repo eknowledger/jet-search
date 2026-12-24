@@ -74,7 +74,7 @@ Results are ranked, each with the line that matched, and the preview shows the n
 
 ### Filters become chips
 
-Type `#recipe/french`, `type:book`, `edited:7d`, `path:Journal` or `links:[[Note]]` and a space. Jet suggests keys and values as you type, and offers a fix when a key is misspelt. Type `or` between two words or filters (`invoice or receipt`, `#garden or #home`) and press Tab: they become one chip, and a note with either is found. Tap **Ctrl** on its own in the window for help with all of it, beside your results; a tip under the list says what the piece at the caret does when you pause.
+Type `#recipe/french`, `type:book`, `edited:past 2 weeks`, `path:Journal` or `links:[[Note]]` and a space: it becomes a chip right where you typed it. Join filters with `and` or `or` and group them with brackets (`(#garden or #home) compost`); a line under the box says how Jet reads the whole search. Jet suggests keys and values as you type, and offers a fix when a key or a date is misspelt. Tap **Ctrl** on its own in the window for help with all of it, beside your results; a tip under the list says what the piece at the caret does when you pause.
 
 ![Filters becoming chips, with autocomplete](https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/media/readme/autocomplete.webp)
 
@@ -168,9 +168,9 @@ The first time, Jet builds its index in the background (seconds for a few hundre
 | Ctrl/Cmd + Shift + ↓ | jump to the files found |
 | Ctrl/Cmd + L | files in their own block, or in one list with the notes |
 | Ctrl/Cmd + G | next hit in the preview |
-| Tab | accept a suggested scope, or make an either-or chip of `a or b` |
+| Tab | accept a suggested scope or a fix, or write the brackets for `a or b` |
 | a tap of Ctrl | help for the search syntax, beside the results |
-| Esc | clear the text, then the scope and filters, then close |
+| Esc | clear the text and its filters, then the scope, then close |
 
 Every key inside Jet's window can be changed in the settings. The [guide](https://github.com/eknowledger/jet-search/blob/main/docs/guide.md#keys-and-actions) has the full list.
 

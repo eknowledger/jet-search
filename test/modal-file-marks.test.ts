@@ -56,6 +56,7 @@ const setup = () => {
 		act: () => false,
 		filters: {
 			find: (t) => findFilters(t, () => true),
+			known: () => true,
 			values: () => [],
 			tags: () => [],
 			keys: () => [],

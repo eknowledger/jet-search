@@ -138,6 +138,32 @@ That trade was accepted: opening happens once per search, the keys many times.
 - **Memory:** the kept box holds 0.02 MB of heap, 7 DOM nodes and 32 listeners.
 - **Not measured** with Files on, or at 10,000 notes. In the first three sessions the machine was also busy with other work (load 15), in both builds alike.
 
+### Filters in place
+
+The box reads its own text on every edit and draws the filters as chips where they were typed, with the line under it. It was measured against the box before it (the editor of the section above), in the same kind of paired runs on 24 December 2026: the demo vault, 16 sessions in a fresh Obsidian, both builds in every session in alternating order, real keys. *The key's task* runs from the key to the end of the frame drawn after it; *on screen* until the list is drawn.
+
+| Measure (ms, mean of the sessions) | Before | In place | Change | t |
+|---|---:|---:|---:|---:|
+| Opening, the command | 14.0 | 14.0 | −0.0 | −0.1 |
+| Opening, first frame | 21.0 | 21.0 | +0.1 | +0.3 |
+| Typing words, the key's task | 8.6 | 8.7 | +0.1 | +0.7 |
+| Typing words, on screen | 26.3 | 26.1 | −0.2 | −0.6 |
+| Typing filters that become chips, the key's task | 9.7 | 8.8 | −0.9 | −12.4 |
+| Typing filters that become chips, on screen | 20.2 | 13.5 | −6.6 | −46.2 |
+| Typing `or` between words (the same search on both), the key's task | 8.0 | 8.2 | +0.2 | +2.7 |
+| Typing `or` between words (the same search on both), on screen | 25.4 | 25.4 | +0.0 | +0.1 |
+| Typing filters joined by `or`, in brackets, on screen, 95th percentile | 25.7 | 33.8 | +8.0 | +12.3 |
+| Pasting a search, on screen | 28.6 | 28.7 | +0.1 | +0.5 |
+| ⇥ on a scope's name, on screen | 9.0 | 9.3 | +0.3 | +2.8 |
+
+- **Typing is as fast as before, and filters faster.** While a piece is being typed nothing is asked again (the input searched each of its letters as words), and a filter typed alone after a search lets that search go instead of drawing the recent notes again.
+- **What keeps a key cheap:**
+  - the chips and marks move with the text when an edit leaves them as they were, and the tint of the piece being typed grows with it, so nothing is drawn again;
+  - the line under the box is written in place and laid out and painted on its own;
+  - the box keeps its reader between openings;
+  - the host makes its filters once, and each key's label is written once.
+- **Filters joined by `or` now run as what they say**, so `#recipe or #journal pasta` is a different and larger search than the input ran, where `or` was a word: its slowest keys take more to reach the screen. The same search on both (`or` between words) reaches the screen as fast; its key's task, like ⇥ on a scope's name, takes 0.2–0.3 ms more.
+
 ## Quality: is the right note on top?
 
 Speed is only useful if the right note is there. Two sets of searches were run on the demo vault (239 notes). A search is **found** when the right note is in the top 3.

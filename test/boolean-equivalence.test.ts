@@ -8,9 +8,9 @@ import { fieldsFromMarkdown, type NoteInput } from "../src/engine/fields";
 import { type Hit, JetEngine } from "../src/engine/jet-engine";
 import { parseQuery, slotCount, withEitherPaths } from "../src/engine/query";
 import { hasWords, narrows, wireChips } from "../src/filters/either";
-import type { Filter } from "../src/filters/filter";
+import { choiceFilters, choiceWords, type Filter } from "../src/filters/filter";
 import { chipWire, type NoteLookups } from "../src/query/chip-notes";
-import { hostPlan, type HostQuery } from "../src/query/host-query";
+import { eitherOf, hostPlan, type HostQuery } from "../src/query/host-query";
 import type { Node } from "../src/query/types";
 import { unionOf } from "../src/scopes/where";
 import { read } from "./query-fixture";
@@ -47,7 +47,11 @@ const intersect = (sets: ReadonlyArray<ReadonlySet<string>>): ReadonlySet<string
 const today = (e: JetEngine, look: NoteLookups, text: string, filters: readonly Filter[]): Hit[] => {
 	const notes = (f: Filter): ReadonlySet<string> =>
 		f.kind === "either"
-			? new Set(f.choices.flatMap((c) => ("filter" in c ? [...look.notes(c.filter)] : [])))
+			? new Set(
+					f.choices.flatMap((c) =>
+						choiceWords(c) ? [] : [...(intersect(choiceFilters(c).map(look.notes)) ?? [])],
+					),
+				)
 			: look.notes(f);
 	const narrowed = intersect(filters.filter(narrows).map(notes));
 	const { q, sets } = withEitherPaths(parseQuery(text), wireChips(filters.filter(hasWords), notes));
@@ -196,5 +200,52 @@ describe("random searches through the engine", () => {
 		}
 		expect(bad).toEqual([]);
 		expect(ran).toBeGreaterThan(300);
+	});
+});
+
+const WORD_ATOMS = [...WORDS, "#home", "#cobalt"];
+const exprNoScopes = (next: () => number, depth: number): string => {
+	if (depth <= 0 || next() < 0.35) return WORD_ATOMS[Math.floor(next() * WORD_ATOMS.length)] as string;
+	const n = 2 + Math.floor(next() * 2);
+	const parts = Array.from({ length: n }, () => exprNoScopes(next, depth - 1));
+	return `(${parts.reduce((a, b) => `${a}${[" or ", " and ", " "][Math.floor(next() * 3)] as string}${b}`)})`;
+};
+
+describe("the window's search: the chips as the host's either-or filters", () => {
+	it("find the same notes, in the same order, as full boolean search", () => {
+		const next = rng(0xb0c5);
+		const bad: string[] = [];
+		let ran = 0;
+		for (let v = 0; v < 4; v++) {
+			const samples = randomSamples(next);
+			const e = build(samples);
+			const look = lookups(samples);
+			for (let k = 0; k < 60; k++) {
+				const text = exprNoScopes(next, 3);
+				const p = hostPlan(read(text));
+				if (p.t !== "query") continue;
+				const chips = p.query.chips.map(eitherOf);
+				if (chips.some((c) => !c)) {
+					bad.push(`${text}: a chip not mapped`);
+					continue;
+				}
+				const filters = [...p.query.filters, ...(chips as Filter[])];
+				const via = today(e, look, p.query.text, filters).map((h) => h.path);
+				const want = boolean(e, look, p.query).hits.map((h) => h.path);
+				if (JSON.stringify(via) !== JSON.stringify(want))
+					bad.push(`${text}: ${via.join(" ")} | ${want.join(" ")}`);
+				ran++;
+			}
+		}
+		expect(bad).toEqual([]);
+		expect(ran).toBeGreaterThan(150);
+	});
+
+	it("a choice of filters with words is one choice of them all", () => {
+		const p = hostPlan(read("(#home tiles) or #cobalt"));
+		if (p.t !== "query") throw new Error(p.t);
+		expect(p.query.chips.map(eitherOf)).toEqual([
+			{ kind: "either", choices: [{ all: [home], words: "tiles" }, { filter: cobalt }] },
+		]);
 	});
 });

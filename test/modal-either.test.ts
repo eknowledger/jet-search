@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App, type Scope } from "obsidian";
-import { type Filter, filterText, findFilters } from "../src/filters/filter";
+import { type Filter, findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
-import { edit, layOut } from "./box";
+import { edit } from "./box";
 
 const PROJECTS: ScopeView = { id: "projects", name: "Projects", kind: "", members: 34 };
 /** "Projects" anywhere in the text is a scope's name. */
@@ -38,7 +38,8 @@ const fakeHost = (over: Partial<ModalHost> = {}) => {
 		},
 		open: () => {},
 		hints: () => [["↵", "Open"]],
-		closed: (t, _o, _s, f = []) => closed.push([...f.map(filterText), t].join(" ")),
+		// What the box held: its filters are in its text.
+		closed: (t) => closed.push(t),
 		previewOn: () => false,
 		setPreviewOn: () => {},
 		scopes: {
@@ -55,6 +56,7 @@ const fakeHost = (over: Partial<ModalHost> = {}) => {
 			complete: () => null,
 			fix: () => null,
 			preview: () => [],
+			known,
 		},
 		...over,
 	};
@@ -67,9 +69,18 @@ const type = (m: JetModal, text: string) => {
 	edit(m, text);
 };
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
-const chips = (): string[] => [...document.querySelectorAll(".jet-fchip")].map((c) => c.textContent ?? "");
-const hint = (): string => ($(".jet-ihint")?.hasClass("is-hidden") ? "" : ($(".jet-ihint")?.textContent ?? ""));
-const tints = (): number => document.querySelectorAll(".jet-tint:not(.is-hidden)").length;
+/** The chips in the box's text, as read out. */
+const chips = (): string[] =>
+	[...document.querySelectorAll(".jet-q .jet-ichip")].map((c) => c.getAttribute("aria-label") ?? "");
+/** The marks in the box: joiners that join, dotted ones, brackets. */
+const marks = (cls: string): string[] =>
+	[...document.querySelectorAll(`.jet-q .${cls}`)].map((c) => c.textContent ?? "");
+/** Each character typed at the caret, as keys come. */
+const keys = (m: JetModal, text: string) => {
+	for (const ch of text) m.box.view.dispatch(m.box.view.state.replaceSelection(ch), { userEvent: "input.type" });
+};
+const pasted = (m: JetModal, text: string) =>
+	m.box.view.dispatch(m.box.view.state.replaceSelection(text), { userEvent: "input.paste" });
 const open = (over: Partial<ModalHost> = {}) => {
 	const h = fakeHost(over);
 	const m = new JetModal(new App() as never, h.host);
@@ -77,133 +88,134 @@ const open = (over: Partial<ModalHost> = {}) => {
 	return { m, ...h };
 };
 
-describe("either-or chips in the box", () => {
+describe("or, and and brackets in the box", () => {
 	afterEach(() => document.body.replaceChildren());
+	const tag = (t: string): Filter => ({ kind: "tag", tag: t });
 
-	it("tints or and offers the choices once the next word starts; nothing changes without ⇥", () => {
-		const { m, lists } = open();
-		type(m, "kitchen invoice or");
-		expect(hint()).toBe("");
-		expect(tints()).toBe(0);
-		type(m, "kitchen invoice or rec");
-		expect(hint()).toBe("⇥Either invoice or rec");
-		expect(tints()).toBe(1);
-		// Over the `or` where it is drawn (16 characters in), 3 px wider each side.
-		layOut(m);
-		const tint = document.querySelector<HTMLElement>(".jet-tint:not(.is-hidden)");
-		expect([tint?.style.left, tint?.style.width]).toEqual([`${20 + 9 * 16 - 3}px`, `${9 * 2 + 6}px`]);
-		expect(lists.at(-1)).toEqual({ text: "kitchen invoice or rec", filters: [] });
-	});
-
-	it("⇥ makes the choices one chip; the rest stays text and still means and", () => {
+	it("between plain words, or is dotted and searched as a word; ⇥ writes brackets and it joins", () => {
 		const { m, lists } = open();
 		type(m, "kitchen invoice or receipt");
+		expect(marks("jet-q-offer")).toEqual(["or"]);
+		expect(lists.at(-1)).toEqual({ text: "kitchen invoice or receipt", filters: [] });
 		press(m, "Tab");
-		expect(chips()).toEqual(["invoiceorreceipt"]);
-		expect(m.box.text).toBe("kitchen");
-		expect(lists.at(-1)?.filters).toEqual([
-			{ kind: "either", choices: [{ text: "invoice" }, { text: "receipt" }] },
-		]);
-		expect(hint()).toBe("");
-		// A chip of words is not a filter: the header does not count it.
-		expect($(".jet-list")?.textContent).not.toContain("filter");
-	});
-
-	it("counts a chip with a filter among its choices as a filter in the header", () => {
-		const { m } = open();
-		type(m, "#home or budget");
-		press(m, "Tab");
-		expect($(".jet-list")?.textContent).toContain("1 filter");
-	});
-
-	it("makes every chip of the text with one ⇥, the hint naming the last and the count of the others", () => {
-		const { m } = open();
-		type(m, "invoice or receipt kitchen or bathroom");
-		expect(hint()).toBe("⇥Either kitchen or bathroom (+1)");
-		expect(tints()).toBe(2);
-		press(m, "Tab");
-		expect(chips()).toEqual(["invoiceorreceipt", "kitchenorbathroom"]);
-		expect(m.box.text).toBe("");
-	});
-
-	it("adds the words after a leading or to the chip before them", () => {
-		const { m } = open();
-		type(m, "invoice or receipt");
-		press(m, "Tab");
-		type(m, "or tax");
-		expect(hint()).toBe("⇥Add tax as another choice");
-		press(m, "Tab");
-		expect(chips()).toEqual(["invoiceorreceiptortax"]);
-	});
-
-	it("keeps finished filters around or as text until ⇥, searched as filters meanwhile", () => {
-		const { m, lists } = open();
-		type(m, "#garden or #home budget");
-		expect(chips()).toEqual([]);
+		expect(m.box.text).toBe("(kitchen invoice or receipt)");
+		expect(marks("jet-q-join")).toEqual(["or"]);
+		expect(marks("jet-q-br")).toEqual(["(", ")"]);
 		expect(lists.at(-1)).toEqual({
-			text: "or budget",
+			text: "",
+			filters: [{ kind: "either", choices: [{ text: "kitchen invoice" }, { text: "receipt" }] }],
+		});
+	});
+
+	it("beside a filter, or joins at once: and binds closer than or", () => {
+		const { m, lists } = open();
+		type(m, "#garden or invoice status:draft ");
+		expect(marks("jet-q-join")).toEqual(["or"]);
+		expect(chips()).toEqual(["tagged #garden", "status draft"]);
+		expect(lists.at(-1)).toEqual({
+			text: "",
 			filters: [
-				{ kind: "tag", tag: "#garden" },
-				{ kind: "tag", tag: "#home" },
+				{
+					kind: "either",
+					choices: [
+						{ filter: tag("#garden") },
+						{ all: [{ kind: "prop", key: "status", value: "draft" }], words: "invoice" },
+					],
+				},
 			],
 		});
-		press(m, "Tab");
-		expect(chips()).toEqual(["tag#gardenortag#home"]);
-		expect(m.box.text).toBe("budget");
 	});
 
-	it("an or typed after a filter chip offers the chip and the new term as choices", () => {
-		const { m } = open();
-		type(m, "#garden ");
-		expect(chips()).toEqual(["tag#garden"]);
-		type(m, "or #home");
-		expect(hint()).toBe("⇥Either tag #garden or #home");
-		press(m, "Tab");
-		expect(chips()).toEqual(["tag#gardenortag#home"]);
-	});
-
-	it("wins over a scope's name in the text; without the or, the scope is offered again", () => {
-		const { m } = open();
-		type(m, "invoice or Projects");
-		expect(hint()).toBe("⇥Either invoice or Projects");
-		expect($(".jet-ban")?.isConnected ?? false).toBe(false);
-		type(m, "invoice Projects");
-		expect($(".jet-ban")?.textContent).toContain("Search in Projects");
-	});
-
-	it("makes no offer while searching by meaning", () => {
-		const { m } = open({
-			meaning: { available: () => true, questions: () => "meaning" },
+	it("brackets group: words beside them rank, the choices inside must be there", () => {
+		const { m, lists } = open();
+		type(m, "kitchen (invoice or receipt)");
+		expect(lists.at(-1)).toEqual({
+			text: "kitchen ",
+			filters: [{ kind: "either", choices: [{ text: "invoice" }, { text: "receipt" }] }],
 		});
-		type(m, "how do I file an invoice or a receipt?");
-		expect(hint()).toBe("");
 	});
 
-	it("⌫ at the start selects the chip, a second removes it; its × removes it too", () => {
+	it("a joiner with nothing on one side is still being typed, and the search leaves it out", () => {
+		const { m, lists } = open();
+		type(m, "#garden or ");
+		expect(lists.at(-1)).toEqual({ text: "", filters: [tag("#garden")] });
+		expect(marks("jet-q-join")).toEqual([]);
+	});
+
+	it("⌫ right after a chip selects it, a second turns it back into its text; moving on makes it a chip again", () => {
 		const { m } = open();
-		type(m, "invoice or receipt");
-		press(m, "Tab");
-		m.box.select(0);
+		type(m, "#garden tiles");
+		m.box.select(7);
 		press(m, "Backspace");
-		expect($(".jet-fchip")?.hasClass("is-selected")).toBe(true);
+		expect($(".jet-q .jet-ichip.is-selected")).not.toBeNull();
 		press(m, "Backspace");
 		expect(chips()).toEqual([]);
-		type(m, "a or b");
-		press(m, "Tab");
-		$(".jet-fchip .jet-chx")?.click();
-		expect(chips()).toEqual([]);
+		expect([m.box.text, m.box.from]).toEqual(["#garden tiles", 7]);
+		m.box.view.dispatch({ selection: { anchor: 13 }, userEvent: "select" });
+		expect(chips()).toEqual(["tagged #garden"]);
 	});
 
-	it("is remembered as typed in parentheses, and a recent search gets its chip back", () => {
+	it("⌫ one space past a chip selects it too; ⌘⌫ on a selected chip takes it out with its joiner", () => {
+		const { m, lists } = open();
+		type(m, "tiles or #garden ");
+		press(m, "Backspace");
+		expect($(".jet-q .jet-ichip.is-selected")).not.toBeNull();
+		press(m, "Backspace", ["Mod"]);
+		expect(m.box.text).toBe("tiles ");
+		expect(lists.at(-1)).toEqual({ text: "tiles ", filters: [] });
+	});
+
+	it("Esc lets a selected chip go first", () => {
 		const { m, closed } = open();
-		type(m, "kitchen invoice or receipt");
-		press(m, "Tab");
+		type(m, "#garden ");
+		press(m, "Backspace");
+		press(m, "Escape");
+		expect($(".jet-q .jet-ichip.is-selected")).toBeNull();
+		expect(m.box.text).toBe("#garden ");
+		expect(closed).toEqual([]);
+	});
+
+	it("is remembered as written, and a recent search gets the same chips back", () => {
+		const { m, closed } = open();
+		type(m, "kitchen (invoice or receipt) #garden ");
 		m.close();
-		expect(closed).toEqual(["(invoice or receipt) kitchen"]);
+		expect(closed).toEqual(["kitchen (invoice or receipt) #garden "]);
 		document.body.replaceChildren();
-		const again = new JetModal(new App() as never, fakeHost().host, "(invoice or receipt) kitchen");
+		const h = fakeHost();
+		const again = new JetModal(new App() as never, h.host, "kitchen (invoice or receipt) #garden ");
 		again.open();
-		expect(chips()).toEqual(["invoiceorreceipt"]);
-		expect(again.box.text).toBe("kitchen");
+		expect(chips()).toEqual(["tagged #garden"]);
+		expect(h.lists.at(-1)?.filters).toEqual([
+			tag("#garden"),
+			{ kind: "either", choices: [{ text: "invoice" }, { text: "receipt" }] },
+		]);
+	});
+
+	it("typed key by key, pasted, or written whole: the same chips and the same search", () => {
+		const searches = [
+			"kitchen #garden or invoice ",
+			"(#garden or tiles) and status:draft grout ",
+			"status:draft or (invoice receipt) ",
+			"bread or butter ",
+			"#garden (a or b) c ",
+		];
+		for (const text of searches) {
+			const ways = [
+				(m: JetModal) => keys(m, text),
+				(m: JetModal) => pasted(m, text),
+				(m: JetModal) => type(m, text),
+			];
+			const seen = ways.map((enter) => {
+				const o = open();
+				enter(o.m);
+				// Moving on finishes the last piece, as typing does once you leave it.
+				o.m.box.view.dispatch({ selection: { anchor: 0 }, userEvent: "select" });
+				o.m.box.view.dispatch({ selection: { anchor: text.length }, userEvent: "select" });
+				const got = JSON.stringify({ chips: chips(), search: o.lists.at(-1) });
+				document.body.replaceChildren();
+				return got;
+			});
+			expect(new Set(seen).size, text).toBe(1);
+		}
 	});
 });

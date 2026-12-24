@@ -389,7 +389,9 @@ describe("the window, typed, pasted and recalled", () => {
 		);
 		if (recall) {
 			const [first, ...also] = recall.ids.map((id) => ({ id, name: NAMES[id] ?? id, kind: "", members: 0 }));
-			host.closed(recall.words, true, first, recall.filters ?? [], also, recall.join);
+			// As the window closes it: the box's text, its filters written in it.
+			const tags = (recall.filters ?? []).map((f) => (f.kind === "tag" ? `${f.tag} ` : "")).join("");
+			host.closed(`${tags}${recall.words}`, true, first, recall.filters ?? [], also, recall.join);
 		}
 		const m = new JetModal(new App() as never, host, "");
 		m.open();

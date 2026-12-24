@@ -189,6 +189,7 @@ describe("sort, with only an unfinished filter in the box", () => {
 			},
 			filters: {
 				find: (t) => findFilters(t, () => true),
+				known: () => true,
 				values: () => [],
 				tags: () => [],
 				keys: () => [],
@@ -257,7 +258,7 @@ describe("sort, with only an unfinished filter in the box", () => {
 	it("a filter chip and an unfinished one: a new sort asks the host again, in that order", () => {
 		const { m, type, lists } = setup();
 		type("status:draft ");
-		type("tag:wal");
+		type("status:draft tag:wal");
 		const asked = lists.length;
 		(m.scope as unknown as { press(k: string, m: unknown[]): boolean }).press("s", ["Mod", "Shift"] as Parameters<
 			Scope["register"]
@@ -278,13 +279,13 @@ describe("sort, with only an unfinished filter in the box", () => {
 		expect(hints()).toContain("Explain");
 	});
 
-	it("explains the filters the list ran with, those still held as text for the or offer too", async () => {
+	it("explains the search the list ran with: or between filters joins them in one either-or filter", async () => {
 		const { m, type, lists, asked } = setup();
 		type("#garden or #home budget");
-		expect(lists.at(-1)?.slice(0, 2)).toEqual(["or budget", ["tag", "tag"]]);
+		expect(lists.at(-1)?.slice(0, 2)).toEqual(["", ["either"]]);
 		press(m, "e", ["Mod", "Shift"]);
 		await new Promise((r) => setTimeout(r, 30));
-		expect(asked.at(-1)).toMatchObject({ text: "or budget", filters: 2 });
+		expect(asked.at(-1)).toMatchObject({ text: "", filters: 1 });
 	});
 
 	it("a word typed is a search: sorted as chosen", () => {

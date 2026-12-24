@@ -34,7 +34,7 @@ Select text in a note, then Shift Shift: Jet opens searching for it.
 ![Open with the selected text](media/open-selection.webp)
 
 ### Esc, step by step
-**Esc** clears the text, then removes the scope or filters, then closes Jet.
+**Esc** clears the text (the filters in it too), then removes the scope, then closes Jet.
 
 ![Esc clears, then removes the scope, then closes](media/esc.webp)
 
@@ -98,25 +98,31 @@ A minus leaves notes with that word out: `tomatoes -cherokee`.
 
 ![Leave words out](media/exclude.webp)
 
-### Either of two words
-Type `or` between two words: Jet tints it and offers **Tab Either invoice or receipt** at the right of the box.
-**Tab** makes them one chip, *invoice or receipt*; the rest of the text stays and still means and, so
-`kitchen invoice or receipt` and Tab finds the kitchen notes with an invoice or a receipt. Without Tab nothing
-changes: `or` is searched as a word, whatever its case.
+### Either, or both: `or` and `and`
+`or` and `and` join what is on either side of them, where you type them. A joiner that joins is tinted, and the
+line under the box reads the whole search: `(#garden or #home) compost` is *Only (tagged #garden or tagged
+#home) · ranked by compost*.
 
-- A choice can be a word, a phrase in quotes or a finished filter, mixed freely: `"floor tiles" or countertop`,
-  `#garden or #home`, `status:draft or status:review`, `#home or budget`.
-- `a or b or c` makes one chip of three. Right after a chip, `or tax` offers *Add tax as another choice*.
-- `invoice or receipt kitchen or bathroom` makes two chips with one Tab; the chips are joined by and.
-- A note with more of the choices comes first. With a filter among the choices, the notes with the word come
-  first, then the notes that only pass the filter; a chip alone lists those by last edit.
-- Typos and other forms of a word count inside each choice. Names, files and the explanation take the chips
-  too; search by meaning reads a chip's words as plain text and offers no chip.
-- **Backspace** at the start of the box selects the chip, a second removes it; so does its ×. Recent searches
-  keep their chips.
-- No offer for `or` with nothing on one side, a left-out word (`-draft or old`), the same word twice, or `or`
-  inside quotes; `and` between words is a word, as a space already means and. `or` between two scope names joins
-  the scopes instead (see [Several scopes in one search](#several-scopes-in-one-search)).
+![or and and, where you type them](media/join.webp)
+
+- Beside a filter or brackets they join at once: `#garden or #home`, `status:draft or edited:2025`.
+- Between words alone, `or` stays a word, underlined with dots, so *to be or not to be* is searched as it is.
+  **Tab** writes brackets around the search, and then it joins: `kitchen invoice or receipt` becomes
+  `(kitchen invoice or receipt)`. The line says what Tab would make first.
+- `and` goes before `or`, as in logic, and a space is `and`: `kitchen edited:2025 or created:2024` is
+  *(kitchen and edited 2025) or created 2024*. Brackets group: `kitchen (invoice or receipt)`.
+- Words at the top only rank the notes; words inside brackets or on one side of `or` must be there.
+- A scope's name inside brackets, or on one side of an `or` that joins (`#home or health`), is a word there: **Tab**
+  and Auto leave it as typed. Beside brackets it is offered as anywhere else: in `health (invoice or receipt)`,
+  **Tab** makes *health* the scope.
+- A choice can be words, a phrase in quotes, a filter, or several of them: `"floor tiles" or countertop`,
+  `#home or budget`.
+- `or` or `and` with nothing after it yet is left out while you type; inside quotes it is a word.
+- A `(` still open reads to the end of the search while you type. A `)` that closes no `(` is said on the line
+  under the box and left out: the rest is searched as it reads.
+- The *Either A or B* chip is gone: the joiners stay in the text as you typed them, so a search reads the same
+  typed, pasted or chosen again from the recent searches. `or` between two scope names joins the scopes (see
+  [Several scopes in one search](#several-scopes-in-one-search)).
 
 ### Headings and tags count more
 A word in a note's name, headings or tags weighs more than the same word in its text.
@@ -142,17 +148,45 @@ Arabic and Hebrew show right to left: `شوربة`.
 
 ## Filters and properties
 
-Type a filter and a space: it becomes a chip. Chips combine with each other and with text. `or` between two
-filters (`#garden or #home`) offers one chip that keeps the notes of either ([Either of two words](#either-of-two-words)).
+Type a filter and a space: it becomes a chip where you typed it, and the words around it stay. Chips combine with
+each other and with words, joined by a space (and), `and` or `or` ([Either, or both](#either-or-both-or-and-and)).
 
 | Filter | Keeps |
 |---|---|
 | `#tag`, `#parent/child` | notes with the tag (a parent tag keeps its children) |
 | `key:value` | a property: `type:book`, `status:active`, `rating:5` |
 | `path:Folder` | notes in a folder |
-| `edited:7d`, `created:30d` | notes changed or made in that time (`d`, `w`, `m`, `y`) |
+| `edited:7d`, `created:30d` | notes changed or made in that time (`d`, `w`, `m`, `y`), or around a date ([Dates](#dates)) |
 | `links:[[Note]]`, `has:links` | notes that link to a note, or have links |
 | Title only (Ctrl / ⌘ + F) | names only, not the text |
+
+### Chips in the box
+A filter is a chip once it is finished: a space after it, the caret moved away, **Enter**, or another window
+taking the focus. While you type it, it is tinted and not searched yet; the list stays as it was. With nothing
+else in the box, the line under it says *Typing a filter…* and the list waits for it.
+
+- **← →** step over a chip as one character, **Shift** selects across it, and **Alt / ⌥** or **Ctrl / ⌘**
+  move by word or to either end.
+- **Backspace** right after a chip, or one space past it, selects it; a second **Backspace** turns it back
+  into its text, to edit. **Ctrl / ⌘ + Backspace** on a selected chip, or its ×, removes it with the `and`
+  or `or` that joined it, so what is left still reads.
+- **Ctrl / ⌘ + Z** undoes a run of typing at a time, or of **Backspace**, as a text field does; a pause or a
+  caret move starts the next. Each change Jet writes is a step of its own: a value taken from the list, a fix,
+  the bar, a chip's ×, Clear, a recent search. A scope made from the text still starts undo again.
+- Copying gives the text as written (`edited:past 3 weeks`), so pasting makes the same chips.
+- **Enter** finishes the filter you are typing, then opens the first result of the search with it (with the
+  value list open, it takes the value, as before).
+
+![Backspace selects a chip, again turns it back into its text](media/chip-keys.webp)
+
+### The line under the box
+Under the box, one line says how Jet reads the search: *Only* what a note must have, then *ranked by* the
+words that only rank. On its right, what **Tab** would do: fix a date or a key, or write the brackets for an
+`or` between words. Settings → Results → Filters → *Search box readout* picks how it says it: **Icons** (the
+default, the chips' own icons), **Text** (in words, and the chips with them), or **None** (no reading; the
+key on the right stays). The line keeps its height when it has nothing to say, so the list never moves.
+
+![The line under the box](media/readout.webp)
 
 ### Tags
 ![Tags as chips](media/tags.webp)
@@ -166,18 +200,35 @@ filters (`#garden or #home`) offers one chip that keeps the notes of either ([Ei
 ### Links
 ![Notes that link to a note](media/links.webp)
 
+### Dates
+`edited:` and `created:` take a time back (`5w`, `5 weeks`, `past week`, `last 5 weeks`), a day, month or year
+(`2026-03-14`, `2026-03`, `2026`, `today`, `this month`), a bound (`before 2026-03`, `after last week`,
+`over 3 months ago`, `since 2026-01`, `up to 2026-03`, `<2026`, `>2026-01`) or a range (`2026-01..2026-03`,
+`between 2026-01 and 2026-03`). `date` takes a bound, by the note's `date` property (else the day it was made):
+`date after 2024`, `date over 2023`, `date<2026-01-01`, and with a colon too: `date:past 3 weeks`,
+`date:up to 2024`. Spaces after a key's colon change nothing: `edited: past 3 weeks` is `edited:past 3 weeks`.
+
+A date whose words may still go on (`past `, `between 14 Jan `) waits for the rest, with no chip yet. A date Jet
+cannot read is underlined in red once it is finished, and the line says so; meanwhile it is searched as plain
+text, as a value that reads as no filter always is.
+When it is close to a form that reads, the line under the box offers it and **Tab** writes it: `past 2024`
+becomes `after 2024`, `from 2024` `since 2024`, `until 2024` `up to 2024`, `older than 3 months`
+`over 3 months ago`, `in 2025` `2025`.
+
 ### Autocomplete keys and values
 Type a key and a colon: Jet lists its values, with how many notes have each. ↓ and **Tab** take one.
 
 ![Autocomplete](media/autocomplete.webp)
 
 ### Fix-it for a misspelt key
-`stauts:done` asks "Did you mean status:?" and shows what the fix would find; **Tab** fixes it.
+`stauts:done` is underlined, the line under the box offers *Fix to status:*, and the list shows what the fix
+would find; **Tab** fixes it.
 
 ![Fix-it](media/fix-it.webp)
 
 ### Title only
-**Ctrl / ⌘ + F** opens the filters bar; *Title only* searches names alone.
+**Ctrl / ⌘ + F** opens the filters bar; *Title only* searches names alone. What the bar adds or takes away is
+written in the box, as if you had typed it.
 
 ![Title only](media/title-only.webp)
 

@@ -1,6 +1,29 @@
-import { history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import {
-	Annotation,
+	cursorCharLeft,
+	cursorCharRight,
+	cursorGroupLeft,
+	cursorGroupRight,
+	cursorLineBoundaryBackward,
+	cursorLineBoundaryForward,
+	cursorLineBoundaryLeft,
+	cursorLineBoundaryRight,
+	history,
+	isolateHistory,
+	historyKeymap,
+	redo,
+	redoDepth,
+	selectCharLeft,
+	selectCharRight,
+	selectGroupLeft,
+	selectGroupRight,
+	selectLineBoundaryBackward,
+	selectLineBoundaryForward,
+	selectLineBoundaryLeft,
+	selectLineBoundaryRight,
+	undo,
+	undoDepth,
+} from "@codemirror/commands";
+import {
 	type ChangeSpec,
 	Compartment,
 	EditorState,
@@ -9,7 +32,12 @@ import {
 	StateField,
 	Transaction,
 } from "@codemirror/state";
-import { EditorView, keymap, placeholder } from "@codemirror/view";
+import { EditorView, type KeyBinding, keymap, placeholder } from "@codemirror/view";
+import { type ReaderContext, readSearch } from "../query/read";
+import type { Read } from "../query/types";
+import { boxChips, type ChipFace, chipSelection, face, pinned, selectChip, setFace, setPinned } from "./box-chips";
+import type { Edit } from "../query/edit";
+import { byJet, finishPiece, reading, setReader, typeAt, written } from "./box-read";
 
 /** What the window hears from the box. */
 export type BoxEvents = {
@@ -19,6 +47,8 @@ export type BoxEvents = {
 	moved(): void;
 	/** A click in the box. */
 	clicked(): void;
+	/** × pressed on the chip of the piece that starts at `from`. */
+	removeAt(from: number): void;
 	/** A key reached the box: a key the window's own keys took never does. */
 	keydown(e: KeyboardEvent): void;
 	/** The text scrolled sideways (a search longer than the box). */
@@ -35,9 +65,6 @@ export type BoxOptions = {
 /** A place in the box, from the left edge of the box's parent. */
 export type Span = { left: number; width: number };
 
-/** Text the window wrote, as a script sets an input's value: no edit is heard, and undo starts again from it. */
-const written = Annotation.define<true>();
-
 /** The row the list has selected, which the box names for screen readers (null: none). */
 const setActive = StateEffect.define<string | null>();
 const active = StateField.define<string | null>({
@@ -50,6 +77,28 @@ const active = StateField.define<string | null>({
 
 /** Undo and redo only: the history's other keys (the selection's undo) were never the box's. */
 const undoKeys = historyKeymap.filter((b) => b.run === undo || b.run === redo);
+
+/**
+ * The keys that move the caret, as the editor's own: the page's caret cannot step over a chip (its text is not
+ * editable), the editor's skips it as one character. ← → by letter, ⌥ by word (Ctrl off a Mac), ⌘ or Home/End to
+ * either end; ⇧ selects. ↑ ↓ stay the list's.
+ */
+const motionKeys: KeyBinding[] = [
+	{ key: "ArrowLeft", run: cursorCharLeft, shift: selectCharLeft, preventDefault: true },
+	{ key: "ArrowRight", run: cursorCharRight, shift: selectCharRight, preventDefault: true },
+	{ key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: cursorGroupLeft, shift: selectGroupLeft, preventDefault: true },
+	{
+		key: "Mod-ArrowRight",
+		mac: "Alt-ArrowRight",
+		run: cursorGroupRight,
+		shift: selectGroupRight,
+		preventDefault: true,
+	},
+	{ mac: "Cmd-ArrowLeft", run: cursorLineBoundaryLeft, shift: selectLineBoundaryLeft, preventDefault: true },
+	{ mac: "Cmd-ArrowRight", run: cursorLineBoundaryRight, shift: selectLineBoundaryRight, preventDefault: true },
+	{ key: "Home", run: cursorLineBoundaryBackward, shift: selectLineBoundaryBackward, preventDefault: true },
+	{ key: "End", run: cursorLineBoundaryForward, shift: selectLineBoundaryForward, preventDefault: true },
+];
 
 /** The text a line break would leave in a one-line box. */
 export const flatten = (text: string): string => text.replace(/[\r\n]+$/u, "").replace(/\r\n|[\r\n]/gu, " ");
@@ -86,10 +135,41 @@ const oneLine = EditorState.transactionFilter.of((tr) => {
 });
 
 /**
- * Undo by edit, as the input in this window did: each key typed, each ⌫ or ⌥⌫, each paste is a step of its
- * own (an input method's composing stays one step).
+ * What an edit did to the text: put some in, took some out, or both. The page labels every change it makes as
+ * typing (`input.type`), ⌫ and ⌥⌫ too, so the change itself says which it was.
  */
-const undoSteps = (): Extension => history({ joinToEvent: () => false });
+type Shape = "insert" | "delete" | "replace";
+const shapeOf = (tr: Transaction): Shape => {
+	let ins = false;
+	let del = false;
+	tr.changes.iterChanges((fromA, toA, _fromB, _toB, text) => {
+		if (toA > fromA) del = true;
+		if (text.length) ins = true;
+	});
+	return ins && del ? "replace" : ins ? "insert" : "delete";
+};
+
+/** What your last typing or deleting did (null after a paste, a drop or the window's edit): a run of the same is one undo step. */
+const lastEdit = StateField.define<Shape | null>({
+	create: () => null,
+	update: (v, tr) =>
+		tr.docChanged ? (tr.isUserEvent("input.type") || tr.isUserEvent("delete") ? shapeOf(tr) : null) : v,
+});
+
+/**
+ * Undo as in a text field: a run of typing is one step, and so is a run of ⌫ and ⌥⌫, until a pause, a caret
+ * move or an edit of another kind starts the next; typing over a selection, a paste, and each edit the window
+ * makes, is a step of its own. An input method's composing joins as the editor joins it.
+ */
+const undoSteps = (): Extension => [
+	lastEdit,
+	history({
+		joinToEvent: (tr, adjacent) => {
+			const shape = shapeOf(tr);
+			return adjacent && shape !== "replace" && tr.startState.field(lastEdit, false) === shape;
+		},
+	}),
+];
 
 /**
  * Where the text an undo brought back is, when it only brought text back (undoing a deletion), else null. The
@@ -115,6 +195,7 @@ const nobody: BoxEvents = {
 	edited: () => {},
 	moved: () => {},
 	clicked: () => {},
+	removeAt: () => {},
 	keydown: () => {},
 	scrolled: () => {},
 };
@@ -137,9 +218,11 @@ export class SearchBox {
 		this.shownHint = o.placeholder;
 		const extensions: Extension[] = [
 			this.undo.of(undoSteps()),
-			keymap.of(undoKeys),
+			keymap.of([...undoKeys, ...motionKeys]),
 			oneLine,
 			active,
+			reading,
+			boxChips,
 			this.hint.of(hintOf(o.placeholder)),
 			EditorView.editorAttributes.of({ class: "jet-q" }),
 			// The editor turns autocorrect and capitals off for code; a text input has them on a phone's keyboard.
@@ -148,6 +231,17 @@ export class SearchBox {
 				"aria-multiline": "false",
 				autocorrect: "on",
 				autocapitalize: "sentences",
+			}),
+			EditorView.domEventHandlers({
+				mousedown: (e, view) => {
+					// The target's own `closest` (a pop-out window's nodes are not this window's Element).
+					const t = e.target as Partial<Element> | null;
+					const chip = t?.closest?.(".jet-chx")?.closest(".jet-ichip");
+					if (!chip) return false;
+					e.preventDefault();
+					this.on.removeAt(view.posAtDOM(chip));
+					return true;
+				},
 			}),
 			EditorView.domEventObservers({
 				click: () => this.on.clicked(),
@@ -224,10 +318,86 @@ export class SearchBox {
 		view.update(trs);
 		// Undo of a deletion selects the text it brought back, as the input did (not a step of its own).
 		const back = trs.length === 1 && trs[0] ? restored(trs[0]) : null;
-		if (back) view.dispatch({ selection: back, annotations: Transaction.addToHistory.of(false) });
-		if (trs.some((t) => t.docChanged && !t.annotation(written))) this.on.edited();
+		// The piece the undo left being typed stays so while its text is selected.
+		const open = view.state.field(reading).open;
+		if (back)
+			view.dispatch({
+				selection: back,
+				annotations: Transaction.addToHistory.of(false),
+				...(open ? { effects: typeAt.of(open.from) } : {}),
+			});
+		if (trs.some((t) => t.docChanged && !t.annotation(written) && !t.annotation(byJet))) this.on.edited();
 		else if (view.state.selection.main.from !== was && trs.some((t) => t.selection && t.isUserEvent("select")))
 			this.on.moved();
+	}
+
+	/** What the text reads as: words, pieces, joiners and brackets; null while the box reads no syntax. */
+	get read(): Read | null {
+		return this.view.state.field(reading).read;
+	}
+
+	/** Other text read as the box reads its own (null while the box reads no syntax). */
+	readOther(text: string): Read | null {
+		const ctx = this.view.state.field(reading).ctx;
+		return ctx ? readSearch(text, ctx) : null;
+	}
+
+	/** What the reader knows: your keys and the settings (null: the box is plain text). */
+	setReader(ctx: ReaderContext | null): void {
+		// The same context, as each opening gives it: nothing to read again.
+		if (this.view.state.field(reading).ctx === ctx) return;
+		this.view.dispatch({ effects: setReader.of(ctx) });
+	}
+
+	/** The finished chips in the text, where each starts and ends. */
+	private chips(): Array<{ from: number; to: number }> {
+		const r = this.read;
+		return (r?.tokens ?? []).flatMap((t) =>
+			t.t === "piece" && t.finished && t.read.t !== "miss" ? [{ from: t.from, to: t.to }] : [],
+		);
+	}
+
+	/** The chip that ends at the caret, or one space before it: ⌫ selects that one. */
+	chipBehind(): { from: number; to: number } | null {
+		const sel = this.view.state.selection.main;
+		if (!sel.empty) return null;
+		const at = sel.head;
+		const text = this.text;
+		return this.chips().find((c) => c.to === at || (c.to === at - 1 && text[c.to] === " ")) ?? null;
+	}
+
+	/** The chip ⌫ selected, if any. */
+	get chosen(): { from: number; to: number } | null {
+		const from = this.view.state.field(chipSelection);
+		return from === null ? null : (this.chips().find((c) => c.from === from) ?? null);
+	}
+
+	/** Selects the chip that starts at `from` (null: none). */
+	choose(from: number | null): void {
+		if (this.view.state.field(chipSelection) !== from) this.view.dispatch({ effects: selectChip.of(from) });
+	}
+
+	/** The selected chip back into its text, the caret at its end: it is being typed again. */
+	unchip(): void {
+		const c = this.chosen;
+		if (!c) return;
+		this.view.dispatch({ selection: { anchor: c.to }, effects: [typeAt.of(c.to), selectChip.of(null)] });
+	}
+
+	/** The chips are your last search's filters, kept (Persist filters): drawn pinned while that holds. */
+	setPinned(on: boolean): void {
+		if (this.view.state.field(pinned) !== on) this.view.dispatch({ effects: setPinned.of(on) });
+	}
+
+	/** How chips say what they keep: icons, or the key in words. */
+	setFace(f: ChipFace): void {
+		if (this.view.state.field(face) === f) return;
+		this.view.dispatch({ effects: setFace.of(f) });
+	}
+
+	/** The piece being typed is finished where the caret is: ↵, or the window losing focus. */
+	finish(): void {
+		if (this.view.state.field(reading).open) this.view.dispatch({ effects: finishPiece.of(null) });
 	}
 
 	get text(): string {
@@ -269,6 +439,27 @@ export class SearchBox {
 		});
 		// Undo starts again from the written text, as it does in an input.
 		this.view.dispatch([write, write.state.update({ effects: this.undo.reconfigure(undoSteps()) })]);
+	}
+
+	/**
+	 * An edit the window makes: a button, the value list, a chip's ×, a recent search. It is an undo step as your
+	 * edits are, its pieces are finished at once, and it is not heard as typing (the window searches itself). The
+	 * caret goes to `caret`, or to the end of what was written; `open`: the piece there is still being typed (a key
+	 * whose values come next).
+	 */
+	edit(e: Edit, caret?: number, open = false): void {
+		const insert = e.insert.replace(/[\r\n]/gu, "");
+		const at = Math.min(
+			caret ?? e.from + insert.length,
+			this.view.state.doc.length - (e.to - e.from) + insert.length,
+		);
+		this.view.dispatch({
+			changes: { from: e.from, to: e.to, insert },
+			selection: { anchor: at },
+			scrollIntoView: true,
+			annotations: [byJet.of(true), isolateHistory.of("full")],
+			...(open ? { effects: typeAt.of(at) } : {}),
+		});
 	}
 
 	/** The selection from `anchor` to `head` (a caret when they are the same). */

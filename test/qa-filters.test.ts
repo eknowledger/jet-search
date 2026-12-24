@@ -113,7 +113,8 @@ const press = (m: JetModal, key: string, mods: Parameters<Scope["register"]>[0] 
 const type = (m: JetModal, text: string, caret = text.length) => {
 	edit(m, text, caret);
 };
-const chips = () => [...document.querySelectorAll(".jet-fchip")].map((c) => c.textContent);
+/** The chips in the box's text: their words as drawn. */
+const chips = () => [...document.querySelectorAll(".jet-q .jet-ichip")].map((c) => c.textContent);
 const pick = (title: string) => {
 	const i = (
 		Menu as unknown as { last: { items: Array<{ title: string; click: (() => void) | null }> } }
@@ -183,18 +184,19 @@ describe("QA: typing filters in the box", () => {
 		// Typed as a person types: the space after #cobalt makes the chip, then the next word.
 		type(m, "world #cobalt ");
 		type(m, `${m.box.text}notes`);
-		expect(chips()).toEqual(["tag#cobalt"]);
+		expect(chips()).toEqual(["cobalt"]);
 		expect(lists.at(-1)?.[0]).toBe("world notes");
 	});
 
-	it("a chip made mid-text leaves the caret where you were typing", () => {
+	it("a chip made mid-text stays where it was typed, the caret after it", () => {
 		const { host } = fakeHost();
 		const m = new JetModal(new App() as never, host);
 		m.open();
 		// "alpha beta", caret after "alpha ", you type "#cobalt " there.
 		type(m, "alpha #cobalt beta", "alpha #cobalt ".length);
-		expect(m.box.text.replace(/\s+/g, " ").trim()).toBe("alpha beta");
-		expect(m.box.from).toBe("alpha ".length);
+		expect(m.box.text).toBe("alpha #cobalt beta");
+		expect(chips()).toEqual(["cobalt"]);
+		expect(m.box.from).toBe("alpha #cobalt ".length);
 	});
 
 	it("path:\"Daily Notes\" (the folder autocomplete's own insert) keeps the folder's notes", () => {
@@ -208,10 +210,10 @@ describe("QA: typing filters in the box", () => {
 		expect(found && [...sets.notes(found.filter)]).toEqual(["Daily Notes/2026-10-01.md"]);
 	});
 
-	it("a remembered search with a folder that has a space gives the same folder back", () => {
+	it("a remembered search with a folder that has a space gives the same folder back, as written", () => {
 		const app = vault([{ path: "Daily Notes/a.md" }]);
 		const { host, data } = realHost(app);
-		host.closed("plan", true, undefined, [{ kind: "path", prefix: "Daily Notes" }]);
+		host.closed('plan path:"Daily Notes"', true, undefined, [{ kind: "path", prefix: "Daily Notes" }]);
 		const again = host.filters?.find(data.searches[0] ?? "") ?? [];
 		expect(again.map((x) => x.filter)).toContainEqual({ kind: "path", prefix: "Daily Notes" });
 	});
@@ -256,14 +258,14 @@ describe("QA: typing filters in the box", () => {
 // ── Fix-it ───────────────────────────────────────────────────────────────────
 
 describe("QA: fix-it", () => {
-	it("inside a scope, the banner's ⇥ Fix fixes the key", () => {
+	it("inside a scope, the line's ⇥ Fix fixes the key", () => {
 		const { host } = fakeHost();
 		const m = new JetModal(new App() as never, host);
 		m.open();
 		type(m, "Cobalt world");
 		press(m, "Tab");
 		type(m, "stauts:draft");
-		expect(document.querySelector(".jet-ban")?.textContent).toContain("Did you mean status:?");
+		expect(document.querySelector(".jet-rl-keys")?.textContent).toContain("Fix to status:");
 		press(m, "Tab");
 		expect(chips()).toEqual(["statusdraft"]);
 	});
@@ -288,7 +290,7 @@ describe("QA: autocomplete", () => {
 		expect(c?.from).toBe(0);
 	});
 
-	it("accepting a key in front of a word does not glue the word into its value", () => {
+	it("accepting a key in front of a word keeps the space, and the word after it is the key's value", () => {
 		const app = vault([{ path: "a.md", fm: { status: "draft" } }]);
 		const { host: real } = realHost(app);
 		const { host, lists } = fakeHost(real.filters);
@@ -298,8 +300,9 @@ describe("QA: autocomplete", () => {
 		type(m, "sta: hello", 4);
 		expect(document.querySelector(".jet-ac .jet-acl")?.textContent).toBe("status");
 		press(m, "Tab");
-		expect(m.box.text).not.toBe("status:hello");
-		expect(lists.at(-1)?.[0]).toContain("hello");
+		expect(m.box.text).toBe("status: hello");
+		// Spaces after a key's colon are nothing: `status: hello` reads as `status:hello` does.
+		expect(lists.at(-1)?.[0]).not.toContain("hello");
 	});
 });
 
@@ -354,9 +357,9 @@ describe("QA: the filters bar", () => {
 		expect(items(firstPaint(s, "watering", [{ kind: "title" }]))).toEqual([]);
 	});
 
-	it("a remembered search keeps Title only", () => {
+	it("a remembered search keeps Title only, as written in the box", () => {
 		const { host, data } = realHost(vault([{ path: "a.md" }]));
-		host.closed("budget", true, undefined, [{ kind: "title" }]);
+		host.closed("budget title:only", true, undefined, [{ kind: "title" }]);
 		const again = host.filters?.find(data.searches[0] ?? "") ?? [];
 		expect(again.map((x) => x.filter.kind)).toContain("title");
 	});

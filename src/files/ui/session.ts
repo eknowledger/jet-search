@@ -8,7 +8,7 @@ import { parseQuery, slotCount, withEither } from "../../engine/query";
 import { hasWords, narrows } from "../../filters/either";
 import type { Entry, Sort } from "../../modal/jet-modal";
 import { byGroup, rankedIn, type Ranks, type RanksApply } from "../../pins/ranks";
-import { type Filter, whenSpan } from "../../filters/filter";
+import { choiceFilters, choiceWords, type Filter, whenSpan } from "../../filters/filter";
 import { type Where, whereAll } from "../../scopes/where";
 import type { FilesApi } from "./api";
 import { kindKeeps } from "./kinds";
@@ -106,7 +106,7 @@ export const wantsOf = (
 	// chip with a word is searched by its words, which is the files index's to say.
 	const chips = filters.flatMap((f) =>
 		f.kind === "either" && narrows(f)
-			? [f.choices.flatMap((c) => ("filter" in c ? [wantsOf([c.filter], null, now, false, weekStart)] : []))]
+			? [f.choices.map((c) => wantsOf([...choiceFilters(c)], null, now, false, weekStart))]
 			: [],
 	);
 	for (const c of chips) {
@@ -337,9 +337,7 @@ export class FilesSearch {
 		void (async () => {
 			const limit = filters.length || scope ? 200 : FILE_ROWS * 2;
 			// Either-or chips with words: the files are searched by their words.
-			const either = filters.flatMap((f) =>
-				hasWords(f) ? [f.choices.flatMap((c) => ("text" in c ? [c.text] : []))] : [],
-			);
+			const either = filters.flatMap((f) => (hasWords(f) ? [f.choices.map(choiceWords).filter(Boolean)] : []));
 			const r = await api.query(text, {
 				limit,
 				...(meaning === false ? { meaning: false } : {}),
