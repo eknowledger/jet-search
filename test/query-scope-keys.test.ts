@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { applyAll } from "../src/query/edit";
-import { cycled, cycleSaid, scopeJoinAt, scopesIn, scopesSaid, sharedAt } from "../src/query/scope-keys";
+import { cycled, cycleSaid, scopeJoinAt, scopesIn, scopesSaid, scopeWritten, sharedAt } from "../src/query/scope-keys";
 import { CTX, read } from "./query-fixture";
 
 describe("the scopes of a reading, in words", () => {
@@ -45,5 +45,21 @@ describe("a joiner between two scopes", () => {
 		expect(scopeJoinAt(r, 10)).toEqual([9, 12]);
 		expect(scopeJoinAt(r, 2)).toBeNull();
 		expect(scopeJoinAt(read("tiles and #home"), 7)).toBeNull();
+	});
+});
+
+describe("a scope written at the end", () => {
+	it("after a space, a space after it; one of two that share a name with its kind", () => {
+		const w = (text: string, s: { name: string; kind: string }) =>
+			applyAll(text, scopeWritten(read(text), s, CTX, false));
+		expect(w("tiles", { name: "Atlas", kind: "" })).toBe("tiles in:Atlas ");
+		expect(w("tiles ", { name: "Amber Studio", kind: "" })).toBe('tiles in:"Amber Studio" ');
+		expect(w("tiles", { name: "Photography", kind: "Resource" })).toBe('tiles in:"Photography Resource" ');
+		expect(w("", { name: "Atlas", kind: "" })).toBe("in:Atlas ");
+	});
+
+	it("with Switch, the scopes the search was in go in the same change", () => {
+		const t = "in:atlas tiles";
+		expect(applyAll(t, scopeWritten(read(t), { name: "Cobalt", kind: "" }, CTX, true))).toBe("tiles in:Cobalt ");
 	});
 });

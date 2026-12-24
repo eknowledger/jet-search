@@ -30,12 +30,18 @@ export const namesWritten = (r: Read, ctx: ReaderContext, swap: boolean): Edit[]
 
 /**
  * A scope written at the end, finished (the bar's In menu, the empty state's row, ⇥ on the open note's scope);
- * `swap`, the scopes the search was in go in the same change.
+ * `swap`, the scopes the search was in go in the same change. One of several scopes that share a name is written
+ * with its kind, so the one picked is the one searched, as the `@` list writes it.
  */
-export const scopeWritten = (r: Read | null, s: { name: string; kind: string }, ctx: ReaderContext, swap: boolean) => {
+export const scopeWritten = (
+	r: Read | null,
+	s: { name: string; kind: string },
+	ctx: ReaderContext,
+	swap: boolean,
+): Edit[] => {
 	const text = r?.text ?? "";
 	const out = swap && r ? switched(r, ctx) : [];
-	const add = adding(applyAll(text, out), scopeText(s));
+	const add = adding(applyAll(text, out), scopeText(s, named(ctx, s.name).length > 1));
 	return [...out, { from: text.length, to: text.length, insert: add.insert }];
 };
 
