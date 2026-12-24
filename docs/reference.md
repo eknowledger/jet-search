@@ -479,10 +479,10 @@ Slot 3's menu, with Open in background and Pin in slots 1 and 2.
 | 1 | **Scopes** | *Find new scopes* proposes them from your folders, links and tags: tick and add. |  |
 | 2 | **When typed, for every scope** | *Suggest*: the name is offered, Tab writes `in:Name` in its place. *Auto*: the name is the scope as soon as a space follows it. *in: only*: only after `in:` or `@`. A scope can choose its own. | Suggest |
 | 3 | **Another scope while one is on** | When Jet writes a scope (Tab on a name, the bar's *In*, the scopes with nothing typed): *Add it* puts it beside the others; *Switch to it* takes the others out in the same step. A scope you type, paste, or that Auto reads, never takes one out. | Add it |
-|  | **When you add another scope** | Which notes scopes side by side keep: *Notes in any of them* or *Notes in all of them*. `and` or `or` typed between them chooses for one search. | Notes in any of them |
-| 4 | **When new ones appear** | After changes in your vault (a new folder that fits a pattern): *Tell me*, *Add them*, or *Do nothing*. | Tell me |
-| 5 | **Add scope** | Make one by hand: a folder, a tag, a property or a link. |  |
-| 6 | **A scope** | Its name, where it comes from, how many notes, its mode; *Edit* opens it. |  |
+| 4 | **When you add another scope** | Which notes scopes side by side keep: *Notes in any of them* or *Notes in all of them*. `and` or `or` typed between them chooses for one search. | Notes in any of them |
+| 5 | **When new ones appear** | After changes in your vault (a new folder that fits a pattern): *Tell me*, *Add them*, or *Do nothing*. | Tell me |
+| 6 | **Add scope** | Make one by hand: a folder, a tag, a property or a link. |  |
+| 7 | **A scope** | Its name, where it comes from, how many notes, its mode; *Edit* opens it. |  |
 
 ### Settings → Scopes → Edit
 
@@ -902,7 +902,7 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 | # | Part | What it does |
 |---|---|---|
 | 1 | **Both** | `in:Photography`: the notes in either scope of the name, never just the bigger one. |
-| 2 | **Which one** | Tab writes the next one in its place (`in:"Photography Areas"`), then the other, then both again; Shift + Tab goes back. |
+| 2 | **Which one** | Tab writes the next one in its place (`in:"Photography Areas"`), then the other, then both again; Shift + Tab goes back. The chip of one of them shows its kind, muted: *Photography · Areas*, and the line under the box does too. |
 | 3 | **Where from** | The list comes from the scopes. |
 
 ### Filters with words

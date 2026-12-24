@@ -166,7 +166,8 @@ each other and with words, joined by a space (and), `and` or `or` ([Either, or b
 ### Chips in the box
 A filter is a chip once it is finished: a space after it, the caret moved away, **Enter**, or another window
 taking the focus. While you type it, it is tinted and not searched yet; the list stays as it was. With nothing
-else in the box, the line under it says *Typing a filter…* and the list waits for it.
+else in the box, the line under it says *Typing a filter…* and the list waits for it. A scope's name being typed
+(`in:cob`, or an Auto scope's name before its space) is searched as its words until then.
 
 - **← →** step over a chip as one character, **Shift** selects across it, and **Alt / ⌥** or **Ctrl / ⌘**
   move by word or to either end.
@@ -271,7 +272,8 @@ after a name may still make a longer one (`in:Cobalt Re` for Cobalt Research), t
 ### Two scopes of one name
 A name two scopes share is both of them: `in:Photography` searches the notes in either. **Tab** on its chip
 picks one (`in:"Photography Areas"`), **Tab** again the next, then both again; **Shift + Tab** goes back. The line
-says which comes next.
+says which comes next. The chip of one of them shows its kind, muted (*Photography · Areas*), and so does the
+line under the box.
 
 ![Two scopes named Photography](media/scope-two-names.webp)
 
