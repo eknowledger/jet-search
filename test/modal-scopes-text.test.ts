@@ -11,6 +11,11 @@ import { lastList, opened, press, scope, scopeHost } from "./scope-host";
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const chips = (): string[] =>
 	[...document.querySelectorAll<HTMLElement>(".jet-in .jet-ichip")].map((c) => c.getAttribute("aria-label") ?? "");
+/** Each chip as drawn in the box: its name, and its kind where it shows one. */
+const drawn = (): string[] =>
+	[...document.querySelectorAll<HTMLElement>(".jet-in .jet-ichip")].map((c) =>
+		[...c.querySelectorAll(".jet-fv, .jet-fk")].map((x) => x.textContent).join(" "),
+	);
 const lineKeys = (): string =>
 	[...document.querySelectorAll<HTMLElement>(".jet-rl-keys .jet-rl-hint")].map((h) => h.textContent).join(" | ");
 
@@ -148,6 +153,21 @@ describe("two scopes of one name", () => {
 		undo(m.box.view);
 		expect(m.box.text).toBe("in:Photography tiles");
 	});
+
+	it("the chip of one of them shows its kind, muted, as the chip above the box did; of both, or of a name no other scope has, just the name", () => {
+		const { host } = scopeHost();
+		const m = opened(host);
+		edit(m, "in:Photography tiles");
+		expect(drawn()).toEqual(["Photography"]);
+		press(m, "Tab");
+		expect(drawn()).toEqual(["Photography · Area"]);
+		expect($(".jet-in .jet-fk")?.textContent).toBe("· Area");
+		expect(chips()).toEqual(["in Photography · Area"]);
+		press(m, "Tab");
+		expect(drawn()).toEqual(["Photography · Resource"]);
+		edit(m, 'in:"Photography Resource" in:Atlas tiles');
+		expect(drawn()).toEqual(["Photography · Resource", "Atlas"]);
+	});
 });
 
 describe("a scope's name being typed", () => {
@@ -196,6 +216,19 @@ describe("two scopes of one name, one on Auto", () => {
 		expect(lineKeys()).toBe("⇥Only Photography · Resource");
 		press(m, "Tab");
 		expect(m.box.text).toBe('in:"Photography Resource" tiles');
+	});
+
+	it("the Auto one's chip shows its kind too: another scope has its name", () => {
+		const { host } = scopeHost({
+			scopes: [
+				scope("Photography", "auto", { id: "photo-area", kind: "Area" }),
+				scope("Photography", "suggest", { id: "photo-res", kind: "Resource" }),
+				scope("Cobalt", "auto", { id: "cobalt", kind: "Project" }),
+			],
+		});
+		const m = opened(host);
+		edit(m, "photography tiles cobalt ");
+		expect(drawn()).toEqual(["Photography · Area", "Cobalt"]);
 	});
 });
 

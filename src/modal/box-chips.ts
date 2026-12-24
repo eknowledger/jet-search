@@ -63,7 +63,7 @@ export const chipSelection = StateField.define<number | null>({
 });
 
 /** A chip's words, as a screen reader hears it and as the line under the box says it. */
-export const chipPhrase = (t: Term): string => `${t.key} ${t.value}`.trim();
+export const chipPhrase = (t: Term): string => `${t.key} ${t.value}${t.sub ? ` · ${t.sub}` : ""}`.trim();
 
 /**
  * A chip as the box draws it: the kind's icon and the key where the icon cannot tell, or the key in words; the value;
@@ -91,6 +91,8 @@ export const drawChip = (doc: Document, term: Term, face: ChipFace, selected = f
 	} else if (term.key) part("jet-fh", term.key);
 	// Beside the tag's icon, the tag without its `#` (as the line under the box writes it).
 	part("jet-fv", face === "icons" && term.kind === "tag" ? term.value.replace(/^#/u, "") : term.value);
+	// One scope of a name another scope has too: its kind, muted, tells it apart.
+	if (term.sub) part("jet-fk", `· ${term.sub}`);
 	// × takes the piece out with its joiner (the box hears the press).
 	const x = el.appendChild(doc.createElement("span"));
 	x.className = "jet-chx";
@@ -117,7 +119,8 @@ class ChipWidget extends WidgetType {
 			o.pinned === this.pinned &&
 			o.term.kind === this.term.kind &&
 			o.term.key === this.term.key &&
-			o.term.value === this.term.value
+			o.term.value === this.term.value &&
+			o.term.sub === this.term.sub
 		);
 	}
 
@@ -157,7 +160,7 @@ export const shapeOf = (r: Read | null, f: ChipFace, selected: number | null, pi
 			to,
 			kind: "chip",
 			term,
-			chip: `${f}|${selected === from}|${pin}|${term.kind}|${term.key}|${term.value}`,
+			chip: `${f}|${selected === from}|${pin}|${term.kind}|${term.key}|${term.value}|${term.sub ?? ""}`,
 		});
 	};
 	for (const t of r?.tokens ?? []) {

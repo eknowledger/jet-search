@@ -7,7 +7,7 @@ import { bracketFilter, type Filter, keyFilter } from "../filters/filter";
 import { whenText } from "../filters/dates";
 import { datey, MAX_WORDS, readDateWords } from "./dates";
 import { compact } from "../scopes/names";
-import { explicitAt, explicitGrows, foldWord, nameAt, nameGrows, type ScopeTable } from "./scopes";
+import { explicitAt, explicitGrows, foldWord, nameAt, nameGrows, type ScopeName, type ScopeTable } from "./scopes";
 import type { Raw } from "./tokens";
 import type { Miss, Reading, Span, Suggestion, Token } from "./types";
 
@@ -67,6 +67,10 @@ export const readPieces = (
 	const tokens: Token[] = [];
 	const suggest: Suggestion[] = [];
 	const end = (k: number): number => (raws[k] as Raw).to;
+	const scopeRead = (scopes: readonly ScopeName[], how: "in" | "name"): Reading => {
+		const one = scopes.length === 1 && table.shared.has(scopes[0] as ScopeName);
+		return one ? { t: "scope", scopes, how, shared: true } : { t: "scope", scopes, how };
+	};
 	/** The words up to here are a Suggest scope's name offered: words, not pieces or joiners of their own. */
 	let named = 0;
 
@@ -124,7 +128,7 @@ export const readPieces = (
 			return hit
 				? {
 						n: 2 + hit.n,
-						read: { t: "scope", scopes: hit.scopes, how: "in" },
+						read: scopeRead(hit.scopes, "in"),
 						grows: explicitly(next, i + 2, hit.n),
 					}
 				: { n: 2, read: { t: "miss", of: "scope" } };
@@ -146,7 +150,7 @@ export const readPieces = (
 			return hit
 				? {
 						n: 1 + hit.n,
-						read: { t: "scope", scopes: hit.scopes, how: "in" },
+						read: scopeRead(hit.scopes, "in"),
 						grows: explicitly(value, i + 1, hit.n),
 					}
 				: { n: 1, read: { t: "miss", of: "scope" } };
@@ -158,7 +162,7 @@ export const readPieces = (
 				const name = folded.slice(i, i + hit.n).join(" ");
 				return {
 					n: hit.n,
-					read: { t: "scope", scopes: autos, how: "name" },
+					read: scopeRead(autos, "name"),
 					grows: (more, done) => nameGrows(table, name, more.map(foldWord), done),
 				};
 			}

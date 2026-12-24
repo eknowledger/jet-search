@@ -24,6 +24,8 @@ export type ScopeTable = {
 	 * "Name Kind" only where several scopes share the name (elsewhere the kind is never needed).
 	 */
 	readonly grows: ReadonlySet<string>;
+	/** The scopes whose own name another scope has too: one of them alone is told apart by its kind. */
+	readonly shared: ReadonlySet<ScopeName>;
 	readonly size: number;
 };
 
@@ -88,10 +90,14 @@ export const scopeTable = (scopes: readonly ScopeName[]): ScopeTable => {
 			}
 		}
 	}
-	for (const [name, list] of kinds)
-		if ((explicit.get(name)?.filter((x) => compact(x.name.replace(/"/g, "")) === name).length ?? 0) > 1)
-			for (const k of list) grows.add(k);
-	return { byName, starts, longer, explicit, grows, size: scopes.length };
+	const shared = new Set<ScopeName>();
+	for (const [name, list] of kinds) {
+		const own = explicit.get(name)?.filter((x) => compact(x.name.replace(/"/g, "")) === name) ?? [];
+		if (own.length < 2) continue;
+		for (const k of list) grows.add(k);
+		for (const x of own) shared.add(x);
+	}
+	return { byName, starts, longer, explicit, grows, shared, size: scopes.length };
 };
 
 /**
