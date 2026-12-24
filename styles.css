@@ -1447,6 +1447,12 @@
 	font-weight: 600;
 }
 
+/* One scope of a shared name: its kind, muted, after its name. */
+.jet-rl-sub {
+	color: var(--text-muted);
+	font-weight: 400;
+}
+
 .jet-rl-say > .jet-rl-br,
 .jet-rl-join > .jet-rl-br {
 	margin: 0 3px 0 -2px;

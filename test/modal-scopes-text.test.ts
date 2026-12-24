@@ -164,7 +164,7 @@ describe("two scopes of one name", () => {
 		expect($(".jet-in .jet-fk")?.textContent).toBe("· Area");
 		expect(chips()).toEqual(["in Photography (Area)"]);
 		// The line under the box says which one too.
-		expect($(".jet-rl-say")?.textContent).toBe("OnlyPhotography · Area· ranked bytiles");
+		expect($(".jet-rl-say")?.textContent).toBe("OnlyPhotography (Area)· ranked bytiles");
 		settings.readout = "text";
 		edit(m, 'in:"Photography Area" tiles ');
 		expect($(".jet-rl-say")?.textContent).toBe("Only in Photography (Area) · ranked by tiles");
@@ -206,6 +206,57 @@ describe("a scope's name being typed", () => {
 		edit(m, "status:dr");
 		expect(document.querySelector(".jet-notice")?.textContent).toContain("Searched once the filter is finished");
 		expect(document.querySelector(".jet-rl-say")?.textContent).toBe("Typing a filter…");
+	});
+});
+
+describe("the kind of one scope of a shared name, in each style of the line", () => {
+	/** The chip's parts as drawn: its key in words, its name, its kind. */
+	const chipParts = (): string[] =>
+		[...document.querySelectorAll<HTMLElement>(".jet-in .jet-ichip")].map((c) =>
+			[...c.querySelectorAll(".jet-fh, .jet-fv, .jet-fk")].map((x) => x.textContent).join(" "),
+		);
+	const kindOnLine = (): string[] =>
+		[...document.querySelectorAll<HTMLElement>(".jet-rl-say .jet-rl-sub")]
+			.map((x) => x.textContent ?? "")
+			.filter(Boolean);
+	const say = (): string => $(".jet-rl-say")?.textContent ?? "";
+
+	it("Icons: the chip, a pill, says Photography · Area; the line Photography (Area), the kind muted", () => {
+		const { host } = scopeHost({ readout: "icons" });
+		const m = opened(host);
+		edit(m, 'in:"Photography Area" tiles');
+		expect(chipParts()).toEqual(["Photography · Area"]);
+		expect(say()).toBe("OnlyPhotography (Area)· ranked bytiles");
+		expect(kindOnLine()).toEqual([" (Area)"]);
+	});
+
+	it("Text: the chip says in Photography (Area), and the line too, the kind muted in both", () => {
+		const { host } = scopeHost({ readout: "text" });
+		const m = opened(host);
+		edit(m, 'in:"Photography Area" tiles');
+		expect(chipParts()).toEqual(["in Photography (Area)"]);
+		expect(say()).toBe("Only in Photography (Area) · ranked by tiles");
+		expect(kindOnLine()).toEqual([" (Area)"]);
+	});
+
+	it("None: no line; the chip is the Icons one", () => {
+		const { host } = scopeHost({ readout: "none" });
+		const m = opened(host);
+		edit(m, 'in:"Photography Area" tiles');
+		expect(chipParts()).toEqual(["Photography · Area"]);
+		expect(say()).toBe("");
+	});
+
+	it("both scopes of the name, or a name no other scope has: no kind anywhere", () => {
+		for (const readout of ["icons", "text"] as const) {
+			const { host } = scopeHost({ readout });
+			const m = opened(host);
+			edit(m, "in:Photography in:Atlas tiles");
+			expect(document.querySelectorAll(".jet-in .jet-fk")).toHaveLength(0);
+			expect(kindOnLine()).toEqual([]);
+			m.close();
+			document.body.replaceChildren();
+		}
 	});
 });
 

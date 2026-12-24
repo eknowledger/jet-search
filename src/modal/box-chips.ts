@@ -91,8 +91,8 @@ export const drawChip = (doc: Document, term: Term, face: ChipFace, selected = f
 	} else if (term.key) part("jet-fh", term.key);
 	// Beside the tag's icon, the tag without its `#` (as the line under the box writes it).
 	part("jet-fv", face === "icons" && term.kind === "tag" ? term.value.replace(/^#/u, "") : term.value);
-	// One scope of a name another scope has too: its kind, muted, tells it apart.
-	if (term.sub) part("jet-fk", `· ${term.sub}`);
+	// One scope of a name another scope has too: its kind, muted, tells it apart; beside the icon, as a pill says it.
+	if (term.sub) part("jet-fk", face === "icons" ? `· ${term.sub}` : `(${term.sub})`);
 	// × takes the piece out with its joiner (the box hears the press).
 	const x = el.appendChild(doc.createElement("span"));
 	x.className = "jet-chx";
