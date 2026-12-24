@@ -112,6 +112,9 @@ line under the box reads the whole search: `(#garden or #home) compost` is *Only
 - `and` goes before `or`, as in logic, and a space is `and`: `kitchen edited:2025 or created:2024` is
   *(kitchen and edited 2025) or created 2024*. Brackets group: `kitchen (invoice or receipt)`.
 - Words at the top only rank the notes; words inside brackets or on one side of `or` must be there.
+- A scope's name inside brackets, or on one side of an `or` that joins (`#home or health`), is a word there: **Tab**
+  and Auto leave it as typed. Beside brackets it is offered as anywhere else: in `health (invoice or receipt)`,
+  **Tab** makes *health* the scope.
 - A choice can be words, a phrase in quotes, a filter, or several of them: `"floor tiles" or countertop`,
   `#home or budget`.
 - `or` or `and` with nothing after it yet is left out while you type; inside quotes it is a word.

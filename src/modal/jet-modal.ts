@@ -48,7 +48,8 @@ import { RANK_ACTIONS } from "../pins/actions";
 import { LOWER } from "../pins/ranks";
 import { type BoxEvents, BoxKeeper, type SearchBox } from "./search-box";
 import { type ReaderContext, readerContext } from "../query/read";
-import type { Read } from "../query/types";
+import { beside } from "../query/joins";
+import type { Read, Token } from "../query/types";
 import { eitherOf, hostPlan } from "../query/host-query";
 import { adding, filtersOnly, removing, replacing } from "../query/edit";
 import { type TabFacts, tabRow } from "./tab-order";
@@ -1280,11 +1281,7 @@ export class JetModal extends Modal {
 		if (!raw.trim() && !this.chip) this.suppressAuto.clear();
 		if (this.host.scopes) {
 			// With a chip on too: `@name`, an Auto name or a suggestion switch scopes (they were ignored).
-			// In a bracketed search a scope's name is words: ⇥ and Auto never take words out of a bracket's
-			// expression. A scope written as one (`in:Home`, `@Home`, as a recent search keeps it) still applies.
-			const bracketed = !!this.box.read?.tokens.some((x) => x.t === "open" || x.t === "close");
-			const all = typedIn(raw) ?? {};
-			const t: Typed = bracketed ? (all.applied ? { applied: all.applied } : {}) : all;
+			const t = offeredScopes(typedIn(raw) ?? {}, this.box.read);
 			const current = this.chip;
 			const on = this.where();
 			const same = (v: ScopeView | undefined): boolean => !!v && on.some((x) => x.id === v.id);
@@ -3968,6 +3965,39 @@ const fillLine = (el: HTMLElement, l: LineView, keys: RowKeys): void => {
 			attr: { role: "button", "data-files": m, "aria-pressed": String(on) },
 		});
 	}
+};
+
+/**
+ * The scopes a text offers, without a name that is part of the search's expression: one inside brackets, or one
+ * side of an `or` that joins (`#home or health`). ⇥ and Auto never take such words out, as what is left would
+ * read otherwise. A name beside brackets or beside an `and` is offered as anywhere else, and a scope written as
+ * one (`in:Home`, `@Home`, as a recent search keeps it) applies wherever it is.
+ */
+const offeredScopes = (t: Typed, r: Read | null): Typed => {
+	if (!r || (!t.suggest && !t.pair)) return t;
+	const ts = r.tokens;
+	const joins = (x: Token | undefined): boolean => x?.t === "join" && x.op === "or" && x.state === "on";
+	const held = (from: number, to: number): boolean => {
+		const first = ts.findIndex((x) => x.from < to && from < x.to);
+		if (first < 0) return false;
+		let last = first;
+		while (ts[last + 1] && (ts[last + 1] as Token).from < to) last++;
+		return (
+			ts.slice(first, last + 1).some((x) => x.depth > 0 || x.t === "open" || x.t === "close") ||
+			joins(beside(ts, first, -1)) ||
+			joins(beside(ts, last, 1))
+		);
+	};
+	const { applied, suggest, pair, op, auto } = t;
+	const name = !!suggest && !held(suggest.at, suggest.at + suggest.name.length);
+	const both = !!pair && !held(pair.at, pair.to);
+	return {
+		...(applied ? { applied } : {}),
+		...(name ? { suggest, ...(auto ? { auto } : {}) } : {}),
+		...(both ? { pair } : {}),
+		// The tinted joining word: the pair's, else the one before the name.
+		...(op && (pair ? both : name) ? { op } : {}),
+	};
 };
 
 /**

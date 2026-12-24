@@ -700,7 +700,7 @@ describe("two scope names joined by a word, chosen with ⇥ while a scope is on"
 	});
 });
 
-describe("⇥ never takes words out of a bracketed search", () => {
+describe("⇥ never takes words out of brackets, and takes them beside brackets", () => {
 	afterEach(() => document.body.replaceChildren());
 
 	it("(health or half marathon, unclosed, then ⇥: no scope chips, the text as typed", () => {
@@ -719,14 +719,66 @@ describe("⇥ never takes words out of a bracketed search", () => {
 		expect(m.box.text).toBe("(health or half marathon)");
 	});
 
-	it(") health or half marathon ) then ⇥: nothing rewritten, the line says the bracket, the words are searched", () => {
+	it(") health or half marathon ) then ⇥: the brackets close nothing and are left out, so the pair is offered", () => {
 		const { m, asked } = setup();
 		typeKeys(m, ") health or half marathon )");
+		// Said on the line, and the words searched meanwhile.
+		expect($(".jet-rl-miss")?.textContent).toContain("closes no “(”");
 		expect(asked.at(-1)).toEqual({ text: "health or half marathon ", scope: undefined });
 		press(m, "Tab");
-		expect(row()).toEqual([]);
-		expect(m.box.text).toBe(") health or half marathon )");
+		expect(row()).toEqual(["Health", "or", "Half Marathon"]);
+		expect(m.box.text).toBe(") )");
 		expect($(".jet-rl-miss")?.textContent).toContain("closes no “(”");
+	});
+
+	it("() health then ⇥: the name beside the brackets is a scope, the brackets stay", () => {
+		const { m } = setup();
+		typeKeys(m, "() health");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health"]);
+		expect(m.box.text).toBe("()");
+	});
+
+	it("health (kitchen or tiles) then ⇥: the name before the brackets is a scope, their words stay", () => {
+		const { m } = setup();
+		typeKeys(m, "health (kitchen or tiles)");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health"]);
+		expect(m.box.text).toBe("(kitchen or tiles)");
+	});
+
+	it("(kitchen) health or half marathon then ⇥: the pair beside the brackets is offered", () => {
+		const { m } = setup();
+		typeKeys(m, "(kitchen) health or half marathon");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "or", "Half Marathon"]);
+		expect(m.box.text).toBe("(kitchen)");
+	});
+
+	it("a name on one side of an or that joins stays a word: ⇥ and Auto leave the or whole", () => {
+		const { m } = setup("any", ["health"]);
+		typeKeys(m, "(kitchen or tiles) or health ");
+		expect(row()).toEqual([]);
+		expect(m.box.text).toBe("(kitchen or tiles) or health ");
+		m.close();
+		document.body.replaceChildren();
+		const b = setup();
+		typeKeys(b.m, "#home or health");
+		press(b.m, "Tab");
+		expect(row()).toEqual([]);
+		expect(b.m.box.text).toBe("#home or health");
+	});
+
+	it("an Auto name beside brackets applies once a space follows it; inside them it stays a word", () => {
+		const { m } = setup("any", ["health"]);
+		typeKeys(m, "() health ");
+		expect(row()).toEqual(["Health"]);
+		m.close();
+		document.body.replaceChildren();
+		const again = setup("any", ["health"]).m;
+		typeKeys(again, "(health ");
+		expect(row()).toEqual([]);
+		expect(again.box.text).toBe("(health ");
 	});
 
 	it("health or half marathon without brackets still offers the pair on ⇥", () => {
