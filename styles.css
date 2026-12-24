@@ -1080,26 +1080,9 @@
 	color: var(--text-faint);
 }
 
-/* Scopes in the box */
+/* Parts of the box hidden while unused, and a chip's × */
 .jet-in .is-hidden {
 	display: none;
-}
-
-.jet-chip {
-	flex: none;
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	height: 28px;
-	padding: 0 7px 0 10px;
-	margin-right: 6px;
-	border-radius: 6px;
-	font-size: 16px;
-	white-space: nowrap;
-	cursor: default;
-	background: hsla(var(--interactive-accent-hsl), 0.16);
-	color: var(--text-normal);
-	border: 1px solid hsla(var(--interactive-accent-hsl), 0.45);
 }
 
 .jet-chx {
@@ -1601,14 +1584,6 @@
 	margin-top: 4px;
 	font-size: 12px;
 	color: var(--text-faint);
-}
-
-/* The word typed between scope chips: notes in all of them (and) or in any (or). */
-.jet-join {
-	align-self: center;
-	margin: 0 6px 0 2px;
-	font-size: 13px;
-	color: var(--text-muted);
 }
 
 /* The chip's card: what a search in several scopes keeps. */
@@ -3165,8 +3140,7 @@ table.jet-set-keys {
 	height: 13px;
 }
 
-.jet-hp-ex .jet-fchip,
-.jet-hp-scopes .jet-chip {
+.jet-hp-ex .jet-fchip {
 	margin-right: 0;
 }
 
@@ -3176,13 +3150,10 @@ table.jet-set-keys {
 	gap: 4px;
 }
 
-.jet-hp-scopes .jet-chip {
-	height: 26px;
-	font-size: 13px;
-}
-
-.jet-hp-scopes .jet-join {
-	margin: 0 4px;
+/* The joiner between a scope row's two chips, as the box tints it. */
+.jet-hp-scopes .jet-hp-jn {
+	margin: 0 2px;
+	color: var(--text-accent);
 }
 
 .jet-hp-m {

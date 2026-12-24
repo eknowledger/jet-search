@@ -11,6 +11,7 @@ import {
 	type Row,
 	tabContent,
 } from "../help/syntax";
+import { type ReaderContext, readerContext, readSearch } from "../query/read";
 import { termOf } from "../query/readout";
 import { chipPhrase, drawChip } from "./box-chips";
 
@@ -247,17 +248,28 @@ export class HelpPane {
 		c.setAttribute("aria-hidden", "true");
 	}
 
-	/** The scope chips a row's example makes (one, or two joined by a word), as the box draws them. */
+	/**
+	 * The scope chips a row's example makes (one, or two joined by a word), read by the box's reader and drawn as
+	 * the box draws them, its joiner between them.
+	 */
 	private scopes(parent: HTMLElement, r: Row): void {
-		const names = this.facts.scopes.slice(0, r.insert.includes(" and ") ? 2 : 1);
 		const box = parent.createSpan({ cls: "jet-hp-scopes", attr: { "aria-hidden": "true" } });
-		names.forEach((n, i) => {
-			if (i) box.createSpan({ cls: "jet-join", text: "and" });
-			const c = box.createSpan({ cls: "jet-chip" });
-			c.createSpan({ cls: "jet-chl", text: n });
-			setIcon(c.createSpan({ cls: "jet-chx" }), "x");
-		});
+		for (const t of readSearch(r.insert, this.scopeReader()).tokens)
+			if (t.t === "piece" && t.read.t === "scope") box.appendChild(drawChip(parent.doc, termOf(t.read), "icons"));
+			else if (t.t === "join") box.createSpan({ cls: "jet-hp-jn", text: t.op });
 	}
+
+	/** A reader of the scopes help names, made again only when they change. */
+	private scopeReader(): ReaderContext {
+		const names = this.facts.scopes;
+		if (this.readerFor?.names !== names) {
+			const scopes = names.map((name) => ({ id: name, name, aliases: [], kind: "", mode: "suggest" as const }));
+			this.readerFor = { names, ctx: readerContext({ known: () => false, scopes, scopeJoin: "any" }) };
+		}
+		return this.readerFor.ctx;
+	}
+
+	private readerFor: { names: readonly string[]; ctx: ReaderContext } | null = null;
 
 	private drawNote(n: Note): void {
 		const el = this.bodyEl.createDiv({ cls: "jet-hp-note" });
