@@ -225,6 +225,16 @@ describe("scopes", () => {
 		expect(tokens("cobalt re")).toBe("[in Cobalt] re");
 	});
 
+	it("a kind is waited for after in: only where several scopes share the name", () => {
+		const kinds = readerContext({
+			known,
+			scopes: [{ id: "atlas", name: "Atlas", aliases: [], kind: "Areas", mode: "suggest" }],
+			scopeJoin: "any",
+		});
+		expect(tokens("in:atlas ", kinds, { from: 9, to: 9 })).toBe("[in Atlas]");
+		expect(tokens("in:atlas areas", kinds)).toBe("[in Atlas]");
+	});
+
 	it("a Suggest name's words are its own: no piece or joiner of their own inside it", () => {
 		// Cobalt Research is offered; Research and Development (Auto) starts inside it, and is not read there.
 		const r = read("cobalt research and development");

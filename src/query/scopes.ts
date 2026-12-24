@@ -19,6 +19,11 @@ export type ScopeTable = {
 	readonly longer: ReadonlyMap<string, readonly string[]>;
 	/** Name, alias or "Name Kind" with no spaces → the scopes `in:` and `@` can name with it. */
 	readonly explicit: ReadonlyMap<string, readonly ScopeName[]>;
+	/**
+	 * The keys of `explicit` a name typed after `in:` waits for while it may grow into one: names and aliases, and
+	 * "Name Kind" only where several scopes share the name (elsewhere the kind is never needed).
+	 */
+	readonly grows: ReadonlySet<string>;
 	readonly size: number;
 };
 
@@ -48,11 +53,20 @@ export const scopeTable = (scopes: readonly ScopeName[]): ScopeTable => {
 	const starts = new Set<string>();
 	const longer = new Map<string, string[]>();
 	const explicit = new Map<string, ScopeName[]>();
+	const grows = new Set<string>();
+	const sharing = new Map<string, number>();
+	for (const s of scopes) {
+		const k = compact(s.name.replace(/"/g, ""));
+		sharing.set(k, (sharing.get(k) ?? 0) + 1);
+	}
 	for (const s of scopes) {
 		for (const n of [s.name, ...s.aliases, `${s.name} ${s.kind}`]) {
 			const k = compact(n.replace(/"/g, ""));
 			if (k) add(explicit, k, s);
 		}
+		for (const n of [s.name, ...s.aliases]) grows.add(compact(n.replace(/"/g, "")));
+		if (s.kind && (sharing.get(compact(s.name.replace(/"/g, ""))) ?? 0) > 1)
+			grows.add(compact(`${s.name} ${s.kind}`.replace(/"/g, "")));
 		if (s.mode === "in-only") continue;
 		// A numbers-only alias ("2" from "2.Projects") is for in: and @ only: anywhere, it is just a number.
 		for (const n of [s.name, ...s.aliases.filter((a) => !/^\d+$/u.test(a.trim()))]) {
@@ -69,7 +83,7 @@ export const scopeTable = (scopes: readonly ScopeName[]): ScopeTable => {
 			}
 		}
 	}
-	return { byName, starts, longer, explicit, size: scopes.length };
+	return { byName, starts, longer, explicit, grows, size: scopes.length };
 };
 
 /**
@@ -151,12 +165,13 @@ export const nameGrows = (table: ScopeTable, name: string, more: readonly string
 
 /**
  * Whether the scope `in:` or `@` named by `key` (the value and the words it took, compact) may still be the start of
- * a longer name, alias or "Name Kind" while `more` is typed after it (none: only spaces follow it). Only a name
- * matched whole can grow with nothing typed after it: the start of one name is that name already.
+ * a longer name or alias, or of "Name Kind" for a name several scopes share, while `more` is typed after it (none:
+ * only spaces follow it). Only a name matched whole can grow with nothing typed after it: the start of one name is
+ * that name already.
  */
 export const explicitGrows = (table: ScopeTable, key: string, more: readonly string[]): boolean => {
 	if (!more.length && !table.explicit.has(key)) return false;
 	const typed = key + more.map(compact).join("");
-	for (const k of table.explicit.keys()) if (k.length > typed.length && k.startsWith(typed)) return true;
+	for (const k of table.grows) if (k.length > typed.length && k.startsWith(typed)) return true;
 	return false;
 };
