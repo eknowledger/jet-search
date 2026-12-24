@@ -106,7 +106,7 @@ describe("scopes in the text, over random searches typed letter by letter", () =
 });
 
 describe("a scope's name being typed", () => {
-	it("is searched as the words it is made of at every state while typing: the results never go empty for it", () => {
+	it("is searched as the words it is made of at every state while typing", () => {
 		const bad: string[] = [];
 		let seen = 0;
 		for (const s of searches.slice(0, 800)) {
