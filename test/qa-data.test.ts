@@ -286,27 +286,63 @@ describe("frecency from a bad 'opened' entry", () => {
 });
 
 describe("saved data for several scopes", () => {
-	it("keeps the scopes added beside the first, drops them without a first, and reads the Add/Switch setting", () => {
+	const raw = (id: string, name: string, kind = "") => ({
+		id,
+		name,
+		kind,
+		aliases: [],
+		rules: [{ kind: "folder", path: name }],
+		combine: "any",
+		mode: "suggest",
+		source: "manual",
+	});
+	const SCOPES = [
+		raw("a", "Atlas"),
+		raw("b", "Amber Studio"),
+		raw("c", "Cobalt"),
+		raw("p1", "Garden", "Areas"),
+		raw("p2", "Garden", "Projects"),
+	];
+
+	it("a last search kept with its scopes apart is written as text once, scopes first, as Jet writes them", () => {
 		const d = normalizeData({
-			last: { scope: "a", also: ["b", 3, "c"], filters: [] },
+			scopes: SCOPES,
+			last: { scope: "a", also: ["b", 3, "c"], filters: "#home" },
 			settings: { scopeAnother: "switch" },
 		});
-		expect(d.last).toEqual({ scope: "a", also: ["b", "c"], filters: "" });
+		expect(d.last).toEqual({ filters: 'in:Atlas in:"Amber Studio" in:Cobalt #home' });
 		expect(d.settings.scopeAnother).toBe("switch");
-		expect(normalizeData({ last: { also: ["b"], filters: [] } }).last).toEqual({ scope: undefined, filters: "" });
+		// No first scope: none of the others.
+		expect(normalizeData({ scopes: SCOPES, last: { also: ["b"], filters: [] } }).last).toEqual({ filters: "" });
 		expect(normalizeData({ settings: { scopeAnother: "both" } }).settings.scopeAnother).toBe("add");
+		// Kept again, the text stays as it is.
+		expect(normalizeData(JSON.parse(JSON.stringify(d))).last).toEqual(d.last);
 	});
 
-	it("reads the join of several scopes, and the word typed between them", () => {
+	it("the word typed between them goes between them again; by or, in brackets, so the filters hold in any", () => {
 		expect(normalizeData(null).settings.scopeJoin).toBe("any");
 		expect(normalizeData({ settings: { scopeJoin: "all" } }).settings.scopeJoin).toBe("all");
 		expect(normalizeData({ settings: { scopeJoin: "both" } }).settings.scopeJoin).toBe("any");
-		const d = normalizeData({ last: { scope: "a", also: ["b"], filters: [], join: "and" } });
-		expect(d.last).toEqual({ scope: "a", also: ["b"], filters: "", join: "and" });
-		expect(normalizeData({ last: { scope: "a", filters: [], join: "and" } }).last).toEqual({
-			scope: "a",
-			filters: "",
+		const and = normalizeData({ scopes: SCOPES, last: { scope: "a", also: ["b"], filters: [], join: "and" } });
+		expect(and.last).toEqual({ filters: 'in:Atlas and in:"Amber Studio"' });
+		const or = normalizeData({ scopes: SCOPES, last: { scope: "a", also: ["c"], filters: "#home", join: "or" } });
+		expect(or.last).toEqual({ filters: "(in:Atlas or in:Cobalt) #home" });
+		expect(normalizeData({ scopes: SCOPES, last: { scope: "a", filters: [], join: "and" } }).last).toEqual({
+			filters: "in:Atlas",
 		});
-		expect(normalizeData({ last: { scope: "a", also: ["b"], filters: [], join: "x" } }).last?.join).toBeUndefined();
+		expect(
+			normalizeData({ scopes: SCOPES, last: { scope: "a", also: ["c"], filters: [], join: "x" } }).last,
+		).toEqual({
+			filters: "in:Atlas in:Cobalt",
+		});
+	});
+
+	it("a scope deleted since is left out; one of two that share a name is written with its kind", () => {
+		expect(normalizeData({ scopes: SCOPES, last: { scope: "gone", also: ["c"], filters: "" } }).last).toEqual({
+			filters: "in:Cobalt",
+		});
+		expect(normalizeData({ scopes: SCOPES, last: { scope: "p2", filters: "" } }).last).toEqual({
+			filters: 'in:"Garden Projects"',
+		});
 	});
 });

@@ -1,4 +1,5 @@
 import { filterText, validFilter } from "./filters/filter";
+import { scopeText } from "./query/scope-text";
 import { normalizeScopes, type OwnMode, type Scope } from "./scopes/model";
 import { type Combo, KEY_ACTIONS, TAP_KEYS, type TapKey } from "./keys/keymap";
 import { NTH } from "./keys/nth";
@@ -194,10 +195,11 @@ export type JetData = {
 	/** How often each scope was searched in and a note opened (the empty state's order). */
 	scopeUses: Record<string, number>;
 	/**
-	 * The last scope and filters, kept when "Persist filters" is on. `filters`: as written in the box, words left
-	 * out (a version before kept them as a list; it is written as text once, at load).
+	 * The last scopes and filters, kept when "Persist filters" is on: as written in the box, scopes included, the
+	 * words left out. (A version before kept the filters as a list, and the scopes apart; both are written as text
+	 * once, at load.)
 	 */
-	last: { scope?: string; also?: string[]; filters: string; join?: "and" | "or" } | null;
+	last: { filters: string } | null;
 	/** Settings imported from other plugins, once each ("jade-search"). */
 	imported: string[];
 	/** The installed meaning model: its id and the packed file's size; null: not installed. */
@@ -327,27 +329,8 @@ export const normalizeData = (raw: unknown): JetData => {
 	if (r.scopeUses && typeof r.scopeUses === "object")
 		for (const [k, v] of Object.entries(r.scopeUses)) if (typeof v === "number" && v > 0) scopeUses[k] = v;
 	const lastRaw = r.last as { scope?: unknown; also?: unknown; filters?: unknown; join?: unknown } | null | undefined;
-	// The scopes added beside the first one; none without a first.
-	const also =
-		lastRaw && typeof lastRaw === "object" && typeof lastRaw.scope === "string" && Array.isArray(lastRaw.also)
-			? lastRaw.also.filter((x): x is string => typeof x === "string")
-			: [];
-	const join: "and" | "or" | undefined = lastRaw?.join === "and" ? "and" : lastRaw?.join === "or" ? "or" : undefined;
-	const last =
-		lastRaw && typeof lastRaw === "object"
-			? {
-					scope: typeof lastRaw.scope === "string" ? lastRaw.scope : undefined,
-					...(also.length ? { also } : {}),
-					filters:
-						typeof lastRaw.filters === "string"
-							? lastRaw.filters.replace(/[\r\n]/gu, " ").trim()
-							: Array.isArray(lastRaw.filters)
-								? lastRaw.filters.filter(validFilter).map(filterText).join(" ")
-								: "",
-					// The word typed between the scopes, when one was.
-					...(also.length && join ? { join } : {}),
-				}
-			: null;
+	const scopes = migrateModes(normalizeScopes(r.scopes), s.scopeMode === undefined);
+	const last = lastRaw && typeof lastRaw === "object" ? { filters: lastText(lastRaw, scopes) } : null;
 	const opened: Record<string, Opened> = {};
 	if (r.opened && typeof r.opened === "object")
 		for (const [p, v] of Object.entries(r.opened))
@@ -361,7 +344,7 @@ export const normalizeData = (raw: unknown): JetData => {
 		opened,
 		searches: searches.slice(0, MAX_SEARCHES),
 		indexedAt,
-		scopes: migrateModes(normalizeScopes(r.scopes), s.scopeMode === undefined),
+		scopes,
 		scopeUses,
 		last,
 		imported: Array.isArray(r.imported) ? r.imported.filter((x): x is string => typeof x === "string") : [],
@@ -397,6 +380,40 @@ export const rememberSearch = (data: JetData, q: string): void => {
 	const t = q.trim();
 	if (t.length < 2) return;
 	data.searches = [t, ...data.searches.filter((x) => x !== t)].slice(0, MAX_SEARCHES);
+};
+
+/**
+ * What a kept search's `last` holds, as box text: its filters as written (a list kept by an older version written as
+ * text), after the scopes an older version kept apart, as Jet writes them and joined by the word typed between them
+ * (by or, in brackets). A scope deleted since is left out.
+ */
+const lastText = (
+	last: { scope?: unknown; also?: unknown; filters?: unknown; join?: unknown },
+	scopes: readonly Scope[],
+): string => {
+	const filters =
+		typeof last.filters === "string"
+			? last.filters.replace(/[\r\n]/gu, " ").trim()
+			: Array.isArray(last.filters)
+				? last.filters.filter(validFilter).map(filterText).join(" ")
+				: "";
+	const also: unknown[] = typeof last.scope === "string" && Array.isArray(last.also) ? last.also : [];
+	const ids = [last.scope, ...also].filter((x): x is string => typeof x === "string");
+	const named = ids.flatMap((id) => {
+		const sc = scopes.find((x) => x.id === id);
+		if (!sc) return [];
+		// A name another scope shares is written with its kind, so it is this one again.
+		return [
+			scopeText(
+				sc,
+				scopes.some((x) => x !== sc && x.name === sc.name),
+			),
+		];
+	});
+	// Joined by or, they are one choice in brackets, as they were: the filters hold in any of them.
+	const joined = named.join(last.join === "and" || last.join === "or" ? ` ${last.join} ` : " ");
+	const scoped = last.join === "or" && named.length > 1 ? `(${joined})` : joined;
+	return [scoped, filters].filter(Boolean).join(" ");
 };
 
 /** Renames and deletions keep the history right. */

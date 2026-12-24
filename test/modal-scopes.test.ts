@@ -142,6 +142,7 @@ describe("typing a scope in the window", () => {
 			text: "in:atlas status:draft tiles",
 			opened: false,
 			filters: "in:atlas status:draft",
+			scopes: ["atlas"],
 		});
 	});
 

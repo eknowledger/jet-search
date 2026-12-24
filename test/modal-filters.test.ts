@@ -36,7 +36,7 @@ const fakeHost = () => {
 		},
 		open: () => {},
 		hints: () => [["↵", "Open"]],
-		closed: (t, _o, s, f = "") => closed.push([t, s?.name, f]),
+		closed: (t, _o, f = "", ids = []) => closed.push([t, ids[0], f]),
 		previewOn: () => false,
 		setPreviewOn: () => {},
 		copyLink: () => {},

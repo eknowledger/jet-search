@@ -51,7 +51,7 @@ import { type ReaderContext, readerContext } from "../query/read";
 import type { ScopeName } from "../query/scopes";
 import type { Read } from "../query/types";
 import { type Plan, planOf, whereOf } from "../query/plan";
-import { adding, applyAll, type Edit, filtersOnly, removing, replacing, scopesJoined, scopeText } from "../query/edit";
+import { adding, applyAll, type Edit, filtersOnly, removing, replacing, scopesJoined } from "../query/edit";
 import {
 	autoChip,
 	cycled,
@@ -371,18 +371,10 @@ export type ModalHost = {
 	 */
 	idle?(): void;
 	/**
-	 * The modal closed: its text, whether a note was opened, the first scope if one was applied, its
-	 * filters as written (its words left out), and the scopes added beside the first.
+	 * The modal closed: its text as written, whether a note was opened, its scopes and filters as written (its
+	 * words left out), and the ids of every scope the search names.
 	 */
-	closed(
-		text: string,
-		opened: boolean,
-		scope?: ScopeView,
-		filters?: string,
-		also?: readonly ScopeView[],
-		/** The word typed (or chosen) between the scopes, when one was. */
-		join?: Join,
-	): void;
+	closed(text: string, opened: boolean, filters?: string, scopes?: readonly string[]): void;
 	placeholder: string;
 	/** The preview pane's setting (⌘. toggles it). */
 	previewOn(): boolean;
@@ -407,8 +399,8 @@ export type ModalHost = {
 	act?(id: string, path: string): boolean;
 	/** Open Obsidian's core Search with this query. */
 	coreSearch?(query: string): void;
-	/** The last scopes and filters to reopen with, or null. */
-	restore?(): { scope?: ScopeView; also?: ScopeView[]; filters: string; join?: Join } | null;
+	/** The last scopes and filters to reopen with, as written in the box, or null. */
+	restore?(): { filters: string } | null;
 	/** The footer's settings popover, if this host has one. */
 	renderSettings?(el: HTMLElement): void;
 	/**
@@ -951,16 +943,11 @@ export class JetModal extends Modal {
 		// Focused before the list is drawn, as the input was selected then: the editor reads the page's selection
 		// once, on the window alone, and not again when the list's first row is named for screen readers.
 		this.box.focus();
-		// Persisted filters: the last scopes and filters, pinned, written as you would type them (only where the box
-		// reads filters). Kept by an older version with its scopes apart: they go in front, as Jet writes them.
+		// Persisted filters: the last scopes and filters, pinned, as written (only where the box reads filters).
 		const r = this.initial ? null : (this.host.restore?.() ?? null);
-		if (r && this.host.filters) {
-			const scopes = r.scope ? [r.scope, ...(r.also ?? [])].map((v) => scopeText(v)) : [];
-			const text = [scopes.join(r.join ? ` ${r.join} ` : " "), r.filters].filter(Boolean).join(" ");
-			if (text) {
-				this.box.setText(`${text} `);
-				this.pinnedKey = this.chipsKey();
-			}
+		if (r?.filters && this.host.filters) {
+			this.box.setText(`${r.filters} `);
+			this.pinnedKey = this.chipsKey();
 		}
 		// The open tabs, read once before the first paint; again only when the layout changes or you go to
 		// another tab.
@@ -1005,8 +992,12 @@ export class JetModal extends Modal {
 		this.explainPane?.close();
 		this.help?.destroy();
 		if (this.cardTimer !== null) window.clearTimeout(this.cardTimer);
-		// The scopes are in the text, as written.
-		this.host.closed(this.box.text, this.opened, undefined, this.box.read ? filtersOnly(this.box.read) : "");
+		// As written: the scopes and filters are in the text.
+		const r = this.box.read;
+		const ids = (r?.tokens ?? []).flatMap((t) =>
+			t.t === "piece" && t.finished && t.read.t === "scope" ? t.read.scopes.map((s) => s.id) : [],
+		);
+		this.host.closed(this.box.text, this.opened, r ? filtersOnly(r) : "", ids);
 		// The box is kept for the next window, or ends with this one when it is its own.
 		if (this.boxes) this.box.release(this.boxOn);
 		else this.box.destroy();

@@ -150,13 +150,16 @@ describe("the host's scopes", () => {
 		]);
 	});
 
-	it("remembers a search with its scope, in the form that applies it again", () => {
+	it("remembers a search as written in the box, its scopes where they were typed", () => {
 		const { host, data } = setup();
-		const view = (s: Scope) => ({ id: s.id, name: s.name, kind: s.kind, members: 3 });
-		host.closed("garden plan", true, view(COBALT));
-		host.closed("plugin", true, view(STUDIO));
-		host.closed("", true, view(COBALT));
-		expect(data.searches).toEqual(["in:Cobalt", 'in:"Amber Studio" plugin', "in:Cobalt garden plan"]);
+		host.closed("garden plan in:Cobalt", true, "in:Cobalt", ["cobalt"]);
+		host.closed('in:"Amber Studio" plugin', true, 'in:"Amber Studio"', ["amb"]);
+		host.closed("cobalt ", true, "cobalt", ["cobalt"]);
+		expect(data.searches).toEqual(["cobalt", 'in:"Amber Studio" plugin', "garden plan in:Cobalt"]);
+		// Each scope it names counts once a note was opened from it.
+		expect([data.scopeUses.cobalt, data.scopeUses.amb]).toEqual([2, 1]);
+		host.closed("in:Cobalt in:Cobalt x", false, "in:Cobalt in:Cobalt", ["cobalt", "cobalt"]);
+		expect(data.scopeUses.cobalt).toBe(2);
 	});
 
 	it("Edit scope opens the scope's settings", () => {
@@ -217,10 +220,10 @@ describe("the host's filters", () => {
 			() => search,
 		);
 		host.closed(
-			"status:draft edited:7d title:only world",
+			"in:Cobalt status:draft edited:7d title:only world",
 			true,
-			{ id: "c", name: "Cobalt", kind: "", members: 1 },
-			"status:draft edited:7d title:only",
+			"in:Cobalt status:draft edited:7d title:only",
+			["c"],
 		);
 		// Title only has a typed form too, so it comes back.
 		expect(data.searches[0]).toBe("in:Cobalt status:draft edited:7d title:only world");
@@ -247,13 +250,12 @@ describe("the empty state and persisted filters", () => {
 			{ chip: ["edited", "past 7 days"] },
 			{ text: "world" },
 		]);
-		const view = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 3 };
-		host.closed("x", true, view, "edited:7d");
+		host.closed("in:Cobalt edited:7d x", true, "in:Cobalt edited:7d", ["cobalt"]);
 		expect(data.scopeUses.cobalt).toBe(1);
 		expect(host.restore()).toBeNull();
 		data.settings.persistFilters = true;
-		host.closed("x", false, view, "edited:7d");
-		expect(host.restore()).toEqual({ scope: view, filters: "edited:7d" });
+		host.closed("in:Cobalt edited:7d x", false, "in:Cobalt edited:7d", ["cobalt"]);
+		expect(host.restore()).toEqual({ filters: "in:Cobalt edited:7d" });
 	});
 
 	it("or between filters: remembered as written, drawn with its chips in place, kept between sessions", () => {
@@ -263,7 +265,7 @@ describe("the empty state and persisted filters", () => {
 			choices: [{ text: "invoice" }, { filter: { kind: "tag" as const, tag: "#home" } }],
 		};
 		data.settings.persistFilters = true;
-		host.closed("kitchen (invoice or #home)", true, undefined, "(invoice or #home)");
+		host.closed("kitchen (invoice or #home)", true, "(invoice or #home)");
 		expect(data.searches[0]).toBe("kitchen (invoice or #home)");
 		const search = host.recents().find((e) => e.type === "search");
 		expect(search?.type === "search" && search.parts).toEqual([
@@ -276,13 +278,12 @@ describe("the empty state and persisted filters", () => {
 
 	it("several scopes: remembered in order, shown as chips, restored, used counted, listed together", () => {
 		const { host, data, searched } = setup();
-		const v = (s: Scope) => ({ id: s.id, name: s.name, kind: s.kind, members: 3 });
 		data.settings.persistFilters = true;
-		host.closed("world", true, v(COBALT), "", [v(STUDIO)]);
+		host.closed('in:Cobalt in:"Amber Studio" world', true, 'in:Cobalt in:"Amber Studio"', ["cobalt", "amb"]);
 		expect(data.searches[0]).toBe('in:Cobalt in:"Amber Studio" world');
 		expect([data.scopeUses.cobalt, data.scopeUses.amb]).toEqual([1, 1]);
-		expect(data.last).toEqual({ scope: "cobalt", also: ["amb"], filters: "" });
-		expect(host.restore()).toMatchObject({ scope: { id: "cobalt" }, also: [{ id: "amb" }] });
+		expect(data.last).toEqual({ filters: 'in:Cobalt in:"Amber Studio"' });
+		expect(host.restore()).toEqual({ filters: 'in:Cobalt in:"Amber Studio"' });
 		const search = host.recents().find((e) => e.type === "search");
 		expect(search?.type === "search" && search.parts).toEqual([
 			{ chip: ["", "Cobalt"] },
@@ -295,9 +296,15 @@ describe("the empty state and persisted filters", () => {
 		expect(painted[0]?.filter((e) => e.type === "item").length).toBe(3);
 		host.list("plan", () => {}, ["cobalt", "amb"]);
 		expect(searched.at(-1)).toEqual(["plan", ["cobalt", "amb"]]);
-		// A scope deleted since is left out when restoring.
-		data.last = { scope: "gone", also: ["amb"], filters: "" };
-		expect(host.restore()).toMatchObject({ scope: { id: "amb" } });
+		// The same recent with the scopes in another place: its chips in their places.
+		data.searches = ['plan in:"Amber Studio" or #cobalt'];
+		const other = host.recents().find((e) => e.type === "search");
+		expect(other?.type === "search" && other.parts).toEqual([
+			{ text: "plan" },
+			{ chip: ["", "Amber Studio"] },
+			{ text: "or" },
+			{ chip: ["tag", "#cobalt"] },
+		]);
 	});
 });
 

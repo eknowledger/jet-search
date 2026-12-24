@@ -186,7 +186,7 @@ describe("QA: scopes typed in the search box", () => {
 			copyLink: () => {},
 			insertLink: () => {},
 			create: () => {},
-			restore: () => ({ scope: COB, filters: "" }),
+			restore: () => ({ filters: "in:Cobalt" }),
 			scopes: {
 				card: () => ({ name: "", kind: "", mode: "", rules: [], total: 0, aliases: [] }),
 				edit: () => {},

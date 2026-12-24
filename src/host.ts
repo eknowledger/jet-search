@@ -41,9 +41,7 @@ import type { Rule, Scope } from "./scopes/model";
 import { clusterStart } from "./excerpt/chars";
 import { createTarget } from "./scopes/create";
 import { fold } from "./scopes/names";
-import { parseScope } from "./scopes/parse";
 import { goneFrom, holdsNote, joinNames, notesIn, type Where, whereAll, whereIds } from "./scopes/where";
-import type { Join } from "./modal/jet-modal";
 import { comboLabel, type KeyAction, type KeyMap, keyMap, keyRuns, tapLabel } from "./keys/keymap";
 import { nthMod } from "./keys/nth";
 import { pickProperty } from "./help/syntax";
@@ -109,10 +107,6 @@ const SCOPE_RECENTS = 50;
 const SWITCH_TAB = "Switch to tab";
 /** The ⌘K panel's first action: what ↵ does on the result. */
 const openLabel = (switchTab: boolean): string => (switchTab ? SWITCH_TAB : "Open");
-
-/** A scope and its text as a recent search: the explicit form, so choosing it applies the scope again. */
-export const scopedSearch = (name: string, text: string): string =>
-	`in:${/[\s"]/.test(name) ? `"${name.replace(/"/g, "")}"` : name}${text.trim() ? ` ${text.trim()}` : ""}`;
 
 /** One rule as the chip's card says it. */
 const ruleLine = (r: Rule): { icon: string; text: string } => {
@@ -1023,19 +1017,10 @@ export class JetHost implements ModalHost {
 	/** Search by meaning, set by the plugin: available while it is on and its model is installed. */
 	meaning?: ModalHost["meaning"];
 
-	/** The last scopes and filters, when "Persist filters" is on; scopes since deleted are left out. */
-	restore(): { scope?: ScopeView; also?: ScopeView[]; filters: string } | null {
+	/** The last scopes and filters, as written in the box, when "Persist filters" is on. */
+	restore(): { filters: string } | null {
 		const d = this.data();
-		if (!d.settings.persistFilters || !d.last) return null;
-		const a = this.scopeAccess;
-		const ids = d.last.scope !== undefined ? [d.last.scope, ...(d.last.also ?? [])] : [];
-		const views = ids.flatMap((id) => {
-			const s = a?.all().find((x) => x.id === id);
-			return s ? [{ id: s.id, name: s.name, kind: s.kind, members: a?.count(s.id) ?? 0 }] : [];
-		});
-		const [scope, ...also] = views;
-		const join = also.length && d.last.join ? { join: d.last.join } : {};
-		return also.length ? { scope, also, filters: d.last.filters, ...join } : { scope, filters: d.last.filters };
+		return d.settings.persistFilters && d.last?.filters ? { filters: d.last.filters } : null;
 	}
 
 	/**
@@ -1069,39 +1054,28 @@ export class JetHost implements ModalHost {
 		};
 	}
 
-	/** A remembered search's scope and filters as chips, the rest as text. */
 	/**
-	 * A recent search's row, read as the box reads it: its scopes first (as it applies them), then its text in
-	 * order, each finished filter a chip where it was typed. Undefined when it holds neither.
+	 * A recent search's row, read as the box reads it: its text in order, each finished scope and filter a chip
+	 * where it was typed. Undefined when it holds neither.
 	 */
 	private parts(q: string): Array<{ chip: [string, string] } | { text: string }> | undefined {
 		const f = this.filterSets;
+		if (!f) return undefined;
 		const out: Array<{ chip: [string, string] } | { text: string }> = [];
-		let rest = q;
-		// Every scope the search names, as it applies them (several).
-		for (let i = 0; i < 4 && this.scopeAccess; i++) {
-			const p = parseScope(rest, this.scopeAccess.all());
-			if (!p.applied) break;
-			out.push({ chip: ["", p.applied.name] });
-			rest = p.text;
-		}
-		const r = f
-			? readSearch(rest, readerContext({ known: (k) => f.known(k), scopes: [], scopeJoin: "any" }))
-			: null;
-		let chips = out.length;
+		let chips = 0;
 		let at = 0;
 		const words = (to: number): void => {
-			const t = rest.slice(at, to).trim();
+			const t = q.slice(at, to).trim();
 			if (t) out.push({ text: t });
 		};
-		for (const t of r?.tokens ?? [])
-			if (t.t === "piece" && t.finished && t.read.t === "filter") {
-				words(t.from);
-				out.push({ chip: filterLabel(t.read.filter) });
-				at = t.to;
-				chips++;
-			}
-		words(rest.length);
+		for (const t of readSearch(q, this.reader(f)).tokens) {
+			if (t.t !== "piece" || !t.finished || t.read.t === "miss") continue;
+			words(t.from);
+			out.push({ chip: t.read.t === "scope" ? ["", t.read.scopes[0]?.name ?? ""] : filterLabel(t.read.filter) });
+			at = t.to;
+			chips++;
+		}
+		words(q.length);
 		return chips ? out : undefined;
 	}
 
@@ -1545,44 +1519,17 @@ export class JetHost implements ModalHost {
 		});
 	}
 
-	closed(
-		text: string,
-		opened: boolean,
-		scope?: ScopeView,
-		filters = "",
-		also: readonly ScopeView[] = [],
-		join?: Join,
-	): void {
+	closed(text: string, opened: boolean, filters = "", scopes: readonly string[] = []): void {
 		this.ruleCounts.clear();
 		this.filesSearch?.idle();
 		// The hint was shown in this window: not again this session.
 		if (this.hintShown === "this window") this.hintShown = "done";
 		const d = this.data();
-		// Every scope of the search, first added first (several).
-		const scopes = scope ? [scope, ...also] : [];
-		if (opened) for (const s of scopes) d.scopeUses[s.id] = (d.scopeUses[s.id] ?? 0) + 1;
-		d.last =
-			d.settings.persistFilters && (scopes.length || filters.length)
-				? {
-						scope: scope?.id,
-						...(also.length ? { also: also.map((s) => s.id) } : {}),
-						filters,
-						...(also.length && join ? { join } : {}),
-					}
-				: null;
-		// Remembered as written in the box (its filters are in its text), with the scopes, so choosing it again
-		// applies them again.
-		const parts = text.trim();
-		// A name another scope shares is written "Name Kind", so the search finds the same scope again.
-		const all = this.scopeAccess?.all() ?? [];
-		const named = (s: ScopeView): string =>
-			all.some((x) => x.id !== s.id && x.name === s.name) && s.kind ? `${s.name} ${s.kind}` : s.name;
-		// The word typed between the scopes goes between them again, so the search joins them the same way.
-		const q = scopes.reduceRight(
-			(rest, s, i) => `${i && join ? `${join} ` : ""}${scopedSearch(named(s), rest)}`,
-			parts,
-		);
-		if (opened) rememberSearch(this.data(), q);
+		// Every scope the search names, once each.
+		if (opened) for (const id of new Set(scopes)) d.scopeUses[id] = (d.scopeUses[id] ?? 0) + 1;
+		d.last = d.settings.persistFilters && filters.length ? { filters } : null;
+		// Remembered as written in the box: its scopes and filters are in its text.
+		if (opened) rememberSearch(d, text);
 		this.search().idle();
 		this.save();
 	}

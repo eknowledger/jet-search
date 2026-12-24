@@ -75,7 +75,7 @@ describe("Open in background on a row found through an either-or chip", () => {
 				["↵", "Open"],
 				["⌘↵", "New tab"],
 			],
-			closed: (text, opened, _s, filters = "") => void closed.push({ text, opened, filters }),
+			closed: (text, opened, filters = "") => void closed.push({ text, opened, filters }),
 			previewOn: () => false,
 			setPreviewOn: () => {},
 			filters: {

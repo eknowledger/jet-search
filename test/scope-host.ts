@@ -63,7 +63,8 @@ export const scopeHost = (o: ScopeHostOptions = {}) => {
 	const ctx = readerContext({ known: (k) => KEYS.has(k.toLowerCase()), scopes, scopeJoin: o.join ?? "any" });
 	const lists: Array<{ text: string; where: string; filters: readonly Filter[] }> = [];
 	const hints: HintState[] = [];
-	const closed: Array<{ text: string; opened: boolean; filters: string | undefined }> = [];
+	const closed: Array<{ text: string; opened: boolean; filters: string | undefined; scopes?: readonly string[] }> =
+		[];
 	const created: Array<[string, string | undefined]> = [];
 	const edited: string[] = [];
 	const settings = { another: o.another ?? "add" };
@@ -85,7 +86,8 @@ export const scopeHost = (o: ScopeHostOptions = {}) => {
 			hints.push(state ?? {});
 			return [["↵", "Open"]];
 		},
-		closed: (text, opened, _scope, filters) => closed.push({ text, opened, filters }),
+		closed: (text, opened, filters, ids) =>
+			closed.push({ text, opened, filters, ...(ids?.length ? { scopes: ids } : {}) }),
 		previewOn: () => false,
 		setPreviewOn: () => {},
 		create: (text, id) => created.push([text, id]),

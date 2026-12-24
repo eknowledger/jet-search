@@ -271,7 +271,7 @@ describe("QA2 modal: the ⌘K action panel", () => {
 			new App() as never,
 			baseHost({
 				list: (_t, paint) => paint([item("Plan.md"), item("Other.md")]),
-				restore: () => ({ scope: SCOPE, filters: "" }),
+				restore: () => ({ filters: "in:Garden" }),
 				actions: () => ACTIONS,
 				act: () => false,
 				filters: gardenFilters,
@@ -531,7 +531,7 @@ describe("QA2 modal: the clear × button, Esc and the footer", () => {
 			new App() as never,
 			baseHost({
 				list: (_t, paint) => paint([item("a.md")]),
-				restore: () => ({ scope: SCOPE, filters: "" }),
+				restore: () => ({ filters: "in:Garden" }),
 				filters: gardenFilters,
 			}),
 		);
