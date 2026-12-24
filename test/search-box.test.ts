@@ -1,5 +1,6 @@
 import "./obsidian-mock";
 import { redo, undo } from "@codemirror/commands";
+import { Transaction } from "@codemirror/state";
 import { Window } from "happy-dom";
 import { describe, expect, it, vi } from "vitest";
 import { BoxKeeper, flatten, SearchBox } from "../src/modal/search-box";
@@ -382,36 +383,50 @@ describe("one box for every window", () => {
 	});
 });
 
-describe("undo by edit, as the input in this window did", () => {
-	/** Each character typed as its own edit, as keys come. */
-	const keys = (box: SearchBox, text: string) => {
-		for (const ch of text) typeIn(box, ch);
+describe("undo by runs of one kind of edit, as in a text field", () => {
+	/** Each character typed as its own edit, as keys come; `at`: the time the run starts. */
+	const keys = (box: SearchBox, text: string, at?: number) => {
+		for (const ch of text)
+			box.view.dispatch(box.view.state.replaceSelection(ch), {
+				userEvent: "input.type",
+				...(at === undefined ? {} : { annotations: Transaction.time.of(at) }),
+			});
 	};
-	/** What the page's editing deletes before the caret (the editor reads it as an edit you made). */
-	const deleteBack = (box: SearchBox, n: number) =>
-		box.view.dispatch({ changes: { from: box.from - n, to: box.from }, userEvent: "input.type" });
+	/** ⌫ (`delete.backward`) or ⌥⌫ (`delete.group.backward`) before the caret, `n` characters. */
+	const deleteBack = (box: SearchBox, n: number, userEvent = "delete.backward") =>
+		box.view.dispatch({ changes: { from: box.from - n, to: box.from }, userEvent });
 	const steps = (box: SearchBox): string[] => {
 		const out = [box.text];
 		while (undo(box.view)) out.push(box.text);
 		return out;
 	};
 
-	it("each key typed is a step", () => {
+	it("a run of typing is one step, and a pause starts the next", () => {
 		const { box } = make();
 		keys(box, "kit");
-		expect(steps(box)).toEqual(["kit", "ki", "k", ""]);
+		expect(steps(box)).toEqual(["kit", ""]);
+		const b = make().box;
+		keys(b, "kit", 1000);
+		keys(b, "chen", 3000);
+		expect(steps(b)).toEqual(["kitchen", "kit", ""]);
 	});
 
-	it("⌥⌫ is a step of its own, and so is each ⌫", () => {
+	it("⌫ after typing is a step of its own, a run of ⌫ is one, and ⌥⌫ after ⌫ is another", () => {
 		const { box } = make();
 		keys(box, "ab cd");
-		deleteBack(box, 2);
-		expect(steps(box).slice(0, 3)).toEqual(["ab ", "ab cd", "ab c"]);
-		const b = make().box;
-		keys(b, "ab");
-		deleteBack(b, 1);
-		deleteBack(b, 1);
-		expect(steps(b)).toEqual(["", "a", "ab", "a", ""]);
+		deleteBack(box, 1);
+		deleteBack(box, 1);
+		deleteBack(box, 3, "delete.group.backward");
+		expect(steps(box)).toEqual(["", "ab ", "ab cd", ""]);
+	});
+
+	it("a caret move ends a run", () => {
+		const { box } = make();
+		keys(box, "ab");
+		box.select(0);
+		box.select(2);
+		keys(box, "cd");
+		expect(steps(box)).toEqual(["abcd", "ab", ""]);
 	});
 
 	it("undo that brings deleted text back selects it; undo of typing leaves the caret", () => {
@@ -421,7 +436,7 @@ describe("undo by edit, as the input in this window did", () => {
 		undo(box.view);
 		expect([box.text, box.from, box.to]).toEqual(["kitchen reno", 8, 12]);
 		undo(box.view);
-		expect([box.text, box.from, box.to]).toEqual(["kitchen ren", 11, 11]);
+		expect([box.text, box.from, box.to]).toEqual(["", 0, 0]);
 		redo(box.view);
 		redo(box.view);
 		expect([box.text, box.from]).toEqual(["kitchen ", 8]);
@@ -432,7 +447,15 @@ describe("undo by edit, as the input in this window did", () => {
 		keys(box, "ab");
 		typeIn(box, "tiles", box.from, box.to, "input.paste");
 		keys(box, "c");
-		expect(steps(box)).toEqual(["abtilesc", "abtiles", "ab", "a", ""]);
+		expect(steps(box)).toEqual(["abtilesc", "abtiles", "ab", ""]);
+	});
+
+	it("each edit the window makes is a step of its own, between runs of typing", () => {
+		const { box } = make();
+		keys(box, "ab");
+		box.edit({ from: 2, to: 2, insert: " #home" });
+		keys(box, "c");
+		expect(steps(box)).toEqual(["ab #homec", "ab #home", "ab", ""]);
 	});
 });
 

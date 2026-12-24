@@ -8,6 +8,7 @@ import {
 	cursorLineBoundaryLeft,
 	cursorLineBoundaryRight,
 	history,
+	isolateHistory,
 	historyKeymap,
 	redo,
 	redoDepth,
@@ -133,11 +134,23 @@ const oneLine = EditorState.transactionFilter.of((tr) => {
 	};
 });
 
+/** The kind of your last edit (`input.type`, `delete.backward`…): a run of one kind is one undo step. */
+const lastEdit = StateField.define<string | null>({
+	create: () => null,
+	update: (v, tr) => (tr.docChanged ? (tr.annotation(Transaction.userEvent) ?? null) : v),
+});
+
 /**
- * Undo by edit, as the input in this window did: each key typed, each ⌫ or ⌥⌫, each paste is a step of its
- * own (an input method's composing stays one step).
+ * Undo as in a text field: a run of typing is one step, and so is a run of ⌫ or of ⌥⌫, until a pause, a caret
+ * move or an edit of another kind starts the next; a paste, and each edit the window makes, is a step of its own.
  */
-const undoSteps = (): Extension => history({ joinToEvent: () => false });
+const undoSteps = (): Extension => [
+	lastEdit,
+	history({
+		joinToEvent: (tr, adjacent) =>
+			adjacent && tr.startState.field(lastEdit, false) === tr.annotation(Transaction.userEvent),
+	}),
+];
 
 /**
  * Where the text an undo brought back is, when it only brought text back (undoing a deletion), else null. The
@@ -425,7 +438,7 @@ export class SearchBox {
 			changes: { from: e.from, to: e.to, insert },
 			selection: { anchor: at },
 			scrollIntoView: true,
-			annotations: byJet.of(true),
+			annotations: [byJet.of(true), isolateHistory.of("full")],
 			...(open ? { effects: typeAt.of(at) } : {}),
 		});
 	}
