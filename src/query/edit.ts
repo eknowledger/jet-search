@@ -58,13 +58,22 @@ const hasPiece = (n: Node): boolean =>
 
 const isScope = (n: Node | undefined): boolean => n?.t === "piece" && n.read.t === "scope";
 
+/** Where a part of the tree starts in the text. */
+const startOf = (n: Node): number =>
+	n.t === "word" || n.t === "piece"
+		? n.from
+		: n.t === "group"
+			? startOf(n.e)
+			: Math.min(...(n.t === "and" ? n.all : n.alts).map(startOf));
+
 /** A part of the tree written back as text: a space for `and` (written where two scopes meet), brackets for groups. */
 const written = (text: string, n: Node): string => {
 	switch (n.t) {
 		case "word": {
-			// A quote left open is closed, so a bracket written after it is not read as part of it.
+			// A quote left open is closed (a phrase's, or a value's: `in:"Cobalt Re`), so a bracket written after it
+			// is not read as part of it.
 			const w = text.slice(n.from, n.to);
-			return w.startsWith('"') && (w.length === 1 || !w.endsWith('"')) ? `${w}"` : w;
+			return (w.split('"').length - 1) % 2 ? `${w}"` : w;
 		}
 		case "piece":
 			return text.slice(n.from, n.to);
@@ -73,17 +82,19 @@ const written = (text: string, n: Node): string => {
 		case "or":
 			return n.alts.map((a) => written(text, a)).join(n.scopes ? " " : " or ");
 		case "and": {
-			// Scopes side by side are merged into one choice unless an and was typed between them: a scope after
-			// another it was not merged with gets its and written.
-			const scoped = (x: Node): boolean => isScope(x) || (x.t === "or" && !!x.scopes);
+			// Each part where it was typed: scopes merged into one choice (side by side, no and typed between them)
+			// go back to their own places, so what stood between them still does. A scope after another it was not
+			// merged with gets its and written.
+			const out: Array<{ n: Node; and: boolean }> = [];
 			let seen = false;
-			return n.all
-				.map((a) => {
-					const and = seen && scoped(a) ? "and " : "";
-					seen ||= scoped(a);
-					return and + written(text, a);
-				})
-				.join(" ");
+			for (const a of n.all) {
+				const group = a.t === "or" && a.scopes ? a.alts : isScope(a) ? [a] : null;
+				if (!group) out.push({ n: a, and: false });
+				else group.forEach((g, i) => out.push({ n: g, and: i === 0 && seen }));
+				seen ||= !!group;
+			}
+			out.sort((x, y) => startOf(x.n) - startOf(y.n));
+			return out.map((x) => (x.and ? "and " : "") + written(text, x.n)).join(" ");
 		}
 	}
 };
