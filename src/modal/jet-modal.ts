@@ -194,29 +194,6 @@ export type FileInfo = {
 /** A scope as the modal shows it: its chip, banner and hints. */
 export type ScopeView = { id: string; name: string; kind: string; members: number };
 
-/** How several scopes join: notes in all of them (`and`), or in any (`or`). */
-export type Join = "and" | "or";
-
-/** What a typed text says about scopes (the parser). */
-export type Typed = {
-	/**
-	 * A name at the start, then more text: `at` is where the name starts in the text. `join`: typed after `and`
-	 * or `or` at the start of the text, the way it joins the scopes on.
-	 */
-	suggest?: { scope: ScopeView; others: ScopeView[]; name: string; rest: string; at: number; join?: Join };
-	/** The name alone; `hintOthers`: the other scopes of that name, biggest first. */
-	hint?: ScopeView;
-	hintOthers?: ScopeView[];
-	/** `in:name` or `@name`; `complete` once a space follows it (or it is quoted); `others` share its name. */
-	applied?: { scope: ScopeView; text: string; complete: boolean; others?: ScopeView[]; join?: Join };
-	/** Two names with a joining word between them: both, joined so (beside the scopes on, if any). */
-	pair?: { first: ScopeView; second: ScopeView; join: Join; rest: string; at: number; to: number; lead?: true };
-	/** Where the joining word is in the text (it is tinted, as an operator). */
-	op?: [number, number];
-	/** The suggested (or hinted) scope is on Auto and may apply at once. */
-	auto?: boolean;
-};
-
 /** The chip's card: its rules with counts. */
 export type ScopeCard = {
 	name: string;

@@ -1102,28 +1102,6 @@
 	border: 1px solid hsla(var(--interactive-accent-hsl), 0.45);
 }
 
-/* The scopes added before the last one: chips in the same row. */
-.jet-kept {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	flex: none;
-}
-
-.jet-kept:empty {
-	display: none;
-}
-
-.jet-chip:hover {
-	border-color: var(--interactive-accent);
-}
-
-.jet-chip.is-selected {
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
-	border-color: var(--interactive-accent);
-}
-
 .jet-chx {
 	display: grid;
 	place-items: center;
@@ -1131,25 +1109,11 @@
 	cursor: pointer;
 }
 
-.jet-chip.is-selected .jet-chx {
-	color: var(--text-on-accent);
-}
-
 .jet-chx svg {
 	width: 14px;
 	height: 14px;
 }
 
-.jet-ghostbox {
-	position: absolute;
-	top: 13px;
-	height: 30px;
-	border: 1px dashed var(--text-faint);
-	border-radius: 6px;
-	pointer-events: none;
-}
-
-.jet-ihint,
 .jet-ban .jet-bk {
 	flex: none;
 	display: inline-flex;
@@ -1159,11 +1123,6 @@
 	color: var(--text-faint);
 }
 
-.jet-ihint {
-	margin-right: 4px;
-}
-
-.jet-ihint kbd,
 .jet-ban kbd {
 	font-size: 11px;
 	line-height: 1;
@@ -1321,35 +1280,6 @@
 .jet-ce svg {
 	width: 13px;
 	height: 13px;
-}
-
-/* Scopes of one name, Auto, widen */
-.jet-ban.is-multi {
-	flex-wrap: wrap;
-	row-gap: 7px;
-}
-
-.jet-pills {
-	flex-basis: 100%;
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-	margin-left: 25px;
-}
-
-.jet-pill {
-	font-size: 12px;
-	line-height: 18px;
-	padding: 1px 9px;
-	border-radius: 10px;
-	border: 1px solid var(--background-modifier-border);
-	color: var(--text-muted);
-}
-
-.jet-pill.is-active {
-	border-color: var(--interactive-accent);
-	color: var(--text-normal);
-	background: hsla(var(--interactive-accent-hsl), 0.12);
 }
 
 /* Filters: chips in the box, the bar under it */
@@ -1673,17 +1603,6 @@
 	color: var(--text-faint);
 }
 
-/* An "or" between terms, read as an operator until ⇥ makes the chip (or the joining word of scopes). */
-.jet-tint {
-	position: absolute;
-	top: 14px;
-	height: 28px;
-	border-radius: 4px;
-	pointer-events: none;
-	background: hsla(var(--interactive-accent-hsl), 0.22);
-	box-shadow: inset 0 -2px 0 var(--interactive-accent);
-}
-
 /* The word typed between scope chips: notes in all of them (and) or in any (or). */
 .jet-join {
 	align-self: center;
@@ -1701,13 +1620,13 @@
 
 /* The "or" between an either-or chip's choices. */
 
+/* Under a misspelt key, while its fix is offered: placed under the text, which does not move. */
 .jet-ghostbox.is-fix {
-	top: auto;
+	position: absolute;
 	bottom: 14px;
 	height: 0;
-	border: none;
 	border-bottom: 2px dotted var(--text-error);
-	border-radius: 0;
+	pointer-events: none;
 }
 
 .jet-ban code {
@@ -1844,12 +1763,10 @@
 	color: var(--text-accent);
 }
 
-.jet-chip.is-pinned,
 .jet-fchip.is-pinned {
 	position: relative;
 }
 
-.jet-chip.is-pinned::after,
 .jet-fchip.is-pinned::after {
 	content: "";
 	position: absolute;
