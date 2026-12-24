@@ -401,6 +401,17 @@ The preview marks the words on a PDF page from the page's text as PDF.js gives i
 - **The drawing did not get slower.** The −2.4 ms is PDF.js's own work, which this change does not touch, so it reads as noise between sessions (some ran with the machine busy, load up to 28).
 - No main-thread task over 50 ms in either build.
 
+The words marked are now the ones the row's line marks (whole words, a longer word only for the word still being typed), found with the line's own code over the page. Measured the same way against the build above, on 23 December 2026:
+
+| Measure (ms, mean of the sessions) | Before | After | Change | t |
+|---|---:|---:|---:|---:|
+| The page's drawing | 117.1 | 116.5 | −0.5 | −0.6 |
+| The marks found and placed, on the main thread | 0.99 | 0.86 | −0.13 | −6.4 |
+| The key to the page on screen | 356.4 | 355.9 | −0.4 | −0.5 |
+| The first drawing after Obsidian starts, its marks | 2.08 | 1.61 | −0.47 | −2.2 |
+
+The marks cost a little less: one pass of the line's pattern over the page takes the place of a search for each word in each line. The drawing did not move.
+
 ## The engine on its own
 
 Jet's engine in Node, on notes recombined from the demo vault with a fixed seed. Per keystroke means every prefix of 150 typed queries (1,122 keystrokes). Measured on 30 November 2026, on the code of version 0.9.0, on two machines:

@@ -1268,7 +1268,7 @@ The accent and case folding is shared with the index by construction: both call 
 
 Steps in `cutExcerpt`:
 
-1. If the note holds decomposed Hangul, half-width kana or ligatures (`NEEDS_COMPOSE`), it is composed to NFKC with a way back to raw offsets (`composed`, cached per note text, so the check runs once per note for every keystroke). Most notes cost one `test`.
+1. If the note holds decomposed Hangul, half-width kana, ligatures, or Arabic and Hebrew presentation forms (`NEEDS_COMPOSE`), it is composed to NFKC with a way back to raw offsets (`composed`, cached per note text, so the check runs once per note for every keystroke). Most notes cost one `test`.
 2. The scan is limited to `SCAN_LIMIT` (256 KB) and starts after the frontmatter (`frontmatterEnd`).
 3. Hits are collected up to `MORE_CAP` (99, plus one). The first `GROUPED` (64) hits are told apart by word: a word as typed counts fully, a form of it (`cat` for `category`) counts half unless it is the word still being typed.
 4. The best anchor is chosen among the first `ANCHORS` (30) hits: the one whose line, within half a width of it, holds the most distinct words. Ties go to the first. (Comparing every pair of up to 100 hits was replaced by this, d0561df.)
@@ -1279,20 +1279,20 @@ The result is `{ text, marks, line, more, offset }`: `more` feeds the `+N more` 
 
 `Search.excerpts()` calls this for at most `EXCERPT_ROWS` (24) rows that can show one, in parallel, from `vault.cachedRead`. It blanks a first heading that only repeats the note's name (`withoutTitleLine`), so the excerpt says something. It passes the engine's expanded terms as `terms` and the words as typed as `exact`; the last word counts as being typed unless the text ends with a space. If a note has no hit in its body, the note's property values are tried and the property's key becomes a reason on the row. The excerpts arrive as a second paint of the same rows.
 
-`findHits` (same file) returns every hit offset, capped at 1000, for the preview and the in-note list. `hasPhrase` uses the same machinery for the phrase check.
+`findHits` (same file) returns every hit offset, capped at 1000, for the preview and the in-note list. `markedRanges` returns the words `cutExcerpt` marks, everywhere in a text and joined where they overlap, from the same hit loop (`eachHit`): the same terms, `whole` and `typing` mark the same words. The drawn PDF page uses it. `hasPhrase` uses the same machinery for the phrase check.
 
 #### The preview
 
 `Preview` (`src/preview/preview.ts`) shows the selected note: breadcrumb, title, a few properties (`PROPS`: type, status, project, area, created, date, tags), and the section around the hit, rendered by Obsidian, with every hit marked and ticked on a rail.
 
-A file row is shown by `Preview.showFile` instead. Nothing of the file is read for its text: its pages that hold the words are chips, and one page's text comes from the files index (`docs:excerpts` with a width of about 1,600 characters), with the words marked. For a PDF, its page is drawn above the text by Obsidian's own PDF.js (`loadPdfJs`, `src/preview/file-picture.ts`) once the selection has rested 150 ms more, for files up to 64 MB; an image is shown as the picture. The words are marked on the drawn page from its text as PDF.js gives it (`markBoxes`). That text comes in runs, often of a letter or a few (one per kerning step), so the runs are first joined into lines, read as the index reads a page:
+A file row is shown by `Preview.showFile` instead. Nothing of the file is read for its text: its pages that hold the words are chips, and one page's text comes from the files index (`docs:excerpts` with a width of about 1,600 characters, and the row's terms), with the words marked. For a PDF, its page is drawn above the text by Obsidian's own PDF.js (`loadPdfJs`, `src/preview/file-picture.ts`) once the selection has rested 150 ms more, for files up to 64 MB; an image is shown as the picture. The words are marked on the drawn page from its text as PDF.js gives it (`markBoxes`). That text comes in runs, often of a letter or a few (one per kerning step), so the runs are first joined into lines, read as the index reads a page:
 
 - runs side by side on one baseline make a line, in the direction of its first run with letters; a run without letters (a space, a quote mark, digits) stays in the line round it;
 - a gap between two runs over 0.12 of the text's size is a space (0.18 in right-to-left text);
 - right to left, the runs are read from the right end of the line, and digits and Latin within it from left to right;
 - a run drawn twice in place (bold made that way) counts once.
 
-Each word found in a line, at a word's start, gets one box over its letters, across the runs it is in.
+The words marked are the ones the row's line marks: the page's lines go to `markedRanges` with the row's terms (the words the search found, either-or chips included), `whole`, and the word still being typed (`typingWord` in `src/engine/query.ts`, of the text the search ran with, as the files index takes it for the line). So `lava` marks *lava* and not *lavar*, but for the word being typed. Each word marked gets one box over its letters, across the runs it is in. The window's preview key holds the terms and that word, so the page is marked again when they change.
 
 How it is driven:
 
