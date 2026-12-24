@@ -19,12 +19,15 @@ import { redo, undo } from "@codemirror/commands";
 import { EditorState, Transaction } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import "./obsidian-mock";
+import { fieldsFromMarkdown } from "../src/engine/fields";
+import { JetEngine } from "../src/engine/jet-engine";
 import { parseQuery } from "../src/engine/query";
 import { finishPiece, reading, setReader } from "../src/modal/box-read";
 import { SearchBox } from "../src/modal/search-box";
 import { applyAll, apply, naming, removing } from "../src/query/edit";
 import { hostPlan } from "../src/query/host-query";
-import { readerContext } from "../src/query/read";
+import { readerContext, readSearch } from "../src/query/read";
+import { filterPhrases, quotedPhrases } from "../src/rank";
 import { sentence } from "../src/query/readout";
 import { keptAsWord, widened } from "../src/query/scope-keys";
 import type { Read, Token } from "../src/query/types";
@@ -106,7 +109,7 @@ describe("scopes in the text, over random searches typed letter by letter", () =
 });
 
 describe("a scope's name being typed", () => {
-	it("is searched as the words it is made of at every state while typing", () => {
+	it("is searched as the words it is made of at every state while typing, never as a phrase", () => {
 		const bad: string[] = [];
 		let seen = 0;
 		for (const s of searches.slice(0, 800)) {
@@ -126,15 +129,74 @@ describe("a scope's name being typed", () => {
 						continue;
 					seen++;
 					const typed = r.text.slice(t.from, t.to).trim();
+					// Its quotes, typed by hand, make no phrase: a name being typed is words.
+					const plain = typed.replace(/"/gu, "");
 					// What reads as no word (`@`, `in:n`) asks nothing of a note, as the same word typed would not.
-					if (!parseQuery(`${typed} `).words.length) continue;
-					if (!searched.includes(typed))
-						bad.push(`${s.slice(0, i + 1)}\n    "${typed}" is not searched (${searched})`);
+					if (!parseQuery(`${plain} `).words.length) continue;
+					if (!searched.includes(plain))
+						bad.push(`${s.slice(0, i + 1)}\n    "${plain}" is not searched (${searched})`);
+					if (typed.includes('"') && p.query.text.includes(typed))
+						bad.push(`${s.slice(0, i + 1)}\n    "${typed}" is searched with its quote, as a phrase`);
 				}
 			}
 		}
 		expect(seen).toBeGreaterThan(200);
 		expect(bad.slice(0, 20)).toEqual([]);
+	});
+
+	it("never empties the results: typed alone, key by key, it finds the notes its letters find where no scope has its name", async () => {
+		// A note for each scope that says its kind and its name, apart (as a scope's notes do), searched by the
+		// engine the host runs.
+		const notes = SCOPES.map((x, i) => ({ path: `Note ${i}.md`, text: `${x.kind} notes, kept in ${x.name}.` }));
+		const e = new JetEngine();
+		e.build(notes.map((n) => ({ path: n.path, mtime: 0, ...fieldsFromMarkdown(n.path, n.text) })));
+		// As the host lists them: the engine's notes, then only those whose text holds each quoted phrase.
+		const hits = async (text: string): Promise<string[]> => {
+			const found = e.query(parseQuery(text), { now: 0 }).hits;
+			const kept = await filterPhrases(found, quotedPhrases(text), (p) =>
+				Promise.resolve(notes.find((n) => n.path === p)?.text ?? null),
+			);
+			return kept.map((h) => h.path).sort();
+		};
+		const plain = (name: string): boolean => !/[\s()"]/u.test(name);
+		// The same letters, quotes left out, read by a box that knows no scope: words, as any words are read.
+		const NONE = readerContext({ known, scopes: [], scopeJoin: "any" });
+		const asTyped = async (text: string): Promise<string[]> => {
+			const p = hostPlan(readSearch(text.replace(/"/gu, ""), NONE));
+			return p.t === "query" && !p.query.chips.length ? hits(p.query.text) : [];
+		};
+		const forms = SCOPES.flatMap((x) => [
+			`in:"${x.name}`,
+			// A name several scopes share, told apart by its kind, typed by hand in quotes.
+			...(x.kind ? [`in:"${x.name} ${x.kind}`] : []),
+			// Its words the wrong way round, the quote closed: no scope has that name, its words are searched.
+			...(x.kind ? [`in:"${x.kind} ${x.name}"`] : []),
+			...(plain(x.name) ? [`in:${x.name}`, `@${x.name}`] : []),
+			...(x.mode === "auto" ? [x.name.toLowerCase()] : []),
+		]);
+		const bad: string[] = [];
+		let ran = 0;
+		for (const form of forms) {
+			let st = fresh();
+			for (const ch of form) {
+				st = typeLetter(st, ch);
+				const r = readOf(st);
+				const p = hostPlan(r);
+				// A scope already read is its notes, not its words; nothing to search is no list to empty.
+				if (p.t !== "query" || p.query.scopes.length || !parseQuery(`${r.text} `).words.length) continue;
+				const asWords = await asTyped(r.text);
+				if (!asWords.length) continue;
+				ran++;
+				const got = await hits(p.query.text);
+				// Inside quotes a name's `and` is its own word, where the box that knows no scope reads a joiner:
+				// the name's words find fewer notes, never none.
+				const joinerInName = /"[^"]*\b(and|or)\b/iu.test(r.text);
+				if (joinerInName ? !got.length : JSON.stringify(got) !== JSON.stringify(asWords))
+					bad.push(`${r.text}: ${got.length} notes, as words ${asWords.length} (searched "${p.query.text}")`);
+			}
+		}
+		expect(ran).toBeGreaterThan(60);
+		expect(bad).toEqual([]);
 	});
 });
 

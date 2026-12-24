@@ -187,10 +187,14 @@ describe("the reader's rules, over random searches", () => {
 			// A miss among the words at the top is searched with them, its key's value as a word, as with any text.
 			if (r.tree?.t !== "and" && r.tree?.t !== "word") continue;
 			const searched = new Set(parseQuery(p.query.text).words);
-			for (const m of misses.filter((x) => x.depth === 0))
-				// Spaces after its key's colon change nothing: `date:  past` is `date:past`.
-				for (const w of parseQuery(`${s.slice(m.from, m.to).replace(/^([^\s:]+:)\s+/u, "$1")} `).words)
+			for (const m of misses.filter((x) => x.depth === 0)) {
+				// Spaces after its key's colon change nothing: `date:  past` is `date:past`. A scope's value is its
+				// words, its quotes left out: never a phrase.
+				const typed = s.slice(m.from, m.to).replace(/^([^\s:]+:)\s+/u, "$1");
+				const words = m.read.t === "miss" && m.read.of === "scope" ? typed.replace(/"/gu, "") : typed;
+				for (const w of parseQuery(`${words} `).words)
 					if (!searched.has(w)) bad.push(`${s}\n    "${w}" of ${tokenText(m)} is not searched`);
+			}
 		}
 		expect(seen).toBeGreaterThan(50);
 		expect(bad).toEqual([]);
