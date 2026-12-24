@@ -34,13 +34,13 @@ describe("a shared name's scopes, one after another", () => {
 		const r = read("in:photography tiles");
 		const s = sharedAt(r, CTX, r.text.length);
 		if (!s) throw new Error("not shared");
-		expect(cycleSaid(s)).toBe("Only Photography · Area");
+		expect(cycleSaid(s)).toBe("Only Photography (Area)");
 		const next = cycled(r, s, 1);
 		expect(next && applyAll(r.text, [next])).toBe('in:"Photography Area" tiles');
 		const area = read('in:"Photography Area" tiles');
 		const s2 = sharedAt(area, CTX, area.text.length);
 		if (!s2) throw new Error("not shared");
-		expect(cycleSaid(s2)).toBe("Only Photography · Resource");
+		expect(cycleSaid(s2)).toBe("Only Photography (Resource)");
 		expect(cycleSaid(s2, -1)).toBe("Any Photography");
 		expect(sharedAt(read("in:atlas tiles"), CTX, 14)).toBeNull();
 	});

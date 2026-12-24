@@ -139,11 +139,11 @@ describe("two scopes of one name", () => {
 		const m = opened(host);
 		edit(m, "in:Photography tiles");
 		expect(lastList(lists)?.where).toBe("photo-area|photo-res");
-		expect(lineKeys()).toBe("⇥Only Photography · Area");
+		expect(lineKeys()).toBe("⇥Only Photography (Area)");
 		press(m, "Tab");
 		expect(m.box.text).toBe('in:"Photography Area" tiles');
 		expect(lastList(lists)?.where).toBe("photo-area");
-		expect(lineKeys()).toBe("⇥Only Photography · Resource");
+		expect(lineKeys()).toBe("⇥Only Photography (Resource)");
 		press(m, "Tab");
 		expect(m.box.text).toBe('in:"Photography Resource" tiles');
 		press(m, "Tab");
@@ -271,7 +271,7 @@ describe("two scopes of one name, one on Auto", () => {
 		const m = opened(host);
 		edit(m, "photography tiles");
 		expect(lastList(lists)?.where).toBe("photo-area");
-		expect(lineKeys()).toBe("⇥Only Photography · Resource");
+		expect(lineKeys()).toBe("⇥Only Photography (Resource)");
 		press(m, "Tab");
 		expect(m.box.text).toBe('in:"Photography Resource" tiles');
 	});
@@ -402,7 +402,7 @@ describe("the line's scope hints, in every readout style", () => {
 			edit(m, "atlas or amber studio tiles");
 			expect(lineKeys()).toBe("⇥in Atlas or Amber Studio");
 			edit(m, "in:Photography tiles");
-			expect(lineKeys()).toBe("⇥Only Photography · Area");
+			expect(lineKeys()).toBe("⇥Only Photography (Area)");
 			edit(m, "cobalt ");
 			press(m, "Backspace");
 			expect(lineKeys()).toBe("⌫Keep as a word | ⌘⌫Remove");

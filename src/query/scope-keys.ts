@@ -95,10 +95,10 @@ export const cycled = (r: Read, s: Shared, step: number): Edit | null => {
 	return ended(r, replacing(r, s.piece.from, to ? scopeText(to, true) : scopeText({ name: s.name, kind: "" })));
 };
 
-/** What ⇥ on a shared name makes: `Only Photography · Area`, or every scope of the name again. */
+/** What ⇥ on a shared name makes: `Only Photography (Area)`, the kind as the line says it, or every scope again. */
 export const cycleSaid = (s: Shared, step = 1): string => {
 	const next = s.all[nextOf(s, step)];
-	return next ? `Only ${next.name}${next.kind ? ` · ${next.kind}` : ""}` : `Any ${s.name}`;
+	return next ? `Only ${next.name}${next.kind ? ` (${next.kind})` : ""}` : `Any ${s.name}`;
 };
 
 /** ⌫ on a selected chip of an Auto scope's name: the name as a quoted word in its place (no scope). */
