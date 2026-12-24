@@ -62,7 +62,7 @@ describe("a scope as Jet writes it", () => {
 describe("⇥ on the Suggest scopes' names", () => {
 	it("writes in:Name in place of each, as one change", () => {
 		expect(named("atlas tiles")).toBe("in:Atlas tiles");
-		expect(named("tiles atlas or amber studio")).toBe('tiles in:Atlas or in:"Amber Studio"');
+		expect(named("tiles atlas or amber studio")).toBe('tiles in:Atlas or in:"Amber Studio" ');
 		expect(named("Amber-Studio grout")).toBe('in:"Amber Studio" grout');
 		// A name two scopes share: written once, naming both.
 		expect(named("photography tiles")).toBe("in:Photography tiles");
@@ -120,9 +120,9 @@ describe("joining the scopes by and or or", () => {
 	it("writes them side by side where the first was, the joiner between each two", () => {
 		expect(joined("in:atlas in:cobalt tiles", "and")).toBe("in:atlas and in:cobalt tiles");
 		expect(joined("in:atlas or in:cobalt", "and")).toBe("in:atlas and in:cobalt");
-		expect(joined("in:atlas and in:cobalt", "or")).toBe("in:atlas or in:cobalt");
-		expect(joined("in:atlas and in:cobalt in:nebula", "or")).toBe("in:atlas or in:cobalt or in:nebula");
-		// An or beside the rest of the search goes in brackets, so it stays one choice.
+		expect(joined("in:atlas and in:cobalt", "or")).toBe("(in:atlas or in:cobalt)");
+		expect(joined("in:atlas and in:cobalt in:nebula", "or")).toBe("(in:atlas or in:cobalt or in:nebula)");
+		// An or goes in brackets, so it stays one choice beside the rest of the search, and what is typed after it.
 		expect(joined("in:atlas and in:cobalt tiles", "or")).toBe("(in:atlas or in:cobalt) tiles");
 		expect(joined("(in:atlas or in:cobalt) tiles", "and")).toBe("in:atlas and in:cobalt tiles");
 		expect(joined("#home in:atlas in:cobalt tiles", "and")).toBe("#home in:atlas and in:cobalt tiles");

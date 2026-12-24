@@ -133,7 +133,8 @@ export const applyAll = (text: string, edits: readonly Edit[]): string => {
 /**
  * ⇥ on the Suggest scopes' names among the words: `in:Name` in place of each, as one change. A name several scopes
  * share is written once, and names them all, as Auto would read it there. Quoted when the words after it would
- * otherwise be read as part of the name (`in:"Photography" area`, with a scope Photography Area).
+ * otherwise be read as part of the name (`in:"Photography" area`, with a scope Photography Area); a space after it
+ * when it ends the text.
  */
 export const naming = (r: Read, ctx: ReaderContext): Edit[] =>
 	r.suggest.map((s) => {
@@ -144,7 +145,9 @@ export const naming = (r: Read, ctx: ReaderContext): Edit[] =>
 		const after = followWords(r.text, s.to);
 		// The longest run of words naming a scope is read after `in:`: one taken would make it another scope.
 		const takes = (explicitAt(ctx.table, open.slice(3), after)?.n ?? 0) > 0;
-		return { from: s.from, to: s.to, insert: takes ? scopeText({ name, kind: "" }, false, true) : open };
+		const insert = takes ? scopeText({ name, kind: "" }, false, true) : open;
+		// A chip the text ends with gets a space after it, so what is typed next is not part of it.
+		return { from: s.from, to: s.to, insert: s.to === r.text.length ? `${insert} ` : insert };
 	});
 
 /** The words after `at`, up to a bracket, as typed. */
@@ -232,9 +235,9 @@ export const topScopes = (r: Read): Array<Extract<Token, { t: "piece" }>> => {
 
 /**
  * The scopes the whole search is in, joined by `op`, as one change: written side by side where the first of them
- * was, with `op` between each two (`in:Atlas and in:Cobalt`); an or beside other parts of the search goes in
- * brackets, so it stays one choice (`(in:Atlas or in:Cobalt) tiles`). The rest of the text stays as it is. None
- * with fewer than two such scopes.
+ * was, with `op` between each two (`in:Atlas and in:Cobalt`); an or in brackets, so it stays one choice whatever is
+ * typed after it (`(in:Atlas or in:Cobalt) tiles`). The rest of the text stays as it is. None with fewer than two
+ * such scopes.
  */
 export const scopesJoined = (r: Read, op: "and" | "or", ctx: ReaderContext): Edit[] => {
 	const tops = topScopes(r);
@@ -245,14 +248,16 @@ export const scopesJoined = (r: Read, op: "and" | "or", ctx: ReaderContext): Edi
 	const left = applyAll(r.text, out);
 	// Where the first one was, in the text left: before it, the text that is not gone.
 	const lead = out.filter((e) => e.to <= first.from).reduce((n, e) => n + e.to - e.from, 0);
-	const gone = out.find((e) => e.from <= first.from && first.from < e.to);
-	const at = Math.min(left.length, (gone ? gone.from : first.from) - lead);
+	const cut = out.find((e) => e.from <= first.from && first.from < e.to);
+	const at = Math.min(left.length, (cut ? cut.from : first.from) - lead);
 	const joined = tops.map((t) => r.text.slice(t.from, t.to)).join(` ${op} `);
-	const rest = left.trim().length > 0;
-	const piece = op === "or" && rest ? `(${joined})` : joined;
+	// An or is one choice in brackets, so words typed after it go with all of it.
+	const piece = op === "or" ? `(${joined})` : joined;
 	const before = at > 0 && !/\s$/u.test(left.slice(0, at)) ? " " : "";
 	const after = at < left.length && !/^\s/u.test(left.slice(at)) ? " " : "";
-	return [diff(r.text, left.slice(0, at) + before + piece + after + left.slice(at))];
+	const text = left.slice(0, at) + before + piece + after + left.slice(at);
+	// A space the text ended with stays, so what is typed next is not part of the last scope.
+	return [diff(r.text, /\s$/u.test(r.text) && !/\s$/u.test(text) ? `${text} ` : text)];
 };
 
 /** One edit from `a` to `b`: what differs between what they start and end with. */
