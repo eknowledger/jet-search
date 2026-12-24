@@ -214,7 +214,7 @@ const scopes = diagram("scopes", { width: 1440, height: 660, seed: 21 }, [
 
 	box("keeper", { x: 830, y: 480, w: 200, h: 84, title: "ScopeKeeper", sub: ["members of each scope"], accent: true }),
 	box("worker", { x: 500, y: 480, w: 200, h: 84, title: "Worker sets", sub: ["allow list per scope"] }),
-	box("parse", { x: 1160, y: 480, w: 200, h: 84, title: "parseScope", sub: ["@name, in:name, typed"] }),
+	box("parse", { x: 1160, y: 480, w: 200, h: 84, title: "Box reader", sub: ["in:, @, Auto names"] }),
 
 	arrow("snapshot", "generate"),
 	arrow("generate", "review"),

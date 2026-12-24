@@ -86,9 +86,9 @@ With Files on, the words inside PDFs, Office files, ebooks, web pages and mail a
 
 ### Scopes
 
-Type a scope's name with other words and press Tab to search inside it. Jet can generate scopes from your folders, links and tags. Several scopes search the notes in any of them; type `and` before the next name for only the notes in all of them.
+Type a scope's name with other words and press Tab: `in:Name` takes its place, a chip in the text, and the rest searches inside it (Ctrl / ⌘ + Z gives the name back). `in:cooking` and `@cooking` work straight away, and a scope set to Auto is the scope as soon as you type its name. Scopes join as filters do: side by side, the notes in any of them; `and` between them, only the notes in all of them; `or` and brackets as you write them. Jet can generate scopes from your folders, links and tags.
 
-![A scope suggested while you type, Tab accepts](https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/media/readme/scope-tab.webp)
+![A scope's name offered while you type, Tab writes it as a chip](https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/media/readme/scope-tab.webp)
 
 ### Search by meaning (optional)
 
@@ -170,9 +170,9 @@ The first time, Jet builds its index in the background (seconds for a few hundre
 | Ctrl/Cmd + Shift + ↓ | jump to the files found |
 | Ctrl/Cmd + L | files in their own block, or in one list with the notes |
 | Ctrl/Cmd + G | next hit in the preview |
-| Tab | accept a suggested scope or a fix, or write the brackets for `a or b` |
+| Tab | write the scope names in the text as scopes, take a fix, or write the brackets for `a or b` |
 | a tap of Ctrl | help for the search syntax, beside the results |
-| Esc | clear the text and its filters, then the scope, then close |
+| Esc | clear the text, its filters and scopes with it, then close |
 
 Every key inside Jet's window can be changed in the settings. The [guide](https://github.com/eknowledger/jet-search/blob/main/docs/guide.md#keys-and-actions) has the full list.
 
@@ -229,7 +229,7 @@ Names match on a separate, smaller index: 0.035 ms at 1,000 notes, 0.26 ms at 10
 - `kitchn renovaton` (typos in a name)
 - `ladybird larva` (full text with a preview)
 - `#recipe/french` (a tag as a chip)
-- `japan hotel`, then Tab (a scope suggested)
+- `japan hotel`, then Tab (a scope's name offered, written as a chip)
 - `شوربة` (Arabic, right to left)
 - `how much was the quartz countertop?` (a question, once Search by meaning is on)
 - `Calacatta` (a word on a scanned invoice, once Files and scan search are on)

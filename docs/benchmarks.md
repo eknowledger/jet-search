@@ -164,6 +164,32 @@ The box reads its own text on every edit and draws the filters as chips where th
   - the host makes its filters once, and each key's label is written once.
 - **Filters joined by `or` now run as what they say**, so `#recipe or #journal pasta` is a different and larger search than the input ran, where `or` was a word: its slowest keys take more to reach the screen. The same search on both (`or` between words) reaches the screen as fast; its key's task, like ⇥ on a scope's name, takes 0.2–0.3 ms more.
 
+### Scopes in the text
+
+Scopes became pieces of the search's text, read by the box's reader with the filters. Measured against the build before (main) in the same kind of paired runs on 24 December 2026: the demo vault and its 16 scopes, 16 sessions in a fresh Obsidian, both builds in every session in alternating order, real keys. *The key's task* runs from the key to the end of its task; *on screen* until the list is drawn.
+
+| Measure (ms, mean of the sessions) | Before | In the text | Change | t |
+|---|---:|---:|---:|---:|
+| Opening, the command | 14.4 | 14.2 | −0.1 | −0.4 |
+| Opening, first frame | 22.5 | 22.3 | −0.2 | −0.8 |
+| First opening after the load, first frame | 51.3 | 52.0 | +0.7 | +0.3 |
+| Typing words, the key's task | 9.3 | 9.2 | −0.0 | −1.2 |
+| Typing words, on screen | 27.4 | 27.5 | +0.1 | +0.6 |
+| A scope's name and words after it, the key's task | 9.4 | 8.4 | −1.0 | −17.6 |
+| Typing filters, the key's task | 9.5 | 9.6 | +0.1 | +1.7 |
+| An Auto scope's name and its space, the key's task | 20.5 | 19.0 | −1.5 | −2.6 |
+| An Auto scope's name and its space, on screen | 20.9 | 19.6 | −1.3 | −2.2 |
+| An Auto scope's name and its space, on screen, 95th percentile | 23.6 | 43.9 | +20.3 | +3.5 |
+| ⇥ on a scope's name, on screen | 18.5 | 19.8 | +1.3 | +8.7 |
+| ⇥ on two names joined by or, the key's task | 10.4 | 11.5 | +1.1 | +11.7 |
+| A recent search with two scopes chosen again, on screen | 19.9 | 23.3 | +3.4 | +10.5 |
+| Pasting a search with scopes and brackets, on screen | 26.9 | 23.9 | −3.0 | −14.5 |
+
+- **Typing is as fast as before**, and a scope's name with words after it faster: the box's reader reads the scopes it already read filters with, where a separate pass read the text again on every key.
+- **⇥ costs about 1 ms more, once per press**: the same search is asked on both, and the editor now draws the scope's chip in the text and lays it out, where the chip sat before the text.
+- **Choosing a recent search with scopes** reaches the screen 3.4 ms later, and an Auto scope's slowest presses later; neither is understood yet.
+- The box's reader with 100 scopes reads a 200-character search in 9 to 20 µs (`npm run bench:reader`); the table of names is made once, in about 0.35 ms, when the scopes change. The heap kept after a full collection grew by 0.18 MB.
+
 ## Quality: is the right note on top?
 
 Speed is only useful if the right note is there. Two sets of searches were run on the demo vault (239 notes). A search is **found** when the right note is in the top 3.
