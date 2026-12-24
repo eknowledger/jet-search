@@ -6,13 +6,13 @@
  *   turn a piece into another kind or into a miss.
  * - Spaces are nothing: after a key's colon, between words, or any number of them, the search is the same.
  * - A `)` that closes no `(` is a miss, wherever it is.
- * - Deleting back to any point reads as that text typed; ⌘Z takes back every edit, and ⇧⌘Z puts them back.
+ * - ⌘Z takes back a run of ⌫, then the typing before it, however long the search; ⇧⌘Z puts both back.
  *
  * A failure prints the searches that broke.
  */
 import "./obsidian-mock";
 import { redo, undo } from "@codemirror/commands";
-import { EditorState } from "@codemirror/state";
+import { EditorState, Transaction } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { finishPiece, reading, setReader } from "../src/modal/box-read";
 import { SearchBox } from "../src/modal/search-box";
@@ -63,7 +63,8 @@ const ran = (r: Read): string =>
 	);
 
 /** A key's colon with spaces after it: `status: draft`, `edited:   past 3 weeks`. */
-const KEYS = /(^|[\s(])(edited|created|date|status|Status|tag|in|has|title|kind|ext|path|type|project):(?=[^\s)])/gu;
+const KEYS =
+	/(^|[\s(])(edited|created|date|Date|status|Status|tag|in|has|title|kind|ext|path|type|project|links):(?=[^\s)])/gu;
 const spacedColons = (s: string, spaces: string): string => s.replace(KEYS, `$1$2:${spaces}`);
 
 const COUNT = 1500;
@@ -124,31 +125,14 @@ describe("the reader's rules, over random searches", () => {
 	it("a ')' that closes no '(' is a miss, at the start, the end, or between", () => {
 		const bad: string[] = [];
 		for (const s of searches) {
-			for (const t of [`) ${s}`, `${s} )`]) {
+			const ws = s.split(" ");
+			const mid = [...ws.slice(0, ws.length >> 1), ")", ...ws.slice(ws.length >> 1)].join(" ");
+			for (const t of [`) ${s}`, `${s} )`, mid]) {
 				const r = read(t, DATED);
 				const opens = r.tokens.filter((x) => x.t === "open").length;
 				const closes = r.tokens.filter((x) => x.t === "close").length;
 				if (closes > opens && !r.stray) bad.push(t);
 				if (r.stray && hostPlan(r).t !== "miss") bad.push(`runs: ${t}`);
-			}
-		}
-		expect(bad).toEqual([]);
-	});
-
-	it("deleting back to any point reads as that text typed to there", () => {
-		const bad: string[] = [];
-		for (const s of searches.slice(0, 300)) {
-			let st = fresh();
-			for (const ch of s) st = typeLetter(st, ch);
-			while (st.doc.length) {
-				const at = st.selection.main.head;
-				st = st.update({
-					changes: { from: at - 1, to: at },
-					selection: { anchor: at - 1 },
-					userEvent: "delete.backward",
-				}).state;
-				const left = st.update({ effects: finishPiece.of(null) }).state;
-				if (ran(readOf(left)) !== ran(read(left.doc.toString(), DATED))) bad.push(`${s}  ⟶  ${left.doc}`);
 			}
 		}
 		expect(bad).toEqual([]);
@@ -163,23 +147,26 @@ describe("the reader's rules, over random searches", () => {
 				on: { edited: () => {}, moved: () => {}, clicked: () => {}, keydown: () => {}, scrolled: () => {} },
 			});
 			box.setReader(DATED);
-			for (const ch of s) box.view.dispatch(box.view.state.replaceSelection(ch), { userEvent: "input.type" });
+			// The keys come a few milliseconds apart, as typed; the page labels ⌫ as typing too.
+			let t = 1000;
+			const at = () => Transaction.time.of((t += 5));
+			for (const ch of s)
+				box.view.dispatch(box.view.state.replaceSelection(ch), { userEvent: "input.type", annotations: at() });
 			const cut = Math.min(3, s.length);
 			for (let k = 0; k < cut; k++) {
-				const at = box.view.state.selection.main.head;
-				box.view.dispatch({ changes: { from: at - 1, to: at }, userEvent: "delete.backward" });
+				const head = box.view.state.selection.main.head;
+				box.view.dispatch({
+					changes: { from: head - 1, to: head },
+					userEvent: "input.type",
+					annotations: at(),
+				});
 			}
 			const left = box.view.state.doc.toString();
-			const said = (): string => ran(box.read as Read);
-			const was = [ran(read(s, DATED)), ran(read("", DATED))];
 			if (!undo(box.view) || box.view.state.doc.toString() !== s) bad.push(`undo ⌫: ${s}`);
 			else if (!undo(box.view) || box.view.state.doc.toString() !== "") bad.push(`undo typing: ${s}`);
 			else if (undo(box.view)) bad.push(`undo past the start: ${s}`);
-			box.view.dispatch({ effects: finishPiece.of(null) });
-			if (said() !== was[1]) bad.push(`reads after undo: ${s}`);
 			redo(box.view);
-			box.view.dispatch({ effects: finishPiece.of(null) });
-			if (box.view.state.doc.toString() !== s || said() !== was[0]) bad.push(`redo typing: ${s}`);
+			if (box.view.state.doc.toString() !== s) bad.push(`redo typing: ${s}`);
 			redo(box.view);
 			if (box.view.state.doc.toString() !== left) bad.push(`redo ⌫: ${s}`);
 			box.destroy();

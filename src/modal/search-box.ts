@@ -134,21 +134,40 @@ const oneLine = EditorState.transactionFilter.of((tr) => {
 	};
 });
 
-/** The kind of your last edit (`input.type`, `delete.backward`…): a run of one kind is one undo step. */
-const lastEdit = StateField.define<string | null>({
+/**
+ * What an edit did to the text: put some in, took some out, or both. The page labels every change it makes as
+ * typing (`input.type`), ⌫ and ⌥⌫ too, so the change itself says which it was.
+ */
+type Shape = "insert" | "delete" | "replace";
+const shapeOf = (tr: Transaction): Shape => {
+	let ins = false;
+	let del = false;
+	tr.changes.iterChanges((fromA, toA, _fromB, _toB, text) => {
+		if (toA > fromA) del = true;
+		if (text.length) ins = true;
+	});
+	return ins && del ? "replace" : ins ? "insert" : "delete";
+};
+
+/** What your last typing or deleting did (null after a paste, a drop or the window's edit): a run of the same is one undo step. */
+const lastEdit = StateField.define<Shape | null>({
 	create: () => null,
-	update: (v, tr) => (tr.docChanged ? (tr.annotation(Transaction.userEvent) ?? null) : v),
+	update: (v, tr) =>
+		tr.docChanged ? (tr.isUserEvent("input.type") || tr.isUserEvent("delete") ? shapeOf(tr) : null) : v,
 });
 
 /**
- * Undo as in a text field: a run of typing is one step, and so is a run of ⌫ or of ⌥⌫, until a pause, a caret
- * move or an edit of another kind starts the next; a paste, and each edit the window makes, is a step of its own.
+ * Undo as in a text field: a run of typing is one step, and so is a run of ⌫ and ⌥⌫, until a pause, a caret
+ * move or an edit of another kind starts the next; typing over a selection, a paste, and each edit the window
+ * makes, is a step of its own. An input method's composing joins as the editor joins it.
  */
 const undoSteps = (): Extension => [
 	lastEdit,
 	history({
-		joinToEvent: (tr, adjacent) =>
-			adjacent && tr.startState.field(lastEdit, false) === tr.annotation(Transaction.userEvent),
+		joinToEvent: (tr, adjacent) => {
+			const shape = shapeOf(tr);
+			return adjacent && shape !== "replace" && tr.startState.field(lastEdit, false) === shape;
+		},
 	}),
 ];
 

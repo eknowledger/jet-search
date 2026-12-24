@@ -392,8 +392,8 @@ describe("undo by runs of one kind of edit, as in a text field", () => {
 				...(at === undefined ? {} : { annotations: Transaction.time.of(at) }),
 			});
 	};
-	/** ⌫ (`delete.backward`) or ⌥⌫ (`delete.group.backward`) before the caret, `n` characters. */
-	const deleteBack = (box: SearchBox, n: number, userEvent = "delete.backward") =>
+	/** ⌫ or ⌥⌫ before the caret, `n` characters, as the page deletes them: it labels the change as typing. */
+	const deleteBack = (box: SearchBox, n: number, userEvent = "input.type") =>
 		box.view.dispatch({ changes: { from: box.from - n, to: box.from }, userEvent });
 	const steps = (box: SearchBox): string[] => {
 		const out = [box.text];
@@ -411,13 +411,25 @@ describe("undo by runs of one kind of edit, as in a text field", () => {
 		expect(steps(b)).toEqual(["kitchen", "kit", ""]);
 	});
 
-	it("⌫ after typing is a step of its own, a run of ⌫ is one, and ⌥⌫ after ⌫ is another", () => {
+	it("⌫ after typing is a step of its own, and a run of ⌫ and ⌥⌫ is one, labelled as the page labels them", () => {
+		for (const ev of ["input.type", "delete.backward"]) {
+			const { box } = make();
+			keys(box, "ab cd");
+			deleteBack(box, 1, ev);
+			deleteBack(box, 1, ev);
+			deleteBack(box, 3, ev);
+			keys(box, "x");
+			expect(steps(box)).toEqual(["x", "", "ab cd", ""]);
+		}
+	});
+
+	it("typing over a selection is a step of its own", () => {
 		const { box } = make();
-		keys(box, "ab cd");
-		deleteBack(box, 1);
-		deleteBack(box, 1);
-		deleteBack(box, 3, "delete.group.backward");
-		expect(steps(box)).toEqual(["", "ab ", "ab cd", ""]);
+		keys(box, "kitchen");
+		box.select(0, 7);
+		keys(box, "t");
+		keys(box, "iles");
+		expect(steps(box)).toEqual(["tiles", "t", "kitchen", ""]);
 	});
 
 	it("a caret move ends a run", () => {
