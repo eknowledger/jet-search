@@ -43,7 +43,8 @@
 					"ref": "ref-files.webp",
 					"w": 1120,
 					"h": 794,
-					"bytes": 37564
+					"bytes": 37564,
+					"n": 10
 				}
 			]
 		},
@@ -139,7 +140,8 @@
 					"ref": "ref-settings-meaning.webp",
 					"w": 1120,
 					"h": 1174,
-					"bytes": 68690
+					"bytes": 68690,
+					"n": 7
 				}
 			]
 		},
@@ -195,7 +197,8 @@
 					"ref": "ref-explain.webp",
 					"w": 1120,
 					"h": 790,
-					"bytes": 44794
+					"bytes": 44794,
+					"n": 6
 				}
 			]
 		},
@@ -228,7 +231,8 @@
 					"ref": "ref-narrow.webp",
 					"w": 1120,
 					"h": 957,
-					"bytes": 36154
+					"bytes": 36154,
+					"n": 2
 				}
 			]
 		}
@@ -294,7 +298,8 @@
 					"ref": "ref-settings-keys.webp",
 					"w": 1120,
 					"h": 1569,
-					"bytes": 64198
+					"bytes": 64198,
+					"n": 27
 				}
 			]
 		},
@@ -387,7 +392,8 @@
 					"ref": "ref-actions.webp",
 					"w": 1120,
 					"h": 824,
-					"bytes": 40210
+					"bytes": 40210,
+					"n": 6
 				}
 			]
 		},
@@ -457,7 +463,8 @@
 					"ref": "ref-filters-bar.webp",
 					"w": 1120,
 					"h": 794,
-					"bytes": 39742
+					"bytes": 39742,
+					"n": 5
 				}
 			]
 		},
@@ -570,7 +577,8 @@
 					"ref": "ref-settings-open.webp",
 					"w": 1120,
 					"h": 1008,
-					"bytes": 39028
+					"bytes": 39028,
+					"n": 9
 				}
 			]
 		}

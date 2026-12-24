@@ -140,8 +140,12 @@ describe("what's new: the changelog's text for the plugin", () => {
 |---|---|---|---|
 | 1 | **Labels** | Their size. | Small |
 `;
-		const media = [{ file: "ref-reset.webp", ref: "ref-reset.webp", kind: "shot", w: 1120, h: 700, bytes: 99 }];
-		const other = [{ file: "ref-other.webp", ref: "ref-other.webp", kind: "shot", w: 1120, h: 700, bytes: 9 }];
+		const media = [
+			{ file: "ref-reset.webp", ref: "ref-reset.webp", kind: "shot", w: 1120, h: 700, bytes: 99, n: 2 },
+		];
+		const other = [
+			{ file: "ref-other.webp", ref: "ref-other.webp", kind: "shot", w: 1120, h: 700, bytes: 9, n: 1 },
+		];
 		const data = whatsNewData(
 			SAMPLE,
 			{ "2.1.0": { "Added/Reset button": { media }, "Added/Share a link": { media: other } } },
@@ -164,8 +168,47 @@ describe("what's new: the changelog's text for the plugin", () => {
 		expect(data[0]?.changes[1]?.media?.[0]?.legend).toEqual([{ part: "Labels", what: "Their size." }]);
 	});
 
-	it("refuses a still whose image has no numbered list in the reference", () => {
+	it("reads what a part does from the column so named, wherever the table puts it, and a \\| as a bar", () => {
+		const ref = `![Keys](media/ref-keys.webp)
+
+| # | Key | Default | What it does |
+|---|---|---|---|
+| 1 | **Open** | ↵ | Opens the note; \\| splits a pane. |
+`;
+		const media = [{ file: "ref-keys.webp", ref: "ref-keys.webp", kind: "shot", w: 1120, h: 700, bytes: 9, n: 1 }];
+		const data = whatsNewData(SAMPLE, { "2.1.0": { "Added/Reset button": { media } } }, ref) as Release[];
+		expect(data[0]?.changes[0]?.media?.[0]?.legend).toEqual([
+			{ part: "Open", what: "Opens the note; | splits a pane." },
+		]);
+		const none = "![Keys](media/ref-keys.webp)\n\n| # | Key | Default |\n|---|---|---|\n| 1 | Open | ↵ |\n";
+		expect(() => whatsNewData(SAMPLE, { "2.1.0": { "Added/Reset button": { media } } }, none)).toThrow(
+			/no numbered table under ref-keys\.webp/,
+		);
+	});
+
+	it("refuses a still whose numbered list has another length than the one measured with it", () => {
+		const ref =
+			"![Reset](media/ref-reset.webp)\n\n| # | Part | What it does |\n|---|---|---|\n| 1 | A | a |\n| 2 | B | b |\n";
+		const still = { file: "ref-reset.webp", ref: "ref-reset.webp", kind: "shot", w: 1120, h: 700, bytes: 99 };
+		const extras = (n: number) => ({ "2.1.0": { "Added/Reset button": { media: [{ ...still, n }] } } });
+		expect(() => whatsNewData(SAMPLE, extras(2), ref)).not.toThrow();
+		expect(() => whatsNewData(SAMPLE, extras(3), ref)).toThrow(
+			/2\.1\.0 Added\/Reset button: docs\/reference\.md lists 2 parts under ref-reset\.webp, and the still was measured with 3/,
+		);
+	});
+
+	it("refuses a still from the reference whose numbered list was not counted when it was measured", () => {
+		const ref = "![Reset](media/ref-reset.webp)\n\n| # | Part | What it does |\n|---|---|---|\n| 1 | A | a |\n";
 		const media = [{ file: "ref-reset.webp", ref: "ref-reset.webp", kind: "shot", w: 1120, h: 700, bytes: 99 }];
+		expect(() => whatsNewData(SAMPLE, { "2.1.0": { "Added/Reset button": { media } } }, ref)).toThrow(
+			/ref-reset\.webp is not measured yet/,
+		);
+	});
+
+	it("refuses a still whose image has no numbered list in the reference", () => {
+		const media = [
+			{ file: "ref-reset.webp", ref: "ref-reset.webp", kind: "shot", w: 1120, h: 700, bytes: 99, n: 1 },
+		];
 		const extras = { "2.1.0": { "Added/Reset button": { media } } };
 		expect(() => whatsNewData(SAMPLE, extras, "![x](media/ref-other.webp)\n")).toThrow(
 			/2\.1\.0 Added\/Reset button: docs\/reference\.md has no numbered table under ref-reset\.webp/,
@@ -303,9 +346,9 @@ describe("what's new: the real changelog", () => {
 		expect(files.filter((f) => !named.has(f))).toEqual([]);
 	});
 
-	it("keeps the text it adds to main.js under 40 KB, the stills' numbered lists with it", () => {
+	it("keeps the text it adds to main.js under 36 KB, the stills' numbered lists with it", () => {
 		const text = whatsNewModule(changelog, extras, manifest.version, reference) as string;
-		expect(text.length).toBeLessThan(40 * 1024);
+		expect(text.length).toBeLessThan(36 * 1024);
 	});
 
 	it("carries every entry the changelog has", () => {

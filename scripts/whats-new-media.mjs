@@ -6,7 +6,8 @@
  * downloads them from the repository at the installed version's tag; the releases carry only the plugin.
  *
  *   node scripts/whats-new-media.mjs measure <version>...    fill in each named file's kind, w, h and bytes, and its
- *                                                            poster's bytes, from the files themselves
+ *                                                            poster's bytes, from the files themselves; a still's `n`,
+ *                                                            the length of its numbered list in docs/reference.md
  *
  * `measure` needs ffprobe. The encodes are not the same bytes on every machine, so the files are committed and the
  * manifest records their size (a test checks each file against it); nothing is encoded in CI.
@@ -15,6 +16,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { legendOf } from "./whats-new-data.mjs";
 
 const ROOT = join(fileURLToPath(import.meta.url), "../..");
 export const MEDIA_DIR = "docs/media/whats-new";
@@ -45,6 +47,7 @@ const bytesOf = (file) => statSync(join(ROOT, MEDIA_DIR, file)).size;
 
 function measure(versions) {
 	const m = readManifest();
+	const reference = readFileSync(join(ROOT, "docs/reference.md"), "utf8");
 	for (const v of versions)
 		for (const [key, change] of Object.entries(m[v] ?? {}))
 			change.media = (change.media ?? []).map((x) => {
@@ -52,6 +55,11 @@ function measure(versions) {
 					throw new Error(`${v} ${key}: ${MEDIA_DIR}/${x.file} is missing`);
 				const made = { ...x, ...sizeOf(x.file, probe, bytesOf) };
 				if (x.poster) made.posterBytes = bytesOf(x.poster);
+				if (x.ref) {
+					const legend = legendOf(reference, x.ref);
+					if (!legend) throw new Error(`${v} ${key}: docs/reference.md has no numbered table under ${x.ref}`);
+					made.n = legend.length;
+				}
 				console.log(
 					`${v} ${key}: ${made.file} ${made.w}×${made.h} ${made.bytes.toLocaleString()} bytes${x.poster ? `, poster ${made.posterBytes.toLocaleString()}` : ""}`,
 				);

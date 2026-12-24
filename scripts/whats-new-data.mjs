@@ -11,7 +11,8 @@
  * links to, and its recordings, their posters and its stills (measured by scripts/whats-new-media.mjs, downloaded from the repository). Its keys are a version, then "Heading/Name" (one release can have the same name under two headings).
  *
  * A still with `ref` is one of docs/reference.md's annotated images: its numbered list is the table under that
- * image there, read here, so the text is written once. A still whose image has no such table stops the build.
+ * image there, read here, so the text is written once. A still whose image has no such table stops the build, and
+ * so does a table whose length is not the `n` measured with the still.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,9 +38,17 @@ const plain = (cell) =>
 		.join("`")
 		.trim();
 
+/** A table row's cells, an escaped `\|` read as a bar. */
+const cells = (line) =>
+	line
+		.split(/(?<!\\)\|/)
+		.slice(1, -1)
+		.map((c) => c.replaceAll("\\|", "|"));
+
 /**
- * The numbered table under an image of the reference (`| # | Part | What it does |`, a settings table's Default
- * left out): each row's part and what it does. Null when the image is not there or has no such table under it.
+ * The numbered table under an image of the reference (`| # | Part | What it does |`, any other column, such as a
+ * settings table's Default, left out): each row's part and what it does. Null when the image is not there or has
+ * no such table under it.
  */
 export function legendOf(reference, file) {
 	const lines = reference.split("\n");
@@ -47,11 +56,13 @@ export function legendOf(reference, file) {
 	if (at < 0) return null;
 	let i = at + 1;
 	while (i < lines.length && !lines[i].trim()) i++;
-	if (!/^\|\s*#\s*\|/.test(lines[i] ?? "") || !/^\|[\s|:-]+$/.test(lines[i + 1] ?? "")) return null;
+	const head = cells(lines[i] ?? "").map((c) => c.trim());
+	const what = head.indexOf("What it does");
+	if (head[0] !== "#" || what < 2 || !/^\|[\s|:-]+$/.test(lines[i + 1] ?? "")) return null;
 	const out = [];
 	for (i += 2; i < lines.length && lines[i].startsWith("|"); i++) {
-		const [, part = "", what = ""] = lines[i].split(/(?<!\\)\|/).slice(1, -1);
-		out.push({ part: plain(part), what: plain(what) });
+		const row = cells(lines[i]);
+		out.push({ part: plain(row[1] ?? ""), what: plain(row[what] ?? "") });
 	}
 	return out.length ? out : null;
 }
@@ -90,6 +101,16 @@ export function whatsNewData(changelogText, extras, reference = "") {
 					if (m.ref && !legend)
 						throw new Error(
 							`whats-new.json: ${v.version} ${key}: docs/reference.md has no numbered table under ${m.ref}`,
+						);
+					// The still on the release is frozen; the list is read again at every build. The count measured
+					// with the still keeps the two from drifting apart.
+					if (legend && !m.n)
+						throw new Error(
+							`whats-new.json: ${v.version} ${key}: ${m.file} is not measured yet (scripts/whats-new-media.mjs measure ${v.version})`,
+						);
+					if (legend && legend.length !== m.n)
+						throw new Error(
+							`whats-new.json: ${v.version} ${key}: docs/reference.md lists ${legend.length} parts under ${m.ref}, and the still was measured with ${m.n} (shoot the still again, then scripts/whats-new-media.mjs measure ${v.version})`,
 						);
 					return {
 						file: m.file,
