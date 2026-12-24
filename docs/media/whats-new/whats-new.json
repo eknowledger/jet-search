@@ -24,12 +24,13 @@
 			"guide": "files-in-the-results",
 			"media": [
 				{
-					"from": "files-results.webp",
 					"file": "files-results.mp4",
+					"poster": "files-results.poster.webp",
 					"kind": "rec",
-					"w": 560,
-					"h": 422,
-					"bytes": 177939
+					"w": 1280,
+					"h": 800,
+					"bytes": 403689,
+					"posterBytes": 43786
 				}
 			]
 		},

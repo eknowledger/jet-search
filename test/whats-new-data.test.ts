@@ -178,8 +178,6 @@ describe("what's new: the real changelog", () => {
 	});
 
 	it("has every recording, poster and still it names, at the size it says, and no other file", () => {
-		// Re-recorded once the preview marks a PDF page's words again; until then the recording made before.
-		const WAITING = new Set(["files-results.mp4"]);
 		const named = new Set<string>();
 		for (const [version, changes] of Object.entries(extras))
 			for (const [key, x] of Object.entries(changes))
@@ -188,7 +186,6 @@ describe("what's new: the real changelog", () => {
 					const where = `${version} ${key}: ${m.file}`;
 					expect(statSync(`docs/media/whats-new/${m.file}`).size, where).toBe(m.bytes);
 					expect(m.file.endsWith(m.kind === "rec" ? ".mp4" : ".webp"), where).toBe(true);
-					if (WAITING.has(m.file)) continue;
 					expect([m.w, m.h], where).toEqual([1280, 800]);
 					if (m.kind !== "rec") continue;
 					expect(m.poster, where).toBe(m.file.replace(/\.mp4$/, ".poster.webp"));
