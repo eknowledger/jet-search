@@ -4895,6 +4895,13 @@ table.jet-set-keys {
 .jet-wn.is-narrow .jet-wn-foot {
 	padding: 10px 12px;
 }
+/* The footer's left part is narrow there: the option wraps rather than running under Previous. */
+.jet-wn.is-narrow button.jet-wn-tell {
+	height: auto;
+	white-space: normal;
+	text-align: left;
+	line-height: 1.3;
+}
 
 /* Phones and tablets */
 /* Everything below applies on a phone or tablet only: every selector starts with a body class Obsidian sets there. */

@@ -48,6 +48,12 @@ describe("What's new's window", () => {
 		for (const at of [".modal.jet-wn", ".jet-wn-big"]) expect(rule(at), at).toMatch(/--no-tooltip:\s*true/);
 	});
 
+	it("lets Don't tell me after updates wrap on a narrow window, so it stays clear of Previous", () => {
+		const tell = rule(".jet-wn.is-narrow button.jet-wn-tell");
+		expect(tell).toMatch(/white-space:\s*normal/);
+		expect(tell).toMatch(/height:\s*auto/);
+	});
+
 	it("keeps Previous, where you are and Next in the middle of the footer", () => {
 		const foot = rule(".jet-wn-foot");
 		expect(foot).toMatch(/display:\s*grid/);
