@@ -699,3 +699,39 @@ describe("two scope names joined by a word, chosen with ⇥ while a scope is on"
 		}
 	});
 });
+
+describe("⇥ never takes words out of a bracketed search", () => {
+	afterEach(() => document.body.replaceChildren());
+
+	it("(health or half marathon, unclosed, then ⇥: no scope chips, the text as typed", () => {
+		const { m } = setup();
+		typeKeys(m, "(health or half marathon");
+		press(m, "Tab");
+		expect(row()).toEqual([]);
+		expect(m.box.text).toBe("(health or half marathon");
+	});
+
+	it("(health or half marathon) then ⇥: no scope chips, the text as typed", () => {
+		const { m } = setup();
+		typeKeys(m, "(health or half marathon)");
+		press(m, "Tab");
+		expect(row()).toEqual([]);
+		expect(m.box.text).toBe("(health or half marathon)");
+	});
+
+	it(") health or half marathon ) then ⇥: nothing rewritten, and the line says the bracket", () => {
+		const { m } = setup();
+		typeKeys(m, ") health or half marathon )");
+		press(m, "Tab");
+		expect(row()).toEqual([]);
+		expect(m.box.text).toBe(") health or half marathon )");
+		expect(document.querySelector(".modal")?.textContent ?? document.body.textContent).toContain("closes no “(”");
+	});
+
+	it("health or half marathon without brackets still offers the pair on ⇥", () => {
+		const { m } = setup();
+		typeKeys(m, "health or half marathon");
+		press(m, "Tab");
+		expect(row()).toEqual(["Health", "or", "Half Marathon"]);
+	});
+});

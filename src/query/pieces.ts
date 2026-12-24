@@ -19,6 +19,10 @@ const KEY_VALUE = /^([^\s:"[\]#@]+):("[^"]*"?|\[\[[^\]]*(?:\]\])?|\S*)$/u;
 const DATE_KEY = /^(edited|created):/iu;
 const DATE_GLUED = /^date[<>]/iu;
 const EXPLICIT = /^(?:in:|@)/iu;
+/** A key and its colon, nothing after it. */
+const BARE_KEY = /^([^\s:"[\]#@()]+):$/u;
+/** `date:` and the word after it, glued. */
+const DATE_COLON = /^date:(\S+)$/iu;
 
 /** The words after `date` that make it a date filter, whatever follows them. */
 const DATE_LEADS = new Set(["before", "after", "over", "since", "past", "between"]);
@@ -28,7 +32,13 @@ const NEAR_LEADS = new Set(["from", "until", "till", "older", "newer"]);
 const DATE_WORDS = MAX_WORDS;
 
 /** A piece starting at a word: how many words it takes, and what it reads as. */
-type Found = { n: number; read: Reading | Miss; head?: { n: number; read: Reading }; date?: true };
+type Found = {
+	n: number;
+	read: Reading | Miss;
+	head?: { n: number; read: Reading };
+	/** A date's value words, as read. */
+	date?: readonly string[];
+};
 
 const filter = (f: Filter): Reading => ({ t: "filter", filter: f });
 
@@ -63,17 +73,52 @@ export const readPieces = (
 				n: at - lead + r.shorter.n,
 				read: filter({ kind, when: whenText(r.shorter.when) }),
 			};
-			return { n: taken, read: filter({ kind, when: whenText(r.when) }), ...(head ? { head } : {}), date: true };
+			return { n: taken, read: filter({ kind, when: whenText(r.when) }), ...(head ? { head } : {}), date: ws };
 		}
 		const valueFrom = end(at) - first.length;
 		const fix = r.fix && { from: valueFrom, to: end(at + r.fix.n - 1), text: r.fix.text };
-		return { n: taken, read: { t: "miss", of: "date", ...(fix ? { fix } : {}) }, date: true };
+		return {
+			n: taken,
+			read: { t: "miss", of: "date", ...(fix ? { fix } : {}) },
+			date: ws.slice(0, Math.max(1, r.n)),
+		};
+	};
+
+	/**
+	 * A key and its colon alone (`edited:`, `status:`, `date:`), with a word after it: the spaces between are
+	 * nothing, and the value is that word and what follows it, as if typed against the colon.
+	 */
+	const spaced = (i: number, stop: number): Found | null => {
+		const bare = BARE_KEY.exec(words[i] as string);
+		if (!bare || i + 1 >= stop) return null;
+		const key = (bare[1] as string).toLowerCase();
+		const next = words[i + 1] as string;
+		if (!valueWord(next, ctx.known)) return null;
+		if (key === "edited" || key === "created") return date(key, i, i + 1, next, stop);
+		if (key === "date" && dateLead(i + 1, stop)) return date("created", i, i + 1, next, stop);
+		if (key === "in" && table.size) {
+			const hit = explicitAt(table, next, words.slice(i + 2, stop));
+			return hit
+				? { n: 2 + hit.n, read: { t: "scope", scopes: hit.scopes, how: "in" } }
+				: { n: 2, read: { t: "miss", of: "scope" } };
+		}
+		const f = keyFilter(bare[1] as string, next, ctx.known);
+		return f ? { n: 2, read: filter(f) } : null;
+	};
+
+	/** Whether the word at `at` starts a date's words after `date` (`past`, `after`, `up to`…). */
+	const dateLead = (at: number, stop: number): boolean => {
+		if (at >= stop) return false;
+		const lead = (words[at] as string).toLowerCase();
+		return DATE_LEADS.has(lead) || (lead === "up" && at + 1 < stop && words[at + 1]?.toLowerCase() === "to");
 	};
 
 	/** The piece starting at word `i`, in the run of words up to `stop`; null when it is a word. */
 	const pieceAt = (i: number, stop: number): Found | null => {
 		const w = words[i] as string;
 		if (w.startsWith('"') || (w.length > 1 && w.startsWith("-"))) return null;
+		const sp = spaced(i, stop);
+		if (sp) return sp;
 		const explicit = table.size ? EXPLICIT.exec(w) : null;
 		if (explicit) {
 			const hit = explicitAt(table, w.slice(explicit[0].length), words.slice(i + 1, stop));
@@ -94,11 +139,17 @@ export const readPieces = (
 		if (key)
 			return date((key[1] as string).toLowerCase() as "edited" | "created", i, i, w.slice(key[0].length), stop);
 		if (DATE_GLUED.test(w)) return date("created", i, i, w.slice(4), stop);
+		// `date:past 3 weeks`: a date's words after `date:` make it a date, as after `date`; any other value is the
+		// property's.
+		const dated = DATE_COLON.exec(w);
+		const lead = dated ? (dated[1] as string).toLowerCase() : "";
+		if (dated && (DATE_LEADS.has(lead) || (lead === "up" && words[i + 1]?.toLowerCase() === "to")))
+			return date("created", i, i, w.slice(5), stop);
 		if (w.toLowerCase() === "date" && i + 1 < stop) {
-			const lead = (words[i + 1] as string).toLowerCase();
-			const up = lead === "up" && words[i + 2]?.toLowerCase() === "to";
-			if (DATE_LEADS.has(lead) || up) return date("created", i, i + 1, words[i + 1] as string, stop);
-			if (NEAR_LEADS.has(lead)) {
+			const next = (words[i + 1] as string).toLowerCase();
+			const up = next === "up" && words[i + 2]?.toLowerCase() === "to";
+			if (DATE_LEADS.has(next) || up) return date("created", i, i + 1, words[i + 1] as string, stop);
+			if (NEAR_LEADS.has(next)) {
 				const d = date("created", i, i + 1, words[i + 1] as string, stop);
 				return d.read.t !== "miss" || d.read.fix ? d : null;
 			}
@@ -139,6 +190,17 @@ export const readPieces = (
 		}
 		let last = i + p.n - 1;
 		let finished = !touches(open, r.from, end(last));
+		// A date miss with the caret just after it, past spaces only: its words may go on (`past`, then `3 weeks`).
+		if (
+			open &&
+			p.date &&
+			p.read.t === "miss" &&
+			!p.read.fix &&
+			finished &&
+			onlySpaces(text, end(last), open.from) &&
+			p.date.every((x) => !x || datey(x.replace(/^[<>]/u, "")))
+		)
+			finished = false;
 		// A date miss being typed: the words typed after it that may still make it a date are part of it.
 		if (open && p.date && p.read.t === "miss") {
 			let j = last;
@@ -172,3 +234,23 @@ export const readPieces = (
 /** Whether the span being typed is in a piece or at its end (not just before it). */
 const touches = (open: Span | undefined, from: number, to: number): boolean =>
 	!!open && open.to > from && open.from <= to;
+
+/** A word that may be a key's value after its colon and spaces: not a filter, tag, scope or joiner itself. */
+const valueWord = (w: string, known: (key: string) => boolean): boolean => {
+	if (w.startsWith('"')) return true;
+	if (/^(?:[#@]|-\p{L})/u.test(w)) return false;
+	const key = /^([^\s:"[\]#@()]+):/u.exec(w);
+	if (key && (FILTER_KEYS.has((key[1] as string).toLowerCase()) || known(key[1] as string))) return false;
+	const l = w.toLowerCase();
+	return l !== "and" && l !== "or";
+};
+
+/** The keys the box reads besides your notes' property keys. */
+const FILTER_KEYS = new Set(["edited", "created", "date", "in"]);
+
+/** Whether the text from `from` to `to` is spaces only (and not empty of them: the caret is past the piece). */
+const onlySpaces = (text: string, from: number, to: number): boolean => {
+	if (to <= from) return false;
+	for (let i = from; i < to; i++) if (!/\s/u.test(text[i] as string)) return false;
+	return true;
+};

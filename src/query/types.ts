@@ -56,6 +56,8 @@ export type Read = {
 	suggest: Suggestion[];
 	/** A piece is being typed. */
 	typing: boolean;
-	/** Finished misses: the search is not run while there is one. */
+	/** Finished misses, a stray bracket among them: the search is not run while there is one. */
 	misses: number;
+	/** The first `)` that closes no `(`, or null. */
+	stray: Span | null;
 };

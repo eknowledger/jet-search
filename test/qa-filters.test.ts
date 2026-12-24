@@ -290,7 +290,7 @@ describe("QA: autocomplete", () => {
 		expect(c?.from).toBe(0);
 	});
 
-	it("accepting a key in front of a word does not glue the word into its value", () => {
+	it("accepting a key in front of a word keeps the space, and the word after it is the key's value", () => {
 		const app = vault([{ path: "a.md", fm: { status: "draft" } }]);
 		const { host: real } = realHost(app);
 		const { host, lists } = fakeHost(real.filters);
@@ -300,8 +300,9 @@ describe("QA: autocomplete", () => {
 		type(m, "sta: hello", 4);
 		expect(document.querySelector(".jet-ac .jet-acl")?.textContent).toBe("status");
 		press(m, "Tab");
-		expect(m.box.text).not.toBe("status:hello");
-		expect(lists.at(-1)?.[0]).toContain("hello");
+		expect(m.box.text).toBe("status: hello");
+		// Spaces after a key's colon are nothing: `status: hello` reads as `status:hello` does.
+		expect(lists.at(-1)?.[0]).not.toContain("hello");
 	});
 });
 

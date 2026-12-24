@@ -8,7 +8,7 @@ import { readPieces } from "./pieces";
 import { type ScopeName, type ScopeTable, scopeTable } from "./scopes";
 import { tokenize } from "./tokens";
 import { treeOf } from "./tree";
-import type { Read, Span } from "./types";
+import type { Read, Span, Token } from "./types";
 
 export type ReaderSetup = {
 	/** Whether your notes use a property key (`status:draft` is a filter only then). */
@@ -41,5 +41,19 @@ export const readSearch = (text: string, ctx: ReaderContext, open?: Span): Read 
 			if (!t.finished) typing = true;
 			else if (t.read.t === "miss") misses++;
 		}
-	return { text, tokens, tree: treeOf(text, tokens, ctx.scopeJoin), suggest, typing, misses };
+	const stray = strayClose(tokens);
+	if (stray) misses++;
+	return { text, tokens, tree: treeOf(text, tokens, ctx.scopeJoin), suggest, typing, misses, stray };
+};
+
+/** The first `)` that closes no `(` before it. A `(` still open reads to the end, as it does while typed. */
+const strayClose = (tokens: readonly Token[]): Span | null => {
+	let depth = 0;
+	for (const t of tokens)
+		if (t.t === "open") depth++;
+		else if (t.t === "close") {
+			if (depth === 0) return { from: t.from, to: t.to };
+			depth--;
+		}
+	return null;
 };

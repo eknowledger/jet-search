@@ -119,6 +119,7 @@ export const dateFixOf = (r: Read): { from: number; to: number; text: string } |
 
 /** What the first finished miss says, and the fix ⇥ would write. */
 export const missOf = (r: Read): { says: string; fix?: string } | null => {
+	if (r.stray) return { says: "A “)” closes no “(” before it" };
 	for (const t of r.tokens) {
 		if (t.t !== "piece" || !t.finished || t.read.t !== "miss") continue;
 		const typed = r.text.slice(t.from, t.to).replace(/\s+/gu, " ");

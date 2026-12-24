@@ -32,7 +32,9 @@ describe("every filter kind is a piece", () => {
 
 	it("leaves what is no filter as words", () => {
 		expect(tokens("10:30 https://example.com unknown:value")).toBe("10:30 https://example.com unknown:value");
-		expect(tokens("#123 # status: has:nothing")).toBe("#123 # status: has:nothing");
+		expect(tokens("#123 # status:")).toBe("#123 # status:");
+		// Spaces after a key's colon are nothing: the word after them is its value, as glued.
+		expect(tokens("#123 # status: has:nothing")).toBe(tokens("#123 # status:has:nothing"));
 		expect(tokens("date night date 2026 date")).toBe("date night date 2026 date");
 		expect(tokens("-#home -status:draft -edited:2025")).toBe("-#home -status:draft -edited:2025");
 		expect(tokens('"#home" "status:draft"')).toBe('"#home" "status:draft"');

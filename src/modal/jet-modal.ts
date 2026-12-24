@@ -1280,7 +1280,11 @@ export class JetModal extends Modal {
 		if (!raw.trim() && !this.chip) this.suppressAuto.clear();
 		if (this.host.scopes) {
 			// With a chip on too: `@name`, an Auto name or a suggestion switch scopes (they were ignored).
-			const t = typedIn(raw) ?? {};
+			// In a bracketed search a scope's name is words: ⇥ and Auto never take words out of a bracket's
+			// expression. A scope written as one (`in:Home`, `@Home`, as a recent search keeps it) still applies.
+			const bracketed = !!this.box.read?.tokens.some((x) => x.t === "open" || x.t === "close");
+			const all = typedIn(raw) ?? {};
+			const t: Typed = bracketed ? (all.applied ? { applied: all.applied } : {}) : all;
 			const current = this.chip;
 			const on = this.where();
 			const same = (v: ScopeView | undefined): boolean => !!v && on.some((x) => x.id === v.id);
@@ -1680,7 +1684,8 @@ export class JetModal extends Modal {
 			explain: !!this.explainPane?.shown,
 			dateFix: !!r && dateFixOf(r) !== null,
 			pair: !!this.typing.pair,
-			brackets: !!r?.tokens.some((t) => t.t === "join" && t.state === "offer"),
+			// Not while a bracket closes nothing: brackets written round it would not read either.
+			brackets: !!r && !r.stray && r.tokens.some((t) => t.t === "join" && t.state === "offer"),
 			keyFix: !!this.fix,
 			pages: this.hasMorePages(),
 			scopeOn: !!this.chip,
