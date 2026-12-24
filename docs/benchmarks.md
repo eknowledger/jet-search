@@ -144,28 +144,25 @@ The box reads its own text on every edit and draws the filters as chips where th
 
 | Measure (ms, mean of the sessions) | Before | In place | Change | t |
 |---|---:|---:|---:|---:|
-| Opening, the command | 14.3 | 14.3 | +0.1 | +0.3 |
-| Opening, first frame | 20.4 | 20.4 | +0.0 | +0.2 |
-| First opening after the plugin loads, the command | 34.3 | 35.5 | +1.2 | +0.6 |
-| Typing words, the key's task | 8.8 | 9.1 | +0.3 | +5.9 |
-| Typing words, on screen | 26.3 | 26.4 | +0.1 | +0.5 |
-| Typing filters that become chips, the key's task | 9.7 | 10.5 | +0.8 | +18.1 |
-| Typing filters that become chips, on screen | 20.4 | 15.2 | −5.2 | −78.5 |
-| Typing `or` between words (the same search on both), the key's task | 8.3 | 8.8 | +0.5 | +10.0 |
-| Typing `or` between words (the same search on both), on screen | 26.1 | 26.2 | +0.1 | +1.1 |
-| Typing filters joined by `or`, in brackets, on screen | 19.0 | 18.5 | −0.5 | −5.7 |
-| Typing filters joined by `or`, in brackets, on screen, 95th percentile | 25.5 | 34.9 | +9.4 | +18.2 |
-| Pasting a search, on screen | 28.5 | 28.8 | +0.2 | +0.7 |
-| ⇥ on a scope's name, on screen | 8.3 | 8.3 | +0.1 | +0.9 |
+| Opening, the command | 13.7 | 13.6 | −0.1 | −0.2 |
+| Opening, first frame | 20.8 | 20.5 | −0.3 | −0.6 |
+| Typing words, the key's task | 8.5 | 8.6 | +0.1 | +1.9 |
+| Typing words, on screen | 26.2 | 26.0 | −0.2 | −0.7 |
+| Typing filters that become chips, the key's task | 9.6 | 9.0 | −0.6 | −9.2 |
+| Typing filters that become chips, on screen | 20.6 | 13.9 | −6.7 | −73.8 |
+| Typing `or` between words (the same search on both), the key's task | 7.9 | 8.0 | +0.1 | +1.9 |
+| Typing `or` between words (the same search on both), on screen | 25.7 | 25.5 | −0.2 | −0.6 |
+| Typing filters joined by `or`, in brackets, on screen, 95th percentile | 25.7 | 33.4 | +7.7 | +21.4 |
+| Pasting a search, on screen | 29.0 | 28.3 | −0.7 | −1.5 |
+| ⇥ on a scope's name, on screen | 9.4 | 9.3 | −0.1 | −1.1 |
 
-- **Opening is as fast as before.** Each opening gives the box the same reader and the same chips' look, so it reads and draws nothing again for them.
-- **What you see is as fast or faster.** A word typed is on screen as soon as before; a filter typed is on screen 5 ms sooner, as nothing is asked again while a piece is being typed (the input searched each of its letters as a word).
-- **A key's own task costs 0.3 ms more for a word, 0.5 ms with a dotted `or`, 0.8 ms for a filter.** That is the feature's own work on the key and in the frame after it, measured by taking each part out in turn:
-  - reading the text and working out the search (the reader: 7 to 14 µs for 200 characters, `npm run bench:reader`);
-  - drawing the chips and the marks in the box (most of a filter's extra cost: its chip, and the tint of the piece being typed, change with each key);
-  - the line under the box, written in place (about 0.1 ms with the frame that draws it).
-- **Filters joined by `or` now run as what they say**, so `#recipe or #journal pasta` is a different and larger search than the input ran, where `or` was a word: its slowest keys take 9 ms more to reach the screen, and the mean is lower. The same search on both builds (`or` between words) is within noise on screen.
-- Along the way two things the window did on every key were made cheaper, for both what this adds and what was there: the host's filters are made once instead of on each of the window's eleven asks, and each key's label is written once instead of some 500 times a key (about 0.15 ms).
+- **Typing is as fast as before, and filters faster.** While a piece is being typed nothing is asked again (the input searched each of its letters as words), and a filter typed alone after a search lets that search go instead of drawing the recent notes again.
+- **What keeps a key cheap:**
+  - the chips and marks move with the text when an edit leaves them as they were, and the tint of the piece being typed grows with it, so nothing is drawn again;
+  - the line under the box is written in place and laid out and painted on its own;
+  - the box keeps its reader between openings;
+  - the host makes its filters once, and each key's label is written once.
+- **Filters joined by `or` now run as what they say**, so `#recipe or #journal pasta` is a different and larger search than the input ran, where `or` was a word: its slowest keys take more to reach the screen. The same search on both (`or` between words) is within noise.
 
 ## Quality: is the right note on top?
 
