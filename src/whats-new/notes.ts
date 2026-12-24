@@ -42,6 +42,37 @@ export type Release = {
 	changes: Change[];
 };
 
+/** A change on a page of its own, or a release's other changes together on one page at its end. */
+export type Page =
+	| { type: "change"; change: Change }
+	| {
+			type: "more";
+			/** "More in 0.9.0", or "What changed in 0.9.2" when the release has no other page. */
+			title: string;
+			/** How many changes it lists. */
+			count: number;
+			/** New, Changed, Fixed: only the kinds it has. */
+			groups: Array<{ kind: ChangeKind; changes: Change[] }>;
+	  };
+
+/** A detail this long makes a new or changed change worth a page of its own. */
+const LONG = 200;
+
+/** A recording or a screenshot, or a new or changed change with a long detail. */
+const ownPage = (c: Change): boolean => !!c.media?.length || (c.kind !== "Fixed" && c.detail.length >= LONG);
+
+/** A release's pages, in order: each change with a page of its own, then one page with the rest. */
+export const pagesOf = (r: Release): Page[] => {
+	const pages: Page[] = r.changes.filter(ownPage).map((change) => ({ type: "change", change }));
+	const rest = r.changes.filter((c) => !ownPage(c));
+	if (!rest.length) return pages;
+	const groups = (["New", "Changed", "Fixed"] as const)
+		.map((kind) => ({ kind, changes: rest.filter((c) => c.kind === kind) }))
+		.filter((g) => g.changes.length);
+	const title = pages.length ? `More in ${r.version}` : `What changed in ${r.version}`;
+	return [...pages, { type: "more", title, count: rest.length, groups }];
+};
+
 /** Every release, newest first. The first is the one installed. */
 export const releases = (): Release[] => JSON.parse(DATA) as Release[];
 

@@ -143,10 +143,11 @@ describe("What's new: recordings and screenshots", () => {
 		const { el, list } = open();
 		el.querySelector<HTMLElement>(".jet-wn-mapbtn")?.click();
 		// An icon only: no hover title.
-		const gl = list.querySelector('[data-key="c0:0"] .jet-wn-gl');
+		const gl = list.querySelector('[data-key="p0:0"] .jet-wn-gl');
 		expect(gl?.getAttribute("data-icon")).toBe("circle-play");
 		expect(gl?.hasAttribute("title")).toBe(false);
-		expect(list.querySelector('[data-key="c0:1"] .jet-wn-gl')?.getAttribute("data-icon")).toBeNull();
+		// The release's other changes, together.
+		expect(list.querySelector('[data-key="p0:1"] .jet-wn-gl')?.getAttribute("data-icon")).toBe("list");
 	});
 
 	it("shows the text at once, and the recording's place at its own size until it lands", () => {
@@ -287,7 +288,7 @@ describe("What's new: recordings and screenshots", () => {
 		key(pane, "f");
 		const big = () => el.querySelector<HTMLElement>(".jet-wn-big");
 		key(big() as HTMLElement, "ArrowRight");
-		expect(pane.querySelector("h3")?.textContent).toBe("Months by name");
+		expect(pane.querySelector("h3")?.textContent).toBe("More in 0.10.0");
 		expect(big()).toBeNull();
 		key(pane, "ArrowLeft");
 		key(pane, "f");

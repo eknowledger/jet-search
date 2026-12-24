@@ -697,22 +697,22 @@ The command *What's new*, then → twice: 0.9.0's *Files*, across the window.
 | 3 | **The change** | *New*, *Changed* or *Fixed* as a coloured label, its release and date, its name, its sentence and the detail from the changelog. |
 | 4 | **Its recording** | What changed, close up (see [A change's recordings](#a-changes-recordings)). |
 | 5 | **Read more in the guide** | Its section of the guide, in your browser. |
-| 6 | **Previous, Next** | The change before and after, across releases, each button naming it; **←** and **→** do the same. Between them, where you are. |
+| 6 | **Previous, Next** | The page before and after, across releases, each button naming it; **←** and **→** do the same. Between them, where you are: *3 of 11 in 0.9.0*. |
 | 7 | **Full changelog** | The whole changelog, in your browser, at this release. |
 | 8 | **Done** | Closes the window, as Esc and × do. With the map open, Esc closes the map first. |
 
 ### The map of every release
 
-**L** on 0.9.0's *Files*: the map over the change, 0.9.0 open, *Files* selected.
+**L** on 0.9.0's *Files*: the map over the page, 0.9.0 open, *Files* selected.
 
 ![The map of every release](media/ref-whats-new-map.webp)
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **This release** | Its changes, as New, Changed and Fixed. |
-| 2 | **Earlier releases** | Every earlier release, each a group that starts closed. |
-| 3 | **A release** | Its version, its date and how many changes. → or Enter opens it; ← closes it. |
-| 4 | **The change shown** | ↑ ↓ move without changing the change; Enter or a click shows a change and closes the map. |
+| 1 | **A release** | Its version, its date and how many pages. → or Enter opens it; ← closes it. The release of the page shown is open, the others closed. |
+| 2 | **New, Changed, Fixed** | An open release's pages, under the kind of change; ↑ ↓ go over these headings. |
+| 3 | **The page shown** | ↑ ↓ move without changing the page; Enter or a click shows a page and closes the map. |
+| 4 | **More in 0.9.0** | The release's other changes, together on its last page, and how many. |
 | 5 | **Keys** | The map's keys. **L** or Esc closes it without moving. |
 
 ### After an update

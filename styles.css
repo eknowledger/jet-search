@@ -4185,19 +4185,12 @@ table.jet-set-keys {
 	display: flex;
 	flex-direction: column;
 }
+/* New, Changed, Fixed in an open release: headings, not rows. */
 .jet-wn-lh {
+	flex: none;
 	display: flex;
-	gap: 6px;
-	padding: 8px 10px 4px;
-	font-size: 12px;
-	color: var(--text-faint);
+	padding: 8px 10px 3px 26px;
 }
-.jet-wn-lh.is-earlier {
-	margin-top: 8px;
-	padding-top: 12px;
-	border-top: 1px solid var(--background-modifier-border);
-}
-.jet-wn-n,
 .jet-wn-cnt,
 .jet-wn-row.is-group .jet-wn-rn {
 	font-variant-numeric: tabular-nums;
@@ -4347,6 +4340,42 @@ table.jet-set-keys {
 }
 .jet-wn-d {
 	margin: 0 0 12px;
+	font-size: 13px;
+	color: var(--text-muted);
+}
+/* A release's other changes, on its last page: New, Changed, Fixed in two columns. */
+.jet-wn-more {
+	columns: 2;
+	column-gap: 36px;
+	margin-top: 8px;
+}
+.jet-wn-mg {
+	break-inside: avoid;
+	margin: 0 0 18px;
+}
+.jet-wn-mh {
+	margin: 0 0 8px;
+}
+.jet-wn-mu {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.jet-wn-mn {
+	display: block;
+	font-size: 13.5px;
+	font-weight: 600;
+}
+.jet-wn-ms {
+	margin: 1px 0 0;
+	font-size: 13px;
+	color: var(--text-normal);
+}
+.jet-wn-md {
+	margin: 2px 0 0;
 	font-size: 13px;
 	color: var(--text-muted);
 }
@@ -4781,6 +4810,12 @@ table.jet-set-keys {
 }
 .jet-wn.is-narrow .jet-wn-pane {
 	padding: 14px 16px 18px;
+}
+.jet-wn.is-narrow .jet-wn-more {
+	columns: 1;
+}
+.jet-wn.is-narrow .jet-wn-lh {
+	padding-left: 32px;
 }
 .jet-wn.is-narrow .jet-wn-foot {
 	padding: 10px 12px;

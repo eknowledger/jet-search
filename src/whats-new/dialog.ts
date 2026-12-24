@@ -1,13 +1,14 @@
 /**
- * The What's new window: one change at a time, the whole width, with Previous and Next in the footer across
- * every release. The map of all of them (the installed release first, as New, Changed and Fixed, then every
- * earlier release as a group that starts closed) opens over the change and closes once you choose one; it
- * starts closed each time. Everything is drawn when it opens and let go when it closes.
+ * The What's new window: one page at a time, the whole width, with Previous and Next in the footer across
+ * every release. A change with a recording, a screenshot or a long detail has a page of its own; a release's
+ * other changes share one page at its end (`pagesOf`). The map of every release (each a group, its pages
+ * under New, Changed and Fixed) opens over the page and closes once you choose one; it starts closed each
+ * time. Everything is drawn when it opens and let go when it closes.
  */
 import { type App, Modal, setIcon } from "obsidian";
 import { appendInline } from "./format";
 import type { MediaStore } from "./media-store";
-import { type Change, type ChangeKind, counts, dateText, type Media, type Release } from "./notes";
+import { type Change, type ChangeKind, counts, dateText, type Media, type Page, pagesOf, type Release } from "./notes";
 
 const BLOB = "https://github.com/eknowledger/jet-search/blob/main";
 
@@ -50,8 +51,15 @@ const mediaOf = (r: Release | undefined): Media[] =>
 const pill = (el: HTMLElement, kind: ChangeKind): HTMLElement =>
 	el.createSpan({ cls: `jet-wn-pill is-${kind.toLowerCase()}`, text: kind });
 
-/** A row's key: `c<release>:<change>` for a change, `g<release>` for an earlier release. */
+/** A row's key: `p<release>:<page>` for a page, `g<release>` for a release. */
 type Key = string;
+
+/** A page's name: its change's, or "More in 0.9.0". */
+const titleOf = (p: Page): string => (p.type === "change" ? p.change.name : p.title);
+
+/** "2 new, 1 fixed": what a page of other changes lists. */
+const countsOf = (p: Extract<Page, { type: "more" }>): string =>
+	p.groups.map((g) => `${g.changes.length} ${g.kind.toLowerCase()}`).join(", ");
 
 export class WhatsNewModal extends Modal {
 	private list!: HTMLElement;
@@ -62,11 +70,13 @@ export class WhatsNewModal extends Modal {
 	private nextBtn!: HTMLButtonElement;
 	private whereEl!: HTMLElement;
 	private live!: HTMLElement;
-	/** The change shown, `c<release>:<change>`. */
-	private shown: Key = "c0:0";
-	/** The map's selected row (a change or an earlier release). */
-	private sel: Key = "c0:0";
-	/** Every change, in the map's order: Previous and Next walk it. */
+	/** The page shown, `p<release>:<page>`. */
+	private shown: Key = "p0:0";
+	/** The map's selected row (a page or a release). */
+	private sel: Key = "p0:0";
+	/** Each release's pages, made when the window opens. */
+	private pages: Page[][] = [];
+	/** Every page, in the map's order: Previous and Next walk it. */
 	private order: Key[] = [];
 	private readonly opened = new Set<number>();
 	private observer: ResizeObserver | null = null;
@@ -105,13 +115,9 @@ export class WhatsNewModal extends Modal {
 		body.empty();
 		const now = this.releases[0];
 		if (!now) return;
-		this.order = this.releases.flatMap((r, ri) =>
-			(ri
-				? r.changes.map((_, i) => i)
-				: KINDS.flatMap((k) => r.changes.flatMap((c, i) => (c.kind === k ? [i] : [])))
-			).map((i) => `c${ri}:${i}`),
-		);
-		this.shown = this.order[0] ?? "c0:0";
+		this.pages = this.releases.map(pagesOf);
+		this.order = this.pages.flatMap((ps, ri) => ps.map((_, pi) => `p${ri}:${pi}`));
+		this.shown = this.order[0] ?? "p0:0";
 
 		const head = body.createDiv({ cls: "jet-wn-head" });
 		this.mapBtn = head.createEl("button", {
@@ -270,20 +276,27 @@ export class WhatsNewModal extends Modal {
 		return this.modalEl.hasClass("is-map");
 	}
 
-	/** A change's release and place in it. */
-	private at(key: Key): { ri: number; ci: number; r: Release | undefined; c: Change | undefined } {
-		const [ri = 0, ci = 0] = key.slice(1).split(":").map(Number);
-		const r = this.releases[ri];
-		return { ri, ci, r, c: r?.changes[ci] };
+	/** A page's release and place in it, and its change when it is a change's own. */
+	private at(key: Key): {
+		ri: number;
+		pi: number;
+		r: Release | undefined;
+		page: Page | undefined;
+		c: Change | undefined;
+	} {
+		const [ri = 0, pi = 0] = key.slice(1).split(":").map(Number);
+		const page = this.pages[ri]?.[pi];
+		return { ri, pi, r: this.releases[ri], page, c: page?.type === "change" ? page.change : undefined };
 	}
 
-	/** "Files, new in 0.9.0": the change's name for a screen reader. */
+	/** "Files, new in 0.9.0", or "More in 0.9.0": the page's name for a screen reader. */
 	private named(key: Key): string {
-		const { r, c } = this.at(key);
-		return c && r ? `${c.name}, ${c.kind.toLowerCase()} in ${r.version}` : "";
+		const { r, c, page } = this.at(key);
+		if (!r || !page) return "";
+		return c ? `${c.name}, ${c.kind.toLowerCase()} in ${r.version}` : titleOf(page);
 	}
 
-	/** Show a change; `said` reads the move aloud once. */
+	/** Show a page; `said` reads the move aloud once. */
 	private show(key: Key, said: boolean): void {
 		this.shown = key;
 		this.fetch(this.at(key).ri);
@@ -312,8 +325,8 @@ export class WhatsNewModal extends Modal {
 		const i = this.order.indexOf(this.shown);
 		const here = this.at(this.shown);
 		const r = here.r;
-		const inRel = this.order.filter((k) => k.startsWith(`c${here.ri}:`));
-		this.whereEl.setText(r ? `${inRel.indexOf(this.shown) + 1} of ${inRel.length} in ${r.version}` : "");
+		const n = this.pages[here.ri]?.length ?? 0;
+		this.whereEl.setText(r ? `${here.pi + 1} of ${n} in ${r.version}` : "");
 		for (const [b, d, dir, icon] of [
 			[this.prevBtn, -1, "Previous", "chevron-left"],
 			[this.nextBtn, 1, "Next", "chevron-right"],
@@ -321,17 +334,24 @@ export class WhatsNewModal extends Modal {
 			const to = this.order[i + d];
 			const there = to ? this.at(to) : null;
 			b.empty();
-			b.disabled = !there?.c;
+			b.disabled = !there?.page;
 			const ic = createSpan({ cls: "jet-wn-ni" });
 			setIcon(ic, icon);
-			const name = createSpan({ cls: "jet-wn-nn", text: there?.c?.name ?? dir });
+			const name = createSpan({ cls: "jet-wn-nn", text: there?.page ? titleOf(there.page) : dir });
 			const ver = createSpan({
 				cls: "jet-wn-nv",
 				text: there && there.ri !== here.ri ? (there.r?.version ?? "") : "",
 			});
 			if (d < 0) b.append(ic, name, ver);
 			else b.append(ver, name, ic);
-			b.setAttr("aria-label", there?.c ? `${dir} change: ${there.c.name}, in ${there.r?.version ?? ""}` : dir);
+			b.setAttr(
+				"aria-label",
+				there?.c
+					? `${dir} change: ${there.c.name}, in ${there.r?.version ?? ""}`
+					: there?.page
+						? `${dir}: ${titleOf(there.page)}`
+						: dir,
+			);
 		}
 		// At an end the button that had the keys goes; the other one takes them.
 		const gone = [this.prevBtn, this.nextBtn].find((b) => b.disabled && b === activeDocument.activeElement);
@@ -346,8 +366,7 @@ export class WhatsNewModal extends Modal {
 
 	/** The map, over the change: on the change shown, its release open. */
 	private openMap(): void {
-		const { ri } = this.at(this.shown);
-		if (ri > 0) this.opened.add(ri);
+		this.opened.add(this.at(this.shown).ri);
 		this.sel = this.shown;
 		this.modalEl.addClass("is-map");
 		this.side.hidden = false;
@@ -371,23 +390,9 @@ export class WhatsNewModal extends Modal {
 		const focused = list.contains(activeDocument.activeElement);
 		const top = list.scrollTop;
 		list.empty();
-		const [now, ...earlier] = this.releases;
-		if (!now) return;
-		for (const k of KINDS) {
-			const n = now.changes.filter((c) => c.kind === k).length;
-			if (!n) continue;
-			const h = list.createDiv({ cls: "jet-wn-lh", attr: { role: "presentation" } });
-			h.appendText(k);
-			h.createSpan({ cls: "jet-wn-n", text: String(n) });
-			now.changes.forEach((c, i) => {
-				if (c.kind === k) this.changeRow(0, i, c, 1);
-			});
-		}
-		if (earlier.length)
-			list.createDiv({ cls: "jet-wn-lh is-earlier", text: "Earlier releases", attr: { role: "presentation" } });
-		earlier.forEach((r, j) => {
-			const ri = j + 1;
+		this.releases.forEach((r, ri) => {
 			const open = this.opened.has(ri);
+			const pages = this.pages[ri] ?? [];
 			const g = list.createDiv({
 				cls: "jet-wn-row is-group",
 				attr: {
@@ -404,34 +409,53 @@ export class WhatsNewModal extends Modal {
 			const rt = g.createSpan({ cls: "jet-wn-rt" });
 			rt.createSpan({ cls: "jet-wn-rn", text: r.version });
 			rt.createSpan({ cls: "jet-wn-rd", text: dateText(r.date, false) });
-			g.createSpan({ cls: "jet-wn-cnt", text: String(r.changes.length) });
-			if (open) r.changes.forEach((c, i) => this.changeRow(ri, i, c, 2));
+			g.createSpan({ cls: "jet-wn-cnt", text: String(pages.length) });
+			if (!open) return;
+			// Its pages under New, Changed and Fixed (headings ↑ ↓ go over), then the page of its other changes.
+			for (const k of KINDS) {
+				const these = pages.flatMap((p, pi) => (p.type === "change" && p.change.kind === k ? [pi] : []));
+				if (!these.length) continue;
+				pill(list.createDiv({ cls: "jet-wn-lh", attr: { role: "presentation" } }), k);
+				for (const pi of these) this.pageRow(ri, pi);
+			}
+			pages.forEach((p, pi) => {
+				if (p.type === "more") this.pageRow(ri, pi);
+			});
 		});
 		list.scrollTop = top;
 		this.mark();
 		if (focused) this.row(this.sel)?.focus({ preventScroll: true });
 	}
 
-	private changeRow(ri: number, i: number, c: Change, level: number): void {
+	private pageRow(ri: number, pi: number): void {
 		const r = this.releases[ri];
+		const p = this.pages[ri]?.[pi];
+		if (!r || !p) return;
+		const c = p.type === "change" ? p.change : null;
 		const row = this.list.createDiv({
-			cls: `jet-wn-row${level > 1 ? " is-sub" : ""}`,
+			cls: "jet-wn-row is-sub",
 			attr: {
 				role: "treeitem",
-				"aria-level": String(level),
+				"aria-level": "2",
 				"aria-selected": "false",
-				"data-key": `c${ri}:${i}`,
+				"data-key": `p${ri}:${pi}`,
 				tabindex: "-1",
-				"aria-description": `${c.kind} in ${r?.version ?? ""}. ${c.sentence.replaceAll("`", "")}`,
+				"aria-description": c
+					? `${c.kind} in ${r.version}. ${c.sentence.replaceAll("`", "")}`
+					: `${p.type === "more" ? countsOf(p) : ""}.`,
 			},
 		});
 		const gl = row.createSpan({ cls: "jet-wn-gl" });
-		const first = c.media?.[0];
-		if (first) setIcon(gl, first.kind === "rec" ? "circle-play" : "image");
+		const first = c?.media?.[0];
+		if (!c) setIcon(gl, "list");
+		else if (first) setIcon(gl, first.kind === "rec" ? "circle-play" : "image");
 		const rt = row.createSpan({ cls: "jet-wn-rt" });
-		rt.createSpan({ cls: "jet-wn-rn", text: c.name });
+		// The page of other changes says how many it lists: "More in 0.9.0 · 8".
+		rt.createSpan({ cls: "jet-wn-rn", text: p.type === "more" ? `${p.title} · ${p.count}` : titleOf(p) });
 		// Shown on a narrow window only; a screen reader has it as the row's description.
-		appendInline(rt.createSpan({ cls: "jet-wn-rs", attr: { "aria-hidden": "true" } }), c.sentence);
+		const rs = rt.createSpan({ cls: "jet-wn-rs", attr: { "aria-hidden": "true" } });
+		if (c) appendInline(rs, c.sentence);
+		else if (p.type === "more") rs.setText(p.groups.flatMap((g) => g.changes.map((x) => x.name)).join(", "));
 		setIcon(row.createSpan({ cls: "jet-wn-chev" }), "chevron-right");
 	}
 
@@ -533,7 +557,7 @@ export class WhatsNewModal extends Modal {
 		} else if (e.key === "ArrowLeft" && group) {
 			e.preventDefault();
 			this.toggle(ri, false);
-		} else if (e.key === "ArrowLeft" && ri > 0) {
+		} else if (e.key === "ArrowLeft") {
 			e.preventDefault();
 			this.cursor(`g${ri}`, true);
 		} else if ((e.key === "Enter" || e.key === " ") && group) {
@@ -545,7 +569,7 @@ export class WhatsNewModal extends Modal {
 		} else if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.preventDefault();
 	}
 
-	/** A change chosen in the map: shown, the map closed, the change in focus. */
+	/** A page chosen in the map: shown, the map closed, the page in focus. */
 	private choose(key: Key): void {
 		// The change takes the keys and is read by its name: the move needs no line of its own.
 		if (key !== this.shown) this.show(key, false);
@@ -564,11 +588,29 @@ export class WhatsNewModal extends Modal {
 	private drawPane(): void {
 		const p = this.pane;
 		p.empty();
-		const { r, c } = this.at(this.shown);
-		if (!r || !c) return;
+		const { r, c, page } = this.at(this.shown);
+		if (!r || !page) return;
 		const line = p.createDiv({ cls: "jet-wn-kind" });
-		pill(line, c.kind);
+		if (c) pill(line, c.kind);
 		line.appendText(`${r.version} · ${dateText(r.date)}`);
+		if (page.type === "more") {
+			p.createEl("h3", { cls: "jet-wn-h", text: page.title });
+			// Under New, Changed and Fixed, as the release's own page: each with its sentence and its detail.
+			const more = p.createDiv({ cls: "jet-wn-more" });
+			for (const g of page.groups) {
+				const sec = more.createEl("section", { cls: "jet-wn-mg" });
+				pill(sec.createEl("h4", { cls: "jet-wn-mh" }), g.kind);
+				const ul = sec.createEl("ul", { cls: "jet-wn-mu" });
+				for (const x of g.changes) {
+					const li = ul.createEl("li", { cls: "jet-wn-mit" });
+					li.createEl("b", { cls: "jet-wn-mn", text: x.name });
+					appendInline(li.createEl("p", { cls: "jet-wn-ms" }), x.sentence);
+					if (x.detail) appendInline(li.createEl("p", { cls: "jet-wn-md" }), x.detail);
+				}
+			}
+			return;
+		}
+		if (!c) return;
 		p.createEl("h3", { cls: "jet-wn-h", text: c.name });
 		appendInline(p.createEl("p", { cls: "jet-wn-s" }), c.sentence);
 		if (c.detail) appendInline(p.createEl("p", { cls: "jet-wn-d" }), c.detail);
