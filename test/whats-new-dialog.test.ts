@@ -144,7 +144,7 @@ describe("What's new: the window", () => {
 		expect(pane.getAttribute("aria-label")).toBe("Pins, new in 0.10.0");
 		expect(pane.querySelector(".jet-wn-kind .jet-wn-pill")?.textContent).toBe("New");
 		expect(pane.querySelector(".jet-wn-kind .jet-wn-pill")?.className).toBe("jet-wn-pill is-new");
-		expect(pane.querySelector(".jet-wn-kind")?.textContent).toBe("New0.10.0 · 22 December 2026");
+		expect(pane.querySelector(".jet-wn-kind")?.textContent).toBe("New 0.10.0 · 22 December 2026");
 		expect(pane.querySelector(".jet-wn-s")?.textContent).toBe("Pin a note first, from the quick actions.");
 		expect(pane.querySelector(".jet-wn-d")?.textContent).toBe(PINNED);
 		expect(btn.getAttribute("aria-expanded")).toBe("false");
@@ -296,7 +296,7 @@ describe("What's new: the window", () => {
 	it("says an earlier change's release and date, after its kind in a coloured label", () => {
 		const { pane } = open();
 		for (let i = 0; i < 4; i++) key(pane, "ArrowRight");
-		expect(pane.querySelector(".jet-wn-kind")?.textContent).toBe("New0.9.0 · 12 December 2026");
+		expect(pane.querySelector(".jet-wn-kind")?.textContent).toBe("New 0.9.0 · 12 December 2026");
 		expect(pane.getAttribute("aria-label")).toBe("Files, new in 0.9.0");
 		key(pane, "ArrowRight");
 		key(pane, "ArrowRight");

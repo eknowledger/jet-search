@@ -314,7 +314,7 @@ export class WhatsNewModal extends Modal {
 	private step(d: number): void {
 		const to = this.order[this.order.indexOf(this.shown) + d];
 		if (to) this.show(to, true);
-		// Enlarged, it stays so on the next change's file, and goes back to the window at a change without one.
+		// Enlarged, it stays so on the next page's file, and goes back to the window at a page without one.
 		if (this.big) {
 			if (this.current()?.media) this.drawBig();
 			else this.closeBig();
@@ -591,7 +591,8 @@ export class WhatsNewModal extends Modal {
 		const { r, c, page } = this.at(this.shown);
 		if (!r || !page) return;
 		const line = p.createDiv({ cls: "jet-wn-kind" });
-		if (c) pill(line, c.kind);
+		// The space keeps the label and the release apart when the line is read out; the label's margin draws it.
+		if (c) pill(line, c.kind).after(" ");
 		line.appendText(`${r.version} · ${dateText(r.date)}`);
 		if (page.type === "more") {
 			p.createEl("h3", { cls: "jet-wn-h", text: page.title });
@@ -900,7 +901,7 @@ export class WhatsNewModal extends Modal {
 			s.createSpan({ cls, text: what });
 		};
 		if (m.kind === "rec") hint("Space", playing ? "Pause" : "Play", "jet-wn-bp");
-		hint("← →", "Previous / next change");
+		hint("← →", "Previous / next page");
 		hint("F", "Back to the window");
 		x.focus();
 	}
