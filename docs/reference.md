@@ -108,15 +108,17 @@ Explain takes the same place: opening it closes help, and the other way round. T
 
 ### Help: Filters
 
-The Filters tab (press 2). Each row is what you type, then the chip Jet makes of it, drawn as the box draws it. A line at the end of the tab says that a space after a filter makes it a chip.
+The Filters tab (press 2), scrolled to its last rows. Each row is what you type, then the chip Jet makes of it, drawn as the box draws it. A line at the end of the tab says that a space after a filter makes it a chip.
 
 ![Help: Filters](media/ref-syntax-help-filters.webp)
 
 | # | Part | What it does |
 |---|---|---|
 | 1 | **The chip** | The chip the box makes of the example, with what it keeps. |
-| 2 | **Your property** | A property your notes have: *status:draft* when they have *status* (as here) or no property at all. With another key, *Try* puts in the key alone, and Jet lists its values. |
-| 3 | **Your scopes** | Your own scopes by name, and further down two of them joined by *and*. |
+| 2 | **Joined** | Filters joined by `and` and `or` where you type them: `and` goes first, brackets group. |
+| 3 | **Your scopes** | Your own scopes by name, drawn as the box's scope chip, and further down two of them joined by *and*. |
+
+Higher up, *status:draft* is a property your notes have: *status* when they have it (as in the demo vault) or no property at all. With another key, *Try* puts in the key alone, and Jet lists its values.
 
 ### Help in a narrow window
 
