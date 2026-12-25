@@ -493,6 +493,21 @@ describe("doc router", () => {
 		expect(news).toBeGreaterThan(0);
 	});
 
+	it("tells the window when a rename moves a file a list finds, one only its name is searched by too", async () => {
+		const v = sample().put("Docs/huge.log", "x ".repeat(5000));
+		const r = router(v, memoryDocStore(), { maxFileBytes: 5000 });
+		await r.diff(v.items(), true);
+		await r.idle();
+		const before = r.stats().listed;
+		const it = v.items().find((x) => x.path === "Docs/huge.log") as DocItem;
+		await r.renamed("Docs/huge.log", { ...it, path: "Docs/huge-old.log" });
+		expect(r.stats().listed).not.toBe(before);
+		expect(r.stats().queued).toBe(0);
+		// The list answers with the count it was made at, so the window knows which news comes after it.
+		const keep = keepOf([{ kind: "kind", value: "files" }]);
+		expect(r.list({ keep, order: "best", limit: 9 }).listed).toBe(r.stats().listed);
+	});
+
 	it("reads a file again later when it changes while it is read", async () => {
 		const v = sample();
 		const r = router(v, memoryDocStore(), {

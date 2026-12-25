@@ -209,8 +209,11 @@ export type DocQueryReply = {
 /** A list's ask, as the window sends it. */
 export type ListFilesAsk = Omit<Extract<DocRequest, { op: "docs:list" }>, "op">;
 
-/** The first files a list keeps, in its order, each with its pages (0: its name only); all it keeps; its time. */
-export type DocListReply = { files: Array<{ path: string; pages: number }>; total: number; ms: number };
+/**
+ * The first files a list keeps, in its order, each with its pages (0: its name only); all it keeps; its time;
+ * and `stats().listed` when it was made, so news of a change after it is never taken for the first heard.
+ */
+export type DocListReply = { files: Array<{ path: string; pages: number }>; total: number; ms: number; listed: number };
 
 export type DocReply<R extends DocRequest> = R extends { op: "docs:query" }
 	? DocQueryReply

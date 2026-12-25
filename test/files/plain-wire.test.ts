@@ -38,7 +38,7 @@ describe("a files list for filters alone, on its way to the worker", () => {
 			limit: 20,
 			normal: ["Archive"],
 		};
-		const reply = { files: [{ path: "Atlas.pdf", pages: 2 }], total: 7, ms: 1 };
+		const reply = { files: [{ path: "Atlas.pdf", pages: 2 }], total: 7, ms: 1, listed: 0 };
 		const asked: unknown[] = [];
 		const files = { list: (a: unknown) => (asked.push(a), Promise.resolve(reply)) };
 		expect(await new FilesUiApi({ files: () => files } as never).list(ask)).toEqual(reply);
@@ -70,5 +70,25 @@ describe("a files list for filters alone, on its way to the worker", () => {
 		// Creation times a catch-up brought: the text and the phase are as they were, the list is not.
 		news({ ...stats, listed: 4 });
 		expect(heard).toEqual([true]);
+	});
+
+	it("tells the window to search again when the files change after a list, though no news came before it", async () => {
+		const stats = { files: 5, indexed: 5, queued: 0, reading: 0, failed: 0, skipped: 0, segments: 1, bytes: 1 };
+		// No commit yet this session, and the index ready: only the count can say the files changed.
+		const later = { ...stats, writer: true, updatedAt: null, listed: 4 };
+		const reply = { files: [], total: 0, ms: 0, listed: 3 };
+		// The catch-up the list starts has already moved the count on by the time the window first asks.
+		const files = {
+			client: {},
+			list: () => Promise.resolve(reply),
+			stats: () => Promise.resolve(later),
+			watchSync: () => undefined,
+		};
+		const api = new FilesUiApi({ files: () => files } as never);
+		const heard: boolean[] = [];
+		api.onChange = (found) => heard.push(found);
+		await api.list({ keep: wantsOf([], null, 0).spec, order: "best", limit: 50 });
+		await new Promise((r) => setTimeout(r, 0));
+		expect(heard).toContain(true);
 	});
 });

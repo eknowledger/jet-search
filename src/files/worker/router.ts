@@ -595,7 +595,11 @@ export class DocRouter {
 			await this.d.store.putFiles(put);
 			moved = true;
 		}
-		if (!moved) return;
+		if (moved) this.listedMoved();
+	}
+
+	/** The files a list finds, or their times, changed: `stats().listed` moves on, and the window hears of it. */
+	private listedMoved(): void {
 		this.listed++;
 		this.d.onProgress?.();
 	}
@@ -652,6 +656,7 @@ export class DocRouter {
 					if (!row) {
 						this.upsert([to], put);
 						await this.d.store.putFiles(put);
+						this.listedMoved();
 						return;
 					}
 					const other = this.byPath.get(to.path);
@@ -670,6 +675,7 @@ export class DocRouter {
 					row.attempts = 0;
 					this.queue = null;
 					await this.d.store.putFiles([row]);
+					this.listedMoved();
 				}),
 			)
 			.then(() => {
@@ -1358,7 +1364,7 @@ export class DocRouter {
 			limit: opts.limit,
 			...(ranks ? { group: (p: string) => ranks.group(p) } : {}),
 		});
-		return { ...r, ms: this.d.now() - t };
+		return { ...r, ms: this.d.now() - t, listed: this.listed };
 	}
 
 	/** When the last query came, and whether a check for rest is due. */

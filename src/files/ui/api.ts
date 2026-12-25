@@ -509,6 +509,8 @@ export class FilesUiApi implements FilesApi {
 		const f = this.d.files();
 		if (!f) return null;
 		const r = await f.list(ask);
+		// The count this list was made at, unless news came first: a change after it then runs the search again.
+		this.listed ??= r.listed;
 		void this.refresh().catch(() => undefined);
 		return r;
 	}
