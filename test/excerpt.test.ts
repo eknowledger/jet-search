@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { cutExcerpt, excerptCacheStats, findHits, frontmatterEnd, hasPhrase } from "../src/excerpt/excerpt";
+import {
+	cutExcerpt,
+	cutHitLines,
+	excerptCacheStats,
+	findHits,
+	frontmatterEnd,
+	hasPhrase,
+} from "../src/excerpt/excerpt";
 import type { Excerpt } from "../src/excerpt/excerpt";
 import { normalize } from "../src/engine/analyzer";
 import { budget } from "./budget";
@@ -378,6 +385,120 @@ describe("hit list", () => {
 		]);
 		expect(findHits(text, ["lantern"])).toHaveLength(50);
 		expect(findHits(text, ["lantern"], { limit: 0 })).toEqual([]);
+	});
+});
+
+describe("a line for each place", () => {
+	const page =
+		"A short heading\nThe lantern stood by the door.\nNothing here.\nShe lit the lantern twice.\nThe end.\nA lantern and a lantern again.";
+
+	it("gives a line for each line that holds the words, in order, each marked", () => {
+		const x = cutHitLines(page, ["lantern"], { width: 1600, whole: true });
+		expect(x?.text.split("\n")).toEqual([
+			"The lantern stood by the door.",
+			"She lit the lantern twice.",
+			"A lantern and a lantern again.",
+		]);
+		expect(x ? x.marks.map(([a, b]) => x.text.slice(a, b)) : []).toEqual([
+			"lantern",
+			"lantern",
+			"lantern",
+			"lantern",
+		]);
+	});
+
+	it("is the one line cutExcerpt gives when one line holds the words", () => {
+		const text = "A short heading\nThe lantern stood by the door.\nNothing here.";
+		const one = cutExcerpt(text, ["lantern"], { width: 1600, whole: true });
+		expect(cutHitLines(text, ["lantern"], { width: 1600, whole: true })).toEqual({
+			text: one?.text,
+			marks: one?.marks,
+		});
+	});
+
+	it("keeps to a line for each 160 characters of the width asked", () => {
+		const text = Array.from({ length: 40 }, (_, i) => `Row ${i} keeps a lantern.`).join("\n");
+		const x = cutHitLines(text, ["lantern"], { width: 1600, whole: true });
+		expect(x?.text.split("\n")).toHaveLength(10);
+		expect(x?.text.split("\n")[9]).toBe("Row 9 keeps a lantern.");
+		expect(x?.text.length).toBeLessThanOrEqual(1600);
+	});
+
+	it("is null when no word is there", () => {
+		expect(cutHitLines(page, ["harbor"], { width: 1600 })).toBeNull();
+	});
+
+	it("skips a frontmatter block at the top, as cutExcerpt does", () => {
+		const opts = { width: 1600, whole: true };
+		const one = cutExcerpt("---\nlantern\n---\nbody lantern", ["lantern"], opts);
+		expect(one?.text).toBe("body lantern");
+		expect(cutHitLines("---\nlantern\n---\nbody lantern", ["lantern"], opts)).toEqual({
+			text: one?.text,
+			marks: one?.marks,
+		});
+		expect(cutHitLines("---\r\nlantern: yes\r\n---\r\nNothing here.", ["lantern"], opts)).toBeNull();
+	});
+
+	it("shares the width between long lines, each cut around its hit as cutExcerpt cuts it", () => {
+		const long = (w: string): string => `${"field ".repeat(250)}${w} ${"stone ".repeat(250)}`.trim();
+		const [first, second] = [long("lantern"), long("lantern lit")];
+		const x = cutHitLines(`${first}\nNothing here.\n${second}`, ["lantern"], { width: 1600, whole: true });
+		const each = (line: string): string => cutExcerpt(line, ["lantern"], { width: 799, whole: true })?.text ?? "";
+		expect(x?.text.split("\n")).toEqual([each(first), each(second)]);
+		expect(each(first).length).toBeGreaterThan(600);
+		// About the width in all: each line as cutExcerpt cuts it to its share.
+		expect(x?.text.length).toBeLessThanOrEqual(1610);
+		expect(x ? x.marks.map(([a, b]) => x.text.slice(a, b)) : []).toEqual(["lantern", "lantern"]);
+	});
+
+	it("finds the lines in composed and decomposed text and marks the words in the lines it gives", () => {
+		// A ligature and decomposed Hangul change the text's length when composed: the lines must still be the ones
+		// that hold the words, and each mark must cover its word in the line given.
+		const search = "검색".normalize("NFD");
+		const page = [
+			`${"o\ufb03ce ".repeat(30)}first lantern`,
+			"Nothing here.",
+			"The re\u0301sume\u0301 lantern",
+			`${search} has no light.`,
+			`A last lantern ${search}`,
+		].join("\n");
+		const x = cutHitLines(page, ["lantern", "검색"], { width: 1600, whole: true });
+		const lines = x?.text.split("\n") ?? [];
+		expect(lines).toHaveLength(4);
+		expect(lines[0]?.endsWith("office first lantern")).toBe(true);
+		expect(lines.slice(1)).toEqual(["The re\u0301sume\u0301 lantern", "검색 has no light.", "A last lantern 검색"]);
+		expect(x ? x.marks.map(([a, b]) => x.text.slice(a, b)) : []).toEqual([
+			"lantern",
+			"lantern",
+			"검색",
+			"lantern",
+			"검색",
+		]);
+		const y = cutHitLines(page, ["resume", "office"], { width: 1600, whole: true });
+		expect(y?.text.split("\n")).toHaveLength(2);
+		expect(y ? new Set(y.marks.map(([a, b]) => y.text.slice(a, b))) : []).toEqual(
+			new Set(["office", "re\u0301sume\u0301"]),
+		);
+	});
+
+	it("costs about what cutExcerpt does on a 230 KB page that is one line with 1000 hits", () => {
+		const big = Array.from({ length: 1000 }, (_, i) => `${"word ".repeat(45)}lantern${i}`).join(" ");
+		expect(big.length).toBeGreaterThan(230_000);
+		const opts = { width: 1600, typing: "lantern", whole: true };
+		const p25 = (f: () => unknown): number => {
+			const times: number[] = [];
+			for (let round = 0; round < 12; round++) {
+				const t0 = performance.now();
+				f();
+				if (round >= 2) times.push(performance.now() - t0);
+			}
+			return p50(times);
+		};
+		const one = p25(() => cutExcerpt(big, ["lantern"], opts));
+		const lines = p25(() => cutHitLines(big, ["lantern"], opts));
+		expect(cutHitLines(big, ["lantern"], opts)?.text.split("\n")).toHaveLength(1);
+		const msg = `cutHitLines ${lines.toFixed(2)} ms, cutExcerpt ${one.toFixed(2)} ms`;
+		expect(lines, msg).toBeLessThanOrEqual(10 * one + budget(5));
 	});
 });
 

@@ -4,6 +4,7 @@ import { defaultRegistry } from "../../src/files/readers/registry";
 import { DocRouter, type DocRouterDeps, REST_MS } from "../../src/files/worker/router";
 import { type DocStore, idbDocStore, memoryDocStore } from "../../src/files/worker/store";
 import type { DocItem } from "../../src/files/worker/protocol";
+import { lines, textPdf } from "./pdf/make-pdf";
 
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 
@@ -287,6 +288,34 @@ describe("doc router", () => {
 		const hit = r.query("walnut").hits[0];
 		expect(hit).toMatchObject({ kind: "text", pages: 1 });
 		expect(r.stats()).toMatchObject({ files: 5, indexed: 5, queued: 0, failed: 0 });
+	});
+
+	it("gives the preview a PDF page's text with a line for each place the words are, the list one line", async () => {
+		const page = lines(
+			"A short heading",
+			"The lantern stood by the door.",
+			"Nothing here.",
+			"She lit the lantern twice.",
+			"The end.",
+			"A lantern and a lantern again.",
+		);
+		const v = new Vault()
+			.put("Papers/guide.pdf", textPdf([page]))
+			.put("Papers/guide.txt", "The lantern stood by the door.\nNothing here.\nShe lit the lantern twice.");
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		const [pdf] = await r.excerpts("lantern", [{ path: "Papers/guide.pdf", n: 1 }], undefined, 1600);
+		expect(pdf?.text.split("\n")).toEqual([
+			"The lantern stood by the door.",
+			"She lit the lantern twice.",
+			"A lantern and a lantern again.",
+		]);
+		expect(pdf?.marks).toHaveLength(4);
+		const [line] = await r.excerpts("lantern", [{ path: "Papers/guide.pdf", n: 1 }]);
+		expect(line?.text).toBe("The lantern stood by the door.");
+		const [txt] = await r.excerpts("lantern", [{ path: "Papers/guide.txt", n: 1 }], undefined, 1600);
+		expect(txt?.text).toBe("The lantern stood by the door.");
 	});
 
 	it("makes new files searchable by name before their text is read", async () => {

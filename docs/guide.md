@@ -398,8 +398,9 @@ vault of about 2,300 documents:
 Notes come first, files in their own block under them; the Files line says how many. **Ctrl / ⌘ + Shift + ↓** jumps
 to the first file, and ↑ ↓ move from file to file. Each row says what the file is and where in it the line is: its
 page, slide, sheet, chapter or rows. The preview shows the file itself: a PDF's page as Obsidian draws it, a picture
-as the picture, with your words marked; **Ctrl / ⌘ + G** walks the hits. **Ctrl / ⌘ + L** puts files in one list with
-the notes, and back. **Enter** opens the file at that page.
+as the picture, with your words marked; **Ctrl / ⌘ + G** walks the hits. Under a PDF's page, its text shows the lines
+that hold your words, up to 10; a long line shows the part around its best hit. **Ctrl / ⌘ + L** puts files in one list
+with the notes, and back. **Enter** opens the file at that page.
 
 ![Files in the results: the block, the page with your words, one list, open at the page](media/files-results.webp)
 

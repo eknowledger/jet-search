@@ -1,6 +1,6 @@
 import { hebrewAbbreviations, runPhrases } from "../../engine/analyzer";
 import { parseQuery, typingWord, withEither } from "../../engine/query";
-import { cutExcerpt, hasPhrase } from "../../excerpt/excerpt";
+import { cutExcerpt, cutHitLines, hasPhrase } from "../../excerpt/excerpt";
 import { DocEngine, type DocEngineState } from "../engine/engine";
 import { type DocFileInput, DocSegment, UnitKind } from "../engine/segment";
 import { docInput, docInputSteps } from "../engine/input";
@@ -108,6 +108,8 @@ export const phrasesOf = (typed: string): string[] => {
 
 /** Decoded text chunks kept for excerpts (Tab through a file's pages reads one chunk). */
 const CHUNK_CACHE = 16;
+/** A PDF's row kind: its page in the preview is drawn, every place of the words marked. */
+const PDF = kindCode("pdf");
 
 /** What the router needs of the readers: which one takes an extension, and its version. No code. */
 export type ReaderCatalog = { forFile(ext: string): { id: string; version: number } | null };
@@ -1415,7 +1417,8 @@ export class DocRouter {
 	 * One line of text around the query's words in a unit of each file, from the text store, with the
 	 * unit's label and number and the file's page count ("page 37 of 214"). `terms` are the query reply's
 	 * (they save running the query again). Only the chunk that holds the unit is read and inflated. `width`:
-	 * about how many characters (a line by default; the preview asks for a page's worth).
+	 * about how many characters (a line by default; the preview asks for a page's worth). With a width, a PDF's
+	 * page gives a line for each line of it that holds the words, as many as the width has lines of 160.
 	 */
 	async excerpts(
 		text: string,
@@ -1434,11 +1437,9 @@ export class DocRouter {
 			const units = await this.unitsNear(row, it.n);
 			const u = units.find((x) => x[0] === it.n) ?? units.find((x) => x[0] > 0) ?? units[0];
 			if (!u) continue;
-			const x = cutExcerpt(u[2], [...words], {
-				whole: true,
-				...(typing ? { typing } : {}),
-				...(width ? { width } : {}),
-			});
+			const o = { whole: true, ...(typing ? { typing } : {}), ...(width ? { width } : {}) };
+			// A PDF's page for the preview, drawn with every place marked: the lines that hold them.
+			const x = width && row.kind === PDF ? cutHitLines(u[2], words, o) : cutExcerpt(u[2], words, o);
 			out.push({
 				path: it.path,
 				n: u[0],

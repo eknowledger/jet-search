@@ -64,7 +64,10 @@ const FIRST_BUILD_DELAY_MS = 3000;
 /** The worker stops after this long without a search; the next search reloads it. */
 const SLEEP_AFTER_MS = 10 * 60_000;
 
-/** About how many characters of a file's page the preview shows around the words (a row's line is about 160). */
+/**
+ * About how many characters of a file's page the preview shows around the words (a row's line is about 160). A PDF's
+ * page shows the lines of it that hold the words, up to one for each 160 of these (10).
+ */
 const PREVIEW_PAGE_CHARS = 1600;
 
 /**

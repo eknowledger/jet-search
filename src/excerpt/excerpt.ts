@@ -323,6 +323,49 @@ export const cutExcerpt = (
 };
 
 /**
+ * The lines of `text` that hold the words, each cut as `cutExcerpt` cuts its one (for a drawn page, whose marks show
+ * every place): the lines that hold a hit, in order, one to a line of the result, `marks` within it. At most one line
+ * for each line's width (160) in `width`, and about `width` characters in all: fewer lines get a longer share. The
+ * places are the ones `markedRanges` marks, the frontmatter skipped; a long line is cut around its best hit. Null when
+ * no term occurs.
+ */
+export const cutHitLines = (
+	text: string,
+	terms: readonly string[],
+	opts: Omit<NonNullable<Parameters<typeof cutExcerpt>[2]>, "scanLimit"> = {},
+): { text: string; marks: Array<[number, number]> } | null => {
+	const width = Math.max(WIDTH, opts.width ?? WIDTH);
+	const most = Math.floor(width / WIDTH);
+	const lines: Array<[number, number]> = [];
+	// Marks before `past` are in the frontmatter (skipped, as `cutExcerpt` skips it) or on a line already taken:
+	// a line's start and end are looked up once, so a page that is one long line costs one pass.
+	let past = frontmatterEnd(scanned(text, undefined));
+	for (const [a] of markedRanges(text, terms, {
+		...(opts.whole ? { whole: true } : {}),
+		...(opts.typing ? { typing: opts.typing } : {}),
+	})) {
+		if (a < past) continue;
+		if (lines.length === most) break;
+		const start = text.lastIndexOf("\n", a - 1) + 1;
+		past = text.indexOf("\n", a);
+		if (past < 0) past = text.length;
+		lines.push([start, past]);
+	}
+	// Each line after the first takes a character of the width for its line break.
+	const share = Math.max(WIDTH, Math.floor((width + 1) / Math.max(1, lines.length)) - 1);
+	let out = "";
+	const marks: Array<[number, number]> = [];
+	for (const [start, end] of lines) {
+		const x = cutExcerpt(text.slice(start, end), terms, { ...opts, width: share });
+		if (!x) continue;
+		if (out) out += "\n";
+		for (const [a, b] of x.marks) marks.push([a + out.length, b + out.length]);
+		out += x.text;
+	}
+	return out ? { text: out, marks } : null;
+};
+
+/**
  * The word being typed finds every word that starts with it, so its completions (`ta`: table, tablet,
  * take… dozens of them) add nothing to the pattern but its size: they are left out of it. A pattern of
  * 65 completions, each also with its accented letters, was rebuilt for most notes.

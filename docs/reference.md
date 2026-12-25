@@ -279,7 +279,7 @@ With *Search files* on, `lava-loiça`: notes first, then the files block; Ctrl /
 | 6 | **Where in it** | The page, slide, sheet, chapter or rows the line comes from; *+2 more pages* when others hold your words too. |
 | 7 | **Page and hit** | The page shown and the hit on it; ↑ ↓ beside it, or Ctrl / ⌘ + G, walk the hits. |
 | 8 | **The file** | Its kind, size and date (and pages, author or title when the file has them). |
-| 9 | **The page itself** | A PDF page as Obsidian draws it, or the picture, with the words marked on it. |
+| 9 | **The page itself** | A PDF page as Obsidian draws it, or the picture, with the words marked on it. Under a PDF's page, the lines of it that hold the words, up to 10; a long line shows the part around its best hit. |
 | 10 | **Open at page** | Enter opens the file at that page in Obsidian's own viewer. |
 
 ### File kinds and filters
