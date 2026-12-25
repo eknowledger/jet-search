@@ -10,7 +10,7 @@ import { type Filter, type FilterFacts, findFilters, passes } from "../src/filte
 import { FilterSets } from "../src/filters/sets";
 import { JetHost } from "../src/host";
 import type { Feeder } from "../src/index/feeder";
-import { type Entry, JetModal, type ModalHost, type ScopeView, sortEntries, type Typed } from "../src/modal/jet-modal";
+import { type Entry, JetModal, type ModalHost, type ScopeView, sortEntries } from "../src/modal/jet-modal";
 import { readSearch } from "../src/query/read";
 import { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
@@ -67,11 +67,6 @@ const boxFilters = (host: JetHost, text: string): Filter[] => {
 };
 
 const COBALT: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 };
-const typed = (text: string): Typed => {
-	const m = /^(cobalt)(\s+(\S.*))?$/i.exec(text);
-	if (!m) return {};
-	return m[3] ? { suggest: { scope: COBALT, others: [], name: m[1] ?? "", rest: m[3], at: 0 } } : { hint: COBALT };
-};
 const known = (k: string) => ["status", "type"].includes(k.toLowerCase());
 
 /** A modal host; `filters` defaults to the keys status and type, with a real findFix. */
@@ -95,7 +90,6 @@ const fakeHost = (filters?: ModalHost["filters"]) => {
 		insertLink: () => {},
 		create: () => {},
 		scopes: {
-			typed,
 			card: () => ({ name: "", kind: "", mode: "", rules: [], total: 0, aliases: [] }),
 			edit: () => {},
 		},
