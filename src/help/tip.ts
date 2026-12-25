@@ -1,11 +1,17 @@
 /**
  * The tip under the list: what the piece of syntax at the caret does, in one line. The piece is read as
- * the autocomplete reads it (`pieceAt`), then looked up in one table by its kind. A plain word, or nothing
- * typed, has no tip, and is told apart before any lookup (`mayTip`). Pure.
+ * the autocomplete reads it (`pieceAt`), then looked up in one table by its kind. A date is read by the box's
+ * own reader, over the piece and the words a date may take after it, and said as its chip says it. A plain
+ * word, or nothing typed, has no tip, and is told apart before any lookup (`mayTip`). Pure.
  */
 import { type Piece, pieceAt } from "../filters/complete";
-import { type Filter, filterLabel, findFilters } from "../filters/filter";
+import { type When, whenLabel, readWhen } from "../filters/dates";
+import { type Filter, findFilters, isWhen } from "../filters/filter";
 import type { KeyAction } from "../keys/keymap";
+import { MAX_WORDS } from "../query/dates";
+import { readPieces } from "../query/pieces";
+import { scopeTable } from "../query/scopes";
+import { tokenize } from "../query/tokens";
 import type { Part } from "./syntax";
 
 /** A tip's words: plain, a word in bold, or a key as you set it. */
@@ -48,37 +54,69 @@ const KEYS: Record<string, Kind> = {
 	in: "scope",
 };
 
-/** A time back as the chip says it: in the past 3 days, or today. */
-const back = (f: Filter | null): string | null => {
-	if (f?.kind !== "edited" && f?.kind !== "created") return null;
-	return filterLabel(f)[1];
-};
-
 /** What each kind of filter does: `v` is the value typed, `f` the filter it makes, `key` as typed. */
 const SAYS: Record<Kind, (v: string, f: Filter | null, key: string) => Said> = {
 	tag: (v) =>
 		v ? ["notes with the tag ", { b: `#${v}` }, ", and the tags under it"] : ["a tag, and the tags under it"],
 	path: (v) => (v ? ["notes in the folder ", { b: v }] : ["notes in a folder"]),
-	edited: (_v, f) => {
-		const b = back(f);
-		if (!b) return ["notes edited lately: d day, w week, m month, y year"];
-		return b === "today" ? ["notes edited ", { b }] : ["notes edited in the ", { b }];
-	},
-	created: (_v, f) => {
-		const b = back(f);
-		if (!b) return ["notes made lately: d day, w week, m month, y year"];
-		return b === "today" ? ["notes made ", { b }] : ["notes made in the ", { b }];
-	},
+	// A date that reads is said by `dated`: these are for a value still being typed, or one that is no date.
+	edited: () => ["notes edited lately: d day, w week, m month, y year"],
+	created: () => ["notes made lately: d day, w week, m month, y year"],
 	links: (_v, f) => (f?.kind === "links" ? ["notes that link to ", { b: f.name }] : ["notes that link to a note"]),
 	has: () => ["notes with at least one link"],
 	kind: (v) => (v ? ["files of the kind ", { b: v }] : ["files of one kind"]),
 	ext: (v) => (v ? ["files with the extension ", { b: v }] : ["files with one extension"]),
 	scope: () => ["only the notes of a scope"],
 	prop: (v, _f, key) => (v ? ["notes whose ", { b: key }, " is ", { b: v }] : ["a property of your notes"]),
-	"date>": (_v, f) =>
-		f?.kind === "date" ? ["notes dated after ", { b: f.date }] : ["notes dated after a day: date>2026-03-14"],
-	"date<": (_v, f) =>
-		f?.kind === "date" ? ["notes dated before ", { b: f.date }] : ["notes dated before a day: date<2026-01-01"],
+	"date>": () => ["notes made after a day: date>2026-03-14"],
+	"date<": () => ["notes made before a day: date<2026-01-01"],
+};
+
+/** A piece the box may read as a date: a date's key and its colon, or `date>` / `date<`. */
+const DATE_PIECE = /^(edited|created|date)(:|[<>])/iu;
+
+/** Whether the tip for this piece reads the words after it too: a date may take several (`edited:past 3 weeks`). */
+export const readsOn = (piece: string): boolean => DATE_PIECE.test(piece);
+
+/** No scopes: reading a date never stops at a scope's name (`upToOwn`), so a date reads the same with or without them. */
+const NO_SCOPES = scopeTable([]);
+
+/** A date in a sentence, in its chip's words: in the past 3 weeks, in 2025, on 14 Mar 2026, last week. */
+const dated = (kind: "edited" | "created", w: When): Said => {
+	const pre =
+		w.t === "back" ? "in the " : w.t === "at" && !("p" in w.mark) ? (w.mark.d === undefined ? "in " : "on ") : "";
+	return [`notes ${kind === "edited" ? "edited" : "made"} ${pre}`, { b: whenLabel(w) }];
+};
+
+/**
+ * A date piece's tip, read as the box reads it: the piece and at most the words a date takes after it (one more
+ * for a key spaced from its value, `edited: past 3 weeks`). A date that reads covers its words; one still being
+ * typed, or no date, has the key's own tip. Null when the box reads no date here (`date:` and a property's value).
+ */
+const dateTip = (text: string, at: Piece, known: (key: string) => boolean): Tip | null => {
+	const lead = DATE_PIECE.exec(at.piece);
+	if (!lead) return null;
+	const rest = text.slice(at.from);
+	const first = readPieces(rest, tokenize(rest).slice(0, MAX_WORDS + 1), { known, table: NO_SCOPES }).tokens[0];
+	if (first?.t !== "piece" || first.from !== 0) return null;
+	const op = lead[0];
+	const read = first.read;
+	if (read.t === "filter" && isWhen(read.filter)) {
+		const when = readWhen(read.filter.when);
+		const value = rest.slice(op.length, first.to);
+		if (when)
+			return {
+				from: at.from,
+				to: at.from + first.to,
+				piece: [{ op }, ...(value ? [value] : [])],
+				said: dated(read.filter.kind, when),
+			};
+	}
+	if (read.t !== "miss" || read.of !== "date") return null;
+	const key = (lead[1] ?? "").toLowerCase();
+	const kind: Kind = lead[2] === ">" ? "date>" : lead[2] === "<" ? "date<" : key === "edited" ? "edited" : "created";
+	const value = at.piece.slice(op.length);
+	return { from: at.from, to: at.to, piece: [{ op }, ...(value ? [value] : [])], said: SAYS[kind]("", null, key) };
 };
 
 const KEY_PIECE = /^([^\s:"[\]#@]+):(.*)$/su;
@@ -147,6 +185,8 @@ export const mayTip = (piece: string, text: string): boolean => {
 export const tipAt = (text: string, caret: number, facts: TipFacts, at: Piece = pieceAt(text, caret)): Tip | null => {
 	const { from, to, piece } = at;
 	if (!mayTip(piece, text)) return null;
+	const date = dateTip(text, at, (k) => facts.known(k));
+	if (date) return date;
 	const f = filterTip(piece, (k) => facts.known(k));
 	if (f) {
 		const filter = findFilters(`${piece} `, (k) => KEYS[k.toLowerCase()] !== undefined || facts.known(k))[0];

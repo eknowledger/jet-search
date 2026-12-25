@@ -223,6 +223,16 @@ describe("the tip line, shown after a pause in typing", () => {
 		expect(shown()).toBe("-draft · leaves out notes with the word draft");
 	});
 
+	it("a date's words typed after its piece: the tip reads them, the caret back on the piece", () => {
+		const { box } = rig();
+		box("edited:past 3 weeks", 9);
+		paused();
+		expect(shown()).toBe("edited:past 3 weeks · notes edited in the past 3 weeks");
+		box("edited:past 2 days", 9);
+		paused();
+		expect(shown()).toBe("edited:past 2 days · notes edited in the past 2 days");
+	});
+
 	it("the caret moved on during the pause: the tip is the one at the caret when it ends", () => {
 		const { box } = rig();
 		box("#rec -draft");
