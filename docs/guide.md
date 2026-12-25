@@ -720,12 +720,12 @@ Jet's settings have their own search box.
 When something does not work as it should, Jet makes a report you can read, copy, or send as a GitHub issue. Jet sends nothing itself: you read the report, and you press Submit.
 
 ### Open the report
-Run the command *Report issue*, or go to Settings → Advanced → *Report issue* → *Open*. A window shows exactly the text a copy puts on the clipboard: the versions of Jet and Obsidian and your device, the size of the vault, what the index and the background worker are doing, how fast the last searches were and of what kind, the settings that shape a search, and the errors Jet caught.
+Run the command *Report issue*, or go to Settings → Advanced → *Report issue* → *Open*. A window shows exactly the text a copy puts on the clipboard: the versions of Jet and Obsidian and your device, the size of the vault, what the index and the background worker are doing, how fast the last searches were and of what kind, your settings, and the errors Jet caught.
 
 ![The Report issue window](media/report-window.webp)
 
 ### What it holds, and what it never does
-Counts, times and codes. By default it holds no note titles or paths, no folder or scope names, no search text, no plugin names and no text from an error message. Three boxes add names, one at a time, and a ticked item shows in the text before you use it: *Scope names*, *Names of enabled plugins*, and *Search text and note names (in the explanation)*.
+Counts, times and codes. A setting that holds paths, such as your exclude rules, pins or *Never index* files, is told as a count. By default it holds no note titles or paths, no folder or scope names, no search text, no plugin names and no text from an error message. Three boxes add names, one at a time, and a ticked item shows in the text before you use it: *Scope names*, *Names of enabled plugins*, and *Search text and note names (in the explanation)*.
 
 ![Ticking a box adds its names to the report](media/report-ticks.webp)
 
