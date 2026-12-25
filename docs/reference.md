@@ -694,7 +694,7 @@ The command *What's new*, then → twice: 0.9.0's *Files*, across the window.
 | 1 | **All changes** | Opens and closes the map of every release, over the change. **L** does the same. It starts closed each time. |
 | 2 | **Version** | The installed release and the day it came out. |
 | 3 | **The change** | What it is and in which release, its name, its sentence and the detail from the changelog. |
-| 4 | **Its recording** | What changed, close up. |
+| 4 | **Its recording** | What changed, close up (see [A change's recordings](#a-changes-recordings)). |
 | 5 | **Read more in the guide** | Its section of the guide, in your browser. |
 | 6 | **Previous, Next** | The change before and after, across releases, each button naming it; **←** and **→** do the same. Between them, where you are. |
 | 7 | **Full changelog** | The whole changelog, in your browser, at this release. |
@@ -713,6 +713,52 @@ The command *What's new*, then → twice: 0.9.0's *Files*, across the window.
 | 3 | **A release** | Its version, its date and how many changes. → or Enter opens it; ← closes it. |
 | 4 | **The change shown** | ↑ ↓ move without changing the change; Enter or a click shows a change and closes the map. |
 | 5 | **Keys** | The map's keys. **L** or Esc closes it without moving. |
+
+### A change's recordings
+
+0.3.0's *Scopes*: the first of its two recordings, playing.
+
+![A change's recordings](media/ref-whats-new-media.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **The recording** | What changed, close up, with the keys pressed under it; as large as the change's text leaves it, at its own shape. It plays by itself, muted, unless the system asks for reduced motion; then its still shows, with a play button. |
+| 2 | **1 of 2** | The change's other recordings and screenshots. |
+| 3 | **Pause** | Pauses the recording where it is; Play goes on. **Space** does the same. |
+| 4 | **Enlarge** | The recording at the size of Obsidian's window. **F** does the same. |
+
+### A recording, enlarged
+
+**F** on 0.3.0's *Scopes*: the recording at the size of Obsidian's window.
+
+![A recording, enlarged](media/ref-whats-new-big.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **The change** | Its name, and where it is among the changes. |
+| 2 | **Back to What's new** | Back to the window, the recording at the same moment; **F** and Esc do the same. |
+| 3 | **Keys** | **Space** pauses, **← →** go on to the next change's recording (back to the window at a change without one). |
+
+### A recording on its way
+
+0.6.0's *Answers*, before its files have landed.
+
+![A recording on its way](media/ref-whats-new-loading.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **On its way** | Its place, at the recording's own size, with what it is and how big, and its still as soon as that lands; the text above is there at once. |
+
+### A recording that could not be loaded
+
+0.6.0's *Answers*, while its files could not be downloaded.
+
+![A recording that could not be loaded](media/ref-whats-new-failed.webp)
+
+| # | Part | What it does |
+|---|---|---|
+| 1 | **Couldn't load** | Offline, or when the download fails: the text still says what changed. |
+| 2 | **Retry** | Downloads it again. |
 
 ---
 

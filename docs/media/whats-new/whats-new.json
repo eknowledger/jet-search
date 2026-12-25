@@ -1,60 +1,557 @@
 {
-	"0.9.2": { "Fixed/Double Shift with Doubleshift": { "guide": "open-with-shift-shift" } },
+	"0.9.2": {
+		"Fixed/Double Shift with Doubleshift": {
+			"guide": "open-with-shift-shift",
+			"media": []
+		}
+	},
 	"0.9.0": {
-		"Added/Files": { "guide": "files" },
-		"Added/The page itself in the preview": { "guide": "files-in-the-results" },
-		"Added/Files in the window": { "guide": "files-in-the-results" },
-		"Added/kind: and ext: filters": { "guide": "only-files-or-one-kind" },
-		"Added/Text in scans and photos": { "guide": "text-in-scans-and-photos" },
-		"Added/Skipped files": { "guide": "skipped-files" },
-		"Added/Explain a file": { "guide": "a-file" },
-		"Added/Find files by meaning": { "guide": "questions-find-files-too" },
-		"Added/Word forms in ten more languages": { "guide": "word-forms" },
-		"Fixed/Words in many scripts": { "guide": "every-language" }
+		"Added/Files": {
+			"guide": "files",
+			"media": [
+				{
+					"file": "files.mp4",
+					"poster": "files.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 298638,
+					"posterBytes": 50810
+				}
+			]
+		},
+		"Added/The page itself in the preview": {
+			"guide": "files-in-the-results",
+			"media": [
+				{
+					"file": "files-results.mp4",
+					"poster": "files-results.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 403689,
+					"posterBytes": 43786
+				}
+			]
+		},
+		"Added/Files in the window": {
+			"guide": "files-in-the-results",
+			"media": [
+				{
+					"file": "files-line.mp4",
+					"poster": "files-line.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 404784,
+					"posterBytes": 41002
+				}
+			]
+		},
+		"Added/kind: and ext: filters": {
+			"guide": "only-files-or-one-kind",
+			"media": [
+				{
+					"file": "files-kind.mp4",
+					"poster": "files-kind.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 251242,
+					"posterBytes": 38202
+				}
+			]
+		},
+		"Added/Text in scans and photos": {
+			"guide": "text-in-scans-and-photos",
+			"media": [
+				{
+					"file": "ocr-scans.mp4",
+					"poster": "ocr-scans.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 193261,
+					"posterBytes": 24172
+				}
+			]
+		},
+		"Added/Skipped files": {
+			"guide": "skipped-files",
+			"media": [
+				{
+					"file": "files-skipped.mp4",
+					"poster": "files-skipped.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 146616,
+					"posterBytes": 31922
+				}
+			]
+		},
+		"Added/Explain a file": {
+			"guide": "a-file",
+			"media": [
+				{
+					"file": "explain-file.mp4",
+					"poster": "explain-file.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 436263,
+					"posterBytes": 42390
+				}
+			]
+		},
+		"Added/Find files by meaning": {
+			"guide": "questions-find-files-too",
+			"media": [
+				{
+					"file": "meaning-files.mp4",
+					"poster": "meaning-files.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 258237,
+					"posterBytes": 54226
+				}
+			]
+		},
+		"Added/Word forms in ten more languages": {
+			"guide": "word-forms",
+			"media": [
+				{
+					"file": "word-forms-ten.mp4",
+					"poster": "word-forms-ten.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 304037,
+					"posterBytes": 28406
+				}
+			]
+		},
+		"Fixed/Words in many scripts": {
+			"guide": "every-language",
+			"media": []
+		}
 	},
 	"0.8.0": {
-		"Added/Report issue": { "guide": "report-an-issue" },
-		"Added/Open on GitHub": { "guide": "open-on-github" },
-		"Added/Explain": { "guide": "explain-a-search" },
-		"Added/Trace": { "guide": "record-a-trace" },
-		"Fixed/Explain by meaning after a rest": { "guide": "by-words-or-by-meaning" }
+		"Added/Report issue": {
+			"guide": "report-an-issue",
+			"media": [
+				{
+					"file": "report-window.mp4",
+					"poster": "report-window.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 154181,
+					"posterBytes": 71240
+				}
+			]
+		},
+		"Added/Open on GitHub": {
+			"guide": "open-on-github",
+			"media": [
+				{
+					"file": "report-github.mp4",
+					"poster": "report-github.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 230065,
+					"posterBytes": 66664
+				}
+			]
+		},
+		"Added/Explain": {
+			"guide": "explain-a-search",
+			"media": [
+				{
+					"file": "explain-note.mp4",
+					"poster": "explain-note.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 403881,
+					"posterBytes": 40780
+				}
+			]
+		},
+		"Added/Trace": {
+			"guide": "record-a-trace",
+			"media": [
+				{
+					"file": "trace-record.mp4",
+					"poster": "trace-record.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 215628,
+					"posterBytes": 22518
+				}
+			]
+		},
+		"Fixed/Explain by meaning after a rest": {
+			"guide": "by-words-or-by-meaning",
+			"media": []
+		}
 	},
-	"0.7.0": { "Added/Jet on mobile": { "guide": "mobile" } },
+	"0.7.0": {
+		"Added/Jet on mobile": {
+			"guide": "mobile",
+			"media": []
+		}
+	},
 	"0.6.0": {
-		"Added/Answers": { "guide": "answers" },
-		"Added/Words and meaning together": { "guide": "words-meaning-or-both" },
-		"Added/Several scopes": { "guide": "several-scopes-in-one-search" },
-		"Added/Choose your keys": { "guide": "your-keys" },
-		"Added/Long searches by meaning": { "guide": "long-searches-by-meaning" },
-		"Added/Copy a note's path": { "guide": "copy-a-link-a-url-a-path" },
-		"Fixed/Answers": { "guide": "answers" },
-		"Fixed/Theme highlight": { "guide": "themes" }
+		"Added/Answers": {
+			"guide": "answers",
+			"media": [
+				{
+					"file": "answers.mp4",
+					"poster": "answers.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 460631,
+					"posterBytes": 57642
+				}
+			]
+		},
+		"Added/Words and meaning together": {
+			"guide": "words-meaning-or-both",
+			"media": [
+				{
+					"file": "meaning-switch.mp4",
+					"poster": "meaning-switch.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 483477,
+					"posterBytes": 57950
+				}
+			]
+		},
+		"Added/Several scopes": {
+			"guide": "several-scopes-in-one-search",
+			"media": [
+				{
+					"file": "scope-several.mp4",
+					"poster": "scope-several.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 394909,
+					"posterBytes": 56118
+				}
+			]
+		},
+		"Added/Choose your keys": {
+			"guide": "your-keys",
+			"media": [
+				{
+					"file": "your-keys.mp4",
+					"poster": "your-keys.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 240722,
+					"posterBytes": 24534
+				}
+			]
+		},
+		"Added/Long searches by meaning": {
+			"guide": "long-searches-by-meaning",
+			"media": [
+				{
+					"file": "meaning-long.mp4",
+					"poster": "meaning-long.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 478343,
+					"posterBytes": 63988
+				}
+			]
+		},
+		"Added/Copy a note's path": {
+			"guide": "copy-a-link-a-url-a-path",
+			"media": [
+				{
+					"file": "copy.mp4",
+					"poster": "copy.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 113032,
+					"posterBytes": 52238
+				}
+			]
+		},
+		"Fixed/Answers": {
+			"guide": "answers",
+			"media": []
+		},
+		"Fixed/Theme highlight": {
+			"guide": "themes",
+			"media": []
+		}
 	},
 	"0.5.0": {
-		"Added/Search by meaning": { "guide": "search-by-meaning" },
-		"Fixed/Scopes": { "guide": "scopes" },
-		"Fixed/Search in the open note": { "guide": "in-note-search" }
+		"Added/Search by meaning": {
+			"guide": "search-by-meaning",
+			"media": [
+				{
+					"file": "meaning-on.mp4",
+					"poster": "meaning-on.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 286014,
+					"posterBytes": 43892
+				},
+				{
+					"file": "meaning-question.mp4",
+					"poster": "meaning-question.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 370199,
+					"posterBytes": 74400
+				}
+			]
+		},
+		"Fixed/Scopes": {
+			"guide": "scopes",
+			"media": []
+		},
+		"Fixed/Search in the open note": {
+			"guide": "in-note-search",
+			"media": []
+		}
 	},
 	"0.4.0": {
-		"Added/Action panel": { "guide": "the-notes-actions" },
-		"Added/Obsidian search hand-off": { "guide": "obsidians-search-for-its-own-operators" }
+		"Added/Action panel": {
+			"guide": "the-notes-actions",
+			"media": [
+				{
+					"file": "actions.mp4",
+					"poster": "actions.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 362261,
+					"posterBytes": 33926
+				}
+			]
+		},
+		"Added/Obsidian search hand-off": {
+			"guide": "obsidians-search-for-its-own-operators",
+			"media": [
+				{
+					"file": "core-search.mp4",
+					"poster": "core-search.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 289901,
+					"posterBytes": 30246
+				}
+			]
+		}
 	},
 	"0.3.0": {
-		"Added/Scopes": { "guide": "scopes" },
-		"Added/Filters": { "guide": "filters-and-properties" },
-		"Added/Why it matched": { "guide": "why-a-note-is-in-the-scope" },
-		"Added/Sorting": { "guide": "sort" }
+		"Added/Scopes": {
+			"guide": "scopes",
+			"media": [
+				{
+					"file": "scope-tab.mp4",
+					"poster": "scope-tab.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 336762,
+					"posterBytes": 44484
+				},
+				{
+					"file": "scopes-generate.mp4",
+					"poster": "scopes-generate.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 143304,
+					"posterBytes": 48020
+				}
+			]
+		},
+		"Added/Filters": {
+			"guide": "filters-and-properties",
+			"media": [
+				{
+					"file": "tags.mp4",
+					"poster": "tags.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 198067,
+					"posterBytes": 29816
+				},
+				{
+					"file": "autocomplete.mp4",
+					"poster": "autocomplete.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 304010,
+					"posterBytes": 36692
+				}
+			]
+		},
+		"Added/Why it matched": {
+			"guide": "why-a-note-is-in-the-scope",
+			"media": [
+				{
+					"file": "match-reasons.mp4",
+					"poster": "match-reasons.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 344958,
+					"posterBytes": 39598
+				}
+			]
+		},
+		"Added/Sorting": {
+			"guide": "sort",
+			"media": [
+				{
+					"file": "sort.mp4",
+					"poster": "sort.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 312747,
+					"posterBytes": 52134
+				}
+			]
+		}
 	},
 	"0.2.0": {
-		"Added/Search as you type": { "guide": "ranked-full-text-with-excerpts" },
-		"Added/Names first": { "guide": "titles-first" },
-		"Added/Word forms": { "guide": "word-forms" },
-		"Added/Search in the open note": { "guide": "in-note-search" },
-		"Added/Suggestions": { "guide": "did-you-mean" },
-		"Added/Settings page": { "guide": "the-index" }
+		"Added/Search as you type": {
+			"guide": "ranked-full-text-with-excerpts",
+			"media": [
+				{
+					"file": "full-text.mp4",
+					"poster": "full-text.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 304370,
+					"posterBytes": 75234
+				}
+			]
+		},
+		"Added/Names first": {
+			"guide": "titles-first",
+			"media": [
+				{
+					"file": "grouping.mp4",
+					"poster": "grouping.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 263970,
+					"posterBytes": 36312
+				}
+			]
+		},
+		"Added/Word forms": {
+			"guide": "word-forms",
+			"media": [
+				{
+					"file": "word-forms.mp4",
+					"poster": "word-forms.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 256690,
+					"posterBytes": 69220
+				}
+			]
+		},
+		"Added/Search in the open note": {
+			"guide": "in-note-search",
+			"media": [
+				{
+					"file": "in-note.mp4",
+					"poster": "in-note.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 280773,
+					"posterBytes": 9712
+				}
+			]
+		},
+		"Added/Suggestions": {
+			"guide": "did-you-mean",
+			"media": [
+				{
+					"file": "did-you-mean.mp4",
+					"poster": "did-you-mean.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 290076,
+					"posterBytes": 10950
+				}
+			]
+		},
+		"Added/Settings page": {
+			"guide": "the-index",
+			"media": [
+				{
+					"file": "index.mp4",
+					"poster": "index.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 156086,
+					"posterBytes": 19780
+				}
+			]
+		}
 	},
 	"0.1.0": {
-		"Added/Search engine": { "guide": "find-by-content" },
-		"Added/Open command": { "guide": "open-with-shift-shift" }
+		"Added/Search engine": {
+			"guide": "find-by-content",
+			"media": [
+				{
+					"file": "name-typo.mp4",
+					"poster": "name-typo.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 386465,
+					"posterBytes": 55782
+				}
+			]
+		},
+		"Added/Open command": {
+			"guide": "open-with-shift-shift",
+			"media": [
+				{
+					"file": "open.mp4",
+					"poster": "open.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 189390,
+					"posterBytes": 47214
+				}
+			]
+		}
 	}
 }

@@ -1,7 +1,9 @@
 name: Release
 
 # Pushing a tag that is exactly the version in manifest.json (for example 0.6.0, no "v")
-# checks, builds the plugin and publishes a release with the three files Obsidian installs.
+# checks, builds the plugin and publishes a release with the three files Obsidian installs. What's new's
+# recordings and screenshots are not on it: they are files in the repository (docs/media/whats-new/), and the
+# tag holds them.
 on:
   push:
     tags:

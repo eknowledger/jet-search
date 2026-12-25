@@ -156,6 +156,8 @@ describe("plugin start", () => {
 });
 
 describe("What's new", () => {
+	/** The test app's vault id is its name. */
+	const KEPT = "jet-search-whats-new-kept-test vault";
 	beforeEach(() =>
 		vi.stubGlobal(
 			"ResizeObserver",
@@ -166,6 +168,7 @@ describe("What's new", () => {
 		),
 	);
 	afterEach(() => {
+		localStorage.clear();
 		vi.unstubAllGlobals();
 		document.body.replaceChildren();
 	});
@@ -173,15 +176,63 @@ describe("What's new", () => {
 	it("opens nothing at start, and reads none of its text until it is opened", async () => {
 		const read = vi.spyOn(notes, "releases");
 		const { app, plugin } = make();
+		const local = vi.spyOn(Storage.prototype, "getItem");
 		Object.assign(app.metadataCache, { on: () => ({ off: () => {} }) });
 		await plugin.onload();
 		for (const cb of app.workspace.layoutReadyCallbacks.splice(0)) cb();
 		expect(document.querySelector(".jet-wn")).toBeNull();
 		expect(read).not.toHaveBeenCalled();
+		expect(local.mock.calls.filter(([k]) => String(k).startsWith("jet-search-whats-new"))).toEqual([]);
+		local.mockRestore();
 		plugin.whatsNew();
 		expect(read).toHaveBeenCalledOnce();
 		plugin.onunload();
 		read.mockRestore();
+	});
+
+	it("removes the recordings kept for an older version at the first open of Jet's window after an update, once", async () => {
+		const deleted: string[] = [];
+		vi.stubGlobal("indexedDB", { deleteDatabase: (n: string) => (deleted.push(n), {}), open: () => ({}) });
+		const { plugin } = make();
+		localStorage.setItem(KEPT, "0.0.0");
+		await plugin.onload();
+		expect(deleted).toEqual([]);
+		plugin.open();
+		await new Promise((r) => setTimeout(r, 5));
+		expect(deleted).toEqual([expect.stringMatching(/^jet-search-whats-new-/)]);
+		expect(localStorage.getItem(KEPT)).toBeNull();
+		localStorage.setItem(KEPT, "0.0.0");
+		plugin.open();
+		await new Promise((r) => setTimeout(r, 5));
+		expect(deleted).toHaveLength(1);
+		plugin.onunload();
+	});
+
+	it("keeps what was kept for this version, and removes nothing when nothing was kept", async () => {
+		const deleted: string[] = [];
+		vi.stubGlobal("indexedDB", { deleteDatabase: (n: string) => (deleted.push(n), {}), open: () => ({}) });
+		const a = make();
+		localStorage.setItem(KEPT, "0.0.1");
+		await a.plugin.onload();
+		a.plugin.open();
+		const b = make();
+		await b.plugin.onload();
+		b.plugin.open();
+		await new Promise((r) => setTimeout(r, 5));
+		expect(deleted).toEqual([]);
+		a.plugin.onunload();
+		b.plugin.onunload();
+	});
+
+	it("removes an older version's recordings before What's new downloads, when it opens first", async () => {
+		const deleted: string[] = [];
+		vi.stubGlobal("indexedDB", { deleteDatabase: (n: string) => (deleted.push(n), {}), open: () => ({}) });
+		const { plugin } = make();
+		localStorage.setItem(KEPT, "0.0.0");
+		await plugin.onload();
+		plugin.whatsNew();
+		expect(deleted).toHaveLength(1);
+		plugin.onunload();
 	});
 
 	it("lets go of the window once it is closed", async () => {

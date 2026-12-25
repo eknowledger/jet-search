@@ -4220,6 +4220,8 @@ table.jet-set-keys {
 .jet-wn-pane {
 	flex: 1;
 	min-height: 0;
+	display: flex;
+	flex-direction: column;
 	overflow: auto;
 	padding: 16px 28px 18px;
 }
@@ -4331,10 +4333,278 @@ table.jet-set-keys {
 	clip-path: inset(50%);
 	white-space: nowrap;
 }
+/*
+ * A change's recording or screenshot: under its text, as large as the room left (the window as tall as
+ * Obsidian's), at the file's own shape, so nothing moves when it lands; its buttons over it.
+ */
+.jet-wn-media {
+	flex: 1 1 auto;
+	min-height: 220px;
+	margin: 4px 0 10px;
+	container-type: size;
+	display: grid;
+	place-items: center;
+}
+.jet-wn-frame {
+	position: relative;
+	width: min(100cqw, calc(100cqh * var(--jet-wn-ar, 1.6)));
+	aspect-ratio: var(--jet-wn-ratio, 16 / 10);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	overflow: hidden;
+	background: var(--background-secondary-alt, var(--background-secondary));
+}
+.jet-wn-img {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	display: block;
+}
+.jet-wn button.jet-wn-play {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 58px;
+	height: 58px;
+	margin: -29px 0 0 -29px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	background: rgba(0, 0, 0, 0.62);
+	box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+	color: #fff;
+	cursor: pointer;
+}
+.jet-wn button.jet-wn-play {
+	--icon-size: 22px;
+	box-sizing: border-box;
+	/* The triangle looks centred a little to the right of the circle's centre. */
+	padding-left: 3px;
+}
+.jet-wn-ph {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 16px;
+	text-align: center;
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+	font-size: 12.5px;
+}
+.jet-wn-ph-t {
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--text-normal);
+}
+.jet-wn-ph.is-failed .jet-wn-ph-t {
+	max-width: 300px;
+	font-weight: 400;
+	color: var(--text-muted);
+}
+.jet-wn-ph-i {
+	color: var(--text-faint);
+}
+.jet-wn-bar {
+	position: relative;
+	width: 120px;
+	height: 3px;
+	border-radius: 2px;
+	overflow: hidden;
+	background: var(--background-modifier-border);
+}
+.jet-wn-bar.is-over {
+	position: absolute;
+	left: 50%;
+	bottom: 14px;
+	margin-left: -60px;
+}
+.jet-wn-bar::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 40%;
+	border-radius: 2px;
+	background: var(--interactive-accent);
+	animation: jet-wn-slide 1.1s ease-in-out infinite;
+}
+@keyframes jet-wn-slide {
+	from {
+		left: -40%;
+	}
+	to {
+		left: 100%;
+	}
+}
+.jet-wn button.jet-wn-retry {
+	padding: 2px 4px;
+	border: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-accent);
+	font-size: 12.5px;
+	cursor: pointer;
+}
+.jet-wn button.jet-wn-retry:hover {
+	text-decoration: underline;
+}
+/* The pager, Pause and Enlarge: over the file's corner, the same in both themes (the file is dark). */
+.jet-wn-ctl {
+	position: absolute;
+	right: 10px;
+	bottom: 10px;
+	display: flex;
+	gap: 6px;
+	align-items: center;
+}
+.jet-wn-pager {
+	display: inline-flex;
+	gap: 4px;
+	align-items: center;
+	height: 30px;
+	padding: 0 4px;
+	border-radius: 7px;
+	background: rgba(20, 20, 24, 0.72);
+	color: #f2f2f5;
+	font-size: 12.5px;
+	font-variant-numeric: tabular-nums;
+}
+.jet-wn button.jet-wn-ic {
+	min-width: 30px;
+	height: 30px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 7px;
+	display: inline-flex;
+	gap: 6px;
+	align-items: center;
+	justify-content: center;
+	background: rgba(20, 20, 24, 0.72);
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+	color: #f2f2f5;
+	font-size: 12.5px;
+	cursor: pointer;
+	--icon-size: 15px;
+}
+.jet-wn .jet-wn-pager button.jet-wn-ic {
+	min-width: 24px;
+	height: 24px;
+	padding: 0;
+	box-shadow: none;
+	background: none;
+}
+.jet-wn button.jet-wn-ic:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.jet-wn-en .jet-wn-kbd {
+	color: rgba(242, 242, 245, 0.6);
+	background: none;
+	border: 0;
+	box-shadow: none;
+	padding: 0;
+}
+.jet-wn-eni {
+	display: inline-grid;
+}
+/* Enlarged: the file at the size of Obsidian's window, over everything; Esc or F goes back. */
+.jet-wn-big {
+	position: fixed;
+	inset: 0;
+	z-index: 10;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	padding: 18px 28px 20px;
+	background: rgba(8, 8, 12, 0.92);
+	color: #f2f2f5;
+}
+.jet-wn-bt {
+	align-self: stretch;
+	display: flex;
+	gap: 12px;
+	align-items: center;
+	font-size: 14px;
+}
+.jet-wn-bw {
+	color: rgba(242, 242, 245, 0.6);
+	font-variant-numeric: tabular-nums;
+}
+.jet-wn button.jet-wn-bx {
+	margin-left: auto;
+	display: inline-flex;
+	gap: 8px;
+	align-items: center;
+	padding: 4px 6px;
+	border: 0;
+	background: none;
+	box-shadow: none;
+	color: rgba(242, 242, 245, 0.8);
+	font-size: 12.5px;
+	cursor: pointer;
+	--icon-size: 16px;
+}
+.jet-wn-bxi {
+	display: inline-grid;
+}
+.jet-wn-bm {
+	flex: 1;
+	min-height: 0;
+	align-self: stretch;
+	display: grid;
+	place-items: center;
+}
+.jet-wn-bv {
+	max-width: 100%;
+	max-height: 100%;
+	border-radius: 10px;
+	box-shadow: 0 12px 48px rgba(0, 0, 0, 0.5);
+}
+.jet-wn-bk {
+	display: flex;
+	gap: 18px;
+	font-size: 12.5px;
+	color: rgba(242, 242, 245, 0.6);
+}
+.jet-wn-big .jet-wn-kbd {
+	margin-right: 5px;
+	padding: 1px 5px;
+	border: 1px solid rgba(255, 255, 255, 0.18);
+	border-radius: 4px;
+	background: rgba(255, 255, 255, 0.1);
+	box-shadow: none;
+	color: rgba(242, 242, 245, 0.8);
+	font-size: 11px;
+}
 @media (prefers-reduced-motion: reduce) {
 	.jet-wn-tw {
 		transition: none;
 	}
+	.jet-wn-bar::after {
+		animation: none;
+		left: 0;
+		width: 100%;
+		opacity: 0.35;
+	}
+}
+.jet-wn.is-narrow .jet-wn-enl,
+.jet-wn.is-narrow .jet-wn-en .jet-wn-kbd,
+.jet-wn.is-narrow .jet-wn-bk {
+	display: none;
 }
 /* Narrow: the map takes the whole window, each change with its sentence; the buttons keep their icons. */
 .jet-wn.is-narrow .jet-wn-head {

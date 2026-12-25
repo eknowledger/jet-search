@@ -6,7 +6,8 @@
  */
 import { type App, Modal, setIcon } from "obsidian";
 import { appendInline } from "./format";
-import { type Change, type ChangeKind, counts, dateText, type Release } from "./notes";
+import type { MediaStore } from "./media-store";
+import { type Change, type ChangeKind, counts, dateText, type Media, type Release } from "./notes";
 
 const BLOB = "https://github.com/eknowledger/jet-search/blob/main";
 
@@ -21,6 +22,27 @@ export type WhatsNewHost = {
 };
 
 const KINDS: readonly ChangeKind[] = ["New", "Changed", "Fixed"];
+
+/** 87 KB, or 1.2 MB. */
+const sizeText = (bytes: number): string => {
+	const kb = Math.round(bytes / 1024);
+	return kb >= 1000 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
+};
+const what = (m: Media): string => (m.kind === "rec" ? "Recording" : "Screenshot");
+/** A recording's poster, as a file of its own (the same object each time, so a landed file is known by it). */
+const posters = new WeakMap<Media, Media>();
+const posterOf = (m: Media | undefined): Media | null => {
+	if (!m?.poster) return null;
+	let p = posters.get(m);
+	if (!p) {
+		p = { file: m.poster.file, kind: "shot", w: m.w, h: m.h, bytes: m.poster.bytes };
+		posters.set(m, p);
+	}
+	return p;
+};
+/** A release's files: each recording's poster first, so the still lands before the recording. */
+const mediaOf = (r: Release | undefined): Media[] =>
+	r?.changes.flatMap((c) => c.media ?? []).flatMap((m) => [posterOf(m), m].filter((x): x is Media => !!x)) ?? [];
 
 /** A row's key: `c<release>:<change>` for a change, `g<release>` for an earlier release. */
 type Key = string;
@@ -42,11 +64,25 @@ export class WhatsNewModal extends Modal {
 	private order: Key[] = [];
 	private readonly opened = new Set<number>();
 	private observer: ResizeObserver | null = null;
+	/** The page of each change's media shown, by change. */
+	private readonly page = new Map<Key, number>();
+	/** Played or paused by hand, by file; otherwise a recording plays unless motion is reduced. */
+	private readonly play = new Map<string, boolean>();
+	/** One object URL per file, let go when the window closes. */
+	private readonly urls = new Map<string, string>();
+	/** The releases whose files were asked for. */
+	private readonly fetched = new Set<number>();
+	/** The file shown at the size of Obsidian's window, while it is. */
+	private big: HTMLElement | null = null;
+	private reduce = false;
+	private motion: MediaQueryList | null = null;
+	private offMedia: (() => void) | null = null;
 
 	constructor(
 		app: App,
 		private readonly host: WhatsNewHost,
 		private readonly releases: Release[],
+		private readonly media: MediaStore | null = null,
 	) {
 		super(app);
 	}
@@ -143,11 +179,18 @@ export class WhatsNewModal extends Modal {
 		for (const k of (scope.keys ?? []).filter((k) => k.key === "Escape")) scope.unregister(k);
 		this.scope.register([], "Escape", (e) => {
 			if (e.isComposing) return;
-			if (this.mapOpen) this.closeMap(this.mapBtn);
+			if (this.big) this.closeBig();
+			else if (this.mapOpen) this.closeMap(this.mapBtn);
 			else this.close();
 			return false;
 		});
 
+		this.motion = window.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null;
+		this.reduce = !!this.motion?.matches;
+		this.motion?.addEventListener?.("change", this.onMotion);
+		this.offMedia = this.media?.onChange((v, m) => this.landed(v, m)) ?? null;
+
+		// The installed release's files, all at once, in the background; the text does not wait for them.
 		this.show(this.shown, false);
 		this.pane.focus();
 		// Obsidian gives a new window's first button the keys once it is drawn: the change takes them back.
@@ -166,8 +209,46 @@ export class WhatsNewModal extends Modal {
 	onClose(): void {
 		this.observer?.disconnect();
 		this.observer = null;
+		this.motion?.removeEventListener?.("change", this.onMotion);
+		this.offMedia?.();
+		this.media?.close();
+		this.big?.remove();
+		this.big = null;
 		this.contentEl.empty();
+		for (const u of this.urls.values()) URL.revokeObjectURL(u);
+		this.urls.clear();
 		this.host.closed?.();
+	}
+
+	private readonly onMotion = (e: MediaQueryListEvent): void => {
+		this.reduce = e.matches;
+		this.play.clear();
+		this.drawMedia();
+	};
+
+	/** A file changed state: redraw what shows it, and nothing else (a playing recording keeps playing). */
+	private landed(version: string, m: Media): void {
+		const now = this.current();
+		if (now && now.version === version && (now.media === m || posterOf(now.media) === m)) {
+			this.drawMedia();
+			if (this.big) this.drawBig();
+		}
+	}
+
+	/** The change shown and the file of it shown, when there is one. */
+	private current(): { version: string; change: Change; media: Media | undefined; at: number } | null {
+		const { r, c } = this.at(this.shown);
+		if (!r || !c) return null;
+		const at = Math.min(this.page.get(this.shown) ?? 0, Math.max(0, (c.media?.length ?? 1) - 1));
+		return { version: r.version, change: c, media: c.media?.[at], at };
+	}
+
+	/** A release's files, once: the installed one's when the window opens, an earlier one's when you come to it. */
+	private fetch(ri: number): void {
+		const r = this.releases[ri];
+		if (!r || !this.media || this.fetched.has(ri)) return;
+		this.fetched.add(ri);
+		this.media.fetch(r.version, mediaOf(r));
 	}
 
 	private get mapOpen(): boolean {
@@ -190,6 +271,7 @@ export class WhatsNewModal extends Modal {
 	/** Show a change; `said` reads the move aloud once. */
 	private show(key: Key, said: boolean): void {
 		this.shown = key;
+		this.fetch(this.at(key).ri);
 		// A move redraws the change: what had the keys inside it goes, so the change itself takes them.
 		const had = this.pane.contains(activeDocument.activeElement);
 		this.drawPane();
@@ -204,6 +286,11 @@ export class WhatsNewModal extends Modal {
 	private step(d: number): void {
 		const to = this.order[this.order.indexOf(this.shown) + d];
 		if (to) this.show(to, true);
+		// Enlarged, it stays so on the next change's file, and goes back to the window at a change without one.
+		if (this.big) {
+			if (this.current()?.media) this.drawBig();
+			else this.closeBig();
+		}
 	}
 
 	private drawNav(): void {
@@ -323,7 +410,12 @@ export class WhatsNewModal extends Modal {
 				"aria-description": `${c.kind} in ${r?.version ?? ""}. ${c.sentence.replaceAll("`", "")}`,
 			},
 		});
-		row.createSpan({ cls: "jet-wn-gl" });
+		const gl = row.createSpan({ cls: "jet-wn-gl" });
+		const first = c.media?.[0];
+		if (first) {
+			setIcon(gl, first.kind === "rec" ? "circle-play" : "image");
+			gl.setAttr("title", first.kind === "rec" ? "Has a recording" : "Has screenshots");
+		}
 		const rt = row.createSpan({ cls: "jet-wn-rt" });
 		rt.createSpan({ cls: "jet-wn-rn", text: c.name });
 		// Shown on a narrow window only; a screen reader has it as the row's description.
@@ -361,8 +453,11 @@ export class WhatsNewModal extends Modal {
 
 	private toggle(ri: number, open = !this.opened.has(ri)): void {
 		if (open === this.opened.has(ri)) return;
-		if (open) this.opened.add(ri);
-		else this.opened.delete(ri);
+		if (open) {
+			this.opened.add(ri);
+			// An earlier release's files: only once it is opened, or one of its changes shown.
+			this.fetch(ri);
+		} else this.opened.delete(ri);
 		this.drawList();
 		// An opened release comes to the top of the map, so its changes are in view.
 		const g = open ? this.row(`g${ri}`) : null;
@@ -373,7 +468,23 @@ export class WhatsNewModal extends Modal {
 	private onKey(e: KeyboardEvent): void {
 		// A key with Ctrl, ⌘ or Alt is not the window's; nor is a key the map took.
 		if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
-		if (e.key === "l" || e.key === "L") {
+		const k = e.key;
+		// Space is a button's own while it has the keys.
+		const onButton = (e.target as HTMLElement | null)?.closest?.("button, a, input") != null;
+		if (this.big) {
+			if (k === "f" || k === "F") this.closeBig();
+			else if (k === " " && !onButton) this.togglePlay();
+			else if (k === "ArrowRight" || k === "ArrowLeft") this.step(k === "ArrowRight" ? 1 : -1);
+			else return;
+			e.preventDefault();
+			return;
+		}
+		if ((k === "f" || k === "F") && !this.mapOpen) {
+			e.preventDefault();
+			this.openBig();
+		} else if (k === " " && !onButton && !this.mapOpen) {
+			if (this.togglePlay()) e.preventDefault();
+		} else if (k === "l" || k === "L") {
 			e.preventDefault();
 			this.toggleMap();
 		} else if (this.mapOpen) return;
@@ -447,6 +558,10 @@ export class WhatsNewModal extends Modal {
 		p.createEl("h3", { cls: "jet-wn-h", text: c.name });
 		appendInline(p.createEl("p", { cls: "jet-wn-s" }), c.sentence);
 		if (c.detail) appendInline(p.createEl("p", { cls: "jet-wn-d" }), c.detail);
+		if (c.media?.length && this.media) {
+			p.createDiv({ cls: "jet-wn-media" });
+			this.drawMedia();
+		}
 		if (c.guide) {
 			const url = `${BLOB}/docs/guide.md#${c.guide}`;
 			const g = p.createEl("a", {
@@ -460,5 +575,269 @@ export class WhatsNewModal extends Modal {
 				this.host.open(url);
 			});
 		}
+	}
+
+	/** The chosen change's file: its place at its own size, then the file when it lands; its caption under it. */
+	private drawMedia(): void {
+		const box = this.pane.querySelector<HTMLElement>(".jet-wn-media");
+		const shown = this.current();
+		const m = shown?.media;
+		if (!box || !shown || !m || !this.media) return;
+		const { version, change, at } = shown;
+		// Focus stays on the button it was on (a redraw makes it again).
+		const was = box.contains(activeDocument.activeElement)
+			? (activeDocument.activeElement as HTMLElement).dataset.k
+			: null;
+		box.empty();
+		const frame = box.createDiv({ cls: "jet-wn-frame" });
+		frame.setCssProps({ "--jet-wn-ratio": `${m.w} / ${m.h}`, "--jet-wn-ar": String(m.w / m.h) });
+		const state = this.media.state(version, m);
+		const blob = this.media.blob(version, m);
+		const id = `${version}/${m.file}`;
+		const playing = m.kind === "rec" && (this.play.get(id) ?? !this.reduce);
+		// The recording's still, once it is here.
+		const poster = posterOf(m);
+		const still = poster && this.media.state(version, poster) === "loaded" ? this.urlOf(version, poster) : null;
+		if (state === "loaded" && blob) {
+			let url = this.urls.get(id);
+			if (!url) {
+				url = URL.createObjectURL(blob);
+				this.urls.set(id, url);
+			}
+			if (m.kind === "rec") {
+				const v = frame.createEl("video", {
+					cls: "jet-wn-img",
+					attr: { src: url, "aria-label": `${what(m)}: ${change.name}`, playsinline: "", preload: "auto" },
+				});
+				v.muted = true;
+				v.loop = true;
+				v.playsInline = true;
+				v.autoplay = playing;
+				if (still) v.setAttr("poster", still);
+				if (!playing) {
+					const big = frame.createEl("button", {
+						cls: "jet-wn-play",
+						attr: { "aria-label": "Play the recording", "data-k": "play" },
+					});
+					setIcon(big, "play");
+					big.addEventListener("click", () => this.setPlay(id, true));
+				}
+			} else frame.createEl("img", { cls: "jet-wn-img", attr: { src: url, alt: `${what(m)}: ${change.name}` } });
+		} else if (state === "failed") {
+			const ph = frame.createDiv({ cls: "jet-wn-ph is-failed" });
+			setIcon(ph.createSpan({ cls: "jet-wn-ph-i" }), "cloud-off");
+			ph.createSpan({
+				cls: "jet-wn-ph-t",
+				text: `Couldn't load the ${what(m).toLowerCase()}. The text above says what changed.`,
+			});
+			const retry = ph.createEl("button", { cls: "jet-wn-retry", text: "Retry", attr: { "data-k": "retry" } });
+			retry.addEventListener("click", () => this.media?.retry(version, m));
+		} else if (still) {
+			// The still in its place, and the bar while the recording comes.
+			frame.createEl("img", {
+				cls: "jet-wn-img",
+				attr: { src: still, alt: `${what(m)}: ${change.name}, loading` },
+			});
+			frame.createSpan({ cls: "jet-wn-bar is-over" });
+		} else {
+			const ph = frame.createDiv({
+				cls: "jet-wn-ph",
+				attr: { role: "img", "aria-label": `${what(m)}, ${sizeText(m.bytes)}, loading` },
+			});
+			ph.createSpan({ cls: "jet-wn-ph-t", text: `${what(m)}, ${sizeText(m.bytes)}` });
+			ph.createSpan({ cls: "jet-wn-bar" });
+			ph.createSpan({ text: "Loading…" });
+		}
+		// Its buttons over it: the pager, Pause, Enlarge.
+		const ctl = frame.createDiv({ cls: "jet-wn-ctl" });
+		const n = change.media?.length ?? 0;
+		if (n > 1) {
+			const pager = ctl.createSpan({ cls: "jet-wn-pager" });
+			const go = (d: number): void => {
+				this.page.set(this.shown, at + d);
+				this.drawMedia();
+			};
+			const prev = pager.createEl("button", {
+				cls: "jet-wn-ic",
+				attr: { "aria-label": "Previous", "data-k": "prev" },
+			});
+			setIcon(prev, "chevron-left");
+			prev.disabled = at === 0;
+			prev.addEventListener("click", () => go(-1));
+			pager.createSpan({ text: `${at + 1} of ${n}` });
+			const next = pager.createEl("button", {
+				cls: "jet-wn-ic",
+				attr: { "aria-label": "Next", "data-k": "next" },
+			});
+			setIcon(next, "chevron-right");
+			next.disabled = at === n - 1;
+			next.addEventListener("click", () => go(1));
+		}
+		if (state === "loaded") {
+			if (m.kind === "rec") {
+				const t = ctl.createEl("button", {
+					cls: "jet-wn-ic",
+					attr: {
+						"aria-label": `${playing ? "Pause" : "Play"} the recording`,
+						"aria-keyshortcuts": "Space",
+						"data-k": "toggle",
+					},
+				});
+				setIcon(t, playing ? "pause" : "play");
+				t.addEventListener("click", () => this.togglePlay());
+			}
+			const big = ctl.createEl("button", {
+				cls: "jet-wn-ic jet-wn-en",
+				attr: {
+					"aria-label": `Enlarge the ${what(m).toLowerCase()}`,
+					"aria-keyshortcuts": "F",
+					"data-k": "big",
+				},
+			});
+			setIcon(big.createSpan({ cls: "jet-wn-eni" }), "maximize");
+			big.createSpan({ cls: "jet-wn-enl", text: "Enlarge" });
+			big.createEl("kbd", { cls: "jet-wn-kbd", text: "F" });
+			big.addEventListener("click", () => this.openBig());
+		}
+		if (!ctl.childElementCount) ctl.remove();
+		if (was) {
+			// The same button, or the pager's other one at an end, or else the change itself (Retry has gone).
+			const same = box.querySelector<HTMLButtonElement>(`[data-k="${was}"]`);
+			const other = box.querySelector<HTMLButtonElement>(`[data-k="${was === "next" ? "prev" : "next"}"]`);
+			const to =
+				same && !same.disabled
+					? same
+					: (was === "next" || was === "prev") && other && !other.disabled
+						? other
+						: null;
+			(to ?? this.pane).focus();
+		}
+	}
+
+	/** A landed file's object URL, made once and let go when the window closes. */
+	private urlOf(version: string, m: Media): string | null {
+		const id = `${version}/${m.file}`;
+		let url = this.urls.get(id);
+		const blob = this.media?.blob(version, m);
+		if (!url && blob) {
+			url = URL.createObjectURL(blob);
+			this.urls.set(id, url);
+		}
+		return url ?? null;
+	}
+
+	/** Play or pause the recording shown (and its enlarged copy), where it is: a pause holds its frame. */
+	private setPlay(id: string, on: boolean): void {
+		this.play.set(id, on);
+		const box = this.pane.querySelector<HTMLElement>(".jet-wn-media");
+		const vs = [box?.querySelector<HTMLVideoElement>("video"), this.big?.querySelector<HTMLVideoElement>("video")];
+		for (const v of vs) {
+			if (!v) continue;
+			if (on) void v.play?.()?.catch?.(() => {});
+			else v.pause?.();
+		}
+		if (on) box?.querySelector(".jet-wn-play")?.remove();
+		const t = box?.querySelector<HTMLElement>('[data-k="toggle"]');
+		if (t) {
+			setIcon(t, on ? "pause" : "play");
+			t.setAttr("aria-label", `${on ? "Pause" : "Play"} the recording`);
+			if (!this.big) t.focus();
+		}
+		const bp = this.big?.querySelector<HTMLElement>(".jet-wn-bp");
+		if (bp) bp.setText(on ? "Pause" : "Play");
+	}
+
+	/** Space, or the button: the recording shown plays or pauses; false when there is none to. */
+	private togglePlay(): boolean {
+		const now = this.current();
+		const m = now?.media;
+		if (!now || m?.kind !== "rec" || this.media?.state(now.version, m) !== "loaded") return false;
+		const id = `${now.version}/${m.file}`;
+		this.setPlay(id, !(this.play.get(id) ?? !this.reduce));
+		return true;
+	}
+
+	/** The file shown, at the size of Obsidian's window (F or Enlarge). */
+	private openBig(): void {
+		if (!this.current()?.media || !this.media) return;
+		this.big = this.modalEl.createDiv({ cls: "jet-wn-big", attr: { role: "dialog", "aria-modal": "true" } });
+		// Under it, the window is out of reach until it goes.
+		this.contentEl.setAttr("inert", "");
+		this.drawBig();
+	}
+
+	private drawBig(): void {
+		const big = this.big;
+		const now = this.current();
+		const m = now?.media;
+		if (!big || !now || !m) return;
+		const small = this.pane.querySelector<HTMLVideoElement>(".jet-wn-frame video");
+		big.empty();
+		big.setAttr("aria-label", `${what(m)}: ${now.change.name}, enlarged`);
+		const top = big.createDiv({ cls: "jet-wn-bt" });
+		top.createEl("b", { cls: "jet-wn-bn", text: now.change.name });
+		top.createSpan({ cls: "jet-wn-bw", text: this.whereEl.textContent ?? "" });
+		const x = top.createEl("button", { cls: "jet-wn-bx", attr: { "aria-label": "Back to What's new" } });
+		x.createEl("kbd", { cls: "jet-wn-kbd", text: "Esc" });
+		x.createSpan({ text: "Back to What's new" });
+		setIcon(x.createSpan({ cls: "jet-wn-bxi" }), "x");
+		x.addEventListener("click", () => this.closeBig());
+		const at = big.createDiv({ cls: "jet-wn-bm" });
+		const id = `${now.version}/${m.file}`;
+		const state = this.media?.state(now.version, m);
+		const url = state === "loaded" ? this.urlOf(now.version, m) : null;
+		const poster = posterOf(m);
+		const still =
+			poster && this.media?.state(now.version, poster) === "loaded" ? this.urlOf(now.version, poster) : null;
+		const playing = m.kind === "rec" && (this.play.get(id) ?? !this.reduce);
+		if (state === "failed") {
+			at.createSpan({ cls: "jet-wn-ph-t", text: `Couldn't load the ${what(m).toLowerCase()}.` });
+			const retry = at.createEl("button", { cls: "jet-wn-retry", text: "Retry", attr: { "data-k": "retry" } });
+			retry.addEventListener("click", () => this.media?.retry(now.version, m));
+		} else if (!url) at.createSpan({ cls: "jet-wn-ph-t", text: "Loading…" });
+		else if (m.kind === "rec") {
+			const v = at.createEl("video", {
+				cls: "jet-wn-bv",
+				attr: { src: url, "aria-label": `${what(m)}: ${now.change.name}`, playsinline: "" },
+			});
+			v.muted = true;
+			v.loop = true;
+			v.playsInline = true;
+			v.autoplay = playing;
+			if (still) v.setAttr("poster", still);
+			if (small) v.currentTime = small.currentTime;
+			if (!playing) {
+				const play = at.createEl("button", {
+					cls: "jet-wn-play",
+					attr: { "aria-label": "Play the recording" },
+				});
+				setIcon(play, "play");
+				play.addEventListener("click", () => {
+					play.remove();
+					this.setPlay(id, true);
+				});
+			}
+		} else at.createEl("img", { cls: "jet-wn-bv", attr: { src: url, alt: `${what(m)}: ${now.change.name}` } });
+		const keys = big.createDiv({ cls: "jet-wn-bk" });
+		const hint = (k: string, what: string, cls = ""): void => {
+			const s = keys.createSpan({ cls: "jet-wn-key" });
+			s.createEl("kbd", { cls: "jet-wn-kbd", text: k });
+			s.createSpan({ cls, text: what });
+		};
+		if (m.kind === "rec") hint("Space", playing ? "Pause" : "Play", "jet-wn-bp");
+		hint("← →", "Previous / next change");
+		hint("F", "Back to the window");
+		x.focus();
+	}
+
+	/** Back to the window, the recording where the enlarged one was. */
+	private closeBig(): void {
+		const bv = this.big?.querySelector<HTMLVideoElement>("video");
+		const small = this.pane.querySelector<HTMLVideoElement>(".jet-wn-frame video");
+		if (bv && small) small.currentTime = bv.currentTime;
+		this.big?.remove();
+		this.big = null;
+		this.contentEl.removeAttribute("inert");
+		(this.pane.querySelector<HTMLElement>('[data-k="big"]') ?? this.pane).focus();
 	}
 }
