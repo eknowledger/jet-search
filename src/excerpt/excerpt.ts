@@ -448,79 +448,52 @@ const excerptIn = (
 	};
 };
 
+type RangeOpts = { whole?: boolean; typing?: string; limit?: number; scanLimit?: number };
+
 /**
  * The words an excerpt marks, everywhere in `text` (for marks placed over a drawn page): [start, end) offsets in
  * order, joined where they overlap, as `cutExcerpt` marks its line. The same terms, `whole` and `typing` mark the
- * same words; the whole text is read, from its start, up to `limit` marks (1000).
+ * same words; the text is read from its start, frontmatter included, up to `limit` marks (1000) and at most
+ * `scanLimit` characters (256 KB).
  */
-export const markedRanges = (
-	text: string,
-	terms: readonly string[],
-	opts: { whole?: boolean; typing?: string; limit?: number } = {},
-): Array<[number, number]> => {
+export const markedRanges = (text: string, terms: readonly string[], opts: RangeOpts = {}): Array<[number, number]> => {
 	const cmp = composed(text);
 	if (!cmp) return rangesIn(text, terms, opts);
 	return rangesIn(cmp.s, terms, opts).map(([a, b]) => [cmp.back(a), cmp.back(b)]);
 };
 
 /** `markedRanges` on text already composed (see `excerptIn`). */
-const rangesIn = (
-	text: string,
-	terms: readonly string[],
-	opts: { whole?: boolean; typing?: string; limit?: number },
-): Array<[number, number]> => {
+const rangesIn = (text: string, terms: readonly string[], opts: RangeOpts): Array<[number, number]> => {
 	const out: Array<[number, number]> = [];
-	const scan = scanned(text, undefined);
+	const scan = scanned(text, opts.scanLimit);
 	const c = compiled(coveredByTyping(terms, opts.typing));
 	const re = patternFor(c, scan);
 	if (!re) return out;
 	re.lastIndex = 0;
 	const typing = opts.typing ? normalize(opts.typing) : null;
 	const cap = opts.limit ?? HIT_LIMIT;
+	if (cap <= 0) return out;
 	eachHit(re, text, scan, c.joined, opts.whole ? { typing } : null, (_m, at, end) => {
 		const last = out.at(-1);
+		// A pair overlapping the last mark grows it even at the cap, so the last word is marked whole.
 		if (last && at < last[1]) last[1] = Math.max(last[1], end);
-		else out.push([at, end]);
-		return out.length < cap;
+		else if (out.length < cap) out.push([at, end]);
+		else return false;
+		return true;
 	});
 	return out;
 };
 
 /**
- * Every hit of the terms in `text` (for the preview's ⌘G hit list and scrollbar ticks): [start, end)
- * offsets, capped at `limit` (1000). Hits are found as in `cutExcerpt`, frontmatter included; the end
- * is the end of the hit's word part. Reads at most `scanLimit` characters (256 KB).
+ * Every hit of the terms in `text` (for the preview's ⌘G hit list and scrollbar ticks): the words
+ * `markedRanges` marks, so the preview marks what the list's line does. A word written without spaces, found as
+ * overlapping pairs, is one hit over the whole word.
  */
 export const findHits = (
 	text: string,
 	terms: readonly string[],
-	opts: { limit?: number; scanLimit?: number; whole?: boolean } = {},
-): Array<[number, number]> => {
-	const cmp = composed(text);
-	if (!cmp) return hitsIn(text, terms, opts);
-	return hitsIn(cmp.s, terms, opts).map(([a, b]) => [cmp.back(a), cmp.back(b)]);
-};
-
-/** `findHits` on text already composed (see `excerptIn`). */
-const hitsIn = (
-	text: string,
-	terms: readonly string[],
-	opts: { limit?: number; scanLimit?: number; whole?: boolean },
-): Array<[number, number]> => {
-	const cap = opts.limit ?? HIT_LIMIT;
-	const scan = scanned(text, opts.scanLimit);
-	const c = compiled(terms);
-	const re = patternFor(c, scan);
-	const out: Array<[number, number]> = [];
-	if (!re) return out;
-	re.lastIndex = 0;
-	while (out.length < cap) {
-		const m = nextHit(re, scan, c.joined, opts.whole ? { typing: null } : null);
-		if (!m) break;
-		out.push([hitStart(scan, m.index, c.joined), wordEnd(text, m.index, m.index + m[0].length)]);
-	}
-	return out;
-};
+	opts: Omit<RangeOpts, "typing"> = {},
+): Array<[number, number]> => markedRanges(text, terms, opts);
 
 type PhraseWord = { word: string; free: boolean };
 

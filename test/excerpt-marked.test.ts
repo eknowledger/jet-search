@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cutExcerpt, markedRanges } from "../src/excerpt/excerpt";
+import { cutExcerpt, findHits, markedRanges } from "../src/excerpt/excerpt";
 import { parseQuery, typingWord } from "../src/engine/query";
 
 /** The words an excerpt of one line marks, and the words `markedRanges` marks in it, in order. */
@@ -9,6 +9,9 @@ const listed = (text: string, terms: string[], typing?: string): string[] => {
 };
 const ranged = (text: string, terms: string[], typing?: string): string[] =>
 	markedRanges(text, terms, { whole: true, ...(typing ? { typing } : {}) }).map(([a, b]) => text.slice(a, b));
+/** The words the note preview marks in a text. */
+const previewed = (text: string, terms: readonly string[]): string[] =>
+	findHits(text, terms, { whole: true }).map(([a, b]) => text.slice(a, b));
 
 describe("the words marked in a text, as an excerpt marks them", () => {
 	it("marks whole words only, but a longer word that starts with the word being typed", () => {
@@ -68,6 +71,46 @@ describe("the words marked in a text, as an excerpt marks them", () => {
 					expect(ranged(line, terms, typing), `${line} / ${terms.join(" ")} / ${typing}`).toEqual(
 						listed(line, terms, typing),
 					);
+	});
+});
+
+describe("a Chinese or Japanese word, in the list, the preview and a drawn page", () => {
+	it("is marked whole in all three, for an odd or even number of characters", () => {
+		const cases: Array<[text: string, query: string, marked: string[]]> = [
+			["東京都の話", "東京都", ["東京都"]],
+			["首都の東京へ", "東京", ["東京"]],
+			["安全理事会の決議", "安全理事会", ["安全理事会"]],
+			["新しい図書館です", "図書館", ["図書館"]],
+			["スープとワカメの話", "ワカメ", ["ワカメ"]],
+			["白いテーブルの上", "テーブル", ["テーブル"]],
+			["庭のさくらの木", "さくら", ["さくら"]],
+			["これはひらがなです", "ひらがな", ["ひらがな"]],
+			["東京東京", "東京", ["東京", "東京"]],
+			["東京都東京都", "東京都", ["東京都", "東京都"]],
+		];
+		for (const [text, query, marked] of cases) {
+			const terms = parseQuery(query).words;
+			expect(listed(text, terms), `list: ${text} / ${query}`).toEqual(marked);
+			expect(previewed(text, terms), `preview: ${text} / ${query}`).toEqual(marked);
+			expect(ranged(text, terms), `page: ${text} / ${query}`).toEqual(marked);
+		}
+	});
+
+	it("is one hit to step to in the preview, not one per pair", () => {
+		const hits = findHits("安全理事会と安全理事会", parseQuery("安全理事会").words, { whole: true });
+		expect(hits).toEqual([
+			[0, 5],
+			[6, 11],
+		]);
+	});
+
+	it("marks the last word whole when the count is reached", () => {
+		const words = parseQuery("東京都").words;
+		expect(findHits("東京都 東京都", words, { whole: true, limit: 1 })).toEqual([[0, 3]]);
+		expect(findHits("東京都 東京都", words, { whole: true, limit: 2 })).toEqual([
+			[0, 3],
+			[4, 7],
+		]);
 	});
 });
 
