@@ -15,6 +15,7 @@ import type {
 	DocFileState,
 	DocListReply,
 	DocQueryReply,
+	ListFilesAsk,
 	DocStats,
 	OcrCommit,
 	OcrTodo,
@@ -258,11 +259,11 @@ export class JetFiles {
 		return reply;
 	}
 
-	/** A search with filters alone: every file a search can find, as `search` asks (the catch-up after it). */
-	async list(): Promise<DocListReply> {
+	/** A search with filters alone: the first files they keep, as `search` asks (the catch-up after it). */
+	async list(ask: ListFilesAsk): Promise<DocListReply> {
 		this.onActivity?.();
 		await this.ready();
-		const reply = this.client.list();
+		const reply = this.client.list(ask);
 		void this.catchUp().catch(() => undefined);
 		return reply;
 	}

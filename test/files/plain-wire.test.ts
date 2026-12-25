@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FilesUiApi } from "../../src/files/ui/api";
 import { DocClient } from "../../src/files/worker/doc-client";
+import { wantsOf } from "../../src/files/ui/session";
 
 const NONE = { seq: 1, hits: [], terms: [], ms: 0 };
 
@@ -30,21 +31,27 @@ describe("a files search asked plainly, on its way to the worker", () => {
 });
 
 describe("a files list for filters alone, on its way to the worker", () => {
-	it("goes from the window's api to the worker's request as a list, and is null with Files off", async () => {
-		const files = { list: () => Promise.resolve({ paths: ["Atlas.pdf"], pages: [2] }) };
-		expect(await new FilesUiApi({ files: () => files } as never).list()).toEqual({
-			paths: ["Atlas.pdf"],
-			pages: [2],
-		});
-		expect(await new FilesUiApi({ files: () => null } as never).list()).toBeNull();
+	it("goes from the window's api to the worker's request as a list with its ask, and is null with Files off", async () => {
+		const ask = {
+			keep: wantsOf([{ kind: "kind", value: "pdf" }], null, 0).spec,
+			order: "best" as const,
+			limit: 20,
+			normal: ["Archive"],
+		};
+		const reply = { files: [{ path: "Atlas.pdf", pages: 2 }], total: 7, ms: 1 };
+		const asked: unknown[] = [];
+		const files = { list: (a: unknown) => (asked.push(a), Promise.resolve(reply)) };
+		expect(await new FilesUiApi({ files: () => files } as never).list(ask)).toEqual(reply);
+		expect(asked).toEqual([ask]);
+		expect(await new FilesUiApi({ files: () => null } as never).list(ask)).toBeNull();
 
 		const c = new DocClient();
 		const posted: Array<Record<string, unknown>> = [];
 		(c as unknown as { call: (r: Record<string, unknown>) => Promise<unknown> }).call = (r) => {
 			posted.push(r);
-			return Promise.resolve({ paths: [], pages: [] });
+			return Promise.resolve(reply);
 		};
-		await c.list();
-		expect(posted).toEqual([{ op: "docs:list" }]);
+		await c.list(ask);
+		expect(posted).toEqual([{ op: "docs:list", ...ask }]);
 	});
 });

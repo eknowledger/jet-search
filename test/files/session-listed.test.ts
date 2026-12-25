@@ -5,8 +5,10 @@
 import { describe, expect, it } from "vitest";
 import type { Entry, Sort } from "../../src/modal/jet-modal";
 import type { FilesApi, IndexState } from "../../src/files/ui/api";
-import { FILE_ROWS, FilesSearch } from "../../src/files/ui/session";
-import type { DocListReply, DocQueryReply } from "../../src/files/worker/protocol";
+import { FILE_ROWS, FilesSearch, REFRESH_MS } from "../../src/files/ui/session";
+import type { DocListReply, DocQueryReply, ListFilesAsk } from "../../src/files/worker/protocol";
+import type { Listable } from "../../src/files/worker/list";
+import { indexOf, workerList } from "./list-fake";
 import type { Filter } from "../../src/filters/filter";
 import type { Where } from "../../src/scopes/where";
 import { type RankLists, Ranks } from "../../src/pins/ranks";
@@ -23,47 +25,59 @@ const VAULT: Record<string, { mtime: number; ctime: number; size: number }> = {
 	"Moonbridge.pdf": { mtime: 2000, ctime: 6, size: 1 },
 };
 
-const LIST: DocListReply = { paths: Object.keys(VAULT), pages: Object.keys(VAULT).map(() => 4) };
-
 const NONE: DocQueryReply = { seq: 1, hits: [], terms: [], ms: 0 };
 
 const KIND_PDF: Filter = { kind: "kind", value: "pdf" };
 
 const search = (
 	o: {
-		list?: DocListReply;
+		/** The index's files (the vault's by default). */
+		index?: Listable[];
+		/** The worker's answer, for a list held in flight. */
+		list?: (ask: ListFilesAsk) => Promise<DocListReply>;
 		vault?: typeof VAULT;
+		state?: () => IndexState;
 		ranks?: RankLists;
+		ranksApply?: "every" | "best";
 		folders?: string[][] | null;
 		layout?: "block" | "list";
 		notes?: Entry[];
 	} = {},
 ) => {
 	const asked: string[] = [];
+	const asks: ListFilesAsk[] = [];
 	const vault = o.vault ?? VAULT;
+	const ranks = o.ranks ? Ranks.of(o.ranks) : null;
+	const stats: string[] = [];
+	let clock = 10_000;
 	const api = {
 		on: () => true,
 		warm: () => false,
 		wake: () => {},
-		state: () => READY,
+		state: o.state ?? (() => READY),
 		refresh: async () => READY,
 		query: async (text: string) => (asked.push(`query ${text}`), NONE),
-		list: async () => (asked.push("list"), o.list ?? LIST),
+		list: async (ask: ListFilesAsk) => {
+			asked.push("list");
+			asks.push(ask);
+			return o.list ? o.list(ask) : workerList(o.index ?? indexOf(vault), ranks)(ask);
+		},
 		excerpts: async () => (asked.push("excerpts"), []),
 		onChange: null,
 	} as unknown as FilesApi;
-	const ranks = o.ranks ? Ranks.of(o.ranks) : null;
 	const s = new FilesSearch({
 		api,
 		layout: () => o.layout ?? "block",
-		stat: (p) => vault[p] ?? null,
+		stat: (p) => (stats.push(p), vault[p] ?? null),
 		scopeFolders: (scope) => (scope ? (o.folders ?? null) : null),
 		timers: { set: () => 0, clear: () => {} },
-		now: () => 10_000,
+		now: () => clock,
 		weekStart: () => 0,
 		ranks: () => ranks,
+		ranksApply: () => o.ranksApply ?? "every",
 	});
 	let last: Entry[] = [];
+	let paints = 0;
 	const run = async (
 		text: string,
 		filters: readonly Filter[],
@@ -74,7 +88,10 @@ const search = (
 			text,
 			filters,
 			scope,
-			(e) => (last = e),
+			(e) => {
+				last = e;
+				paints++;
+			},
 			(p) => p(o.notes ?? []),
 			false,
 			undefined,
@@ -83,7 +100,10 @@ const search = (
 		await new Promise((r) => setTimeout(r, 0));
 		return last;
 	};
-	return { s, run, asked };
+	const later = (ms: number): void => {
+		clock += ms;
+	};
+	return { s, run, asked, asks, stats, later, last: () => last, paints: () => paints };
 };
 
 const rows = (entries: Entry[]): string[] => entries.flatMap((e) => (e.type === "item" && e.file ? [e.path] : []));
@@ -143,7 +163,7 @@ describe("a file filter alone", () => {
 	});
 
 	it("lists a file the vault no longer has nowhere", async () => {
-		const { run } = search({ list: { paths: [...LIST.paths, "Gone.pdf"], pages: [...LIST.pages, 1] } });
+		const { run } = search({ index: [...indexOf(VAULT), { path: "Gone.pdf", mtime: 9000, pages: 1 }] });
 		expect(rows(await run("", [KIND_PDF]))).not.toContain("Gone.pdf");
 	});
 
@@ -154,8 +174,7 @@ describe("a file filter alone", () => {
 				{ mtime: 1000 + i, ctime: 9000 - i, size: 1 },
 			]),
 		);
-		const list = { paths: Object.keys(many), pages: Object.keys(many).map(() => 1) };
-		const { run } = search({ vault: many, list });
+		const { run } = search({ vault: many });
 		const oldest = await run("", [KIND_PDF], "edited-old");
 		expect(rows(oldest)).toHaveLength(FILE_ROWS);
 		expect(rows(oldest)[0]).toBe("Docs/f0.pdf");
@@ -172,7 +191,7 @@ describe("a file filter alone", () => {
 	it("sorts by title as the window does: numbers by value, case and accents aside", async () => {
 		const names = ["Éclair 10.pdf", "eclair 9.pdf", "Banana.pdf", "apple.pdf"];
 		const vault = Object.fromEntries(names.map((p) => [p, { mtime: 1, ctime: 1, size: 1 }]));
-		const { run } = search({ vault, list: { paths: names, pages: names.map(() => 1) } });
+		const { run } = search({ vault });
 		expect(rows(await run("", [KIND_PDF], "title"))).toEqual([
 			"apple.pdf",
 			"Banana.pdf",
@@ -184,6 +203,90 @@ describe("a file filter alone", () => {
 	it("puts a pinned file first, as the notes listed by filters", async () => {
 		const { run } = search({ ranks: { pinned: ["Archive/Nebula.pdf"], notes: [], folders: [] } });
 		expect(rows(await run("", [KIND_PDF]))[0]).toBe("Archive/Nebula.pdf");
+	});
+
+	it("puts a lowered file last, after the files that rank normally", async () => {
+		const { run } = search({ ranks: { pinned: [], notes: ["Walnut/Hazel.pdf"], folders: [] } });
+		expect(rows(await run("", [KIND_PDF]))).toEqual([
+			"Cobalt/Atlas.pdf",
+			"Moonbridge.pdf",
+			"Archive/Nebula.pdf",
+			"Walnut/Hazel.pdf",
+		]);
+	});
+
+	it("in Best match only, another order asks the worker for the plain list: a lowered file keeps its place", async () => {
+		const { run, asks } = search({
+			ranks: { pinned: [], notes: ["Walnut/Hazel.pdf"], folders: [] },
+			ranksApply: "best",
+		});
+		expect(rows(await run("", [KIND_PDF], "edited-new"))[0]).toBe("Walnut/Hazel.pdf");
+		expect(asks[0]).toMatchObject({ plain: true });
+		await run("", [KIND_PDF]);
+		expect(asks[1]).not.toHaveProperty("plain");
+	});
+
+	it("a lowered folder the list lies wholly inside ranks normally for it, as for a search", async () => {
+		const { run, asks } = search({ ranks: { pinned: [], notes: [], folders: ["Walnut"] } });
+		const out = rows(await run("", [KIND_PDF, { kind: "path", prefix: "Walnut" }]));
+		expect(out).toEqual(["Walnut/Hazel.pdf"]);
+		expect(asks[0]).toMatchObject({ normal: ["Walnut"] });
+	});
+
+	it("asks the worker for the first rows only, the filters sent as data, and looks up only those in the vault", async () => {
+		const many: typeof VAULT = Object.fromEntries(
+			Array.from({ length: 300 }, (_, i) => [`Docs/f${i}.pdf`, { mtime: 1000 + i, ctime: 1, size: 1 }]),
+		);
+		const { run, asks, stats } = search({ vault: many });
+		const out = await run("", [KIND_PDF], "title");
+		expect(asks).toHaveLength(1);
+		expect(asks[0]).toMatchObject({ order: "title", limit: FILE_ROWS, keep: { kinds: ["pdf"] } });
+		expect(structuredClone(asks[0])).toEqual(asks[0]);
+		expect(rows(out)).toHaveLength(FILE_ROWS);
+		expect(out[0]).toMatchObject({ type: "header", count: 300 });
+		expect(stats.length).toBeLessThanOrEqual(FILE_ROWS);
+	});
+
+	it("drops an answer a newer search overtook: its rows and what Explain says of them", async () => {
+		let answer: (r: DocListReply) => void = () => {};
+		let held: ListFilesAsk | null = null;
+		const { s, run, last } = search({
+			list: (ask) => {
+				held ??= ask;
+				return held === ask
+					? new Promise<DocListReply>((r) => (answer = r))
+					: Promise.resolve(workerList(indexOf(VAULT))(ask));
+			},
+		});
+		await run("", [KIND_PDF]);
+		const csv = await run("", [{ kind: "ext", value: "csv" }]);
+		expect(rows(csv)).toEqual(["Cobalt/Budget.csv"]);
+		answer(workerList(indexOf(VAULT))(held as unknown as ListFilesAsk));
+		await new Promise((r) => setTimeout(r, 0));
+		expect(rows(last())).toEqual(["Cobalt/Budget.csv"]);
+		expect(s.factsOf("Walnut/Hazel.pdf")).toBeNull();
+		expect(s.factsOf("Cobalt/Budget.csv")).toMatchObject({ listed: true });
+	});
+
+	it("follows a build: a refresh lists again, a file read since joins, and one that finds the same draws nothing", async () => {
+		const index = indexOf(VAULT).filter((f) => f.path !== "Walnut/Hazel.pdf");
+		const { s, run, asked, last, paints, later } = search({
+			index,
+			state: () => ({ ...READY, phase: "building", done: 5 }),
+		});
+		const before = await run("", [KIND_PDF]);
+		expect(rows(before)).toEqual(["Cobalt/Atlas.pdf", "Moonbridge.pdf", "Archive/Nebula.pdf"]);
+		index.push({ path: "Walnut/Hazel.pdf", mtime: 5000, ctime: 3, pages: 2 });
+		s.refresh();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(asked).toEqual(["list", "list"]);
+		expect(rows(last())[0]).toBe("Walnut/Hazel.pdf");
+		const drawn = paints();
+		later(REFRESH_MS);
+		s.refresh();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(asked).toHaveLength(3);
+		expect(paints()).toBe(drawn);
 	});
 
 	it("draws each file as its row, with no page and no reason, and asks for no line", async () => {

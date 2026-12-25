@@ -2,6 +2,7 @@ import { App } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { diag } from "../../src/diag/diag";
 import { JetFiles } from "../../src/files/files";
+import { wantsOf } from "../../src/files/ui/session";
 import type { DocConfig } from "../../src/files/worker/protocol";
 
 describe("the files handle the window uses", () => {
@@ -71,14 +72,16 @@ describe("the files handle the window uses", () => {
 		let busy = 0;
 		files.onActivity = () => busy++;
 		client.open = () => Promise.resolve({});
-		client.list = () => (sent.push("list"), Promise.resolve({ paths: ["Atlas.pdf"], pages: [3] }));
+		const reply = { files: [{ path: "Atlas.pdf", pages: 3 }], total: 1, ms: 0 };
+		client.list = (ask: unknown) => (sent.push(`list ${JSON.stringify(ask)}`), Promise.resolve(reply));
 		(files.feeder as unknown as { catchUp: () => Promise<void> }).catchUp = () => (
 			sent.push("catch-up"),
 			Promise.resolve()
 		);
-		expect(await files.list()).toEqual({ paths: ["Atlas.pdf"], pages: [3] });
+		const ask = { keep: wantsOf([], null, 0).spec, order: "title" as const, limit: 20 };
+		expect(await files.list(ask)).toEqual(reply);
 		await Promise.resolve();
-		expect(sent).toEqual(["list", "catch-up"]);
+		expect(sent).toEqual([`list ${JSON.stringify(ask)}`, "catch-up"]);
 		expect(busy).toBe(1);
 	});
 

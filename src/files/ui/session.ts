@@ -11,11 +11,9 @@ import { byGroup, rankedIn, type Ranks, type RanksApply } from "../../pins/ranks
 import { choiceFilters, choiceWords, type Filter, whenSpan } from "../../filters/filter";
 import { type Where, whereAll } from "../../scopes/where";
 import type { FilesApi } from "./api";
-import { kindKeeps } from "./kinds";
 import type { FileFacts } from "./explain-file";
-import { composeResults, type FileItem, fileItem, fileTitle, type FileUnit, type FilesLayout } from "./layout";
-import type { DocListReply } from "../worker/protocol";
-import { itemCompare } from "../../modal/both";
+import { composeResults, type FileItem, fileItem, type FileUnit, type FilesLayout } from "./layout";
+import { type FileKeep, keepsFile } from "../keep";
 import { isQuestion } from "../../meaning/question";
 
 /** The longest the notes' first paint waits for the files to join it. */
@@ -55,6 +53,8 @@ export type Wants = {
 	files: boolean;
 	/** The files must pass this (kind, extension, folder, date, the scope's folders). */
 	keep: (path: string, stat: { mtime: number; ctime: number } | null) => boolean;
+	/** The same rule as data, for the files worker to apply (`keepsFile`). */
+	spec: FileKeep;
 	/** Title only: a file is kept by its name. */
 	nameOnly: boolean;
 	/**
@@ -119,29 +119,26 @@ export const wantsOf = (
 		if (!c.some((x) => x.files)) files = false;
 		notes &&= c.some((x) => x.notes);
 	}
-	const paths = filters.flatMap((f) => (f.kind === "path" ? [f.prefix.toLowerCase()] : []));
 	// The times each date filter keeps, worked out once for every file.
 	const dated = filters.flatMap((f) => {
 		if (f.kind !== "edited" && f.kind !== "created") return [];
 		const span = "when" in f ? whenSpan(f, now, weekStart) : { lo: now - f.days * DAY, hi: Infinity };
 		return [{ edited: f.kind === "edited", ...span }];
 	});
-	const under = (p: string, pre: string): boolean => p === pre || p.startsWith(`${pre.replace(/\/+$/u, "")}/`);
-	const keep = (path: string, st: { mtime: number; ctime: number } | null): boolean => {
-		const low = path.toLowerCase();
-		if (kinds.length && !kinds.some((k) => k !== "note" && kindKeeps(k, path))) return false;
-		if (exts.length && !exts.some((e) => low.endsWith(`.${e}`))) return false;
-		if (paths.length && !paths.every((p) => under(low, p))) return false;
-		const inScope = (f: readonly string[]): boolean => f.some((x) => under(low, x.toLowerCase()));
-		if (folders && !(all ? folders.every(inScope) : folders.some(inScope))) return false;
-		if (!choiceScopes.every(inScope)) return false;
-		for (const d of dated) {
-			if (!st) return false;
-			const t = d.edited ? st.mtime : st.ctime;
-			if (t < d.lo || t >= d.hi) return false;
-		}
-		return chips.every((c) => c.some((x) => x.files && x.keep(path, st)));
+	const low = (f: readonly string[]): string[] => f.map((x) => x.toLowerCase());
+	const spec: FileKeep = {
+		kinds,
+		exts: exts.map((e) => e.toLowerCase()),
+		paths: filters.flatMap((f) => (f.kind === "path" ? [f.prefix.toLowerCase()] : [])),
+		folders: folders ? folders.map(low) : null,
+		all,
+		scopes: choiceScopes.map(low),
+		dated,
+		// A chip keeps a file any of its choices that holds files keeps.
+		chips: chips.map((c) => c.filter((x) => x.files).map((x) => x.spec)),
 	};
+	const paths = spec.paths;
+	const keep = (path: string, st: { mtime: number; ctime: number } | null): boolean => keepsFile(spec, path, st);
 	const within = (prefix: string): boolean => {
 		const inside = (p: string): boolean =>
 			`${p.toLowerCase().replace(/\/+$/u, "")}/`.startsWith(prefix.toLowerCase());
@@ -150,7 +147,7 @@ export const wantsOf = (
 		const scope = (f: readonly string[]): boolean => f.length > 0 && f.every(inside);
 		return !!folders?.length && (all ? folders.some(scope) : folders.every(scope));
 	};
-	return { notes, files, keep, nameOnly: filters.some((f) => f.kind === "title"), within };
+	return { notes, files, keep, spec, nameOnly: filters.some((f) => f.kind === "title"), within };
 };
 
 type Run = {
@@ -260,28 +257,6 @@ export class FilesSearch {
 	}
 
 	/**
-	 * Filters alone, no word: of the files the index can find, those the filters and scope keep, the most recently
-	 * changed first for Best match, else in the order chosen, sorted before the first are taken (as the notes
-	 * they keep are); pinned ones first and lowered ones last, when they rank in this order.
-	 */
-	private listed(
-		l: DocListReply,
-		w: Wants,
-		order: Sort,
-		view: Ranks | null,
-	): Array<{ path: string; pages: number; title: string; mtime: number; ctime: number; size: number }> {
-		const found = [];
-		for (let i = 0; i < l.paths.length; i++) {
-			const path = l.paths[i] as string;
-			const st = this.d.stat(path);
-			if (!st || !w.keep(path, st)) continue;
-			found.push({ path, pages: l.pages[i] ?? 0, title: fileTitle(path), ...st });
-		}
-		found.sort(itemCompare(order === "best" ? "edited-new" : order) ?? undefined);
-		return view ? byGroup(found, (h) => view.group(h.path)) : found;
-	}
-
-	/**
 	 * A search: `notes` runs the notes search with the painter it is given; the files are asked first,
 	 * so a warm worker is already at work when the notes' first paint comes. `meaning: false`: the window
 	 * shows this search by words only (⌘J), and the files follow it. `order`: the window's sort; in Best match
@@ -385,12 +360,22 @@ export class FilesSearch {
 			if (notesIn !== null) draw();
 		};
 		void (async () => {
-			// Filters alone, no word: the files they keep, as the notes they keep are listed.
+			// Filters alone, no word: the files they keep, as the notes they keep are listed. The worker keeps them,
+			// sorts them (pinned first and lowered last, as a query ranks) and sends the first rows only.
 			if (listing) {
-				const l = await api.list();
+				const l = await api.list({
+					keep: w.spec,
+					order,
+					limit: FILE_ROWS,
+					...(normal.length ? { normal } : {}),
+					...(view && !grouped ? { plain: true as const } : {}),
+				});
 				if (!l || seq !== this.seq) return;
-				const listed = this.listed(l, w, order, view && grouped ? view : null);
-				const top = listed.slice(0, FILE_ROWS);
+				// The vault says last: a file gone, or changed so the filters no longer keep it, since the index heard.
+				const top = l.files.flatMap((f) => {
+					const st = this.d.stat(f.path);
+					return st && w.keep(f.path, st) ? [{ ...f, ...st }] : [];
+				});
 				this.facts = new Map(
 					top.map((h, i) => [
 						h.path,
@@ -410,7 +395,7 @@ export class FilesSearch {
 				);
 				show(
 					top.map((h) => fileItem({ ...h, units: [] }, prevLines, [], now)),
-					listed.length,
+					l.total - (l.files.length - top.length),
 				);
 				return;
 			}

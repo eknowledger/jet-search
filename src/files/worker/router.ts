@@ -36,6 +36,9 @@ import { MeaningRoute } from "../meaning/route";
 import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackText } from "./textstore";
 import { timers, wait } from "./timers";
 import { Ranks, type RankLists } from "../../pins/ranks";
+import type { Sort } from "../../modal/jet-modal";
+import type { FileKeep } from "../keep";
+import { type Listable, listFiles } from "./list";
 
 /**
  * The doc worker's logic, without the Worker object (tests drive it directly): the files table and
@@ -1323,19 +1326,27 @@ export class DocRouter {
 	}
 
 	/**
-	 * A search with no word (filters alone): every file a search could find, its name searchable or its text
-	 * read, with its pages. The window keeps those its filters keep, in its order; nothing is ranked here.
+	 * A search with no word (filters alone): of the files a search could find, its name searchable or its text
+	 * read, the first `limit` the window's filters keep, in its order, the pinned first and the lowered last
+	 * as a query ranks them (`normal`, `plain`), and how many it keeps (`listFiles`).
 	 */
-	list(): DocListReply {
-		const paths: string[] = [];
-		const pages: number[] = [];
-		for (const id of this.engine.fileIds()) {
-			const row = this.rows.get(id);
-			if (!row) continue;
-			paths.push(row.path);
-			pages.push(this.engine.pagesOf(id));
-		}
-		return { paths, pages };
+	list(opts: { keep: FileKeep; order: Sort; limit: number; normal?: readonly string[]; plain?: true }): DocListReply {
+		const t = this.d.now();
+		const ranks = opts.plain ? null : (this.ranks?.without(opts.normal ?? []) ?? null);
+		const { engine, rows } = this;
+		const listable = function* (): Generator<Listable> {
+			for (const id of engine.fileIds()) {
+				const row = rows.get(id);
+				if (row) yield { path: row.path, mtime: row.mtime, ctime: row.ctime, pages: engine.pagesOf(id) };
+			}
+		};
+		const r = listFiles(listable(), {
+			keep: opts.keep,
+			order: opts.order,
+			limit: opts.limit,
+			...(ranks ? { group: (p: string) => ranks.group(p) } : {}),
+		});
+		return { ...r, ms: this.d.now() - t };
 	}
 
 	/** When the last query came, and whether a check for rest is due. */

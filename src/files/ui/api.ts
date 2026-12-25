@@ -9,7 +9,7 @@ import type { App, TFile } from "obsidian";
 import type { JetSettings } from "../../data";
 import type { JetFiles } from "../files";
 import type { FileRow } from "../worker/store";
-import type { DocExcerpt, DocListReply, DocQueryReply, DocStats } from "../worker/protocol";
+import type { DocExcerpt, DocListReply, DocQueryReply, DocStats, ListFilesAsk } from "../worker/protocol";
 import { FILE_LIMITS, HARD_MAX_FILE_BYTES, HARD_MAX_FILE_MB, MB, readCost } from "../pool/budget";
 import { memoryTime } from "../pool/estimate";
 import { extOf, kindOf } from "./kinds";
@@ -316,8 +316,8 @@ export type FilesApi = {
 			plain?: true;
 		},
 	): Promise<DocQueryReply | null>;
-	/** Filters alone, no word: every file a search can find, the window's filters to choose from them (null: Files off). */
-	list(): Promise<DocListReply | null>;
+	/** Filters alone, no word: the first files they keep, in the order asked, and how many (null: Files off). */
+	list(ask: ListFilesAsk): Promise<DocListReply | null>;
 	/** One line around the words in each page asked for, with the page's own label. */
 	/** `width`: about how many characters (a line by default). */
 	/** `terms`: the query reply's, so the lines are marked with the words the search found (chips included). */
@@ -500,10 +500,10 @@ export class FilesUiApi implements FilesApi {
 		return r;
 	}
 
-	async list(): Promise<DocListReply | null> {
+	async list(ask: ListFilesAsk): Promise<DocListReply | null> {
 		const f = this.d.files();
 		if (!f) return null;
-		const r = await f.list();
+		const r = await f.list(ask);
 		void this.refresh().catch(() => undefined);
 		return r;
 	}

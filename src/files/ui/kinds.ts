@@ -83,6 +83,13 @@ export const extOf = (path: string): string => {
 	return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 };
 
+/** The name a file row shows: the file name without its extension. */
+export const fileTitle = (path: string): string => {
+	const name = path.slice(path.lastIndexOf("/") + 1);
+	const ext = extOf(name);
+	return ext ? name.slice(0, -(ext.length + 1)) : name;
+};
+
 /** A file's kind by its extension: notes are `md`; any other file the readers take is text and code. */
 export const kindOf = (path: string): Kind => {
 	const ext = extOf(path);

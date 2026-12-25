@@ -13,6 +13,8 @@ import { JetHost } from "../src/host";
 import type { Entry } from "../src/modal/jet-modal";
 import type { Search } from "../src/search";
 import type { ExplainReply } from "../src/worker/protocol";
+import type { ListFilesAsk } from "../src/files/worker/protocol";
+import { indexOf, workerList } from "./files/list-fake";
 
 const READY: IndexState = { phase: "ready", files: 3, done: 3, waiting: 0, bytes: 0, skipped: 0, updatedAt: 0 };
 
@@ -58,7 +60,7 @@ const setup = () => {
 		state: () => READY,
 		refresh: async () => READY,
 		query: async (text: string) => (asked.push(`query ${text}`), { seq: 1, hits: [], terms: [], ms: 0 }),
-		list: async () => (asked.push("list"), { paths: Object.keys(STATS), pages: [12, 3, 1] }),
+		list: async (ask: ListFilesAsk) => (asked.push("list"), workerList(indexOf(STATS))(ask)),
 		excerpts: async () => [],
 		fileState: async () => ({ state: "indexed", size: 1 }),
 		neverRules: () => [],

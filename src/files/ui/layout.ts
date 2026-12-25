@@ -7,7 +7,7 @@
 import type { Entry, Ranges } from "../../modal/jet-modal";
 import { age, crumb, shortLabel } from "../../modal/format";
 import { correctedOf, withCorrected } from "../../modal/searched";
-import { badgeOf, extOf, KIND_ICON, kindOf, moreLabel, unitLabel } from "./kinds";
+import { badgeOf, fileTitle, KIND_ICON, kindOf, moreLabel, unitLabel } from "./kinds";
 
 export type FilesLayout = "block" | "list";
 
@@ -63,13 +63,6 @@ export type FileHitIn = {
 	near?: boolean;
 	/** It holds only some of the query's words. */
 	partial?: boolean;
-};
-
-/** The name a file row shows: the file name without its extension. */
-export const fileTitle = (path: string): string => {
-	const name = path.slice(path.lastIndexOf("/") + 1);
-	const ext = extOf(name);
-	return ext ? name.slice(0, -(ext.length + 1)) : name;
 };
 
 /** Where the words are in the title (whole words and prefixes, case and accents folded). */

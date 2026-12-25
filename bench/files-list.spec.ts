@@ -14,6 +14,7 @@ import type { Sort } from "../src/modal/jet-modal";
 import { defaultRegistry } from "../src/files/readers/registry";
 import { DocRouter } from "../src/files/worker/router";
 import { memoryDocStore } from "../src/files/worker/store";
+import type { ListFilesAsk } from "../src/files/worker/protocol";
 
 // The router makes its read pool on the worker's global; none is started here (no file is read).
 (globalThis as { self?: unknown }).self ??= globalThis;
@@ -69,9 +70,9 @@ const api = {
 	state: () => READY,
 	refresh: async () => READY,
 	query: async () => ({ seq: 1, hits: [], terms: [], ms: 0 }),
-	list: (opts: unknown) => {
+	list: (ask: ListFilesAsk) => {
 		const t = now();
-		const reply = (router.list as (o: unknown) => unknown)(opts);
+		const reply = router.list(ask);
 		worker = now() - t;
 		bytes = JSON.stringify(reply).length;
 		// The reply is the main thread's from here (a microtask's hop on: nothing else runs meanwhile).
