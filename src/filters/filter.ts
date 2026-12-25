@@ -379,6 +379,3 @@ export const passes = (f: Filter, n: FilterFacts, now: number, weekStart = 0): b
 			);
 	}
 };
-
-/** The same filter twice is one chip. */
-export const sameFilter = (a: Filter, b: Filter): boolean => JSON.stringify(a) === JSON.stringify(b);
