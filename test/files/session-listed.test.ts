@@ -140,6 +140,18 @@ describe("a file filter alone", () => {
 		]);
 	});
 
+	it("sorts by title as the window does: numbers by value, case and accents aside", async () => {
+		const names = ["Éclair 10.pdf", "eclair 9.pdf", "Banana.pdf", "apple.pdf"];
+		const vault = Object.fromEntries(names.map((p) => [p, { mtime: 1, ctime: 1, size: 1 }]));
+		const { run } = search({ vault, list: { paths: names, pages: names.map(() => 1) } });
+		expect(rows(await run("", [KIND_PDF], "title"))).toEqual([
+			"apple.pdf",
+			"Banana.pdf",
+			"eclair 9.pdf",
+			"Éclair 10.pdf",
+		]);
+	});
+
 	it("puts a pinned file first, as the notes listed by filters", async () => {
 		const { run } = search({ ranks: { pinned: ["Archive/Nebula.pdf"], notes: [], folders: [] } });
 		expect(rows(await run("", [KIND_PDF]))[0]).toBe("Archive/Nebula.pdf");
