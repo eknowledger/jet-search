@@ -5,7 +5,8 @@
 import { describe, expect, it } from "vitest";
 import type { Entry, Sort } from "../../src/modal/jet-modal";
 import type { FilesApi, IndexState } from "../../src/files/ui/api";
-import { FILE_ROWS, FilesSearch, REFRESH_MS } from "../../src/files/ui/session";
+import { FilesSearch, REFRESH_MS } from "../../src/files/ui/session";
+import { FILTERED_LIST } from "../../src/filters/filter";
 import type { DocListReply, DocQueryReply, ListFilesAsk } from "../../src/files/worker/protocol";
 import type { Listable } from "../../src/files/worker/list";
 import { indexOf, workerList } from "./list-fake";
@@ -167,19 +168,19 @@ describe("a file filter alone", () => {
 		expect(rows(await run("", [KIND_PDF]))).not.toContain("Gone.pdf");
 	});
 
-	it("sorts in the order chosen before the first rows are taken", async () => {
+	it("sorts in the order chosen before the first rows are taken, as many rows as the notes listed", async () => {
 		const many: typeof VAULT = Object.fromEntries(
-			Array.from({ length: FILE_ROWS + 10 }, (_, i) => [
+			Array.from({ length: FILTERED_LIST + 10 }, (_, i) => [
 				`Docs/f${i}.pdf`,
 				{ mtime: 1000 + i, ctime: 9000 - i, size: 1 },
 			]),
 		);
 		const { run } = search({ vault: many });
 		const oldest = await run("", [KIND_PDF], "edited-old");
-		expect(rows(oldest)).toHaveLength(FILE_ROWS);
+		expect(rows(oldest)).toHaveLength(FILTERED_LIST);
 		expect(rows(oldest)[0]).toBe("Docs/f0.pdf");
-		expect(oldest[0]).toMatchObject({ count: FILE_ROWS + 10 });
-		expect(rows(await run("", [KIND_PDF], "best"))[0]).toBe(`Docs/f${FILE_ROWS + 9}.pdf`);
+		expect(oldest[0]).toMatchObject({ count: FILTERED_LIST + 10 });
+		expect(rows(await run("", [KIND_PDF], "best"))[0]).toBe(`Docs/f${FILTERED_LIST + 9}.pdf`);
 		expect(rows(await run("", [KIND_PDF], "created-new"))[0]).toBe("Docs/f0.pdf");
 		expect(rows(await run("", [KIND_PDF], "title")).slice(0, 3)).toEqual([
 			"Docs/f0.pdf",
@@ -240,11 +241,11 @@ describe("a file filter alone", () => {
 		const { run, asks, stats } = search({ vault: many });
 		const out = await run("", [KIND_PDF], "title");
 		expect(asks).toHaveLength(1);
-		expect(asks[0]).toMatchObject({ order: "title", limit: FILE_ROWS, keep: { kinds: ["pdf"] } });
+		expect(asks[0]).toMatchObject({ order: "title", limit: FILTERED_LIST, keep: { kinds: ["pdf"] } });
 		expect(structuredClone(asks[0])).toEqual(asks[0]);
-		expect(rows(out)).toHaveLength(FILE_ROWS);
+		expect(rows(out)).toHaveLength(FILTERED_LIST);
 		expect(out[0]).toMatchObject({ type: "header", count: 300 });
-		expect(stats.length).toBeLessThanOrEqual(FILE_ROWS);
+		expect(stats.length).toBeLessThanOrEqual(FILTERED_LIST);
 	});
 
 	it("drops an answer a newer search overtook: its rows and what Explain says of them", async () => {

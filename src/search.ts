@@ -8,7 +8,7 @@ import { iconOf } from "./host";
 import { Cancelled, type Feeder } from "./index/feeder";
 import { yieldTask } from "./index/slice";
 import { age, crumb, titleOf } from "./modal/format";
-import { choiceFilters, choiceWords, type Filter, filterLabel, filterText } from "./filters/filter";
+import { choiceFilters, choiceWords, FILTERED_LIST, type Filter, filterLabel, filterText } from "./filters/filter";
 import { chipWords, type EitherChip, hasWords, narrows, wireChips } from "./filters/either";
 import type { Entry, Sort } from "./modal/jet-modal";
 import { type MetaField, type MetaHit, MetaIndex, type MetaNote } from "./tier0/meta";
@@ -94,8 +94,6 @@ const CORE_ONLY = new RegExp(`(^|[\\s()])(?:${CORE_OPERATOR}|${CORE_REGEX})`, "u
 /** Whether the text uses an operator only Obsidian's Search understands. */
 export const wantsCoreSearch = (text: string): boolean => CORE_ONLY.test(text);
 
-/** Notes listed for filters with no text, most recently changed first. */
-const FILTERED_LIST = 50;
 type Shown = NonNullable<Item["excerpt"]> & { offset: number; reason?: string };
 
 /** A note's first line of prose (no headings, properties or empty lines), for a meaning row with none of the words. */

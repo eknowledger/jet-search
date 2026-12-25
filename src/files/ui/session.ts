@@ -8,7 +8,7 @@ import { parseQuery, slotCount, withEither } from "../../engine/query";
 import { hasWords, narrows } from "../../filters/either";
 import type { Entry, Sort } from "../../modal/jet-modal";
 import { byGroup, rankedIn, type Ranks, type RanksApply } from "../../pins/ranks";
-import { choiceFilters, choiceWords, type Filter, whenSpan } from "../../filters/filter";
+import { choiceFilters, choiceWords, FILTERED_LIST, type Filter, whenSpan } from "../../filters/filter";
 import { type Where, whereAll } from "../../scopes/where";
 import type { FilesApi } from "./api";
 import type { FileFacts } from "./explain-file";
@@ -18,7 +18,7 @@ import { isQuestion } from "../../meaning/question";
 
 /** The longest the notes' first paint waits for the files to join it. */
 export const JOIN_MS = 6;
-/** File rows listed (the block shows them all; one list fuses them). */
+/** File rows listed for a search with a word (the block shows them all; one list fuses them); filters alone list `FILTERED_LIST`. */
 export const FILE_ROWS = 20;
 /** Rows that get their lines (the ones in view and a few more). */
 const LINE_ROWS = 12;
@@ -366,7 +366,8 @@ export class FilesSearch {
 				const l = await api.list({
 					keep: w.spec,
 					order,
-					limit: FILE_ROWS,
+					// As many as the notes listed beside them.
+					limit: FILTERED_LIST,
 					...(normal.length ? { normal } : {}),
 					...(view && !grouped ? { plain: true as const } : {}),
 				});
