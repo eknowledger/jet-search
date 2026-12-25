@@ -14,6 +14,8 @@ const QUOTE = 34;
 const OPEN = 40;
 const CLOSE = 41;
 const SQUARE = 91;
+const MINUS = 45;
+const SLASH = 47;
 
 /** Whitespace as `\s` has it. */
 export const isSpace = (c: number): boolean =>
@@ -35,8 +37,12 @@ const hebrewPoint = (c: number): boolean => c >= 0x591 && c <= 0x5c7;
 /** A `[key:value]` filter, from its `[`. */
 const BRACKETED = /\[[^\]:\s][^\]:]*:[^\]]*\]/y;
 
+/** The keys of Obsidian Search's own operators. */
+const OPERATOR_KEYS = ["line", "section", "block", "task", "task-todo", "task-done", "match-case", "ignore-case"];
 /** Obsidian Search's own operators, which Jet does not answer: `line:`, `section:`, `block:`, `task:` and its forms. */
-export const CORE_OPERATOR = "-?(?:line|section|block|task|task-todo|task-done|match-case|ignore-case):";
+export const CORE_OPERATOR = `-?(?:${OPERATOR_KEYS.join("|")}):`;
+/** The characters an operator can start with: its minus, or its key's first letter. */
+const OPERATOR_FIRST = new Set([MINUS, ...OPERATOR_KEYS.map((k) => k.charCodeAt(0))]);
 /** A regex as Obsidian's Search reads one: `/…/`, its first character neither a space nor a slash. */
 export const CORE_REGEX = "\\/[^/\\s][^/]*\\/";
 const OPERATOR_BRACKET = new RegExp(`${CORE_OPERATOR}\\(`, "uy");
@@ -59,8 +65,13 @@ const phraseEnd = (text: string, j: number, from: number): number => {
  * closed: it runs to the end, as a quote does). Null when the word starts with neither.
  */
 const coreSpan = (text: string, i: number): readonly [end: number, open: number] | null => {
-	REGEX_AT.lastIndex = i;
-	if (REGEX_AT.test(text)) return [REGEX_AT.lastIndex, 0];
+	// Most words start with neither: their first character rules both patterns out.
+	const first = text.charCodeAt(i);
+	if (first === SLASH) {
+		REGEX_AT.lastIndex = i;
+		return REGEX_AT.test(text) ? [REGEX_AT.lastIndex, 0] : null;
+	}
+	if (!OPERATOR_FIRST.has(first)) return null;
 	OPERATOR_BRACKET.lastIndex = i;
 	if (!OPERATOR_BRACKET.test(text)) return null;
 	const n = text.length;
