@@ -1301,7 +1301,7 @@ The result is `{ text, marks, line, more, offset }`: `more` feeds the `+N more` 
 
 `Search.excerpts()` calls this for at most `EXCERPT_ROWS` (24) rows that can show one, in parallel, from `vault.cachedRead`. It blanks a first heading that only repeats the note's name (`withoutTitleLine`), so the excerpt says something. It passes the engine's expanded terms as `terms` and the words as typed as `exact`; the last word counts as being typed unless the text ends with a space. If a note has no hit in its body, the note's property values are tried and the property's key becomes a reason on the row. The excerpts arrive as a second paint of the same rows.
 
-`findHits` (same file) returns every hit offset, capped at 1000, for the preview and the in-note list. `markedRanges` returns the words `cutExcerpt` marks, everywhere in a text and joined where they overlap, from the same hit loop (`eachHit`): the same terms, `whole` and `typing` mark the same words. The drawn PDF page uses it. `hasPhrase` uses the same machinery for the phrase check.
+`markedRanges` (same file) returns the words `cutExcerpt` marks, everywhere in a text and joined where they overlap, from the same hit loop (`eachHit`): the same terms, `whole` and `typing` mark the same words. The drawn PDF page uses it. `findHits` is `markedRanges` without the word being typed, capped at 1000, for the preview and the in-note list, so the preview marks what the list's line marks. A word in a script written without spaces (Chinese, Japanese, Korean, Thai and the like) is found as overlapping pairs (`東京都` as `東京` and `京都`); joined, they are one hit over the whole word, so the preview's count and Ctrl / ⌘ + G step word by word, not pair by pair. The same word twice in a row (`東京東京`) is two hits. `hasPhrase` uses the same machinery for the phrase check.
 
 #### The preview
 
@@ -1338,7 +1338,7 @@ Why a child component per render. `MarkdownRenderer.render` takes a `Component` 
 | Behaviour | Detail |
 |---|---|
 | The text comes from `view.editor.getValue()`, not from the vault | A note's unsaved edits are searched. Obsidian saves after a pause, so a read from the vault (the cached read the other lists use) could miss what was typed a second ago |
-| Per line | Each line is matched with `findHits(line, words, { limit: 1000 })`. A line is ranked by how many of the typed words it holds, then by position (`matched` desc, then line). 20 marks are shown per line, but words are counted over all hits |
+| Per line | Each line is matched with `findHits(line, words, { limit: 1000 })`. A line is ranked by how many of the typed words it holds, then by position (`matched` desc, then line). A pair of such a script counts if a hit holds it anywhere, as one hit spans a word's pairs. 20 marks are shown per line, but words are counted over all hits |
 | One letter or punctuation | `tokenize` gives no words, so the text is searched as typed, case aside, because one note is small enough |
 | Cap | `MAX_LINES` (100) rows, with an info notice saying "The first N of M lines" |
 | No text | The note's headings, from the metadata cache |

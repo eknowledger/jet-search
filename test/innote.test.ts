@@ -38,6 +38,15 @@ describe("search in this note", () => {
 		expect(first?.type === "item" && first.titleRanges.length).toBe(2);
 	});
 
+	it("marks a Chinese word once and ranks its line above a line with only part of it", () => {
+		const { v } = view(["安全の話", "安全理事会の話"].join("\n"));
+		const h = new InNoteHost(new App() as never, v.file, v as never);
+		const rows = list(h, "安全理事会").filter((e) => e.type === "item");
+		expect(rows.map((r) => (r.type === "item" ? r.crumb : ""))).toEqual(["Line 2", "Line 1"]);
+		const first = rows[0];
+		expect(first?.type === "item" && first.titleRanges).toEqual([[0, 5]]);
+	});
+
 	it("jumps to the line and selects the match", () => {
 		const { v, calls } = view(text);
 		const h = new InNoteHost(new App() as never, v.file, v as never, (fn) => fn());

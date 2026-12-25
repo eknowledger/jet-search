@@ -1,7 +1,7 @@
 import { comboLabel, type KeyMap, keyMap } from "./keys/keymap";
 import { type App, type MarkdownView, type TFile } from "obsidian";
 import { normalize, tokenize } from "./engine/analyzer";
-import { clusterEnd, clusterStart } from "./excerpt/chars";
+import { clusterEnd, clusterStart, isFree } from "./excerpt/chars";
 import { findHits } from "./excerpt/excerpt";
 import type { Entry, ModalHost, OpenAt, OpenHow } from "./modal/jet-modal";
 
@@ -67,7 +67,9 @@ export class InNoteHost implements ModalHost {
 					hits.push([at, at + t.length]);
 				if (hits.length) found.push({ line: i, matched: 1, hits });
 			});
-		} else
+		} else {
+			// A word written without spaces (Chinese, Japanese, Korean, Thai…) is one hit over all its pairs: each pair counts.
+			const free = words.map(isFree);
 			lines.forEach((l, i) => {
 				// Words are counted over every hit; the marks shown stop at 20.
 				const all = findHits(l, words, { limit: 1000 });
@@ -75,11 +77,12 @@ export class InNoteHost implements ModalHost {
 				const got = new Set<string>();
 				for (const [a, b] of all) {
 					const w = normalize(l.slice(a, b));
-					for (const t of words) if (w.startsWith(t)) got.add(t);
+					for (const [k, t] of words.entries()) if (free[k] ? w.includes(t) : w.startsWith(t)) got.add(t);
 					if (got.size === words.length) break;
 				}
 				found.push({ line: i, matched: got.size, hits: all.slice(0, 20) });
 			});
+		}
 		found.sort((a, b) => b.matched - a.matched || a.line - b.line);
 		const top = found.slice(0, MAX_LINES);
 		const cut: Entry[] =
