@@ -28,6 +28,8 @@ export type FileRow = {
 	path: string;
 	size: number;
 	mtime: number;
+	/** When the file was created, as the vault last said (a list by it, or a `created:` filter, reads it). */
+	ctime?: number;
 	state: FileState;
 	/** Why it failed or was skipped (a reader error code, "size", "crashed", "no-reader"…). */
 	reason?: string;

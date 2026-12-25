@@ -532,6 +532,7 @@ export class DocRouter {
 			path: item.path,
 			size: item.size,
 			mtime: item.mtime,
+			...(item.ctime === undefined ? {} : { ctime: item.ctime }),
 			state: "queued",
 			attempts: 0,
 			signature: "",
@@ -554,9 +555,13 @@ export class DocRouter {
 				put.push(r);
 				continue;
 			}
+			// A new creation time alone (a file copied back, an index from before it was kept) is not a change to read.
+			const born = it.ctime !== undefined && row.ctime !== it.ctime;
+			if (born) row.ctime = it.ctime;
 			if (row.size === it.size && row.mtime === it.mtime) {
 				// Unchanged; one that was waiting for its address can go now.
 				if (row.state === "queued") this.queue = null;
+				if (born) put.push(row);
 				continue;
 			}
 			row.size = it.size;
@@ -643,6 +648,7 @@ export class DocRouter {
 					if (to.url) this.urls.set(to.path, to.url);
 					row.size = to.size;
 					row.mtime = to.mtime;
+					if (to.ctime !== undefined) row.ctime = to.ctime;
 					if (row.state === "failed" || row.state === "skipped")
 						this.names.set(row.id, docInput(statOf(row), null));
 					else row.state = "queued";

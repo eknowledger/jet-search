@@ -11,7 +11,8 @@ import type { FileState } from "./store";
 /** Messages between the main thread and the doc worker (none are shared with the notes worker). */
 
 /** A file as discovery sees it: path, stat, and where the worker fetches its bytes. */
-export type DocItem = { path: string; size: number; mtime: number; url?: string };
+/** A vault file as the window tells the worker of it; `ctime`, when it was created (the vault's stat says it). */
+export type DocItem = { path: string; size: number; mtime: number; ctime?: number; url?: string };
 
 export type DocHitOut = {
 	path: string;

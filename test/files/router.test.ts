@@ -402,6 +402,23 @@ describe("doc router", () => {
 		});
 	});
 
+	it("keeps each file's creation time, and takes a new one without reading the file again", async () => {
+		const v = sample();
+		const store = memoryDocStore();
+		const r = router(v, store);
+		const at = (ctime: number) => v.items().map((it) => ({ ...it, ctime }));
+		await r.diff(at(500), true);
+		await r.idle();
+		const read = r.stats().indexed;
+		const ctimes = () => [...store.files.values()].map((row) => row.ctime);
+		expect(ctimes()).toEqual([500, 500, 500, 500, 500]);
+		await r.diff(at(700), true);
+		await r.idle();
+		expect(ctimes()).toEqual([700, 700, 700, 700, 700]);
+		expect([...store.files.values()].every((row) => row.state === "indexed")).toBe(true);
+		expect(r.stats().indexed).toBe(read);
+	});
+
 	it("reads a file again later when it changes while it is read", async () => {
 		const v = sample();
 		const r = router(v, memoryDocStore(), {
