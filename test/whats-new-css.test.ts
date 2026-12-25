@@ -35,9 +35,88 @@ describe("the list's column, with the row offering What's new", () => {
 		expect(all).toMatch(/box-sizing:\s*border-box/);
 	});
 
+	it("darkens What's new's kind labels in a light theme, so their words read on their tint", () => {
+		expect(rule(".theme-light .jet-wn-pill")).toMatch(
+			/color:\s*color-mix\(in srgb, rgb\(var\(--jet-wn-hue\)\) 55%, var\(--text-normal\)\)/,
+		);
+		expect(rule(".jet-wn-pill")).toMatch(/color:\s*rgb\(var\(--jet-wn-hue\)\)/);
+	});
+
 	it("lets only the list scroll, under the row", () => {
 		expect(rule(".jet-lcol")).toMatch(/flex-direction:\s*column/);
 		expect(rule(".jet-list")).toMatch(/overflow-y:\s*auto/);
 		expect(rule(".jet-wnrs")).toMatch(/flex:\s*none/);
+	});
+});
+
+describe("What's new's window", () => {
+	it("shows no tooltips: its labels are read out, not shown on hover", () => {
+		// Obsidian draws a tooltip for each element with a label unless --no-tooltip is true where it is.
+		for (const at of [".modal.jet-wn", ".jet-wn-big"]) expect(rule(at), at).toMatch(/--no-tooltip:\s*true/);
+	});
+
+	it("draws no ring around the page, which holds the keys each time it shows one; a row in the list keeps its own", () => {
+		expect(rule(".jet-wn-pane:focus")).toMatch(/outline:\s*none/);
+		expect(rule(".jet-wn-pane:focus-visible")).toBe("");
+		expect(rule(".jet-wn-row:focus-visible")).toMatch(/outline:\s*2px solid/);
+	});
+
+	it("lets Don't tell me after updates wrap on a narrow window, so it stays clear of Previous", () => {
+		const tell = rule(".jet-wn.is-narrow button.jet-wn-tell");
+		expect(tell).toMatch(/white-space:\s*normal/);
+		expect(tell).toMatch(/height:\s*auto/);
+	});
+
+	it("keeps Previous, where you are and Next in the middle of the footer", () => {
+		const foot = rule(".jet-wn-foot");
+		expect(foot).toMatch(/display:\s*grid/);
+		expect(foot).toMatch(/grid-template-columns:\s*1fr auto 1fr/);
+		const right = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((m) => (m[1] ?? "").split(",").some((x) => x.trim() === ".jet-wn-fr"))
+			.map((m) => m[2] ?? "")
+			.join(";");
+		expect(right).toMatch(/justify-content:\s*flex-end/);
+	});
+
+	it("colours each kind's label from the theme, so it reads in light and dark", () => {
+		for (const [k, c] of [
+			["new", "green"],
+			["changed", "blue"],
+			["fixed", "orange"],
+		])
+			expect(rule(`.jet-wn-pill.is-${k}`), k).toMatch(new RegExp(`--color-${c}-rgb`));
+	});
+
+	it("draws every recording and screenshot of a page at the page's full width, at its own shape, one under another", () => {
+		expect(rule(".jet-wn-frame")).toMatch(/width:\s*100%/);
+		expect(rule(".jet-wn-frame")).toMatch(/aspect-ratio:\s*var\(--jet-wn-ratio/);
+		// Never held to the room left under the text, which made them small: the page scrolls instead.
+		expect(rule(".jet-wn-frame")).not.toMatch(/cqh|max-height/);
+		expect(rule(".jet-wn-pane")).toMatch(/overflow:\s*auto/);
+		expect(rule(".jet-wn-stack")).toMatch(/flex-direction:\s*column/);
+	});
+
+	it("places a still's dots, its light and its label from the part's box alone, and dims the rest only while one is shown", () => {
+		expect(rule(".jet-wn button.jet-wn-dot")).toMatch(/left:\s*clamp\([^;]*var\(--x\)/);
+		expect(rule(".jet-wn button.jet-wn-dot")).toMatch(/top:\s*clamp\([^;]*var\(--y\)/);
+		for (const k of ["--l", "--t", "--w", "--h"]) expect(rule(".jet-wn-spot")).toContain(`var(${k})`);
+		expect(rule(".jet-wn-spot")).toMatch(/box-shadow:\s*0 0 0 9999px/);
+		expect(rule(".jet-wn-spot")).toMatch(/opacity:\s*0/);
+		expect(rule(".jet-wn-spot")).toMatch(/pointer-events:\s*none/);
+		expect(rule(".jet-wn-frame.is-spot .jet-wn-spot")).toMatch(/opacity:\s*1/);
+		expect(rule(".jet-wn-plab.is-above")).toMatch(/bottom:\s*calc\(100% - var\(--y\)/);
+		// The numbers' order is the still's own: they never show through the map over the page.
+		expect(rule(".jet-wn-frame")).toMatch(/isolation:\s*isolate/);
+		expect(rule(".jet-wn-bf")).toMatch(/isolation:\s*isolate/);
+	});
+
+	it("draws a release in the map as a bar, apart from its pages", () => {
+		expect(rule(".jet-wn-row.is-group")).toMatch(/background:\s*var\(--background-secondary\)/);
+		expect(rule(".jet-wn-row.is-group")).toMatch(/border:\s*1px solid/);
+		const all = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((m) => (m[1] ?? "").split(",").some((x) => x.trim() === ".jet-wn-row.is-group .jet-wn-rn"))
+			.map((m) => m[2])
+			.join("");
+		expect(all).toMatch(/font-weight:\s*700/);
 	});
 });

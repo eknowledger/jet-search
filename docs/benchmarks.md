@@ -289,6 +289,24 @@ Jet's index lives in a worker, whose heap could not be read from outside, so Jet
 
 What's new carries every release's text from the changelog in `main.js`, so the file Obsidian reads at every start grew: from 1,141,950 to 1,166,837 bytes (+25 KB, 2.2%), of which about 18 KB is the text, kept as one string until the window opens. Measured in the demo lab (239 notes, Obsidian 1.13.7, Electron 43) against the build before it, in 8 sessions, each a fresh Obsidian for every load in the order A B B A or B A A B; the t is paired over the sessions, and the 95th percentile is over every value of that build.
 
+The pages, the kind labels and the reference's annotated stills add 10,374 bytes to `main.js` (1,254,474 to 1,264,848, +0.8%), nearly all of it the stills' numbered lists, read from the reference when the plugin is built. Each page's own text (a lead and its points), the stills' parts to point at in place of their lists, and the page drawn as a scroll of full-width files add 15,323 bytes more (1,265,098 to 1,280,421, +1.2%): the text What's new carries is about 45 KB now, still one string until the window opens. The stills themselves are downloaded, not carried: 442 KB for the eight. The grouping into pages runs when the window opens, and nothing of a still's parts runs before one is pointed at.
+
+Against the build before them (the pages and labels alone), in the demo lab (239 notes): 8 sessions, each a fresh Obsidian for every load in the order A B B A or B A A B, then 8 rounds in one running Obsidian with the two builds loaded in turn. The t is paired over the sessions or rounds.
+
+| Measure | Before (ms) | Now (ms) | Δ mean | paired t |
+|---|---:|---:|---:|---:|
+| Obsidian start, layout ready | 308.12 | 314.14 | +6.02 | +0.43 |
+| Obsidian start, Jet loaded | 236.94 | 241.05 | +4.11 | +0.38 |
+| Turning Jet on | 19.36 | 19.09 | −0.27 | −1.47 |
+| Opening Jet's window, in one running Obsidian | 21.36 | 21.61 | +0.26 | +0.86 |
+| Keystroke to paint | 25.86 | 25.97 | +0.12 | +0.45 |
+| Keystroke handler | 2.68 | 2.70 | +0.02 | +0.90 |
+| Opening What's new | 9.90 | 10.14 | +0.24 | +1.25 |
+| A page with two recordings, to its first frame | 9.07 | 8.36 | −0.71 | −3.12 |
+| The same page, to the frame after its first recording is a video | 12.03 | 15.78 | +3.75 | +7.12 |
+
+Nothing in Jet's window or at start is a cost: every difference is within what the runs cannot tell from zero (|t| < 2). Opening Jet's window came out +0.76 ms (t 2.19) in the fresh-launch sessions, with no change to what it runs; the new styles swapped in place 32 times measured −0.07 ms (t −0.39), and the two builds loaded in turn in one Obsidian +0.26 ms (t 0.86), so it is the launches' noise. A page of What's new shows sooner, because a recording becomes a video only once it is in sight: its still stands for it until the page reports it, about 4 ms later, and a recording below the fold is not decoded at all.
+
 | Measure | Before (ms) | With What's new (ms) | Δ mean | 95% CI of Δ | paired t | 95th percentile before | 95th percentile after |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Obsidian start, until the workspace is ready | 331.9 | 324.6 | −7.3 | −13.1 to −1.4 | −2.95 | 357.5 | 337.4 |

@@ -110,8 +110,10 @@ describe("What's new: the row at the top of Jet's list", () => {
 
 	it("says Esc closes help while help is open, and keeps help's own entry in the footer", () => {
 		const { host } = fakeHost();
+		// With the preview on, help sits beside the list, and the row stays in view.
 		const m = new JetModal(new App() as never, {
 			...host,
+			previewOn: () => true,
 			help: { property: () => "status", known: () => false, scopes: () => [], tip: () => true, tab: "words" },
 		});
 		m.open();
@@ -125,6 +127,22 @@ describe("What's new: the row at the top of Jet's list", () => {
 		// Help's own entry, as help writes it while it is open.
 		expect(footer()).toContain("⌃Close help");
 		expect(plain).toContain("Help");
+		m.close();
+	});
+
+	it("is not reached while help takes the list's place, the row hidden with it", () => {
+		const { host, offer } = fakeHost();
+		const m = new JetModal(new App() as never, {
+			...host,
+			help: { property: () => "status", known: () => false, scopes: () => [], tip: () => true, tab: "words" },
+		});
+		m.open();
+		m.tapped("Control");
+		type(m, "kitchen");
+		press(m, "ArrowUp");
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(false);
+		press(m, "Enter");
+		expect(offer).not.toContain("open");
 		m.close();
 	});
 
@@ -215,8 +233,16 @@ describe("What's new: the row at the top of Jet's list", () => {
 		expect($(".jet-row.is-selected")).toBeNull();
 		expect(m.box.view.contentDOM.getAttribute("aria-activedescendant")).toBe(row?.id);
 		expect(footer()).toContain("What's new");
+		// Jet is gone before What's new opens, so nothing of Jet's closing moves the keys out of What's new.
+		let jetThere: boolean | null = null;
+		const open = host.whatsNew;
+		host.whatsNew = (what) => {
+			jetThere = m.modalEl.isConnected;
+			open?.(what);
+		};
 		press(m, "Enter");
 		expect(offer).toEqual(["open"]);
+		expect(jetThere).toBe(false);
 		expect(opened).toEqual([]);
 		expect(m.modalEl.isConnected).toBe(false);
 	});

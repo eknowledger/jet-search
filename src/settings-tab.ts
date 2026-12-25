@@ -9,7 +9,7 @@ import { type App, Menu, Notice, PluginSettingTab, setIcon } from "obsidian";
 import { BUILD_ID } from "./build-id";
 import { STEM_LANGUAGES } from "./engine/stem/languages";
 import { clearIndex, rebuild, statusNow } from "./index-status";
-import { hotkeyLabel, openHotkeys, openJetSettings, tapOwnedElsewhere } from "./internals";
+import { closeSettings, hotkeyLabel, openHotkeys, openJetSettings, tapOwnedElsewhere } from "./internals";
 import {
 	clashes,
 	type Combo,
@@ -1827,7 +1827,11 @@ export class JetSettingTab extends PluginSettingTab {
 			desc: `${this.owner.manifest.version} (build ${BUILD_ID})`,
 			aliases: "what's new changelog release notes update",
 		});
-		this.button(version.row, "What's new", () => this.owner.whatsNew());
+		this.button(version.row, "What's new", () => {
+			// Settings may be a window of their own: What's new opens in Obsidian's, so they close first.
+			closeSettings(this.app);
+			this.owner.whatsNew();
+		});
 		this.toggle(
 			settingRow(
 				version.opts(),
