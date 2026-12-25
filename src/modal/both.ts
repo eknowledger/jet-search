@@ -20,8 +20,13 @@ type Item = Extract<Entry, { type: "item" }>;
 /** What a sort reads of a row (a row, or a file before its row is made). */
 type Sorted = Pick<Item, "title" | "mtime" | "ctime">;
 
-/** Titles A → Z, numbers by value, case and accents aside: one collator, made once (a compare that makes its own is slow). */
-const TITLES = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+/**
+ * Titles A → Z, numbers by value, case and accents aside: one collator (a compare that makes its own is slow),
+ * made at the first sort by title, not when the plugin loads.
+ */
+let titles: Intl.Collator | null = null;
+const byTitle = (a: string, b: string): number =>
+	(titles ??= new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })).compare(a, b);
 
 /** The order of results for a sort; null for "best" (as they came). */
 export const itemCompare = (sort: Sort): ((a: Sorted, b: Sorted) => number) | null => {
@@ -37,7 +42,7 @@ export const itemCompare = (sort: Sort): ((a: Sorted, b: Sorted) => number) | nu
 		case "created-old":
 			return (a, b) => (a.ctime ?? 0) - (b.ctime ?? 0);
 		case "title":
-			return (a, b) => TITLES.compare(a.title, b.title);
+			return (a, b) => byTitle(a.title, b.title);
 	}
 };
 
