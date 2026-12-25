@@ -609,7 +609,7 @@ From the command *Report issue*, or Settings → Advanced → *Report issue* →
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Tabs** | *This note* (the selected one), *The search*, and *A note I expected*. **Tab** moves between them. With meaning on, *By words* and *By meaning* sit at the right: they explain the search as words read it, or as meaning did. |
+| 1 | **Tabs** | *This note* (the selected one), *The search*, and *A note I expected* (*A file I expected* while files are searched too, as here). **Tab** moves between them. With meaning on, *By words* and *By meaning* sit at the right: they explain the search as words read it, or as meaning did. |
 | 2 | **The verdict** | Where the note ranks, and whether it holds every word. |
 | 3 | **Where each word is** | For each word, whether the note has it, and where: its name, headings, other fields or body, and as which form. |
 | 4 | **What moved it** | What lifted or lowered the note: how recently it changed, how many notes link to it, and a note that holds only some of the words. |

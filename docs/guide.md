@@ -677,7 +677,7 @@ With nothing typed and a scope on, it says which notes are listed. Several scope
 ![The search: how each word was read](media/explain-search.webp)
 
 ### A note I expected
-Type the name of a note that is missing, and pick it. Jet says why it is not listed: here, that it has *half* and *marathon* but not *shoes*.
+Type the name of a note that is missing, and pick it. Jet says why it is not listed: here, that it has *half* and *marathon* but not *shoes*. While files are searched too, the tab reads *A file I expected*.
 
 ![A note I expected: why it is left out](media/explain-expected.webp)
 
