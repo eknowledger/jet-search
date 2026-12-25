@@ -209,7 +209,6 @@ describe("Files in the window", () => {
 				h.host.list(t, paint);
 			},
 			filters: {
-				find: () => [],
 				values: () => [],
 				tags: () => [],
 				keys: () => [],

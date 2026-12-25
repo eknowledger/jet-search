@@ -33,6 +33,7 @@ describe("the search today's engine runs", () => {
 		["alder or (birch or cedar)", 'text "" · either(alder | birch | cedar)'],
 		["((alder birch)) or cedar", 'text "" · either(alder birch | cedar)'],
 		["title:only kitchen", 'text "kitchen" · title:only'],
+		["edited:2025 kitchen edited:past 3 weeks", 'text "kitchen " · edited:2025 · edited:3w'],
 	])("%s", (text, want) => expect(plan(text)).toBe(want));
 
 	it("joins scopes side by side as the setting says", () => {

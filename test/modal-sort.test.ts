@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { readerContext } from "../src/query/read";
 import { App, Menu, type Scope } from "obsidian";
-import { findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, type Sort, sortEntries } from "../src/modal/jet-modal";
 import type { PinsHost } from "../src/pins/host-pins";
 import { Ranks } from "../src/pins/ranks";
@@ -190,7 +189,6 @@ describe("sort, with only an unfinished filter in the box", () => {
 				edit: () => {},
 			},
 			filters: {
-				find: (t) => findFilters(t, () => true),
 				known: () => true,
 				reader: () => READER,
 				values: () => [],

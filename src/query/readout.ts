@@ -175,7 +175,7 @@ export const sentence = (r: Read): string | null => {
 	return `Reads as ${parts.join(" · ")}${typing ? ` · ${typing}` : ""}`;
 };
 
-/** The words of the search in the order typed, for search by meaning and the preview: no pieces, no joiners. */
+/** The words of the search in the order typed, for a note made from it and the key hints: no pieces, no joiners. */
 export const searchWords = (r: Read): string => {
 	const out: string[] = [];
 	const walk = (n: Node): void => {

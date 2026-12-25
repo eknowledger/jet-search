@@ -44,7 +44,7 @@ Shift Shift with nothing selected: your scopes, your last searches, and the note
 |---|---|---|
 | 1 | **Scopes** | Your scopes, the open note's first (here *Kitchen Renovation*, with its ⇥): click one, or Tab, to search inside it. |
 | 2 | **More scopes** | Scrolls the row; at its end, *All 16* lists every scope. |
-| 3 | **Recent searches** | Your last searches: ↑ ↓ and Enter run one again. |
+| 3 | **Recent searches** | Your last searches, as written, with the box's chips: ↑ ↓ and Enter run one again. |
 | 4 | **Recent notes** | Notes you opened, by day (Today, Past week, Past 30 days), newest first. |
 | 5 | **Opened** | How long ago you opened it. |
 | 6 | **Keys** | Enter opens, ↑ ↓ choose, Ctrl / ⌘ + C copies a link, Esc closes. |
@@ -108,15 +108,17 @@ Explain takes the same place: opening it closes help, and the other way round. T
 
 ### Help: Filters
 
-The Filters tab (press 2). Each row is what you type, then the chip Jet makes of it, drawn as the box draws it. A line at the end of the tab says that a space after a filter makes it a chip.
+The Filters tab (press 2), scrolled to its last rows. Each row is what you type, then the chip Jet makes of it, drawn as the box draws it. A line at the end of the tab says that a space after a filter makes it a chip.
 
 ![Help: Filters](media/ref-syntax-help-filters.webp)
 
 | # | Part | What it does |
 |---|---|---|
 | 1 | **The chip** | The chip the box makes of the example, with what it keeps. |
-| 2 | **Your property** | A property your notes have: *status:draft* when they have *status* (as here) or no property at all. With another key, *Try* puts in the key alone, and Jet lists its values. |
-| 3 | **Your scopes** | Your own scopes by name, and further down two of them joined by *and*. |
+| 2 | **Joined** | Filters joined by `and` and `or` where you type them: `and` goes first, brackets group. |
+| 3 | **Your scopes** | Your own scopes by name, drawn as the box's scope chip, and further down two of them joined by *and*. |
+
+Higher up, *status:draft* is a property your notes have: *status* when they have it (as in the demo vault) or no property at all. With another key, *Try* puts in the key alone, and Jet lists its values.
 
 ### Help in a narrow window
 
@@ -609,7 +611,7 @@ From the command *Report issue*, or Settings → Advanced → *Report issue* →
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Tabs** | *This note* (the selected one), *The search*, and *A note I expected*. **Tab** moves between them. With meaning on, *By words* and *By meaning* sit at the right: they explain the search as words read it, or as meaning did. |
+| 1 | **Tabs** | *This note* (the selected one), *The search*, and *A note I expected* (*A file I expected* while files are searched too, as here). **Tab** moves between them. With meaning on, *By words* and *By meaning* sit at the right: they explain the search as words read it, or as meaning did. |
 | 2 | **The verdict** | Where the note ranks, and whether it holds every word. |
 | 3 | **Where each word is** | For each word, whether the note has it, and where: its name, headings, other fields or body, and as which form. |
 | 4 | **What moved it** | What lifted or lowered the note: how recently it changed, how many notes link to it, and a note that holds only some of the words. |
@@ -938,7 +940,8 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 - **What goes first**: `and` before `or`, and a space is `and`; brackets group. A `(` still open reads to the end; a `)` that closes no `(` is said on the line and left out of the search.
 - **What words mean**: words at the top rank the notes; words in brackets or on one side of `or` must be there.
 - **Scopes too**: a scope is a piece like a filter, and joins the same way: `(in:Health or #home) tiles`, `(invoice or in:Health)`.
-- **No more Either chip**: the *Either A or B* chip is gone. The joiners are the text, so a search reads the same typed, pasted or chosen again.
+- **The text is the search**: the joiners stay in the text as typed, so a search reads the same typed, pasted or chosen again.
+- **Not run as written**: more than 32 words and choices at once, or a left-out word or `title:only` on one side of an `or`, is said in the list instead (*Too many choices to search at once*), never run as something else.
 - **The order**: notes with more of the choices first; with a filter among them, the notes with the word before the ones that only pass the filter.
 
 ### The line under the box

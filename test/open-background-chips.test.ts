@@ -4,7 +4,7 @@ import { readerContext } from "../src/query/read";
 import { App, type Scope as KeyScope, TFile } from "obsidian";
 import { normalizeData } from "../src/data";
 import type { View } from "../src/explain/view";
-import { type Filter, findFilters } from "../src/filters/filter";
+import type { Filter } from "../src/filters/filter";
 import { FilterSets } from "../src/filters/sets";
 import { type HostScopes, JetHost } from "../src/host";
 import { type Entry, JetModal, type ModalHost, type OpenAt, type ScopeView } from "../src/modal/jet-modal";
@@ -79,7 +79,6 @@ describe("Open in background on a row found through an either-or chip", () => {
 			previewOn: () => false,
 			setPreviewOn: () => {},
 			filters: {
-				find: (t) => findFilters(t, known),
 				known,
 				values: () => [],
 				tags: () => [],
@@ -329,7 +328,6 @@ describe("Open in background on a search of a scope alone, with nothing typed", 
 				edit: () => {},
 			},
 			filters: {
-				find: () => [],
 				values: () => [],
 				tags: () => [],
 				keys: () => [],

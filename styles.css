@@ -1603,8 +1603,6 @@
 	color: var(--text-muted);
 }
 
-/* The "or" between an either-or chip's choices. */
-
 /* Under a misspelt key, while its fix is offered: placed under the text, which does not move. */
 .jet-ghostbox.is-fix {
 	position: absolute;
@@ -1612,14 +1610,6 @@
 	height: 0;
 	border-bottom: 2px dotted var(--text-error);
 	pointer-events: none;
-}
-
-.jet-ban code {
-	font-size: 12px;
-	padding: 0 4px;
-	border-radius: 3px;
-	background: var(--background-modifier-hover);
-	color: var(--text-accent);
 }
 
 .jet-row.is-dim {

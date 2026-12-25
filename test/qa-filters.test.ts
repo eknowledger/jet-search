@@ -6,11 +6,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, Menu, type Scope, TFile } from "obsidian";
 import { normalizeData } from "../src/data";
 import { findFix } from "../src/filters/complete";
-import { type FilterFacts, findFilters, passes } from "../src/filters/filter";
+import { type Filter, type FilterFacts, findFilters, passes } from "../src/filters/filter";
 import { FilterSets } from "../src/filters/sets";
 import { JetHost } from "../src/host";
 import type { Feeder } from "../src/index/feeder";
-import { type Entry, JetModal, type ModalHost, type ScopeView, sortEntries, type Typed } from "../src/modal/jet-modal";
+import { type Entry, JetModal, type ModalHost, type ScopeView, sortEntries } from "../src/modal/jet-modal";
+import { readSearch } from "../src/query/read";
 import { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
 import { edit } from "./box";
@@ -55,15 +56,20 @@ const realHost = (app: App) => {
 	return { host, sets, data };
 };
 
-const COBALT: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 };
-const typed = (text: string): Typed => {
-	const m = /^(cobalt)(\s+(\S.*))?$/i.exec(text);
-	if (!m) return {};
-	return m[3] ? { suggest: { scope: COBALT, others: [], name: m[1] ?? "", rest: m[3], at: 0 } } : { hint: COBALT };
+/** The filters the box reads in `text`, with the host's reader, as the host resolves them. */
+const boxFilters = (host: JetHost, text: string): Filter[] => {
+	const f = host.filters;
+	const ctx = f?.reader?.();
+	if (!f || !ctx) return [];
+	return readSearch(text, ctx).tokens.flatMap((t) =>
+		t.t === "piece" && t.finished && t.read.t === "filter" ? [f.resolve?.(t.read.filter) ?? t.read.filter] : [],
+	);
 };
+
+const COBALT: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 };
 const known = (k: string) => ["status", "type"].includes(k.toLowerCase());
 
-/** A modal host; `filters` defaults to findFilters over status/type with a real findFix. */
+/** A modal host; `filters` defaults to the keys status and type, with a real findFix. */
 const fakeHost = (filters?: ModalHost["filters"]) => {
 	const lists: Array<[string, string | undefined, string[]]> = [];
 	const host: ModalHost = {
@@ -84,12 +90,10 @@ const fakeHost = (filters?: ModalHost["filters"]) => {
 		insertLink: () => {},
 		create: () => {},
 		scopes: {
-			typed,
 			card: () => ({ name: "", kind: "", mode: "", rules: [], total: 0, aliases: [] }),
 			edit: () => {},
 		},
 		filters: filters ?? {
-			find: (t) => findFilters(t, known),
 			values: () => [["draft", 5]],
 			tags: () => [["#cobalt", 34]],
 			keys: () => [
@@ -205,17 +209,16 @@ describe("QA: typing filters in the box", () => {
 		const c = host.filters?.complete("path:Dai", 8);
 		const insert = c?.items[0]?.insert ?? "";
 		expect(insert).toBe('path:"Daily Notes" ');
-		const [found] = host.filters?.find(insert) ?? [];
-		expect(found?.filter).toEqual({ kind: "path", prefix: "Daily Notes" });
-		expect(found && [...sets.notes(found.filter)]).toEqual(["Daily Notes/2026-10-01.md"]);
+		const [found] = boxFilters(host, insert);
+		expect(found).toEqual({ kind: "path", prefix: "Daily Notes" });
+		expect(found && [...sets.notes(found)]).toEqual(["Daily Notes/2026-10-01.md"]);
 	});
 
 	it("a remembered search with a folder that has a space gives the same folder back, as written", () => {
 		const app = vault([{ path: "Daily Notes/a.md" }]);
 		const { host, data } = realHost(app);
 		host.closed('plan path:"Daily Notes"', true, undefined, [{ kind: "path", prefix: "Daily Notes" }]);
-		const again = host.filters?.find(data.searches[0] ?? "") ?? [];
-		expect(again.map((x) => x.filter)).toContainEqual({ kind: "path", prefix: "Daily Notes" });
+		expect(boxFilters(host, data.searches[0] ?? "")).toContainEqual({ kind: "path", prefix: "Daily Notes" });
 	});
 
 	it('links:"My Note" links to My Note (quotes are not part of the name)', () => {
@@ -249,9 +252,9 @@ describe("QA: typing filters in the box", () => {
 			{ path: "nested.md", fm: { tags: ["work/client"] } },
 		]);
 		const { host, sets } = realHost(app);
-		const [found] = host.filters?.find("tags:work ") ?? [];
+		const [found] = boxFilters(host, "tags:work ");
 		expect(found).toBeDefined();
-		expect(found && [...sets.notes(found.filter)].sort()).toEqual(["fm.md", "inline.md", "nested.md"]);
+		expect(found && [...sets.notes(found)].sort()).toEqual(["fm.md", "inline.md", "nested.md"]);
 	});
 });
 
@@ -460,8 +463,7 @@ describe("QA: the filters bar", () => {
 	it("a remembered search keeps Title only, as written in the box", () => {
 		const { host, data } = realHost(vault([{ path: "a.md" }]));
 		host.closed("budget title:only", true, undefined, [{ kind: "title" }]);
-		const again = host.filters?.find(data.searches[0] ?? "") ?? [];
-		expect(again.map((x) => x.filter.kind)).toContain("title");
+		expect(boxFilters(host, data.searches[0] ?? "").map((f) => f.kind)).toContain("title");
 	});
 });
 

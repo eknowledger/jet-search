@@ -47,7 +47,6 @@ describe("the search box kept between openings", () => {
 	it("is given the same reader by each opening of one host, so an opening reads nothing again", () => {
 		const one = host();
 		one.h.filters = {
-			find: () => [],
 			values: () => [],
 			tags: () => [],
 			keys: () => [["status", 3]],

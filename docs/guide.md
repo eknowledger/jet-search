@@ -123,8 +123,12 @@ line under the box reads the whole search: `(#garden or #home) compost` is *Only
 - `or` or `and` with nothing after it yet is left out while you type; inside quotes it is a word.
 - A `(` still open reads to the end of the search while you type. A `)` that closes no `(` is said on the line
   under the box and left out: the rest is searched as it reads.
-- The *Either A or B* chip is gone: the joiners stay in the text as you typed them, so a search reads the same
-  typed, pasted or chosen again from the recent searches. Scopes join as filters do (see
+- A search Jet cannot run as written is said in the list instead, never run as something else: more than 32
+  words and choices at once (*Too many choices to search at once*), or a left-out word or `title:only` inside
+  either side of an `or` (`(invoice or -draft)`, `(invoice -draft) or receipt`). Put the left-out word or
+  `title:only` beside the brackets.
+- The joiners stay in the text as you typed them, so a search reads the same typed, pasted or chosen again
+  from the recent searches. Scopes join as filters do (see
   [Several scopes in one search](#several-scopes-in-one-search)).
 
 ### Headings and tags count more
@@ -178,9 +182,9 @@ and quotes typed around a name never make it a phrase.
 - **Ctrl / ⌘ + Z** undoes a run of typing at a time, or of **Backspace**, as a text field does; a pause or a
   caret move starts the next. Each change Jet writes is a step of its own: a value taken from the list, a fix,
   the bar, a chip's ×, Clear, a recent search, **Tab** on a scope's name.
-- Copying gives the text as written (`edited:past 3 weeks`), so pasting makes the same chips.
+- Copying or cutting gives the text as written (`edited:past 3 weeks`), so pasting makes the same chips.
 - **Enter** finishes the filter you are typing, then opens the first result of the search with it (with the
-  value list open, it takes the value, as before).
+  value list open, it takes the value).
 
 ![Backspace selects a chip, again turns it back into its text](media/chip-keys.webp)
 
@@ -190,10 +194,10 @@ included (`-cherokee`; in words, *without cherokee*), then *ranked by* the words
 what a key would do: **Tab** fixes a date or a key, writes the brackets for
 an `or` between words, makes the scope names in the text scopes (*Tab in Atlas or Amber Studio*), or moves to
 the next scope of a shared name (*Tab Only Photography (Areas)*); **Backspace** keeps a selected Auto scope as a
-word; **Shift Shift** goes back to the scope you widened from. Settings → Results → Filters → *Search box readout* picks how it says it: **Icons** (the
-default, the chips' own icons), **Text** (in words, and the chips with them), or **None** (no reading; the
-key on the right stays). With nothing to say, the line is the window's own colour and keeps its height, so the
-list never moves.
+word; **Shift Shift** goes back to the scope you widened from. Settings → Results → Filters → *Search box
+readout* picks how it says it: **Icons** (the default, the chips' own icons), **Text** (in words, and the chips
+with them), or **None** (no reading; the key on the right stays). With nothing to say, the line is the
+window's own colour and keeps its height, so the list never moves.
 
 ![The line under the box](media/readout.webp)
 
@@ -222,8 +226,8 @@ A date whose words may still go on (`past `, `between 14 Jan `) waits for the re
 cannot read is underlined in red once it is finished, and the line says so; meanwhile it is searched as plain
 text, as a value that reads as no filter always is.
 When it is close to a form that reads, the line under the box offers it and **Tab** writes it: `past 2024`
-becomes `after 2024`, `from 2024` `since 2024`, `until 2024` `up to 2024`, `older than 3 months`
-`over 3 months ago`, `in 2025` `2025`.
+becomes `after 2024`, `from 2024` `since 2024`, `until 2024` or `till 2024` `up to 2024`, `older than 3
+months` `over 3 months ago`, `newer than 3 months` `past 3 months`, `in 2025` `2025`.
 
 ### Autocomplete keys and values
 Type a key and a colon: Jet lists its values, with how many notes have each. ↓ and **Tab** take one.
@@ -673,7 +677,7 @@ With nothing typed and a scope on, it says which notes are listed. Several scope
 ![The search: how each word was read](media/explain-search.webp)
 
 ### A note I expected
-Type the name of a note that is missing, and pick it. Jet says why it is not listed: here, that it has *half* and *marathon* but not *shoes*.
+Type the name of a note that is missing, and pick it. Jet says why it is not listed: here, that it has *half* and *marathon* but not *shoes*. While files are searched too, the tab reads *A file I expected*.
 
 ![A note I expected: why it is left out](media/explain-expected.webp)
 

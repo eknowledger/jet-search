@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App, type Scope as KeyScope } from "obsidian";
 import { normalizeData } from "../src/data";
 import { findFix } from "../src/filters/complete";
-import { findFilters } from "../src/filters/filter";
 import { FilterSets } from "../src/filters/sets";
 import { type HostScopes, JetHost } from "../src/host";
 import { JetModal, type ModalHost, type ScopeView } from "../src/modal/jet-modal";
@@ -192,7 +191,6 @@ describe("QA: scopes typed in the search box", () => {
 				edit: () => {},
 			},
 			filters: {
-				find: (t) => findFilters(t, known),
 				values: () => [],
 				tags: () => [],
 				keys: () => [["status", 9]],

@@ -1,19 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App, type Scope } from "obsidian";
-import { type Filter, findFilters } from "../src/filters/filter";
-import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
+import type { Filter } from "../src/filters/filter";
+import { type Entry, JetModal, type ModalHost, type ScopeView } from "../src/modal/jet-modal";
 import { edit } from "./box";
 
 const PROJECTS: ScopeView = { id: "projects", name: "Projects", kind: "", members: 34 };
-/** "Projects" anywhere in the text is a scope's name. */
-const typed = (text: string): Typed => {
-	const at = text.search(/\bprojects\b/i);
-	if (at < 0) return {};
-	const rest = `${text.slice(0, at)} ${text.slice(at + 8)}`.replace(/\s+/g, " ").trim();
-	return rest
-		? { suggest: { scope: PROJECTS, others: [], name: text.slice(at, at + 8), rest, at } }
-		: { hint: PROJECTS };
-};
 const known = (k: string): boolean => ["status", "type"].includes(k.toLowerCase());
 
 const fakeHost = (over: Partial<ModalHost> = {}) => {
@@ -43,12 +34,10 @@ const fakeHost = (over: Partial<ModalHost> = {}) => {
 		previewOn: () => false,
 		setPreviewOn: () => {},
 		scopes: {
-			typed,
 			card: () => ({ name: "", kind: "", mode: "", rules: [], total: 0, aliases: [] }),
 			edit: () => {},
 		},
 		filters: {
-			find: (t) => findFilters(t, known),
 			values: () => [],
 			tags: () => [["#garden", 3]],
 			keys: () => [],

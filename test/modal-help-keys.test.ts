@@ -28,7 +28,6 @@ const rig = (over: Partial<ModalHost> = {}): ModalHost => ({
 const listing = (over: Partial<ModalHost> = {}): ModalHost =>
 	rig({
 		filters: {
-			find: () => [],
 			values: () => [],
 			tags: () => [],
 			keys: () => [],

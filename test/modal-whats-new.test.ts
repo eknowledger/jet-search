@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "obsidian";
 import type { View } from "../src/explain/view";
-import { findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import { edit } from "./box";
 
@@ -172,12 +171,10 @@ describe("What's new: the row at the top of Jet's list", () => {
 	});
 
 	it("lets go when a filter chip is chosen with ⌫, so Esc and the footer are the chip's", () => {
-		const known = (k: string) => k.toLowerCase() === "status";
 		const { host } = fakeHost();
 		const m = new JetModal(new App() as never, {
 			...host,
 			filters: {
-				find: (t) => findFilters(t, known),
 				values: () => [],
 				tags: () => [],
 				keys: () => [["status", 9]],

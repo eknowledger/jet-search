@@ -1,7 +1,7 @@
 import { undo } from "@codemirror/commands";
 import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
-import { type Filter, findFilters } from "../src/filters/filter";
+import type { Filter } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, type ScopeView } from "../src/modal/jet-modal";
 import { readerContext } from "../src/query/read";
 import { edit, moveCaret } from "./box";
@@ -47,7 +47,6 @@ const fakeHost = () => {
 			edit: () => {},
 		},
 		filters: {
-			find: (t) => findFilters(t, known),
 			known,
 			reader: () => reader,
 			values: () => [
@@ -350,6 +349,59 @@ describe("filters as chips", () => {
 		m.close();
 		// Closed, it no longer listens.
 		window.dispatchEvent(new Event("blur"));
+	});
+
+	it("a search with more words and choices than the engine holds is said, and never run", () => {
+		const { host, lists } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "kitchen ");
+		const asked = lists.length;
+		const many = Array.from({ length: 33 }, (_, i) => `w${i}x`).join(" or ");
+		type(m, `(${many}) `);
+		expect(lists.length).toBe(asked);
+		expect($(".jet-notice .jet-nt")?.textContent).toBe("Too many choices to search at once");
+		expect(document.querySelectorAll(".jet-row")).toHaveLength(0);
+		// Fewer choices run.
+		type(m, `(${Array.from({ length: 30 }, (_, i) => `w${i}x`).join(" or ")}) `);
+		expect(lists.length).toBe(asked + 1);
+		expect($(".jet-notice")).toBeNull();
+	});
+
+	it("the value list, ⌘K and the explain pane leave the piece being typed as it is", async () => {
+		const { host, lists } = fakeHost();
+		host.actions = () => [{ id: "open", label: "Open", icon: "file" }];
+		host.act = () => true;
+		host.explain = {
+			run: () => Promise.resolve({ search: { head: "", notes: [] }, note: null, lines: () => [] }) as never,
+			find: () => [],
+			keep: () => {},
+		};
+		const fl = host.filters;
+		if (!fl) throw new Error("no filters");
+		fl.complete = (text, caret) => {
+			const at = text.lastIndexOf("status:");
+			return at < 0
+				? null
+				: { from: at + 7, to: caret, title: "status", items: [{ label: "draft", insert: "draft " }] };
+		};
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "world status:dr");
+		expect(document.querySelector(".jet-ac")).not.toBeNull();
+		const asked = lists.length;
+		const typing = () => m.box.read?.tokens.some((t) => t.t === "piece" && !t.finished);
+		expect(typing()).toBe(true);
+		press(m, "k", ["Mod"]);
+		expect(document.querySelector(".jet-act")).not.toBeNull();
+		expect(typing()).toBe(true);
+		press(m, "Escape");
+		press(m, "e", ["Mod", "Shift"]);
+		await new Promise((r) => setTimeout(r, 0));
+		expect(document.querySelector(".jet-modal")?.classList.contains("is-explaining")).toBe(true);
+		expect(typing()).toBe(true);
+		expect(chips()).toEqual([]);
+		expect(lists.length).toBe(asked);
 	});
 
 	it("the line under the box says how the search reads, in the style the setting picks", () => {

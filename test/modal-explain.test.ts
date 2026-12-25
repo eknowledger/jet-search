@@ -86,7 +86,6 @@ const scoped = (over: Partial<ModalHost> = {}) =>
 			edit: () => {},
 		},
 		filters: {
-			find: () => [],
 			values: () => [],
 			tags: () => [],
 			keys: () => [],

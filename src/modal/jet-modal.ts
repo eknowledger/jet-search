@@ -1,5 +1,5 @@
 import { type App, Menu, Modal, Platform, setIcon } from "obsidian";
-import { choiceFilters, type Filter, filterText, type Found } from "../filters/filter";
+import { choiceFilters, type Filter, filterText } from "../filters/filter";
 import { type Piece, pieceAt } from "../filters/complete";
 import { isLongSearch, isQuestion } from "../meaning/question";
 import { typingWord } from "../engine/query";
@@ -194,7 +194,7 @@ export type FileInfo = {
 	size?: number;
 };
 
-/** A scope as the modal shows it: its chip, banner and hints. */
+/** A scope as the modal shows it: its chip, the In menu and the scopes row. */
 export type ScopeView = { id: string; name: string; kind: string; members: number };
 
 /** The chip's card: its rules with counts. */
@@ -452,8 +452,6 @@ export type ModalHost = {
 	};
 	/** Filters typed in the box or picked in the bar; absent: no filters. */
 	filters?: {
-		/** The filters in the text (links resolved), where each is and whether it is finished. */
-		find(text: string): Found[];
 		/** A property's values with their note counts, inside the scope and filters (most first). */
 		values(key: string, scope?: Where, filters?: readonly Filter[]): Array<[value: string, notes: number]>;
 		tags(scope?: Where, filters?: readonly Filter[]): Array<[tag: string, notes: number]>;
@@ -781,7 +779,7 @@ export class JetModal extends Modal {
 					pinned: (i) => this.entries[i]?.type === "files",
 				})
 			: null;
-		// The banner sits above the rows while a scope is suggested; detached otherwise.
+		// The banner sits above the rows while a search went by meaning by itself; detached otherwise.
 		this.bannerEl = this.listEl.createDiv({ cls: "jet-ban" });
 		this.bannerEl.remove();
 		this.preview = new Preview(app, body, (a, p) => this.act(a, p), {

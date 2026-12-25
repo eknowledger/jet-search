@@ -99,7 +99,6 @@ const GARDEN_READER = readerContext({
 	scopeJoin: "any",
 });
 const gardenFilters: NonNullable<ModalHost["filters"]> = {
-	find: () => [],
 	values: () => [],
 	tags: () => [],
 	keys: () => [],
@@ -563,7 +562,6 @@ describe("QA2 modal: the clear × button, Esc and the footer", () => {
 				list: (_t, paint) => paint([{ type: "header", label: "Results", count: 1 }, item("a.md")]),
 				restore: () => ({ filters: "edited:7d" }),
 				filters: {
-					find: () => [],
 					values: () => [],
 					tags: () => [],
 					keys: () => [],
@@ -674,7 +672,6 @@ describe("QA2 modal: the autocomplete list", () => {
 			new App() as never,
 			baseHost({
 				filters: {
-					find: () => [],
 					values: () => [],
 					tags: () => [],
 					keys: () => [],
