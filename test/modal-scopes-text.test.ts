@@ -305,6 +305,20 @@ describe("⌫ on a scope's chip", () => {
 		expect(chips()).toEqual([]);
 	});
 
+	it("chosen with ⌫, it takes the keys from the What's new row, so Esc and the footer are the chip's", () => {
+		const { host } = scopeHost();
+		const wn = { version: "Jet 0.10", line: "Pins and 5 more" };
+		const m = opened({ ...host, whatsNewRow: () => wn, whatsNew: () => {} });
+		edit(m, "in:Atlas ");
+		layOut(m);
+		press(m, "ArrowUp");
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(true);
+		press(m, "Backspace");
+		expect($(".jet-ichip.is-selected")?.getAttribute("aria-label")).toBe("in Atlas");
+		expect($(".jet-wnr")?.hasClass("is-selected")).toBe(false);
+		expect($(".jet-ft")?.textContent ?? "").not.toContain("What's new");
+	});
+
 	it("⌫ ⌫ keeps an Auto scope's name as a word, one undo step; the line says so first", () => {
 		const { host, lists, hints } = scopeHost();
 		const m = opened(host);
