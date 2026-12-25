@@ -250,6 +250,8 @@ export class Preview {
 		prop("size", size >= 1e6 ? `${(size / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1e3))} KB`);
 		prop("edited", new Date(file.stat.mtime).toLocaleDateString());
 		const pages = f.units.filter((u) => u.n > 0);
+		// Found by its name (or properties) alone; a file listed by filters alone, no word typed, has no unit at all.
+		const named = f.units.some((u) => u.n === 0);
 		const token = this.token;
 		const draw = (n: number): void => {
 			// A PDF's page drawn above the text: its first when only the name matched.
@@ -282,7 +284,7 @@ export class Preview {
 			if (!u) {
 				fresh.createDiv({
 					cls: "fx-pin",
-					text: page === 0 && !pages.length ? "Its name matched; no page holds the words." : "",
+					text: page === 0 && !pages.length && named ? "Its name matched; no page holds the words." : "",
 				});
 			} else {
 				const box = fresh.createDiv({ cls: "fx-page" });
@@ -320,7 +322,7 @@ export class Preview {
 			this.replaceBody(fresh);
 			this.ticksEl.empty();
 			const label = u ? u.label || `page ${u.n}` : "";
-			const hit = u ? ` · hit ${at + 1} of ${pages.length}` : page === 0 ? "name only" : "";
+			const hit = u ? ` · hit ${at + 1} of ${pages.length}` : page === 0 && named ? "name only" : "";
 			setFull(this.countEl, u ? `${shortLabel(label)}${hit}` : hit, `${label}${hit}`);
 		};
 		draw(page > 0 ? page : (pages[0]?.n ?? 0));
