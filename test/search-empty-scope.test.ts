@@ -358,6 +358,12 @@ describe("the window, typed, pasted and recalled", () => {
 		mode: "suggest",
 		source: "manual",
 	});
+	/** The windows opened and not yet closed: a pass closes its own, so none of its timers reach the next. */
+	const windows: JetModal[] = [];
+	const shut = () => {
+		for (const w of windows.splice(0)) w.close();
+		document.body.replaceChildren();
+	};
 	/** `recall`: a recent search, as the window remembers it: the box's text as written. */
 	const open = (recall?: string) => {
 		const { s } = setup();
@@ -392,6 +398,7 @@ describe("the window, typed, pasted and recalled", () => {
 		if (recall) host.closed(recall, true);
 		const m = new JetModal(new App() as never, host, "");
 		m.open();
+		windows.push(m);
 		return { m, data };
 	};
 	const put = (m: JetModal, text: string) => {
@@ -429,12 +436,12 @@ describe("the window, typed, pasted and recalled", () => {
 			}
 			await settle();
 			out.push({ how, ...drawn(), list: document.querySelector(".jet-list")?.textContent ?? "" });
-			document.body.replaceChildren();
+			shut();
 		}
 		return out;
 	};
 	afterEach(() => {
-		document.body.replaceChildren();
+		shut();
 		asked = 0;
 		DELETED.clear();
 	});
@@ -466,7 +473,7 @@ describe("the window, typed, pasted and recalled", () => {
 			press(m, "Backspace");
 			await settle();
 			expect([how, drawn().title]).toEqual([how, "No results for “zebra” in Atlas"]);
-			document.body.replaceChildren();
+			shut();
 			DELETED.clear();
 		}
 	});
@@ -484,7 +491,7 @@ describe("the window, typed, pasted and recalled", () => {
 				asked > 0,
 				document.querySelector(".jet-modal")?.classList.contains("is-explaining"),
 			]).toEqual([text, true, true]);
-			document.body.replaceChildren();
+			shut();
 			asked = 0;
 		}
 	});
