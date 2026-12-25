@@ -58,12 +58,65 @@ describe("the tip for the syntax at the caret", () => {
 		expect(at("https://exam|ple.com")).toBeNull();
 	});
 
-	it("dates: a time back, and a day before or after", () => {
+	it("dates: a time back, and a day before or after, as the chip says them", () => {
 		expect(shown(at("edited:3|d"))).toBe("<edited:>3d · notes edited in the *past 3 days*");
-		expect(shown(at("created:1|d"))).toBe("<created:>1d · notes made *today*");
+		expect(shown(at("edited:7|d"))).toBe("<edited:>7d · notes edited in the *past 7 days*");
+		expect(shown(at("created:1|d"))).toBe("<created:>1d · notes made in the *past day*");
 		expect(shown(at("edited:|"))).toBe("<edited:> · notes edited lately: d day, w week, m month, y year");
-		expect(shown(at("date>2026-03|-14"))).toBe("<date>>2026-03-14 · notes dated after *2026-03-14*");
-		expect(shown(at("date<|"))).toBe("<date<> · notes dated before a day: date<2026-01-01");
+		expect(shown(at("date>2026-03|-14"))).toBe("<date>>2026-03-14 · notes made *after 14 Mar 2026*");
+		expect(shown(at("date<|"))).toBe("<date<> · notes made before a day: date<2026-01-01");
+	});
+
+	it("dates: every form the box reads, in the chip's words", () => {
+		for (const [marked, tip] of [
+			["edited:20|25", "<edited:>2025 · notes edited in *2025*"],
+			["edited:2026-0|3", "<edited:>2026-03 · notes edited in *Mar 2026*"],
+			["edited:2026-03-1|4", "<edited:>2026-03-14 · notes edited on *14 Mar 2026*"],
+			["created:yester|day", "<created:>yesterday · notes made *yesterday*"],
+			["Created:tod|ay", "<Created:>today · notes made *today*"],
+			["edited:la|st week", "<edited:>last week · notes edited *last week*"],
+			["edited:5|w", "<edited:>5w · notes edited in the *past 5 weeks*"],
+			["edited:a| week ago", "<edited:>a week ago · notes edited in the *past week*"],
+			["edited:pa|st 3 weeks", "<edited:>past 3 weeks · notes edited in the *past 3 weeks*"],
+			["edited:ov|er 3 months ago", "<edited:>over 3 months ago · notes edited *over 3 months ago*"],
+			["edited:<|3m", "<edited:><3m · notes edited *over 3 months ago*"],
+			["edited:bef|ore 2026-03", "<edited:>before 2026-03 · notes edited *before Mar 2026*"],
+			["edited:>2026-0|1", "<edited:>>2026-01 · notes edited *after Jan 2026*"],
+			["created:sin|ce Jan 2026", "<created:>since Jan 2026 · notes made *since Jan 2026*"],
+			["edited:up| to 2026-03", "<edited:>up to 2026-03 · notes edited *up to Mar 2026*"],
+			["edited:2026-01..2026-0|3", "<edited:>2026-01..2026-03 · notes edited *Jan – Mar 2026*"],
+			[
+				"edited:betw|een 14 Jan 2025 and 3 Mar 2026",
+				"<edited:>between 14 Jan 2025 and 3 Mar 2026 · notes edited *14 Jan 2025 – 3 Mar 2026*",
+			],
+			["date<20|26", "<date<>2026 · notes made *before 2026*"],
+			["date:pa|st 3 weeks", "<date:>past 3 weeks · notes made in the *past 3 weeks*"],
+			["edited:| past 3 weeks", "<edited:> past 3 weeks · notes edited in the *past 3 weeks*"],
+		])
+			expect(shown(at(marked as string)), marked).toBe(tip);
+	});
+
+	it("dates: the tip covers the date's words, and no word after it", () => {
+		expect(at("kitchen edited:pa|st 3 weeks tiles")).toMatchObject({ from: 8, to: 27 });
+		expect(shown(at("edited:20|25 kitchen"))).toBe("<edited:>2025 · notes edited in *2025*");
+		expect(at("edited:2025 kitch|en")).toBeNull();
+		expect(shown(at("edited:pa|st 3 weeks #home"))).toBe(
+			"<edited:>past 3 weeks · notes edited in the *past 3 weeks*",
+		);
+	});
+
+	it("dates: a value still being typed, or one that is no date, has the key's own tip", () => {
+		const lately = "notes edited lately: d day, w week, m month, y year";
+		expect(shown(at("edited:past|"))).toBe(`<edited:>past · ${lately}`);
+		expect(shown(at("edited:past| "))).toBe(`<edited:>past · ${lately}`);
+		expect(shown(at("edited:3|"))).toBe(`<edited:>3 · ${lately}`);
+		expect(shown(at("edited:0|d"))).toBe(`<edited:>0d · ${lately}`);
+		expect(shown(at("created:kitch|en"))).toBe(
+			"<created:>kitchen · notes made lately: d day, w week, m month, y year",
+		);
+		expect(shown(at("date>|"))).toBe("<date>> · notes made after a day: date>2026-03-14");
+		// `date:` with no date's words after it is a property's value, when your notes have the key.
+		expect(at("date:kitch|en")).toBeNull();
 	});
 
 	it("no tip on a plain word, or with nothing typed", () => {

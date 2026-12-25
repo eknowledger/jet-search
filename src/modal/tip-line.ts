@@ -1,7 +1,7 @@
 import { setIcon } from "obsidian";
 import type { Piece } from "../filters/complete";
 import type { KeyAction } from "../keys/keymap";
-import { mayTip, type Tip, tipAt } from "../help/tip";
+import { mayTip, readsOn, type Tip, tipAt } from "../help/tip";
 import { WhenDrawn } from "./when-drawn";
 
 /** What the line needs of the window. */
@@ -204,7 +204,9 @@ export class TipLine {
 		}
 		const scopeOp = this.io.scopeOp();
 		const { at, text } = a;
-		const key = `${at.from}\u0000${at.piece}\u0000${scopeOp ? scopeOp.join(":") : ""}\u0000${text.includes('"') ? text : ""}`;
+		// A phrase's tip depends on the whole text, a date's on the words after its piece.
+		const more = text.includes('"') ? text : readsOn(at.piece) ? text.slice(at.to) : "";
+		const key = `${at.from}\u0000${at.piece}\u0000${scopeOp ? scopeOp.join(":") : ""}\u0000${more}`;
 		if (key === this.last) return;
 		this.last = key;
 		const tip = tipAt(text, a.caret, { known: this.io.known, scopeOp }, at);
