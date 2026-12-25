@@ -184,6 +184,7 @@ export class JetHost implements ModalHost {
 				inScope: scoped ? this.within(r.scope) : null,
 				narrowed: sets.length ? this.within(r.scope, sets) : null,
 				either: wireChips(r.filters.filter(hasWords), (f) => this.filterSets?.notes(f) ?? new Set<string>()),
+				...(this.filesSearch ? { lists: this.filesSearch.lists(r.filters, r.scope) } : {}),
 			});
 		};
 		const fs = this.filesSearch;

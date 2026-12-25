@@ -117,6 +117,21 @@ describe("a file filter alone in the window", () => {
 		});
 	});
 
+	it("Explain's search says the files the filter keeps are listed, not the notes", async () => {
+		const { host } = setup();
+		await listed(host, [KIND_PDF]);
+		const r = await host.explain?.run({
+			text: "",
+			filters: [KIND_PDF],
+			mode: "words",
+			sort: "best",
+			path: null,
+			name: "",
+			shown: null,
+		});
+		expect(r?.search.head).toBe("No word typed: the files this filter keeps are listed.");
+	});
+
 	it("Explain names the order chosen for a file listed in it", async () => {
 		const { host } = setup();
 		await listed(host, [KIND_PDF]);

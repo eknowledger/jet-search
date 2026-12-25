@@ -64,6 +64,8 @@ export type Context = {
 	/** The filters, each as it is said (the title-only switch is not one of them). */
 	filterItems: FilterWords[];
 	titleOnly: boolean;
+	/** What the search lists, notes and files, with Search files on (absent: notes only). */
+	lists?: { notes: boolean; files: boolean };
 	/** The order, as the window names it ("Best match"). */
 	sort: string;
 	/** The window lists by relevance (else by the sort above, and a rank is still the relevance rank). */
@@ -255,6 +257,9 @@ const factorRows = (x: WordsExplanation): Cell[][] => {
 	return rows;
 };
 
+/** What the search lists: "notes", "files", or "notes and files". */
+const listedKinds = (c: Context): string => (!c.lists?.files ? "notes" : c.lists.notes ? "notes and files" : "files");
+
 const base = (c: Context, n: Namer): Pick<View, "tables" | "notes" | "setup"> => ({
 	tables: [],
 	notes: [],
@@ -276,9 +281,10 @@ const emptyBox = (c: Context, n: Namer): View => {
 		out.detail = "The ones you opened last come first, then the ones edited last.";
 		return out;
 	}
+	const what = listedKinds(c);
 	out.head = c.scoped
-		? `No word typed: the notes ${scope} that ${keep} are listed.`
-		: `No word typed: the notes ${keep} are listed.`;
+		? `No word typed: the ${what} ${scope} that ${keep} are listed.`
+		: `No word typed: the ${what} ${keep} are listed.`;
 	out.detail = c.byRelevance
 		? "With no word to rank by, the ones edited last come first."
 		: `In the order you chose: ${c.sort}.`;
@@ -368,7 +374,7 @@ export const searchView = (c: Context, r: WordsExplanation | MeaningExplanation,
 	});
 	if (r.excluded.length) out.notes.push(`Notes with ${list(r.excluded.map((w) => `-${n.word(w)}`))} are left out.`);
 	if (c.titleOnly)
-		out.notes.push("Title only is on: only note names are searched, so the text of notes is not looked at.");
+		out.notes.push(`${titleOnlyHead(c).slice(0, -1)}, so the text of ${listedKinds(c)} is not looked at.`);
 	return out;
 };
 
@@ -502,16 +508,21 @@ const listedRank = (out: View, nc: NoteContext, n: Namer): View => {
 	return out;
 };
 
-const TITLE_ONLY = "Title only is on: only note names are searched.";
-const TITLE_ONLY_DETAIL =
-	"Jet looks at the names of notes, not their text, so there is no reading of the text to explain. Turn Title only off to see how the text is read.";
+/** What Title only searches: the names of the notes, files, or both the search lists. */
+const titleOnlyHead = (c: Context): string => {
+	const what = listedKinds(c);
+	const names = what === "notes" ? "note names" : what === "files" ? "file names" : "the names of notes and files";
+	return `Title only is on: only ${names} are searched.`;
+};
+const titleOnlyDetail = (c: Context): string =>
+	`Jet looks at the names of ${listedKinds(c)}, not their text, so there is no reading of the text to explain. Turn Title only off to see how the text is read.`;
 
 /** A Title only search: the text index is not asked, so the answer says that, and what the main thread knows still holds. */
 export const titleOnlyView = (c: Context, nc: NoteContext | null, n: Namer = realNames): View => {
 	const out: View = {
 		tone: "warn",
-		head: TITLE_ONLY,
-		detail: TITLE_ONLY_DETAIL,
+		head: titleOnlyHead(c),
+		detail: titleOnlyDetail(c),
 		...base(c, n),
 		tables: [],
 		notes: [],

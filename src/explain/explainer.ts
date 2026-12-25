@@ -61,6 +61,8 @@ export type ExplainRequest = {
 	narrowed: ReadonlySet<string> | null;
 	/** The either-or chips as the search sent them to the worker. */
 	either?: EitherWire;
+	/** What the search lists, notes and files, with Search files on (absent: notes only). */
+	lists?: { notes: boolean; files: boolean };
 };
 
 export type Explained = {
@@ -148,6 +150,7 @@ export class Explainer {
 			filters: req.filters.length,
 			filterItems: req.filters.filter((f) => f.kind !== "title").map(filterWords),
 			titleOnly: req.filters.some((f) => f.kind === "title"),
+			...(req.lists ? { lists: req.lists } : {}),
 			sort: req.sort,
 			byRelevance: req.byRelevance,
 			limit: LIMIT,

@@ -215,11 +215,16 @@ export class FilesSearch {
 
 	/** Whether this search shows files at all (Files on, and the filters and scope allow them). */
 	applies(filters: readonly Filter[], scope?: Where): boolean {
-		return (
-			this.d.api.on() &&
-			wantsOf(filters, this.d.scopeFolders(scope), this.d.now(), whereAll(scope), 0, (ids) => this.foldersOf(ids))
-				.files
+		return this.lists(filters, scope).files;
+	}
+
+	/** What this search lists: notes, and files when Files is on and the filters and scope allow them. */
+	lists(filters: readonly Filter[], scope?: Where): { notes: boolean; files: boolean } {
+		if (!this.d.api.on()) return { notes: true, files: false };
+		const w = wantsOf(filters, this.d.scopeFolders(scope), this.d.now(), whereAll(scope), 0, (ids) =>
+			this.foldersOf(ids),
 		);
+		return { notes: w.notes, files: w.files };
 	}
 
 	/** The window closed, or its box was emptied: nothing is drawn for it any more, nothing of it kept. */
