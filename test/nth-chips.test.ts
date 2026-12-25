@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { readerContext } from "../src/query/read";
 import { App, type Modifier, TFile } from "obsidian";
 import { normalizeData } from "../src/data";
-import { type Filter, findFilters } from "../src/filters/filter";
+import type { Filter } from "../src/filters/filter";
 import { FilterSets } from "../src/filters/sets";
 import { type HostScopes, JetHost } from "../src/host";
 import { keyMap } from "../src/keys/keymap";
@@ -87,7 +87,6 @@ const eitherHost = (nth: Modifier | null) => {
 		setPreviewOn: () => {},
 		keys: () => ({ map: keyMap(), tap: null, nth }),
 		filters: {
-			find: (t) => findFilters(t, () => false),
 			values: () => [],
 			tags: () => [],
 			keys: () => [],
@@ -291,7 +290,6 @@ describe("the footer with Explain for scopes alone", () => {
 				edit: () => {},
 			},
 			filters: {
-				find: () => [],
 				values: () => [],
 				tags: () => [],
 				keys: () => [],

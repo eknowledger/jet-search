@@ -111,7 +111,6 @@ export const scopeHost = (o: ScopeHostOptions = {}) => {
 			another: () => settings.another,
 		},
 		filters: {
-			find: () => [],
 			values: () => [],
 			tags: () => [],
 			keys: () => [...KEYS].map((k) => [k, 3]),

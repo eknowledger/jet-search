@@ -1,7 +1,7 @@
 import { undo } from "@codemirror/commands";
 import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
-import { type Filter, findFilters } from "../src/filters/filter";
+import type { Filter } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, type ScopeView } from "../src/modal/jet-modal";
 import { readerContext } from "../src/query/read";
 import { edit, moveCaret } from "./box";
@@ -47,7 +47,6 @@ const fakeHost = () => {
 			edit: () => {},
 		},
 		filters: {
-			find: (t) => findFilters(t, known),
 			known,
 			reader: () => reader,
 			values: () => [

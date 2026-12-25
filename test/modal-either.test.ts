@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App, type Scope } from "obsidian";
-import { type Filter, findFilters } from "../src/filters/filter";
+import type { Filter } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
 import { edit } from "./box";
 
@@ -48,7 +48,6 @@ const fakeHost = (over: Partial<ModalHost> = {}) => {
 			edit: () => {},
 		},
 		filters: {
-			find: (t) => findFilters(t, known),
 			values: () => [],
 			tags: () => [["#garden", 3]],
 			keys: () => [],

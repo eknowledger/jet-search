@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, Platform, type Scope, tooltips } from "obsidian";
-import { findFilters } from "../src/filters/filter";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import { normalizeData } from "../src/data";
 import { PinKeeper } from "../src/pins/keeper";
@@ -355,7 +354,6 @@ describe("the quick actions on the row under the pointer", () => {
 			return t.trim() ? list(t, paint, ...rest) : paint(recents());
 		};
 		host.filters = {
-			find: (t) => findFilters(t, () => true),
 			values: () => [],
 			tags: () => [],
 			keys: () => [],

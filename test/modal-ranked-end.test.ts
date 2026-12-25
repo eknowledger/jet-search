@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, type Modifier } from "obsidian";
 import { normalizeData } from "../src/data";
 import { composeResults, fileItem, type FileItem, type FilesLayout } from "../src/files/ui/layout";
-import { type Filter, findFilters } from "../src/filters/filter";
+import type { Filter } from "../src/filters/filter";
 import { keyMap } from "../src/keys/keymap";
 import { type Entry, JetModal, type ModalHost, type OpenHow } from "../src/modal/jet-modal";
 import { pinsHost } from "../src/pins/host-pins";
@@ -106,7 +106,6 @@ const rig = (o: { nth?: Modifier; apply?: "every" | "best" } = {}) => {
 			kinds: () => [],
 		},
 		filters: {
-			find: (t) => findFilters(t, () => false),
 			values: () => [],
 			tags: () => [],
 			keys: () => [],

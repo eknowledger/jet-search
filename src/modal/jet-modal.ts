@@ -1,5 +1,5 @@
 import { type App, Menu, Modal, Platform, setIcon } from "obsidian";
-import { choiceFilters, type Filter, filterText, type Found } from "../filters/filter";
+import { choiceFilters, type Filter, filterText } from "../filters/filter";
 import { type Piece, pieceAt } from "../filters/complete";
 import { isLongSearch, isQuestion } from "../meaning/question";
 import { typingWord } from "../engine/query";
@@ -452,8 +452,6 @@ export type ModalHost = {
 	};
 	/** Filters typed in the box or picked in the bar; absent: no filters. */
 	filters?: {
-		/** The filters in the text (links resolved), where each is and whether it is finished. */
-		find(text: string): Found[];
 		/** A property's values with their note counts, inside the scope and filters (most first). */
 		values(key: string, scope?: Where, filters?: readonly Filter[]): Array<[value: string, notes: number]>;
 		tags(scope?: Where, filters?: readonly Filter[]): Array<[tag: string, notes: number]>;

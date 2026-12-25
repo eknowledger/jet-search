@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App, type Scope } from "obsidian";
 import { findFix, pieceAt, wantOf } from "../src/filters/complete";
 import { reading } from "../src/modal/box-read";
-import { findFilters } from "../src/filters/filter";
 import { type Completion, type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import { edit, layOut } from "./box";
 
@@ -31,7 +30,6 @@ const fakeHost = () => {
 		insertLink: () => {},
 		create: () => {},
 		filters: {
-			find: (t) => findFilters(t, known),
 			values: () => VALUES,
 			tags: () => [],
 			keys: () => [

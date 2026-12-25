@@ -34,7 +34,7 @@ import {
 } from "./modal/jet-modal";
 import { findFix, type Piece, pieceAt, wantOf } from "./filters/complete";
 import { monthExample } from "./filters/dates";
-import { type Filter, filterLabel, findFilters } from "./filters/filter";
+import { type Filter, filterLabel } from "./filters/filter";
 import { type ReaderContext, readerContext, readSearch } from "./query/read";
 import { termOf } from "./query/readout";
 import type { ScopeName } from "./query/scopes";
@@ -262,7 +262,6 @@ export class JetHost implements ModalHost {
 		if (!f) return undefined;
 		const a = this.scopeAccess;
 		return {
-			find: (text) => findFilters(text, (k) => f.known(k)).map((x) => ({ ...x, filter: f.resolve(x.filter) })),
 			values: (key, scope, filters) => this.values(key, scope, filters),
 			tags: (scope, filters) => this.tagCounts(scope, filters),
 			keys: () =>

@@ -67,7 +67,6 @@ const setup = () => {
 			edit: () => {},
 		},
 		filters: {
-			find: () => [],
 			values: () => [],
 			tags: () => [],
 			keys: () => [],

@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, TFile } from "obsidian";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import { typingWord } from "../src/engine/query";
-import { findFilters } from "../src/filters/filter";
 import { edit } from "./box";
 
 const PDF = "Projects/Kitchen/Quote.pdf";
@@ -55,7 +54,6 @@ const setup = () => {
 		actions: () => [],
 		act: () => false,
 		filters: {
-			find: (t) => findFilters(t, () => true),
 			known: () => true,
 			values: () => [],
 			tags: () => [],

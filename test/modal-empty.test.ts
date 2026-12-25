@@ -48,7 +48,6 @@ const fakeHost = (restore: ReturnType<NonNullable<ModalHost["restore"]>> = null)
 		create: () => {},
 		restore: () => restore,
 		filters: {
-			find: () => [],
 			values: () => [],
 			tags: () => [],
 			keys: () => [],

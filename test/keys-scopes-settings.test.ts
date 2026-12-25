@@ -307,7 +307,6 @@ describe("copy keys and key tooltips", () => {
 			keys: () => ({ map: keys, tap: "⇧⇧" }),
 			meaning: { available: () => true, questions: () => "words" },
 			filters: {
-				find: () => [],
 				values: () => [],
 				tags: () => [],
 				keys: () => [],

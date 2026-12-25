@@ -4,7 +4,6 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { App, type Modifier, Platform } from "obsidian";
-import { findFilters } from "../src/filters/filter";
 import { keyMap } from "../src/keys/keymap";
 import { type Entry, JetModal, type ModalHost, type OpenHow } from "../src/modal/jet-modal";
 import { SETTLE_MS } from "../src/modal/nth-rows";
@@ -557,10 +556,8 @@ describe("where the digits do nothing", () => {
 	});
 
 	it("in a value list: nothing opens, and the list stays", () => {
-		const known = (k: string) => k === "status";
 		const { m, opened } = setup(KITCHEN, "Ctrl", {
 			filters: {
-				find: (t) => findFilters(t, known),
 				values: () => [],
 				tags: () => [],
 				keys: () => [["status", 3]],
