@@ -286,7 +286,7 @@ With *Search files* on, `lava-loiça`: notes first, then the files block; Ctrl /
 
 ### File kinds and filters
 
-What *Search files* reads, by kind. `kind:` and `ext:` keep only those files, as chips, like any filter: `kind:pdf quartz`, `kind:files kyoto`, `ext:csv`. `kind:note` keeps only notes. With nothing typed, `ext:csv` alone lists every CSV file, the most recently changed first (or in the order chosen), as a note filter alone lists its notes; a word typed ranks them by it.
+What *Search files* reads, by kind. `kind:` and `ext:` keep only those files, as chips, like any filter: `kind:pdf quartz`, `kind:files kyoto`, `ext:csv`. `kind:note` keeps only notes. With nothing typed, `ext:csv` alone lists every CSV file, the most recently changed first (or in the order chosen), as a note filter alone lists its notes: the first 50, the count of all of them on the header. In one list, notes and files come by that same order, and the header counts them all. A word typed ranks them by it.
 
 | `kind:` | Files | Where a hit is |
 |---|---|---|
