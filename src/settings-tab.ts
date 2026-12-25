@@ -1815,10 +1815,12 @@ export class JetSettingTab extends PluginSettingTab {
 			aliases: "explain why not found missing note results ranking debug",
 		});
 		this.button(why.row, "Explain a search", () => this.owner.explainSearch());
-		this.card(body, {
+		const version = this.card(body, {
 			icon: "info",
 			name: "Version",
 			desc: `${this.owner.manifest.version} (build ${BUILD_ID})`,
+			aliases: "what's new changelog release notes update",
 		});
+		this.button(version.row, "What's new", () => this.owner.whatsNew());
 	}
 }

@@ -15,7 +15,7 @@ Jet's window can be changed (see [Your keys](#your-keys)).
 [Every language](#every-language) · [Filters and properties](#filters-and-properties) · [Scopes](#scopes) ·
 [Search by meaning](#search-by-meaning) · [Answers](#answers) · [Files](#files) · [Results](#results) · [Preview](#preview) ·
 [Keys and actions](#keys-and-actions) · [In-note search](#in-note-search) · [When nothing matches](#when-nothing-matches) ·
-[Explain a search](#explain-a-search) · [Index and settings](#index-and-settings) · [Report an issue](#report-an-issue) · [Themes](#themes) · [Mobile](#mobile)
+[Explain a search](#explain-a-search) · [Index and settings](#index-and-settings) · [Report an issue](#report-an-issue) · [What's new](#whats-new) · [Themes](#themes) · [Mobile](#mobile)
 
 ---
 
@@ -736,6 +736,24 @@ A trace records timings and events: the worker starting and sleeping, the index 
 In the report, *Trace* sums it up (how many searches, the median and the slowest, the worker, the index), and *Timeline* lists every event to the millisecond. Jet searches as you type, so one query makes a search per keystroke: each search says which query it belongs to, for example `query 3 (2 of 5)`. Searches less than 2 seconds apart count as one query. *Include the full timeline* is ticked, and can be unticked to leave the list out.
 
 ![The trace in the report: its summary and the timeline](media/trace-report.webp)
+
+## What's new
+
+What each release changed, without leaving Obsidian.
+
+### Open it
+Run the command *What's new*, or go to Settings → Advanced → *Version* → *What's new*. It opens on the installed release's first change, across the whole window: its name, its sentence, the detail from the changelog, and *Read more in the guide*, which opens its section of this guide in your browser.
+
+**→** or *Next* in the footer goes to the next change, and **←** or *Previous* to the one before, from release to release; the footer says where you are (*2 of 9 in 0.9.0*) and names the change each button goes to. Esc closes the window, and *Full changelog* opens the whole changelog in your browser.
+
+### All changes
+**L** or *All changes* opens the map of every release over the change: the installed release first, its changes as New, Changed and Fixed, then every earlier release as a group that starts closed. ↑ ↓ move, → or Enter opens a release and ← closes it, and Enter or a click shows a change and closes the map. **L** or Esc closes it without moving. It starts closed each time.
+
+The text of every change is part of Jet, read from its changelog when it is built, so it shows at once and offline.
+
+![What's new: a change across the window, and the map of every release over it](media/whats-new.webp)
+
+On a narrow window the map takes the whole window, each change with its sentence, and the buttons keep their icons.
 
 ## Themes
 

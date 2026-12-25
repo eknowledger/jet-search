@@ -44,6 +44,21 @@ describe("the notes of a GitHub release", () => {
 		);
 	});
 
+	it("keeps each entry's detail lines, joined, and an empty detail when it has none", () => {
+		const [v] = parseChangelog(SAMPLE) as { groups: Record<string, { name: string; detail: string }[]> }[];
+		expect(v?.groups.Added?.map((e) => [e.name, e.detail])).toEqual([
+			["Reset button", "Detail that belongs in the changelog only."],
+			["Share a link", ""],
+		]);
+	});
+
+	it("joins detail written on several lines with a space, and keeps the date", () => {
+		const two = `## 3.0.0 - 2031-05-06\n\n### Changed\n- **Smaller**: it is smaller.\n  First line.\n  Second line.\n`;
+		const [v] = parseChangelog(two) as { date: string; groups: Record<string, { detail: string }[]> }[];
+		expect(v?.date).toBe("2031-05-06");
+		expect(v?.groups.Changed?.[0]?.detail).toBe("First line. Second line.");
+	});
+
 	it("reads versions newest first, as the changelog lists them", () => {
 		expect(parseChangelog(SAMPLE).map((v: { version: string }) => v.version)).toEqual(["2.0.0", "1.0.0"]);
 	});

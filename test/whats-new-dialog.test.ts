@@ -1,0 +1,430 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "obsidian";
+import { WhatsNewModal, type WhatsNewHost } from "../src/whats-new/dialog";
+import type { Release } from "../src/whats-new/notes";
+
+const RELEASES: Release[] = [
+	{
+		version: "0.10.0",
+		date: "2026-12-22",
+		anchor: "0100---2026-12-22",
+		changes: [
+			{
+				kind: "New",
+				name: "Pins",
+				sentence: "Pin a note first, from the quick actions.",
+				detail: "A pinned note comes first whenever it matches.",
+				guide: "pin-a-note-or-rank-a-folder-lower",
+			},
+			{ kind: "New", name: "Months by name", sentence: "A date filter reads `march` as March.", detail: "" },
+			{ kind: "Fixed", name: "An empty box lets go", sentence: "The last search stops.", detail: "" },
+		],
+	},
+	{
+		version: "0.9.2",
+		date: "2026-12-13",
+		anchor: "092---2026-12-13",
+		changes: [{ kind: "Fixed", name: "Double Shift", sentence: "A double Shift opens Jet again.", detail: "" }],
+	},
+	{
+		version: "0.9.0",
+		date: "2026-12-12",
+		anchor: "090---2026-12-12",
+		changes: [
+			{ kind: "New", name: "Files", sentence: "Search the words inside your PDFs.", detail: "", guide: "files" },
+			{ kind: "New", name: "Skipped files", sentence: "A list of the files Jet could not read.", detail: "" },
+			{ kind: "Changed", name: "Settings → Meaning", sentence: "The tab is called Meaning.", detail: "" },
+		],
+	},
+];
+
+const host = (): WhatsNewHost & { open: ReturnType<typeof vi.fn> } => ({ open: vi.fn() });
+
+/** A ResizeObserver that reports the width a test sets. */
+let observed: Array<(w: number) => void> = [];
+class FakeObserver {
+	constructor(private readonly cb: ResizeObserverCallback) {}
+	observe(): void {
+		observed.push((w) => this.cb([{ contentRect: { width: w } } as ResizeObserverEntry], this as never));
+	}
+	disconnect(): void {
+		observed = [];
+	}
+}
+
+const key = (el: Element, k: string, shift = false): void => {
+	el.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey: shift, bubbles: true, cancelable: true }));
+};
+
+const open = (h = host()) => {
+	const m = new WhatsNewModal(new App() as never, h, RELEASES);
+	m.open();
+	const el = m.modalEl;
+	const list = el.querySelector<HTMLElement>(".jet-wn-list") as HTMLElement;
+	const pane = el.querySelector<HTMLElement>(".jet-wn-pane") as HTMLElement;
+	const rows = (): HTMLElement[] => [...list.querySelectorAll<HTMLElement>("[role=treeitem]")];
+	const names = (): string[] => rows().map((r) => r.querySelector(".jet-wn-rn")?.textContent ?? "");
+	const selected = (): string => list.querySelector("[aria-selected=true] .jet-wn-rn")?.textContent ?? "(none)";
+	const focused = (): string =>
+		(document.activeElement as HTMLElement | null)?.querySelector?.(".jet-wn-rn")?.textContent ?? "";
+	const btn = el.querySelector<HTMLElement>(".jet-wn-mapbtn") as HTMLElement;
+	const side = el.querySelector<HTMLElement>(".jet-wn-side") as HTMLElement;
+	const prev = el.querySelector<HTMLButtonElement>(".jet-wn-prev") as HTMLButtonElement;
+	const next = el.querySelector<HTMLButtonElement>(".jet-wn-next") as HTMLButtonElement;
+	const shown = (): string => pane.querySelector("h3")?.textContent ?? "(none)";
+	const where = (): string => el.querySelector(".jet-wn-where")?.textContent ?? "";
+	const live = (): string => el.querySelector(".jet-wn-live")?.textContent ?? "";
+	const mapOpen = (): boolean => el.hasClass("is-map") && !side.hidden;
+	return { m, h, el, list, pane, rows, names, selected, focused, btn, side, prev, next, shown, where, live, mapOpen };
+};
+
+beforeEach(() => {
+	observed = [];
+	vi.stubGlobal("ResizeObserver", FakeObserver);
+});
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+	document.body.replaceChildren();
+});
+
+describe("What's new: the window", () => {
+	it("says the installed version and its date in its header", () => {
+		const { el } = open();
+		expect(el.querySelector(".jet-wn-title")?.textContent).toBe("What's new in Jet Search");
+		expect(el.querySelector(".jet-wn-sub")?.textContent).toBe("0.10.0 · 22 December 2026");
+	});
+
+	it("opens on the installed release's first change, the map closed, the change focused and named", () => {
+		const { pane, shown, mapOpen, btn, side } = open();
+		expect(shown()).toBe("Pins");
+		expect(mapOpen()).toBe(false);
+		expect(side.hidden).toBe(true);
+		expect(document.activeElement).toBe(pane);
+		expect(pane.getAttribute("role")).toBe("region");
+		expect(pane.getAttribute("aria-label")).toBe("Pins, new in 0.10.0");
+		expect(pane.querySelector(".jet-wn-kind")?.textContent).toBe("New in 0.10.0");
+		expect(pane.querySelector(".jet-wn-s")?.textContent).toBe("Pin a note first, from the quick actions.");
+		expect(pane.querySelector(".jet-wn-d")?.textContent).toBe("A pinned note comes first whenever it matches.");
+		expect(btn.getAttribute("aria-expanded")).toBe("false");
+		expect(btn.getAttribute("aria-controls")).toBe(side.id);
+	});
+
+	it("keeps the change focused when Obsidian gives the keys to the window's first button as it opens", async () => {
+		const { pane, btn } = open();
+		btn.focus();
+		await new Promise((r) => requestAnimationFrame(() => r(null)));
+		expect(document.activeElement).toBe(pane);
+	});
+
+	it("moves with → and ← across releases, in the map's order, and says where you are", () => {
+		const { pane, shown, where, prev, next } = open();
+		expect(where()).toBe("1 of 3 in 0.10.0");
+		expect(prev.disabled).toBe(true);
+		key(pane, "ArrowLeft");
+		expect(shown()).toBe("Pins");
+		key(pane, "ArrowRight");
+		expect(shown()).toBe("Months by name");
+		expect(where()).toBe("2 of 3 in 0.10.0");
+		key(pane, "ArrowRight");
+		key(pane, "ArrowRight");
+		expect(shown()).toBe("Double Shift");
+		expect(where()).toBe("1 of 1 in 0.9.2");
+		key(pane, "ArrowRight");
+		key(pane, "ArrowRight");
+		key(pane, "ArrowRight");
+		expect(shown()).toBe("Settings → Meaning");
+		expect(next.disabled).toBe(true);
+		key(pane, "ArrowRight");
+		expect(shown()).toBe("Settings → Meaning");
+		key(pane, "ArrowLeft");
+		expect(shown()).toBe("Skipped files");
+	});
+
+	it("names the change Previous and Next go to, with its release when it is another one", () => {
+		const { pane, prev, next } = open();
+		expect(next.getAttribute("aria-label")).toBe("Next change: Months by name, in 0.10.0");
+		expect(next.querySelector(".jet-wn-nn")?.textContent).toBe("Months by name");
+		expect(next.querySelector(".jet-wn-nv")?.textContent).toBe("");
+		key(pane, "ArrowRight");
+		key(pane, "ArrowRight");
+		expect(next.getAttribute("aria-label")).toBe("Next change: Double Shift, in 0.9.2");
+		expect(next.querySelector(".jet-wn-nv")?.textContent).toBe("0.9.2");
+		expect(prev.getAttribute("aria-label")).toBe("Previous change: Months by name, in 0.10.0");
+		next.click();
+		expect(prev.querySelector(".jet-wn-nv")?.textContent).toBe("0.10.0");
+		// The button keeps the keys, so it can be pressed again.
+		prev.focus();
+		prev.click();
+		expect(document.querySelector(".jet-wn-pane h3")?.textContent).toBe("An empty box lets go");
+		expect(document.activeElement).toBe(prev);
+	});
+
+	it("keeps the keys in the change when a move redraws what had them", () => {
+		const { pane, shown } = open();
+		pane.querySelector<HTMLElement>(".jet-wn-guide")?.focus();
+		key(document.activeElement as HTMLElement, "ArrowRight");
+		expect(shown()).toBe("Months by name");
+		expect(document.activeElement).toBe(pane);
+		key(pane, "ArrowRight");
+		expect(shown()).toBe("An empty box lets go");
+	});
+
+	it("moves the keys to Previous when Next goes away at the last change", () => {
+		const { pane, prev, next } = open();
+		for (let i = 0; i < 5; i++) key(pane, "ArrowRight");
+		next.focus();
+		next.click();
+		expect(next.disabled).toBe(true);
+		expect(document.activeElement).toBe(prev);
+	});
+
+	it("says each move once, in a polite line, and not by the change on every redraw", () => {
+		const { pane, live } = open();
+		expect(live()).toBe("");
+		expect(document.querySelector(".jet-wn-live")?.getAttribute("aria-live")).toBe("polite");
+		expect(pane.hasAttribute("aria-live")).toBe(false);
+		key(pane, "ArrowRight");
+		expect(live()).toBe("Months by name, new in 0.10.0");
+		expect(pane.getAttribute("aria-label")).toBe("Months by name, new in 0.10.0");
+	});
+
+	it("writes code in a sentence as code, and has no detail line when the changelog has none", () => {
+		const { pane } = open();
+		key(pane, "ArrowRight");
+		expect(pane.querySelector(".jet-wn-s code")?.textContent).toBe("march");
+		expect(pane.querySelector(".jet-wn-d")).toBeNull();
+	});
+
+	it("links a change to its guide section, and a change without one to nothing", () => {
+		const { h, pane } = open();
+		pane.querySelector<HTMLElement>(".jet-wn-guide")?.click();
+		expect(h.open).toHaveBeenCalledWith(
+			"https://github.com/eknowledger/jet-search/blob/main/docs/guide.md#pin-a-note-or-rank-a-folder-lower",
+		);
+		key(pane, "ArrowRight");
+		expect(pane.querySelector(".jet-wn-guide")).toBeNull();
+	});
+
+	it("says an earlier change's release and date", () => {
+		const { pane } = open();
+		for (let i = 0; i < 4; i++) key(pane, "ArrowRight");
+		expect(pane.querySelector(".jet-wn-kind")?.textContent).toBe("New in 0.9.0 · 12 December 2026");
+		expect(pane.getAttribute("aria-label")).toBe("Files, new in 0.9.0");
+	});
+
+	it("leaves a key with Ctrl, ⌘ or Alt to others", () => {
+		const { pane, shown, mapOpen } = open();
+		for (const mod of ["metaKey", "ctrlKey", "altKey"])
+			pane.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", [mod]: true, bubbles: true }));
+		pane.dispatchEvent(new KeyboardEvent("keydown", { key: "l", metaKey: true, bubbles: true }));
+		expect(shown()).toBe("Pins");
+		expect(mapOpen()).toBe(false);
+	});
+
+	it("closes with Esc", () => {
+		const { m } = open();
+		m.scope.press("Escape");
+		expect(m.isOpen).toBe(false);
+	});
+
+	it("is a dialog named by its title", () => {
+		const { el } = open();
+		expect(el.getAttribute("role")).toBe("dialog");
+		expect(el.getAttribute("aria-modal")).toBe("true");
+		expect(el.querySelector(`#${el.getAttribute("aria-labelledby")}`)?.textContent).toBe(
+			"What's new in Jet Search",
+		);
+	});
+});
+
+describe("What's new: the map of every release", () => {
+	it("opens over the change with L or its button, on the change shown, that change's release open", () => {
+		const { pane, btn, focused, mapOpen, list } = open();
+		for (let i = 0; i < 3; i++) key(pane, "ArrowRight");
+		key(pane, "l");
+		expect(mapOpen()).toBe(true);
+		expect(btn.getAttribute("aria-expanded")).toBe("true");
+		expect(focused()).toBe("Double Shift");
+		expect(list.querySelector('[data-key="g1"]')?.getAttribute("aria-expanded")).toBe("true");
+		key(list, "L");
+		expect(mapOpen()).toBe(false);
+		expect(document.activeElement).toBe(btn);
+		btn.click();
+		expect(mapOpen()).toBe(true);
+	});
+
+	it("lists the installed release's changes as New and Fixed, then every earlier release, closed", () => {
+		const { btn, list, names } = open();
+		btn.click();
+		expect([...list.querySelectorAll(".jet-wn-lh")].map((h) => h.textContent)).toEqual([
+			"New2",
+			"Fixed1",
+			"Earlier releases",
+		]);
+		expect(names()).toEqual(["Pins", "Months by name", "An empty box lets go", "0.9.2", "0.9.0"]);
+		const g = list.querySelector('[data-key="g1"]');
+		expect(g?.getAttribute("aria-expanded")).toBe("false");
+		expect(g?.querySelector(".jet-wn-rd")?.textContent).toBe("13 December");
+		expect(g?.querySelector(".jet-wn-cnt")?.textContent).toBe("1");
+	});
+
+	it("moves with ↑ ↓ Home and End without changing the change shown until you choose one", () => {
+		const { btn, list, selected, shown } = open();
+		btn.click();
+		key(list, "ArrowDown");
+		expect(selected()).toBe("Months by name");
+		expect(shown()).toBe("Pins");
+		key(list, "End");
+		expect(selected()).toBe("0.9.0");
+		key(list, "Home");
+		expect(selected()).toBe("Pins");
+		key(list, "ArrowUp");
+		expect(selected()).toBe("Pins");
+	});
+
+	it("opens an earlier release with → or Enter, closes it with ←, and ← on one of its changes goes back to it", () => {
+		const { btn, list, names, selected } = open();
+		btn.click();
+		key(list, "End");
+		key(list, "ArrowRight");
+		expect(names()).toEqual([
+			"Pins",
+			"Months by name",
+			"An empty box lets go",
+			"0.9.2",
+			"0.9.0",
+			"Files",
+			"Skipped files",
+			"Settings → Meaning",
+		]);
+		expect(list.querySelector('[data-key="g2"]')?.getAttribute("aria-expanded")).toBe("true");
+		key(list, "ArrowRight");
+		expect(selected()).toBe("Files");
+		key(list, "ArrowLeft");
+		expect(selected()).toBe("0.9.0");
+		key(list, "ArrowLeft");
+		expect(names()).toHaveLength(5);
+		key(list, "Enter");
+		expect(names()).toHaveLength(8);
+		key(list, "Enter");
+		expect(names()).toHaveLength(5);
+	});
+
+	it("shows the change you choose with Enter, Space or a click, and closes, the change focused", () => {
+		const { btn, list, pane, shown, mapOpen, where } = open();
+		btn.click();
+		key(list, "ArrowDown");
+		key(list, "Enter");
+		expect(shown()).toBe("Months by name");
+		expect(mapOpen()).toBe(false);
+		expect(document.activeElement).toBe(pane);
+		btn.click();
+		key(list, "ArrowDown");
+		key(list, " ");
+		expect(shown()).toBe("An empty box lets go");
+		btn.click();
+		(list.querySelector('[data-key="g2"]') as HTMLElement).click();
+		expect(mapOpen()).toBe(true);
+		(list.querySelector('[data-key="c2:1"]') as HTMLElement).click();
+		expect(shown()).toBe("Skipped files");
+		expect(where()).toBe("2 of 3 in 0.9.0");
+		expect(mapOpen()).toBe(false);
+	});
+
+	it("closes with Esc, the change shown as it was and the button focused; a second Esc closes the window", () => {
+		const { m, btn, list, shown, mapOpen } = open();
+		btn.click();
+		key(list, "ArrowDown");
+		m.scope.press("Escape");
+		expect(mapOpen()).toBe(false);
+		expect(shown()).toBe("Pins");
+		expect(document.activeElement).toBe(btn);
+		expect(m.isOpen).toBe(true);
+		m.scope.press("Escape");
+		expect(m.isOpen).toBe(false);
+	});
+
+	it("leaves the change out of reach while it is open, and reads a choice once, as the change takes the keys", () => {
+		const { btn, list, pane, live } = open();
+		btn.click();
+		expect(pane.hasAttribute("inert")).toBe(true);
+		key(list, "ArrowDown");
+		key(list, "Enter");
+		expect(pane.hasAttribute("inert")).toBe(false);
+		expect(document.activeElement).toBe(pane);
+		expect(pane.getAttribute("aria-label")).toBe("Months by name, new in 0.10.0");
+		expect(live()).toBe("");
+	});
+
+	it("keeps ← → to itself while it is open", () => {
+		const { btn, list, shown } = open();
+		btn.click();
+		key(list, "ArrowRight");
+		expect(shown()).toBe("Pins");
+	});
+
+	it("marks the rows as a tree, a row's sentence read once, as its description", () => {
+		const { btn, list, rows } = open();
+		btn.click();
+		expect(list.getAttribute("role")).toBe("tree");
+		expect(rows()[0]?.getAttribute("aria-level")).toBe("1");
+		expect(rows()[0]?.getAttribute("aria-description")).toBe(
+			"New in 0.10.0. Pin a note first, from the quick actions.",
+		);
+		expect(rows()[0]?.querySelector(".jet-wn-rs")?.getAttribute("aria-hidden")).toBe("true");
+		expect(rows().filter((r) => r.tabIndex === 0)).toHaveLength(1);
+	});
+});
+
+describe("What's new: the footer", () => {
+	it("opens the full changelog at the installed release", () => {
+		const { h, el } = open();
+		el.querySelector<HTMLElement>(".jet-wn-full")?.click();
+		expect(h.open).toHaveBeenCalledWith(
+			"https://github.com/eknowledger/jet-search/blob/main/CHANGELOG.md#0100---2026-12-22",
+		);
+	});
+
+	it("hides Obsidian's own title and close button, its × taking their place", () => {
+		const m = new WhatsNewModal(new App() as never, host(), RELEASES);
+		const own = m.modalEl.createDiv({ cls: "modal-close-button" });
+		m.open();
+		expect(own.hasClass("jet-wn-off")).toBe(true);
+		expect(m.contentEl.hasClass("jet-wn-content")).toBe(true);
+		expect(m.modalEl.querySelector(".jet-wn-x")).not.toBeNull();
+	});
+
+	it("closes with its ×", () => {
+		const { m, el } = open();
+		el.querySelector<HTMLElement>(".jet-wn-x")?.click();
+		expect(m.isOpen).toBe(false);
+	});
+
+	it("closes with Done, lets go of what it drew, and says it closed", () => {
+		const h = { ...host(), closed: vi.fn() };
+		const { m, el } = open(h);
+		el.querySelector<HTMLElement>(".jet-wn-done")?.click();
+		expect(m.isOpen).toBe(false);
+		expect(m.contentEl.childElementCount).toBe(0);
+		expect(observed).toHaveLength(0);
+		expect(h.closed).toHaveBeenCalledOnce();
+	});
+});
+
+describe("What's new: a narrow window", () => {
+	it("is marked, and keeps the map and the moves as they are on a wide one", () => {
+		const { el, pane, btn, list, shown, mapOpen } = open();
+		observed.forEach((f) => f(400));
+		expect(el.hasClass("is-narrow")).toBe(true);
+		key(pane, "ArrowRight");
+		expect(shown()).toBe("Months by name");
+		btn.click();
+		expect(mapOpen()).toBe(true);
+		key(list, "ArrowDown");
+		key(list, "Enter");
+		expect(shown()).toBe("An empty box lets go");
+		observed.forEach((f) => f(800));
+		expect(el.hasClass("is-narrow")).toBe(false);
+	});
+});

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
 import { buttonNamed, goTo, rowNamed, tabOf, textsOf } from "./settings-ui";
 import JetSearchPlugin from "../src/main";
+import * as notes from "../src/whats-new/notes";
 
 const manifest = { id: "jet-search", name: "Jet Search", version: "0.0.1" };
 
@@ -44,6 +45,7 @@ describe("plugin start", () => {
 			"open-in-note",
 			"support-info",
 			"explain",
+			"whats-new",
 			"skipped-files",
 			"trace-start",
 			"trace-stop",
@@ -153,6 +155,65 @@ describe("plugin start", () => {
 	});
 });
 
+describe("What's new", () => {
+	beforeEach(() =>
+		vi.stubGlobal(
+			"ResizeObserver",
+			class {
+				observe(): void {}
+				disconnect(): void {}
+			},
+		),
+	);
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		document.body.replaceChildren();
+	});
+
+	it("opens nothing at start, and reads none of its text until it is opened", async () => {
+		const read = vi.spyOn(notes, "releases");
+		const { app, plugin } = make();
+		Object.assign(app.metadataCache, { on: () => ({ off: () => {} }) });
+		await plugin.onload();
+		for (const cb of app.workspace.layoutReadyCallbacks.splice(0)) cb();
+		expect(document.querySelector(".jet-wn")).toBeNull();
+		expect(read).not.toHaveBeenCalled();
+		plugin.whatsNew();
+		expect(read).toHaveBeenCalledOnce();
+		plugin.onunload();
+		read.mockRestore();
+	});
+
+	it("lets go of the window once it is closed", async () => {
+		const { plugin } = make();
+		await plugin.onload();
+		plugin.whatsNew();
+		document.querySelector<HTMLElement>(".jet-wn-done")?.click();
+		expect((plugin as unknown as { whatsNewWindow: unknown }).whatsNewWindow).toBeNull();
+		plugin.onunload();
+	});
+
+	it("opens from its command", async () => {
+		const { plugin } = make();
+		await plugin.onload();
+		const cmd = plugin.commands.find((c) => c.id === "whats-new");
+		expect(cmd?.name).toBe("What's new");
+		cmd?.callback?.();
+		expect(document.querySelector(".jet-wn .jet-wn-title")?.textContent).toBe("What's new in Jet Search");
+		plugin.onunload();
+	});
+
+	it("keeps one window when asked twice, and closes it at unload", async () => {
+		const { plugin } = make();
+		await plugin.onload();
+		plugin.whatsNew();
+		plugin.whatsNew();
+		expect(document.querySelectorAll(".jet-wn")).toHaveLength(1);
+		plugin.onunload();
+		expect(document.querySelectorAll(".jet-wn")).toHaveLength(0);
+	});
+});
+
 describe("settings tab", () => {
 	afterEach(() => document.body.replaceChildren());
 	const loaded = async () => {
@@ -199,6 +260,24 @@ describe("settings tab", () => {
 			"Why is a note not found?",
 			"Version",
 		]);
+	});
+
+	it("opens What's new from the Version card", async () => {
+		vi.stubGlobal(
+			"ResizeObserver",
+			class {
+				observe(): void {}
+				disconnect(): void {}
+			},
+		);
+		const { tab } = await loaded();
+		const el = goTo(tab, "advanced");
+		const card = [...el.querySelectorAll<HTMLElement>(".jet-set-card")].find(
+			(c) => c.querySelector(".jet-set-name")?.textContent === "Version",
+		) as HTMLElement;
+		buttonNamed(card, "What's new")?.click();
+		expect(document.querySelector(".jet-wn")).not.toBeNull();
+		vi.unstubAllGlobals();
 	});
 
 	it("shows the version and the build", async () => {

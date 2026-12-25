@@ -1,0 +1,60 @@
+{
+	"0.9.2": { "Fixed/Double Shift with Doubleshift": { "guide": "open-with-shift-shift" } },
+	"0.9.0": {
+		"Added/Files": { "guide": "files" },
+		"Added/The page itself in the preview": { "guide": "files-in-the-results" },
+		"Added/Files in the window": { "guide": "files-in-the-results" },
+		"Added/kind: and ext: filters": { "guide": "only-files-or-one-kind" },
+		"Added/Text in scans and photos": { "guide": "text-in-scans-and-photos" },
+		"Added/Skipped files": { "guide": "skipped-files" },
+		"Added/Explain a file": { "guide": "a-file" },
+		"Added/Find files by meaning": { "guide": "questions-find-files-too" },
+		"Added/Word forms in ten more languages": { "guide": "word-forms" },
+		"Fixed/Words in many scripts": { "guide": "every-language" }
+	},
+	"0.8.0": {
+		"Added/Report issue": { "guide": "report-an-issue" },
+		"Added/Open on GitHub": { "guide": "open-on-github" },
+		"Added/Explain": { "guide": "explain-a-search" },
+		"Added/Trace": { "guide": "record-a-trace" },
+		"Fixed/Explain by meaning after a rest": { "guide": "by-words-or-by-meaning" }
+	},
+	"0.7.0": { "Added/Jet on mobile": { "guide": "mobile" } },
+	"0.6.0": {
+		"Added/Answers": { "guide": "answers" },
+		"Added/Words and meaning together": { "guide": "words-meaning-or-both" },
+		"Added/Several scopes": { "guide": "several-scopes-in-one-search" },
+		"Added/Choose your keys": { "guide": "your-keys" },
+		"Added/Long searches by meaning": { "guide": "long-searches-by-meaning" },
+		"Added/Copy a note's path": { "guide": "copy-a-link-a-url-a-path" },
+		"Fixed/Answers": { "guide": "answers" },
+		"Fixed/Theme highlight": { "guide": "themes" }
+	},
+	"0.5.0": {
+		"Added/Search by meaning": { "guide": "search-by-meaning" },
+		"Fixed/Scopes": { "guide": "scopes" },
+		"Fixed/Search in the open note": { "guide": "in-note-search" }
+	},
+	"0.4.0": {
+		"Added/Action panel": { "guide": "the-notes-actions" },
+		"Added/Obsidian search hand-off": { "guide": "obsidians-search-for-its-own-operators" }
+	},
+	"0.3.0": {
+		"Added/Scopes": { "guide": "scopes" },
+		"Added/Filters": { "guide": "filters-and-properties" },
+		"Added/Why it matched": { "guide": "why-a-note-is-in-the-scope" },
+		"Added/Sorting": { "guide": "sort" }
+	},
+	"0.2.0": {
+		"Added/Search as you type": { "guide": "ranked-full-text-with-excerpts" },
+		"Added/Names first": { "guide": "titles-first" },
+		"Added/Word forms": { "guide": "word-forms" },
+		"Added/Search in the open note": { "guide": "in-note-search" },
+		"Added/Suggestions": { "guide": "did-you-mean" },
+		"Added/Settings page": { "guide": "the-index" }
+	},
+	"0.1.0": {
+		"Added/Search engine": { "guide": "find-by-content" },
+		"Added/Open command": { "guide": "open-with-shift-shift" }
+	}
+}

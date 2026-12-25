@@ -3979,6 +3979,415 @@ table.jet-set-keys {
 	white-space: nowrap;
 }
 
+/* What's new: one change at a time, the whole width; the map of every release opens over it. */
+.modal.jet-wn > .jet-wn-off {
+	display: none;
+}
+.modal.jet-wn {
+	position: relative;
+	width: min(1240px, calc(100vw - 48px));
+	max-width: none;
+	height: min(1000px, calc(100vh - 48px));
+	max-height: none;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+.modal.jet-wn > .jet-wn-content {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	padding: 0;
+}
+.jet-wn-head {
+	position: relative;
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	padding: 12px 52px 10px 14px;
+	min-height: 58px;
+}
+.jet-wn-mapbtn {
+	flex: none;
+	display: inline-flex;
+	gap: 6px;
+	align-items: center;
+	height: 32px;
+	padding: 0 10px 0 8px;
+	border: 0;
+	border-radius: 7px;
+	background: var(--background-modifier-hover);
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: 13px;
+	cursor: pointer;
+	--icon-size: 16px;
+}
+.jet-wn-mapbtn[aria-expanded="true"] {
+	background: hsla(var(--interactive-accent-hsl), 0.16);
+	color: var(--text-accent);
+}
+.jet-wn-mi {
+	display: inline-grid;
+}
+.jet-wn-x {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	box-shadow: none;
+	display: grid;
+	place-items: center;
+	color: var(--text-faint);
+	cursor: pointer;
+}
+.jet-wn-x:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+}
+.jet-wn-tile {
+	flex: none;
+	width: 34px;
+	height: 34px;
+	border-radius: 8px;
+	display: grid;
+	place-items: center;
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+}
+.jet-wn-title {
+	font-weight: 600;
+	font-size: 15px;
+}
+.jet-wn-sub {
+	color: var(--text-muted);
+	font-size: 12.5px;
+}
+.jet-wn-main {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	border-top: 1px solid var(--background-modifier-border);
+}
+/* The map: over the change, at the left, until a change is chosen. */
+.jet-wn-side {
+	position: absolute;
+	z-index: 2;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	width: 300px;
+	display: flex;
+	flex-direction: column;
+	background: var(--background-primary);
+	border-right: 1px solid var(--background-modifier-border);
+	box-shadow: 0 10px 34px rgba(0, 0, 0, 0.28);
+}
+.jet-wn-side[hidden] {
+	display: none;
+}
+.jet-wn-list {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 8px 6px 10px;
+	display: flex;
+	flex-direction: column;
+}
+.jet-wn-lh {
+	display: flex;
+	gap: 6px;
+	padding: 8px 10px 4px;
+	font-size: 12px;
+	color: var(--text-faint);
+}
+.jet-wn-lh.is-earlier {
+	margin-top: 8px;
+	padding-top: 12px;
+	border-top: 1px solid var(--background-modifier-border);
+}
+.jet-wn-n,
+.jet-wn-cnt,
+.jet-wn-row.is-group .jet-wn-rn {
+	font-variant-numeric: tabular-nums;
+}
+.jet-wn-row {
+	flex: none;
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 7px 10px;
+	border-radius: 6px;
+	font-size: 13.5px;
+	color: var(--text-normal);
+	cursor: pointer;
+	user-select: none;
+}
+.jet-wn-row:hover {
+	background: var(--background-modifier-hover);
+}
+.jet-wn-row[aria-selected="true"] {
+	background: hsla(var(--interactive-accent-hsl), 0.14);
+}
+.jet-wn-row:focus-visible,
+.jet-wn-pane:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -2px;
+}
+.jet-wn-rt {
+	flex: 1;
+	min-width: 0;
+}
+.jet-wn-rn {
+	display: block;
+}
+.jet-wn-rs,
+.jet-wn-chev {
+	display: none;
+}
+.jet-wn-rs {
+	margin-top: 1px;
+	font-size: 12.5px;
+	color: var(--text-muted);
+}
+.jet-wn-gl,
+.jet-wn-tw {
+	flex: none;
+	display: inline-grid;
+	width: 14px;
+	color: var(--text-faint);
+}
+.jet-wn-gl,
+.jet-wn-tw,
+.jet-wn-chev {
+	--icon-size: 14px;
+}
+.jet-wn-row[aria-selected="true"] .jet-wn-gl {
+	color: var(--text-accent);
+}
+.jet-wn-row.is-group {
+	color: var(--text-muted);
+}
+.jet-wn-row.is-group .jet-wn-rn {
+	display: inline;
+	color: var(--text-normal);
+}
+.jet-wn-rd {
+	margin-left: 6px;
+	font-size: 12px;
+	color: var(--text-faint);
+}
+.jet-wn-tw {
+	transition: transform 0.12s;
+}
+.jet-wn-row.is-group[aria-expanded="true"] .jet-wn-tw {
+	transform: rotate(90deg);
+}
+.jet-wn-cnt {
+	font-size: 12px;
+	color: var(--text-faint);
+}
+.jet-wn-row.is-sub {
+	padding-left: 26px;
+}
+.jet-wn-keys {
+	flex: none;
+	padding: 8px 16px 10px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 10px;
+	font-size: 11.5px;
+	color: var(--text-faint);
+}
+.jet-wn-key {
+	display: inline-flex;
+	gap: 4px;
+	align-items: center;
+}
+.jet-wn-kbd {
+	font-size: 10.5px;
+	color: var(--text-faint);
+}
+.jet-wn-pane {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 16px 28px 18px;
+}
+.jet-wn-kind {
+	margin-bottom: 2px;
+	font-size: 12px;
+	color: var(--text-faint);
+}
+.jet-wn-h {
+	margin: 0 0 4px;
+	font-size: 15px;
+	font-weight: 600;
+}
+.jet-wn-s {
+	margin: 0 0 6px;
+	font-size: 13.5px;
+	color: var(--text-normal);
+}
+.jet-wn-d {
+	margin: 0 0 12px;
+	font-size: 13px;
+	color: var(--text-muted);
+}
+.jet-wn-guide {
+	display: inline-flex;
+	gap: 4px;
+	align-items: center;
+	font-size: 12.5px;
+	color: var(--text-faint);
+	text-decoration: none;
+}
+.jet-wn-guide:hover {
+	color: var(--text-accent);
+}
+.jet-wn-guide,
+.jet-wn-full {
+	--icon-size: 12px;
+}
+.jet-wn-full {
+	display: inline-flex;
+	gap: 6px;
+	align-items: center;
+}
+.jet-wn-foot {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+	padding: 10px 16px;
+	border-top: 1px solid var(--background-modifier-border);
+}
+.jet-wn-sp {
+	flex: 1;
+}
+/* Previous, where you are, Next: beside Done, across every release. */
+.jet-wn-nav {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	min-width: 0;
+}
+.jet-wn-prev,
+.jet-wn-next {
+	display: inline-flex;
+	gap: 6px;
+	align-items: center;
+	min-width: 0;
+	max-width: 240px;
+	height: 34px;
+	padding: 0 11px;
+	border-radius: 8px;
+	--icon-size: 15px;
+}
+.jet-wn-prev:disabled,
+.jet-wn-next:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.jet-wn-ni {
+	flex: none;
+	display: inline-grid;
+}
+.jet-wn-nn {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.jet-wn-nv {
+	flex: none;
+	color: var(--text-faint);
+	font-size: 11.5px;
+}
+.jet-wn-nv:empty {
+	display: none;
+}
+.jet-wn-where {
+	padding: 0 6px;
+	color: var(--text-muted);
+	font-size: 12.5px;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+/* Read by a screen reader, not shown. */
+.jet-wn-live {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+	.jet-wn-tw {
+		transition: none;
+	}
+}
+/* Narrow: the map takes the whole window, each change with its sentence; the buttons keep their icons. */
+.jet-wn.is-narrow .jet-wn-head {
+	padding: 10px 46px 10px 10px;
+	min-height: 54px;
+}
+.jet-wn.is-narrow .jet-wn-side {
+	width: 100%;
+	border-right: 0;
+	box-shadow: none;
+}
+.jet-wn.is-narrow .jet-wn-list {
+	padding: 6px 6px 10px;
+}
+.jet-wn.is-narrow .jet-wn-row {
+	padding: 10px;
+	align-items: flex-start;
+}
+.jet-wn.is-narrow .jet-wn-row.is-group {
+	align-items: center;
+}
+.jet-wn.is-narrow .jet-wn-rn {
+	font-weight: 600;
+}
+.jet-wn.is-narrow .jet-wn-rs,
+.jet-wn.is-narrow .jet-wn-chev {
+	display: block;
+}
+.jet-wn.is-narrow .jet-wn-gl,
+.jet-wn.is-narrow .jet-wn-chev {
+	margin-top: 2px;
+}
+.jet-wn.is-narrow .jet-wn-row.is-sub {
+	padding-left: 32px;
+}
+.jet-wn.is-narrow .jet-wn-keys,
+.jet-wn.is-narrow .jet-wn-full,
+.jet-wn.is-narrow .jet-wn-tile,
+.jet-wn.is-narrow .jet-wn-ml,
+.jet-wn.is-narrow .jet-wn-nn,
+.jet-wn.is-narrow .jet-wn-nv {
+	display: none;
+}
+.jet-wn.is-narrow .jet-wn-title {
+	font-size: 14px;
+}
+.jet-wn.is-narrow .jet-wn-pane {
+	padding: 14px 16px 18px;
+}
+.jet-wn.is-narrow .jet-wn-foot {
+	padding: 10px 12px;
+}
+
 /* Phones and tablets */
 /* Everything below applies on a phone or tablet only: every selector starts with a body class Obsidian sets there. */
 
@@ -4086,4 +4495,12 @@ body.is-mobile .jet-qa-prev {
 
 body.is-mobile .jet-qa-slots {
 	margin-top: 0;
+}
+/* What's new fills a phone's screen. */
+body.is-phone .modal.jet-wn {
+	width: 100vw;
+	height: 100%;
+	max-width: none;
+	max-height: none;
+	border-radius: 0;
 }

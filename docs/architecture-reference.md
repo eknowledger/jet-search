@@ -244,12 +244,20 @@ jet-search/
 │   │   ├── meaning/                files by meaning: blocks, plane (the vectors), stage, fuse, route, question
 │   │   └── ui/                     session.ts (FilesSearch), layout.ts (composeResults, pure), kinds.ts, api.ts,
 │   │                               families.ts, confirms.ts, skipped.ts, explain-file.ts, open.ts, undo.ts
-│   └── settings/                   settings sub-pages and their parts
+│   ├── settings/                   settings sub-pages and their parts
+│   ├── whats-new/                  What's new (6.17)
+│   │   ├── notes.ts                every release's text, parsed when the window opens; dates and counts (pure)
+│   │   ├── format.ts               a changelog sentence, `code` as code
+│   │   └── dialog.ts               the What's new window
+│   └── open-link.ts                opens a web page in the browser (a clicked link)
 ├── test/                           unit, router-driven, mock-Obsidian UI and regression tests; test/files/ for Files
 ├── bench/                          engine benchmarks, fixture vaults, and compare/ (the in-Obsidian harness)
 ├── scripts/bench.mjs               bundles and runs the engine benchmarks
+├── scripts/release-notes.mjs       reads CHANGELOG.md; a release's notes
+├── scripts/whats-new-data.mjs      What's new's text for the build, from CHANGELOG.md
 ├── demo-vault/                     a small invented vault to try Jet on
-├── docs/                           this file, the guide, the reference, the benchmarks, diagrams/
+├── docs/                           this file, the guide, the reference, the benchmarks, diagrams/;
+│                                   media/whats-new/whats-new.json, each change's guide section
 ├── esbuild.config.mjs              the build, including the four lazy workers
 └── .github/workflows/              ci.yml and release.yml
 ```
@@ -2234,6 +2242,27 @@ An index of version 7 (layout 3, the postings inside the buffer) or 6 (layout 2)
 
 80 test files under `test/files/`, 721 tests: the readers against invented files built in the tests (`pdf/`, `office/`, `text-readers`, `enc/`, `office/hostile` for bombs and damaged files), the engine (`engine.test.ts`: the layout, merges byte for byte, languages, ranking, save and load, and a check that single pages rank as the notes engine ranks the same text), the router with its store in `fake-indexeddb`, its pool, OCR commits and the job table (`router*.test.ts`), the pool's budgets and watchdog with stand-in workers (`pool.test.ts`), the 100 random kills (`chaos.test.ts`), discovery and the online-only check (`discovery`, `online`, `jetfiles`, `doc-client`), the drain order (`drain`), OCR's routing, packs, queue, run and lanes (`ocr/`), files by meaning (`meaning/`), and the window parts against the Obsidian mock (`ui-*.test.ts`). `npm run bench:files` measures the engine at 10 million words.
 
+### 6.17 What's new
+
+The changes of every release, in a window of their own: one change at a time across the window, Previous and Next in its footer from release to release, and the map of every release (the installed release first as New, Changed and Fixed, then every earlier release as a group that starts closed) over the change. The text is the changelog's (11.2), so it is in the plugin and shows offline.
+
+| Part | Where | What it does |
+|---|---|---|
+| The text | `whats-new/notes.ts` | `releases()` parses `DATA` into `Release[]` (version, date, changelog anchor, changes with kind, name, sentence, detail, guide anchor), a new copy each time; `dateText` and `counts` for the window |
+| The window | `whats-new/dialog.ts` | `WhatsNewModal`: the change shown (`shown`) fills the window, a `role="region"` named after it ("Files, new in 0.9.0"); ← → and Previous / Next walk `order`, every change in the map's order, and a polite live line says each move once. **L** or *All changes* (`aria-expanded`, `aria-controls`) opens the map over it, on the change shown: a `role="tree"` with one tab stop, whose selection (`sel`) moves with ↑ ↓ Home End without changing the change shown; → / Enter opens a release, ← closes it or goes back to it, Enter / Space / a click shows a change and closes the map. Esc replaces the Modal's own: it closes the map first, then the window. Under 560 px wide (a `ResizeObserver` on the window) the map takes the whole window and the buttons keep their icons. Its host is one member, `open(url)`, which `main.ts` gives `openLink` |
+| Opening it | `main.ts` (`whatsNew`), `settings-tab.ts` (the Version card) | The command *What's new* and the card's button; a second open closes the first, a closed window is let go, and unload closes it |
+
+Nothing of it runs at start: the command is a closure, `DATA` stays a string, and the window's DOM is made in `onOpen` and emptied in `onClose`. A sentence is drawn as text, with `code` as code (`format.ts`); nothing is read as HTML.
+
+#### How it is tested
+
+| What | Files |
+|---|---|
+| The text from the changelog: order, kinds, capitals, detail, guide anchors, the 32 KB cap, the row's words, the guide's anchors | `test/whats-new-data.test.ts`, `test/release-notes.test.ts` |
+| The text in the plugin, dates and counts | `test/whats-new-notes.test.ts` |
+| The window: header, groups, the keys, clicks, the tree and the dialog, narrow, the footer | `test/whats-new-dialog.test.ts`, `test/whats-new-format.test.ts` |
+| The command, one window, unload, the Version card | `test/main.test.ts` |
+
 ## 7. Control flow
 
 The important events, followed through the parts of section 6. 7.1 to 7.8 follow a note's paths, with the Files steps where they join (a start, a keystroke, a failure); 7.9 to 7.13 follow a file's own: Files turned on, a file changing, a files query, OCR, and a skipped file. The failure paths are in 7.6.
@@ -2785,6 +2814,7 @@ A rule is only a rule if something fails when it is broken. Each row names the c
 |---|---|---|
 | Nothing at Obsidian start: `onload` reads no note, starts no worker, adds no vault listener (on the very first run it also looks for another plugin's saved settings to import) | Plugin load time is paid by every user, every launch | `main.test.ts` ("reads no files, starts no worker..."); `listen()` waits for `onLayoutReady`; the worker starts on the first `JetClient.call` |
 | The report, the trace and Explain start nothing at load: no timer, no listener, no worker, no element (one opt-in exception: with "Also record the next start" on, `onload` starts a trace) | The same rule as above, for the newest features | `diag.ts`, `error-facts.ts` and `recorder.ts` hold no timer or listener, the trace makes its one timer in `start()`, and `main.ts` builds the report window in one place only, `supportInfo`; `test/diag-cost.test.ts` ("the memory of it starts nothing ...", "the report is built only on request ..."), `test/trace-feed.test.ts` ("a trace that has not been asked for does nothing when the file loads ..."), `test/trace-ui.test.ts` ("starts nothing at Obsidian's start, and makes no status item", "records from Obsidian's next start once ..."), `test/explain-cost.test.ts` ("nothing of it starts anything ...") |
+| What's new makes nothing at load: its text stays one string until the window opens, and the window's DOM is made in `onOpen` | The same rule, for a window most people open once per update | `whatsNew` in `main.ts` is the one place it is built; `releases()` is called only there; `test/main.test.ts` ("opens nothing at start, and reads none of its text until it is opened"), `test/whats-new-dialog.test.ts` ("closes with Done, lets go of what it drew, and says it closed") |
 | The report holds no search text and no note, folder, scope or plugin name unless the person ticks it, and shows `word#1`, `note#1`, `scope#1` for the explanation | A bug report must be safe to paste | `collect` reads names only behind `ReportOptions`; `tagNames` in `explain/view.ts`; `test/diag-collect.test.ts` ("names no note, folder or scope, and no text from an error", "adds scope and plugin names only after their box is ticked, and takes them out again", "adds the explanation the user kept, with tags unless the names are allowed"), `test/explain-view.test.ts` ("shows tags instead of the words and the note's name") |
 | A trace keeps numbers and codes only, never a word of a search or a name | A recording left on for ten minutes must hold nothing private | `Trace.add` takes numbers and a label that is a code; `recorder` packs a query's length, not its text; `test/trace-proof.test.ts` ("keeps only codes and numbers, over names, searches and errors that are all invented secrets"), `test/trace-feed.test.ts` ("hears of a caught error by its code only, never its message", "keeps only how long a search was (255 at most), never its text") |
 | The GitHub link stays within `URL_BUDGET`, and Jet posts nothing: it opens a link and the person presses Submit | A link that is too long fails on GitHub's side, and the report must not leave the device by Jet's own call | `issueLink` fills `what`, then `support`, each only while the link fits; `openLink` clicks an `<a>`; no `fetch`, `requestUrl` or `window.open` in `src/diag/` (by reading, no test forbids it); `test/issue-link.test.ts` ("never goes over the budget, whatever the text", "keeps the report out of the link when it would make the link too long, and says so"), `test/diag-collect.test.ts` ("opens a bug report on GitHub ... and waits for the person to submit") |
@@ -2846,7 +2876,7 @@ What is made when, and what releases it. The plugin never keeps a timer, a liste
 1. `loadData()`; if the plugin was already unloaded while it waited, return and make nothing.
 2. `normalizeData`; `register` the listener that follows the trace (`trace.onChange`); if `traceNextStart` is set, clear it, save at once and start the trace (the one opt-in exception to "nothing at start"); `setMac(Platform.isMacOS)` for key hints.
 3. Make `Feeder`, `ScopeKeeper`, `Search`, `ScopeWatcher`, `JetHost` (with an `Explainer`, which only holds its dependencies), `Meaning` and wire their callbacks (`onReady`, `client.onCrash`, `feeder.onChanged`, `host.meaning`, `host.support`). The `JetClient` exists but has no worker yet. `wireFiles` makes `FilesUiApi` and `FilesSearch` and gives them to the host; both answer nothing while `plugin.files` is `null`.
-4. `addCommand` seven times (Search notes, Search in this note, Report issue, Explain why a note is found, Review skipped files, Start recording a trace, Stop recording a trace), `addSettingTab`, the throttled settings-progress callback (its timer is cleared by a `register`).
+4. `addCommand` eight times (Search notes, Search in this note, Report issue, Explain why a note is found, What's new, Review skipped files, Start recording a trace, Stop recording a trace), `addSettingTab`, the throttled settings-progress callback (its timer is cleared by a `register`).
 5. `built = true`, then `onLayoutReady(listen)`.
 
 **`listen`** (after the layout is ready; returns at once if `unloaded`):
@@ -2865,7 +2895,7 @@ What is made when, and what releases it. The plugin never keeps a timer, a liste
 3. `keepExplained(null)`: the explanation kept for the report is let go.
 4. Tell Jade Jet is off (`jet-search:off`).
 5. `save.run()`: a pending debounced save is written now.
-6. Close the modal and the report window.
+6. Close the modal, the report window and the What's new window.
 7. `feeder.stop()`: clears the flush and typing timers.
 8. `stopOcr()`: the OCR run, its queue and the OCR worker stop, and the key listener goes.
 9. `files.stop()`: the files feeder's timer and waiting paths go, the sync timer is cleared, the doc worker is terminated (its extraction workers with it) and its pending calls are rejected; `plugin.files` becomes `null`. `filesApi.stop()` stops its poll.
@@ -3129,6 +3159,8 @@ There are four workers, and none is a separate file:
 Each is imported as `import source from "lazy-worker:./x"`. The `lazy-worker` plugin resolves that specifier, bundles the file on its own (nested `esbuild.build`, format IIFE, ES2020, **no externals**, because a worker has no Obsidian), deflates it (`deflateRawSync`, level 9) and writes it five characters for four bytes (`pack85`, `src/files/worker/pack85.ts`: 85 printable characters that need no escape and cannot end a comment), with the small unpacker (`src/files/worker/unpack.ts`) in front. The result is kept **inside a comment of a function** in `main.js`, between two marks, and the import's default export is a function that reads it back with `Function.prototype.toString` and slices it out. A comment is skipped by the parser almost for free, where a string literal of the same size is scanned and copied at every plugin start; Files' three workers never start in most sessions. At run time each client makes a Blob URL from the text and starts the Worker; the worker's first lines inflate the real code on its own thread and run it. `stop` terminates the worker and revokes the URL. A production build checks that all four sources are still in their comments (a minifier that moved or dropped one would leave Jet unable to start a worker) and fails if not.
 
 Why inline at all: Obsidian installs exactly `main.js`, `manifest.json` and `styles.css`. A fourth file would need a release asset, a path lookup in the plugin folder and a read at start. Inlined, the workers need no extra I/O and cannot go missing or get out of step with `main.js`. A production build of the code as it is now gave a `main.js` of about 1.0 MB, of which the four packed workers are about 570 KB: the extraction worker, with every reader, about 320 KB; the doc worker about 100 KB; the notes worker about 80 KB; the OCR worker about 70 KB. The OCR engines and models are not in `main.js`: they are the OCR packs, downloaded on request. Types are in `src/types/worker.d.ts` (`declare module "lazy-worker:*"`); tests alias `lazy-worker:*` to `test/lazy-worker-stub.ts`.
+
+**What's new's text.** `import { DATA, HEAD } from "whats-new:data"` is resolved by the `whats-new` plugin in `esbuild.config.mjs` (and by the same generator in `vitest.config.mts`, so tests read the real changelog). `scripts/whats-new-data.mjs` reads `CHANGELOG.md` with `parseChangelog` from `scripts/release-notes.mjs`, adds each change's guide section from `docs/media/whats-new/whats-new.json`, and writes every release as one JSON string, `DATA`, and the row's words for the version being built, `HEAD`. A string costs only its scan at load (about 18 KB now); `releases()` parses it when the window opens. The build fails when the changelog has no section for the version in `manifest.json`, or when `whats-new.json` names a change the changelog does not have. Its type is in `src/types/worker.d.ts`.
 
 Other details: `BUILD_ID` is injected with `define` and shown in the Advanced tab. A production build's id is fixed (`jetbuild-release`), so a release is the same bytes every time it is built from its source; a watch or profile build gets `jetbuild-<time in base 36>`, and the environment variable `JET_BUILD_ID` sets one by hand. The prefix is `jetbuild-` because the bundle also contains the plugin id `jet-search`. Output files: `main.js` (ignored by git), `manifest.json`, `styles.css` (hand-written, tracked).
 

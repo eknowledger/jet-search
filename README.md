@@ -154,6 +154,8 @@ Tap **Shift** twice, or run **Jet Search: Search notes** and give it any hotkey 
 
 The first time, Jet builds its index in the background (seconds for a few hundred notes). It is useful before it finishes, because names match straight away.
 
+**Jet Search: What's new** shows each release's changes in a window of their own, the installed release first, each with its section of the guide where it has one. It is also on the Version card in Settings → Advanced.
+
 | Key | Does |
 |---|---|
 | Enter | open the note, or switch to the tab it is already open in |
