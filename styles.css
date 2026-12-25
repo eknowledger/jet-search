@@ -2517,6 +2517,22 @@ table.jet-set-keys {
 .jet-support-modal {
 	width: min(780px, 94vw);
 }
+/* Obsidian's window has a height limit: its parts keep their height but the report's, so What happened and the
+   buttons show, and the report and its side panel scroll in what is left. */
+.jet-support-modal .modal-content {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+.jet-support-modal .modal-content > * {
+	flex-shrink: 0;
+}
+.jet-support-modal .modal-content > .jet-support-body {
+	flex: 0 1 auto;
+	/* Not below about six lines of the report: in a window too short for that, Obsidian's window scrolls instead. */
+	min-height: 6em;
+	grid-template-rows: minmax(0, 1fr);
+}
 .jet-support-body {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) 210px;
@@ -2561,6 +2577,7 @@ table.jet-set-keys {
 	box-shadow: inset 2px 0 0 var(--interactive-accent);
 }
 .jet-support-side {
+	overflow: auto;
 	padding: 12px 14px;
 	background-color: var(--background-secondary);
 }
@@ -2685,6 +2702,18 @@ table.jet-set-keys {
 	.jet-support-report {
 		border-right: 0;
 		border-bottom: 1px solid var(--background-modifier-border);
+	}
+	/* The side panel goes under the report: a row of its own, its height capped, so in a short window the report
+	   keeps the rest and both scroll; the floor is the report's six lines and the side panel's cap. */
+	.jet-support-modal {
+		--jet-support-side-max: 30vh;
+	}
+	.jet-support-modal .modal-content > .jet-support-body {
+		min-height: calc(6em + var(--jet-support-side-max));
+		grid-template-rows: minmax(0, 1fr) auto;
+	}
+	.jet-support-side {
+		max-height: var(--jet-support-side-max);
 	}
 }
 
