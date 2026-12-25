@@ -352,6 +352,23 @@ describe("filters as chips", () => {
 		window.dispatchEvent(new Event("blur"));
 	});
 
+	it("a search with more words and choices than the engine holds is said, and never run", () => {
+		const { host, lists } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "kitchen ");
+		const asked = lists.length;
+		const many = Array.from({ length: 33 }, (_, i) => `w${i}x`).join(" or ");
+		type(m, `(${many}) `);
+		expect(lists.length).toBe(asked);
+		expect($(".jet-notice .jet-nt")?.textContent).toBe("Too many choices to search at once");
+		expect(document.querySelectorAll(".jet-row")).toHaveLength(0);
+		// Fewer choices run.
+		type(m, `(${Array.from({ length: 30 }, (_, i) => `w${i}x`).join(" or ")}) `);
+		expect(lists.length).toBe(asked + 1);
+		expect($(".jet-notice")).toBeNull();
+	});
+
 	it("the line under the box says how the search reads, in the style the setting picks", () => {
 		const { host } = fakeHost();
 		let style: "icons" | "text" | "none" = "icons";
