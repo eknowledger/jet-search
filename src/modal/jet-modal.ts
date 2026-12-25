@@ -313,6 +313,10 @@ const openAt = (e: Extract<Entry, { type: "item" }>): OpenAt | undefined => {
 
 /** What the modal needs from the plugin. */
 export type ModalHost = {
+	/** After an update: the row's words (the version and its first changes), or null. Asked once per window. */
+	whatsNewRow?(): { version: string; line: string } | null;
+	/** The row was chosen ("open": What's new opens) or hidden with × ("hide"). */
+	whatsNew?(what: "open" | "hide"): void;
 	/**
 	 * The list for this text (empty text: recents), inside the scope `scope` when a chip is applied, or
 	 * any of several when you added more; `paint` may be called again as results arrive.
@@ -553,6 +557,9 @@ export class JetModal extends Modal {
 	private entries: Entry[] = [];
 	/** Index into `entries` of the selected row (-1: none). */
 	private selected = -1;
+	/** The row offering What's new, above the list; selected with ↑ from the first result. */
+	private wnRow: HTMLElement | null = null;
+	private wnSelected = false;
 	private selectedKey: string | null = null;
 	private readonly pool: HTMLElement[] = [];
 	private opened = false;
@@ -715,6 +722,8 @@ export class JetModal extends Modal {
 		this.chipLabel = this.chipEl.createSpan({ cls: "jet-chl" });
 		const x = this.chipEl.createSpan({ cls: "jet-chx", attr: { "aria-label": "Remove scope", role: "button" } });
 		setIcon(x, "x");
+		// After an update, the row offering What's new (asked once per window).
+		const wn = host.whatsNewRow?.() ?? null;
 		this.boxOn = {
 			edited: () => {
 				// An open still waiting for its list is let go: what is typed now is another search.
@@ -770,9 +779,9 @@ export class JetModal extends Modal {
 			attrs: {
 				role: "combobox",
 				"aria-expanded": "true",
-				"aria-controls": "jet-list",
 				"aria-autocomplete": "list",
 			},
+			controls: wn ? "jet-list jet-wn-offers" : "jet-list",
 			on: this.boxOn,
 		});
 		this.ghostEl = top.createSpan({ cls: "jet-ghostbox is-hidden" });
@@ -804,7 +813,14 @@ export class JetModal extends Modal {
 		this.line = host.filters ? new ReadoutLine(this.contentEl, this.barEl) : null;
 
 		const body = this.contentEl.createDiv({ cls: "jet-body" });
-		this.listEl = body.createDiv({ cls: "jet-list", attr: { id: "jet-list", role: "listbox" } });
+		// Only while the row is offered does the list sit in a column under it: any box around the list makes
+		// its layout dearer each time the window opens, so without the row the window is built as it always was.
+		let lcol = body;
+		if (wn) {
+			lcol = body.createDiv({ cls: "jet-lcol" });
+			this.drawWhatsNew(lcol, wn);
+		}
+		this.listEl = lcol.createDiv({ cls: "jet-list", attr: { id: "jet-list", role: "listbox" } });
 		const nth = keys?.nth;
 		this.nth = nth
 			? new NthRows(this.listEl, nth, {
@@ -1203,10 +1219,13 @@ export class JetModal extends Modal {
 		this.paintedSeq = this.listSeq;
 		this.entries = entries;
 		this.statusEl.setText(status);
+		// The row above the list stays chosen while the same search paints again; a new search lets it go.
+		if (this.wnSelected && !later) this.selectWhatsNew(false);
 		// The selected note stays selected if it is still listed; else the first row.
 		let sel = this.selectedKey ? entries.findIndex((e) => keyOf(e) === this.selectedKey) : -1;
 		if (sel < 0) sel = entries.findIndex(selectable);
 		this.render();
+		if (this.wnSelected) return;
 		// Only under the Ranked lower line can a late file land above the selected row (it stays above the
 		// line): the row, moved down, is kept in view.
 		this.select(sel, later && underLowerLine(entries, sel));
@@ -2543,6 +2562,26 @@ export class JetModal extends Modal {
 			}
 			return;
 		}
+		if (this.wnSelected && !this.ac && !this.actPanel) {
+			// What Esc does now, as its handler decides: help first, then the search, then the window.
+			const esc = this.help?.shown
+				? "Close help"
+				: !this.behind.size && (this.box.text || this.chip)
+					? "Clear"
+					: "Close";
+			const hints: Array<[string, string]> = [
+				[this.lab("open"), "What's new"],
+				["↑↓", "Choose"],
+				["Esc", esc],
+			];
+			const entry = this.help?.entry();
+			let sig = hints.map((h) => h.join("\u0000")).join("\u0001");
+			if (entry) sig += `\u0001${entry[0]}\u0000${entry[1]}`;
+			if (sig === this.footSig) return;
+			this.footSig = sig;
+			this.showHints(hints, true, entry);
+			return;
+		}
 		if (this.explainPane?.shown && !this.ac && !this.actPanel) {
 			this.footerExplain();
 			return;
@@ -2668,7 +2707,83 @@ export class JetModal extends Modal {
 		this.nth?.drawn();
 	}
 
+	/** The row offering What's new: one element above the list, made once with the window, outside its rows. */
+	private drawWhatsNew(parent: HTMLElement, wn: { version: string; line: string }): void {
+		const box = parent.createDiv({
+			cls: "jet-wnrs",
+			attr: { id: "jet-wn-offers", role: "listbox", "aria-label": "What's new" },
+		});
+		const row = box.createDiv({
+			cls: "jet-wnr",
+			attr: {
+				id: "jet-wn-offer",
+				role: "option",
+				"aria-selected": "false",
+				"aria-label": `What's new in ${wn.version}: ${wn.line}`,
+			},
+		});
+		// The icons are drawn by the row's own styles (a mask each): an SVG's paths would be matched against every
+		// svg and path rule of Obsidian and its theme in the window that offers the row.
+		row.createSpan({ cls: "jet-wnr-ic", attr: { "aria-hidden": "true" } });
+		const t = row.createSpan({ cls: "jet-wnr-t" });
+		t.createEl("b", { cls: "jet-wnr-v", text: wn.version });
+		t.appendText(` · ${wn.line}`);
+		row.createSpan({
+			cls: "jet-wnr-x",
+			attr: { role: "button", "aria-label": "Hide until the next update" },
+		});
+		row.addEventListener("mousedown", (e) => e.preventDefault());
+		row.addEventListener("click", (e) => {
+			if ((e.target as HTMLElement).closest(".jet-wnr-x")) {
+				e.stopPropagation();
+				this.hideWhatsNew();
+				return;
+			}
+			this.openWhatsNew();
+		});
+		this.wnRow = row;
+	}
+
+	private selectWhatsNew(on: boolean): void {
+		const row = this.wnRow;
+		if (!row) return;
+		this.wnSelected = on;
+		row.toggleClass("is-selected", on);
+		row.setAttr("aria-selected", String(on));
+		if (on) {
+			// No note is selected, so the preview lets go of the last one.
+			this.select(-1);
+			this.box.setActive(row.id);
+		} else if (this.box.active === row.id) this.box.setActive(null);
+		this.footer(this.box.text);
+	}
+
+	private openWhatsNew(): void {
+		this.host.whatsNew?.("open");
+		this.close();
+	}
+
+	/** Something else takes the keys (a chip, a filter, Explain): a chosen row goes back to the first result. */
+	private releaseWhatsNew(): void {
+		if (!this.wnSelected) return;
+		this.selectWhatsNew(false);
+		this.select(this.entries.findIndex(selectable));
+	}
+
+	/** × : the row goes, until the next update; the selection goes back to the first result. */
+	private hideWhatsNew(): void {
+		const was = this.wnSelected;
+		this.selectWhatsNew(false);
+		this.wnRow?.parentElement?.remove();
+		this.wnRow = null;
+		this.box.setControls("jet-list");
+		this.host.whatsNew?.("hide");
+		if (was) this.select(this.entries.findIndex(selectable));
+	}
+
 	private select(i: number, scroll = true): void {
+		// A result chosen (keys, the pointer, a jump): the row above the list lets go.
+		if (i >= 0 && this.wnSelected) this.selectWhatsNew(false);
 		const prev = this.pool[this.selected];
 		prev?.removeClass("is-selected");
 		prev?.setAttr("aria-selected", "false");
@@ -2697,6 +2812,28 @@ export class JetModal extends Modal {
 	private move(step: number): void {
 		this.bar?.hide();
 		const n = this.entries.length;
+		// The row above the list: ↑ from the first result reaches it; from it, ↓ is the first result and ↑ the last.
+		// Not while Explain is open: it may hide the row, and it has its own keys.
+		if (this.wnRow && !this.explainPane?.shown) {
+			const first = this.entries.findIndex(selectable);
+			if (this.wnSelected) {
+				this.selectWhatsNew(false);
+				let last = -1;
+				for (let k = n - 1; k >= 0 && last < 0; k--)
+					if (this.entries[k] && selectable(this.entries[k] as Entry)) last = k;
+				const to = step > 0 ? first : last;
+				if (to >= 0) {
+					this.moved = true;
+					this.select(to);
+				}
+				return;
+			}
+			if (step < 0 && (this.selected === first || first < 0)) {
+				this.moved = true;
+				this.selectWhatsNew(true);
+				return;
+			}
+		}
 		if (!n) return;
 		let i = this.selected;
 		for (let k = 0; k < n; k++) {
@@ -2734,6 +2871,10 @@ export class JetModal extends Modal {
 	}
 
 	private choose(how: OpenHow, i = this.selected): void {
+		if (this.wnSelected && i === this.selected) {
+			this.openWhatsNew();
+			return;
+		}
 		const e = this.entries[i];
 		if (!e) return;
 		if (e.type === "search") {
@@ -2941,6 +3082,7 @@ export class JetModal extends Modal {
 			}
 			const behind = this.box.chipBehind();
 			if (behind) {
+				this.releaseWhatsNew();
 				this.chipSelected = false;
 				this.box.choose(behind.from);
 				return false;
@@ -2966,6 +3108,7 @@ export class JetModal extends Modal {
 				return false;
 			}
 			if (!this.chipSelected) {
+				this.releaseWhatsNew();
 				this.chipSelected = true;
 				this.drawScope();
 				this.footer(this.box.text);
@@ -2982,6 +3125,7 @@ export class JetModal extends Modal {
 				return false;
 			}
 			if (this.actPanel || e.isComposing || !this.chip || !this.atStart()) return;
+			this.releaseWhatsNew();
 			this.chipSelected = true;
 			this.drawScope();
 			this.showCard();
@@ -3258,8 +3402,9 @@ export class JetModal extends Modal {
 			return;
 		}
 		if (!this.explainable()) return;
-		// Explain takes help's place.
+		// Explain takes help's place, and the row's: it explains the first result.
 		if (this.help?.shown) this.help.close();
+		this.releaseWhatsNew();
 		const e = this.entries[this.selected];
 		const { mode, both } = this.explainMode();
 		this.modalEl.addClass("is-explaining");

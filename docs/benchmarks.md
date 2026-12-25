@@ -300,6 +300,42 @@ What's new carries every release's text from the changelog in `main.js`, so the 
 
 None of it is a cost. Turning Jet on, which reads and evaluates the larger file, is the same within 0.5 ms. Obsidian's start came out 7 ms quicker with the larger file, which the change cannot cause (it only adds bytes): the order of the launches moves this lab's start by that much. The window and typing do not run any of What's new's code.
 
+### The row after an update
+
+The whole of What's new (the window, its recordings and the row) against the build before it (main with the one-line editor box), in 16 sessions, each a fresh Obsidian for every load. Three builds took turns in each session, in an order reversed every other session: the build before What's new, What's new with its row hidden (this version seen), and What's new with its row offered, as after an update. The row was on screen in every window the last opened (10 of 10 per load, and while typing) and in none of the others'. The t is paired over the sessions, and the 95th percentile is over every value of that build.
+
+| Measure | Before (ms) | Row hidden (ms) | Δ, t | Row offered (ms) | Δ, t | 95th percentile before / hidden / offered |
+|---|---:|---:|---:|---:|---:|---:|
+| Obsidian start, until the workspace is ready | 306.8 | 306.0 | −0.9, −0.43 | 303.4 | −3.5, −1.36 | 318.7 / 320.4 / 324.6 |
+| Obsidian start, until Jet is loaded | 234.4 | 232.2 | −2.3, −1.39 | 229.4 | −5.1, −2.11 | 246.4 / 246.5 / 248.8 |
+| Turning Jet on (read main.js, evaluate it, onload) | 17.64 | 17.65 | +0.01, +0.06 | 17.83 | +0.19, +2.31 | 19.0 / 19.0 / 19.1 |
+| Opening Jet's window | 21.44 | 21.24 | −0.20, −1.08 | 21.63 | +0.19, +1.72 | 55.1 / 55.3 / 56.4 |
+| A keystroke, until it is on screen | 25.56 | 25.48 | −0.08, −0.53 | 25.54 | −0.02, −0.12 | 47.4 / 47.1 / 47.3 |
+| A keystroke's handler | 2.59 | 2.58 | −0.01, −0.23 | 2.57 | −0.02, −0.76 | 4.0 / 4.0 / 4.0 |
+
+With the row hidden, which is every window but those between an update and opening What's new, nothing is a cost: every difference is within what the sessions cannot tell from zero (|t| < 2). With the row offered:
+- Typing is the same.
+- Turning Jet on reads +0.19 ms (t 2.31), but it is the same build as the row hidden, which reads +0.01 ms, and the row is not looked at until a window opens: the order of the loads, not the row.
+- Opening Jet's window was +0.19 ms against the build before (t 1.72) and +0.39 ms against the row hidden (t 2.73).
+
+A profile of the opens found where: drawing the row took 0.13 ms, and the style pass about 0.17 ms more, with more passes. Most of both was its two icons: each was an SVG whose paths are matched against every `svg` and `path` rule of Obsidian and its theme. The row now draws them in its own styles (a mask each, in the text's colour), with no SVG. The row offered against hidden, the same build, in 16 sessions (order A B B A or B A A B):
+
+| Measure | Row hidden (ms) | Row offered (ms) | Δ mean | paired t |
+|---|---:|---:|---:|---:|
+| Obsidian start, until the workspace is ready | 289.8 | 287.2 | −2.6 | −0.72 |
+| Obsidian start, until Jet is loaded | 219.7 | 217.5 | −2.2 | −0.77 |
+| Turning Jet on | 18.21 | 18.35 | +0.13 | +1.05 |
+| Opening Jet's window | 22.84 | 22.86 | +0.02 | +0.14 |
+| A keystroke, until it is on screen | 26.28 | 26.16 | −0.11 | −0.72 |
+| A keystroke's handler | 2.55 | 2.52 | −0.02 | −2.43 |
+
+Opening the window costs nothing with the row offered now (+0.02 ms, t 0.14). The keystroke handler's t is past 2 the other way: 0.02 ms quicker with the row, which the row cannot cause.
+
+Three changes keep it all at nothing:
+- Every style of the What's new window and the row is keyed on their own classes, so none is checked against Jet's window as it draws a search.
+- Jet's window is built exactly as before unless the row is offered: the column that holds the row and the list exists only then.
+- The row's icons are drawn by its own styles, with no SVG nodes.
+
 ## Files: search inside PDFs, Office files, scans and images
 
 Files is new in 0.9.0 and off by default. In Obsidian, the other way to search inside such files is Omnisearch with its companion plugin Text Extractor, which reads PDFs, images and Office files for it. Obsidian Search looks inside notes and canvases only, and finds other files by their name: typed with words from inside the PDFs, Word and Excel files below, it listed nothing for any of 90 searches (the same window found the notes for words from notes).

@@ -289,6 +289,47 @@ describe("one box for every window", () => {
 		keeper.destroy();
 	});
 
+	it("names the lists each window gives it, and changes them only when they change", () => {
+		const keeper = new BoxKeeper();
+		const content = (b: SearchBox) => b.view.contentDOM;
+		const a = keeper.take(document.body.createDiv(), {
+			placeholder: "Search notes…",
+			attrs,
+			controls: "jet-list",
+			on: events([], "one"),
+		});
+		expect(content(a).getAttribute("aria-controls")).toBe("jet-list");
+		// The next window offers the row above its list: the box names both.
+		const b = keeper.take(document.body.createDiv(), {
+			placeholder: "Search notes…",
+			attrs,
+			controls: "jet-list jet-wn-offers",
+			on: events([], "two"),
+		});
+		expect(content(b).getAttribute("aria-controls")).toBe("jet-list jet-wn-offers");
+		// The row goes (its ×): the list alone again.
+		b.setControls("jet-list");
+		expect(content(b).getAttribute("aria-controls")).toBe("jet-list");
+		// A window that names what the box already names changes nothing.
+		const spy = vi.spyOn(b.view, "dispatch");
+		keeper.take(document.body.createDiv(), {
+			placeholder: "Search notes…",
+			attrs,
+			controls: "jet-list",
+			on: events([], "three"),
+		});
+		expect(spy.mock.calls.some(([tr]) => (tr as { effects?: unknown[] }).effects?.length)).toBe(false);
+		keeper.destroy();
+	});
+
+	it("says which row it names", () => {
+		const { box } = make();
+		expect(box.active).toBe(null);
+		box.setActive("jet-wn-offer");
+		expect(box.active).toBe("jet-wn-offer");
+		expect(box.view.contentDOM.getAttribute("aria-activedescendant")).toBe("jet-wn-offer");
+	});
+
 	it("comes to a new window empty: no text, the caret at the start, no undo, no row named, its placeholder", () => {
 		const keeper = new BoxKeeper();
 		const a = keeper.take(document.body.createDiv(), {

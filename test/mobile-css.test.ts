@@ -47,6 +47,7 @@ describe("phone styles", () => {
 		};
 		reach("body.is-mobile .jet-clear::before", 22);
 		reach("body.is-mobile .jet-fbtn::before", 28);
+		reach("body.is-mobile .jet-wnr-x::before", 22);
 		// The two sit side by side: their areas must not overlap (11 + 8 px reach, 6 px gap before).
 		expect(rule("body.is-mobile .jet-clear")).toMatch(/margin-right:\s*(1[9-9]|[2-9]\d)px/);
 	});
