@@ -89,6 +89,8 @@ const open = (releases = RELEASES) => {
 };
 
 beforeEach(() => {
+	// Every figure in sight, as with no observer; the "in sight" cases give it one.
+	vi.stubGlobal("IntersectionObserver", undefined);
 	gets = [];
 	hold = [];
 	reduce = false;
@@ -494,6 +496,71 @@ describe("What's new: recordings and screenshots", () => {
 		await landOne(0);
 		expect(pane.querySelector("video")).toBe(v);
 		expect(v?.getAttribute("poster")).toMatch(/^blob:/);
+	});
+
+	describe("in sight", () => {
+		let sights: Array<{ cb: IntersectionObserverCallback; els: Set<Element> }> = [];
+		beforeEach(() => {
+			sights = [];
+			vi.stubGlobal(
+				"IntersectionObserver",
+				class {
+					private readonly s: { cb: IntersectionObserverCallback; els: Set<Element> };
+					constructor(cb: IntersectionObserverCallback) {
+						this.s = { cb, els: new Set() };
+						sights.push(this.s);
+					}
+					observe(el: Element) {
+						this.s.els.add(el);
+					}
+					disconnect() {
+						this.s.els.clear();
+					}
+				},
+			);
+		});
+		const see = (el: Element, isIntersecting: boolean) =>
+			sights[0]?.cb([{ target: el, isIntersecting } as unknown as IntersectionObserverEntry], {} as never);
+
+		it("makes a recording a video only once it is in sight, and pauses it out of sight", async () => {
+			const { pane } = open();
+			await land();
+			const fig = pane.querySelector<HTMLElement>('[data-i="0"]') as HTMLElement;
+			expect(sights[0]?.els.has(fig)).toBe(true);
+			// Landed, out of sight: no video yet, its place stands for it.
+			expect(fig.querySelector("video")).toBeNull();
+			expect(fig.querySelector(".jet-wn-ph")?.getAttribute("aria-label")).toBe("Recording: Pins");
+			see(fig, true);
+			const v = fig.querySelector("video") as HTMLVideoElement;
+			expect(v?.autoplay).toBe(true);
+			const pause = vi.spyOn(v, "pause").mockImplementation(() => {});
+			const play = vi.spyOn(v, "play").mockResolvedValue();
+			see(fig, false);
+			expect(pause).toHaveBeenCalledOnce();
+			see(fig, true);
+			expect(play).toHaveBeenCalledOnce();
+			expect(fig.querySelector("video")).toBe(v);
+			// Paused by hand, it stays paused when it comes back into sight.
+			fig.querySelector<HTMLElement>('[data-k="toggle"]')?.click();
+			see(fig, false);
+			see(fig, true);
+			expect(play).toHaveBeenCalledOnce();
+		});
+
+		it("makes the video when its file lands while it is already in sight", async () => {
+			const { pane } = open();
+			const fig = pane.querySelector<HTMLElement>('[data-i="0"]') as HTMLElement;
+			see(fig, true);
+			expect(fig.querySelector("video")).toBeNull();
+			await land();
+			expect(fig.querySelector("video")).not.toBeNull();
+		});
+
+		it("watches only the page shown: a move lets the last page's figures go", async () => {
+			const { pane } = open();
+			key(pane, "ArrowRight");
+			expect(sights[0]?.els.size).toBe(0);
+		});
 	});
 
 	it("keeps a still's parts when it is enlarged", async () => {

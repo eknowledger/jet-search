@@ -747,7 +747,7 @@ Shift Shift after an update, with nothing typed.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **The recording** | What changed, close up, with the keys pressed under it; the page's width, at its own shape. It plays by itself, muted, unless the system asks for reduced motion; then its still shows, with a play button. |
+| 1 | **The recording** | What changed, close up, with the keys pressed under it; the page's width, at its own shape. It plays by itself, muted, while it is in sight, unless the system asks for reduced motion; then its still shows, with a play button. |
 | 2 | **Below** | What follows under it: the change's other recordings and screenshots, one under another; the page scrolls to them. |
 | 3 | **Pause** | Pauses the recording where it is; Play goes on. **Space** does the same, for the recording you are on or else the one in sight. |
 | 4 | **Enlarge** | The recording at the size of Obsidian's window. **F** does the same. |

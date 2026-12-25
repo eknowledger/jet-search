@@ -93,6 +93,12 @@ export class WhatsNewModal extends Modal {
 	private order: Key[] = [];
 	private readonly opened = new Set<number>();
 	private observer: ResizeObserver | null = null;
+	/**
+	 * Which figures of the page are in sight (or near it): a recording is made a video only there, and pauses while
+	 * it is out of sight, so a page of several never decodes one nobody can see. No observer (a test): all are.
+	 */
+	private sight: IntersectionObserver | null = null;
+	private readonly inSight = new WeakSet<Element>();
 	/** Played or paused by hand, by file; otherwise a recording plays unless motion is reduced. */
 	private readonly play = new Map<string, boolean>();
 	/** One object URL per file, let go when the window closes. */
@@ -232,6 +238,10 @@ export class WhatsNewModal extends Modal {
 		this.motion?.addEventListener?.("change", this.onMotion);
 		this.offMedia = this.media?.onChange((v, m) => this.landed(v, m)) ?? null;
 
+		this.sight =
+			typeof IntersectionObserver === "undefined"
+				? null
+				: new IntersectionObserver(this.onSight, { root: this.pane, rootMargin: "120px 0px" });
 		// The installed release's files, all at once, in the background; the text does not wait for them.
 		this.show(this.shown, false);
 		this.pane.focus();
@@ -242,9 +252,38 @@ export class WhatsNewModal extends Modal {
 		this.observer.observe(el);
 	}
 
+	private readonly onSight = (entries: IntersectionObserverEntry[]): void => {
+		const now = this.current();
+		if (!now) return;
+		for (const e of entries) {
+			const fig = e.target as HTMLElement;
+			if (!fig.isConnected) continue;
+			const m = now.change.media?.[Number(fig.dataset.i)];
+			if (!m || m.kind !== "rec") continue;
+			const v = fig.querySelector<HTMLVideoElement>("video");
+			if (e.isIntersecting) {
+				this.inSight.add(fig);
+				// First in sight: its video is made now; again in sight: it goes on if it was playing.
+				if (!v) {
+					if (this.media?.state(now.version, m) === "loaded") this.drawFigure(fig, m);
+				} else if (this.play.get(`${now.version}/${m.file}`) ?? !this.reduce)
+					void v.play?.()?.catch?.(() => {});
+			} else {
+				this.inSight.delete(fig);
+				v?.pause?.();
+			}
+		}
+	};
+
+	private seen(fig: HTMLElement): boolean {
+		return !this.sight || this.inSight.has(fig);
+	}
+
 	onClose(): void {
 		this.observer?.disconnect();
 		this.observer = null;
+		this.sight?.disconnect();
+		this.sight = null;
 		this.motion?.removeEventListener?.("change", this.onMotion);
 		this.offMedia?.();
 		this.media?.close();
@@ -270,7 +309,7 @@ export class WhatsNewModal extends Modal {
 			if (x !== m && posterOf(x) !== m) continue;
 			const fig = this.figureOf(x);
 			// A poster that lands after its recording is only the recording's still: the playing video is kept.
-			if (x !== m && this.media?.state(version, x) === "loaded") {
+			if (x !== m && this.media?.state(version, x) === "loaded" && fig?.querySelector("video")) {
 				const still = this.urlOf(version, m);
 				if (still)
 					for (const v of [fig, this.big && this.bigMedia === x ? this.big : null])
@@ -648,6 +687,7 @@ export class WhatsNewModal extends Modal {
 
 	private drawPane(): void {
 		const p = this.pane;
+		this.sight?.disconnect();
 		p.empty();
 		const { r, c, page } = this.at(this.shown);
 		if (!r || !page) return;
@@ -694,6 +734,7 @@ export class WhatsNewModal extends Modal {
 			c.media.forEach((m, i) => {
 				const fig = stack.createEl("figure", { cls: "jet-wn-fig", attr: { "data-i": String(i) } });
 				this.drawFigure(fig, m);
+				this.sight?.observe(fig);
 			});
 		}
 	}
@@ -748,7 +789,16 @@ export class WhatsNewModal extends Modal {
 		// The recording's still, once it is here.
 		const poster = posterOf(m);
 		const still = poster && this.media.state(version, poster) === "loaded" ? this.urlOf(version, poster) : null;
-		if (url) {
+		if (url && m.kind === "rec" && !this.seen(fig)) {
+			// Out of sight: its still, or its place, until it comes into sight.
+			if (still)
+				frame.createEl("img", { cls: "jet-wn-img", attr: { src: still, alt: `${what(m)}: ${change.name}` } });
+			else
+				frame.createDiv({
+					cls: "jet-wn-ph",
+					attr: { role: "img", "aria-label": `${what(m)}: ${change.name}` },
+				});
+		} else if (url) {
 			if (m.kind === "rec") {
 				const v = frame.createEl("video", {
 					cls: "jet-wn-img",
@@ -850,7 +900,8 @@ export class WhatsNewModal extends Modal {
 		const now = this.current();
 		const m = now?.change.media?.find((x) => `${now.version}/${x.file}` === id);
 		const fig = m ? this.figureOf(m) : null;
-		const vs = [fig?.querySelector<HTMLVideoElement>("video")];
+		// The one on the page only while it is in sight; out of sight its state waits for it.
+		const vs = [fig && this.seen(fig) ? fig.querySelector<HTMLVideoElement>("video") : null];
 		if (this.big && this.bigMedia === m) vs.push(this.big.querySelector<HTMLVideoElement>("video"));
 		for (const v of vs) {
 			if (!v) continue;
