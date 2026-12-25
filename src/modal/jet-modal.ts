@@ -194,7 +194,7 @@ export type FileInfo = {
 	size?: number;
 };
 
-/** A scope as the modal shows it: its chip, banner and hints. */
+/** A scope as the modal shows it: its chip, the In menu and the scopes row. */
 export type ScopeView = { id: string; name: string; kind: string; members: number };
 
 /** The chip's card: its rules with counts. */
@@ -779,7 +779,7 @@ export class JetModal extends Modal {
 					pinned: (i) => this.entries[i]?.type === "files",
 				})
 			: null;
-		// The banner sits above the rows while a scope is suggested; detached otherwise.
+		// The banner sits above the rows while a search went by meaning by itself; detached otherwise.
 		this.bannerEl = this.listEl.createDiv({ cls: "jet-ban" });
 		this.bannerEl.remove();
 		this.preview = new Preview(app, body, (a, p) => this.act(a, p), {
