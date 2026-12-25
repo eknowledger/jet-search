@@ -1344,6 +1344,13 @@
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
+/* Saying nothing, it is the window's own background with no line under it: an empty grey bar reads as something
+   that failed to draw. Its border keeps its width, so its height stays. */
+.jet-rl.is-blank {
+	background: transparent;
+	border-bottom-color: transparent;
+}
+
 .jet-rl-say {
 	flex: 1 1 0;
 	min-width: 0;

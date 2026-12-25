@@ -168,6 +168,8 @@ export class ReadoutLine {
 		}
 		// Written in place too: a hint that stays is not touched.
 		this.drawKeys(style, hints);
+		// Saying nothing on either side, it takes the window's own background (a class that stays is not written).
+		this.el.toggleClass("is-blank", !this.sayEl.firstChild && !this.keysEl.firstChild);
 	}
 
 	/**
