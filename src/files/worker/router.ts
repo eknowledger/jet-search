@@ -20,6 +20,7 @@ import type {
 	DocFileState,
 	DocHitOut,
 	DocItem,
+	DocListReply,
 	DocQueryReply,
 	DocStats,
 	OcrCommit,
@@ -1313,6 +1314,22 @@ export class DocRouter {
 			if (hits.length >= limit) break;
 		}
 		return { ...r, hits };
+	}
+
+	/**
+	 * A search with no word (filters alone): every file a search could find, its name searchable or its text
+	 * read, with its pages. The window keeps those its filters keep, in its order; nothing is ranked here.
+	 */
+	list(): DocListReply {
+		const paths: string[] = [];
+		const pages: number[] = [];
+		for (const id of this.engine.fileIds()) {
+			const row = this.rows.get(id);
+			if (!row) continue;
+			paths.push(row.path);
+			pages.push(this.engine.pagesOf(id));
+		}
+		return { paths, pages };
 	}
 
 	/** When the last query came, and whether a check for rest is due. */

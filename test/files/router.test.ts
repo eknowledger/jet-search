@@ -385,6 +385,23 @@ describe("doc router", () => {
 		expect(paths(r, "huge")).toEqual(["Docs/huge.log"]);
 	});
 
+	it("lists every file a search can find, with its pages, for a search with no word: names-only ones too, deleted ones not", async () => {
+		const v = sample().put("Docs/huge.log", "x ".repeat(5000));
+		const r = router(v, memoryDocStore(), { maxFileBytes: 5000 });
+		await r.diff(v.items(), true);
+		await r.idle();
+		await r.deleted(["Docs/cobalt.json"]);
+		const l = r.list();
+		const listed = Object.fromEntries(l.paths.map((p, i) => [p, l.pages[i]]));
+		expect(listed).toEqual({
+			"Docs/walnut.txt": 1,
+			"Boards/plan.canvas": 1,
+			"Data/rows.csv": 1,
+			"src/client.ts": 1,
+			"Docs/huge.log": 0,
+		});
+	});
+
 	it("reads a file again later when it changes while it is read", async () => {
 		const v = sample();
 		const r = router(v, memoryDocStore(), {

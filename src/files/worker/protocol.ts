@@ -154,6 +154,8 @@ export type DocRequest =
 			/** Rank as if nothing were pinned or lowered (In Best match only, while the window sorts otherwise). */
 			plain?: true;
 	  }
+	/** Every file a search can find (names-only ones too), for a search with no word: the window's filters choose. */
+	| { op: "docs:list" }
 	/**
 	 * Find files by meaning: the packed meaning model (Jet's file, as the notes worker gets it) turns it
 	 * on, with whether long searches go by meaning too; null turns it off and drops the vectors.
@@ -189,29 +191,34 @@ export type DocQueryReply = {
 	meaning?: DocMeaningInfo;
 };
 
+/** The files a search can find, in no order: each one's path, and its pages at the same place (0: its name only). */
+export type DocListReply = { paths: string[]; pages: number[] };
+
 export type DocReply<R extends DocRequest> = R extends { op: "docs:query" }
 	? DocQueryReply
-	: R extends { op: "docs:excerpts" }
-		? DocExcerpt[]
-		: R extends { op: "docs:stats" }
-			? DocStats
-			: R extends { op: "docs:open" }
+	: R extends { op: "docs:list" }
+		? DocListReply
+		: R extends { op: "docs:excerpts" }
+			? DocExcerpt[]
+			: R extends { op: "docs:stats" }
 				? DocStats
-				: R extends { op: "docs:skipped" }
-					? SkippedFile[]
-					: R extends { op: "docs:estimate" }
-						? Estimate
-						: R extends { op: "docs:file" }
-							? DocFileState | null
-							: R extends { op: "docs:read-at" }
-								? Array<[string, number]>
-								: R extends { op: "docs:meaning" }
-									? DocMeaningStats
-									: R extends { op: "docs:ocr-todo" }
-										? OcrTodo[]
-										: R extends { op: "docs:langs" }
-											? FoundLang[]
-											: { ok: true };
+				: R extends { op: "docs:open" }
+					? DocStats
+					: R extends { op: "docs:skipped" }
+						? SkippedFile[]
+						: R extends { op: "docs:estimate" }
+							? Estimate
+							: R extends { op: "docs:file" }
+								? DocFileState | null
+								: R extends { op: "docs:read-at" }
+									? Array<[string, number]>
+									: R extends { op: "docs:meaning" }
+										? DocMeaningStats
+										: R extends { op: "docs:ocr-todo" }
+											? OcrTodo[]
+											: R extends { op: "docs:langs" }
+												? FoundLang[]
+												: { ok: true };
 
 /** Main thread to doc worker: a request, or the answer to the worker's own ask. */
 export type DocEnvelope = { id: number; req: DocRequest } | DocAskAnswer;

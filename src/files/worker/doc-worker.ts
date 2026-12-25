@@ -125,6 +125,8 @@ const handle = async (req: DocRequest): Promise<unknown> => {
 				...(req.normal?.length ? { normal: req.normal } : {}),
 				...(req.plain ? { plain: true as const } : {}),
 			});
+		case "docs:list":
+			return r.list();
 		case "docs:meaning":
 			return r.meaning.set(req.model);
 		case "docs:excerpts":

@@ -63,6 +63,25 @@ describe("the files handle the window uses", () => {
 		expect(sent).toEqual(["query walnut", "catch-up"]);
 	});
 
+	it("lists the index's files for filters alone as a search does: asked first, then the catch-up starts", async () => {
+		const files = new JetFiles(new App() as never, "vault-1", () => []);
+		const client = files.client as unknown as Record<string, unknown>;
+		Object.defineProperty(client, "running", { get: () => true });
+		const sent: string[] = [];
+		let busy = 0;
+		files.onActivity = () => busy++;
+		client.open = () => Promise.resolve({});
+		client.list = () => (sent.push("list"), Promise.resolve({ paths: ["Atlas.pdf"], pages: [3] }));
+		(files.feeder as unknown as { catchUp: () => Promise<void> }).catchUp = () => (
+			sent.push("catch-up"),
+			Promise.resolve()
+		);
+		expect(await files.list()).toEqual({ paths: ["Atlas.pdf"], pages: [3] });
+		await Promise.resolve();
+		expect(sent).toEqual(["list", "catch-up"]);
+		expect(busy).toBe(1);
+	});
+
 	it("looks again at files waiting for sync after a minute, ten minutes and an hour, and when asked", async () => {
 		vi.useFakeTimers();
 		try {

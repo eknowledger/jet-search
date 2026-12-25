@@ -28,3 +28,23 @@ describe("a files search asked plainly, on its way to the worker", () => {
 		expect(posted[1]).not.toHaveProperty("normal");
 	});
 });
+
+describe("a files list for filters alone, on its way to the worker", () => {
+	it("goes from the window's api to the worker's request as a list, and is null with Files off", async () => {
+		const files = { list: () => Promise.resolve({ paths: ["Atlas.pdf"], pages: [2] }) };
+		expect(await new FilesUiApi({ files: () => files } as never).list()).toEqual({
+			paths: ["Atlas.pdf"],
+			pages: [2],
+		});
+		expect(await new FilesUiApi({ files: () => null } as never).list()).toBeNull();
+
+		const c = new DocClient();
+		const posted: Array<Record<string, unknown>> = [];
+		(c as unknown as { call: (r: Record<string, unknown>) => Promise<unknown> }).call = (r) => {
+			posted.push(r);
+			return Promise.resolve({ paths: [], pages: [] });
+		};
+		await c.list();
+		expect(posted).toEqual([{ op: "docs:list" }]);
+	});
+});

@@ -13,6 +13,7 @@ import type {
 	DocConfig,
 	DocExcerpt,
 	DocFileState,
+	DocListReply,
 	DocQueryReply,
 	DocStats,
 	OcrCommit,
@@ -253,6 +254,15 @@ export class JetFiles {
 		await this.syncMeaning().catch(() => undefined);
 		const reply = this.client.query(text, { limit, ...opts });
 		// After the query is sent: the catch-up's first slice of the vault and its first list would hold it.
+		void this.catchUp().catch(() => undefined);
+		return reply;
+	}
+
+	/** A search with filters alone: every file a search can find, as `search` asks (the catch-up after it). */
+	async list(): Promise<DocListReply> {
+		this.onActivity?.();
+		await this.ready();
+		const reply = this.client.list();
 		void this.catchUp().catch(() => undefined);
 		return reply;
 	}
