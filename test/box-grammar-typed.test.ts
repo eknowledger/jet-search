@@ -81,6 +81,22 @@ describe("a date is not finished while its words may go on", () => {
 		keys(box, "2024");
 		expect(pieces(box.read).at(-1)).toMatch(/^date:past 2024=miss/u);
 	});
+	it("typing ago after edited:over 3 months keeps its chip, then the two are one chip", () => {
+		const box = make();
+		const chips = () => [...box.view.contentDOM.querySelectorAll(".jet-ichip")].map((c) => c.textContent);
+		keys(box, "edited:over 3 months ");
+		expect(pieces(box.read)).toEqual(["edited:over 3 months=edited"]);
+		const chip = chips();
+		expect(chip).toHaveLength(1);
+		for (const ch of "ag") {
+			keys(box, ch);
+			expect(pieces(box.read)).toEqual(["edited:over 3 months=edited"]);
+			expect(chips()).toEqual(chip);
+		}
+		keys(box, "o ");
+		expect(pieces(box.read)).toEqual(["edited:over 3 months ago=edited"]);
+		expect(chips()).toEqual(chip);
+	});
 	it("typing edited: past 3 weeks is one piece being typed until it reads", () => {
 		const box = make();
 		keys(box, "edited: ");
