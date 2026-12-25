@@ -44,7 +44,7 @@ Shift Shift with nothing selected: your scopes, your last searches, and the note
 |---|---|---|
 | 1 | **Scopes** | Your scopes, the open note's first (here *Kitchen Renovation*, with its ⇥): click one, or Tab, to search inside it. |
 | 2 | **More scopes** | Scrolls the row; at its end, *All 16* lists every scope. |
-| 3 | **Recent searches** | Your last searches: ↑ ↓ and Enter run one again. |
+| 3 | **Recent searches** | Your last searches, as written, with the box's chips: ↑ ↓ and Enter run one again. |
 | 4 | **Recent notes** | Notes you opened, by day (Today, Past week, Past 30 days), newest first. |
 | 5 | **Opened** | How long ago you opened it. |
 | 6 | **Keys** | Enter opens, ↑ ↓ choose, Ctrl / ⌘ + C copies a link, Esc closes. |
@@ -938,7 +938,8 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 - **What goes first**: `and` before `or`, and a space is `and`; brackets group. A `(` still open reads to the end; a `)` that closes no `(` is said on the line and left out of the search.
 - **What words mean**: words at the top rank the notes; words in brackets or on one side of `or` must be there.
 - **Scopes too**: a scope is a piece like a filter, and joins the same way: `(in:Health or #home) tiles`, `(invoice or in:Health)`.
-- **No more Either chip**: the *Either A or B* chip is gone. The joiners are the text, so a search reads the same typed, pasted or chosen again.
+- **The text is the search**: the joiners stay in the text as typed, so a search reads the same typed, pasted or chosen again.
+- **Not run as written**: more than 32 words and choices at once, or a left-out word or `title:only` on one side of an `or`, is said in the list instead (*Too many choices to search at once*), never run as something else.
 - **The order**: notes with more of the choices first; with a filter among them, the notes with the word before the ones that only pass the filter.
 
 ### The line under the box
