@@ -55,6 +55,12 @@ describe("What's new's window", () => {
 		for (const at of [".modal.jet-wn", ".jet-wn-big"]) expect(rule(at), at).toMatch(/--no-tooltip:\s*true/);
 	});
 
+	it("draws no ring around the page, which holds the keys each time it shows one; a row in the list keeps its own", () => {
+		expect(rule(".jet-wn-pane:focus")).toMatch(/outline:\s*none/);
+		expect(rule(".jet-wn-pane:focus-visible")).toBe("");
+		expect(rule(".jet-wn-row:focus-visible")).toMatch(/outline:\s*2px solid/);
+	});
+
 	it("lets Don't tell me after updates wrap on a narrow window, so it stays clear of Previous", () => {
 		const tell = rule(".jet-wn.is-narrow button.jet-wn-tell");
 		expect(tell).toMatch(/white-space:\s*normal/);

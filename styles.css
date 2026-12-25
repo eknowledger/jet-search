@@ -4213,10 +4213,14 @@ table.jet-set-keys {
 .jet-wn-row[aria-selected="true"] {
 	background: hsla(var(--interactive-accent-hsl), 0.14);
 }
-.jet-wn-row:focus-visible,
-.jet-wn-pane:focus-visible {
+.jet-wn-row:focus-visible {
 	outline: 2px solid var(--interactive-accent);
 	outline-offset: -2px;
+}
+/* The page takes the keys each time it shows one (the arrows scroll it, Space plays), so a ring around it would
+   flash at every page; where you are reads in the footer and the list. */
+.jet-wn-pane:focus {
+	outline: none;
 }
 .jet-wn-rt {
 	flex: 1;
