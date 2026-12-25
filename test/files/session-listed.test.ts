@@ -185,6 +185,8 @@ describe("a file filter alone", () => {
 			"Cobalt/Old.md",
 		]);
 		expect(out[0]).toMatchObject({ type: "files", line: { n: "2 found" } });
+		// The header counts the seventy notes and the two files, as the notes' own header counted its notes.
+		expect(out[1]).toMatchObject({ type: "header", label: "Results", count: 72 });
 	});
 
 	it("in one list, keeps a pinned note first, above files changed since", async () => {

@@ -249,17 +249,22 @@ const filesHeader = (c: Compose, n: number): Entry => {
 		: { type: "header", label: "Files", plain: true, count: total, unit: "file" };
 };
 
+/** How many notes and files filters alone keep: the notes' header's count, and the files' total. */
+const keptBy = (c: Compose, notes: readonly Item[], files: readonly Item[]): { notes: number; files: number } => {
+	const head = c.notes.find((e) => e.type === "header" && e.count !== undefined);
+	return {
+		notes: head?.type === "header" ? (head.count ?? notes.length) : notes.length,
+		files: c.total ?? files.length,
+	};
+};
+
 /** One list of the notes and files filters alone keep (`byOrder`), each cut short when it lists fewer than it keeps. */
 const listedTogether = (c: Compose, l: Listing, notes: readonly Item[], files: readonly Item[]): Item[] => {
 	const by = itemCompare(l.order === "best" ? "edited-new" : l.order) as (a: Item, b: Item) => number;
 	const group = l.group;
 	const compare = group ? (a: Item, b: Item): number => group(a) - group(b) || by(a, b) : by;
-	const head = c.notes.find((e) => e.type === "header" && e.count !== undefined);
-	const noted = head?.type === "header" ? (head.count ?? 0) : notes.length;
-	return byOrder(notes, files, compare, {
-		notes: noted > notes.length,
-		files: (c.total ?? files.length) > files.length,
-	});
+	const kept = keptBy(c, notes, files);
+	return byOrder(notes, files, compare, { notes: kept.notes > notes.length, files: kept.files > files.length });
 };
 
 /** The window's entries for a search with Files on. */
@@ -299,10 +304,12 @@ export const composeResults = (c: Compose): Entry[] => {
 		const listed = c.listed ? files.length : all.filter((e) => e.file).length;
 		// A word searched as another: the notes' corrections go on the one header.
 		const corrected = correctedOf(c.notes);
+		// Filters alone: every note and file they keep, as the notes' header counted its notes (more than are listed).
+		const kept = c.listed ? keptBy(c, notes, files) : null;
 		const head: Entry = {
 			type: "header",
 			label: "Results",
-			count: all.length,
+			count: kept ? kept.notes + kept.files : all.length,
 			...(corrected ? { corrected } : {}),
 		};
 		return [lineOf(listed), head, ...all, ...rest, ...dim];

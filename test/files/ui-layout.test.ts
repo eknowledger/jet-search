@@ -250,6 +250,17 @@ describe("where files appear", () => {
 			expect(out[0]).toMatchObject({ type: "files", line: { n: "5 found" } });
 		});
 
+		it("counts every note and file the filters keep on the one header, not the rows listed", () => {
+			const notes = listedNotes(70, at(note("A"), 900), at(note("B"), 500));
+			const out = one(notes, [at(file("x.pdf"), 700), at(file("y.docx"), 600)], { total: 5 });
+			expect(out[1]).toMatchObject({ type: "header", label: "Results", count: 75 });
+			// No note kept: the files' count alone.
+			const none = one([{ type: "notice", title: "No notes match these filters" }], [at(file("x.pdf"), 1)], {
+				total: 9,
+			});
+			expect(none[1]).toMatchObject({ type: "header", label: "Results", count: 9 });
+		});
+
 		it("puts them together in the order chosen, a note first on a tie", () => {
 			const notes = listedNotes(2, at(note("Atlas"), 1, 300), at(note("Kiosk"), 1, 100));
 			const files = [at(file("Docs/Hazel.pdf"), 1, 200), at(file("Docs/Kiosk.pdf"), 1, 100)];
