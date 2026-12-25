@@ -3,8 +3,9 @@
  * `2026-03`, `2026-01..2026-03`, `between 2026-01 and 2026-03`, `before 3 months`, and what a chip says:
  * `over 3 months ago`, `past week`, `since Jan 2026`, `Jan – Mar 2026`, `before 14 Mar 2026`) and as said aloud (`5 weeks ago`), written back as one word
  * (`5w`, `last-week`, `2026-01..2026-03`, `<3m`), said in plain words, and worked out into the times it keeps
- * for a given now and first day of the week. Words like *today* are kept as words and worked out again on
- * every search. Local time, by calendar day, so a change of clocks moves nothing.
+ * for a given now and first day of the week; and the month form a value being typed begins (`s` → *since Jan
+ * 2026*). Words like *today* are kept as words and worked out again on every search. Local time, by calendar
+ * day, so a change of clocks moves nothing.
  */
 
 export type Unit = "d" | "w" | "m" | "y";
@@ -412,4 +413,45 @@ export const whenLabel = (w: When): string => {
 			return `${markWords(from, !sameYear)} – ${markWords(to)}`;
 		}
 	}
+};
+
+/**
+ * The bounds a chip says before a month, in the order a value's first letters pick one (`s` since, `a` after);
+ * `ended`: the month must be over for the bound to find a note (after this month is still to come).
+ */
+const MONTH_BOUNDS: ReadonlyArray<readonly [words: string, make: (mark: Mark) => When, ended: boolean]> = [
+	["since", (mark) => ({ t: "range", from: mark, to: null }), false],
+	["up to", (mark) => ({ t: "range", from: null, to: mark }), false],
+	["before", (mark) => ({ t: "before", mark }), false],
+	["after", (mark) => ({ t: "after", mark }), true],
+];
+
+/**
+ * One month form a value being typed begins (`s` → *since Dec 2025*, `ma` → *Mar 2026*, `since j` → *since Jan
+ * 2026*), in a chip's words, so that it finds notes: a month is its latest that has begun, and a bound with no month
+ * yet takes this month a year back. Undefined before a value begins, and for a value no month form starts with.
+ */
+export const monthExample = (value: string, now: number): string | undefined => {
+	const v = value.toLowerCase().replace(/\s+/gu, " ").trimStart();
+	if (!v) return undefined;
+	const today = new Date(now);
+	const year = today.getFullYear();
+	const month = today.getMonth() + 1;
+	/** The latest month whose name begins `w` that has begun (with `ended`, that is over): this year's, else last year's. */
+	const latest = (w: string, ended = false): Mark | null => {
+		const i = MONTH_WORDS.findIndex((n) => n.startsWith(w));
+		if (i < 0) return null;
+		const ahead = ended ? i + 1 >= month : i + 1 > month;
+		return { y: ahead ? year - 1 : year, m: i + 1 };
+	};
+	const word = v.trimEnd();
+	for (const [words, make, ended] of MONTH_BOUNDS) {
+		if (words.startsWith(word)) return whenLabel(make({ y: year - 1, m: month }));
+		if (!v.startsWith(`${words} `)) continue;
+		const rest = v.slice(words.length + 1).trimEnd();
+		const mark = rest ? latest(rest, ended) : { y: year - 1, m: month };
+		return mark ? whenLabel(make(mark)) : undefined;
+	}
+	const mark = latest(word);
+	return mark ? whenLabel({ t: "at", mark }) : undefined;
 };

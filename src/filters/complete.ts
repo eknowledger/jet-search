@@ -24,7 +24,8 @@ export type Want =
 	| { kind: "tags"; prefix: string }
 	| { kind: "values"; key: string; prefix: string }
 	| { kind: "keys"; prefix: string }
-	| { kind: "windows" }
+	/** `created:` or `edited:`, and the value typed after it. */
+	| { kind: "windows"; prefix: string }
 	| { kind: "folders"; prefix: string }
 	/** `@ca` or `in:ca`: the scopes whose name or alias starts so. */
 	| { kind: "scopes"; prefix: string };
@@ -39,7 +40,7 @@ export const wantOf = (piece: string, known: (key: string) => boolean): Want | n
 	const rest = (m[2] ?? "").replace(/^"/, "");
 	const k = key.toLowerCase();
 	if (k === "tag") return { kind: "tags", prefix: rest.replace(/^#/, "") };
-	if (k === "edited" || k === "created") return { kind: "windows" };
+	if (k === "edited" || k === "created") return { kind: "windows", prefix: rest };
 	if (k === "path") return { kind: "folders", prefix: rest };
 	if (k === "in") return { kind: "scopes", prefix: rest };
 	if (k === "has" || k === "links" || k === "http" || k === "https") return null;

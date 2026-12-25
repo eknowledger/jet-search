@@ -21,7 +21,8 @@ describe("completing filters", () => {
 		expect(wantOf("status:", known)).toEqual({ kind: "values", key: "status", prefix: "" });
 		expect(wantOf('type:"ai n', known)).toEqual({ kind: "values", key: "type", prefix: "ai n" });
 		expect(wantOf("sta:", known)).toEqual({ kind: "keys", prefix: "sta" });
-		expect(wantOf("edited:", known)).toEqual({ kind: "windows" });
+		expect(wantOf("edited:", known)).toEqual({ kind: "windows", prefix: "" });
+		expect(wantOf("created:Ja", known)).toEqual({ kind: "windows", prefix: "Ja" });
 		expect(wantOf("path:2.Pro", known)).toEqual({ kind: "folders", prefix: "2.Pro" });
 		expect(wantOf("world", known)).toBeNull();
 		expect(wantOf("in:cob", known)).toEqual({ kind: "scopes", prefix: "cob" });
