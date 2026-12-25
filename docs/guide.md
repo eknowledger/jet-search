@@ -417,6 +417,8 @@ A spreadsheet's rows, a deck's slides, an ebook's chapters, a message's body: ea
 ### Only files, or one kind
 `kind:` keeps one kind as a chip: `kind:pdf`, `kind:word`, `kind:sheet`, `kind:slides`, `kind:ebook`, `kind:image`,
 `kind:mail`, or `kind:files` for every file. `ext:csv` keeps one extension.
+On its own, with nothing typed, a filter lists the files it keeps, the most recently changed first, or in the order
+you chose; with other filters or a scope beside it, only the files they keep too. Type a word to rank them by it.
 
 ![kind: as a chip](media/files-kind.webp)
 
@@ -661,7 +663,7 @@ Pick a note with ↑ ↓. Jet says where it ranks, which of your words it holds 
 
 With a scope on and nothing typed, the list is the scope's recent notes, and the tab says why the note is there: *Listed as a recent note in Health: one you opened.*, or *…, by its last edit.* for the others. A pinned or lowered note keeps its place among them; the tab says so, and that a search moves it. A note you made while Jet is open is listed too: the tab says why, and, until Jet has indexed it, that it has not yet.
 
-With only filters and nothing typed, the list is the notes they keep, and the tab says so: *Listed: this filter keeps it.*, with the scope named when one is on, then the order they come in.
+With only filters and nothing typed, the list is the notes they keep, and the tab says so: *Listed: this filter keeps it.*, with the scope named when one is on, then the order they come in. A file listed by them says the same.
 
 ![This note: where it ranks, which words it holds, what moved it](media/explain-note.webp)
 

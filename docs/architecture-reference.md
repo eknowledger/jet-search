@@ -1105,7 +1105,7 @@ Excerpts arrive as a second paint of the same rows (`excerpts` map): the row gai
 
 #### Files beside the notes
 
-With Files on, `JetHost.list` does not call `Search.list` itself: it hands the search to `FilesSearch.run` (`src/files/ui/session.ts`) with a callback that runs the notes search. `run` works out from the filters and the scope whether this search wants files at all (`wantsOf`: `kind:note`, `ext:md`, a tag, a property, a link or a note-date filter are about notes; a scope holds files by its folder rules only). If it does, it sends the files query first, so a warm doc worker is already working, then starts the notes search with its own painter.
+With Files on, `JetHost.list` does not call `Search.list` itself: it hands the search to `FilesSearch.run` (`src/files/ui/session.ts`) with a callback that runs the notes search. `run` works out from the filters and the scope whether this search wants files at all (`wantsOf`: `kind:note`, `ext:md`, a tag, a property, a link or a note-date filter are about notes; a scope holds files by its folder rules only). If it does, it sends the files query first, so a warm doc worker is already working, then starts the notes search with its own painter. With filters and no word (no text, and no either-or chip with a word), it sends `docs:list` instead: the router answers every file the engine holds live (`DocEngine.fileIds`), names-only ones too, as its path and pages; `run` keeps those `wantsOf` keeps (with the vault's stat), sorts them by that stat for the order (Best match: the last changed first; `itemCompare`), puts pinned files first and lowered ones last when the pins rank in that order, and lists the first 20, the count of all of them on the header. Such a row has no page, no reason and no line, and its Explain facts say it was listed by the filters (`listed`), so Explain says what it says of a note they keep (`filteredView`). A word typed goes back to `docs:query`, so a search with words costs what it did.
 
 Every paint then goes through `composeResults` (`src/files/ui/layout.ts`, pure), which takes the notes' entries as `composeHits` made them and places the files:
 
@@ -1121,7 +1121,7 @@ Three timings keep the notes first and the list calm:
 2. **Files arrive below.** After a search's first paint, `JetModal.paint` passes every list through `keepBelowSelection`: a file row may sit above the selected row only if it was above it already; any other moves to just below it. A row never crosses the *Ranked lower* line: with a lowered row selected, only the lowered files are moved, and the selected row, pushed down by a file above the line, is scrolled back into view. Randomised tests check that the rows above the selection never gain a file, and that no row that is not lowered lands under the line.
 3. **A build in progress.** While the doc worker reads, its progress news re-runs the open search at most every 1.5 s (`REFRESH_MS`); with the box empty there is none to run. The notes are drawn again from their last paint instead of searched again, the file lines shown stay until new ones come, and a refresh that finds what is shown draws nothing.
 
-A file row (`fileItem`) has its kind's icon, its name without the extension (the words marked), a badge (the extension, `Image`, or `by meaning`), the folder and age, where it matched ("page 3 of 12", or "name only") and how many more pages hold the words, and one line from its best page once the doc worker's excerpt comes. The doc worker returns up to 40 hits (200 when filters or a scope will narrow them on the main thread, which drops what they leave out); 20 rows are listed and the first 12 get a line.
+A file row (`fileItem`) has its kind's icon, its name without the extension (the words marked), a badge (the extension, `Image`, or `by meaning`), the folder and age, where it matched ("page 3 of 12", or "name only"; nothing for a file listed by filters alone) and how many more pages hold the words, and one line from its best page once the doc worker's excerpt comes. The doc worker returns up to 40 hits (200 when filters or a scope will narrow them on the main thread, which drops what they leave out); 20 rows are listed and the first 12 get a line.
 
 #### How stale replies are dropped
 
@@ -1872,7 +1872,7 @@ Rule 5 (no network) still holds. "Open on GitHub" makes a link and clicks it, an
 | `src/explain/explainer.ts` | `Explainer.run`: asks the worker once and adds what only the main thread knows |
 | `src/explain/view.ts` | `searchView`, `noteView`, `viewLines`, `Namer`, `tagNames`. Pure |
 | `src/explain/recent.ts` | `recentOf`, `recentNote`: a scope's recent note, listed with nothing typed. Pure |
-| `src/explain/filtered.ts` | `filtersAlone`, `filteredNote`: a note listed by filters alone, nothing typed. Pure |
+| `src/explain/filtered.ts` | `filtersAlone`, `filteredNote`: a note listed by filters alone, nothing typed (a file so listed says the same, `filteredView`). Pure |
 | `src/explain/last.ts` | `keepExplained`, `keptExplained`: the explanation held for the report |
 | `src/engine/explain.ts` | `explainWords`, `Kit` and the fact types. Pure, no Obsidian |
 | `src/meaning/explain.ts` | `explainMeaning` |
@@ -2161,6 +2161,7 @@ The doc router's 22 requests:
 | `docs:deleted` | `paths` | `{ ok }` | the files feeder |
 | `docs:renamed` | `from`, `to` | `{ ok }` | the files feeder |
 | `docs:query` | `seq`, `text`, `limit`, `kinds?`, `meaning?` | `DocQueryReply` | each search with Files on (`FilesSearch.run`) |
+| `docs:list` | — | `DocListReply` (`paths`, `pages`) | filters with no word, Files on (`FilesSearch.run`): every file a search can find |
 | `docs:excerpts` | `text`, `items` (path and unit), `terms?`, `width?` | `DocExcerpt[]` | the lines for the first file rows, and a page's text for the preview (a PDF's: a line for each place the words are, 10 at most) |
 | `docs:meaning` | `model` or null | `DocMeaningStats` | Find files by meaning turned on or off, or the model changed |
 | `docs:skipped` | none | `SkippedFile[]` | Skipped files, and the look at files waiting for sync |
