@@ -231,7 +231,7 @@ describe("where files appear", () => {
 			expect(keys(out)).toEqual(["LINE", "header", "n:A.md", "n:x.pdf", "n:B.md", "n:C.md", "n:y.docx"]);
 		});
 
-		it("stops where a list cut short runs out: no row older than one it left out", () => {
+		it("stops where the notes cut short run out: no file older than a note left out; the notes all stay", () => {
 			// Ten notes kept, three listed: a file older than the third could come after notes not listed.
 			const notes = listedNotes(10, at(note("A"), 900), at(note("B"), 500), at(note("C"), 100));
 			expect(keys(one(notes, [at(file("x.pdf"), 700), at(file("y.docx"), 50)]))).toEqual([
@@ -242,10 +242,11 @@ describe("where files appear", () => {
 				"n:B.md",
 				"n:C.md",
 			]);
-			// Five files kept, two listed: the notes older than the second file wait for the files not listed.
+			// Five files kept, two listed: the notes all stay, older than the second file too, as a late or cut
+			// files answer never takes away notes already drawn; the files not listed are left out.
 			const all = listedNotes(3, at(note("A"), 900), at(note("B"), 500), at(note("C"), 100));
 			const out = one(all, [at(file("x.pdf"), 700), at(file("y.docx"), 600)], { total: 5 });
-			expect(keys(out)).toEqual(["LINE", "header", "n:A.md", "n:x.pdf", "n:y.docx"]);
+			expect(keys(out)).toEqual(["LINE", "header", "n:A.md", "n:x.pdf", "n:y.docx", "n:B.md", "n:C.md"]);
 			// The Files line still counts every file kept.
 			expect(out[0]).toMatchObject({ type: "files", line: { n: "5 found" } });
 		});

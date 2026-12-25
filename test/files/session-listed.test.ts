@@ -189,6 +189,33 @@ describe("a file filter alone", () => {
 		expect(out[1]).toMatchObject({ type: "header", label: "Results", count: 72 });
 	});
 
+	it("in one list, keeps every note drawn before the files came, when the files listed are cut short", async () => {
+		const note = (name: string, mtime: number): Entry => ({
+			type: "item",
+			path: `Cobalt/${name}.md`,
+			title: name,
+			titleRanges: [],
+			crumb: "",
+			meta: "",
+			icon: "file-text",
+			mtime,
+		});
+		const notes: Entry[] = [{ type: "header", label: "Results", count: 2 }, note("Plan", 900), note("Old", 500)];
+		// The worker answers late, and lists one file of the forty it keeps, newer than both notes.
+		let answer: (r: DocListReply) => void = () => {};
+		const held = new Promise<DocListReply>((r) => (answer = r));
+		const { run, last } = search({ layout: "list", notes, list: () => held });
+		const first = await run("", [{ kind: "path", prefix: "Cobalt" }]);
+		expect(first.flatMap((e) => (e.type === "item" ? [e.path] : []))).toEqual(["Cobalt/Plan.md", "Cobalt/Old.md"]);
+		answer({ files: [{ path: "Cobalt/Budget.csv", pages: 1 }], total: 40, ms: 0 });
+		await new Promise((r) => setTimeout(r, 0));
+		expect(last().flatMap((e) => (e.type === "item" ? [e.path] : []))).toEqual([
+			"Cobalt/Budget.csv",
+			"Cobalt/Plan.md",
+			"Cobalt/Old.md",
+		]);
+	});
+
 	it("in one list, keeps a pinned note first, above files changed since", async () => {
 		const notes: Entry[] = [
 			{ type: "header", label: "Results", count: 2 },

@@ -195,14 +195,15 @@ export const fuse = (notes: readonly Item[], files: readonly Item[]): Item[] => 
  * Filters alone, no word typed: notes and files are each listed in one order (by last change for Best match, else
  * the order chosen; pinned ones first and lowered ones last, when they rank), which compares across them, so one
  * list takes the earlier of the two next rows by it, a note first on a tie. Each list is only its first rows of
- * all it keeps: once one cut short runs out, the list stops, as a row of the other could come after one left
- * out of it (fifty notes listed of seventy: a file older than the fiftieth note waits for the notes not shown).
+ * all it keeps. When the notes are cut short, the list stops where they run out, as a file after that could come
+ * after notes not shown. A cut files list does not stop it: the notes, often drawn before the files came, all
+ * stay (a late answer never takes rows away), and the files not listed are counted on the Files line.
  */
 export const byOrder = (
 	notes: readonly Item[],
 	files: readonly Item[],
 	compare: (a: Item, b: Item) => number,
-	cut: { notes: boolean; files: boolean },
+	notesCut: boolean,
 ): Item[] => {
 	const out: Item[] = [];
 	let i = 0;
@@ -210,8 +211,7 @@ export const byOrder = (
 	for (;;) {
 		const n = notes[i];
 		const f = files[j];
-		if (!n && (cut.notes || !f)) break;
-		if (!f && cut.files) break;
+		if (!n && (notesCut || !f)) break;
 		if (n && (!f || compare(n, f) <= 0)) {
 			out.push(n);
 			i++;
@@ -258,13 +258,13 @@ const keptBy = (c: Compose, notes: readonly Item[], files: readonly Item[]): { n
 	};
 };
 
-/** One list of the notes and files filters alone keep (`byOrder`), each cut short when it lists fewer than it keeps. */
+/** One list of the notes and files filters alone keep (`byOrder`), the notes cut short when they list fewer than they keep. */
 const listedTogether = (c: Compose, l: Listing, notes: readonly Item[], files: readonly Item[]): Item[] => {
 	const by = itemCompare(l.order === "best" ? "edited-new" : l.order) as (a: Item, b: Item) => number;
 	const group = l.group;
 	const compare = group ? (a: Item, b: Item): number => group(a) - group(b) || by(a, b) : by;
 	const kept = keptBy(c, notes, files);
-	return byOrder(notes, files, compare, { notes: kept.notes > notes.length, files: kept.files > files.length });
+	return byOrder(notes, files, compare, kept.notes > notes.length);
 };
 
 /** The window's entries for a search with Files on. */
