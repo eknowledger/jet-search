@@ -184,7 +184,8 @@ Under the box, one line says how Jet reads the search: *Only* what a note must h
 words that only rank. On its right, what **Tab** would do: fix a date or a key, or write the brackets for an
 `or` between words. Settings → Results → Filters → *Search box readout* picks how it says it: **Icons** (the
 default, the chips' own icons), **Text** (in words, and the chips with them), or **None** (no reading; the
-key on the right stays). The line keeps its height when it has nothing to say, so the list never moves.
+key on the right stays). With nothing to say, the line is the window's own colour and keeps its height, so the
+list never moves.
 
 ![The line under the box](media/readout.webp)
 

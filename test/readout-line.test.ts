@@ -120,6 +120,23 @@ describe("the line under the box", () => {
 		expect(line.el.querySelector(".jet-rl-tk")).toBe(tag);
 	});
 
+	it("is marked blank while it says nothing on either side, so it takes the window's own background", () => {
+		const line = make();
+		line.draw(null, "icons", []);
+		expect(line.el.hasClass("is-blank")).toBe(true);
+		line.draw(read("tiles"), "icons", []);
+		expect(line.el.hasClass("is-blank")).toBe(false);
+		// A hint on the right alone is something to say.
+		line.draw(null, "icons", [{ key: "⇥", text: "Fix to status:" }]);
+		expect(line.el.hasClass("is-blank")).toBe(false);
+		// With the line turned off, the words are not drawn: blank unless a hint shows.
+		line.draw(read("tiles"), "none", []);
+		expect(line.el.hasClass("is-blank")).toBe(true);
+		line.draw(read("tiles"), "icons", []);
+		line.draw(null, "icons", []);
+		expect(line.el.hasClass("is-blank")).toBe(true);
+	});
+
 	it("keeps its place when empty, and draws nothing again for the same reading", () => {
 		const line = make();
 		line.draw(null, "icons", []);
