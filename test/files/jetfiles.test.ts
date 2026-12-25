@@ -72,7 +72,7 @@ describe("the files handle the window uses", () => {
 		let busy = 0;
 		files.onActivity = () => busy++;
 		client.open = () => Promise.resolve({});
-		const reply = { files: [{ path: "Atlas.pdf", pages: 3 }], total: 1, ms: 0 };
+		const reply = { files: [{ path: "Atlas.pdf", pages: 3 }], total: 1, ms: 0, listed: 0 };
 		client.list = (ask: unknown) => (sent.push(`list ${JSON.stringify(ask)}`), Promise.resolve(reply));
 		(files.feeder as unknown as { catchUp: () => Promise<void> }).catchUp = () => (
 			sent.push("catch-up"),

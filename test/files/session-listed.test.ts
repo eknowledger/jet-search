@@ -207,7 +207,7 @@ describe("a file filter alone", () => {
 		const { run, last } = search({ layout: "list", notes, list: () => held });
 		const first = await run("", [{ kind: "path", prefix: "Cobalt" }]);
 		expect(first.flatMap((e) => (e.type === "item" ? [e.path] : []))).toEqual(["Cobalt/Plan.md", "Cobalt/Old.md"]);
-		answer({ files: [{ path: "Cobalt/Budget.csv", pages: 1 }], total: 40, ms: 0 });
+		answer({ files: [{ path: "Cobalt/Budget.csv", pages: 1 }], total: 40, ms: 0, listed: 0 });
 		await new Promise((r) => setTimeout(r, 0));
 		expect(last().flatMap((e) => (e.type === "item" ? [e.path] : []))).toEqual([
 			"Cobalt/Budget.csv",

@@ -40,7 +40,7 @@ describe("a files list for filters alone, on its way to the worker", () => {
 		};
 		const reply = { files: [{ path: "Atlas.pdf", pages: 2 }], total: 7, ms: 1, listed: 0 };
 		const asked: unknown[] = [];
-		const files = { list: (a: unknown) => (asked.push(a), Promise.resolve(reply)) };
+		const files = { client: {}, list: (a: unknown) => (asked.push(a), Promise.resolve(reply)) };
 		expect(await new FilesUiApi({ files: () => files } as never).list(ask)).toEqual(reply);
 		expect(asked).toEqual([ask]);
 		expect(await new FilesUiApi({ files: () => null } as never).list(ask)).toBeNull();

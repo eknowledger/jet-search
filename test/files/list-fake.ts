@@ -18,6 +18,7 @@ export const workerList =
 				...(r ? { group: (p: string) => r.group(p) } : {}),
 			}),
 			ms: 0,
+			listed: 0,
 		};
 	};
 

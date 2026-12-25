@@ -385,7 +385,7 @@ export class FilesUiApi implements FilesApi {
 	private poll: number | null = null;
 	/** The files object whose worker news this listens to. */
 	private heard: JetFiles | null = null;
-	/** The worker's `listed` last heard (null before its first news): one that moved means a list may differ. */
+	/** The worker's `listed` last heard or listed at (null before either): another one means a list may differ. */
 	private listed: number | null = null;
 	onChange: ((found: boolean) => void) | null = null;
 
@@ -436,6 +436,8 @@ export class FilesUiApi implements FilesApi {
 	private listen(f: JetFiles): void {
 		if (this.heard === f) return;
 		this.heard = f;
+		// Another files object, another worker: its count starts again.
+		this.listed = null;
 		f.client.onProgress = (s) => {
 			f.watchSync(s.syncing ?? 0);
 			if (this.d.files() === f) this.apply(s);
@@ -509,8 +511,11 @@ export class FilesUiApi implements FilesApi {
 		const f = this.d.files();
 		if (!f) return null;
 		const r = await f.list(ask);
-		// The count this list was made at, unless news came first: a change after it then runs the search again.
-		this.listed ??= r.listed;
+		// Its news heard first: hearing a new files object starts the count again, which would forget this one.
+		this.listen(f);
+		// What is drawn now is the index at the count this list was made at: news of another count runs the search
+		// again (a worker started since counts from 0; a count already heard again costs one search that draws nothing).
+		this.listed = r.listed;
 		void this.refresh().catch(() => undefined);
 		return r;
 	}

@@ -277,7 +277,7 @@ export class DocRouter {
 	/** Pause: no new file starts. */
 	private paused = false;
 	private updatedAt: number | null = null;
-	/** Moves on when `record` writes rows: the files a list finds, or their times, changed (`stats().listed`). */
+	/** Moves on when rows are written with no read to follow (`unread`): what a list finds changed (`stats().listed`). */
 	private listed = 0;
 	/** Find files by meaning (nothing while it is off). */
 	readonly meaning: MeaningRoute;
@@ -593,9 +593,18 @@ export class DocRouter {
 			this.upsert(items.slice(i, i + UPSERT_STEP), put);
 			if (!put.length) continue;
 			await this.d.store.putFiles(put);
-			moved = true;
+			moved ||= this.unread(put);
 		}
 		if (moved) this.listedMoved();
+	}
+
+	/**
+	 * Whether rows written change what a list finds with no read to follow: a file queued is news when its read
+	 * commits (or when the build it starts begins), one that is not (a creation time alone, a rename of a file
+	 * found by its name only) is news now.
+	 */
+	private unread(rows: readonly FileRow[]): boolean {
+		return rows.some((r) => r.state !== "queued");
 	}
 
 	/** The files a list finds, or their times, changed: `stats().listed` moves on, and the window hears of it. */
@@ -655,8 +664,9 @@ export class DocRouter {
 					const put: FileRow[] = [];
 					if (!row) {
 						this.upsert([to], put);
+						if (!put.length) return;
 						await this.d.store.putFiles(put);
-						this.listedMoved();
+						if (this.unread(put)) this.listedMoved();
 						return;
 					}
 					const other = this.byPath.get(to.path);
@@ -675,7 +685,7 @@ export class DocRouter {
 					row.attempts = 0;
 					this.queue = null;
 					await this.d.store.putFiles([row]);
-					this.listedMoved();
+					if (this.unread([row])) this.listedMoved();
 				}),
 			)
 			.then(() => {

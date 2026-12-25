@@ -51,7 +51,7 @@ export type DocStats = {
 	paused?: boolean;
 	/** When the index last changed (ms since 1970), or null before the first commit of this session. */
 	updatedAt?: number | null;
-	/** Moves on each time the files a list finds, or their times, change (a catch-up that brings creation times too). */
+	/** Moves on when the files a list finds, or their times, change with no read to follow (a creation time alone). */
 	listed?: number;
 	/** The extraction pool: workers, files being read and their progress, watchdog stops. */
 	pool?: PoolStats;
@@ -211,7 +211,7 @@ export type ListFilesAsk = Omit<Extract<DocRequest, { op: "docs:list" }>, "op">;
 
 /**
  * The first files a list keeps, in its order, each with its pages (0: its name only); all it keeps; its time;
- * and `stats().listed` when it was made, so news of a change after it is never taken for the first heard.
+ * and `stats().listed` when it was made, so news of a change after it always runs the search again.
  */
 export type DocListReply = { files: Array<{ path: string; pages: number }>; total: number; ms: number; listed: number };
 
