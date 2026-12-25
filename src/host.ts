@@ -33,6 +33,7 @@ import {
 	scopeListLabel,
 } from "./modal/jet-modal";
 import { findFix, type Piece, pieceAt, wantOf } from "./filters/complete";
+import { monthExample } from "./filters/dates";
 import { type Filter, filterLabel, findFilters } from "./filters/filter";
 import { type ReaderContext, readerContext, readSearch } from "./query/read";
 import { termOf } from "./query/readout";
@@ -365,7 +366,8 @@ export class JetHost implements ModalHost {
 						["Past 90 days", 90],
 					] as Array<[string, number]>
 				).map(([label, d]) => ({ label, insert: `${key}:${d}d ` }));
-				return { ...base, title: key, items };
+				const month = monthExample(want.prefix, Date.now());
+				return { ...base, title: key, items, month: month && `By month: ${month}` };
 			}
 			case "scopes": {
 				const a = this.scopeAccess;

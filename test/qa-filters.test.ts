@@ -2,7 +2,7 @@
  * QA (filters, the bar, autocomplete and fix-it, reasons and sorting): each test is a bug as a user
  * meets it, and fails until it is fixed.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, Menu, type Scope, TFile } from "obsidian";
 import { normalizeData } from "../src/data";
 import { findFix } from "../src/filters/complete";
@@ -303,6 +303,59 @@ describe("QA: autocomplete", () => {
 		expect(m.box.text).toBe("status: hello");
 		// Spaces after a key's colon are nothing: `status: hello` reads as `status:hello` does.
 		expect(lists.at(-1)?.[0]).not.toContain("hello");
+	});
+});
+
+describe("QA: a date's value list", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	const open = () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date(2026, 9, 8, 12));
+		const { host: real } = realHost(vault([{ path: "a.md" }]));
+		const { host } = fakeHost(real.filters);
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		return m;
+	};
+	const muted = () => [...document.querySelectorAll(".jet-ac .jet-acv")].map((r) => r.textContent);
+	const rows = () => [...document.querySelectorAll(".jet-ac .jet-acl")].map((r) => r.textContent);
+
+	it("names no month form before a value begins", () => {
+		const m = open();
+		type(m, "created:");
+		expect(rows()).toEqual(["Today", "Past 7 days", "Past 30 days", "Past 90 days"]);
+		expect(muted()).toEqual([]);
+	});
+
+	it("names one month form, in a chip's words, once a value begins it", () => {
+		const m = open();
+		type(m, "created:s");
+		expect(rows()).toEqual(["Today", "Past 7 days", "Past 30 days", "Past 90 days"]);
+		expect(muted()).toEqual(["By month: since Oct 2025"]);
+		type(m, "edited:J");
+		expect(muted()).toEqual(["By month: Jan 2026"]);
+		type(m, "edited:be");
+		expect(muted()).toEqual(["By month: before Oct 2025"]);
+	});
+
+	it("in quotes, where a space keeps the value going, names the bound with the month begun after it", () => {
+		const m = open();
+		type(m, 'created:"since ');
+		expect(muted()).toEqual(["By month: since Oct 2025"]);
+		type(m, 'created:"since j');
+		expect(muted()).toEqual(["By month: since Jan 2026"]);
+		type(m, 'created:"up ');
+		expect(muted()).toEqual(["By month: up to Oct 2025"]);
+	});
+
+	it("names none for a value no month form starts with", () => {
+		const m = open();
+		type(m, "created:7");
+		expect(rows()).toEqual(["Today", "Past 7 days", "Past 30 days", "Past 90 days"]);
+		expect(muted()).toEqual([]);
 	});
 });
 

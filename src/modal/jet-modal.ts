@@ -500,6 +500,8 @@ export type Completion = {
 	total?: number;
 	/** The same values across the vault, when a scope or filters narrow the counts. */
 	vault?: string;
+	/** A date's value begun: one month form it begins, in a chip's words (`By month: since Jan 2026`). */
+	month?: string;
 };
 
 /** An action in the ⌘K panel. */
@@ -1528,6 +1530,7 @@ export class JetModal extends Modal {
 		if (c.set !== undefined && c.total !== undefined && c.total > c.set)
 			el.createDiv({ cls: "jet-acf", text: `Not set · ${(c.total - c.set).toLocaleString()}` });
 		if (c.vault) el.createDiv({ cls: "jet-acv", text: c.vault });
+		if (c.month) el.createDiv({ cls: "jet-acv", text: c.month });
 	}
 
 	private acceptAC(): void {

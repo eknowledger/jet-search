@@ -212,9 +212,10 @@ list never moves.
 `edited:` and `created:` take a time back (`5w`, `5 weeks`, `past week`, `last 5 weeks`), a day, month or year
 (`2026-03-14`, `2026-03`, `2026`, `today`, `this month`), a bound (`before 2026-03`, `after last week`,
 `over 3 months ago`, `since 2026-01`, `up to 2026-03`, `<2026`, `>2026-01`) or a range (`2026-01..2026-03`,
-`between 2026-01 and 2026-03`). `date` takes a bound, by the note's `date` property (else the day it was made):
-`date after 2024`, `date over 2023`, `date<2026-01-01`, and with a colon too: `date:past 3 weeks`,
-`date:up to 2024`. Spaces after a key's colon change nothing: `edited: past 3 weeks` is `edited:past 3 weeks`.
+`between 2026-01 and 2026-03`). Months by name read too, as a chip says them, with their year: `Jan 2026`,
+`since Jan 2026`, `Jan – Mar 2026`, `before 14 Mar 2026`. `date` takes a bound, by the note's `date` property
+(else the day it was made): `date after 2024`, `date over 2023`, `date<2026-01-01`, and with a colon too:
+`date:past 3 weeks`, `date:up to 2024`. Spaces after a key's colon change nothing: `edited: past 3 weeks` is `edited:past 3 weeks`.
 
 A date whose words may still go on (`past `, `between 14 Jan `) waits for the rest, with no chip yet. A date Jet
 cannot read is underlined in red once it is finished, and the line says so; meanwhile it is searched as plain
@@ -225,6 +226,9 @@ becomes `after 2024`, `from 2024` `since 2024`, `until 2024` `up to 2024`, `olde
 
 ### Autocomplete keys and values
 Type a key and a colon: Jet lists its values, with how many notes have each. ↓ and **Tab** take one.
+After `created:` or `edited:` it lists today and the past 7, 30 and 90 days; once you begin a value, a muted
+line under them names a month form it begins: in October 2026, `created:s` *since Oct 2025* and `created:ma`
+*Mar 2026*.
 
 ![Autocomplete](media/autocomplete.webp)
 

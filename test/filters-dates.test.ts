@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readWhen, spanOf, type When, whenLabel, whenText } from "../src/filters/dates";
+import { monthExample, readWhen, spanOf, type When, whenLabel, whenText } from "../src/filters/dates";
 
 // Today is Sun 13 Dec 2026, mid-afternoon, local time; weeks start on Monday unless a test says otherwise.
 const NOW = new Date(2026, 11, 13, 15, 30).getTime();
@@ -340,5 +340,65 @@ describe("saying a date value", () => {
 		expect(said.join(" ")).toBe(
 			"Jan 2026 Feb 2026 Mar 2026 Apr 2026 May 2026 Jun 2026 Jul 2026 Aug 2026 Sep 2026 Oct 2026 Nov 2026 Dec 2026",
 		);
+	});
+});
+
+describe("the month form a value being typed begins", () => {
+	// Thu 8 Oct 2026, noon.
+	const NOON = new Date(2026, 9, 8, 12).getTime();
+	const form = (v: string) => monthExample(v, NOON);
+	it("a bound's first letters: that bound with this month a year back, as a chip says it", () => {
+		expect(form("s")).toBe("since Oct 2025");
+		expect(form("since")).toBe("since Oct 2025");
+		expect(form("since ")).toBe("since Oct 2025");
+		expect(form("b")).toBe("before Oct 2025");
+		expect(form("a")).toBe("after Oct 2025");
+		expect(form("up")).toBe("up to Oct 2025");
+		expect(form("up t")).toBe("up to Oct 2025");
+	});
+
+	it("a month's first letters, any case, short or long: its latest month that has begun", () => {
+		expect(form("J")).toBe("Jan 2026");
+		expect(form("ma")).toBe("Mar 2026");
+		expect(form("au")).toBe("Aug 2026");
+		expect(form("SEPTEMBER")).toBe("Sep 2026");
+		expect(form("oct")).toBe("Oct 2026");
+		expect(form("nov")).toBe("Nov 2025");
+		expect(form("dec")).toBe("Dec 2025");
+	});
+
+	it("letters two forms share pick a bound first, then the earlier month", () => {
+		expect(form("s")).toBe("since Oct 2025");
+		expect(form("se")).toBe("Sep 2026");
+		expect(form("a")).toBe("after Oct 2025");
+		expect(form("ap")).toBe("Apr 2026");
+		expect(form("ju")).toBe("Jun 2026");
+		expect(form("jul")).toBe("Jul 2026");
+		expect(form("m")).toBe("Mar 2026");
+	});
+
+	it("a bound and a month's first letters (in quotes, where a space keeps the value going)", () => {
+		expect(form("since j")).toBe("since Jan 2026");
+		expect(form("up to d")).toBe("up to Dec 2025");
+		expect(form("before  ma")).toBe("before Mar 2026");
+		expect(form("after x")).toBeUndefined();
+		// After a month that is not over yet would find nothing: the one a year before.
+		expect(form("after o")).toBe("after Oct 2025");
+		expect(form("after s")).toBe("after Sep 2026");
+		expect(form("since o")).toBe("since Oct 2026");
+		expect(monthExample("after j", new Date(2026, 0, 1, 9).getTime())).toBe("after Jan 2025");
+		expect(monthExample("after d", new Date(2026, 11, 25, 9).getTime())).toBe("after Dec 2025");
+	});
+
+	it("none before a value begins, and none for a value no month form starts with", () => {
+		for (const v of ["", " ", "7", "7d", "t", "last", "past", ">j", "between", "upt", "x", "2026-03"])
+			expect(form(v)).toBeUndefined();
+	});
+
+	it("each form reads back as the date it names", () => {
+		for (const v of ["s", "b", "a", "up", "J", "ma", "dec", "since j", "up to d"]) {
+			const said = form(v) as string;
+			expect(whenLabel(readWhen(said) as When)).toBe(said);
+		}
 	});
 });
