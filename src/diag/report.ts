@@ -95,6 +95,34 @@ export type Snapshot = {
 		keysChanged: number;
 		recentSearches: number;
 		openedNotes: number;
+		/** The line under the box: "icons", "text" or "none". */
+		readout: string;
+		syntaxTip: boolean;
+		whatsNew: boolean;
+		/** The quick actions, slot by slot: an action's id, "none", or "default". */
+		quick: string[];
+		/** How many notes and files are pinned, and notes and folders ranked lower: counts, never paths. */
+		pinned: number;
+		lowerNotes: number;
+		lowerFolders: number;
+		/** "every" order, or "best" match only. */
+		ranksApply: string;
+		files: boolean;
+		filesLayout: string;
+		filesMaxMB: number;
+		/** The file types turned on or off against their default, as "legacy on" (empty: none changed). */
+		filesTypes: string[];
+		/** How many text extensions the user set (null: Jet's list). */
+		filesTextExts: number | null;
+		filesSpeed: string;
+		filesMeaning: boolean;
+		/** How many files are never indexed: a count, never paths. */
+		filesNever: number;
+		filesHintOff: boolean;
+		filesOcr: boolean;
+		filesOcrLangs: string[];
+		/** The OCR packs come from somewhere else than the packs repository (the address is never told). */
+		filesOcrPackBase: boolean;
 	};
 	/** Obsidian features Jet leans on: how many were found, which are missing. */
 	internals: { found: number; of: number; missing: string[] };
@@ -310,16 +338,38 @@ export const buildReport = (s: Snapshot): Section[] => {
 	}
 
 	const t = s.settings;
+	const quick = t.quick.every((q) => q === "default") ? "default" : t.quick.join(", ");
+	const files = [
+		`files: ${onOff(t.files)}`,
+		`shown as ${t.filesLayout}`,
+		`up to ${num(t.filesMaxMB)} MB`,
+		t.filesTypes.length ? `types changed: ${t.filesTypes.join(", ")}` : "types default",
+		t.filesTextExts === null
+			? "text extensions Jet's list"
+			: plural(t.filesTextExts, "text extension of your own", "text extensions of your own"),
+		`build ${t.filesSpeed}`,
+		`by meaning ${onOff(t.filesMeaning)}`,
+		`${plural(t.filesNever, "file")} never indexed`,
+		...(t.filesHintOff ? ["hint closed"] : []),
+	];
 	add(
 		"Settings",
+		ln(`box: readout ${t.readout}, syntax tip ${onOff(t.syntaxTip)}`),
 		ln(
-			`results: new tab ${onOff(t.newTab)}, switch to opened tab ${onOff(t.switchTab)}, preview ${onOff(t.preview)}, excerpts ${onOff(t.excerpts)}, fix property keys ${onOff(t.fixKeys)}`,
+			`results: new tab ${onOff(t.newTab)}, switch to opened tab ${onOff(t.switchTab)}, preview ${onOff(t.preview)}, excerpts ${onOff(t.excerpts)}, fix property keys ${onOff(t.fixKeys)}, what's new ${onOff(t.whatsNew)}, quick actions ${quick}`,
 		),
 		ln(
 			`search: stemming ${t.stemming.length ? t.stemming.join(", ") : "none"}, ${plural(t.excludeRules, "exclude rule")}, questions by ${t.questionShows}, both shown as ${t.bothLayout}, long searches by meaning ${onOff(t.meaningLong)}, answers ${onOff(t.answers)}`,
 		),
 		ln(
+			`pins: ${num(t.pinned)} pinned, ${plural(t.lowerNotes, "note")} and ${plural(t.lowerFolders, "folder")} ranked lower, ${t.ranksApply === "best" ? "in Best match only" : "in every order"}`,
+		),
+		ln(
 			`scopes: when new ${t.scopesWhenNew}, typing a name ${t.scopeMode}, another scope ${t.scopeAnother}, notes in ${t.scopeJoin} of them, keep last scope and filters ${onOff(t.persistFilters)}`,
+		),
+		ln(files.join(", ")),
+		ln(
+			`scans and images: ${onOff(t.filesOcr)}, languages ${t.filesOcrLangs.join(", ")}${t.filesOcrPackBase ? ", packs from another source" : ""}`,
 		),
 		ln(
 			`kept: ${plural(t.keysChanged, "changed key")}, ${plural(t.recentSearches, "recent search", "recent searches")}, ${plural(t.openedNotes, "opened note")}`,

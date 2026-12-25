@@ -9,6 +9,7 @@ import { KIND, trace } from "../src/diag/trace";
 import { keepExplained } from "../src/explain/last";
 import { collect } from "../src/diag/collect";
 import { formatReport, NO_OPTIONS } from "../src/diag/report";
+import { DEFAULT_SETTINGS, type JetSettings } from "../src/data";
 
 const manifest = { id: "jet-search", name: "Jet Search", version: "0.7.1" };
 
@@ -18,6 +19,62 @@ const make = (): { app: App; plugin: Mocked } => {
 	const app = new App();
 	const plugin = new JetSearchPlugin(app as never, manifest as never) as Mocked;
 	return { app, plugin };
+};
+
+/** A value the report must show; several, each of which must show alone; or why the setting is left out. */
+type Told<T> = { to: T } | { each: T[] } | { left: string };
+
+/**
+ * Every setting, and how the report shows it: a value other than the default that must change the report,
+ * or why it is left out. A new setting fails the test below until it is added here.
+ */
+const EVERY_SETTING: { [K in keyof JetSettings]-?: Told<JetSettings[K]> } = {
+	tapKey: { to: "off" },
+	shiftInterval: { to: 500 },
+	keys: { to: { open: { mods: ["Mod"], key: "J" } } as JetSettings["keys"] },
+	newTab: { to: true },
+	switchTab: { to: false },
+	preview: { to: false },
+	excerpts: { to: false },
+	exclude: { to: ["Some folder"] },
+	stemming: { to: ["en", "fr"] },
+	scopesWhenNew: { to: "add" },
+	scopeMode: { to: "both" },
+	scopeAnother: { to: "switch" },
+	scopeJoin: { to: "all" },
+	meaning: { to: true },
+	questionShows: { to: "words" },
+	bothLayout: { to: "ranked" },
+	meaningLong: { to: true },
+	answers: { to: false },
+	persistFilters: { to: true },
+	fixKeys: { to: false },
+	readout: { to: "text" },
+	syntaxTip: { to: false },
+	traceMinutes: { left: "how long the next trace runs; the Trace section says what a trace recorded" },
+	traceNextStart: { left: "records the next start, then clears itself; the Trace section shows that trace" },
+	files: { to: true },
+	filesLayout: { to: "list" },
+	filesMaxMB: { to: 50 },
+	filesFamilies: { to: { legacy: true } },
+	filesTextExts: { to: ["txt", "md"] },
+	filesSpeed: { to: "fast" },
+	filesMeaning: { to: true },
+	filesOcr: { to: true },
+	filesOcrLangs: { to: ["en", "de"] },
+	filesOcrPackBase: { to: "http://127.0.0.1:9000/packs/" },
+	filesNever: { to: [{ path: "Some folder/a.pdf", at: 1 }] },
+	filesHintOff: { to: true },
+	whatsNew: { to: false },
+	ranks: {
+		each: [
+			{ pinned: ["a.md"], notes: [], folders: [] },
+			{ pinned: [], notes: ["b.md"], folders: [] },
+			{ pinned: [], notes: [], folders: ["Some folder"] },
+		],
+	},
+	ranksApply: { to: "best" },
+	quick: { to: ["pin", null, "none", null] },
 };
 
 /** The pages a click on a link would open (the test environment has no browser to open them in). */
@@ -290,6 +347,26 @@ describe("the support info", () => {
 		expect(text).toContain("stemming en, fr");
 	});
 
+	it("says every setting, or is told why it leaves one out", async () => {
+		// Each setting: a value other than its default that the report must show, or why it is left out.
+		const changed = new Map(Object.entries(EVERY_SETTING).filter(([, v]) => !("left" in v)));
+		const left = Object.entries(EVERY_SETTING).filter(([, v]) => "left" in v);
+		expect(Object.keys(EVERY_SETTING).sort()).toEqual(Object.keys(DEFAULT_SETTINGS).sort());
+		for (const [, v] of left) expect((v as { left: string }).left.length).toBeGreaterThan(20);
+		const { plugin } = make();
+		await plugin.onload();
+		const before = formatReport(collect(plugin));
+		const settings = plugin.data.settings as Record<string, unknown>;
+		for (const [key, v] of changed) {
+			const was = settings[key];
+			for (const to of "each" in v ? v.each : [v.to]) {
+				settings[key] = to;
+				expect(formatReport(collect(plugin)), key).not.toBe(before);
+			}
+			settings[key] = was;
+		}
+	});
+
 	it("shows the window with a side panel and tick boxes, and no subtitle or Refresh button", async () => {
 		const { plugin } = make();
 		await plugin.onload();
@@ -424,6 +501,12 @@ describe("the support info", () => {
 		app.vault.files.set("Acme Merger/Salary Review.md", new TFile("Acme Merger/Salary Review.md"));
 		app.vault.folders.add("Acme Merger");
 		plugin.data.settings.exclude = ["Acme Merger", "Quarterly Layoffs"];
+		Object.assign(plugin.data.settings, {
+			ranks: { pinned: ["Acme Merger/Salary Review.md"], notes: ["Nebula Payroll.md"], folders: ["Acme Merger"] },
+			filesNever: [{ path: "Acme Merger/Quarterly Layoffs.pdf", at: 1 }],
+			filesTextExts: ["q3-secret-plan"],
+			filesOcrPackBase: "http://q3-secret-plan.example/packs/",
+		});
 		plugin.data.scopes.push({
 			id: "s1",
 			name: "Nebula Payroll",
@@ -443,6 +526,14 @@ describe("the support info", () => {
 		for (const s of secrets) expect(everything).not.toContain(s);
 		// What it does say: counts.
 		expect(snap.settings.excludeRules).toBe(2);
+		expect(snap.settings).toMatchObject({
+			pinned: 1,
+			lowerNotes: 1,
+			lowerFolders: 1,
+			filesNever: 1,
+			filesTextExts: 1,
+		});
+		expect(snap.settings.filesOcrPackBase).toBe(true);
 		expect(snap.scopes.count).toBe(1);
 	});
 

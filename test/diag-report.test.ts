@@ -200,6 +200,61 @@ describe("the support report", () => {
 		expect(text).toContain("kept: 1 changed key, 10 recent searches, 340 opened notes");
 	});
 
+	it("tells how the box, the result rows, pins and files are set", () => {
+		const text = formatReport(snapshot());
+		expect(text).toContain("box: readout icons, syntax tip on");
+		expect(text).toContain("fix property keys on, what's new on, quick actions default");
+		expect(text).toContain("pins: 0 pinned, 0 notes and 0 folders ranked lower, in every order");
+		expect(text).toContain(
+			"files: off, shown as block, up to 200 MB, types default, text extensions Jet's list, build gently, by meaning off, 0 files never indexed",
+		);
+		expect(text).toContain("scans and images: off, languages en");
+		const lines = text.split("\n").map((l) => l.trim());
+		const at = (head: string): number => lines.findIndex((l) => l.replace(/^Settings: +/, "").startsWith(head));
+		expect([at("box:"), at("results:"), at("search:"), at("pins:"), at("scopes:"), at("files:")]).toEqual(
+			[0, 1, 2, 3, 4, 5].map((k) => at("box:") + k),
+		);
+		expect(at("scans and images:")).toBe(at("files:") + 1);
+		expect(at("kept:")).toBe(at("files:") + 2);
+	});
+
+	it("tells settings changed from their default, and lists of paths only as counts", () => {
+		const text = formatReport(
+			snapshot({
+				settings: {
+					...snapshot().settings,
+					readout: "none",
+					syntaxTip: false,
+					whatsNew: false,
+					quick: ["pin", "default", "none", "default"],
+					pinned: 2,
+					lowerNotes: 1,
+					lowerFolders: 3,
+					ranksApply: "best",
+					files: true,
+					filesLayout: "list",
+					filesMaxMB: 50,
+					filesTypes: ["legacy on", "pdf off"],
+					filesTextExts: 4,
+					filesSpeed: "fast",
+					filesMeaning: true,
+					filesNever: 1,
+					filesHintOff: true,
+					filesOcr: true,
+					filesOcrLangs: ["en", "de"],
+					filesOcrPackBase: true,
+				},
+			}),
+		);
+		expect(text).toContain("box: readout none, syntax tip off");
+		expect(text).toContain("what's new off, quick actions pin, default, none, default");
+		expect(text).toContain("pins: 2 pinned, 1 note and 3 folders ranked lower, in Best match only");
+		expect(text).toContain(
+			"files: on, shown as list, up to 50 MB, types changed: legacy on, pdf off, 4 text extensions of your own, build fast, by meaning on, 1 file never indexed, hint closed",
+		);
+		expect(text).toContain("scans and images: on, languages en, de, packs from another source");
+	});
+
 	it("lists scope names only when they are in the snapshot", () => {
 		expect(formatReport(snapshot())).not.toContain("Atlas");
 		const text = formatReport(snapshot({ scopes: { count: 2, sizes: [5, 1200], names: ["Atlas", "Nebula"] } }));
@@ -298,7 +353,16 @@ describe("the support report", () => {
 			"questions by both",
 			"15,000 notes",
 		],
-		"looks broken": ["dark mode", "default theme", "window 1280x800 at 2x", "preview on"],
+		"looks broken": [
+			"dark mode",
+			"default theme",
+			"window 1280x800 at 2x",
+			"preview on",
+			"readout icons",
+			"syntax tip on",
+		],
+		"files not found": ["files: off", "types default", "0 files never indexed", "scans and images: off"],
+		"order of results": ["0 pinned", "in every order", "quick actions default"],
 		"phone or older device": ["macOS desktop", "Electron 39", "Obsidian: ", "8 cores", "language en-US"],
 		"meaning, answers, scopes": ["Meaning", "model minilm", "4 scopes, sizes", "answers on"],
 		"memory or cpu": ["31.4 MB", "1 segment", "script memory", "12 community plugins"],
@@ -341,10 +405,11 @@ describe("the searches in the report", () => {
 
 	it("holds numbers and names of stages only: never a word of a search", () => {
 		const text = formatReport(snapshot());
-		const searched = text
-			.split("\n")
-			.filter((l) => /^(Searches:|\s{6,})/.test(l))
-			.join("\n");
+		const lines = text.split("\n");
+		const from = lines.findIndex((l) => l.startsWith("Searches:"));
+		const to = lines.findIndex((l, k) => k > from && /^\S/.test(l));
+		const searched = lines.slice(from, to).join("\n");
+		expect(searched).toContain("slowest:");
 		expect(searched).not.toMatch(/"|query|text/i);
 	});
 });

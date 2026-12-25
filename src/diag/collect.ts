@@ -8,6 +8,7 @@ import { recorder } from "./recorder";
 import { trace } from "./trace";
 import { summarize, timelineLines } from "./trace-report";
 import { keptExplained } from "../explain/last";
+import { FAMILIES } from "../files/ui/families";
 import { NO_OPTIONS, type Phase, type ReportOptions, type Snapshot } from "./report";
 
 /** The theme variables Jet's own styles lean on. A missing one means a theme or Obsidian version Jet draws badly in. */
@@ -158,6 +159,28 @@ export const collect = (plugin: JetSearchPlugin, now = Date.now(), opts: ReportO
 			keysChanged: Object.keys(s.keys).length,
 			recentSearches: plugin.data.searches.length,
 			openedNotes: Object.keys(plugin.data.opened).length,
+			readout: s.readout,
+			syntaxTip: s.syntaxTip,
+			whatsNew: s.whatsNew,
+			quick: s.quick.map((q) => q ?? "default"),
+			pinned: s.ranks.pinned.length,
+			lowerNotes: s.ranks.notes.length,
+			lowerFolders: s.ranks.folders.length,
+			ranksApply: s.ranksApply,
+			files: s.files,
+			filesLayout: s.filesLayout,
+			filesMaxMB: s.filesMaxMB,
+			filesTypes: FAMILIES.filter((f) => (s.filesFamilies[f.id] ?? f.default) !== f.default).map(
+				(f) => `${f.id} ${f.default ? "off" : "on"}`,
+			),
+			filesTextExts: s.filesTextExts?.length ?? null,
+			filesSpeed: s.filesSpeed,
+			filesMeaning: s.filesMeaning,
+			filesNever: s.filesNever.length,
+			filesHintOff: s.filesHintOff,
+			filesOcr: s.filesOcr,
+			filesOcrLangs: [...s.filesOcrLangs],
+			filesOcrPackBase: s.filesOcrPackBase !== null,
 		},
 		searches: recorder.summary(),
 		trace: events ? summarize(events, traced, now) : null,

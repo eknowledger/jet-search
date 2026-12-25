@@ -593,7 +593,7 @@ From the command *Report issue*, or Settings → Advanced → *Report issue* →
 | # | Part | What it does |
 |---|---|---|
 | 1 | **What happened** | A sentence of your own; it goes into the issue. |
-| 2 | **The report** | Versions, device, vault size, the index, the worker, recent searches as numbers, settings and the errors Jet caught. No note names or search text. |
+| 2 | **The report** | Versions, device, vault size, the index, the worker, recent searches as numbers, every setting but how the next trace is set up, and the errors Jet caught. No note names or search text: settings that hold paths are told as counts. |
 | 3 | **Scope names** | Adds the names of your scopes to the report. |
 | 4 | **Names of enabled plugins** | Lists the other plugins you have on. |
 | 5 | **Search text and note names** | Shows the real words and note names in a kept explanation, instead of tags such as `word#1`. |
