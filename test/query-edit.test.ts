@@ -88,6 +88,9 @@ describe("the filters of a search, kept without its words", () => {
 		// So is an operator's bracket Obsidian's search takes, after a quote open in it (#133).
 		["(#home or line:(a b", "(#home or line:(a b))"],
 		['(#home or line:("a b', '(#home or line:("a b"))'],
+		// A left-out word at the top is a word, and goes; in brackets it stays with them.
+		["#home -draft", "#home"],
+		["#home (-draft)", "#home (-draft)"],
 		// Scopes side by side are written back where they were typed, with what stood between them.
 		["(cobalt invoice research and development)", "(cobalt invoice research and development)"],
 		["(in:atlas tiles and in:cobalt invoice cobalt)", "(in:atlas tiles and in:cobalt invoice cobalt)"],

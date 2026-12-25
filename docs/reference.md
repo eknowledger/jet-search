@@ -950,7 +950,7 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 | # | Part | What it does |
 |---|---|---|
 | 1 | **A joiner** | `or` beside a filter joins at once; brackets group. |
-| 2 | **Only** | What a note must have, joined as the text says: here *#recipe and (rating 5 or #vegetarian)*. |
+| 2 | **Only** | What a note must have, joined as the text says: here *#recipe and (rating 5 or #vegetarian)*. A left-out word is here too: `-cherokee`, or *without cherokee* in words. |
 | 3 | **Ranked by** | The words that only rank the notes. |
 | 4 | **The line** | Its height stays when it has nothing to say. *Search box readout* (Settings → Results) says it with icons, in words, or not at all. |
 

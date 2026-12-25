@@ -12,7 +12,7 @@ import { apply, filtersOnly, removing } from "../src/query/edit";
 import { hostPlan } from "../src/query/host-query";
 import { readout } from "../src/query/readout";
 import type { Read } from "../src/query/types";
-import { CTX, read } from "./query-fixture";
+import { CTX, keptMust, read } from "./query-fixture";
 import { rng, search } from "./query-grammar";
 
 const fresh = (): EditorState =>
@@ -68,9 +68,12 @@ const prefilled = (text: string): EditorState =>
 
 const pieces = (r: Read) => r.tokens.filter((t) => t.t === "piece");
 const dangling = (r: Read): number => r.tokens.filter((t) => t.t === "join" && t.state === "dangling").length;
-/** What a note must have, where it is in the text left out. */
+/**
+ * What a note must have that Persist filters keeps, where it is in the text left out: a left-out word at the top is
+ * a word, which it drops with those that rank.
+ */
 const musts = (r: Read): string =>
-	JSON.stringify(readout(r)?.must ?? [], (k, v: unknown) =>
+	JSON.stringify(keptMust(r), (k, v: unknown) =>
 		// A quote left open is written closed: the same phrase, the same text.
 		k === "from" || k === "to" || k === "text"
 			? undefined
@@ -107,7 +110,8 @@ describe("random searches in the box's editor state", () => {
 			const r = readOf(finished(typedWhole(s)));
 			// A recent is the text as written.
 			if (shape(readOf(recalled(r.text))) !== shape(r)) bad.push(`recent: ${s}`);
-			// Persist filters keeps the text of what must hold, the words that rank left out.
+			// Persist filters keeps the text of what must hold, the words left out (those that rank, and the left-out
+			// ones at the top).
 			if (hostPlan(r).t !== "query") continue;
 			const kept = filtersOnly(r);
 			if (musts(readOf(recalled(kept))) !== musts(r)) bad.push(`kept: ${s}  →  ${kept}`);

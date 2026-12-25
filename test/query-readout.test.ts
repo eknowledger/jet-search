@@ -20,6 +20,11 @@ describe("the line under the box, in words", () => {
 		["research and development budget", "Reads as in Research and Development · the words budget"],
 		["in:cobalt or #home", "Reads as in Cobalt or tagged #home"],
 		["edited:2025 some text date over 2024", "Reads as edited 2025 and created before 2024 · the words some text"],
+		// A left-out word keeps notes out: it is what must hold, not a word that ranks (#135).
+		["tomatoes -cherokee", "Reads as without “cherokee” · the words tomatoes"],
+		// The minus before a quote is dropped: the phrase is searched, and ranks.
+		['kitchen -"floor tiles"', 'Reads as the words kitchen -"floor tiles"'],
+		["-draft", "Reads as without “draft”"],
 		[
 			"#home and (status:draft or edited:2025) tiles",
 			"Reads as tagged #home and (status draft or edited 2025) · the words tiles",

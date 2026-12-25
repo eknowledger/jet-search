@@ -107,9 +107,9 @@ const written = (text: string, n: Node): string => {
 };
 
 /**
- * The search's filters as text, the words that only rank left out: what "Persist filters" keeps. What a note must
- * have stays as written, a choice or a group with its words too; a piece being typed goes, and a miss, which is
- * text, goes with the words at the top.
+ * The search's filters as text, the words at the top left out (those that only rank, and a left-out `-word`): what
+ * "Persist filters" keeps. A choice or a group stays as written, with its words too; a piece being typed goes, and
+ * a miss, which is text, goes with the words at the top.
  */
 export const filtersOnly = (r: Read): string => {
 	const t = r.tree;

@@ -185,8 +185,9 @@ and quotes typed around a name never make it a phrase.
 ![Backspace selects a chip, again turns it back into its text](media/chip-keys.webp)
 
 ### The line under the box
-Under the box, one line says how Jet reads the search: *Only* what a note must have, then *ranked by* the
-words that only rank. On its right, what a key would do: **Tab** fixes a date or a key, writes the brackets for
+Under the box, one line says how Jet reads the search: *Only* what a note must have, a left-out word
+included (`-cherokee`; in words, *without cherokee*), then *ranked by* the words that only rank. On its right,
+what a key would do: **Tab** fixes a date or a key, writes the brackets for
 an `or` between words, makes the scope names in the text scopes (*Tab in Atlas or Amber Studio*), or moves to
 the next scope of a shared name (*Tab Only Photography (Areas)*); **Backspace** keeps a selected Auto scope as a
 word; **Shift Shift** goes back to the scope you widened from. Settings → Results → Filters → *Search box readout* picks how it says it: **Icons** (the
