@@ -637,7 +637,8 @@ With nothing typed, the scope alone or with filters (`#cooking`), it says the sa
 ![Words typed in a scope that holds no note](media/empty-scope-list.webp)
 
 ### Obsidian's search for its own operators
-`line:`, `section:`, `block:`, `task:` and `/regex/` are Obsidian's: Jet offers to run them there.
+`line:`, `section:`, `block:`, `task:` and `/regex/` are Obsidian's: Jet offers to run them there. Their brackets
+are theirs too: `line:(tomatoes compost)` is handed over as typed, and its `( )` never group Jet's search.
 
 ![Hand-off to Obsidian's search](media/core-search.webp)
 

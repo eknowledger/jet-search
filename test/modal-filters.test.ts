@@ -218,6 +218,15 @@ describe("filters as chips", () => {
 		expect(document.querySelector(".jet-notice")).toBeNull();
 	});
 
+	it("a bracket of Obsidian's own operators is theirs: no miss, and the search keeps it as typed (#133)", () => {
+		const { host, lists } = fakeHost();
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		type(m, "line:(tomatoes compost)");
+		expect(lists.at(-1)?.[0]).toBe("line:(tomatoes compost)");
+		expect(document.querySelector(".jet-rl-miss")).toBeNull();
+	});
+
 	it("with a date that does not read, the bar still lights the filters the chips hold", () => {
 		const { host } = fakeHost();
 		const m = new JetModal(new App() as never, host);

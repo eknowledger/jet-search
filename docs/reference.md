@@ -1027,7 +1027,7 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 
 ### Obsidian's own operators
 
-`line:(tomatoes compost)`: `line:`, `section:`, `block:`, `task:` and `/regex/` are Obsidian's search.
+`line:(tomatoes compost)`: `line:`, `section:`, `block:`, `task:` and `/regex/` are Obsidian's search. What they take, its brackets and spaces included, is handed over as typed; Jet does not read those brackets as its own.
 
 ![Obsidian's own operators](media/ref-core-search.webp)
 

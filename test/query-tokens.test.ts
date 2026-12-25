@@ -49,6 +49,24 @@ describe("cutting the text into words and brackets", () => {
 		expect(toks("links:[[open")).toEqual(["links:[[open"]);
 	});
 
+	it("leaves what Obsidian's own operators and a regex take to them, brackets and spaces included", () => {
+		expect(toks("line:(tomatoes compost)")).toEqual(["line:(tomatoes compost)"]);
+		expect(toks("kitchen -section:(draft notes) #home")).toEqual(["kitchen", "-section:(draft notes)", "#home"]);
+		expect(toks("task-todo:(call (the) shop) x")).toEqual(["task-todo:(call (the) shop)", "x"]);
+		expect(toks('line:("a )" b) x')).toEqual(['line:("a )" b)', "x"]);
+		expect(toks("(line:(a b) or #home)")).toEqual(["(", "line:(a b)", "or", "#home", ")"]);
+		// Still being typed: to the end, as an open quote is.
+		expect(toks("line:(tomatoes comp")).toEqual(["line:(tomatoes comp"]);
+		expect(toks('line:("a b) #x')).toEqual(['line:("a b) #x']);
+		// A Hebrew abbreviation's quote mark opens no phrase in it either.
+		expect(toks('line:(דו"ח x) #home')).toEqual(['line:(דו"ח x)', "#home"]);
+		expect(toks("/(tomato compost)/ x")).toEqual(["/(tomato compost)/", "x"]);
+		// Not an operator, or no bracket after it: the brackets are Jet's.
+		expect(toks("status:(a b)")).toEqual(["status:(a", "b", ")"]);
+		expect(toks("line:a b)")).toEqual(["line:a", "b", ")"]);
+		expect(toks("ab/c d/")).toEqual(["ab/c", "d/"]);
+	});
+
 	it("reads a Hebrew abbreviation's quote mark as part of its word", () => {
 		expect(toks('דו"ח or x')).toEqual(['דו"ח', "or", "x"]);
 		expect(toks('(דו"ח)')).toEqual(["(", 'דו"ח', ")"]);

@@ -85,6 +85,9 @@ describe("the filters of a search, kept without its words", () => {
 		// A quote left open is closed, so the bracket after it stays a bracket: a phrase's, or a value's.
 		['#home (status:draft "open quote', '#home (status:draft "open quote")'],
 		['(#home in:"Cobalt Re', '(#home in:"Cobalt Re")'],
+		// So is an operator's bracket Obsidian's search takes, after a quote open in it (#133).
+		["(#home or line:(a b", "(#home or line:(a b))"],
+		['(#home or line:("a b', '(#home or line:("a b"))'],
 		// Scopes side by side are written back where they were typed, with what stood between them.
 		["(cobalt invoice research and development)", "(cobalt invoice research and development)"],
 		["(in:atlas tiles and in:cobalt invoice cobalt)", "(in:atlas tiles and in:cobalt invoice cobalt)"],
