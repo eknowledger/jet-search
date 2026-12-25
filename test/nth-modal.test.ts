@@ -453,7 +453,7 @@ describe("the numbers on the rows", () => {
 		}
 	});
 
-	it("are counted again when the scope banner comes or goes above the rows", async () => {
+	it("are counted again when the banner comes or goes above the rows", async () => {
 		const { m } = setup(KITCHEN, "Ctrl");
 		layout(300);
 		await frame();
