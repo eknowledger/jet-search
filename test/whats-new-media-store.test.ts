@@ -18,6 +18,7 @@ const host = (files: Record<string, ArrayBuffer | Error> = {}, idb: IDBFactory |
 			return f.slice(0);
 		}),
 		idb,
+		ref: "1.0.0",
 		dbName: "jet-search-whats-new-test",
 		kept: vi.fn(),
 	};
@@ -29,10 +30,18 @@ const done = async (s: MediaStore, version: string, m: Media): Promise<string> =
 };
 
 describe("What's new: a release's media", () => {
-	it("comes from that version's GitHub release, by its name", () => {
-		expect(mediaUrl("0.9.0", "files-on.mp4")).toBe(
-			"https://github.com/eknowledger/jet-search/releases/download/0.9.0/files-on.mp4",
+	it("comes from the repository as it is at the installed version's tag, by its name, never from a release", () => {
+		expect(mediaUrl("0.10.0", "files-on.mp4")).toBe(
+			"https://raw.githubusercontent.com/eknowledger/jet-search/0.10.0/docs/media/whats-new/files-on.mp4",
 		);
+	});
+
+	it("asks for an earlier release's file at the installed version's tag, which holds every release's files", async () => {
+		const h = { ...host({ [mediaUrl("2.0.0", "pins.mp4")]: body(6) }), ref: "2.0.0" };
+		const s = new MediaStore(h);
+		s.fetch("1.0.0", [PINS]);
+		expect(await done(s, "1.0.0", PINS)).toBe("loaded");
+		expect(h.get).toHaveBeenCalledWith(mediaUrl("2.0.0", "pins.mp4"));
 	});
 
 	it("downloads every file asked for at once, and has each as a Blob of its kind once it lands", async () => {
@@ -72,19 +81,6 @@ describe("What's new: a release's media", () => {
 		expect(await done(b, "1.0.0", PINS)).toBe("loaded");
 		expect(again.get).not.toHaveBeenCalled();
 		expect(b.blob("1.0.0", PINS)?.size).toBe(6);
-	});
-
-	it("keeps a file per release: the same name in another release is another file", async () => {
-		const h = host({ [mediaUrl("1.0.0", "pins.mp4")]: body(6), [mediaUrl("2.0.0", "pins.mp4")]: body(6) });
-		const s = new MediaStore(h);
-		s.fetch("1.0.0", [PINS]);
-		s.fetch("2.0.0", [PINS]);
-		await done(s, "1.0.0", PINS);
-		await done(s, "2.0.0", PINS);
-		expect(h.get.mock.calls.map((c) => c[0])).toEqual([
-			mediaUrl("1.0.0", "pins.mp4"),
-			mediaUrl("2.0.0", "pins.mp4"),
-		]);
 	});
 
 	it("fails a file that does not come, or comes at another size, keeps nothing of it, and tries again on Retry", async () => {

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error The script is plain JavaScript, run by the build too.
 import { guideAnchors, rowLine, whatsNewData, whatsNewModule } from "../scripts/whats-new-data.mjs";
@@ -177,19 +177,33 @@ describe("what's new: the real changelog", () => {
 				if (x.guide) expect(anchors.has(x.guide), `${version} ${key}: #${x.guide}`).toBe(true);
 	});
 
-	it("has every recording, poster and still it names, at the size it says, and no other file", () => {
+	it("has every recording, poster and still it names, at the size it says, each in one release only, and no other file", () => {
 		const named = new Set<string>();
+		// One folder holds every release's files, so a name in two releases would be one file for both.
+		const releaseOf = new Map<string, string>();
+		const once = (file: string, version: string) => {
+			expect(releaseOf.get(file) ?? version, `${file} is named in ${version} and ${releaseOf.get(file)}`).toBe(
+				version,
+			);
+			releaseOf.set(file, version);
+		};
 		for (const [version, changes] of Object.entries(extras))
 			for (const [key, x] of Object.entries(changes))
 				for (const m of (x.media ?? []) as Array<Media & { poster?: string; posterBytes?: number }>) {
 					named.add(m.file);
+					once(m.file, version);
 					const where = `${version} ${key}: ${m.file}`;
+					expect(existsSync(`docs/media/whats-new/${m.file}`), `${where} is missing`).toBe(true);
 					expect(statSync(`docs/media/whats-new/${m.file}`).size, where).toBe(m.bytes);
 					expect(m.file.endsWith(m.kind === "rec" ? ".mp4" : ".webp"), where).toBe(true);
 					expect([m.w, m.h], where).toEqual([1280, 800]);
 					if (m.kind !== "rec") continue;
 					expect(m.poster, where).toBe(m.file.replace(/\.mp4$/, ".poster.webp"));
 					named.add(m.poster as string);
+					once(m.poster as string, version);
+					expect(existsSync(`docs/media/whats-new/${m.poster}`), `${where}: ${m.poster} is missing`).toBe(
+						true,
+					);
 					expect(statSync(`docs/media/whats-new/${m.poster}`).size, where).toBe(m.posterBytes);
 				}
 		expect(named.size).toBeGreaterThan(30);

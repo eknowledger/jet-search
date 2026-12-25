@@ -249,7 +249,7 @@ jet-search/
 │   │   ├── notes.ts                every release's text, parsed when the window opens; dates and counts (pure)
 │   │   ├── format.ts               a changelog sentence, `code` as code
 │   │   ├── media-store.ts          the recordings and screenshots: download all at once, check the size, keep, remove
-│   │   ├── download.ts             the one GET (requestUrl), for a file on one of Jet's GitHub releases
+│   │   ├── download.ts             the one GET (requestUrl), for one of its files in Jet's repository
 │   │   └── dialog.ts               the What's new window
 │   └── open-link.ts                opens a web page in the browser (a clicked link)
 ├── test/                           unit, router-driven, mock-Obsidian UI and regression tests; test/files/ for Files
@@ -257,7 +257,7 @@ jet-search/
 ├── scripts/bench.mjs               bundles and runs the engine benchmarks
 ├── scripts/release-notes.mjs       reads CHANGELOG.md; a release's notes
 ├── scripts/whats-new-data.mjs      What's new's text for the build, from CHANGELOG.md
-├── scripts/whats-new-media.mjs     What's new's media: measure, list, check and attach it to a release
+├── scripts/whats-new-media.mjs     What's new's media: measure it
 ├── demo-vault/                     a small invented vault to try Jet on
 ├── docs/                           this file, the guide, the reference, the benchmarks, diagrams/;
 │                                   media/whats-new/: whats-new.json (each change's guide section and media) and the media
@@ -2255,10 +2255,10 @@ The changes of every release, in a window of their own: one change at a time acr
 | The text | `whats-new/notes.ts` | `releases()` parses `DATA` into `Release[]` (version, date, changelog anchor, changes with kind, name, sentence, detail, guide anchor), a new copy each time; `dateText` and `counts` for the window |
 | The window | `whats-new/dialog.ts` | `WhatsNewModal`: the change shown (`shown`) fills the window, a `role="region"` named after it ("Files, new in 0.9.0"); ← → and Previous / Next walk `order`, every change in the map's order, and a polite live line says each move once. **L** or *All changes* (`aria-expanded`, `aria-controls`) opens the map over it, on the change shown: a `role="tree"` with one tab stop, whose selection (`sel`) moves with ↑ ↓ Home End without changing the change shown; → / Enter opens a release, ← closes it or goes back to it, Enter / Space / a click shows a change and closes the map. Esc replaces the Modal's own: it closes the map first, then the window. Under 560 px wide (a `ResizeObserver` on the window) the map takes the whole window and the buttons keep their icons. Its host is one member, `open(url)`, which `main.ts` gives `openLink` |
 | Opening it | `main.ts` (`whatsNew`), `settings-tab.ts` (the Version card) | The command *What's new* and the card's button; a second open closes the first, a closed window is let go, and unload closes it |
-| The media | `whats-new/media-store.ts`, `whats-new/download.ts` | `MediaStore` per window. `fetch(version, media)` starts every file not yet loading or here, all at once: from IndexedDB when kept, else a GET of `https://github.com/eknowledger/jet-search/releases/download/<version>/<file>` through `requestUrl` (GitHub redirects to a host with no CORS header, which a `fetch` cannot read). A body of another length than the manifest's `bytes` fails (Retry). A landed file is kept as `{ type, bytes }` (WebKit refuses a Blob in private storage) and the version that kept it is written to `localStorage`; a database that cannot open or a full disk only means a new download next time. The store's connection closes when the database is to be deleted |
+| The media | `whats-new/media-store.ts`, `whats-new/download.ts` | `MediaStore` per window. `fetch(version, media)` starts every file not yet loading or here, all at once: from IndexedDB when kept, else a GET of `https://raw.githubusercontent.com/eknowledger/jet-search/<installed version>/docs/media/whats-new/<file>` through `requestUrl`: the repository at the installed version's tag, which holds every release's files, so the releases carry only the plugin. A body of another length than the manifest's `bytes` fails (Retry). A landed file is kept as `{ type, bytes }` (WebKit refuses a Blob in private storage) and the version that kept it is written to `localStorage`; a database that cannot open or a full disk only means a new download next time. The store's connection closes when the database is to be deleted |
 | The media in the window | `whats-new/dialog.ts` | Opening the window fetches the installed release's files; an earlier release's are fetched when it is opened in the map or one of its changes is shown. Each recording's poster is fetched just before it (`mediaOf`, one `Media` per poster kept in a `WeakMap` so a landed one is known). The file takes the height the change's text leaves, at its own shape (`--jet-wn-ratio` and `--jet-wn-ar` from the manifest's w and h, sized by a container query, no script); while it loads its poster shows, or its place with its size; a failed one says so with Retry. A recording is a muted, looping `<video>` from an object URL that plays by itself unless the system asks for reduced motion (then its poster and a play button). Over its corner: the pager, Pause (**Space**) and Enlarge (**F**). Enlarged, `.jet-wn-big` covers Obsidian's window inside the modal, the window under it inert; ← → step to the next change's file (back to the window at a change without one), and F / Esc return at the same moment. A file that lands redraws only what shows it, so a playing recording is not restarted. Object URLs are revoked on close |
 | Removing them | `main.ts` (`forgetOldMedia`) | Once a session, one tick after the first Jet window opens, or when What's new opens first: when `localStorage` names a kept version other than this one, the database is deleted and the key removed |
-| Making them | the maintainers' recording tools, `scripts/whats-new-media.mjs` | Recorded per change at twice the pixels and cut to a 1280 × 800 H.264 MP4 with a WebP poster (or a WebP still); `measure` fills in their kind, size and bytes in `whats-new.json`, committed because the same encode is not the same bytes everywhere. The release workflow attaches the version's files; `upload` attaches what a release lacks, replaces what it holds at another size (`--clobber`) and removes a What's new file it no longer names; `check` compares a release with the manifest |
+| Making them | the maintainers' recording tools, `scripts/whats-new-media.mjs` | Recorded per change at twice the pixels and cut to a 1280 × 800 H.264 MP4 with a WebP poster (or a WebP still); `measure` fills in their kind, size and bytes in `whats-new.json`, committed because the same encode is not the same bytes everywhere. Nothing is attached to a release |
 
 Nothing of it runs at start: the command is a closure, `DATA` stays a string, and the window's DOM is made in `onOpen` and emptied in `onClose`. A sentence is drawn as text, with `code` as code (`format.ts`); nothing is read as HTML.
 
@@ -2270,10 +2270,10 @@ Nothing of it runs at start: the command is a closure, `DATA` stays a string, an
 | The text in the plugin, dates and counts | `test/whats-new-notes.test.ts` |
 | The window: header, groups, the keys, clicks, the tree and the dialog, narrow, the footer | `test/whats-new-dialog.test.ts`, `test/whats-new-format.test.ts` |
 | The media in the window: when each release's files start, posters first, the place and its size, playing, pause and Space, reduced motion, the pager, Retry, Enlarge and its keys, object URLs | `test/whats-new-dialog-media.test.ts` |
-| The store: at once, once, kept, per release, a wrong size, Retry, listeners, no IndexedDB, removal | `test/whats-new-media-store.test.ts` (against `fake-indexeddb`) |
-| The files: committed at the size the manifest says, none unused; the release's list and its check; the workflow attaches them | `test/whats-new-data.test.ts`, `test/whats-new-media-script.test.ts` |
+| The store: at once, once, kept, at the installed version's tag, a wrong size, Retry, listeners, no IndexedDB, removal | `test/whats-new-media-store.test.ts` (against `fake-indexeddb`) |
+| The files: committed at the size the manifest says, each in one release only, none unused; the workflow attaches none | `test/whats-new-data.test.ts`, `test/whats-new-media-script.test.ts` |
 | Removing them after an update, and only then; nothing at start | `test/main.test.ts` |
-| Only the three downloads call `requestUrl`, and What's new only for Jet's releases | `test/network-guard.test.ts` |
+| Only the three downloads call `requestUrl`, and What's new only for its files in Jet's repository | `test/network-guard.test.ts` |
 | The command, one window, unload, the Version card | `test/main.test.ts` |
 
 ## 7. Control flow

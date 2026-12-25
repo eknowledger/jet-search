@@ -1,7 +1,7 @@
 /**
- * What's new's one network use: a GET of a file attached to one of Jet's GitHub releases, made only while
- * its window, or a release in it, is opened. requestUrl, not fetch: GitHub's download address redirects to
- * a host that sends no CORS header, which a fetch from Obsidian's page cannot read.
+ * What's new's one network use: a GET of one of its files in Jet's GitHub repository, made only while its
+ * window, or a release in it, is opened. requestUrl, as Jet's other downloads: it reads the body the same way on
+ * every platform, whatever headers the host sends.
  */
 import { requestUrl } from "obsidian";
 

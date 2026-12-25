@@ -1,5 +1,6 @@
 /**
- * What's new's recordings and screenshots: downloaded from each version's GitHub release only when the
+ * What's new's recordings and screenshots: files in Jet's own repository, downloaded as the repository is at the
+ * installed version's tag (which holds every release's files, so the releases carry only the plugin), only when the
  * window (or an earlier release in it) is opened, all of them at once, and kept in IndexedDB, outside the
  * vault, so the next window shows them at once. A file of another size than the manifest says is a failed
  * download. What is kept is removed at the next update (`purgeMedia`).
@@ -9,10 +10,10 @@
  */
 import type { Media } from "./notes";
 
-const RELEASES = "https://github.com/eknowledger/jet-search/releases/download";
+const REPO = "https://raw.githubusercontent.com/eknowledger/jet-search";
 
-/** A file's address: its version's release, its name. No query, no id. */
-export const mediaUrl = (version: string, file: string): string => `${RELEASES}/${version}/${file}`;
+/** A file's address: the repository at a tag, the folder every release's files are in, its name. No query, no id. */
+export const mediaUrl = (tag: string, file: string): string => `${REPO}/${tag}/docs/media/whats-new/${file}`;
 
 export type MediaState = "none" | "loading" | "loaded" | "failed";
 
@@ -21,6 +22,8 @@ export type MediaHost = {
 	get(url: string): Promise<ArrayBuffer>;
 	/** Where files are kept; null keeps nothing. */
 	idb: IDBFactory | null;
+	/** The tag files are downloaded at: the installed version. */
+	ref: string;
 	/** This vault's database. */
 	dbName: string;
 	/** A file was kept (so the next update knows there is something to remove). */
@@ -89,7 +92,7 @@ export class MediaStore {
 		try {
 			let bytes = await this.read(key);
 			if (bytes?.byteLength !== m.bytes) {
-				bytes = await this.host.get(mediaUrl(version, m.file));
+				bytes = await this.host.get(mediaUrl(this.host.ref, m.file));
 				if (bytes.byteLength !== m.bytes) throw new Error(`${key}: ${bytes.byteLength} bytes, not ${m.bytes}`);
 				if (await this.write(key, { type: typeOf(m), bytes })) this.host.kept();
 			}

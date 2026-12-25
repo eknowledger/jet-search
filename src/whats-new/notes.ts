@@ -8,7 +8,7 @@ export { HEAD };
 
 export type ChangeKind = "New" | "Changed" | "Fixed";
 
-/** A recording (an MP4) or a screenshot (a WebP), attached to its release on GitHub. */
+/** A recording (an MP4) or a screenshot (a WebP), a file in Jet's repository. */
 export type Media = {
 	file: string;
 	kind: "rec" | "shot";

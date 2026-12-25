@@ -18,11 +18,9 @@ describe("the network", () => {
 		]);
 	});
 
-	it("is reached by What's new only for files on Jet's GitHub releases", () => {
+	it("is reached by What's new only for its files in Jet's own repository, never a release", () => {
 		const store = readFileSync("src/whats-new/media-store.ts", "utf8");
-		expect(store).toContain('"https://github.com/eknowledger/jet-search/releases/download"');
-		expect(store.match(/https:\/\/[^"`]+/g)).toEqual([
-			"https://github.com/eknowledger/jet-search/releases/download",
-		]);
+		expect(store).toContain('"https://raw.githubusercontent.com/eknowledger/jet-search"');
+		expect(store.match(/https:\/\/[^"`]+/g)).toEqual(["https://raw.githubusercontent.com/eknowledger/jet-search"]);
 	});
 });

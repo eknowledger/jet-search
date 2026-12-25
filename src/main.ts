@@ -430,6 +430,7 @@ export default class JetSearchPlugin extends Plugin {
 		const media = new MediaStore({
 			get: download,
 			idb: typeof indexedDB === "undefined" ? null : indexedDB,
+			ref: version,
 			dbName: this.mediaDb,
 			kept: () => window.localStorage.setItem(this.keptKey, version),
 		});

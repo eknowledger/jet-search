@@ -1,8 +1,9 @@
 name: Release
 
 # Pushing a tag that is exactly the version in manifest.json (for example 0.6.0, no "v")
-# checks, builds the plugin and publishes a release with the three files Obsidian installs, and the
-# version's recordings and screenshots for What's new (committed in docs/media/whats-new/).
+# checks, builds the plugin and publishes a release with the three files Obsidian installs. What's new's
+# recordings and screenshots are not on it: they are files in the repository (docs/media/whats-new/), and the
+# tag holds them.
 on:
   push:
     tags:
@@ -54,9 +55,6 @@ jobs:
         run: |
           # The notes are the short lines of this version's CHANGELOG.md section, not the commit list.
           node scripts/release-notes.mjs "${GITHUB_REF_NAME}" > "${RUNNER_TEMP}/notes.md"
-          # What's new downloads these from the release; they are the committed files, never made here.
-          media=$(node scripts/whats-new-media.mjs files "${GITHUB_REF_NAME}")
-          # shellcheck disable=SC2086
-          gh release create "${GITHUB_REF_NAME}" main.js manifest.json styles.css ${media} \
+          gh release create "${GITHUB_REF_NAME}" main.js manifest.json styles.css \
             --title "${GITHUB_REF_NAME}" \
             --notes-file "${RUNNER_TEMP}/notes.md"

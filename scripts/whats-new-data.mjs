@@ -8,7 +8,7 @@
  *   export const HEAD = { version: "Jet 0.10", line: "Pins, a wrong first letter, and 5 more" };
  *
  * docs/media/whats-new/whats-new.json adds to a change what the changelog does not say: the guide section it
- * links to, and its recordings, their posters and its stills (measured by scripts/whats-new-media.mjs, attached to the release). Its keys are a version, then "Heading/Name" (one release can have the same name under two headings).
+ * links to, and its recordings, their posters and its stills (measured by scripts/whats-new-media.mjs, downloaded from the repository). Its keys are a version, then "Heading/Name" (one release can have the same name under two headings).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

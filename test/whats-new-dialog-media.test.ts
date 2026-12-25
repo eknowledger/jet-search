@@ -44,6 +44,8 @@ const store = (): MediaStore =>
 				});
 			}),
 		idb: new IDBFactory(),
+		// The installed version: every release's files come from the repository at its tag.
+		ref: "0.10.0",
 		dbName: "jet-search-whats-new-dialog-test",
 		kept: () => {},
 	});
@@ -83,7 +85,7 @@ beforeEach(() => {
 	answers = {
 		[mediaUrl("0.10.0", "pins.mp4")]: body(PINS),
 		[mediaUrl("0.10.0", "ranked.webp")]: body(RANKED),
-		[mediaUrl("0.9.0", "files-on.mp4")]: body(FILES),
+		[mediaUrl("0.10.0", "files-on.mp4")]: body(FILES),
 	};
 	vi.stubGlobal(
 		"ResizeObserver",
@@ -120,21 +122,21 @@ describe("What's new: recordings and screenshots", () => {
 		el.querySelector<HTMLElement>(".jet-wn-mapbtn")?.click();
 		key(list, "End");
 		await new Promise((r) => setTimeout(r, 20));
-		expect(gets).not.toContain(mediaUrl("0.9.0", "files-on.mp4"));
+		expect(gets).not.toContain(mediaUrl("0.10.0", "files-on.mp4"));
 		key(list, "ArrowRight");
 		await new Promise((r) => setTimeout(r, 20));
-		expect(gets).toContain(mediaUrl("0.9.0", "files-on.mp4"));
+		expect(gets).toContain(mediaUrl("0.10.0", "files-on.mp4"));
 	});
 
 	it("starts an earlier release's files when Next comes to one of its changes", async () => {
 		const { pane } = open();
 		key(pane, "ArrowRight");
 		await new Promise((r) => setTimeout(r, 20));
-		expect(gets).not.toContain(mediaUrl("0.9.0", "files-on.mp4"));
+		expect(gets).not.toContain(mediaUrl("0.10.0", "files-on.mp4"));
 		key(pane, "ArrowRight");
 		expect(pane.querySelector("h3")?.textContent).toBe("Files");
 		await new Promise((r) => setTimeout(r, 20));
-		expect(gets).toContain(mediaUrl("0.9.0", "files-on.mp4"));
+		expect(gets).toContain(mediaUrl("0.10.0", "files-on.mp4"));
 	});
 
 	it("marks a change in the map that has a recording or screenshots", () => {
