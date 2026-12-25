@@ -16,7 +16,7 @@ import { InNoteHost } from "./innote";
 import { JetModal } from "./modal/jet-modal";
 import { BoxKeeper } from "./modal/search-box";
 import { forgetThemeMark } from "./modal/theme-mark";
-import { FilterSets } from "./filters/sets";
+import { FilterSets, obsidianClock } from "./filters/sets";
 import { ambiguity } from "./scopes/auto";
 import { coreQuery, createDetail, createTarget } from "./scopes/create";
 import { noteFacts } from "./scopes/facts";
@@ -88,7 +88,10 @@ export default class JetSearchPlugin extends Plugin {
 	/** The pinned notes and the notes and folders ranked lower. */
 	pins!: PinKeeper;
 	/** The notes each filter keeps, from the metadata cache. */
-	readonly filterSets = new FilterSets(this.app);
+	readonly filterSets = new FilterSets(this.app, obsidianClock, {
+		ensure: () => this.scopes.ensure(),
+		membersOf: (id) => this.scopes.membersOf(id),
+	});
 	/** "When new ones appear": generates again when idle after structural changes. */
 	watcher!: ScopeWatcher;
 	/** A note's frontmatter and tags as last seen, so only real changes wake the watcher. */

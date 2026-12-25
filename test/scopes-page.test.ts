@@ -62,7 +62,7 @@ describe("the Scopes tab in settings", () => {
 				.find((r) => r.querySelector(".setting-item-name")?.textContent === name)
 				?.querySelector(".setting-item-description")?.textContent ?? "";
 		expect(desc("Another scope while one is on")).toBe(
-			"Add it: the search covers both. Switch to it: the new one replaces the first.",
+			"When Jet writes a scope (Tab on a name, or the menus). Add it: the search covers both. Switch to it: the new one replaces the first. A scope you type never takes one out.",
 		);
 		expect(desc("When you add another scope")).toBe(
 			"Which notes a search in several scopes keeps. Type “and” or “or” between scope names to choose for one search.",

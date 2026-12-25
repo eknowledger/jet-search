@@ -106,6 +106,8 @@ const filterWords = (f: Filter): FilterWords => {
 			return { text, hidden: head };
 		case "links":
 			return { text, hidden: "links to a note" };
+		case "scope":
+			return { text, hidden: "a scope" };
 		default:
 			return { text, hidden: text };
 	}

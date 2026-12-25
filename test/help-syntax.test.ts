@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { hostPlan } from "../src/query/host-query";
+import { readerContext, readSearch } from "../src/query/read";
 import { read } from "./query-fixture";
 import { filterLabel, findFilters } from "../src/filters/filter";
 import { KEY_ACTIONS } from "../src/keys/keymap";
 import type { Scope } from "../src/scopes/model";
-import { parseScope } from "../src/scopes/parse";
 import {
 	HELP_TABS,
 	type HelpFacts,
@@ -86,14 +86,24 @@ describe("the syntax help's content", () => {
 	it("names your scopes, and joins two of them, as the box reads them", () => {
 		const f = facts({ scopes: ["Cobalt", "Amber Studio"] });
 		const [one, two] = rows("filters", f).filter((r) => r.makes === "scopes");
-		const scopes = [scope("c", "Cobalt"), scope("a", "Amber Studio")];
-		expect(parseScope(`${one?.insert} `, scopes).applied?.id).toBe("c");
+		const ctx = readerContext({
+			known: () => false,
+			scopes: [scope("c", "Cobalt"), scope("a", "Amber Studio")].map((s) => ({
+				id: s.id,
+				name: s.name,
+				aliases: s.aliases,
+				kind: s.kind,
+				mode: "suggest" as const,
+			})),
+			scopeJoin: "any",
+		});
+		const pieces = (text: string): string[] =>
+			readSearch(text, ctx).tokens.map((t) =>
+				t.t === "piece" && t.read.t === "scope" ? (t.read.scopes[0]?.id ?? "") : t.t === "join" ? t.op : "?",
+			);
+		expect(pieces(`${one?.insert ?? ""} `)).toEqual(["c"]);
 		expect(two?.insert).toBe('@Cobalt and @"Amber Studio"');
-		const first = parseScope(`${two?.insert} `, scopes);
-		expect(first.applied?.id).toBe("c");
-		const rest = parseScope(first.text, scopes);
-		expect(rest.applied?.id).toBe("a");
-		expect(rest.joined?.op).toBe("and");
+		expect(pieces(`${two?.insert ?? ""} `)).toEqual(["c", "and", "a"]);
 	});
 
 	it("leaves the scope rows out with no scopes, and the join out with one", () => {

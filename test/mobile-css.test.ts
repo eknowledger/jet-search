@@ -64,16 +64,6 @@ describe("phone styles", () => {
 		expect(code).not.toMatch(/display:\s*contents/);
 	});
 
-	it("the box of kept scope chips lays them out in a row, and takes no room when empty", () => {
-		for (const box of [".jet-kept"]) {
-			const body = new RegExp(`${box.replace(".", "\\.")}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
-			expect(body, box).toMatch(/display:\s*flex/);
-			expect(body, box).toMatch(/align-items:\s*center/);
-			expect(body, box).toMatch(/gap:\s*4px/);
-			expect(css, box).toMatch(new RegExp(`${box.replace(".", "\\.")}:empty\\s*\\{[^}]*display:\\s*none`));
-		}
-	});
-
 	it("scope chips keep their 26 px look and reach 44 px, with room above and below in the sliding row", () => {
 		expect(rule("body.is-mobile .jet-schip::before")).toMatch(/inset:\s*-10px/);
 		expect(rule("body.is-mobile .jet-scrow.is-slide .jet-schips")).toMatch(/padding:\s*10px/);

@@ -24,6 +24,8 @@ export type Term = {
 	phrase?: true;
 	/** An `and`/`or` read as a word, until ⇥ joins with it. */
 	offer?: true;
+	/** A scope's kind, beside its name where another scope has that name too. */
+	sub?: string;
 };
 
 export type Say = Term | { t: "and" | "or"; items: Say[] };
@@ -35,8 +37,17 @@ export type Say = Term | { t: "and" | "or"; items: Say[] };
 export type Readout = { must: Say[]; ranked: Term[]; whole: boolean };
 
 export const termOf = (r: Reading): Term => {
-	if (r.t === "scope")
-		return { t: "term", kind: "scope", key: "in", value: r.scopes[0]?.name ?? "", keyOnIcon: false };
+	if (r.t === "scope") {
+		const sub = r.shared ? r.scopes[0]?.kind : "";
+		return {
+			t: "term",
+			kind: "scope",
+			key: "in",
+			value: r.scopes[0]?.name ?? "",
+			keyOnIcon: false,
+			...(sub ? { sub } : {}),
+		};
+	}
 	const f = r.filter;
 	const [head, value] = filterLabel(f);
 	switch (f.kind) {
@@ -104,9 +115,12 @@ export const readout = (r: Read): Readout | null => {
 	return { must, ranked, whole: false };
 };
 
+/** A term in words, its key and value; a scope's kind in brackets, where the sentence's `·` would part it. */
+export const termWords = (t: Term): string => `${t.key} ${t.value}${t.sub ? ` (${t.sub})` : ""}`.trim();
+
 /** A part in words; inside an and an or is in brackets, and inside an or an and. */
 const words = (s: Say, within?: "and" | "or"): string => {
-	if (s.t === "term") return s.kind === "word" ? `“${s.value}”` : `${s.key} ${s.value}`.trim();
+	if (s.t === "term") return s.kind === "word" ? `“${s.value}”` : termWords(s);
 	const joined = s.items.map((x) => words(x, s.t)).join(` ${s.t} `);
 	return within && within !== s.t ? `(${joined})` : joined;
 };

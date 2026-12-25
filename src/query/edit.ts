@@ -3,7 +3,13 @@
  * as it did: a piece goes with the joiner that joined it, and brackets left empty go too.
  */
 import { beside } from "./joins";
-import type { Node, Read } from "./types";
+import { type ReaderContext, readSearch } from "./read";
+import { scopeText } from "./scope-text";
+import { explicitAt } from "./scopes";
+import { tokenize } from "./tokens";
+import type { Node, Read, Token } from "./types";
+
+export { scopeText };
 
 /** Replace `from`–`to` with `insert`. */
 export type Edit = { from: number; to: number; insert: string };
@@ -58,13 +64,22 @@ const hasPiece = (n: Node): boolean =>
 
 const isScope = (n: Node | undefined): boolean => n?.t === "piece" && n.read.t === "scope";
 
+/** Where a part of the tree starts in the text. */
+const startOf = (n: Node): number =>
+	n.t === "word" || n.t === "piece"
+		? n.from
+		: n.t === "group"
+			? startOf(n.e)
+			: Math.min(...(n.t === "and" ? n.all : n.alts).map(startOf));
+
 /** A part of the tree written back as text: a space for `and` (written where two scopes meet), brackets for groups. */
 const written = (text: string, n: Node): string => {
 	switch (n.t) {
 		case "word": {
-			// A quote left open is closed, so a bracket written after it is not read as part of it.
+			// A quote left open is closed (a phrase's, or a value's: `in:"Cobalt Re`), so a bracket written after it
+			// is not read as part of it.
 			const w = text.slice(n.from, n.to);
-			return w.startsWith('"') && (w.length === 1 || !w.endsWith('"')) ? `${w}"` : w;
+			return (w.split('"').length - 1) % 2 ? `${w}"` : w;
 		}
 		case "piece":
 			return text.slice(n.from, n.to);
@@ -73,17 +88,19 @@ const written = (text: string, n: Node): string => {
 		case "or":
 			return n.alts.map((a) => written(text, a)).join(n.scopes ? " " : " or ");
 		case "and": {
-			// Scopes side by side are merged into one choice unless an and was typed between them: a scope after
-			// another it was not merged with gets its and written.
-			const scoped = (x: Node): boolean => isScope(x) || (x.t === "or" && !!x.scopes);
+			// Each part where it was typed: scopes merged into one choice (side by side, no and typed between them)
+			// go back to their own places, so what stood between them still does. A scope after another it was not
+			// merged with gets its and written.
+			const out: Array<{ n: Node; and: boolean }> = [];
 			let seen = false;
-			return n.all
-				.map((a) => {
-					const and = seen && scoped(a) ? "and " : "";
-					seen ||= scoped(a);
-					return and + written(text, a);
-				})
-				.join(" ");
+			for (const a of n.all) {
+				const group = a.t === "or" && a.scopes ? a.alts : isScope(a) ? [a] : null;
+				if (!group) out.push({ n: a, and: false });
+				else group.forEach((g, i) => out.push({ n: g, and: i === 0 && seen }));
+				seen ||= !!group;
+			}
+			out.sort((x, y) => startOf(x.n) - startOf(y.n));
+			return out.map((x) => (x.and ? "and " : "") + written(text, x.n)).join(" ");
 		}
 	}
 };
@@ -100,4 +117,154 @@ export const filtersOnly = (r: Read): string => {
 	if (t.t === "or" && !hasPiece(t)) return written(r.text, { t: "group", e: t });
 	const parts = (t.t === "and" ? t.all : [t]).filter((n) => n.t !== "word");
 	return written(r.text, { t: "and", all: parts });
+};
+
+/** The edits applied in order of place: each `from`–`to` is in the text before any of them. */
+export const applyAll = (text: string, edits: readonly Edit[]): string => {
+	let out = "";
+	let at = 0;
+	for (const e of [...edits].sort((a, b) => a.from - b.from)) {
+		out += text.slice(at, e.from) + e.insert;
+		at = e.to;
+	}
+	return out + text.slice(at);
+};
+
+/**
+ * ⇥ on the Suggest scopes' names among the words: `in:Name` in place of each, as one change. A name several scopes
+ * share is written once, and names them all, as Auto would read it there. Quoted when the words after it would
+ * otherwise be read as part of the name (`in:"Photography" area`, with a scope Photography Area); a space after it
+ * when it ends the text.
+ */
+export const naming = (r: Read, ctx: ReaderContext): Edit[] =>
+	r.suggest.map((s) => {
+		const names = [...new Set(s.scopes.map((x) => x.name))];
+		// Scopes sharing an alias but not a name: the alias as typed names them all.
+		const name = names.length === 1 ? (names[0] as string) : r.text.slice(s.from, s.to);
+		const open = scopeText({ name, kind: "" });
+		const after = followWords(r.text, s.to);
+		// The longest run of words naming a scope is read after `in:`: one taken would make it another scope.
+		const takes = (explicitAt(ctx.table, open.slice(3), after)?.n ?? 0) > 0;
+		const insert = takes ? scopeText({ name, kind: "" }, false, true) : open;
+		// A chip the text ends with gets a space after it, so what is typed next is not part of it.
+		return { from: s.from, to: s.to, insert: s.to === r.text.length ? `${insert} ` : insert };
+	});
+
+/** The words after `at`, up to a bracket, as typed. */
+const followWords = (text: string, at: number): string[] => {
+	const out: string[] = [];
+	for (const r of tokenize(text.slice(at))) {
+		if (r.t !== "word") break;
+		out.push(text.slice(at + r.from, at + r.to));
+	}
+	return out;
+};
+
+/**
+ * The scope pieces `which` picks, taken out of the text with their joiners, as each ⌘⌫ would take one (brackets left
+ * empty go too), in one change: the text is read again after each, and the edits are given in the places of the text
+ * before any of them. `which` gets each piece and whether it is at the top (a scope the whole search is in).
+ */
+export const withoutScopes = (
+	r: Read,
+	ctx: ReaderContext,
+	which: (p: Extract<Token, { t: "piece" }>, top: boolean) => boolean,
+): Edit[] => {
+	// What has gone, in the places of the first text: sorted, apart.
+	let gone: Array<[number, number]> = [];
+	const first = (pos: number): number => {
+		let o = pos;
+		for (const [a, b] of gone) if (a <= o) o += b - a;
+		return o;
+	};
+	const tops = new Set(topScopes(r).map((t) => t.from));
+	// The pieces picked, by where they are in the first text.
+	const picked = new Set(
+		r.tokens.flatMap((t) =>
+			t.t === "piece" && t.read.t === "scope" && which(t, tops.has(t.from)) ? [t.from] : [],
+		),
+	);
+	let now = r;
+	for (;;) {
+		const t = [...now.tokens].reverse().find((x) => x.t === "piece" && picked.has(first(x.from)));
+		const e = t && removing(now, t.from);
+		if (!t || !e) break;
+		picked.delete(first(t.from));
+		const [a, b] = [first(e.from), first(e.to)];
+		gone = merge([...gone, [a, b]]);
+		now = readSearch(apply(now.text, e), ctx);
+	}
+	return gone.map(([from, to]) => ({ from, to, insert: "" }));
+};
+
+/** Ranges joined where they touch or overlap, in order. */
+const merge = (xs: Array<[number, number]>): Array<[number, number]> => {
+	const out: Array<[number, number]> = [];
+	for (const [a, b] of [...xs].sort((x, y) => x[0] - y[0])) {
+		const last = out.at(-1);
+		if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+		else out.push([a, b]);
+	}
+	return out;
+};
+
+/**
+ * The scope pieces the whole search is in: at the top, alone or side by side, or in brackets of scopes alone; not
+ * one side of an or with something else.
+ */
+export const topScopes = (r: Read): Array<Extract<Token, { t: "piece" }>> => {
+	const t = r.tree;
+	if (!t) return [];
+	const at = new Set<number>();
+	const part = (n: Node): boolean =>
+		n.t === "piece"
+			? n.read.t === "scope"
+			: n.t === "group"
+				? part(n.e)
+				: n.t === "or"
+					? n.alts.every(part)
+					: n.t === "and" && n.all.every(part);
+	const take = (n: Node): void => {
+		if (n.t === "piece") at.add(n.from);
+		else if (n.t === "group") take(n.e);
+		else for (const x of n.t === "or" ? n.alts : n.t === "and" ? n.all : []) take(x);
+	};
+	for (const n of t.t === "and" ? t.all : [t]) if (part(n)) take(n);
+	return r.tokens.filter((x): x is Extract<Token, { t: "piece" }> => x.t === "piece" && at.has(x.from));
+};
+
+/**
+ * The scopes the whole search is in, joined by `op`, as one change: written side by side where the first of them
+ * was, with `op` between each two (`in:Atlas and in:Cobalt`); an or in brackets, so it stays one choice whatever is
+ * typed after it (`(in:Atlas or in:Cobalt) tiles`). The rest of the text stays as it is. None with fewer than two
+ * such scopes.
+ */
+export const scopesJoined = (r: Read, op: "and" | "or", ctx: ReaderContext): Edit[] => {
+	const tops = topScopes(r);
+	const first = tops[0];
+	if (!first || tops.length < 2) return [];
+	const keep = new Set(tops.map((t) => t.from));
+	const out = withoutScopes(r, ctx, (p) => keep.has(p.from));
+	const left = applyAll(r.text, out);
+	// Where the first one was, in the text left: before it, the text that is not gone.
+	const lead = out.filter((e) => e.to <= first.from).reduce((n, e) => n + e.to - e.from, 0);
+	const cut = out.find((e) => e.from <= first.from && first.from < e.to);
+	const at = Math.min(left.length, (cut ? cut.from : first.from) - lead);
+	const joined = tops.map((t) => r.text.slice(t.from, t.to)).join(` ${op} `);
+	// An or is one choice in brackets, so words typed after it go with all of it.
+	const piece = op === "or" ? `(${joined})` : joined;
+	const before = at > 0 && !/\s$/u.test(left.slice(0, at)) ? " " : "";
+	const after = at < left.length && !/^\s/u.test(left.slice(at)) ? " " : "";
+	const text = left.slice(0, at) + before + piece + after + left.slice(at);
+	// A space the text ended with stays, so what is typed next is not part of the last scope.
+	return [diff(r.text, /\s$/u.test(r.text) && !/\s$/u.test(text) ? `${text} ` : text)];
+};
+
+/** One edit from `a` to `b`: what differs between what they start and end with. */
+const diff = (a: string, b: string): Edit => {
+	let i = 0;
+	while (i < a.length && i < b.length && a[i] === b[i]) i++;
+	let j = 0;
+	while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+	return { from: i, to: a.length - j, insert: b.slice(i, b.length - j) };
 };

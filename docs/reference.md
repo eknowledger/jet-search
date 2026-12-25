@@ -14,10 +14,10 @@ A question, `how much was the quartz countertop?`: the list on the left, the sel
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Search box** | Names, words, filters (`#tag`, `key:value`, `path:`, `kind:`) as chips where you type them, joined by `and` or `or`, and scopes (`in:`, `@`). |
-| 2 | **How Jet reads it** | *Only* what a note must have, then *ranked by* the words that only rank; on the right, what Tab would do. Settings → Results → *Search box readout*. |
-| 3 | **Clear** | Empties the box, then the scope. |
-| 4 | **Filters** | The filters bar: title only, tags, properties, dates. Ctrl / ⌘ + F. |
+| 1 | **Search box** | Names, words, filters (`#tag`, `key:value`, `path:`, `kind:`) and scopes (`in:`, `@`, an Auto scope's name) as chips where you type them, joined by `and` or `or`. |
+| 2 | **How Jet reads it** | *Only* what a note must have, then *ranked by* the words that only rank; on the right, what a key would do. Settings → Results → *Search box readout*. |
+| 3 | **Clear** | Empties the box: the words, filters and scopes in it. |
+| 4 | **Filters** | The filters bar: title only, scopes, tags, properties, dates. Ctrl / ⌘ + F. |
 | 5 | **Why this list** | What Jet made of the search: here, a question, so notes come by the line that answers it. |
 | 6 | **Words · Meaning · Both** | How the search goes. Ctrl / ⌘ + J switches. |
 | 7 | **Order and count** | Best match, last edited, created, title (Ctrl / ⌘ + Shift + S); then how many notes match. |
@@ -58,7 +58,7 @@ Shift Shift with nothing selected: your scopes, your last searches, and the note
 | # | Part | What it does |
 |---|---|---|
 | 1 | **A filter** | The chip *type* = *book*, in the text; × removes it, as Backspace twice and Ctrl / ⌘ + Backspace do. |
-| 2 | **The bar** | *Title only* (names alone), *In* (a folder), *Type*, *Tags*, *Edited* (today, 7, 30, 90 days), *Filter* (any property), *Clear*. A lit button has a filter on; what it adds or takes away is written in the box. |
+| 2 | **The bar** | *Title only* (names alone), *In* (a scope, written as `in:Name`), *Type*, *Tags*, *Edited* (today, 7, 30, 90 days), *Filter* (any property), *Clear*. A lit button has a filter on; what it adds or takes away is written in the box. |
 | 3 | **Filters on** | How many filters the list passed. |
 | 4 | **Why it is here** | The filter the note matched: *type = book*. |
 | 5 | **Its properties** | In the preview: the property the filter read. |
@@ -420,11 +420,11 @@ Every key inside Jet's window. Click a key and press the new one; ↺ puts its d
 | 19 | **Help for the search syntax** | Opens or closes help for the syntax, in the preview's place. A tap of Ctrl / ⌃, Alt / ⌥ or Shift (pressed and let go on its own), or a key with modifiers such as ⌘ + /; not the key of your double tap. | A tap of Ctrl / ⌃ |
 | 20 | **Next hit** | The next hit in the preview. | Ctrl / ⌘ + G |
 | 21 | **Previous hit** | The previous hit in the preview. | Ctrl / ⌘ + Shift + G |
-| 22 | **Take the suggestion** | A scope, a value or a fix; or the next scope. | Tab |
-| 23 | **The other choice** | The other scope of a name, or the previous scope. | Shift + Tab |
+| 22 | **Take the suggestion** | A value or a fix; the scope names in the text written as scopes; or the next scope of a shared name. | Tab |
+| 23 | **The other choice** | On scope names, the other of *Another scope while one is on* (add or switch); on a shared name, the scope before. | Shift + Tab |
 | 24 | **Jump to the files** | With *Search files* on: the first file; with files in one list, the next file. | Ctrl / ⌘ + Shift + ↓ |
 | 25 | **Files block or list** | Files in their own block under the notes, or in one list ranked with them. | Ctrl / ⌘ + L |
-| 26 | **Everywhere, and back** | Inside a scope: the same text in the whole vault. Fixed: it is the double tap. | Shift Shift |
+| 26 | **Everywhere, and back** | Inside a scope: every scope out of the text, the same words in the whole vault; again, before you type on, the scopes back. Fixed: it is the double tap. | Shift Shift |
 | 27 | **Show a tip for the syntax at the caret** | One line above the key hints says what the piece of syntax at the caret does (`-draft`, `#tag`, `edited:7d`), with help's key. | On |
 
 ### Settings → Results
@@ -477,12 +477,12 @@ Slot 3's menu, with Open in background and Pin in slots 1 and 2.
 | # | Setting | What it does | Default |
 |---|---|---|---|
 | 1 | **Scopes** | *Find new scopes* proposes them from your folders, links and tags: tick and add. |  |
-| 2 | **When typed, for every scope** | *Suggest*: Tab accepts. *Auto*: applied as soon as the name and a space are typed. *in: only*: only after `in:` or `@`. A scope can choose its own. | Suggest |
-| 3 | **Another scope while one is on** | *Add it*: the search covers both. *Switch to it*: the new one replaces the first. | Add it |
-|  | **When you add another scope** | Which notes a search in several scopes keeps: *Notes in any of them* or *Notes in all of them*. `and` or `or` typed between scope names chooses for one search. | Notes in any of them |
-| 4 | **When new ones appear** | After changes in your vault (a new folder that fits a pattern): *Tell me*, *Add them*, or *Do nothing*. | Tell me |
-| 5 | **Add scope** | Make one by hand: a folder, a tag, a property or a link. |  |
-| 6 | **A scope** | Its name, where it comes from, how many notes, its mode; *Edit* opens it. |  |
+| 2 | **When typed, for every scope** | *Suggest*: the name is offered, Tab writes `in:Name` in its place. *Auto*: the name is the scope as soon as a space follows it. *in: only*: only after `in:` or `@`. A scope can choose its own. | Suggest |
+| 3 | **Another scope while one is on** | When Jet writes a scope (Tab on a name, the bar's *In*, the scopes with nothing typed): *Add it* puts it beside the others; *Switch to it* takes the others out in the same step. A scope you type, paste, or that Auto reads, never takes one out. | Add it |
+| 4 | **When you add another scope** | Which notes scopes side by side keep: *Notes in any of them* or *Notes in all of them*. `and` or `or` typed between them chooses for one search. | Notes in any of them |
+| 5 | **When new ones appear** | After changes in your vault (a new folder that fits a pattern): *Tell me*, *Add them*, or *Do nothing*. | Tell me |
+| 6 | **Add scope** | Make one by hand: a folder, a tag, a property or a link. |  |
+| 7 | **A scope** | Its name, where it comes from, how many notes, its mode; *Edit* opens it. |  |
 
 ### Settings → Scopes → Edit
 
@@ -866,48 +866,45 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 
 ### Searching inside a scope
 
-`half marathon ` then Tab, then `physio`: the project became the scope, and the rest of the text searches inside it.
+`half marathon physio`, then Tab: `in:"Half Marathon"` is written where the name was, and the rest of the text searches inside it.
 
 ![Searching inside a scope](media/ref-scope.webp)
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **The scope** | Tab took *Half Marathon* from the text. × or Backspace removes it. |
-| 2 | **Searched inside** | The rest of the text searches the scope's notes only. |
+| 1 | **The scope** | A chip in the text, where the name was. Ctrl / ⌘ + Z gives the name back; × or Ctrl / ⌘ + Backspace takes it out. |
+| 2 | **How Jet reads it** | *Only* the scope's notes, *ranked by* the words. |
 | 3 | **Where from** | The list comes from the scope. |
 | 4 | **Groups** | Notes named so first (*Titles*), then notes that mention it (*In text*). |
 | 5 | **Why it is in** | In *Areas / Health*, outside the project's folder: *via project* says its `project:` property put it in. |
-| 6 | **More hits** | The note has more hits than its line shows. |
-| 7 | **The property** | The property that puts it in the scope, in the preview. |
-| 8 | **Create here** | Shift + Enter creates a note named after the text, in the scope's folder. |
-| 9 | **Leave the scope** | Backspace in an empty box removes the scope. |
-| 10 | **Everywhere** | Shift Shift: the same text in the whole vault; again to come back. |
+| 6 | **Create here** | Shift + Enter creates a note named after the words, in the scope's folder. |
+| 7 | **Everywhere** | Shift Shift: the scopes out, the same words in the whole vault; again to write them back. |
 
 ### A scope on Auto
 
-*Home Server* is set to Auto: typing its name and a space applies it at once.
+*Home Server* is set to Auto: its name and a space are the scope, with nothing to press; Backspace selects the chip.
 
 ![A scope on Auto](media/ref-scope-auto.webp)
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Applied** | No Tab needed: the name became the scope. |
-| 2 | **Says so** | *Scoped to Home Server · Auto*. |
-| 3 | **Undo** | Backspace right away undoes it; the words come back as text. |
+| 1 | **Read as the scope** | No Tab needed: the name in the text is the scope, typed, pasted or chosen again. |
+| 2 | **Its card** | Selected (Backspace right after it), its rules and how many notes; it shows on hover and on a click too. |
+| 3 | **Keep as a word** | Backspace again writes `"home server"`, a word, not the scope; Ctrl / ⌘ + Backspace takes it out. |
 | 4 | **The scope's notes** | With nothing else typed: its notes, newest first. |
 
 ### Two scopes of one name
 
-`photography exposure`: an area and a resource folder are both called *Photography*.
+`photography exposure`, then Tab twice: an area and a resource folder are both called *Photography*; the first Tab searches both, the second the area alone.
 
 ![Two scopes of one name](media/ref-scope-two.webp)
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Both offered** | Two scopes share the name: Jet shows both. |
-| 2 | **Which one** | Each with its folder and size; Tab takes the first, Tab again the other. |
-| 3 | **Until you pick** | The search runs everywhere. |
-| 4 | **path** | Found by its folder path, not its text. |
+| 1 | **One of them** | `in:"Photography Areas"`: the area alone, its kind muted on its chip. `in:Photography`, the name alone, is both scopes, never just the bigger one. |
+| 2 | **How Jet reads it** | *Only Photography (Areas)*: the kind in brackets and muted, as the line says it in every style. |
+| 3 | **Which one** | Tab writes the next one in its place, then both again; Shift + Tab goes back. |
+| 4 | **Where from** | The list comes from the scope. |
 
 ### Filters with words
 
@@ -938,6 +935,7 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 - **Where you type them**: `or` and `and` stay in the text. Beside a filter or brackets they join at once; between words alone, Tab writes brackets around the search first, so *to be or not to be* stays whole.
 - **What goes first**: `and` before `or`, and a space is `and`; brackets group. A `(` still open reads to the end; a `)` that closes no `(` is said on the line and left out of the search.
 - **What words mean**: words at the top rank the notes; words in brackets or on one side of `or` must be there.
+- **Scopes too**: a scope is a piece like a filter, and joins the same way: `(in:Health or #home) tiles`, `(invoice or in:Health)`.
 - **No more Either chip**: the *Either A or B* chip is gone. The joiners are the text, so a search reads the same typed, pasted or chosen again.
 - **The order**: notes with more of the choices first; with a filter among them, the notes with the word before the ones that only pass the filter.
 
@@ -956,13 +954,14 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 
 ### Several scopes joined by and
 
-`Health`, Tab, then `and Half Marathon`: the offer says *Notes in both Health and Half Marathon · 4 notes*.
+`health and half marathon`, then Tab: both names written as scopes, joined by the `and` typed.
 
-- **The joining word**: typed before a scope's name, `and` or `or` sets how the scopes join; it shows small between the chips.
-- **The offer**: Tab adds the scope, Shift + Tab searches it alone.
-- **Two names at once**: `Health or Half Marathon`, with a scope on or not, offers both; Tab adds them, and the word between them joins every scope.
+- **Side by side**: `in:Home in:Cooking` keeps the notes in any of them, or in all of them, as *When you add another scope* says.
+- **The joining word**: `and` or `or` typed between them chooses for this search; it is tinted as every joiner is.
+- **Tab on names**: every scope name in the text becomes a scope at once, joined as the text joins them; with a scope already on, beside it (or in its place, with *Switch to it*).
 - **Where from**: *in Health and Half Marathon*, only the notes in both.
-- **None in both**: the list says *No note is in both Home and Cooking*, calm, with *Why?*; Backspace makes it the notes in either. A scope deleted while its chip is on stays in the search, as *a deleted scope*: *No note is in both Home and a deleted scope*.
+- **None in both**: the list says *No note is in both Home and Cooking*, calm, with *Why?*; Backspace at the start writes them as `(in:Home or in:Cooking)`, the notes in either. A scope deleted since stays in the search, as *a deleted scope*: *No note is in both Home and a deleted scope*.
+- **Ctrl / ⌘ + K**: *Notes in all scopes* or *Notes in any scope* writes the other join into the text.
 
 ### A misspelt key
 
@@ -1022,7 +1021,7 @@ Settings → Results: *Excerpts* off and *Preview* off. One row per note.
 | # | Part | What it does |
 |---|---|---|
 | 1 | **The scope holds no note** | *Woodworking holds no note*, not *No notes match these filters*: the filters were not the problem. The same with the scope alone, with Title only, by meaning and in any order; a scope with notes, none of them kept by the filters, still says *No notes match these filters*. |
-| 2 | **The way out** | No line and no card under the notice: with nothing typed there is no name for a note. Backspace takes the scope off; type a name to create the note in it. |
+| 2 | **The way out** | No line and no card under the notice: with nothing typed there is no name for a note. Backspace twice, or Ctrl / ⌘ + Backspace on the chip, takes the scope off; type a name to create the note in it. |
 
 ### Obsidian's own operators
 

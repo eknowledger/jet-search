@@ -16,7 +16,7 @@ export type HostQuery = {
 	text: string;
 	/** Each scope piece's scopes (several when scopes share a name). */
 	scopes: Array<readonly ScopeName[]>;
-	/** A note must be in every scope, not any. */
+	/** A note must be in every scope, not any (a shared name among them is a chip of its own, any of its scopes). */
 	scopeAll: boolean;
 	/** The filters, all of which a note must pass. */
 	filters: Filter[];
@@ -32,8 +32,18 @@ export type HostPlan =
 
 type ScopePart = { one: readonly ScopeName[] } | { any: Array<readonly ScopeName[]> };
 
-const scopesOf = (n: Node): readonly ScopeName[] | null =>
-	n.t === "piece" && n.read.t === "scope" ? n.read.scopes : null;
+/** A choice of scopes alone, each piece's scopes: a scope piece, or scopes side by side merged into one. */
+const scopesOf = (n: Node): Array<readonly ScopeName[]> | null => {
+	if (n.t === "piece") return n.read.t === "scope" ? [n.read.scopes] : null;
+	if (n.t !== "or" || !n.scopes) return null;
+	const out: Array<readonly ScopeName[]> = [];
+	for (const a of n.alts) {
+		const s = scopesOf(a);
+		if (!s) return null;
+		out.push(...s);
+	}
+	return out;
+};
 
 /** An or's alternatives with brackets around an or taken off: `a or (b or c)` is three choices. */
 const altsOf = (alts: readonly Node[], out: Node[] = []): Node[] => {
@@ -108,8 +118,8 @@ export const hostPlan = (r: Read): HostPlan => {
 				return null;
 			case "or": {
 				const all = altsOf(n.alts).map(scopesOf);
-				if (n.scopes || all.every(Boolean)) {
-					scopes.push({ any: all.filter((s): s is readonly ScopeName[] => !!s) });
+				if (all.every(Boolean)) {
+					scopes.push({ any: all.flatMap((s) => s ?? []) });
 					return null;
 				}
 				const o = normal(n);
@@ -127,34 +137,52 @@ export const hostPlan = (r: Read): HostPlan => {
 
 	// Scopes all side by side, each on its own (all of them), or one choice of several (any of them). Several
 	// groups: each scope on its own is kept as before, and each group of any is a chip of its scopes.
-	const ones = scopes.flatMap((s) => ("one" in s ? [s.one] : []));
+	let ones = scopes.flatMap((s) => ("one" in s ? [s.one] : []));
 	const anys = scopes.flatMap((s) => ("any" in s ? [s.any] : []));
 	const today = anys.length === 0 || (anys.length === 1 && scopes.length === 1);
+	// Each in all of them: a piece that names several scopes (they share its name) is any of those, a chip of its
+	// own, so the scopes all of which a note must be in are each one scope; the search is still in all of them.
+	const scopeAll = ones.length > 1;
+	if (scopeAll) {
+		for (const one of ones) if (one.length > 1) chips.push([{ words: [], filters: [], scopes: [one] }]);
+		ones = ones.filter((one) => one.length === 1);
+	}
 	const scopeList = today && anys[0] ? anys[0] : ones;
 	if (!today) for (const any of anys) chips.push(any.map((s) => ({ words: [], filters: [], scopes: [s] })));
-	const scopeAll = ones.length > 1;
 
 	spans.sort((a, b) => a.from - b.from);
 	let text = spans.map((s) => s.text).join(" ");
 	const last = r.tokens.at(-1);
-	// The last word is still being typed (read as the start of longer words) only when it ends the text.
-	const typing = !!last && last.t === "word" && last.to === r.text.length && spans.at(-1)?.from === last.from;
+	// The last word is still being typed (read as the start of longer words) only when it ends the text; so is a
+	// scope's name being typed there, searched as its words.
+	const typing =
+		!!last &&
+		(last.t === "word" || (last.t === "piece" && !last.finished)) &&
+		last.to === r.text.length &&
+		spans.at(-1)?.from === last.from;
 	if (text && !typing) text += " ";
 	if (chips.length && !fits(text, chips)) return { t: "too-many" };
 	return { t: "query", query: { text, scopes: scopeList, scopeAll, filters, chips } };
 };
 
+/** A scope piece as a filter of a choice: the notes in any of its scopes (several share its name). */
+const scopeFilter = (s: readonly ScopeName[]): Filter => ({
+	kind: "scope",
+	ids: s.map((x) => x.id),
+	name: s[0]?.name ?? "",
+});
+
 const choiceOf = (c: HostChoice): Choice => {
 	const words = c.words.join(" ");
-	const [only, ...more] = c.filters;
+	const fs = [...c.filters, ...c.scopes.map(scopeFilter)];
+	const [only, ...more] = fs;
 	if (!only) return { text: words };
 	if (!words && !more.length) return { filter: only };
-	return { all: [...c.filters], ...(words ? { words } : {}) };
+	return { all: fs, ...(words ? { words } : {}) };
 };
 
 /**
- * A chip as the host's either-or filter takes it: a choice of words, of one filter, or of filters with words.
- * Null for a chip with a scope among its choices, which the host does not take as a filter.
+ * A chip as the host's either-or filter takes it: a choice of words, of one filter, or of filters with words; a
+ * scope among a choice's filters as a filter of its own kind.
  */
-export const eitherOf = (chip: Chip): Filter | null =>
-	chip.some((c) => c.scopes.length) ? null : { kind: "either", choices: chip.map(choiceOf) };
+export const eitherOf = (chip: Chip): Filter => ({ kind: "either", choices: chip.map(choiceOf) });

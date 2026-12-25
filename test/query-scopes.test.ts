@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fold } from "../src/scopes/names";
+import { readerContext, readSearch } from "../src/query/read";
 import { explicitAt, foldWord, nameAt, type ScopeName, scopeTable } from "../src/query/scopes";
 
 const scope = (name: string, mode: ScopeName["mode"], extra: Partial<ScopeName> = {}): ScopeName => ({
@@ -102,5 +103,63 @@ describe("in: and @", () => {
 		expect(at("a")).toBeNull();
 		expect(at("zzz")).toBeNull();
 		expect(at("")).toBeNull();
+	});
+});
+
+/** Cases the old parser of the box's scopes held, read now by the box's reader. */
+describe("scopes read in the search's text", () => {
+	const ctx = readerContext({
+		known: () => false,
+		scopes: [
+			scope("Cobalt", "suggest", { aliases: ["cob"] }),
+			scope("AMB", "suggest"),
+			scope("Amber Studio", "suggest", { kind: "Projects" }),
+			scope("Amber Studio", "suggest", { kind: "Areas" }),
+			scope("Team", "in-only"),
+			scope("Hazel", "auto"),
+			scope("Café Crème", "suggest"),
+		],
+		scopeJoin: "any",
+	});
+	const said = (text: string): string[] => {
+		const r = readSearch(text, ctx);
+		return [
+			...r.tokens.flatMap((t) =>
+				t.t === "piece" && t.read.t === "scope" ? [`in ${ids(t.read.scopes).join("|")}`] : [],
+			),
+			...r.suggest.map((s) => `offer ${ids(s.scopes).join("|")} ${text.slice(s.from, s.to)}`),
+		];
+	};
+
+	it("a name anywhere, in any case and with its accents loosely; a quoted word or a longer word is not one", () => {
+		expect(said("sandbox cobalt mustard")).toEqual(["offer cobalt cobalt"]);
+		expect(said("plugin for Amber Studio")).toEqual([
+			"offer amber-studio-projects|amber-studio-areas Amber Studio",
+		]);
+		expect(said("cafe creme menu")).toEqual(["offer café-crème cafe creme"]);
+		expect(said('"Cobalt" world')).toEqual([]);
+		expect(said("Cobalts world")).toEqual([]);
+	});
+
+	it("in-only scopes only after in:; Auto is the scope where its name is", () => {
+		expect(said("Team offsite")).toEqual([]);
+		expect(said("offsite in:team agenda")).toEqual(["in team"]);
+		expect(said("Hazel launch")).toEqual(["in hazel"]);
+	});
+
+	it("in: and @: the start of one name, a name joined or quoted; the start of several names none", () => {
+		expect(said("@coba world")).toEqual(["in cobalt"]);
+		expect(said("in:haz notes")).toEqual(["in hazel"]);
+		expect(said("@caf menu")).toEqual(["in café-crème"]);
+		expect(said("@amber-studio plugin")).toEqual(["in amber-studio-projects|amber-studio-areas"]);
+		expect(said("@amberstudio plugin")).toEqual(["in amber-studio-projects|amber-studio-areas"]);
+		expect(said("@am plugin")).toEqual([]);
+		expect(said("@amb plugin")).toEqual(["in amb"]);
+	});
+
+	it("an email or a mid-word @ stays text; an unknown name after in: is a miss, searched as text", () => {
+		expect(said("mail ana@cobalt.example")).toEqual([]);
+		const r = readSearch("in:nowhere world", ctx);
+		expect(r.tokens[0]).toMatchObject({ t: "piece", read: { t: "miss", of: "scope" } });
 	});
 });

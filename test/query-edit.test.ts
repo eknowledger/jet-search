@@ -82,8 +82,12 @@ describe("the filters of a search, kept without its words", () => {
 		["kitchen in:atlas and #home cobalt", "in:atlas #home and cobalt"],
 		// An or of words that joined beside a bracket is kept in brackets, so it still joins.
 		[") in or date (", "(in or date)"],
-		// A quote left open is closed, so the bracket after it stays a bracket.
+		// A quote left open is closed, so the bracket after it stays a bracket: a phrase's, or a value's.
 		['#home (status:draft "open quote', '#home (status:draft "open quote")'],
+		['(#home in:"Cobalt Re', '(#home in:"Cobalt Re")'],
+		// Scopes side by side are written back where they were typed, with what stood between them.
+		["(cobalt invoice research and development)", "(cobalt invoice research and development)"],
+		["(in:atlas tiles and in:cobalt invoice cobalt)", "(in:atlas tiles and in:cobalt invoice cobalt)"],
 	])("%j keeps %j", (text, want) => {
 		expect(filtersOnly(read(text))).toBe(want);
 	});

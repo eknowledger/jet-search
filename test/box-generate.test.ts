@@ -71,8 +71,12 @@ const dangling = (r: Read): number => r.tokens.filter((t) => t.t === "join" && t
 /** What a note must have, where it is in the text left out. */
 const musts = (r: Read): string =>
 	JSON.stringify(readout(r)?.must ?? [], (k, v: unknown) =>
-		// A phrase's quote left open is written closed: the same phrase.
-		k === "from" || k === "to" || k === "text" ? undefined : v,
+		// A quote left open is written closed: the same phrase, the same text.
+		k === "from" || k === "to" || k === "text"
+			? undefined
+			: k === "value" && typeof v === "string"
+				? v.replace(/"$/u, "")
+				: v,
 	);
 
 const COUNT = 1500;

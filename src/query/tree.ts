@@ -2,14 +2,24 @@
  * The tokens joined into a tree, pure. `and` binds closer than `or`, and a space is `and`: everything before an
  * `or`, back to a bracket or the start, is one side, and everything after it, up to a bracket or the end, the
  * other. Brackets group, and an unclosed one runs to the end. An offered joiner is a word, and so is a finished
- * miss: what reads as no filter is searched as text. A dangling joiner, a piece being typed and a `)` that closes
- * no `(` are left out. Scopes side by side with no `and` typed between them (words may be) join as
- * the setting says: any of them (merged into one choice), or all.
+ * miss: what reads as no filter is searched as text, and so is a scope being typed (a scope's value, quoted or
+ * not, as plain words, never a phrase). A dangling joiner, a filter
+ * being typed and a `)` that closes no `(` are left out. Scopes side by side with no `and` typed between them
+ * (words may be) join as the setting says: any of them (merged into one choice), or all.
  */
-import type { Node, Token } from "./types";
+import type { Miss, Node, Reading, Token } from "./types";
+
+/** A scope, or an `in:` that names none yet: while it is typed, it is searched as the words it is made of. */
+const typedScope = (read: Reading | Miss): boolean => read.t === "scope" || (read.t === "miss" && read.of === "scope");
 
 /** A miss as the words it is searched by: one space between them, and a key's colon beside its value, as read. */
 const missWords = (typed: string): string => typed.replace(/\s+/gu, " ").replace(/^([^\s:]+:) /u, "$1");
+
+/**
+ * A scope's value as the words it is searched by: its quotes, typed by hand around a name, left out, so a name being
+ * typed (`in:"Photography Ar`) or one that names no scope is plain words, not a phrase no note holds.
+ */
+const scopeWords = (typed: string): string => missWords(typed.replace(/"/gu, ""));
 
 const isScope = (n: Node): boolean => n.t === "piece" && n.read.t === "scope";
 
@@ -26,10 +36,17 @@ export const treeOf = (text: string, tokens: readonly Token[], scopeJoin: "any" 
 				return e && { t: "group", e };
 			}
 			case "piece":
-				if (!t.finished) return null;
-				return t.read.t === "miss"
-					? { t: "word", text: missWords(text.slice(t.from, t.to)), from: t.from, to: t.to }
-					: { t: "piece", read: t.read, from: t.from, to: t.to };
+				if (!t.finished)
+					return typedScope(t.read)
+						? { t: "word", text: scopeWords(text.slice(t.from, t.to)), from: t.from, to: t.to }
+						: null;
+				if (t.read.t !== "miss") return { t: "piece", read: t.read, from: t.from, to: t.to };
+				return {
+					t: "word",
+					text: (t.read.of === "scope" ? scopeWords : missWords)(text.slice(t.from, t.to)),
+					from: t.from,
+					to: t.to,
+				};
 			case "word":
 				return { t: "word", text: t.text, from: t.from, to: t.to };
 			case "join":

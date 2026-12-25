@@ -2,16 +2,17 @@ import { undo } from "@codemirror/commands";
 import { afterEach, describe, expect, it } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
 import { type Filter, findFilters } from "../src/filters/filter";
-import { type Entry, JetModal, type ModalHost, type ScopeView, type Typed } from "../src/modal/jet-modal";
+import { type Entry, JetModal, type ModalHost, type ScopeView } from "../src/modal/jet-modal";
+import { readerContext } from "../src/query/read";
 import { edit, moveCaret } from "./box";
 
 const COBALT: ScopeView = { id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 };
-const typed = (text: string): Typed => {
-	const m = /^(cobalt)(\s+(\S.*))?$/i.exec(text);
-	if (!m) return {};
-	return m[3] ? { suggest: { scope: COBALT, others: [], name: m[1] ?? "", rest: m[3], at: 0 } } : { hint: COBALT };
-};
 const known = (k: string) => ["status", "type"].includes(k.toLowerCase());
+const reader = readerContext({
+	known,
+	scopes: [{ id: "cobalt", name: "Cobalt", aliases: [], kind: "Projects", mode: "suggest" }],
+	scopeJoin: "any",
+});
 
 const fakeHost = () => {
 	const lists: Array<[string, string | undefined, string[]]> = [];
@@ -35,20 +36,20 @@ const fakeHost = () => {
 		},
 		open: () => {},
 		hints: () => [["↵", "Open"]],
-		closed: (t, _o, s, f = "") => closed.push([t, s?.name, f]),
+		closed: (t, _o, f = "", ids = []) => closed.push([t, ids[0], f]),
 		previewOn: () => false,
 		setPreviewOn: () => {},
 		copyLink: () => {},
 		insertLink: () => {},
 		create: () => {},
 		scopes: {
-			typed,
 			card: () => ({ name: "", kind: "", mode: "", rules: [], total: 0, aliases: [] }),
 			edit: () => {},
 		},
 		filters: {
 			find: (t) => findFilters(t, known),
 			known,
+			reader: () => reader,
 			values: () => [
 				["status-report", 12],
 				["meeting", 30],
@@ -109,16 +110,14 @@ describe("filters as chips", () => {
 		const { host, lists } = fakeHost();
 		const m = new JetModal(new App() as never, host);
 		m.open();
-		type(m, "Cobalt world");
-		press(m, "Tab");
-		type(m, "status:draft world");
-		expect(chips()).toEqual(["statusdraft"]);
-		m.box.select(12);
+		type(m, "in:Cobalt status:draft world");
+		expect(chips()).toEqual(["Cobalt", "statusdraft"]);
+		m.box.select(22);
 		press(m, "Backspace");
-		expect($(".jet-q .jet-ichip")?.hasClass("is-selected")).toBe(true);
+		expect($(".jet-q .jet-ichip.is-selected")?.textContent).toBe("statusdraft");
 		press(m, "Backspace");
-		expect(chips()).toEqual([]);
-		expect([m.box.text, m.box.from]).toEqual(["status:draft world", 12]);
+		expect(chips()).toEqual(["Cobalt"]);
+		expect([m.box.text, m.box.from]).toEqual(["in:Cobalt status:draft world", 22]);
 		// Being typed, it is not searched.
 		expect(lists.at(-1)).toEqual(["world", "cobalt", []]);
 	});

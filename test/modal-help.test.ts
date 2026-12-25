@@ -312,6 +312,20 @@ describe("help for the search syntax", () => {
 		expect($(".jet-hp-note")?.textContent).toBe("Spaceafter a filter makes it a chip.");
 	});
 
+	it("the scope rows draw the chips the box makes, read by the box's reader, the joiner between them", () => {
+		const { host } = rig();
+		const m = open({
+			...host,
+			help: { ...(host.help as NonNullable<ModalHost["help"]>), scopes: () => ["Cobalt", "Amber Studio"] },
+		});
+		m.tapped("Control");
+		press(m, "2");
+		const rows = [...document.querySelectorAll(".jet-hp-scopes")].map((r) =>
+			[...r.children].map((c) => c.getAttribute("aria-label") ?? c.textContent),
+		);
+		expect(rows).toEqual([["in Cobalt"], ["in Cobalt", "and", "in Amber Studio"]]);
+	});
+
 	it("reads out as a tab list, with each tab's rows a list of example and meaning", () => {
 		const { host } = rig();
 		const m = open(host);

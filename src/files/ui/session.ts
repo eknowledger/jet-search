@@ -75,6 +75,8 @@ export const wantsOf = (
 	now: number,
 	all = false,
 	weekStart = 0,
+	/** The folders of any of these scopes, for a scope that is one choice of an either-or chip. */
+	scopeFolders: (ids: readonly string[]) => readonly string[] = () => [],
 ): Wants => {
 	const kinds = filters.flatMap((f) => (f.kind === "kind" ? [f.value] : []));
 	const exts = filters.flatMap((f) => (f.kind === "ext" ? [f.value] : []));
@@ -100,13 +102,15 @@ export const wantsOf = (
 		)
 	)
 		files = false;
-	// A scope holds files by its folders only.
+	// A scope holds files by its folders only (one that is a choice of an either-or chip too).
 	if (folders && (all ? folders.some((f) => !f.length) : !folders.some((f) => f.length))) files = false;
+	const choiceScopes = filters.flatMap((f) => (f.kind === "scope" ? [scopeFolders(f.ids)] : []));
+	if (choiceScopes.some((f) => !f.length)) files = false;
 	// An either-or chip of filters: a file any of them keeps (a chip of note filters only leaves files out). A
 	// chip with a word is searched by its words, which is the files index's to say.
 	const chips = filters.flatMap((f) =>
 		f.kind === "either" && narrows(f)
-			? [f.choices.map((c) => wantsOf([...choiceFilters(c)], null, now, false, weekStart))]
+			? [f.choices.map((c) => wantsOf([...choiceFilters(c)], null, now, false, weekStart, scopeFolders))]
 			: [],
 	);
 	for (const c of chips) {
@@ -128,6 +132,7 @@ export const wantsOf = (
 		if (paths.length && !paths.every((p) => under(low, p))) return false;
 		const inScope = (f: readonly string[]): boolean => f.some((x) => under(low, x.toLowerCase()));
 		if (folders && !(all ? folders.every(inScope) : folders.some(inScope))) return false;
+		if (!choiceScopes.every(inScope)) return false;
 		for (const d of dated) {
 			if (!st) return false;
 			const t = d.edited ? st.mtime : st.ctime;
@@ -197,13 +202,22 @@ export class FilesSearch {
 	/** What Explain says about a listed file: its rank, its words, its pages and scores. */
 	private facts = new Map<string, FileFacts>();
 
+	/** The folders of any of these scopes. */
+	private foldersOf(ids: readonly string[]): string[] {
+		return (this.d.scopeFolders([...ids]) ?? []).flat();
+	}
+
 	factsOf(path: string): FileFacts | null {
 		return this.facts.get(path) ?? null;
 	}
 
 	/** Whether this search shows files at all (Files on, and the filters and scope allow them). */
 	applies(filters: readonly Filter[], scope?: Where): boolean {
-		return this.d.api.on() && wantsOf(filters, this.d.scopeFolders(scope), this.d.now(), whereAll(scope)).files;
+		return (
+			this.d.api.on() &&
+			wantsOf(filters, this.d.scopeFolders(scope), this.d.now(), whereAll(scope), 0, (ids) => this.foldersOf(ids))
+				.files
+		);
 	}
 
 	/** The window closed, or its box was emptied: nothing is drawn for it any more, nothing of it kept. */
@@ -265,7 +279,9 @@ export class FilesSearch {
 		const prevNotes = live ? this.notesLast : null;
 		this.last = { seq, text, filters, scope, paint, notes, order, ...(meaning === false ? { meaning } : {}) };
 		const now = this.d.now();
-		const w = wantsOf(filters, this.d.scopeFolders(scope), now, whereAll(scope), this.d.weekStart());
+		const w = wantsOf(filters, this.d.scopeFolders(scope), now, whereAll(scope), this.d.weekStart(), (ids) =>
+			this.foldersOf(ids),
+		);
 		if (!w.files) {
 			notes(paint);
 			return;

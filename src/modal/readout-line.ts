@@ -7,31 +7,55 @@
  */
 import { setIcon } from "obsidian";
 import type { Readout as LineStyle } from "../data";
-import { missOf, readout, type Say, type Term } from "../query/readout";
+import { missOf, readout, type Say, type Term, termWords } from "../query/readout";
 import type { Read } from "../query/types";
 import { KIND_ICON } from "./box-chips";
 
 /** A key and what it does now: in words, or the grouping ⇥ would write (a dotted joiner's preview). */
 export type LineHint = { key: string; text: string } | { key: string; join: Say };
 
-/** One part of the line: a label, a joiner, a bracket (`text`), or a token (`icon`, with its key where it shows). */
-type Part = { cls: string; text: string; icon?: string; key?: string };
+/**
+ * One part of the line: a label, a joiner, a bracket (`text`), or a token (`icon`, with its key where it shows, and
+ * the kind of one scope of a shared name, muted, after it).
+ */
+type Part = { cls: string; text: string; icon?: string; key?: string; sub?: string };
 
 /** A term's value as the line writes it: a tag without its `#` beside the tag's icon. */
 const shown = (t: Term, icons: boolean): string =>
 	t.kind === "word" ? (t.text ?? t.value) : icons && t.kind === "tag" ? t.value.replace(/^#/u, "") : t.value;
 
+/** A stretch of the line in words; `sub`: a scope's kind, muted. */
+type Seg = { text: string; sub?: true };
+
 /** A part in words, the sentence's vocabulary; brackets where an or sits in an and, or an and in an or. */
-const inWords = (s: Say, within?: "and" | "or"): string => {
-	if (s.t === "term") return s.kind === "word" ? shown(s, false) : `${s.key} ${s.value}`.trim();
-	const joined = s.items.map((x) => inWords(x, s.t)).join(` ${s.t} `);
-	return within && within !== s.t ? `(${joined})` : joined;
+const segsOf = (s: Say, within?: "and" | "or"): Seg[] => {
+	if (s.t === "term") {
+		if (s.kind === "word") return [{ text: shown(s, false) }];
+		return s.sub
+			? [{ text: `${s.key} ${s.value}`.trim() }, { text: ` (${s.sub})`, sub: true }]
+			: [{ text: termWords(s) }];
+	}
+	const out: Seg[] = [];
+	const group = !!within && within !== s.t;
+	if (group) out.push({ text: "(" });
+	s.items.forEach((x, i) => {
+		if (i) out.push({ text: ` ${s.t} ` });
+		out.push(...segsOf(x, s.t));
+	});
+	if (group) out.push({ text: ")" });
+	return out;
 };
+
+const inWords = (s: Say, within?: "and" | "or"): string =>
+	segsOf(s, within)
+		.map((x) => x.text)
+		.join("");
 
 const token = (t: Term): Part => ({
 	cls: `jet-rl-tk${t.offer ? " is-offer" : ""}`,
 	text: shown(t, true),
 	icon: KIND_ICON[t.kind],
+	...(t.sub ? { sub: t.sub } : {}),
 	...(t.keyOnIcon ? { key: t.key } : {}),
 });
 
@@ -72,7 +96,17 @@ const wordParts = (must: readonly Say[], ranked: readonly Term[], whole: boolean
 	const out: Part[] = [];
 	if (must.length) {
 		out.push({ cls: "jet-rl-lbl", text: "Only " });
-		out.push({ cls: "jet-rl-b", text: must.map((s) => inWords(s, whole ? undefined : "and")).join(" and ") });
+		const segs = must.flatMap((s, i) => [
+			...(i ? [{ text: " and " }] : []),
+			...segsOf(s, whole ? undefined : "and"),
+		]);
+		// In bold, a scope's kind muted: runs of the same look are one part.
+		for (const x of segs) {
+			const cls = x.sub ? "jet-rl-b jet-rl-sub" : "jet-rl-b";
+			const last = out.at(-1);
+			if (last?.cls === cls) last.text += x.text;
+			else out.push({ cls, text: x.text });
+		}
 	}
 	if (ranked.length) {
 		out.push({ cls: "jet-rl-lbl", text: must.length ? " · ranked by " : "Ranked by " });
@@ -90,6 +124,7 @@ const make = (doc: Document, p: Part): HTMLElement => {
 		i.setAttribute("aria-hidden", "true");
 		el.appendChild(doc.createElement("span")).className = "jet-rl-k";
 		el.appendChild(doc.createTextNode(""));
+		el.appendChild(doc.createElement("span")).className = "jet-rl-sub";
 	}
 	return el;
 };
@@ -119,8 +154,11 @@ const sync = (box: HTMLElement, parts: readonly Part[]): void => {
 		}
 		const key = p.key ? `${p.key} ` : "";
 		if (k.textContent !== key) k.textContent = key;
-		const v = el.lastChild as Text;
+		const v = el.childNodes[2] as Text;
 		if (v.nodeValue !== p.text) v.nodeValue = p.text;
+		const sub = p.sub ? ` (${p.sub})` : "";
+		const subEl = el.children[2] as HTMLElement;
+		if (subEl.textContent !== sub) subEl.textContent = sub;
 	});
 	while (box.children.length > parts.length) box.lastElementChild?.remove();
 };

@@ -1,12 +1,13 @@
 /** Open in background beside the other things a search can hold: either-or chips, several scopes, a scope alone. */
 import { afterEach, describe, expect, it } from "vitest";
+import { readerContext } from "../src/query/read";
 import { App, type Scope as KeyScope, TFile } from "obsidian";
 import { normalizeData } from "../src/data";
 import type { View } from "../src/explain/view";
 import { type Filter, findFilters } from "../src/filters/filter";
 import { FilterSets } from "../src/filters/sets";
 import { type HostScopes, JetHost } from "../src/host";
-import { type Entry, JetModal, type ModalHost, type OpenAt, type ScopeView, type Typed } from "../src/modal/jet-modal";
+import { type Entry, JetModal, type ModalHost, type OpenAt, type ScopeView } from "../src/modal/jet-modal";
 import type { Scope } from "../src/scopes/model";
 import type { Where } from "../src/scopes/where";
 import type { Search } from "../src/search";
@@ -74,7 +75,7 @@ describe("Open in background on a row found through an either-or chip", () => {
 				["↵", "Open"],
 				["⌘↵", "New tab"],
 			],
-			closed: (text, opened, _s, filters = "") => void closed.push({ text, opened, filters }),
+			closed: (text, opened, filters = "") => void closed.push({ text, opened, filters }),
 			previewOn: () => false,
 			setPreviewOn: () => {},
 			filters: {
@@ -256,29 +257,28 @@ describe("Open in background with several scopes, in any or all of them", () => 
 		};
 		const m = new JetModal(app as never, host);
 		m.open();
-		// Health, then and Half Marathon: notes in both.
-		type(m, "Health");
+		// Health and Half Marathon, ⇥ on both names: notes in both.
+		type(m, "Health and Half Marathon");
 		press(m, "Tab");
-		type(m, "and Half Marathon");
-		press(m, "Tab");
-		type(m, "pace");
+		type(m, `${m.box.text}pace`);
 		return { m, asked, behind };
 	};
-	const joined = (): string[] =>
-		[...document.querySelectorAll(".jet-in .jet-chip:not(.is-hidden) .jet-chl, .jet-in .jet-join")].map(
-			(e) => e.textContent ?? "",
+	/** The scope chips in the box and the joining words between them, as the box reads them. */
+	const joined = (m: JetModal): string[] =>
+		(m.box.read?.tokens ?? []).flatMap((t) =>
+			t.t === "piece" && t.read.t === "scope" ? [t.read.scopes[0]?.name ?? ""] : t.t === "join" ? [t.op] : [],
 		);
 
 	it("opens the row with the scopes joined by and; the scopes, the join and the list stay as they are", () => {
 		const { m, asked, behind } = setup();
-		expect(joined()).toEqual(["Health", "and", "Half Marathon"]);
+		expect(joined(m)).toEqual(["Health", "and", "Half Marathon"]);
 		const searched = asked.length;
 		expect(asked.at(-1)).toEqual({ text: "pace", scope: { all: ["health", "hm"] } });
 		background(m);
 		expect(behind).toEqual(["c.md"]);
 		expect(m.isOpen).toBe(true);
-		expect(joined()).toEqual(["Health", "and", "Half Marathon"]);
-		expect(m.box.text).toBe("pace");
+		expect(joined(m)).toEqual(["Health", "and", "Half Marathon"]);
+		expect(m.box.text).toBe('in:Health and in:"Half Marathon" pace');
 		expect(asked).toHaveLength(searched);
 		expect(mark("c")).toBe("Opened");
 	});
@@ -294,7 +294,7 @@ describe("Open in background with several scopes, in any or all of them", () => 
 		expect(behind).toEqual(["c.md"]);
 		// The other join searches again; the note opened stays marked until Jet closes.
 		runAction(m, "any scope");
-		expect(joined()).toEqual(["Health", "or", "Half Marathon"]);
+		expect(joined(m)).toEqual(["Health", "or", "Half Marathon"]);
 		expect(asked.at(-1)).toEqual({ text: "pace", scope: ["health", "hm"] });
 		expect(mark("c")).toBe("Opened");
 		expect(mark("e")).toBeUndefined();
@@ -304,13 +304,11 @@ describe("Open in background with several scopes, in any or all of them", () => 
 describe("Open in background on a search of a scope alone, with nothing typed", () => {
 	const SCOPES: ScopeView[] = [{ id: "cobalt", name: "Cobalt", kind: "Projects", members: 34 }];
 	/** `in:cobalt ` anywhere is the scope's chip. */
-	const typed = (text: string): Typed => {
-		const ex = /(^|\s)in:(\S+)(\s|$)/i.exec(text);
-		const scope = ex && SCOPES.find((s) => s.id === ex[2]?.toLowerCase());
-		if (!ex || !scope) return {};
-		const rest = (text.slice(0, ex.index) + (ex[1] ?? "") + text.slice(ex.index + ex[0].length)).trim();
-		return { applied: { scope, text: rest, complete: ex[3] !== "" } };
-	};
+	const READER = readerContext({
+		known: () => false,
+		scopes: [{ id: "cobalt", name: "Cobalt", aliases: [], kind: "Projects", mode: "suggest" }],
+		scopeJoin: "any",
+	});
 	const view = (head: string): View => ({ tone: "ok", head, detail: null, tables: [], notes: [], setup: [] });
 	const rig = () => {
 		const explained: Array<{ text: string; scope?: string | string[] }> = [];
@@ -327,9 +325,19 @@ describe("Open in background on a search of a scope alone, with nothing typed", 
 			previewOn: () => true,
 			setPreviewOn: () => {},
 			scopes: {
-				typed,
 				card: () => ({ name: "Cobalt", kind: "Projects", mode: "Suggest", rules: [], total: 34, aliases: [] }),
 				edit: () => {},
+			},
+			filters: {
+				find: () => [],
+				values: () => [],
+				tags: () => [],
+				keys: () => [],
+				scopes: () => SCOPES,
+				complete: () => null,
+				fix: () => null,
+				preview: () => [],
+				reader: () => READER,
 			},
 			explain: {
 				run: (r) => {
@@ -357,7 +365,6 @@ describe("Open in background on a search of a scope alone, with nothing typed", 
 
 	it("shows both hints, Background right after Open, and Explain still there once a row is opened", () => {
 		const { m } = rig();
-		expect(m.box.text).toBe("");
 		let h = hints();
 		expect(h.indexOf("⌘⇧↵Background")).toBe(h.indexOf("↵Open") + 1);
 		expect(h).toContain("⌘⇧EExplain");

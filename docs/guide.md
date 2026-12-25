@@ -34,12 +34,14 @@ Select text in a note, then Shift Shift: Jet opens searching for it.
 ![Open with the selected text](media/open-selection.webp)
 
 ### Esc, step by step
-**Esc** clears the text (the filters in it too), then removes the scope, then closes Jet.
+**Esc** lets a selected chip go, then clears the text (its filters and scopes with it), then closes Jet.
 
-![Esc clears, then removes the scope, then closes](media/esc.webp)
+![Esc clears the text with its scopes, then closes](media/esc.webp)
 
 ### Everywhere for a moment
-Inside a scope, **Shift Shift** searches the whole vault with the same text; Shift Shift again goes back.
+Inside a scope, **Shift Shift** takes every scope out of the text and searches the whole vault with the same
+words, in one undo step; Shift Shift again, before you type on, writes them back. The line under the box says
+*Shift Shift Back to Cooking* meanwhile.
 
 ![Shift Shift widens to everywhere and back](media/widen.webp)
 
@@ -112,16 +114,17 @@ line under the box reads the whole search: `(#garden or #home) compost` is *Only
 - `and` goes before `or`, as in logic, and a space is `and`: `kitchen edited:2025 or created:2024` is
   *(kitchen and edited 2025) or created 2024*. Brackets group: `kitchen (invoice or receipt)`.
 - Words at the top only rank the notes; words inside brackets or on one side of `or` must be there.
-- A scope's name inside brackets, or on one side of an `or` that joins (`#home or health`), is a word there: **Tab**
-  and Auto leave it as typed. Beside brackets it is offered as anywhere else: in `health (invoice or receipt)`,
-  **Tab** makes *health* the scope.
+- A scope is a piece of the search like a filter, and joins the same way: `(in:Health or #home) tiles` keeps
+  the notes in Health or tagged #home. A scope's name is offered inside brackets and on one side of an `or` too,
+  and **Tab** writes the scope where the name is: `(invoice or health)` becomes `(invoice or in:Health)`,
+  *invoice, or a note in Health*.
 - A choice can be words, a phrase in quotes, a filter, or several of them: `"floor tiles" or countertop`,
   `#home or budget`.
 - `or` or `and` with nothing after it yet is left out while you type; inside quotes it is a word.
 - A `(` still open reads to the end of the search while you type. A `)` that closes no `(` is said on the line
   under the box and left out: the rest is searched as it reads.
 - The *Either A or B* chip is gone: the joiners stay in the text as you typed them, so a search reads the same
-  typed, pasted or chosen again from the recent searches. `or` between two scope names joins the scopes (see
+  typed, pasted or chosen again from the recent searches. Scopes join as filters do (see
   [Several scopes in one search](#several-scopes-in-one-search)).
 
 ### Headings and tags count more
@@ -163,7 +166,9 @@ each other and with words, joined by a space (and), `and` or `or` ([Either, or b
 ### Chips in the box
 A filter is a chip once it is finished: a space after it, the caret moved away, **Enter**, or another window
 taking the focus. While you type it, it is tinted and not searched yet; the list stays as it was. With nothing
-else in the box, the line under it says *Typing a filter…* and the list waits for it.
+else in the box, the line under it says *Typing a filter…* and the list waits for it. A scope's name being typed
+(`in:cob`, `in:"Photography Ar`, or an Auto scope's name before its space) is searched as its words until then,
+and quotes typed around a name never make it a phrase.
 
 - **← →** step over a chip as one character, **Shift** selects across it, and **Alt / ⌥** or **Ctrl / ⌘**
   move by word or to either end.
@@ -172,7 +177,7 @@ else in the box, the line under it says *Typing a filter…* and the list waits 
   or `or` that joined it, so what is left still reads.
 - **Ctrl / ⌘ + Z** undoes a run of typing at a time, or of **Backspace**, as a text field does; a pause or a
   caret move starts the next. Each change Jet writes is a step of its own: a value taken from the list, a fix,
-  the bar, a chip's ×, Clear, a recent search. A scope made from the text still starts undo again.
+  the bar, a chip's ×, Clear, a recent search, **Tab** on a scope's name.
 - Copying gives the text as written (`edited:past 3 weeks`), so pasting makes the same chips.
 - **Enter** finishes the filter you are typing, then opens the first result of the search with it (with the
   value list open, it takes the value, as before).
@@ -181,8 +186,10 @@ else in the box, the line under it says *Typing a filter…* and the list waits 
 
 ### The line under the box
 Under the box, one line says how Jet reads the search: *Only* what a note must have, then *ranked by* the
-words that only rank. On its right, what **Tab** would do: fix a date or a key, or write the brackets for an
-`or` between words. Settings → Results → Filters → *Search box readout* picks how it says it: **Icons** (the
+words that only rank. On its right, what a key would do: **Tab** fixes a date or a key, writes the brackets for
+an `or` between words, makes the scope names in the text scopes (*Tab in Atlas or Amber Studio*), or moves to
+the next scope of a shared name (*Tab Only Photography (Areas)*); **Backspace** keeps a selected Auto scope as a
+word; **Shift Shift** goes back to the scope you widened from. Settings → Results → Filters → *Search box readout* picks how it says it: **Icons** (the
 default, the chips' own icons), **Text** (in words, and the chips with them), or **None** (no reading; the
 key on the right stays). With nothing to say, the line is the window's own colour and keeps its height, so the
 list never moves.
@@ -243,53 +250,70 @@ Settings → Jet → Scopes → *Generate…* proposes scopes from your folders,
 
 ![Generate scopes](media/scopes-generate.webp)
 
-### Name a scope while you search
-Type a scope's name with other words: Jet offers to search inside it. **Tab** accepts; the rest of the text
-searches there.
+### A scope in the search
+A scope is a piece of the search's text, as a filter is: `in:Name`, `@name`, or the name of a scope set to Auto.
+Once finished it is a chip in its place, and the search runs in it. The line under the box says it: *Only
+Cooking · ranked by garlic*.
 
-![A scope suggested, Tab accepts](media/scope-tab.webp)
+### Name a scope while you search
+Type a scope's name with other words: the name gets a dashed outline, and the line under the box says what
+**Tab** makes (*Tab in Atlas*). The words are searched everywhere until then. **Tab** writes `in:Atlas` where the
+name was, a chip at once; **Ctrl / ⌘ + Z** gives back the name as you typed it. With several names in the text,
+**Tab** makes them all scopes at once, joined as the text joins them.
+
+![A scope's name offered, Tab writes it](media/scope-tab.webp)
 
 ### `in:` and `@`
-`in:cooking garlic` (or `@cooking`) searches inside the scope straight away.
+`in:cooking garlic` (or `@cooking`) searches inside the scope as soon as a space follows it. `in:` takes a
+name with spaces in quotes (`in:"Half Marathon"`), or the start of one scope's name (`@coo`). While the words
+after a name may still make a longer one (`in:Cobalt Re` for Cobalt Research), the chip waits.
 
-![in: applies a scope](media/scope-in.webp)
+![in: makes a scope chip](media/scope-in.webp)
 
 ### Two scopes of one name
-When two scopes share a name, Jet shows both; **Tab** moves between them.
+A name two scopes share is both of them: `in:Photography` searches the notes in either. **Tab** on its chip
+picks one (`in:"Photography Areas"`), **Tab** again the next, then both again; **Shift + Tab** goes back. The line
+says which comes next. One of them shows its kind, muted: its chip reads *Photography · Areas* (*in Photography
+(Areas)* with the line in words), the line under the box *Photography (Areas)*, and its recent search's row
+*Photography · Areas*.
 
 ![Two scopes named Photography](media/scope-two-names.webp)
 
 ### Several scopes in one search
-With a scope on, name another: **Tab** adds it (Shift + Tab searches only the new one). A setting chooses
-whether another scope is added or switched to.
+Scopes join as filters do, where you type them:
 
-Scopes added that way sit side by side and keep the notes in any of them: the box says *Search in Home or
-Cooking…* and the list *in Home or Cooking*. Type a word before the next name to choose:
+- Side by side, `in:Home in:Cooking`: as the setting *When you add another scope* says, the notes in any of
+  them (the default) or in all of them. The list's header says *in Home or Cooking*.
+- `and` keeps only the notes in both, `or` the notes in either, whatever the setting: `in:Health and in:"Half
+  Marathon" pace`. When no note is in both, the list says so; **Backspace** at the start makes it the notes in
+  either.
+- `or` goes after `and`, as in logic: `in:Health or in:Cooking pace` is *Health, or Cooking with pace*. Brackets
+  make one choice: `(in:Health or in:Cooking) pace`.
+- **Ctrl / ⌘ + K** on a note offers *Notes in all scopes* or *Notes in any scope*, and writes the join into the
+  text.
+- A name that holds a joining word, such as *Research and Development*, stays whole.
 
-- `and Half Marathon` offers *Notes in both Health and Half Marathon*, with how many notes that is; **Tab**
-  adds it, and *and* shows between the chips. Only the notes in both are listed.
-- `or Half Marathon` offers *Add Half Marathon (notes in either)*.
-- `Health and Half Marathon` or `Health or Half Marathon`: **Tab** makes both chips at once, joined by the
-  word typed. With a scope already on, both are added beside it, and the word joins every scope (*Notes in
-  any of Cooking, Health or Half Marathon*).
-- One join holds for every scope: the other word for a third scope moves them all to it (*Notes in any of
-  Home, Cooking or Finances*). A name that holds the word, such as *Research and Development*, stays whole.
-- **Ctrl / ⌘ + K** on a note offers *Notes in all scopes* or *Notes in any scope* to change it afterwards.
-- When no note is in both, the list says so; **Backspace** goes back to the notes in either.
+![Scopes joined by or, and a filter, in brackets](media/scope-join.webp)
 
-![Two scope names joined by or: Tab makes both chips](media/scope-or-tab.webp)
-
-![With a scope on, two more names joined by or: Tab adds both](media/scope-pair-chip-on.webp)
-
-Settings → Jet → Scopes → *When you add another scope* chooses what scopes added without a word keep: the
-notes in any of them (the default) or in all of them. Recent searches keep the join.
+Settings → Jet → Scopes → *Another scope while one is on* acts when Jet writes a scope (**Tab** on a name, the
+filters bar's *In* menu, the scopes listed with nothing typed): *Add it* puts it beside the others, *Switch to it*
+takes the others out in the same step (**Shift + Tab** does the other). A scope you type, paste or that Auto
+reads never takes one out.
 
 ![Several scopes](media/scope-several.webp)
 
 ### Auto
-A scope set to *Auto* applies itself as soon as its name is typed; **Backspace** undoes it.
+A scope set to *Auto* is read as the scope wherever its name is typed, once a space follows it: a chip, with
+nothing to press. **Backspace** right after it selects it; a second **Backspace** keeps the name as a word
+(`"cobalt"`, in quotes), and **Ctrl / ⌘ + Z** takes that back.
 
-![Auto mode and undo](media/scope-auto.webp)
+![Auto, and Keep as a word](media/scope-auto.webp)
+
+### Undo, step by step
+**Tab** on a name, the *In* menu, Keep as a word, widen and the join are each one undo step, and so is the
+typing around them: **Ctrl / ⌘ + Z** goes back one at a time, **Ctrl / ⌘ + Shift + Z** forward again.
+
+![Tab, undo, redo, keep as a word](media/scope-undo.webp)
 
 ### Why a note is in the scope
 A note in a scope by a property (`project: [[Half Marathon]]`), not by its folder, says so: *via project*.
@@ -297,7 +321,7 @@ A note in a scope by a property (`project: [[Half Marathon]]`), not by its folde
 ![Match reasons](media/match-reasons.webp)
 
 ### A scope as a switcher
-A scope's name alone and **Tab**: the scope's notes, newest first.
+A scope's name alone and **Tab**: `in:Name`, the scope's notes, newest first.
 
 ![A scope as a switcher](media/scope-switcher.webp)
 

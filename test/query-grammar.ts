@@ -126,7 +126,8 @@ const DATE_FORMS = (d: string, pick: <T>(xs: readonly T[]) => T): string =>
 		`date<${d}`,
 		`date>${d}`,
 	]);
-const SCOPES = [
+/** Scopes as typed: `in:` and `@`, names anywhere, names cut short, quoted, beside brackets. */
+export const SCOPE_TERMS = [
 	"in:atlas",
 	"@cob",
 	'in:"Amber Studio"',
@@ -139,34 +140,47 @@ const SCOPES = [
 	"@",
 	"in:nebula",
 	'"cobalt"',
+	"cobalt research",
+	"@cobalt res",
+	"@cobalt research",
+	"photography",
+	"in:photography",
+	'in:"Photography Area"',
+	'in:"Q3 (draft)"',
+	"@7",
+	"(cobalt",
+	"atlas)",
 ];
 
-export const search = (next: () => number): string => {
+/** `scopes`: how often a part is a scope's, besides the grammar's own share (none by default). */
+export const search = (next: () => number, scopes = 0): string => {
 	const pick = <T>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)] as T;
 	const parts: string[] = [];
 	const n = 1 + Math.floor(next() * 9);
 	for (let i = 0; i < n; i++) {
 		const r = next();
 		let p =
-			r < 0.25
-				? pick(WORDS)
-				: r < 0.4
-					? pick(JOINS)
-					: r < 0.45
-						? pick(PHRASES)
-						: r < 0.62
-							? pick(FILTERS)
-							: r < 0.8
-								? DATE_FORMS(pick(DATES), pick)
-								: r < 0.9
-									? pick(SCOPES)
-									: pick(["(", ")"]);
+			scopes && next() < scopes
+				? pick(SCOPE_TERMS)
+				: r < 0.25
+					? pick(WORDS)
+					: r < 0.4
+						? pick(JOINS)
+						: r < 0.45
+							? pick(PHRASES)
+							: r < 0.62
+								? pick(FILTERS)
+								: r < 0.8
+									? DATE_FORMS(pick(DATES), pick)
+									: r < 0.9
+										? pick(SCOPE_TERMS)
+										: pick(["(", ")"]);
 		// Brackets glued to a word's edge now and then: `(#home`, `cobalt)`.
 		if (next() < 0.1) p = `(${p}`;
 		if (next() < 0.1) p = `${p})`;
 		parts.push(p);
 	}
-	// A quote left open at the end, now and then.
-	if (next() < 0.05) parts.push('"open quote');
+	// A quote left open at the end, now and then, after `in:` too.
+	if (next() < 0.05) parts.push(next() < 0.5 ? '"open quote' : 'in:"Cobalt Re');
 	return parts.join(" ");
 };

@@ -22,9 +22,17 @@ export const scope = (name: string, mode: ScopeName["mode"], extra: Partial<Scop
 export const SCOPES: ScopeName[] = [
 	scope("Cobalt", "auto"),
 	scope("Research and Development", "auto"),
-	scope("Atlas", "suggest"),
+	// A numbers-only alias: a scope's after `in:` and `@` only.
+	scope("Atlas", "suggest", { aliases: ["7"] }),
 	scope("Amber Studio", "suggest"),
 	scope("Nebula", "in-only"),
+	// A longer name that starts with an Auto scope's.
+	scope("Cobalt Research", "suggest"),
+	// Two scopes of one name, told apart by their kinds.
+	scope("Photography", "suggest", { id: "photography-area", kind: "Area" }),
+	scope("Photography", "suggest", { id: "photography-resource", kind: "Resource" }),
+	// A name with brackets in it.
+	scope("Q3 (draft)", "suggest"),
 ];
 
 const KEYS = new Set(["status", "type", "project"]);

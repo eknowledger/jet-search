@@ -9,7 +9,7 @@ import {
 	WidgetType,
 } from "@codemirror/view";
 import { setIcon } from "obsidian";
-import { type Term, type TermKind, termOf } from "../query/readout";
+import { type Term, type TermKind, termOf, termWords } from "../query/readout";
 import type { Read, Reading } from "../query/types";
 import { reading } from "./box-read";
 
@@ -62,9 +62,6 @@ export const chipSelection = StateField.define<number | null>({
 	},
 });
 
-/** A chip's words, as a screen reader hears it and as the line under the box says it. */
-export const chipPhrase = (t: Term): string => `${t.key} ${t.value}`.trim();
-
 /**
  * A chip as the box draws it: the kind's icon and the key where the icon cannot tell, or the key in words; the value;
  * its ×. Read out as its phrase. Help draws its examples with it too, so they look as the box does.
@@ -73,7 +70,10 @@ export const drawChip = (doc: Document, term: Term, face: ChipFace, selected = f
 	const el = doc.createElement("span");
 	el.className = `jet-fchip jet-ichip${selected ? " is-selected" : ""}${pinned ? " is-pinned" : ""}`;
 	el.setAttribute("role", "img");
-	el.setAttribute("aria-label", chipPhrase(term));
+	// Read out in the line's own words.
+	el.setAttribute("aria-label", termWords(term));
+	// A scope's chip has its card (on hover, a click, or selected).
+	if (term.kind === "scope") el.dataset.kind = "scope";
 	const part = (cls: string, text: string): void => {
 		const s = el.appendChild(doc.createElement("span"));
 		s.className = cls;
@@ -89,6 +89,8 @@ export const drawChip = (doc: Document, term: Term, face: ChipFace, selected = f
 	} else if (term.key) part("jet-fh", term.key);
 	// Beside the tag's icon, the tag without its `#` (as the line under the box writes it).
 	part("jet-fv", face === "icons" && term.kind === "tag" ? term.value.replace(/^#/u, "") : term.value);
+	// One scope of a name another scope has too: its kind, muted, tells it apart; beside the icon, as a pill says it.
+	if (term.sub) part("jet-fk", face === "icons" ? `· ${term.sub}` : `(${term.sub})`);
 	// × takes the piece out with its joiner (the box hears the press).
 	const x = el.appendChild(doc.createElement("span"));
 	x.className = "jet-chx";
@@ -115,7 +117,8 @@ class ChipWidget extends WidgetType {
 			o.pinned === this.pinned &&
 			o.term.kind === this.term.kind &&
 			o.term.key === this.term.key &&
-			o.term.value === this.term.value
+			o.term.value === this.term.value &&
+			o.term.sub === this.term.sub
 		);
 	}
 
@@ -136,7 +139,9 @@ const BRACKET = mark("jet-q-br");
 // not be made again for it.
 const TYPING = mark("jet-q-typing", true);
 const MISS = mark("jet-q-miss");
-const MARKS = { join: JOIN, offer: OFFER, br: BRACKET, typing: TYPING, miss: MISS };
+// A Suggest scope's name among the words: ⇥ makes it the scope.
+const NAME = mark("jet-q-name");
+const MARKS = { join: JOIN, offer: OFFER, br: BRACKET, typing: TYPING, miss: MISS, name: NAME };
 
 /**
  * What is drawn over the text, and where: a chip (`term` and how it looks, its identity) or a mark. Two shapes
@@ -153,7 +158,7 @@ export const shapeOf = (r: Read | null, f: ChipFace, selected: number | null, pi
 			to,
 			kind: "chip",
 			term,
-			chip: `${f}|${selected === from}|${pin}|${term.kind}|${term.key}|${term.value}`,
+			chip: `${f}|${selected === from}|${pin}|${term.kind}|${term.key}|${term.value}|${term.sub ?? ""}`,
 		});
 	};
 	for (const t of r?.tokens ?? []) {
@@ -170,6 +175,7 @@ export const shapeOf = (r: Read | null, f: ChipFace, selected: number | null, pi
 			else if (t.state === "offer") out.push({ from: t.from, to: t.to, kind: "offer" });
 		} else if (t.t === "open" || t.t === "close") out.push({ from: t.from, to: t.to, kind: "br" });
 	}
+	for (const s of r?.suggest ?? []) out.push({ from: s.from, to: s.to, kind: "name" });
 	return out;
 };
 

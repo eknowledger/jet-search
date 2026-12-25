@@ -3,6 +3,7 @@
  * the code as it is.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readSearch } from "../src/query/read";
 import { App, TFile } from "obsidian";
 import JetSearchPlugin from "../src/main";
 import { frecency, normalizeData } from "../src/data";
@@ -64,13 +65,20 @@ describe("scopes edited in settings reach typing (withModes cache)", () => {
 			settings: { scopeMode: "suggest" },
 			scopes: [folderScope("Alpha")],
 		});
-		const host = (plugin as unknown as { host: { scopes: NonNullable<ModalHost["scopes"]> } }).host;
-		// The modal was used once (the resolved list is cached)…
-		expect(host.scopes.typed("@Alpha ").applied?.scope.name).toBe("Alpha");
+		const host = (plugin as unknown as { host: { filters: NonNullable<ModalHost["filters"]> } }).host;
+		// The scope the box reads `@name` as, with the reader the host gives it at an opening.
+		const named = (text: string): string | undefined => {
+			const ctx = host.filters.reader?.();
+			const t = ctx ? readSearch(text, ctx).tokens[0] : undefined;
+			return t?.t === "piece" && t.read.t === "scope" ? t.read.scopes[0]?.name : undefined;
+		};
+		// The modal was used once (the reader is kept)…
+		expect(named("@Alpha ")).toBe("Alpha");
 		// …then the scope is renamed in settings.
 		rename(tab, "Alpha", "Beta");
 		expect(plugin.data.scopes[0]?.name).toBe("Beta");
-		expect(host.scopes.typed("@Beta ").applied?.scope.name).toBe("Beta");
+		expect(named("@Beta ")).toBe("Beta");
+		expect(named("@Alpha ")).toBeUndefined();
 	});
 
 	it("deleting one scope and adding another (same count, same modes) does not keep the deleted one", () => {
@@ -278,27 +286,85 @@ describe("frecency from a bad 'opened' entry", () => {
 });
 
 describe("saved data for several scopes", () => {
-	it("keeps the scopes added beside the first, drops them without a first, and reads the Add/Switch setting", () => {
+	const raw = (id: string, name: string, kind = "") => ({
+		id,
+		name,
+		kind,
+		aliases: [],
+		rules: [{ kind: "folder", path: name }],
+		combine: "any",
+		mode: "suggest",
+		source: "manual",
+	});
+	const SCOPES = [
+		raw("a", "Atlas"),
+		raw("b", "Amber Studio"),
+		raw("c", "Cobalt"),
+		raw("p1", "Garden", "Areas"),
+		raw("p2", "Garden", "Projects"),
+	];
+
+	it("a last search kept with its scopes apart is written as text once, scopes first, as Jet writes them", () => {
 		const d = normalizeData({
-			last: { scope: "a", also: ["b", 3, "c"], filters: [] },
+			scopes: SCOPES,
+			last: { scope: "a", also: ["b", 3, "c"], filters: "#home" },
 			settings: { scopeAnother: "switch" },
 		});
-		expect(d.last).toEqual({ scope: "a", also: ["b", "c"], filters: "" });
+		expect(d.last).toEqual({ filters: 'in:Atlas in:"Amber Studio" in:Cobalt #home' });
 		expect(d.settings.scopeAnother).toBe("switch");
-		expect(normalizeData({ last: { also: ["b"], filters: [] } }).last).toEqual({ scope: undefined, filters: "" });
+		// No first scope: none of the others.
+		expect(normalizeData({ scopes: SCOPES, last: { also: ["b"], filters: [] } }).last).toEqual({ filters: "" });
 		expect(normalizeData({ settings: { scopeAnother: "both" } }).settings.scopeAnother).toBe("add");
+		// Kept again, the text stays as it is.
+		expect(normalizeData(JSON.parse(JSON.stringify(d))).last).toEqual(d.last);
 	});
 
-	it("reads the join of several scopes, and the word typed between them", () => {
+	it("the word typed between them goes between them again; by or, in brackets, so the filters hold in any", () => {
 		expect(normalizeData(null).settings.scopeJoin).toBe("any");
 		expect(normalizeData({ settings: { scopeJoin: "all" } }).settings.scopeJoin).toBe("all");
 		expect(normalizeData({ settings: { scopeJoin: "both" } }).settings.scopeJoin).toBe("any");
-		const d = normalizeData({ last: { scope: "a", also: ["b"], filters: [], join: "and" } });
-		expect(d.last).toEqual({ scope: "a", also: ["b"], filters: "", join: "and" });
-		expect(normalizeData({ last: { scope: "a", filters: [], join: "and" } }).last).toEqual({
-			scope: "a",
-			filters: "",
+		const and = normalizeData({ scopes: SCOPES, last: { scope: "a", also: ["b"], filters: [], join: "and" } });
+		expect(and.last).toEqual({ filters: 'in:Atlas and in:"Amber Studio"' });
+		const or = normalizeData({ scopes: SCOPES, last: { scope: "a", also: ["c"], filters: "#home", join: "or" } });
+		expect(or.last).toEqual({ filters: "(in:Atlas or in:Cobalt) #home" });
+		expect(normalizeData({ scopes: SCOPES, last: { scope: "a", filters: [], join: "and" } }).last).toEqual({
+			filters: "in:Atlas",
 		});
-		expect(normalizeData({ last: { scope: "a", also: ["b"], filters: [], join: "x" } }).last?.join).toBeUndefined();
+		expect(
+			normalizeData({ scopes: SCOPES, last: { scope: "a", also: ["c"], filters: [], join: "x" } }).last,
+		).toEqual({
+			filters: "in:Atlas in:Cobalt",
+		});
+	});
+
+	it("a recent search an older version wrote with scopes joined by or keeps its meaning: in brackets, once", () => {
+		const old = normalizeData({
+			searches: [
+				'in:Atlas or in:"Amber Studio" tiles',
+				"in:Atlas and in:Cobalt tiles",
+				"in:Atlas or in:Cobalt",
+				"garden",
+			],
+		});
+		expect(old.searches).toEqual([
+			'(in:Atlas or in:"Amber Studio") tiles',
+			"in:Atlas and in:Cobalt tiles",
+			"in:Atlas or in:Cobalt",
+			"garden",
+		]);
+		expect(old.searchesWritten).toBe(true);
+		// Saved since: a search typed so is kept as written.
+		const now = normalizeData({ ...JSON.parse(JSON.stringify(old)), searches: ["in:Atlas or in:Cobalt tiles"] });
+		expect(now.searches).toEqual(["in:Atlas or in:Cobalt tiles"]);
+		expect(normalizeData(null).searchesWritten).toBe(true);
+	});
+
+	it("a scope deleted since is left out; one of two that share a name is written with its kind", () => {
+		expect(normalizeData({ scopes: SCOPES, last: { scope: "gone", also: ["c"], filters: "" } }).last).toEqual({
+			filters: "in:Cobalt",
+		});
+		expect(normalizeData({ scopes: SCOPES, last: { scope: "p2", filters: "" } }).last).toEqual({
+			filters: 'in:"Garden Projects"',
+		});
 	});
 });

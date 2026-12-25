@@ -25,25 +25,25 @@ import {
 	type ModalHost,
 	type OpenAt,
 	type OpenHow,
+	type RowChip,
 	type ScopeCard,
 	type ScopeView,
 	SORTS,
 	type Sort,
-	type Typed,
 	scopeListLabel,
 } from "./modal/jet-modal";
 import { findFix, type Piece, pieceAt, wantOf } from "./filters/complete";
 import { type Filter, filterLabel, findFilters } from "./filters/filter";
-import { readerContext, readSearch } from "./query/read";
+import { type ReaderContext, readerContext, readSearch } from "./query/read";
+import { termOf } from "./query/readout";
+import type { ScopeName } from "./query/scopes";
 import type { FilterSets } from "./filters/sets";
 import { hasWords, narrows, wireChips } from "./filters/either";
 import type { Rule, Scope } from "./scopes/model";
 import { clusterStart } from "./excerpt/chars";
 import { createTarget } from "./scopes/create";
 import { fold } from "./scopes/names";
-import { parseScope } from "./scopes/parse";
 import { goneFrom, holdsNote, joinNames, notesIn, type Where, whereAll, whereIds } from "./scopes/where";
-import type { Join } from "./modal/jet-modal";
 import { comboLabel, type KeyAction, type KeyMap, keyMap, keyRuns, tapLabel } from "./keys/keymap";
 import { nthMod } from "./keys/nth";
 import { pickProperty } from "./help/syntax";
@@ -109,10 +109,6 @@ const SCOPE_RECENTS = 50;
 const SWITCH_TAB = "Switch to tab";
 /** The ⌘K panel's first action: what ↵ does on the result. */
 const openLabel = (switchTab: boolean): string => (switchTab ? SWITCH_TAB : "Open");
-
-/** A scope and its text as a recent search: the explicit form, so choosing it applies the scope again. */
-export const scopedSearch = (name: string, text: string): string =>
-	`in:${/[\s"]/.test(name) ? `"${name.replace(/"/g, "")}"` : name}${text.trim() ? ` ${text.trim()}` : ""}`;
 
 /** One rule as the chip's card says it. */
 const ruleLine = (r: Rule): { icon: string; text: string } => {
@@ -281,6 +277,7 @@ export class JetHost implements ModalHost {
 			known: (key) => f.known(key),
 			resolve: (x) => f.resolve(x),
 			readout: () => this.data().settings.readout,
+			reader: () => this.reader(f),
 			fix: (text) => {
 				// Off in the settings (Results → Filters): no fix offered.
 				if (!this.data().settings.fixKeys) return null;
@@ -719,110 +716,37 @@ export class JetHost implements ModalHost {
 	/** Rule counts for the chip's card, kept while the modal is open (each is a pass over the vault). */
 	private readonly ruleCounts = new Map<string, number>();
 
-	/** Scope typing for the modal, when there are scopes. */
+	/** Scopes for the modal, when there are scopes: a chip's card, its settings, and the Switch setting. */
 	get scopes(): ModalHost["scopes"] {
 		const a = this.scopeAccess;
 		if (!a?.all().length) return undefined;
 		return {
-			typed: (t) => this.typed(a, t),
 			card: (id) => this.card(a, id),
 			edit: (id) => a.edit(id),
 			another: () => this.data().settings.scopeAnother,
-			join: () => this.data().settings.scopeJoin,
-			together: (ids) => {
-				a.ensure();
-				return notesIn({ all: ids }, (id) => a.membersOf(id)).size;
-			},
 		};
 	}
 
-	private typed(a: HostScopes, text: string): Typed {
-		const p = parseScope(text, a.all());
-		if (!p.applied && !p.suggest && !p.hint) return {};
-		a.ensure();
-		const view = (s: Scope): ScopeView => ({ id: s.id, name: s.name, kind: s.kind, members: a.count(s.id) });
-		const biggest = (xs: readonly Scope[]): Scope[] => [...xs].sort((x, y) => a.count(y.id) - a.count(x.id));
-		const join = p.joined ? { join: p.joined.op, op: [p.joined.from, p.joined.to] as [number, number] } : null;
-		if (p.applied) {
-			// A name several scopes share: the biggest, the others one ⇥ away.
-			const [first = p.applied, ...others] = biggest(p.appliedAll ?? [p.applied]);
-			return {
-				applied: {
-					scope: view(first),
-					text: p.text,
-					complete: !!p.complete,
-					others: others.map(view),
-					...(join ? { join: join.join } : {}),
-				},
-			};
-		}
-		// Two names joined by a word: the biggest scope of each name.
-		const pairFirst = p.pair ? biggest(p.pair.first)[0] : undefined;
-		const pairSecond = p.pair ? biggest(p.pair.second)[0] : undefined;
-		const pair: Partial<Typed> =
-			p.pair && pairFirst && pairSecond
-				? {
-						pair: {
-							first: view(pairFirst),
-							second: view(pairSecond),
-							join: p.pair.op,
-							rest: p.pair.rest,
-							at: p.pair.from,
-							to: p.pair.to,
-							...(p.pair.lead ? { lead: true as const } : {}),
-						},
-						op: p.pair.opAt,
-					}
-				: {};
-		if (p.suggest) {
-			// Scopes of one name: the biggest first.
-			const [first, ...others] = [...p.suggest.scopes].sort((x, y) => a.count(y.id) - a.count(x.id));
-			if (!first) return {};
-			const t: Typed = {
-				suggest: {
-					scope: view(first),
-					others: others.map(view),
-					name: p.suggest.name,
-					rest: p.suggest.rest,
-					at: p.suggest.at,
-					...(join ? { join: join.join } : {}),
-				},
-				...pair,
-				// Two names joined by a word are the offer: their word is the one tinted.
-				...(join && !p.pair ? { op: join.op } : {}),
-			};
-			// A name two scopes share never applies by itself; nor one that starts a longer scope's name
-			// while what follows could still be the rest of it ("cobalt re…" for Cobalt Research).
-			if (
-				!others.length &&
-				this.autoFor(first) &&
-				!this.longerName(a, p.suggest.name, text.slice(p.suggest.at + p.suggest.name.length))
-			)
-				t.auto = true;
-			return t;
-		}
-		if (!p.hint) return {};
-		const [first = p.hint, ...others] = biggest(p.hintAll ?? [p.hint]);
-		const t: Typed = { hint: view(first), ...(others.length ? { hintOthers: others.map(view) } : {}), ...pair };
-		if (!others.length && this.autoFor(first) && !this.longerName(a, text.trim(), "")) t.auto = true;
-		return t;
-	}
+	/** The box's reader, while your keys, the scopes, their modes and the join setting stay as they were. */
+	private readerMade: { key: string; ctx: ReaderContext } | null = null;
 
-	/** Whether another scope's name starts with `name` and `next` (what follows it) could still be its rest. */
-	private longerName(a: HostScopes, name: string, next: string): boolean {
-		const n = fold(name);
-		const after = fold(next.trim().split(/\s+/)[0] ?? "");
-		return a.all().some((s) =>
-			[s.name, ...s.aliases].some((x) => {
-				const f = fold(x);
-				return f.startsWith(`${n} `) && f.slice(n.length + 1).startsWith(after);
-			}),
-		);
-	}
-
-	/** Whether a scope applies at once for its name or alias as typed: when you set it to Auto, in any casing. */
-	private autoFor(s: Scope): boolean {
-		return s.mode === "auto";
+	/**
+	 * What the box reads its text with: your keys, the scopes with their modes resolved, and how scopes side by side
+	 * join. Checked once per opening, and made again only when one of them changed.
+	 */
+	private reader(f: FilterSets): ReaderContext {
+		const scopes: ScopeName[] = (this.scopeAccess?.all() ?? []).map((s) => ({
+			id: s.id,
+			name: s.name,
+			aliases: [...s.aliases],
+			kind: s.kind,
+			mode: s.mode === "default" ? "suggest" : s.mode,
+		}));
+		const scopeJoin = this.data().settings.scopeJoin;
+		const key = JSON.stringify([scopeJoin, scopes]);
+		if (this.readerMade?.key !== key)
+			this.readerMade = { key, ctx: readerContext({ known: (k) => f.known(k), scopes, scopeJoin }) };
+		return this.readerMade.ctx;
 	}
 
 	private card(a: HostScopes, id: string): ScopeCard {
@@ -1095,19 +1019,10 @@ export class JetHost implements ModalHost {
 	/** Search by meaning, set by the plugin: available while it is on and its model is installed. */
 	meaning?: ModalHost["meaning"];
 
-	/** The last scopes and filters, when "Persist filters" is on; scopes since deleted are left out. */
-	restore(): { scope?: ScopeView; also?: ScopeView[]; filters: string } | null {
+	/** The last scopes and filters, as written in the box, when "Persist filters" is on. */
+	restore(): { filters: string } | null {
 		const d = this.data();
-		if (!d.settings.persistFilters || !d.last) return null;
-		const a = this.scopeAccess;
-		const ids = d.last.scope !== undefined ? [d.last.scope, ...(d.last.also ?? [])] : [];
-		const views = ids.flatMap((id) => {
-			const s = a?.all().find((x) => x.id === id);
-			return s ? [{ id: s.id, name: s.name, kind: s.kind, members: a?.count(s.id) ?? 0 }] : [];
-		});
-		const [scope, ...also] = views;
-		const join = also.length && d.last.join ? { join: d.last.join } : {};
-		return also.length ? { scope, also, filters: d.last.filters, ...join } : { scope, filters: d.last.filters };
+		return d.settings.persistFilters && d.last?.filters ? { filters: d.last.filters } : null;
 	}
 
 	/**
@@ -1141,39 +1056,31 @@ export class JetHost implements ModalHost {
 		};
 	}
 
-	/** A remembered search's scope and filters as chips, the rest as text. */
 	/**
-	 * A recent search's row, read as the box reads it: its scopes first (as it applies them), then its text in
-	 * order, each finished filter a chip where it was typed. Undefined when it holds neither.
+	 * A recent search's row, read as the box reads it (`ctx`, the box's own reader): its text in order, each finished
+	 * scope and filter a chip where it was typed. Undefined when it holds neither.
 	 */
-	private parts(q: string): Array<{ chip: [string, string] } | { text: string }> | undefined {
-		const f = this.filterSets;
-		const out: Array<{ chip: [string, string] } | { text: string }> = [];
-		let rest = q;
-		// Every scope the search names, as it applies them (several).
-		for (let i = 0; i < 4 && this.scopeAccess; i++) {
-			const p = parseScope(rest, this.scopeAccess.all());
-			if (!p.applied) break;
-			out.push({ chip: ["", p.applied.name] });
-			rest = p.text;
-		}
-		const r = f
-			? readSearch(rest, readerContext({ known: (k) => f.known(k), scopes: [], scopeJoin: "any" }))
-			: null;
-		let chips = out.length;
+	private parts(q: string, ctx: ReaderContext): Array<{ chip: RowChip } | { text: string }> | undefined {
+		const out: Array<{ chip: RowChip } | { text: string }> = [];
+		let chips = 0;
 		let at = 0;
 		const words = (to: number): void => {
-			const t = rest.slice(at, to).trim();
+			const t = q.slice(at, to).trim();
 			if (t) out.push({ text: t });
 		};
-		for (const t of r?.tokens ?? [])
-			if (t.t === "piece" && t.finished && t.read.t === "filter") {
-				words(t.from);
-				out.push({ chip: filterLabel(t.read.filter) });
-				at = t.to;
-				chips++;
+		for (const t of readSearch(q, ctx).tokens) {
+			if (t.t !== "piece" || !t.finished || t.read.t === "miss") continue;
+			words(t.from);
+			if (t.read.t === "filter") out.push({ chip: filterLabel(t.read.filter) });
+			else {
+				// A scope as the box's chip says it: its name, and its kind where another scope has the name.
+				const { value, sub } = termOf(t.read);
+				out.push({ chip: sub ? ["", value, sub] : ["", value] });
 			}
-		words(rest.length);
+			at = t.to;
+			chips++;
+		}
+		words(q.length);
 		return chips ? out : undefined;
 	}
 
@@ -1192,8 +1099,10 @@ export class JetHost implements ModalHost {
 		const searches = this.data().searches.slice(0, 3);
 		if (searches.length) {
 			out.push({ type: "header", label: "Recent searches" });
+			// The box's reader, once for the rows (it is checked against the scopes as it is asked for).
+			const ctx = this.filterSets ? this.reader(this.filterSets) : null;
 			for (const q of searches) {
-				const parts = this.parts(q);
+				const parts = ctx ? this.parts(q, ctx) : undefined;
 				out.push(parts ? { type: "search", query: q, parts } : { type: "search", query: q });
 			}
 		}
@@ -1446,7 +1355,7 @@ export class JetHost implements ModalHost {
 
 	hints(text: string, state: HintState = {}): Array<[string, string]> {
 		const out = this.noteHints(text, state);
-		const scoped = state.chip || state.suggest || state.hint || state.widened;
+		const scoped = state.chip || state.suggest || state.widened;
 		const k = (a: KeyAction): string => this.lab(a);
 		// A file selected: open at its page, more pages with ⇥, and the layout switch.
 		if (state.file && !scoped)
@@ -1479,8 +1388,12 @@ export class JetHost implements ModalHost {
 		// Widen (⇧⇧) follows your double tap; with none, it is not offered as a key.
 		const tap = tapLabel(this.data().settings.tapKey);
 		const widen = (label: string): Array<[string, string]> => (tap ? [[tap, label]] : []);
-		if (state.chip && state.auto)
-			return [["⌫", "Undo scope"], [k("open"), open], [k("openOther"), tab], ...widen("Widen")];
+		// An Auto scope's chip chosen: ⌫ keeps its name as a word.
+		if (state.chip && state.selected && state.auto)
+			return [
+				["⌫", "Keep as a word"],
+				[k("open"), open],
+			];
 		if (state.widened)
 			return [
 				...widen(`Back to ${state.widened}`),
@@ -1489,13 +1402,7 @@ export class JetHost implements ModalHost {
 				[k("insertLink"), "Insert link"],
 			];
 		if (state.chip && state.more && !state.selected)
-			return [
-				[k("accept"), "Next scope"],
-				[k("back"), "Back"],
-				[k("open"), open],
-				["⌫", `Remove ${state.chip}`],
-				...widen("Widen"),
-			];
+			return [[k("accept"), "Next scope"], [k("back"), "Back"], [k("open"), open], ...widen("Widen")];
 		if (state.chip && state.selected)
 			return [
 				["⌫", `Remove ${state.chip} (it returns as text)`],
@@ -1508,23 +1415,20 @@ export class JetHost implements ModalHost {
 						[k("open"), open],
 						[k("openOther"), tab],
 						[k("create"), `Create in ${state.create ?? state.chip}`],
-						["⌫", `Remove ${state.chip}`],
 						...widen("Widen"),
 					]
 				: [
 						[k("open"), open],
 						["↑↓", "Choose"],
-						["⌫", `Remove ${state.chip}`],
 						["Esc", "Clear"],
 					];
-		const named = state.suggest ?? state.hint;
-		if (named)
+		if (state.suggest)
 			return [
-				[k("accept"), `Search in ${named}`],
+				[k("accept"), `Search in ${state.suggest}`],
 				[k("open"), open],
 				[k("openOther"), tab],
 				[k("insertLink"), "Insert link"],
-				state.hint ? [k("create"), `Create “${short}”`] : [k("preview"), "Preview"],
+				[k("preview"), "Preview"],
 			];
 		return t
 			? [
@@ -1622,44 +1526,17 @@ export class JetHost implements ModalHost {
 		});
 	}
 
-	closed(
-		text: string,
-		opened: boolean,
-		scope?: ScopeView,
-		filters = "",
-		also: readonly ScopeView[] = [],
-		join?: Join,
-	): void {
+	closed(text: string, opened: boolean, filters = "", scopes: readonly string[] = []): void {
 		this.ruleCounts.clear();
 		this.filesSearch?.idle();
 		// The hint was shown in this window: not again this session.
 		if (this.hintShown === "this window") this.hintShown = "done";
 		const d = this.data();
-		// Every scope of the search, first added first (several).
-		const scopes = scope ? [scope, ...also] : [];
-		if (opened) for (const s of scopes) d.scopeUses[s.id] = (d.scopeUses[s.id] ?? 0) + 1;
-		d.last =
-			d.settings.persistFilters && (scopes.length || filters.length)
-				? {
-						scope: scope?.id,
-						...(also.length ? { also: also.map((s) => s.id) } : {}),
-						filters,
-						...(also.length && join ? { join } : {}),
-					}
-				: null;
-		// Remembered as written in the box (its filters are in its text), with the scopes, so choosing it again
-		// applies them again.
-		const parts = text.trim();
-		// A name another scope shares is written "Name Kind", so the search finds the same scope again.
-		const all = this.scopeAccess?.all() ?? [];
-		const named = (s: ScopeView): string =>
-			all.some((x) => x.id !== s.id && x.name === s.name) && s.kind ? `${s.name} ${s.kind}` : s.name;
-		// The word typed between the scopes goes between them again, so the search joins them the same way.
-		const q = scopes.reduceRight(
-			(rest, s, i) => `${i && join ? `${join} ` : ""}${scopedSearch(named(s), rest)}`,
-			parts,
-		);
-		if (opened) rememberSearch(this.data(), q);
+		// Every scope the search names, once each.
+		if (opened) for (const id of new Set(scopes)) d.scopeUses[id] = (d.scopeUses[id] ?? 0) + 1;
+		d.last = d.settings.persistFilters && filters.length ? { filters } : null;
+		// Remembered as written in the box: its scopes and filters are in its text.
+		if (opened) rememberSearch(d, text);
 		this.search().idle();
 		this.save();
 	}

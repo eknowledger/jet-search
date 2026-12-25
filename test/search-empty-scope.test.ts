@@ -358,7 +358,14 @@ describe("the window, typed, pasted and recalled", () => {
 		mode: "suggest",
 		source: "manual",
 	});
-	const open = (recall?: { words: string; ids: string[]; join?: "and" | "or"; filters?: Filter[] }) => {
+	/** The windows opened and not yet closed: a pass closes its own, so none of its timers reach the next. */
+	const windows: JetModal[] = [];
+	const shut = () => {
+		for (const w of windows.splice(0)) w.close();
+		document.body.replaceChildren();
+	};
+	/** `recall`: a recent search, as the window remembers it: the box's text as written. */
+	const open = (recall?: string) => {
 		const { s } = setup();
 		const data = normalizeData(null);
 		data.scopes = Object.keys(NAMES).map(scope);
@@ -387,14 +394,11 @@ describe("the window, typed, pasted and recalled", () => {
 			new FilterSets(new App() as never),
 			explainer,
 		);
-		if (recall) {
-			const [first, ...also] = recall.ids.map((id) => ({ id, name: NAMES[id] ?? id, kind: "", members: 0 }));
-			// As the window closes it: the box's text, its filters written in it.
-			const tags = (recall.filters ?? []).map((f) => (f.kind === "tag" ? `${f.tag} ` : "")).join("");
-			host.closed(`${tags}${recall.words}`, true, first, recall.filters ?? [], also, recall.join);
-		}
+		// As the window closes it: the box's text, its scopes and filters written in it.
+		if (recall) host.closed(recall, true);
 		const m = new JetModal(new App() as never, host, "");
 		m.open();
+		windows.push(m);
 		return { m, data };
 	};
 	const put = (m: JetModal, text: string) => {
@@ -412,13 +416,18 @@ describe("the window, typed, pasted and recalled", () => {
 			why: !!el?.querySelector(".jet-nwhy"),
 		};
 	};
-	/** The scopes, then the words; a tag filter goes before the words, as the window writes it when recalled. */
+	/**
+	 * The scopes, then a tag filter, then the words. Scopes joined by or beside the rest are in brackets: one choice,
+	 * the rest in any of them.
+	 */
 	const threeWays = async (ids: string[], words: string, join?: "and" | "or", filters: Filter[] = []) => {
 		const tags = filters.map((f) => (f.kind === "tag" ? `${f.tag} ` : "")).join("");
-		const text = `${ids.map((id) => `in:${NAMES[id]}`).join(join ? ` ${join} ` : " ")} ${tags}${words}${words ? " " : ""}`;
+		const scoped = ids.map((id) => `in:${NAMES[id]}`).join(join ? ` ${join} ` : " ");
+		const grouped = join === "or" && (tags || words) ? `(${scoped})` : scoped;
+		const text = `${grouped} ${tags}${words}${words ? " " : ""}`;
 		const out = [];
 		for (const how of ["typed", "pasted", "recalled"] as const) {
-			const { m, data } = open(how === "recalled" ? { words, ids, join, filters } : undefined);
+			const { m, data } = open(how === "recalled" ? text.trim() : undefined);
 			if (how === "typed") for (const ch of text) put(m, m.box.text + ch);
 			if (how === "pasted") put(m, text);
 			if (how === "recalled") {
@@ -427,12 +436,12 @@ describe("the window, typed, pasted and recalled", () => {
 			}
 			await settle();
 			out.push({ how, ...drawn(), list: document.querySelector(".jet-list")?.textContent ?? "" });
-			document.body.replaceChildren();
+			shut();
 		}
 		return out;
 	};
 	afterEach(() => {
-		document.body.replaceChildren();
+		shut();
 		asked = 0;
 		DELETED.clear();
 	});
@@ -440,9 +449,7 @@ describe("the window, typed, pasted and recalled", () => {
 	it("an and search, one of its scopes deleted while its chip is on: the search as it now is, typed, pasted and recalled", async () => {
 		const text = "in:Atlas and in:Cobalt zebra ";
 		for (const how of ["typed", "pasted", "recalled"] as const) {
-			const { m, data } = open(
-				how === "recalled" ? { words: "zebra", ids: ["atlas", "cobalt"], join: "and" } : undefined,
-			);
+			const { m, data } = open(how === "recalled" ? text.trim() : undefined);
 			if (how === "typed") for (const ch of text) put(m, m.box.text + ch);
 			if (how === "pasted") put(m, text);
 			if (how === "recalled") press(m, "Enter");
@@ -466,7 +473,7 @@ describe("the window, typed, pasted and recalled", () => {
 			press(m, "Backspace");
 			await settle();
 			expect([how, drawn().title]).toEqual([how, "No results for “zebra” in Atlas"]);
-			document.body.replaceChildren();
+			shut();
 			DELETED.clear();
 		}
 	});
@@ -484,7 +491,7 @@ describe("the window, typed, pasted and recalled", () => {
 				asked > 0,
 				document.querySelector(".jet-modal")?.classList.contains("is-explaining"),
 			]).toEqual([text, true, true]);
-			document.body.replaceChildren();
+			shut();
 			asked = 0;
 		}
 	});

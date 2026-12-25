@@ -10,7 +10,13 @@ export type Span = { from: number; to: number };
 /** What a finished piece keeps: a filter's notes, or a scope's (`in:` and `@` typed, or an Auto scope's name). */
 export type Reading =
 	| { t: "filter"; filter: Filter }
-	| { t: "scope"; scopes: readonly ScopeName[]; how: "in" | "name" };
+	| {
+			t: "scope";
+			scopes: readonly ScopeName[];
+			how: "in" | "name";
+			/** It names one scope, and another scope has its name: its chip says its kind too. */
+			shared?: true;
+	  };
 
 /** A date that does not read, or an `in:` that names no scope; a near miss's fix replaces `from`–`to`. */
 export type Miss = { t: "miss"; of: "date" | "scope"; fix?: { from: number; to: number; text: string } };
@@ -28,7 +34,7 @@ export type Token =
 	/** A word as typed: a quoted phrase with its quotes, a left-out `-word`. */
 	| (At & { t: "word"; text: string })
 	/**
-	 * A filter or scope, or a miss. `finished`: not being typed (only a finished piece is searched). `head`: while a
+	 * A filter or scope, or a miss. `finished`: not being typed (a filter being typed is not searched yet; a scope being typed is, as its words). `head`: while a
 	 * longer date is typed, the part of it already read.
 	 */
 	| (At & { t: "piece"; read: Reading | Miss; finished: boolean; head?: { to: number; read: Reading } })

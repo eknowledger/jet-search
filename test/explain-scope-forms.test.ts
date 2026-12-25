@@ -153,11 +153,17 @@ const explain = async (m: JetModal, said: ReturnType<typeof setup>["said"]) => {
 	return said.at(-1);
 };
 
-/** A search of scopes, joined by the word typed between them (none: side by side), then the words. */
+/**
+ * A search of scopes, joined by the word typed between them (none: side by side), then the words. Scopes joined by
+ * or beside words are in brackets: one choice, the words in any of them.
+ */
 type Form = { scopes: string[]; join?: "and" | "or"; words?: string };
-const text = (f: Form): string =>
-	`${f.scopes.map((id) => `in:${SCOPES.find((s) => s.id === id)?.name ?? id}`).join(f.join ? ` ${f.join} ` : " ")} ${f.words ? `${f.words} ` : ""}`;
-const view = (id: string) => ({ id, name: SCOPES.find((s) => s.id === id)?.name ?? id, kind: "", members: 0 });
+const text = (f: Form): string => {
+	const scopes = f.scopes
+		.map((id) => `in:${SCOPES.find((s) => s.id === id)?.name ?? id}`)
+		.join(f.join ? ` ${f.join} ` : " ");
+	return `${f.join === "or" && f.words ? `(${scopes})` : scopes} ${f.words ? `${f.words} ` : ""}`;
+};
 
 /**
  * The search, three ways: typed key by key, pasted at once, and recalled: written to the recents as the window
@@ -166,9 +172,9 @@ const view = (id: string) => ({ id, name: SCOPES.find((s) => s.id === id)?.name 
 const threeWays = async (join: "any" | "all", f: Form) => {
 	const out = [];
 	for (const how of ["typed", "pasted", "recalled"] as const) {
-		const [first, ...also] = f.scopes.map(view);
 		const { m, said, data } = setup(join, "", (host) => {
-			if (how === "recalled") host.closed(f.words ?? "", true, first, [], also, f.join);
+			// As the window remembers it: the box's text as written.
+			if (how === "recalled") host.closed(text(f).trim(), true);
 		});
 		if (how === "typed") typeKeys(m, text(f));
 		if (how === "pasted") put(m, text(f));
@@ -254,9 +260,7 @@ describe("Explain from the window: several scopes, joined as the list takes them
 
 	it("chips made with ⇥, a name of two words: the same", async () => {
 		const { m, said } = setup();
-		put(m, "Health");
-		press(m, "Tab");
-		put(m, "or Half Marathon");
+		put(m, "Health or Half Marathon");
 		press(m, "Tab");
 		expect((await explain(m, said))?.head).toBe("No word typed: the notes in Health or Half Marathon are listed.");
 		document.body.replaceChildren();
