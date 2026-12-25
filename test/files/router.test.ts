@@ -471,6 +471,28 @@ describe("doc router", () => {
 		expect(r.stats().indexed).toBe(read);
 	});
 
+	it("tells the window when a catch-up changes what a list finds, a creation time alone too, and not when nothing changed", async () => {
+		const v = sample();
+		let news = 0;
+		const r = router(v, memoryDocStore(), { onProgress: () => news++ });
+		await r.diff(v.items(), true);
+		await r.idle();
+		const before = r.stats().listed;
+		news = 0;
+		// The same files again: nothing a list finds has changed.
+		await r.diff(v.items(), true);
+		expect(r.stats().listed).toBe(before);
+		expect(news).toBe(0);
+		// An index from before creation times were kept: the catch-up brings them, and nothing is read again.
+		await r.diff(
+			v.items().map((it) => ({ ...it, ctime: 5 })),
+			true,
+		);
+		expect(r.stats().listed).not.toBe(before);
+		expect(r.stats().queued).toBe(0);
+		expect(news).toBeGreaterThan(0);
+	});
+
 	it("reads a file again later when it changes while it is read", async () => {
 		const v = sample();
 		const r = router(v, memoryDocStore(), {

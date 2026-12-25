@@ -277,6 +277,8 @@ export class DocRouter {
 	/** Pause: no new file starts. */
 	private paused = false;
 	private updatedAt: number | null = null;
+	/** Moves on when `record` writes rows: the files a list finds, or their times, changed (`stats().listed`). */
+	private listed = 0;
 	/** Find files by meaning (nothing while it is off). */
 	readonly meaning: MeaningRoute;
 
@@ -578,14 +580,24 @@ export class DocRouter {
 		this.queue = null;
 	}
 
-	/** `upsert` and the rows written, in steps with a turn between them for the queries waiting. */
+	/**
+	 * `upsert` and the rows written, in steps with a turn between them for the queries waiting. Rows written are
+	 * news to the window: a list it asked for may find other files now, or order them otherwise, even when nothing
+	 * is read again (a creation time alone).
+	 */
 	private async record(items: readonly DocItem[]): Promise<void> {
+		let moved = false;
 		for (let i = 0; i < items.length; i += UPSERT_STEP) {
 			if (i) await this.pace();
 			const put: FileRow[] = [];
 			this.upsert(items.slice(i, i + UPSERT_STEP), put);
-			if (put.length) await this.d.store.putFiles(put);
+			if (!put.length) continue;
+			await this.d.store.putFiles(put);
+			moved = true;
 		}
+		if (!moved) return;
+		this.listed++;
+		this.d.onProgress?.();
 	}
 
 	/** A slice of the catch-up: the vault's files (enabled kinds) in batches; `done` ends it, and files not seen are gone. */
@@ -1519,6 +1531,7 @@ export class DocRouter {
 			pool: this.pool.stats(),
 			paused: this.paused,
 			updatedAt: this.updatedAt,
+			listed: this.listed,
 			...(this.meaning.on ? { meaning: this.meaning.stats() } : {}),
 		};
 		const ocr = { pages: 0, images: 0, done: 0 };

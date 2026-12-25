@@ -385,6 +385,8 @@ export class FilesUiApi implements FilesApi {
 	private poll: number | null = null;
 	/** The files object whose worker news this listens to. */
 	private heard: JetFiles | null = null;
+	/** The worker's `listed` last heard (null before its first news): one that moved means a list may differ. */
+	private listed: number | null = null;
 	onChange: ((found: boolean) => void) | null = null;
 
 	constructor(private readonly d: ApiDeps) {}
@@ -464,8 +466,11 @@ export class FilesUiApi implements FilesApi {
 			...(s.ocr ? { ocr: { ...s.ocr, run: null } } : {}),
 		};
 		const changed = JSON.stringify({ ...next, updatedAt: 0 }) !== JSON.stringify({ ...this.last, updatedAt: 0 });
-		// The index committed new text, or a build began or ended: what a search finds may differ.
-		const found = next.updatedAt !== this.last.updatedAt || next.phase !== this.last.phase;
+		// The index committed new text, a build began or ended, or the files a list finds changed: what a search
+		// finds may differ.
+		const listed = this.listed !== null && s.listed !== undefined && s.listed !== this.listed;
+		const found = next.updatedAt !== this.last.updatedAt || next.phase !== this.last.phase || listed;
+		this.listed = s.listed ?? this.listed;
 		this.last = next;
 		if (changed || found) this.onChange?.(found);
 		// The worker's news carries the state; a slow ask now and then covers a worker that went away.

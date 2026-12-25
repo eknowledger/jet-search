@@ -51,6 +51,8 @@ export type DocStats = {
 	paused?: boolean;
 	/** When the index last changed (ms since 1970), or null before the first commit of this session. */
 	updatedAt?: number | null;
+	/** Moves on each time the files a list finds, or their times, change (a catch-up that brings creation times too). */
+	listed?: number;
 	/** The extraction pool: workers, files being read and their progress, watchdog stops. */
 	pool?: PoolStats;
 	/** Files by meaning, when it is on. */

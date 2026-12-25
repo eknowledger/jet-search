@@ -54,4 +54,21 @@ describe("a files list for filters alone, on its way to the worker", () => {
 		await c.list(ask);
 		expect(posted).toEqual([{ op: "docs:list", ...ask }]);
 	});
+
+	it("tells the window to search again when the files a list finds change, not when the first news comes", async () => {
+		const base = { files: 5, indexed: 5, queued: 0, reading: 0, failed: 0, skipped: 0, segments: 1, bytes: 1 };
+		const stats = { ...base, writer: true, updatedAt: 1, listed: 3 };
+		const files = { client: {}, stats: () => Promise.resolve(stats), watchSync: () => undefined };
+		const api = new FilesUiApi({ files: () => files } as never);
+		const heard: boolean[] = [];
+		api.onChange = (found) => heard.push(found);
+		await api.refresh();
+		heard.length = 0;
+		const news = (files.client as { onProgress: (s: unknown) => void }).onProgress;
+		news(stats);
+		expect(heard).toEqual([]);
+		// Creation times a catch-up brought: the text and the phase are as they were, the list is not.
+		news({ ...stats, listed: 4 });
+		expect(heard).toEqual([true]);
+	});
 });
