@@ -34,9 +34,12 @@ const LATIN_VARIANTS =
 /** Every Latin variant and combining accent in a text (for terms of Latin letters and digits only). */
 export const LATIN_FOLDS = new RegExp(`[\\u0300-\\u036f${LATIN_VARIANTS}]`, "g");
 
-/** Any character that may fold to more than its lower case, in any script, or a mark: a cheap superset test. */
+/**
+ * Any character that may fold to more than its lower case, in any script, or a mark: a cheap superset test.
+ * Katakana is in it: the analyzer reads it as hiragana, so a text written in katakana alone needs its classes.
+ */
 export const MAY_FOLD = new RegExp(
-	`[${MARKS}${LATIN_VARIANTS}\\u0370-\\u052f\\u05d0-\\u05f2\\u0600-\\u06ff\\u0900-\\u097f\\u0ebc\\u1f00-\\u1fff\\u2f00-\\u2fdf\\u3400-\\u9fff\\uf900-\\ufaff` +
+	`[${MARKS}${LATIN_VARIANTS}\\u0370-\\u052f\\u05d0-\\u05f2\\u0600-\\u06ff\\u0900-\\u097f\\u0ebc\\u1f00-\\u1fff\\u2f00-\\u2fdf\\u30a1-\\u30f6\\u3400-\\u9fff\\uf900-\\ufaff` +
 		"\\ufb1d-\\ufdff\\ufe70-\\ufeff\\uff61-\\uffef]",
 );
 

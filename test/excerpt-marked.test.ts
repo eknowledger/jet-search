@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cutExcerpt, markedRanges } from "../src/excerpt/excerpt";
+import { cutExcerpt, findHits, markedRanges } from "../src/excerpt/excerpt";
 import { parseQuery, typingWord } from "../src/engine/query";
 
 /** The words an excerpt of one line marks, and the words `markedRanges` marks in it, in order. */
@@ -47,6 +47,7 @@ describe("the words marked in a text, as an excerpt marks them", () => {
 			"بشأن البيئة والكتاب زكتاب",
 			'הדו"ח השנתי למדעי המחשב',
 			"首都東京都庁 联合国安全理事会决议",
+			"データベースとワカメ",
 			"plan b, plan B and planning",
 		];
 		const termSets = [
@@ -60,6 +61,7 @@ describe("the words marked in a text, as an excerpt marks them", () => {
 			["بيئه", "كتاب"],
 			["דוח", "מחשב"],
 			["東京", "安全", "全理", "理事", "事会"],
+			["でー", "ーた", "たべ", "べー", "ーす", "わか", "かめ"],
 			["plan", "b"],
 		];
 		for (const line of lines)
@@ -68,6 +70,68 @@ describe("the words marked in a text, as an excerpt marks them", () => {
 					expect(ranged(line, terms, typing), `${line} / ${terms.join(" ")} / ${typing}`).toEqual(
 						listed(line, terms, typing),
 					);
+		// The kana-only line is marked, not only marked alike (both empty would agree too).
+		expect(listed("データベースとワカメ", ["わか", "かめ"])).toEqual(["ワカメ"]);
+	});
+});
+
+describe("Japanese written in kana alone, with no kanji in the text", () => {
+	const words = (q: string): string[] => parseQuery(q).words;
+	/** The words the list's line, the preview's hits (side by side as one) and a drawn page's marks each mark. */
+	const everywhere = (text: string, q: string, typing?: string): string[][] => {
+		const hits: Array<[number, number]> = [];
+		for (const [a, b] of findHits(text, words(q), { whole: true })) {
+			const last = hits.at(-1);
+			if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+			else hits.push([a, b]);
+		}
+		return [listed(text, words(q), typing), hits.map(([a, b]) => text.slice(a, b)), ranged(text, words(q), typing)];
+	};
+
+	it("marks a katakana word in the list's line, the preview and a drawn page alike", () => {
+		expect(everywhere("このデータベースは速い", "データベース")).toEqual([
+			["データベース"],
+			["データベース"],
+			["データベース"],
+		]);
+		expect(everywhere("データベース", "データベース")).toEqual([
+			["データベース"],
+			["データベース"],
+			["データベース"],
+		]);
+	});
+
+	it("marks a katakana word with long-vowel marks as it does beside a kanji", () => {
+		const withKanji = everywhere("新しいコンピューター", "コンピューター");
+		expect(withKanji[0]).toEqual(["コンピュータ"]);
+		expect(everywhere("コンピューターです", "コンピューター")).toEqual(withKanji);
+	});
+
+	it("marks half-width katakana with no kanji beside it, as beside one", () => {
+		const alone = everywhere("ﾃﾞｰﾀです", "データ");
+		// The list shows the line composed, as the index reads it; a drawn page marks it as written.
+		expect(alone[0]).toEqual(["データ"]);
+		expect(alone[2]).toEqual(["ﾃﾞｰﾀ"]);
+		expect(alone).toEqual(everywhere("ﾃﾞｰﾀの話", "データ"));
+	});
+
+	it("marks a word written in katakana where the search is typed in hiragana", () => {
+		expect(everywhere("スープとワカメ", "わかめ")[0]).toEqual(["ワカメ"]);
+		expect(everywhere("スープとワカメ", "わかめ")[2]).toEqual(["ワカメ"]);
+	});
+
+	it("still marks hiragana, and kanji mixed with kana", () => {
+		expect(everywhere("すーぷとわかめ", "ワカメ")[0]).toEqual(["わかめ"]);
+		expect(everywhere("すーぷとわかめ", "わかめ")[2]).toEqual(["わかめ"]);
+		expect(everywhere("東京タワーの夜", "東京タワー")).toEqual([["東京タワ"], ["東京タワ"], ["東京タワ"]]);
+	});
+
+	it("marks the word being typed in katakana alone", () => {
+		expect(everywhere("データベースの話", "データ", "ーた")[0]).toEqual(["データ"]);
+		const alone = everywhere("データベース", "データ", "ーた");
+		expect(alone[0]).toEqual(["データ"]);
+		expect(alone[2]).toEqual(["データ"]);
+		expect(alone).toEqual(everywhere("データベースの話", "データ", "ーた"));
 	});
 });
 
