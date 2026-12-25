@@ -15,6 +15,7 @@
 		"bench:diag": "node scripts/bench.mjs diag",
 		"bench:explain": "node scripts/bench.mjs explain",
 		"bench:files": "node scripts/bench.mjs files",
+		"bench:files-list": "node scripts/bench.mjs files-list",
 		"bench:reader": "node scripts/bench.mjs reader",
 		"bench:choices": "node scripts/bench.mjs choices",
 		"format": "oxfmt src test bench vitest.config.mts",

@@ -4,5 +4,5 @@
 		"types": ["node"],
 		"lib": ["ES2022", "DOM"]
 	},
-	"include": ["./**/*.ts", "../src/engine/**/*.ts"]
+	"include": ["./**/*.ts", "../src/engine/**/*.ts", "../src/types/**/*.d.ts"]
 }
