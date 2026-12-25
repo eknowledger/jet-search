@@ -6,7 +6,7 @@ import { beside } from "./joins";
 import { type ReaderContext, readSearch } from "./read";
 import { scopeText } from "./scope-text";
 import { explicitAt } from "./scopes";
-import { tokenize } from "./tokens";
+import { coreOpen, tokenize } from "./tokens";
 import type { Node, Read, Token } from "./types";
 
 export { scopeText };
@@ -76,10 +76,11 @@ const startOf = (n: Node): number =>
 const written = (text: string, n: Node): string => {
 	switch (n.t) {
 		case "word": {
-			// A quote left open is closed (a phrase's, or a value's: `in:"Cobalt Re`), so a bracket written after it
-			// is not read as part of it.
-			const w = text.slice(n.from, n.to);
-			return (w.split('"').length - 1) % 2 ? `${w}"` : w;
+			// A quote left open is closed (a phrase's, or a value's: `in:"Cobalt Re`), and then an operator's
+			// bracket (`line:(a b`), so a bracket written after it is not read as part of it.
+			const raw = text.slice(n.from, n.to);
+			const w = (raw.split('"').length - 1) % 2 ? `${raw}"` : raw;
+			return w + ")".repeat(coreOpen(w));
 		}
 		case "piece":
 			return text.slice(n.from, n.to);

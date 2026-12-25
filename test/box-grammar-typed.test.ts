@@ -106,6 +106,23 @@ describe("a bracket that closes nothing is a miss", () => {
 	});
 });
 
+describe("a bracket of Obsidian's own operators is theirs (#133)", () => {
+	it("is no miss, and the search keeps the operator as typed", () => {
+		for (const text of [
+			"line:(tomatoes compost)",
+			"kitchen -block:(a (b) c)",
+			"/(tomato compost)/",
+			"match-case:(a b)",
+			"/home and work/",
+			"/a or b/",
+		]) {
+			const r = readSearch(text, ctx);
+			expect(r.stray).toBe(null);
+			expect(searchWords(r)).toBe(text);
+		}
+	});
+});
+
 describe("a near-miss date waits for its words, its fix offered", () => {
 	it("date:past 2024 then a space waits, and ⇥ would write after 2024", () => {
 		const box = make();

@@ -52,6 +52,7 @@ import { fail, noted, warned } from "./diag/diag";
 import { FLAG, recorder, wordCount } from "./diag/recorder";
 import { nothingTyped } from "./empty-box";
 import { emptyScopes } from "./modal/empty-scope";
+import { CORE_OPERATOR, CORE_REGEX } from "./query/tokens";
 
 type Item = Extract<Entry, { type: "item" }>;
 
@@ -86,9 +87,9 @@ export type FilterNotes = {
 /**
  * Obsidian Search's own operators: `line:`, `section:`, `block:`, `task:` (and its
  * forms) and a /regex/. Jet does not answer them; it offers core Search with the same query.
+ * One starts a word wherever the box's reader starts one: after a space or a bracket.
  */
-const CORE_ONLY =
-	/(^|\s)-?(?:line|section|block|task|task-todo|task-done|match-case|ignore-case):|(^|\s)\/[^/\s][^/]*\//u;
+const CORE_ONLY = new RegExp(`(^|[\\s()])(?:${CORE_OPERATOR}|${CORE_REGEX})`, "u");
 
 /** Whether the text uses an operator only Obsidian's Search understands. */
 export const wantsCoreSearch = (text: string): boolean => CORE_ONLY.test(text);
@@ -814,7 +815,7 @@ export class Search {
 		excerpts: Map<string, Shown>,
 		meta: readonly MetaHit[] = [],
 	): Entry[] {
-		const core: Entry[] = this.current && wantsCoreSearch(this.current.text) ? [this.coreRow(this.current)] : [];
+		const core: Entry[] = this.current && this.wantsCore(this.current) ? [this.coreRow(this.current)] : [];
 		return [...core, ...this.composeHits(tier0, reply, now, excerpts, meta)];
 	}
 
@@ -822,6 +823,14 @@ export class Search {
 	 * "Search with Obsidian Search": the text with the chips written in Obsidian's own syntax, so the
 	 * hand-off searches what you asked, not the whole vault. Chips it has no syntax for are named.
 	 */
+	/** Whether the words, or the words of a choice (`(line:(a b) or #home)`), use one of Obsidian's operators. */
+	private wantsCore(c: { text: string; filters?: readonly Filter[] }): boolean {
+		return (
+			wantsCoreSearch(c.text) ||
+			!!c.filters?.some((f) => f.kind === "either" && f.choices.some((x) => wantsCoreSearch(choiceWords(x))))
+		);
+	}
+
 	private coreRow(c: { text: string; scope?: Where; filters?: readonly Filter[] }): Entry {
 		const q = (v: string): string => (/[\s"]/u.test(v) ? `"${v.replace(/"/g, "")}"` : v);
 		const parts: string[] = [];

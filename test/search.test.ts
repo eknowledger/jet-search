@@ -346,6 +346,9 @@ describe("handing structural queries to Obsidian Search", () => {
 			"task:call",
 			"-task-todo:x",
 			"/foo.*bar/ note",
+			// Where the box's reader starts a word: after a bracket too (#133).
+			"(line:(a b) or #home)",
+			"(/a b/ or #home)",
 		])
 			expect(wantsCoreSearch(q), q).toBe(true);
 		for (const q of ["status:draft", "path:a", "a/b/c", "http://x/y", "plain words"])

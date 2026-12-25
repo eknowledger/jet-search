@@ -206,4 +206,13 @@ describe("handing a search with chips to Obsidian's Search", () => {
 		expect(rows[0]).toMatchObject({ type: "core", query: "line:(garden)" });
 		expect((rows[0] as { detail: string }).detail).toContain("without edited past 7 days or budget");
 	});
+
+	it("offers it for an operator that is one of the choices, written with OR (#133)", async () => {
+		const { s } = await vault([{ path: "a.md", text: "garden" }]);
+		let rows: Entry[] = [];
+		s.list("", (e) => (rows = e), undefined, [either("line:(a b)", HOME)]);
+		expect(rows[0]).toMatchObject({ type: "core", query: "(line:(a b) OR tag:#home)" });
+		s.list("", (e) => (rows = e), undefined, [either("garden", HOME)]);
+		expect(rows[0]?.type).not.toBe("core");
+	});
 });
