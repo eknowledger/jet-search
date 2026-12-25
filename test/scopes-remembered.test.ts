@@ -15,11 +15,11 @@ import { byJet, finishPiece, reading, setReader, written } from "../src/modal/bo
 import { filtersOnly } from "../src/query/edit";
 import { planOf } from "../src/query/plan";
 import type { ReaderContext } from "../src/query/read";
-import { readout, termOf } from "../src/query/readout";
+import { termOf } from "../src/query/readout";
 import type { Read } from "../src/query/types";
 import type { Scope } from "../src/scopes/model";
 import type { Search } from "../src/search";
-import { SCOPES } from "./query-fixture";
+import { keptMust, SCOPES } from "./query-fixture";
 import { rng, search } from "./query-grammar";
 
 const asScope = (s: (typeof SCOPES)[number]): Scope => ({
@@ -96,9 +96,12 @@ const ran = (r: Read): string =>
 		planOf(r, (f) => f),
 		(k, v: unknown) => (k === "from" || k === "to" ? undefined : v),
 	);
-/** What a note must have, its places left out (a quote left open is written closed: the same). */
+/**
+ * What a note must have that Persist filters keeps, its places left out (a quote left open is written closed: the
+ * same). A left-out word at the top is a word, which it drops with those that rank.
+ */
 const musts = (r: Read): string =>
-	JSON.stringify(readout(r)?.must ?? [], (k, v: unknown) =>
+	JSON.stringify(keptMust(r), (k, v: unknown) =>
 		k === "from" || k === "to" || k === "text"
 			? undefined
 			: k === "value" && typeof v === "string"

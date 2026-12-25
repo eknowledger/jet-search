@@ -30,7 +30,7 @@ type Seg = { text: string; sub?: true };
 /** A part in words, the sentence's vocabulary; brackets where an or sits in an and, or an and in an or. */
 const segsOf = (s: Say, within?: "and" | "or"): Seg[] => {
 	if (s.t === "term") {
-		if (s.kind === "word") return [{ text: shown(s, false) }];
+		if (s.kind === "word") return [{ text: s.out ? `without ${s.value}` : shown(s, false) }];
 		return s.sub
 			? [{ text: `${s.key} ${s.value}`.trim() }, { text: ` (${s.sub})`, sub: true }]
 			: [{ text: termWords(s) }];

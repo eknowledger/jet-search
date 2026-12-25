@@ -8,6 +8,7 @@ import type { HostPlan } from "../src/query/host-query";
 import type { HostChoice } from "../src/query/normal";
 import { readSearch, readerContext, type ReaderContext } from "../src/query/read";
 import type { ScopeName } from "../src/query/scopes";
+import { leftOut, readout, type Say } from "../src/query/readout";
 import type { Node, Read, Reading, Span, Token } from "../src/query/types";
 
 export const scope = (name: string, mode: ScopeName["mode"], extra: Partial<ScopeName> = {}): ScopeName => ({
@@ -105,4 +106,16 @@ export const planText = (p: HostPlan): string => {
 		...q.filters.map(said),
 		...q.chips.map((chip) => `either(${chip.map(choice).join(" | ")})`),
 	].join(" · ");
+};
+
+/**
+ * What the line says a note must have, but a left-out word at the top: what Persist filters keeps, which drops
+ * every word at the top with those that rank (`(-draft)`, in brackets, it keeps).
+ */
+export const keptMust = (r: Read): Say[] => {
+	const o = readout(r);
+	if (!o || !r.tree || o.whole) return o?.must ?? [];
+	// The top's nodes the line puts after Only, in order: each one's part of `must`.
+	const top = (r.tree.t === "and" ? r.tree.all : [r.tree]).filter((n) => n.t !== "word" || leftOut(n.text));
+	return o.must.filter((_, i) => top[i]?.t !== "word");
 };

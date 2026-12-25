@@ -22,6 +22,8 @@ export type Term = {
 	/** A word as typed: a phrase keeps its quotes here, not in `value`. */
 	text?: string;
 	phrase?: true;
+	/** A left-out word (`-draft`): it keeps notes out; `value` is the word without its minus. */
+	out?: true;
 	/** An `and`/`or` read as a word, until ⇥ joins with it. */
 	offer?: true;
 	/** A scope's kind, beside its name where another scope has that name too. */
@@ -73,16 +75,24 @@ export const termOf = (r: Reading): Term => {
 	}
 };
 
+/**
+ * A left-out word, as the search reads one: `-draft`. A lone `-` is one not typed yet, no word at all; before a
+ * quote (`-"floor tiles"`) the minus is dropped and the phrase searched.
+ */
+export const leftOut = (w: string): boolean => w.length > 1 && w.startsWith("-") && w[1] !== '"';
+
 const wordTerm = (n: Extract<Node, { t: "word" }>): Term => {
+	const out = leftOut(n.text);
 	const phrase = n.text.startsWith('"');
 	return {
 		t: "term",
 		kind: "word",
 		key: "",
-		value: phrase ? n.text.replace(/^"|"$/gu, "") : n.text,
+		value: out ? n.text.slice(1) : phrase ? n.text.replace(/^"|"$/gu, "") : n.text,
 		keyOnIcon: false,
 		text: n.text,
 		...(phrase ? { phrase: true as const } : {}),
+		...(out ? { out: true as const } : {}),
 		...(n.offer ? { offer: true as const } : {}),
 	};
 };
@@ -109,7 +119,8 @@ export const readout = (r: Read): Readout | null => {
 	const must: Say[] = [];
 	const ranked: Term[] = [];
 	for (const n of tree.t === "and" ? tree.all : [tree]) {
-		if (n.t === "word") ranked.push(wordTerm(n));
+		// A left-out word ranks nothing: a note with it is not listed, so it is what must hold.
+		if (n.t === "word" && !leftOut(n.text)) ranked.push(wordTerm(n));
 		else must.push(sayOf(n));
 	}
 	return { must, ranked, whole: false };
@@ -120,7 +131,7 @@ export const termWords = (t: Term): string => `${t.key} ${t.value}${t.sub ? ` ($
 
 /** A part in words; inside an and an or is in brackets, and inside an or an and. */
 const words = (s: Say, within?: "and" | "or"): string => {
-	if (s.t === "term") return s.kind === "word" ? `“${s.value}”` : termWords(s);
+	if (s.t === "term") return s.kind === "word" ? `${s.out ? "without " : ""}“${s.value}”` : termWords(s);
 	const joined = s.items.map((x) => words(x, s.t)).join(` ${s.t} `);
 	return within && within !== s.t ? `(${joined})` : joined;
 };

@@ -60,6 +60,18 @@ describe("the line under the box", () => {
 		expect(line.el.querySelector(".jet-rl-say")?.textContent).toBe("Ranked by kitchen tiles");
 	});
 
+	it("a left-out word is with what must hold, in every style (#135)", () => {
+		const line = make();
+		line.draw(read("tomatoes -cherokee"), "icons", []);
+		expect(said(line)).toEqual(["Only", "[-cherokee]", "· ranked by", "[tomatoes]"]);
+		line.draw(read("#home tomatoes -cherokee"), "text", []);
+		expect(line.el.querySelector(".jet-rl-say")?.textContent).toBe(
+			"Only tagged #home and without cherokee · ranked by tomatoes",
+		);
+		line.draw(read("-draft"), "text", []);
+		expect(line.el.querySelector(".jet-rl-say")?.textContent).toBe("Only without draft");
+	});
+
 	it("a dotted joiner is a word, drawn dashed", () => {
 		const line = make();
 		line.draw(read("invoice or receipt"), "icons", []);
