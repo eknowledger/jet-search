@@ -160,6 +160,26 @@ describe("chips in the box's text", () => {
 		expect(box.view.state.sliceDoc(sel.from, sel.to)).toBe("#home status:draft");
 	});
 
+	it("⌘C and ⌘X put the selection on the clipboard as written; pasting it gives the same chips", () => {
+		const box = make("tiles #home status:draft grout");
+		box.focus();
+		const clip = (type: "copy" | "cut"): string => {
+			const data = new DataTransfer();
+			box.view.contentDOM.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true }));
+			return data.getData("text/plain");
+		};
+		box.select(6, 24);
+		expect(clip("copy")).toBe("#home status:draft");
+		expect(box.text).toBe("tiles #home status:draft grout");
+		const cut = clip("cut");
+		expect(cut).toBe("#home status:draft");
+		expect(box.text).toBe("tiles  grout");
+		const again = make();
+		again.view.dispatch(again.view.state.replaceSelection(`${cut} `), { userEvent: "input.paste" });
+		expect(chips(again)).toEqual(chips(make("#home status:draft ")));
+		expect(chips(again)).toHaveLength(2);
+	});
+
 	it("says icons by default, the key only where the icon cannot tell; or the key in words", () => {
 		const box = make("#home status:draft");
 		const parts = () =>
