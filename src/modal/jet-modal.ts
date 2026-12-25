@@ -2436,11 +2436,23 @@ export class JetModal extends Modal {
 		row.toggleClass("is-selected", on);
 		row.setAttr("aria-selected", String(on));
 		if (on) {
+			// The row takes the keys from a chosen chip: Esc and the footer are the row's.
+			this.releaseChip();
 			// No note is selected, so the preview lets go of the last one.
 			this.select(-1);
 			this.box.setActive(row.id);
 		} else if (this.box.active === row.id) this.box.setActive(null);
 		this.footer(this.box.text);
+	}
+
+	/** The chosen chip lets go, its card with it. False when no chip was chosen. */
+	private releaseChip(): boolean {
+		if (!this.box.chosen) return false;
+		this.box.choose(null);
+		this.hideCard();
+		this.footer(this.box.text);
+		this.drawLine();
+		return true;
 	}
 
 	/** Jet closes first, so nothing of its closing (Obsidian giving the keys back) reaches What's new. */
@@ -2657,13 +2669,7 @@ export class JetModal extends Modal {
 				this.closeAC();
 				return false;
 			}
-			if (this.box.chosen) {
-				this.box.choose(null);
-				this.hideCard();
-				this.footer(this.box.text);
-				this.drawLine();
-				return false;
-			}
+			if (this.releaseChip()) return false;
 			// Results opened in the background: Esc closes, the search kept as it is (it is remembered).
 			if (this.behind.size) this.close();
 			else if (this.box.text) this.clearAll();
