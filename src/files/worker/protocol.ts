@@ -60,7 +60,8 @@ export type DocStats = {
 
 /**
  * One line of a file for a hit: the unit's number (`n`, 0 = name and properties) and label ("page 37"),
- * `of` = pages (units) in the file, the line and its marked ranges.
+ * `of` = pages (units) in the file, the line and its marked ranges. A PDF's page asked with a width (the preview):
+ * the lines of it that hold the words, one below the other (as many as the width has lines of 160).
  */
 export type DocExcerpt = {
 	path: string;

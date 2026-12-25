@@ -1307,7 +1307,7 @@ The result is `{ text, marks, line, more, offset }`: `more` feeds the `+N more` 
 
 `Preview` (`src/preview/preview.ts`) shows the selected note: breadcrumb, title, a few properties (`PROPS`: type, status, project, area, created, date, tags), and the section around the hit, rendered by Obsidian, with every hit marked and ticked on a rail.
 
-A file row is shown by `Preview.showFile` instead. Nothing of the file is read for its text: its pages that hold the words are chips, and one page's text comes from the files index (`docs:excerpts` with a width of about 1,600 characters, and the row's terms), with the words marked. For a PDF, its page is drawn above the text by Obsidian's own PDF.js (`loadPdfJs`, `src/preview/file-picture.ts`) once the selection has rested 150 ms more, for files up to 64 MB; an image is shown as the picture. The words are marked on the drawn page from its text as PDF.js gives it (`markBoxes`). That text comes in runs, often of a letter or a few (one per kerning step), so the runs are first joined into lines, read as the index reads a page:
+A file row is shown by `Preview.showFile` instead. Nothing of the file is read for its text: its pages that hold the words are chips, and one page's text comes from the files index (`docs:excerpts` with a width of about 1,600 characters, and the row's terms), with the words marked. A PDF's page comes as a line for each line of it that holds the words, in page order, one under another in the page's box (it keeps line breaks): `cutHitLines` takes the lines `markedRanges` marks, past a frontmatter block as `cutExcerpt` skips it, and cuts each with `cutExcerpt`, at most one for each 160 characters of the width (10), about 1,600 characters in all, fewer lines each getting a longer share. So the text shows fewer places than the drawn page marks when more than 10 lines hold the words, and a long line shows only the part around its best hit. Any other file's page is the one line around its best hit. For a PDF, its page is drawn above the text by Obsidian's own PDF.js (`loadPdfJs`, `src/preview/file-picture.ts`) once the selection has rested 150 ms more, for files up to 64 MB; an image is shown as the picture. The words are marked on the drawn page from its text as PDF.js gives it (`markBoxes`). That text comes in runs, often of a letter or a few (one per kerning step), so the runs are first joined into lines, read as the index reads a page:
 
 - runs side by side on one baseline make a line, in the direction of its first run with letters; a run without letters (a space, a quote mark, digits) stays in the line round it;
 - a gap between two runs over 0.12 of the text's size is a space (0.18 in right-to-left text);
@@ -2160,7 +2160,7 @@ The doc router's 22 requests:
 | `docs:deleted` | `paths` | `{ ok }` | the files feeder |
 | `docs:renamed` | `from`, `to` | `{ ok }` | the files feeder |
 | `docs:query` | `seq`, `text`, `limit`, `kinds?`, `meaning?` | `DocQueryReply` | each search with Files on (`FilesSearch.run`) |
-| `docs:excerpts` | `text`, `items` (path and unit), `terms?`, `width?` | `DocExcerpt[]` | the lines for the first file rows, and a page's text for the preview |
+| `docs:excerpts` | `text`, `items` (path and unit), `terms?`, `width?` | `DocExcerpt[]` | the lines for the first file rows, and a page's text for the preview (a PDF's: a line for each place the words are, 10 at most) |
 | `docs:meaning` | `model` or null | `DocMeaningStats` | Find files by meaning turned on or off, or the model changed |
 | `docs:skipped` | none | `SkippedFile[]` | Skipped files, and the look at files waiting for sync |
 | `docs:retry` | `paths`, `anyway?` | `{ ok }` | Retry and Index anyway |
@@ -2761,7 +2761,7 @@ sequenceDiagram
 6. **The paint.** `composeResults` places them (6.6). `keepBelowSelection` keeps any file that would land above the selected row just below it.
 7. **The lines.** `docs:excerpts` for the best page of the first 12 rows, with the reply's `terms` so the query is not run again. The router reads the one text chunk that holds each page (16 decoded chunks are kept), cuts a line with the notes' `cutExcerpt`, and returns it with its label and "of" count. The same rows are painted again with their lines.
 
-The preview of a file row asks for a page's worth of text the same way (`width`), and a PDF's page itself is drawn by Obsidian's PDF.js from the file, after the selection rests 150 ms.
+The preview of a file row asks for a page's worth of text the same way (`width`). For a PDF the router cuts a line for each line of the page that holds the words (`cutHitLines`, 10 at most, about 1,600 characters), so the reply stays small and the main thread only lays it out. A PDF's page itself is drawn by Obsidian's PDF.js from the file, after the selection rests 150 ms.
 
 ### 7.12 OCR while the computer is idle
 

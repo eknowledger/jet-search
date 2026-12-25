@@ -29,7 +29,8 @@ type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
  *                                 (M) and its best `units` (n = page, slide, window; 0 = name). A query
  *                                 also pauses the pool: no new file starts while typing.
  *   excerpts(text, items, terms)  one line per {path, n}: label ("page 37"), n, of (M), text, marks.
- *                                 Pass the query reply's `terms` (saves a second query).
+ *                                 Pass the query reply's `terms` (saves a second query). With a `width`
+ *                                 (the preview), a PDF's page gives the lines of it that hold the words.
  *   stats()                       counts by state, index size, writer, pool (workers, running, progress, kills)
  *   skipped()                     the Skipped files list: path, size, mtime, kind, state, reason (SkipReason)
  *   retry(paths, anyway?)         Retry (longer time budget) or Index anyway (no size limit) from that list
