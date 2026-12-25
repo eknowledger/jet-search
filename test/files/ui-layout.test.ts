@@ -203,6 +203,27 @@ describe("where files appear", () => {
 		expect(out[1]).toMatchObject({ label: "Results", count: 4 });
 	});
 
+	it("one list for filters alone, no word typed: notes and files by their last change, each list keeping its order", () => {
+		const at = (e: FileItem | Extract<Entry, { type: "item" }>, mtime: number) => ({ ...e, mtime });
+		const listedNotes: Entry[] = [
+			{ type: "header", label: "Results", count: 3 },
+			at(note("A"), 900),
+			at(note("B"), 500),
+			at(note("C"), 100),
+		];
+		const listedFiles = [at(file("x.pdf"), 700), at(file("y.docx"), 50)] as FileItem[];
+		const out = composeResults({
+			notes: listedNotes,
+			files: listedFiles,
+			layout: "list",
+			phase: "ready",
+			filesOnly: false,
+			listed: true,
+		});
+		expect(keys(out)).toEqual(["LINE", "header", "n:A.md", "n:x.pdf", "n:B.md", "n:C.md", "n:y.docx"]);
+		expect(out[1]).toMatchObject({ label: "Results", count: 5 });
+	});
+
 	it("keeps the notes' corrections on the first notes header, in a list and in blocks, and the line with a row", () => {
 		const corrected = { text: "bitchen", fixes: [{ word: "bitchen", to: ["kitchen"] }] };
 		const with2: Entry[] = [

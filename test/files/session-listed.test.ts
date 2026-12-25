@@ -30,7 +30,14 @@ const NONE: DocQueryReply = { seq: 1, hits: [], terms: [], ms: 0 };
 const KIND_PDF: Filter = { kind: "kind", value: "pdf" };
 
 const search = (
-	o: { list?: DocListReply; vault?: typeof VAULT; ranks?: RankLists; folders?: string[][] | null } = {},
+	o: {
+		list?: DocListReply;
+		vault?: typeof VAULT;
+		ranks?: RankLists;
+		folders?: string[][] | null;
+		layout?: "block" | "list";
+		notes?: Entry[];
+	} = {},
 ) => {
 	const asked: string[] = [];
 	const vault = o.vault ?? VAULT;
@@ -48,7 +55,7 @@ const search = (
 	const ranks = o.ranks ? Ranks.of(o.ranks) : null;
 	const s = new FilesSearch({
 		api,
-		layout: () => "block",
+		layout: () => o.layout ?? "block",
 		stat: (p) => vault[p] ?? null,
 		scopeFolders: (scope) => (scope ? (o.folders ?? null) : null),
 		timers: { set: () => 0, clear: () => {} },
@@ -68,7 +75,7 @@ const search = (
 			filters,
 			scope,
 			(e) => (last = e),
-			(p) => p([]),
+			(p) => p(o.notes ?? []),
 			false,
 			undefined,
 			order,
@@ -111,6 +118,28 @@ describe("a file filter alone", () => {
 		expect(out[0]).toMatchObject({ type: "files", line: { n: "2 found" } });
 		expect(out.find((e) => e.type === "header" && e.label === "Files")).toMatchObject({ count: 2 });
 		expect(rows(out)).toEqual(["Cobalt/Budget.csv", "Cobalt/Atlas.pdf"]);
+	});
+
+	it("in one list, puts its notes and files together by their last change", async () => {
+		const note = (name: string, mtime: number): Entry => ({
+			type: "item",
+			path: `Cobalt/${name}.md`,
+			title: name,
+			titleRanges: [],
+			crumb: "",
+			meta: "",
+			icon: "file-text",
+			mtime,
+		});
+		const notes: Entry[] = [{ type: "header", label: "Results", count: 2 }, note("Plan", 7000), note("Old", 500)];
+		const { run } = search({ layout: "list", notes });
+		const out = await run("", [{ kind: "path", prefix: "Cobalt" }]);
+		expect(out.flatMap((e) => (e.type === "item" ? [e.path] : []))).toEqual([
+			"Cobalt/Plan.md",
+			"Cobalt/Budget.csv",
+			"Cobalt/Atlas.pdf",
+			"Cobalt/Old.md",
+		]);
 	});
 
 	it("lists a file the vault no longer has nowhere", async () => {

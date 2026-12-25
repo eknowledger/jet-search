@@ -317,6 +317,10 @@ export class FilesSearch {
 		// In Best match only, another order lists the plain results: the worker ranks as if nothing were pinned.
 		const grouped = !!view && rankedIn(order, this.d.ranksApply?.() ?? "every");
 		this.within = w.within;
+		// Either-or chips with words: the files are searched by their words.
+		const either = filters.flatMap((f) => (hasWords(f) ? [f.choices.map(choiceWords).filter(Boolean)] : []));
+		// Filters alone, no word typed: the files they keep are listed, not searched.
+		const listing = !text.trim() && !either.length;
 		let notesIn: Entry[] | null = w.notes ? null : [];
 		let notesStatus = "";
 		let files: FileItem[] | null = prevRows?.rows ?? null;
@@ -342,6 +346,7 @@ export class FilesSearch {
 				phase: api.state().phase,
 				filesOnly: !w.notes,
 				total,
+				...(listing ? { listed: true } : {}),
 			});
 			const st = status();
 			// A refresh that finds what is shown draws nothing: the list does not flicker while a build runs.
@@ -374,11 +379,9 @@ export class FilesSearch {
 			// Before the notes' first paint the files wait for it (nothing may be drawn above them later).
 			if (notesIn !== null) draw();
 		};
-		// Either-or chips with words: the files are searched by their words.
-		const either = filters.flatMap((f) => (hasWords(f) ? [f.choices.map(choiceWords).filter(Boolean)] : []));
 		void (async () => {
 			// Filters alone, no word: the files they keep, as the notes they keep are listed.
-			if (!text.trim() && !either.length) {
+			if (listing) {
 				const l = await api.list();
 				if (!l || seq !== this.seq) return;
 				const listed = this.listed(l, w, order, view && grouped ? view : null);

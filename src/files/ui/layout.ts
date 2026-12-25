@@ -197,6 +197,29 @@ export const fuse = (notes: readonly Item[], files: readonly Item[]): Item[] => 
 	return out;
 };
 
+/**
+ * Filters alone, no word typed: notes and files are each listed by last change (pinned ones first in each, when
+ * pins rank), which does compare, so one list takes the newer of the two next rows, a note first on a tie; each
+ * list keeps its own order.
+ */
+export const byChange = (notes: readonly Item[], files: readonly Item[]): Item[] => {
+	const out: Item[] = [];
+	let i = 0;
+	let j = 0;
+	while (i < notes.length || j < files.length) {
+		const n = notes[i];
+		const f = files[j];
+		if (n && (!f || (n.mtime ?? 0) >= (f.mtime ?? 0))) {
+			out.push(n);
+			i++;
+		} else if (f) {
+			out.push(f);
+			j++;
+		}
+	}
+	return out;
+};
+
 export type Compose = {
 	/** The notes search's entries as it painted them (empty before it has). */
 	notes: readonly Entry[];
@@ -208,6 +231,8 @@ export type Compose = {
 	filesOnly: boolean;
 	/** All the files found, when more than the rows (the block's count). */
 	total?: number;
+	/** Filters alone, no word typed: both lists are by last change, so one list takes them by it (`byChange`). */
+	listed?: boolean;
 };
 
 /** The block's header: "Files" and its count; while the index is read the first time, "still reading". */
@@ -250,7 +275,7 @@ export const composeResults = (c: Compose): Entry[] => {
 		// "nothing found" says nothing once files are listed.
 		const rest = c.notes.filter((e) => e.type !== "item" && e.type !== "header" && e.type !== "notice");
 		const dim = c.notes.filter((e) => e.type === "item" && e.dim);
-		const all = fuse(notes, files);
+		const all = c.listed ? byChange(notes, files) : fuse(notes, files);
 		const listed = all.filter((e) => e.file).length;
 		// A word searched as another: the notes' corrections go on the one header.
 		const corrected = correctedOf(c.notes);
