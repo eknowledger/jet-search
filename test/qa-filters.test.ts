@@ -333,7 +333,6 @@ describe("QA: a date's value list", () => {
 	it("names one month form, in a chip's words, once a value begins it", () => {
 		const m = open();
 		type(m, "created:s");
-		expect(rows()).toEqual(["Today", "Past 7 days", "Past 30 days", "Past 90 days"]);
 		expect(muted()).toEqual(["By month: since Oct 2025"]);
 		type(m, "edited:J");
 		expect(muted()).toEqual(["By month: Jan 2026"]);
@@ -351,10 +350,58 @@ describe("QA: a date's value list", () => {
 		expect(muted()).toEqual(["By month: up to Oct 2025"]);
 	});
 
+	it("lists only the windows that begin with what is typed, so ⇥ and ↵ never put Today in its place", () => {
+		const m = open();
+		type(m, "created:t");
+		expect(rows()).toEqual(["Today"]);
+		type(m, "created:p");
+		expect(rows()).toEqual(["Past 7 days", "Past 30 days", "Past 90 days"]);
+		type(m, "created:3");
+		expect(rows()).toEqual(["Past 30 days"]);
+		for (const key of ["Tab", "Enter"]) {
+			type(m, "created:since");
+			expect(rows()).toEqual([]);
+			expect(muted()).toEqual(["By month: since Oct 2025"]);
+			press(m, key);
+			expect([key, m.box.text]).toEqual([key, "created:since"]);
+		}
+		type(m, "created:jan");
+		press(m, "Enter");
+		expect(m.box.text).toBe("created:jan");
+	});
+
+	it("with nothing to choose, its muted line leaves ↑ ↓ and the footer to the box", () => {
+		const m = open();
+		type(m, "created:s");
+		press(m, "ArrowDown");
+		press(m, "ArrowUp");
+		expect(muted()).toEqual(["By month: since Oct 2025"]);
+		expect(document.querySelector(".jet-ft")?.textContent ?? "").not.toContain("Choose value");
+		type(m, "created:t");
+		expect(document.querySelector(".jet-ft")?.textContent ?? "").toContain("Choose value");
+	});
+
+	it("with nothing to choose, Esc is the box's, as with no list; with a value to choose, it closes the list", () => {
+		const m = open();
+		type(m, "created:s");
+		expect(muted()).toEqual(["By month: since Oct 2025"]);
+		press(m, "Escape");
+		expect(m.box.text).toBe("");
+		type(m, "created:t");
+		press(m, "Escape");
+		expect([m.box.text, document.querySelector(".jet-ac")]).toEqual(["created:t", null]);
+	});
+
+	it("closes once nothing is listed and no month form is begun", () => {
+		const m = open();
+		type(m, "created:x");
+		expect(document.querySelector(".jet-ac")).toBeNull();
+	});
+
 	it("names none for a value no month form starts with", () => {
 		const m = open();
 		type(m, "created:7");
-		expect(rows()).toEqual(["Today", "Past 7 days", "Past 30 days", "Past 90 days"]);
+		expect(rows()).toEqual(["Past 7 days"]);
 		expect(muted()).toEqual([]);
 	});
 });

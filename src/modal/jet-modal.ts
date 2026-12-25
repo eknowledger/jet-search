@@ -1485,6 +1485,14 @@ export class JetModal extends Modal {
 		this.footer(v);
 	}
 
+	/**
+	 * The value list has a value to choose: ↑ ↓, ↵ and ⇥ take from it, and the footer says so. A list showing only its
+	 * muted line (a date's month form) leaves the keys to the box.
+	 */
+	private get choosing(): boolean {
+		return !!this.ac?.items.length;
+	}
+
 	private closeAC(): void {
 		const was = !!this.ac;
 		this.ac = null;
@@ -1625,7 +1633,7 @@ export class JetModal extends Modal {
 	private tabFacts(here: ScopeView | null): TabFacts {
 		const r = this.box.read;
 		return {
-			values: !!this.ac,
+			values: this.choosing,
 			explain: !!this.explainPane?.shown,
 			dateFix: !!r && dateFixOf(r) !== null,
 			names: !!r?.suggest.length,
@@ -2251,7 +2259,7 @@ export class JetModal extends Modal {
 			}
 			return;
 		}
-		if (this.wnSelected && !this.ac && !this.actPanel) {
+		if (this.wnSelected && !this.choosing && !this.actPanel) {
 			// What Esc does now, as its handler decides: help first, then the search, then the window.
 			const esc = this.help?.shown ? "Close help" : !this.behind.size && this.box.text ? "Clear" : "Close";
 			const hints: Array<[string, string]> = [
@@ -2267,11 +2275,11 @@ export class JetModal extends Modal {
 			this.showHints(hints, true, entry);
 			return;
 		}
-		if (this.explainPane?.shown && !this.ac && !this.actPanel) {
+		if (this.explainPane?.shown && !this.choosing && !this.actPanel) {
 			this.footerExplain();
 			return;
 		}
-		const hints: Array<[string, string]> = this.ac
+		const hints: Array<[string, string]> = this.choosing
 			? [
 					["↑↓", "Choose value"],
 					[this.lab("accept"), "Accept"],
@@ -2292,24 +2300,24 @@ export class JetModal extends Modal {
 			else hints.push(["⌫", say]);
 		}
 		// ⌘J, whenever meaning can answer.
-		if (!this.ac && this.host.meaning?.available() && text.trim())
+		if (!this.choosing && this.host.meaning?.available() && text.trim())
 			hints.splice(Math.min(3, hints.length), 0, [
 				this.lab("meaning"),
 				{ words: "By meaning", meaning: "Both", both: "By words" }[this.meaningNow.mode],
 			]);
 		// ⌘⇧E, whenever there is a search to explain.
-		if (!this.ac && this.host.explain && this.explainable())
+		if (!this.choosing && this.host.explain && this.explainable())
 			hints.splice(Math.min(4, hints.length), 0, [this.lab("explain"), "Explain"]);
-		if (!this.ac) this.nth?.hint(hints, this.lab("open"));
+		if (!this.choosing) this.nth?.hint(hints, this.lab("open"));
 		// ⌘⇧↵ right after ↵, before the number keys (the bar slides when it has no room), as ⌘↵ is: whichever
 		// row is selected, so an answer that moves the selection draws the footer no more often than before.
-		if (!this.ac && this.backgroundHint) {
+		if (!this.choosing && this.backgroundHint) {
 			const open = this.lab("open");
 			const at = hints.findIndex(([k]) => k === open);
 			if (at >= 0) hints.splice(at + 1, 0, [this.lab("background"), "Background"]);
 		}
 		// Help, last: a click on it opens it too.
-		const entry = !this.ac ? this.help?.entry() : undefined;
+		const entry = !this.choosing ? this.help?.entry() : undefined;
 		// The same hints as already shown: nothing to draw again (and a bar that was slid stays where it is).
 		let sig = hints.map((h) => `${h[0]}\u0000${h[1]}`).join("\u0001");
 		if (entry) sig += `\u0001${entry[0]}\u0000${entry[1]}`;
@@ -2663,11 +2671,12 @@ export class JetModal extends Modal {
 				return false;
 			}
 			// Only help closes (the value list first, while the box has the keys).
-			if (this.help?.shown && (this.help.keys || !this.ac)) {
+			if (this.help?.shown && (this.help.keys || !this.choosing)) {
 				this.help.close();
 				return false;
 			}
-			if (this.ac) {
+			// A list with a value to choose closes; one showing only its muted line is not in the way, as the footer says.
+			if (this.ac && this.choosing) {
 				this.acClosedFor = this.box.text.slice(this.ac.from, this.ac.to);
 				this.closeAC();
 				return false;
@@ -2691,7 +2700,7 @@ export class JetModal extends Modal {
 		// ⇧⇥: on the names offered, the other of the Switch setting; on a shared name, the scope before.
 		reg("back", (e) => {
 			if (e.isComposing) return;
-			if (this.explainPane?.shown && !this.ac) {
+			if (this.explainPane?.shown && !this.choosing) {
 				this.explainPane.cycle(-1);
 				return false;
 			}
@@ -2795,7 +2804,7 @@ export class JetModal extends Modal {
 				this.help?.move(1);
 				return false;
 			}
-			if (this.ac) {
+			if (this.ac && this.choosing) {
 				this.acIndex = (this.acIndex + 1) % this.ac.items.length;
 				this.drawAC();
 			} else this.move(1);
@@ -2811,7 +2820,7 @@ export class JetModal extends Modal {
 				this.help?.move(-1);
 				return false;
 			}
-			if (this.ac) {
+			if (this.ac && this.choosing) {
 				this.acIndex = (this.acIndex - 1 + this.ac.items.length) % this.ac.items.length;
 				this.drawAC();
 			} else this.move(-1);
@@ -2846,7 +2855,7 @@ export class JetModal extends Modal {
 				return false;
 			}
 			if (this.actPanel) this.runAction();
-			else if (this.ac) this.acceptAC();
+			else if (this.choosing) this.acceptAC();
 			else this.openByKey("default");
 			return false;
 		});
@@ -2854,7 +2863,7 @@ export class JetModal extends Modal {
 		// do nothing.
 		this.nth?.register(this.scope, (n, e) => {
 			if (this.findingNote(e)) return;
-			if (e.isComposing || this.actPanel || this.ac) return false;
+			if (e.isComposing || this.actPanel || this.choosing) return false;
 			const i = this.nth?.at(n) ?? -1;
 			if (i >= 0) this.choose("default", i);
 			return false;
@@ -2865,7 +2874,7 @@ export class JetModal extends Modal {
 				if (e.isComposing) return false;
 				if (this.helpHasKeys()) this.help?.tryRow();
 				else if (this.actPanel) this.runAction();
-				else if (this.ac) this.acceptAC();
+				else if (this.choosing) this.acceptAC();
 				else return;
 				return false;
 			});

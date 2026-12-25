@@ -226,8 +226,9 @@ becomes `after 2024`, `from 2024` `since 2024`, `until 2024` `up to 2024`, `olde
 
 ### Autocomplete keys and values
 Type a key and a colon: Jet lists its values, with how many notes have each. ↓ and **Tab** take one.
-After `created:` or `edited:` it lists today and the past 7, 30 and 90 days; once you begin a value, a muted
-line under them names a month form it begins: in October 2026, `created:s` *since Oct 2025* and `created:ma`
+After `created:` or `edited:` it lists today and the past 7, 30 and 90 days, those that begin with what you type
+(`t` today, `3` the past 30 days), so **Tab** never puts one in place of a date you are typing. Once you begin a
+value, a muted line names a month form it begins: in October 2026, `created:s` *since Oct 2025* and `created:ma`
 *Mar 2026*.
 
 ![Autocomplete](media/autocomplete.webp)

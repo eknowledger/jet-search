@@ -358,6 +358,9 @@ export class JetHost implements ModalHost {
 			}
 			case "windows": {
 				const key = piece.slice(0, piece.indexOf(":"));
+				// Only those that begin with what is typed (`t` Today, `3` 30 days), so ⇥ and ↵ never put one in
+				// place of a date being typed.
+				const p = want.prefix.toLowerCase();
 				const items = (
 					[
 						["Today", 1],
@@ -365,8 +368,11 @@ export class JetHost implements ModalHost {
 						["Past 30 days", 30],
 						["Past 90 days", 90],
 					] as Array<[string, number]>
-				).map(([label, d]) => ({ label, insert: `${key}:${d}d ` }));
+				)
+					.filter(([label, d]) => label.toLowerCase().startsWith(p) || `${d}d`.startsWith(p))
+					.map(([label, d]) => ({ label, insert: `${key}:${d}d ` }));
 				const month = monthExample(want.prefix, Date.now());
+				if (!items.length && !month) return null;
 				return { ...base, title: key, items, month: month && `By month: ${month}` };
 			}
 			case "scopes": {

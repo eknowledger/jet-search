@@ -76,7 +76,7 @@ Shift Shift with nothing selected: your scopes, your last searches, and the note
 | 3 | **Not set** | How many notes have no *status* at all. |
 | 4 | **Meanwhile** | Until you pick a value, the list shows notes with the word *status*. |
 
-`created:` and `edited:` list *Today* and *Past 7, 30, 90 days*. Once a value begins, a muted line under them names one month form it begins, in a chip's words: `created:s` *By month: since Oct 2025* (in October 2026, this month a year back), `created:ma` *By month: Mar 2026* (the latest March).
+`created:` and `edited:` list *Today* and *Past 7, 30, 90 days*, those that begin with what is typed. Once a value begins, a muted line under them names one month form it begins, in a chip's words: `created:s` *By month: since Oct 2025* (in October 2026, this month a year back), `created:ma` *By month: Mar 2026* (the latest March).
 
 ### Help for the search syntax
 
