@@ -42,10 +42,17 @@ const body = (m: Media): ArrayBuffer => new Uint8Array(m.bytes).buffer;
 let gets: string[] = [];
 let answers: Record<string, ArrayBuffer | "fail">;
 let hold: Array<() => void> = [];
-const store = (): MediaStore =>
-	new MediaStore({
+/** The test running: a store made in an earlier one asks nothing of it, and what it does is not counted. */
+let run = 0;
+/** The files the store is getting, and those it has finished with (here or failed), by name. */
+let loading = new Set<string>();
+let handled = new Set<string>();
+const store = (): MediaStore => {
+	const mine = run;
+	const s = new MediaStore({
 		get: (url) =>
 			new Promise((resolve, reject) => {
+				if (mine !== run) return;
 				gets.push(url);
 				hold.push(() => {
 					const a = answers[url];
@@ -59,21 +66,36 @@ const store = (): MediaStore =>
 		dbName: "jet-search-whats-new-dialog-test",
 		kept: () => {},
 	});
-/** Let every download still waiting land. */
+	s.onChange((v, m) => {
+		if (mine !== run) return;
+		// Retry gets a file again: it is not finished until it lands again.
+		const now = s.state(v, m) === "loading";
+		(now ? loading : handled).add(m.file);
+		(now ? handled : loading).delete(m.file);
+	});
+	return s;
+};
+/** These downloads asked for, once they are, and still only these a moment later. */
+const askedFor = async (urls: string[]): Promise<void> => {
+	await vi.waitFor(() => expect(gets).toEqual(urls));
+	await new Promise((r) => setTimeout(r, 20));
+	expect(gets).toEqual(urls);
+};
+/** Let every download land, those asked while others land too, until the store is getting none. */
 const land = async (): Promise<void> => {
-	for (let k = 0; k < 5; k++) {
-		await new Promise((r) => setTimeout(r, 10));
+	await vi.waitFor(() => {
 		const h = hold;
 		hold = [];
 		h.forEach((f) => f());
-	}
-	await new Promise((r) => setTimeout(r, 20));
+		expect([...loading]).toEqual([]);
+	});
 };
-/** Let the `i`th download asked for land, and only it. */
+/** Let the `i`th download asked for land, and only it: once it is asked, and back once the store has it. */
 const landOne = async (i: number): Promise<void> => {
-	await new Promise((r) => setTimeout(r, 10));
+	await vi.waitFor(() => expect(hold[i]).toBeDefined());
+	const file = gets[i]?.split("/").pop() ?? "";
 	hold[i]?.();
-	await new Promise((r) => setTimeout(r, 20));
+	await vi.waitFor(() => expect(handled.has(file)).toBe(true));
 };
 const key = (el: Element, k: string): void => {
 	el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
@@ -91,8 +113,11 @@ const open = (releases = RELEASES) => {
 beforeEach(() => {
 	// Every figure in sight, as with no observer; the "in sight" cases give it one.
 	vi.stubGlobal("IntersectionObserver", undefined);
+	run++;
 	gets = [];
 	hold = [];
+	loading = new Set();
+	handled = new Set();
 	reduce = false;
 	answers = {
 		[mediaUrl("0.10.0", "pins.mp4")]: body(PINS),
@@ -125,8 +150,7 @@ afterEach(() => {
 describe("What's new: recordings and screenshots", () => {
 	it("starts downloading every file of the installed release when it opens, and none of an earlier one", async () => {
 		open();
-		await new Promise((r) => setTimeout(r, 20));
-		expect(gets).toEqual([mediaUrl("0.10.0", "pins.mp4"), mediaUrl("0.10.0", "ranked.webp")]);
+		await askedFor([mediaUrl("0.10.0", "pins.mp4"), mediaUrl("0.10.0", "ranked.webp")]);
 	});
 
 	it("starts an earlier release's files only when it is opened in the map, or one of its changes is shown", async () => {
@@ -136,8 +160,7 @@ describe("What's new: recordings and screenshots", () => {
 		await new Promise((r) => setTimeout(r, 20));
 		expect(gets).not.toContain(mediaUrl("0.10.0", "files-on.mp4"));
 		key(list, "ArrowRight");
-		await new Promise((r) => setTimeout(r, 20));
-		expect(gets).toContain(mediaUrl("0.10.0", "files-on.mp4"));
+		await vi.waitFor(() => expect(gets).toContain(mediaUrl("0.10.0", "files-on.mp4")));
 	});
 
 	it("starts an earlier release's files when Next comes to one of its changes", async () => {
@@ -147,8 +170,7 @@ describe("What's new: recordings and screenshots", () => {
 		expect(gets).not.toContain(mediaUrl("0.10.0", "files-on.mp4"));
 		key(pane, "ArrowRight");
 		expect(pane.querySelector("h3")?.textContent).toBe("Files");
-		await new Promise((r) => setTimeout(r, 20));
-		expect(gets).toContain(mediaUrl("0.10.0", "files-on.mp4"));
+		await vi.waitFor(() => expect(gets).toContain(mediaUrl("0.10.0", "files-on.mp4")));
 	});
 
 	it("marks a change in the map that has a recording or screenshots", () => {
@@ -632,8 +654,7 @@ describe("What's new: recordings and screenshots", () => {
 
 		it("is downloaded with its recording, first", async () => {
 			open(WITH);
-			await new Promise((r) => setTimeout(r, 20));
-			expect(gets).toEqual([mediaUrl("0.10.0", "answers.poster.webp"), mediaUrl("0.10.0", "answers.mp4")]);
+			await askedFor([mediaUrl("0.10.0", "answers.poster.webp"), mediaUrl("0.10.0", "answers.mp4")]);
 		});
 
 		it("fills the recording's place while the recording downloads, with the bar still going", async () => {
