@@ -694,9 +694,9 @@ The command *What's new*, then → twice: 0.9.0's *Files*, across the window.
 |---|---|---|
 | 1 | **All changes** | Opens and closes the map of every release, over the change. **L** does the same. It starts closed each time. |
 | 2 | **Version** | The installed release and the day it came out. |
-| 3 | **The change** | *New*, *Changed* or *Fixed* as a coloured label, its release and date, its name, its sentence and the detail from the changelog. |
-| 4 | **Its recording** | What changed, close up (see [A change's recordings](#a-changes-recordings)), or an annotated screenshot with its numbered list. |
-| 5 | **Read more in the guide** | Its section of the guide, in your browser. |
+| 3 | **The change** | *New*, *Changed* or *Fixed* as a coloured label, its release and date, its name, one sentence on what it does, and its points, each a part of it with an example. |
+| 4 | **Read it in the guide** | Its section of the guide, in your browser. |
+| 5 | **Its recordings** | What changed, close up (see [A change's recordings](#a-changes-recordings)), and its screenshots, one under another, each the page's width; the page scrolls. |
 | 6 | **Previous, Next** | The page before and after, across releases, each button naming it; **←** and **→** do the same. Between them, where you are: *3 of 11 in 0.9.0*. |
 | 7 | **Full changelog** | The whole changelog, in your browser, at this release. |
 | 8 | **Done** | Closes the window, as Esc and × do. With the map open, Esc closes the map first. |
@@ -709,7 +709,7 @@ The command *What's new*, then → twice: 0.9.0's *Files*, across the window.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **A release** | Its version, its date and how many pages. → or Enter opens it; ← closes it. The release of the page shown is open, the others closed. |
+| 1 | **A release** | A bar with its version, its date and how many pages. → or Enter opens it; ← closes it. The release of the page shown is open, the others closed. |
 | 2 | **New, Changed, Fixed** | An open release's pages, under the kind of change; ↑ ↓ go over these headings. |
 | 3 | **The page shown** | ↑ ↓ move without changing the page; Enter or a click shows a page and closes the map. |
 | 4 | **More in 0.9.0** | The release's other changes, together on its last page, and how many. |
@@ -717,7 +717,7 @@ The command *What's new*, then → twice: 0.9.0's *Files*, across the window.
 
 ### A release's other changes
 
-The last page of 0.9.0: the changes without a recording, a screenshot or a long detail.
+The last page of 0.9.0: the changes without a recording, a screenshot or text of their own.
 
 ![A release's other changes](media/ref-whats-new-more.webp)
 
@@ -741,27 +741,28 @@ Shift Shift after an update, with nothing typed.
 
 ### A change's recordings
 
-0.3.0's *Scopes*: the first of its two recordings, playing.
+0.3.0's *Scopes*: the first of its two recordings, playing, and the line that says what is below it.
 
 ![A change's recordings](media/ref-whats-new-media.webp)
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **The recording** | What changed, close up, with the keys pressed under it; as large as the change's text leaves it, at its own shape. It plays by itself, muted, unless the system asks for reduced motion; then its still shows, with a play button. |
-| 2 | **1 of 2** | The change's other recordings and screenshots. |
-| 3 | **Pause** | Pauses the recording where it is; Play goes on. **Space** does the same. |
+| 1 | **The recording** | What changed, close up, with the keys pressed under it; the page's width, at its own shape. It plays by itself, muted, unless the system asks for reduced motion; then its still shows, with a play button. |
+| 2 | **Below** | What follows under it: the change's other recordings and screenshots, one under another; the page scrolls to them. |
+| 3 | **Pause** | Pauses the recording where it is; Play goes on. **Space** does the same, for the recording you are on or else the one in sight. |
 | 4 | **Enlarge** | The recording at the size of Obsidian's window. **F** does the same. |
 
-### A change's annotated screenshot
+### A change's screenshot
 
-0.9.0's *Files in the window*: this reference's own still of the Files line, with its numbers beside it.
+0.9.0's *Files in the window*: the Files line, its first number pointed at.
 
-![A change's annotated screenshot](media/ref-whats-new-shot.webp)
+![A change's screenshot](media/ref-whats-new-shot.webp)
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **New** | The kind of change: *New*, *Changed* or *Fixed*, in your theme's green, blue or orange. |
-| 2 | **Its numbers** | What each number on the screenshot points at, as in this reference; under it on a narrow window. A screenshot stands where nothing moves, after the recording (*1 of 2*) where something does. **F** or *Enlarge* shows it at the size of Obsidian's window. |
+| 1 | **A number** | One of up to five parts of the screenshot. Point at it, or Tab to it, and the rest dims; a click (a tap) keeps it so until the next click, or a click on the screenshot. |
+| 2 | **Its label** | What that part is and does, beside it. |
+| 3 | **Point at a number** | Under the screenshot: how many parts it has. **F** or *Enlarge* shows it at the size of Obsidian's window, with its numbers. |
 
 ### A recording, enlarged
 
@@ -773,7 +774,7 @@ Shift Shift after an update, with nothing typed.
 |---|---|---|
 | 1 | **The change** | Its name, and where it is among the pages. |
 | 2 | **Back to What's new** | Back to the window, the recording at the same moment; **F** and Esc do the same. |
-| 3 | **Keys** | **Space** pauses, **← →** go on to the next page's recording or screenshot (back to the window at a page without one). |
+| 3 | **Keys** | **Space** pauses, **← →** go on to the next page's first recording or screenshot (back to the window at a page without one). |
 
 ### A recording on its way
 
@@ -793,7 +794,7 @@ Shift Shift after an update, with nothing typed.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Couldn't load** | Offline, or when the download fails: the text still says what changed. A screenshot says the same, its numbered list still there. |
+| 1 | **Couldn't load** | Offline, or when the download fails: the text still says what changed. A screenshot says the same. |
 | 2 | **Retry** | Downloads it again. |
 
 ---

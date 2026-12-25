@@ -8,6 +8,12 @@
 	"0.9.0": {
 		"Added/Files": {
 			"guide": "files",
+			"lead": "Search the words inside your PDFs, Office files, ebooks, web pages, mail and text files, beside your notes.",
+			"points": [
+				"**Search files:** off until you turn it on in Settings → Files; Jet first says what it found, how long reading takes and the space it needs.",
+				"**Speed:** Gently uses one core, Balanced two, Fast three, and the Files index card shows how far the reading is.",
+				"**Names first:** file names are searchable at once, and the text comes as each file is read, on your device and outside the vault."
+			],
 			"media": [
 				{
 					"file": "files.mp4",
@@ -22,6 +28,12 @@
 		},
 		"Added/The page itself in the preview": {
 			"guide": "files-in-the-results",
+			"lead": "The preview shows the file itself: a PDF's page as Obsidian draws it, a picture as the picture.",
+			"points": [
+				"**Your words marked:** the hits are marked on the page, and Ctrl / ⌘ + G walks from one to the next.",
+				"**Where in it:** each row says the page, slide, sheet, chapter or rows its line comes from.",
+				"**Open at page:** Enter opens the file at that page in Obsidian's own viewer."
+			],
 			"media": [
 				{
 					"file": "files-results.mp4",
@@ -36,20 +48,85 @@
 		},
 		"Added/Files in the window": {
 			"guide": "files-in-the-results",
+			"lead": "Files sit in their own block under the notes, and the Files line says how many were found.",
+			"points": [
+				"**Jump to files:** Ctrl / ⌘ + Shift + ↓ selects the first file, then ↑ ↓ move from file to file.",
+				"**Block or list:** Ctrl / ⌘ + L puts the files in one list ranked with the notes, and back.",
+				"**Kind:** each file's row says what it is, such as PDF, DOCX, XLSX or EML."
+			],
 			"media": [
 				{
-					"file": "ref-files.webp",
+					"file": "files.still.webp",
 					"kind": "shot",
 					"ref": "ref-files.webp",
-					"w": 1120,
-					"h": 794,
-					"bytes": 37564,
-					"n": 10
+					"w": 1280,
+					"h": 907,
+					"bytes": 47404,
+					"n": 10,
+					"parts": [
+						{
+							"row": 1,
+							"text": "Says how many files were found, and whether they sit below the notes or in the list.",
+							"box": [
+								0.1067,
+								0.1871,
+								0.0514,
+								0.0317
+							]
+						},
+						{
+							"row": 2,
+							"text": "Jumps to the first file: Ctrl / ⌘ + Shift + ↓, then ↑ ↓ move from file to file.",
+							"box": [
+								0.302,
+								0.1853,
+								0.1215,
+								0.0353
+							]
+						},
+						{
+							"row": 3,
+							"text": "Switches files between their own block and one list with the notes: Ctrl / ⌘ + L.",
+							"box": [
+								0.4329,
+								0.1831,
+								0.0972,
+								0.0397
+							]
+						},
+						{
+							"row": 4,
+							"text": "Holds the files found, under the notes, with their count.",
+							"box": [
+								0.0375,
+								0.3875,
+								0.5041,
+								0.0529
+							]
+						},
+						{
+							"row": 6,
+							"text": "Says where the line comes from: the page, slide, sheet, chapter or rows.",
+							"box": [
+								0.2599,
+								0.475,
+								0.0833,
+								0.0353
+							]
+						}
+					]
 				}
 			]
 		},
 		"Added/kind: and ext: filters": {
 			"guide": "only-files-or-one-kind",
+			"lead": "Keep only files of one kind, or of one extension, as a chip in the search box.",
+			"points": [
+				"**Kinds:** `kind:pdf` keeps PDFs, and `kind:word`, `kind:sheet`, `kind:slides`, `kind:ebook` and `kind:mail` work the same way.",
+				"**Files or notes:** `kind:files` keeps every file, and `kind:note` keeps only notes.",
+				"**Extensions:** `ext:csv` keeps the files with that one extension.",
+				"**With words:** `kind:pdf garden` searches only the PDFs for the word."
+			],
 			"media": [
 				{
 					"file": "files-kind.mp4",
@@ -64,6 +141,13 @@
 		},
 		"Added/Text in scans and photos": {
 			"guide": "text-in-scans-and-photos",
+			"lead": "Jet reads the text in scanned PDF pages, screenshots and photos, on your device.",
+			"points": [
+				"**Search text in scans and images:** in Settings → Files; Jet shows what it found and what it would download before anything is fetched.",
+				"**Download:** about 24 MB for English, more for other languages, each file checked against a SHA-256 in Jet's code.",
+				"**Languages…:** lists the languages your files are written in first, from more than 30, each a small download.",
+				"**While idle:** scans and photos are read only while the computer is idle, and the reading can be paused."
+			],
 			"media": [
 				{
 					"file": "ocr-scans.mp4",
@@ -78,6 +162,12 @@
 		},
 		"Added/Skipped files": {
 			"guide": "skipped-files",
+			"lead": "See the files Jet could not read, grouped by reason, each with what to do.",
+			"points": [
+				"**Reasons:** a password, damage, a size or reading limit, a scan while scan search is off, or a file stored online only.",
+				"**Index anyway, Retry, Never index:** for a file too large, a slow one, or any file, with Undo after Never index.",
+				"**The list:** opens from Settings → Files → Skipped files → Review…, or the command Review skipped files while Files is on."
+			],
 			"media": [
 				{
 					"file": "files-skipped.mp4",
@@ -92,6 +182,12 @@
 		},
 		"Added/Explain a file": {
 			"guide": "a-file",
+			"lead": "Explain says why a file is listed, and when Jet last read it.",
+			"points": [
+				"**For a file:** its rank, the page that holds your words, when it was last read and how the search was set.",
+				"**Files left out:** Explain also says why a file you expected is not in the list.",
+				"**The key:** Ctrl / ⌘ + Shift + E in Jet's window turns the preview into the explanation."
+			],
 			"media": [
 				{
 					"file": "explain-file.mp4",
@@ -106,6 +202,12 @@
 		},
 		"Added/Find files by meaning": {
 			"guide": "questions-find-files-too",
+			"lead": "A question also finds a file's page that says the same thing in other words.",
+			"points": [
+				"**Find files by meaning:** turn it on in Settings → Files, with Search by meaning on; it is off by default.",
+				"**At the page:** `how much did the kitchen tiles cost?` finds the files that answer it, each at the page or line that does.",
+				"**Questions:** a search that starts with how, what, why… or ends with ? goes by meaning."
+			],
 			"media": [
 				{
 					"file": "meaning-files.mp4",
@@ -120,6 +222,12 @@
 		},
 		"Added/Word forms in ten more languages": {
 			"guide": "word-forms",
+			"lead": "Word forms now meet in Russian, Greek, Turkish, Polish, Czech, Norwegian, Danish, Hebrew, Hindi and Marathi.",
+			"points": [
+				"**Word forms:** a word finds its other forms, as `planted` finds planting and plants.",
+				"**Each note's language:** forms count only in notes written in that language, told from the note's own words.",
+				"**Languages:** Settings → Advanced → Word forms; Change… picks one or more, and English is the default."
+			],
 			"media": [
 				{
 					"file": "word-forms-ten.mp4",
@@ -133,15 +241,72 @@
 			]
 		},
 		"Changed/Settings → Meaning": {
+			"lead": "The meaning tab is now called Meaning, so all seven settings tabs fit on one row.",
+			"points": [
+				"**The tabs:** Open & keys, Results, Scopes, Meaning, Files, Index and Advanced.",
+				"**The Meaning tab:** Search by meaning, what a question shows, how Both is shown, long searches and Find answers."
+			],
 			"media": [
 				{
-					"file": "ref-settings-meaning.webp",
+					"file": "settings-meaning.still.webp",
 					"kind": "shot",
 					"ref": "ref-settings-meaning.webp",
-					"w": 1120,
-					"h": 1174,
-					"bytes": 68690,
-					"n": 7
+					"w": 1280,
+					"h": 1342,
+					"bytes": 88422,
+					"n": 7,
+					"parts": [
+						{
+							"row": 1,
+							"text": "Turns search by meaning on: a small model, about 8 MB, downloaded once.",
+							"box": [
+								0.0294,
+								0.13,
+								0.9412,
+								0.1733
+							]
+						},
+						{
+							"row": 2,
+							"text": "Chooses what a question searches by itself: both, by meaning, or by words.",
+							"box": [
+								0.107,
+								0.302,
+								0.8449,
+								0.1393
+							]
+						},
+						{
+							"row": 3,
+							"text": "Chooses how Both is shown: two groups, found both ways first, or one list.",
+							"box": [
+								0.107,
+								0.4438,
+								0.8449,
+								0.1194
+							]
+						},
+						{
+							"row": 4,
+							"text": "Lets searches of six words or more go by meaning too.",
+							"box": [
+								0.107,
+								0.5658,
+								0.8449,
+								0.1193
+							]
+						},
+						{
+							"row": 5,
+							"text": "Lists notes by the line that answers a question, outlined in the preview.",
+							"box": [
+								0.107,
+								0.6877,
+								0.8449,
+								0.0995
+							]
+						}
+					]
 				}
 			]
 		},
@@ -153,6 +318,13 @@
 	"0.8.0": {
 		"Added/Report issue": {
 			"guide": "report-an-issue",
+			"lead": "A window gathers what Jet knows about itself, to copy or send with a bug report.",
+			"points": [
+				"**The command:** Report issue opens it, and so does Settings → Advanced → Report issue → Open.",
+				"**What it holds:** versions, device, vault size, the index, the worker, recent searches as numbers, settings and errors caught.",
+				"**Names left out:** no note titles, search text or scope names, unless you tick the box that adds them.",
+				"**Copy:** puts the report on the clipboard as plain text, to paste into an issue, an email or a chat."
+			],
 			"media": [
 				{
 					"file": "report-window.mp4",
@@ -167,6 +339,12 @@
 		},
 		"Added/Open on GitHub": {
 			"guide": "open-on-github",
+			"lead": "A bug report opens on GitHub with your sentence and Jet's report already filled in.",
+			"points": [
+				"**What happened:** type a sentence there, then press Open on GitHub to open the form in your browser.",
+				"**Submit:** Jet posts nothing and makes no request; you read the form and press Submit there.",
+				"**A long report:** what does not fit in the link is copied, and a notice says to paste it into the Support info box."
+			],
 			"media": [
 				{
 					"file": "report-github.mp4",
@@ -181,6 +359,13 @@
 		},
 		"Added/Explain": {
 			"guide": "explain-a-search",
+			"lead": "See why a search lists what it does, and why a note you expected is missing.",
+			"points": [
+				"**The key:** Ctrl / ⌘ + Shift + E in Jet's window turns the preview into the explanation; Esc goes back.",
+				"**Three tabs:** This note, The search and A note I expected; Tab moves between them.",
+				"**By words or by meaning:** with meaning on, a switch explains the search as words read it, or as meaning did.",
+				"**Why?:** a search that finds nothing offers Why? on its notice, and it opens the explanation."
+			],
 			"media": [
 				{
 					"file": "explain-note.mp4",
@@ -192,18 +377,77 @@
 					"posterBytes": 40780
 				},
 				{
-					"file": "ref-explain.webp",
+					"file": "explain.still.webp",
 					"kind": "shot",
 					"ref": "ref-explain.webp",
-					"w": 1120,
-					"h": 790,
-					"bytes": 44794,
-					"n": 6
+					"w": 1280,
+					"h": 902,
+					"bytes": 50370,
+					"n": 6,
+					"parts": [
+						{
+							"row": 1,
+							"text": "Switches between This note, The search and the note or file you expected: Tab moves.",
+							"box": [
+								0.4547,
+								0.1781,
+								0.5084,
+								0.0593
+							]
+						},
+						{
+							"row": 2,
+							"text": "Says where the note ranks, and whether it holds every word.",
+							"box": [
+								0.4695,
+								0.2434,
+								0.4788,
+								0.0925
+							]
+						},
+						{
+							"row": 3,
+							"text": "Shows where each word is: the name, headings, other fields or body, and as which form.",
+							"box": [
+								0.4695,
+								0.3449,
+								0.4788,
+								0.1932
+							]
+						},
+						{
+							"row": 4,
+							"text": "Says what lifted or lowered the note: recent changes, links to it, missing words.",
+							"box": [
+								0.4695,
+								0.5471,
+								0.4788,
+								0.1207
+							]
+						},
+						{
+							"row": 6,
+							"text": "Adds this explanation to the report and opens the Report issue window.",
+							"box": [
+								0.839,
+								0.8204,
+								0.1114,
+								0.0539
+							]
+						}
+					]
 				}
 			]
 		},
 		"Added/Trace": {
 			"guide": "record-a-trace",
+			"lead": "Record what Jet does for a few minutes, to find a slow start or a search that is sometimes slow.",
+			"points": [
+				"**Record:** Settings → Advanced → Trace: choose 5, 10, 15, 30 or 60 minutes, then Record.",
+				"**Status bar:** a red light and a Jet trace item show while it records; click the item to open the report.",
+				"**Also record the next start:** catches a problem while Obsidian starts, records once, then turns itself off.",
+				"**What it keeps:** timings and events, never a word of a search or a note name, in memory only."
+			],
 			"media": [
 				{
 					"file": "trace-record.mp4",
@@ -224,22 +468,67 @@
 	"0.7.0": {
 		"Added/Jet on mobile": {
 			"guide": "mobile",
+			"lead": "Jet installs on Obsidian mobile, with the same search; mobile is not officially supported yet.",
+			"points": [
+				"**Phone layout:** no line of key hints, a 44 px touch area on clear, filter, sort and scope chips, and settings as plain rows.",
+				"**Wi-Fi warning:** the confirmation for Search by meaning adds Use Wi-Fi: it counts against mobile data.",
+				"**A floor:** Jet needs iOS 15.4 or Android WebView 98; on anything older it shows a notice and stays off.",
+				"**Tested so far:** an emulated phone and WebKit, not real devices; reports from phones and tablets are welcome."
+			],
 			"media": [
 				{
-					"file": "ref-narrow.webp",
+					"file": "narrow.still.webp",
 					"kind": "shot",
 					"ref": "ref-narrow.webp",
-					"w": 1120,
-					"h": 957,
-					"bytes": 36154,
-					"n": 2
+					"w": 1280,
+					"h": 1177,
+					"bytes": 46412,
+					"n": 2,
+					"parts": [
+						{
+							"row": 1,
+							"text": "Gives the list the full width; widen the window and the preview comes back.",
+							"box": [
+								0.0189,
+								0.1676,
+								0.9622,
+								0.7324
+							]
+						},
+						{
+							"row": 2,
+							"text": "Keeps each result's line, so you can still tell them apart.",
+							"box": [
+								0.0784,
+								0.4603,
+								0.8784,
+								0.0368
+							]
+						}
+					]
 				}
 			]
+		},
+		"Added/Words in order": {
+			"lead": "Notes that hold your words side by side, in the order you typed them, come first.",
+			"points": [
+				"**Order counts:** `garden plan` lists notes with those words in a row above notes that only hold both words.",
+				"**Better top 3:** on the demo vault, three words in a row find the right note in the top 3 for 88.6% of searches, up from 79.4%.",
+				"**Phrases and single words:** quoted phrases such as `\"first thursday\"` and single words work as before."
+			],
+			"media": []
 		}
 	},
 	"0.6.0": {
 		"Added/Answers": {
 			"guide": "answers",
+			"lead": "Ask for a number, a price, a name, a date or a reason, and notes are listed by the line that answers.",
+			"points": [
+				"**The line:** `how much were the kitchen tiles?` shows each note's answering line, its figures coloured.",
+				"**Closeness:** a meter says how close each line is to the question: close, fair or loose.",
+				"**In the preview:** the answer's line is outlined where it stands in the note.",
+				"**Find answers:** the setting in Settings → Meaning, under Search by meaning; it is on by default."
+			],
 			"media": [
 				{
 					"file": "answers.mp4",
@@ -254,6 +543,12 @@
 		},
 		"Added/Words and meaning together": {
 			"guide": "words-meaning-or-both",
+			"lead": "Show the notes found by words and by meaning in one list, grouped or ranked together.",
+			"points": [
+				"**The switch:** Ctrl / ⌘ + J goes between words, meaning and both; the switch is on the list's header too.",
+				"**Both, shown as:** two groups, found-both-ways first, or one list, chosen in Settings → Meaning.",
+				"**Badges:** in one list, each row says both, by meaning or by words."
+			],
 			"media": [
 				{
 					"file": "meaning-switch.mp4",
@@ -268,6 +563,12 @@
 		},
 		"Added/Several scopes": {
 			"guide": "several-scopes-in-one-search",
+			"lead": "Search inside more than one scope at once.",
+			"points": [
+				"**Add a scope:** with a scope on, type another's name and press Tab; Shift + Tab searches only the new one.",
+				"**and, or:** with Atlas on, `and Cobalt` keeps only the notes in both, and `or Cobalt` the notes in either.",
+				"**When you add another scope:** in Settings → Scopes, choose notes in any of them (the default) or in all of them."
+			],
 			"media": [
 				{
 					"file": "scope-several.mp4",
@@ -282,6 +583,13 @@
 		},
 		"Added/Choose your keys": {
 			"guide": "your-keys",
+			"lead": "Change any key inside Jet's window, and the double-tap key that opens it.",
+			"points": [
+				"**Keys in Jet:** in Settings → Open & keys, click a key and press the new one; ↺ puts its default back.",
+				"**No clashes:** a key another action already uses is refused, with the action that has it.",
+				"**Hints follow:** the key hints in Jet's window show your own keys.",
+				"**Double tap:** Shift, Ctrl, Alt / ⌥, ⌘ or off, and how quickly the two taps must come."
+			],
 			"media": [
 				{
 					"file": "your-keys.mp4",
@@ -293,18 +601,75 @@
 					"posterBytes": 24534
 				},
 				{
-					"file": "ref-settings-keys.webp",
+					"file": "settings-keys.still.webp",
 					"kind": "shot",
 					"ref": "ref-settings-keys.webp",
-					"w": 1120,
-					"h": 1569,
-					"bytes": 64198,
-					"n": 27
+					"w": 1280,
+					"h": 1794,
+					"bytes": 71204,
+					"n": 27,
+					"parts": [
+						{
+							"row": 1,
+							"text": "Puts every key back to its default.",
+							"box": [
+								0.844,
+								0.0518,
+								0.1091,
+								0.0344
+							]
+						},
+						{
+							"row": 2,
+							"text": "Opens the selected note: click its key and press the new one.",
+							"box": [
+								0.1059,
+								0.1227,
+								0.8472,
+								0.0364
+							]
+						},
+						{
+							"row": 7,
+							"text": "Opens the result at that place with a modifier and 1 to 9, once you choose the modifier.",
+							"box": [
+								0.1059,
+								0.2781,
+								0.8472,
+								0.0369
+							]
+						},
+						{
+							"row": 14,
+							"text": "Opens the note's actions, Ctrl / ⌘ + K by default.",
+							"box": [
+								0.1059,
+								0.4964,
+								0.8472,
+								0.0369
+							]
+						},
+						{
+							"row": 19,
+							"text": "Opens help for the search syntax, a tap of Ctrl / ⌃ by default.",
+							"box": [
+								0.1059,
+								0.6524,
+								0.8472,
+								0.0369
+							]
+						}
+					]
 				}
 			]
 		},
 		"Added/Long searches by meaning": {
 			"guide": "long-searches-by-meaning",
+			"lead": "Searches of six words or more can go by meaning too, as well as by words.",
+			"points": [
+				"**Long searches go by meaning too:** turn it on in Settings → Meaning, with Search by meaning on; it is off by default.",
+				"**Six words or more:** `basil leaves turning yellow after a cold night` also finds notes that say it in other words."
+			],
 			"media": [
 				{
 					"file": "meaning-long.mp4",
@@ -319,6 +684,12 @@
 		},
 		"Added/Copy a note's path": {
 			"guide": "copy-a-link-a-url-a-path",
+			"lead": "Copy a note's file path straight from Jet's window.",
+			"points": [
+				"**Copy the path:** ⌘ + Ctrl + C on a Mac, Ctrl + Alt + C elsewhere, copies the note's full path on disk.",
+				"**Copy a link or the URL:** Ctrl / ⌘ + C copies a link to the note, Ctrl / ⌘ + Shift + C its `obsidian://` URL.",
+				"**The note's actions:** Ctrl / ⌘ + K lists all three under Copy."
+			],
 			"media": [
 				{
 					"file": "copy.mp4",
@@ -343,6 +714,12 @@
 	"0.5.0": {
 		"Added/Search by meaning": {
 			"guide": "search-by-meaning",
+			"lead": "Find notes that say the same thing in other words, with a small model on your device.",
+			"points": [
+				"**Search by meaning:** turn it on in Settings → Meaning and confirm the download, about 8 MB, once.",
+				"**Questions:** a search that starts with how, what, why… or ends with ? goes by meaning: `how do I stop my basil dying`.",
+				"**A question shows:** choose what a question searches by itself: both, by meaning, or by words."
+			],
 			"media": [
 				{
 					"file": "meaning-on.mp4",
@@ -376,6 +753,12 @@
 	"0.4.0": {
 		"Added/Action panel": {
 			"guide": "the-notes-actions",
+			"lead": "Ctrl / ⌘ + K opens a panel of actions for the selected note.",
+			"points": [
+				"**Find an action:** type to narrow the list; Enter runs the selected one, Esc goes back.",
+				"**Open and copy:** open in a new tab, to the right or in the background, or copy a link, the URL or the path.",
+				"**Organise:** reveal the note in the file list, move it to a folder, bookmark it, pin it or rank it lower."
+			],
 			"media": [
 				{
 					"file": "actions.mp4",
@@ -387,18 +770,75 @@
 					"posterBytes": 33926
 				},
 				{
-					"file": "ref-actions.webp",
+					"file": "actions.still.webp",
 					"kind": "shot",
 					"ref": "ref-actions.webp",
-					"w": 1120,
-					"h": 824,
-					"bytes": 40210,
-					"n": 6
+					"w": 1280,
+					"h": 907,
+					"bytes": 50732,
+					"n": 6,
+					"parts": [
+						{
+							"row": 1,
+							"text": "Narrows the actions as you type; Enter runs the selected one, Esc goes back.",
+							"box": [
+								0.5552,
+								0.1758,
+								0.4,
+								0.0676
+							]
+						},
+						{
+							"row": 2,
+							"text": "Opens the note in a new window or in the background, or inserts a link to it at the cursor.",
+							"box": [
+								0.5615,
+								0.2897,
+								0.3875,
+								0.1589
+							]
+						},
+						{
+							"row": 3,
+							"text": "Copies a wikilink, the obsidian:// URL, or the file path.",
+							"box": [
+								0.5615,
+								0.4559,
+								0.3875,
+								0.1588
+							]
+						},
+						{
+							"row": 5,
+							"text": "Moves the note into a scope's folder or any folder.",
+							"box": [
+								0.5615,
+								0.6721,
+								0.3875,
+								0.0588
+							]
+						},
+						{
+							"row": 6,
+							"text": "Adds the note to Obsidian's bookmarks.",
+							"box": [
+								0.5615,
+								0.7221,
+								0.3875,
+								0.0588
+							]
+						}
+					]
 				}
 			]
 		},
 		"Added/Obsidian search hand-off": {
 			"guide": "obsidians-search-for-its-own-operators",
+			"lead": "When a search uses Obsidian's own operators, Jet offers to run it in Obsidian's search.",
+			"points": [
+				"**Operators:** `line:`, `section:`, `block:`, `task:` and `/regex/`, as in `line:(tomatoes compost)`.",
+				"**Hand-off:** Enter runs it in Obsidian's search pane; meanwhile Jet searches the words it can read."
+			],
 			"media": [
 				{
 					"file": "core-search.mp4",
@@ -415,6 +855,13 @@
 	"0.3.0": {
 		"Added/Scopes": {
 			"guide": "scopes",
+			"lead": "Search inside a group of notes, such as a project, an area, a folder, a tag or a property.",
+			"points": [
+				"**Name a scope:** type its name with other words and press Tab; the rest of the text searches inside it.",
+				"**in: and @:** `in:cooking garlic` or `@cooking garlic` searches inside the scope straight away.",
+				"**Made from your vault:** Settings → Scopes proposes scopes from your folders, links and tags; tick the ones to add.",
+				"**New scopes:** as the vault changes, Jet tells you of new ones, adds them or does nothing, as you choose."
+			],
 			"media": [
 				{
 					"file": "scope-tab.mp4",
@@ -438,6 +885,13 @@
 		},
 		"Added/Filters": {
 			"guide": "filters-and-properties",
+			"lead": "Keep only the notes you want, by tag, property, folder, date or link.",
+			"points": [
+				"**Tags:** `#garden` keeps notes with that tag, and `#home` also keeps `#home/kitchen`.",
+				"**Properties:** `type:book` or `status:active` keeps notes whose property has that value.",
+				"**Folders and dates:** `path:Projects edited:7d` keeps the project notes changed in the last 7 days.",
+				"**Autocomplete:** type a key and a colon, as `status:`, and Jet lists its values with how many notes have each."
+			],
 			"media": [
 				{
 					"file": "tags.mp4",
@@ -458,18 +912,76 @@
 					"posterBytes": 36692
 				},
 				{
-					"file": "ref-filters-bar.webp",
+					"file": "filters-bar.still.webp",
 					"kind": "shot",
 					"ref": "ref-filters-bar.webp",
-					"w": 1120,
-					"h": 794,
-					"bytes": 39742,
-					"n": 5
+					"w": 1280,
+					"h": 907,
+					"bytes": 50460,
+					"n": 5,
+					"parts": [
+						{
+							"row": 1,
+							"text": "Shows a filter as a chip in the text; × removes it.",
+							"box": [
+								0.0823,
+								0.064,
+								0.1321,
+								0.0441
+							]
+						},
+						{
+							"row": 2,
+							"text": "Adds a filter by button: Title only, In, Type, Tags, Edited, Kind, or any property with Filter.",
+							"box": [
+								0.0292,
+								0.1676,
+								0.9416,
+								0.0736
+							]
+						},
+						{
+							"row": 3,
+							"text": "Counts how many filters the list passed.",
+							"box": [
+								0.0997,
+								0.2518,
+								0.0499,
+								0.0317
+							]
+						},
+						{
+							"row": 4,
+							"text": "Says which filter the note matched, such as type = book.",
+							"box": [
+								0.1796,
+								0.3228,
+								0.086,
+								0.0353
+							]
+						},
+						{
+							"row": 5,
+							"text": "Shows, in the preview, the property the filter read.",
+							"box": [
+								0.5676,
+								0.3853,
+								0.3751,
+								0.0985
+							]
+						}
+					]
 				}
 			]
 		},
 		"Added/Why it matched": {
 			"guide": "why-a-note-is-in-the-scope",
+			"lead": "Each result says why it is in the list, such as the property that put it in a scope.",
+			"points": [
+				"**via a property:** a note in a scope by a property, like `project: [[Atlas]]`, not by its folder, says via project.",
+				"**Filters:** a note kept by a filter shows the filter it matched, such as type = book.",
+				"**path:** a note found by its folder path, not by its text, says so."
+			],
 			"media": [
 				{
 					"file": "match-reasons.mp4",
@@ -484,6 +996,11 @@
 		},
 		"Added/Sorting": {
 			"guide": "sort",
+			"lead": "Sort the results by best match, last edited, created or title.",
+			"points": [
+				"**Sort key:** Ctrl / ⌘ + Shift + S goes to the next order, and the order is on the list's header too.",
+				"**Pinned and lowered notes:** in every order, pinned notes come first and lowered ones last, unless set to Best match only."
+			],
 			"media": [
 				{
 					"file": "sort.mp4",
@@ -500,6 +1017,13 @@
 	"0.2.0": {
 		"Added/Search as you type": {
 			"guide": "ranked-full-text-with-excerpts",
+			"lead": "Jet searches every word of every note as you type, ranked, with a live preview beside the list.",
+			"points": [
+				"**Shift Shift:** tap Shift twice to open Jet, on your recent searches and the scopes you use most.",
+				"**Excerpts:** each result shows the line that matched, with your words marked.",
+				"**Preview:** the note at the matching line; Ctrl / ⌘ + G walks the hits, and Ctrl / ⌘ + . shows or hides it.",
+				"**Note actions:** Enter opens, Ctrl / ⌘ + Enter opens in a new tab, and Ctrl / ⌘ + K lists the rest."
+			],
 			"media": [
 				{
 					"file": "full-text.mp4",
@@ -514,6 +1038,12 @@
 		},
 		"Added/Names first": {
 			"guide": "titles-first",
+			"lead": "Note names match in the same keystroke, before the full text arrives.",
+			"points": [
+				"**Titles first:** for a name-like search, notes named so come first under Titles, then the notes under In text.",
+				"**Typos forgiven:** one typo in a word of 4 to 8 letters, two in longer words.",
+				"**A steady list:** the list stays put as more results arrive, so the selected row does not jump."
+			],
 			"media": [
 				{
 					"file": "grouping.mp4",
@@ -528,6 +1058,11 @@
 		},
 		"Added/Word forms": {
 			"guide": "word-forms",
+			"lead": "A word finds its other forms, so `planted` finds planting and plants.",
+			"points": [
+				"**Languages:** Settings → Advanced → Word forms; Change… picks the languages whose forms meet.",
+				"**Accents and case:** they do not matter in French, Spanish, German and other languages written with spaces."
+			],
 			"media": [
 				{
 					"file": "word-forms.mp4",
@@ -542,6 +1077,11 @@
 		},
 		"Added/Search in the open note": {
 			"guide": "in-note-search",
+			"lead": "List every hit in the note you are reading, and jump to one.",
+			"points": [
+				"**Search in this note:** run the command Jet Search: Search in this note, then type, such as `train`.",
+				"**Lines:** every line with your words, in order, marked and with its line number; Enter jumps to it."
+			],
 			"media": [
 				{
 					"file": "in-note.mp4",
@@ -556,6 +1096,12 @@
 		},
 		"Added/Suggestions": {
 			"guide": "did-you-mean",
+			"lead": "When nothing matches, Jet offers the spelling your notes use, and to create a note.",
+			"points": [
+				"**Did you mean:** `ryokkann` offers ryokan, with how many notes have it; Enter searches it.",
+				"**Create:** Shift + Enter makes a new note named after the text.",
+				"**Why?:** the notice is calm, never an error, and Why? opens the explanation."
+			],
 			"media": [
 				{
 					"file": "did-you-mean.mp4",
@@ -570,15 +1116,63 @@
 		},
 		"Added/Settings page": {
 			"guide": "the-index",
+			"lead": "Jet's settings show the state of the index at the top of every page.",
+			"points": [
+				"**Status:** notes indexed, files indexed with Files on, and the space Jet takes on this device.",
+				"**Settings → Index:** shows the notes index, and Rebuild builds it again from the notes.",
+				"**Search the settings:** a box finds any setting by its name or what it does."
+			],
 			"media": [
 				{
-					"file": "ref-settings-open.webp",
+					"file": "settings-open.still.webp",
 					"kind": "shot",
 					"ref": "ref-settings-open.webp",
-					"w": 1120,
-					"h": 1008,
-					"bytes": 39028,
-					"n": 9
+					"w": 1280,
+					"h": 1152,
+					"bytes": 48066,
+					"n": 9,
+					"parts": [
+						{
+							"row": 1,
+							"text": "Shows notes indexed, files indexed with Files on, and the space Jet takes here.",
+							"box": [
+								0.7095,
+								0.0438,
+								0.2624,
+								0.0819
+							]
+						},
+						{
+							"row": 2,
+							"text": "Finds any setting by its name or what it does.",
+							"box": [
+								0.0281,
+								0.1443,
+								0.9438,
+								0.0534
+							]
+						},
+						{
+							"row": 3,
+							"text": "Opens a page: Open & keys, Results, Scopes, Meaning, Files, Index, Advanced.",
+							"box": [
+								0.0281,
+								0.2185,
+								0.7415,
+								0.0527
+							]
+						},
+						{
+							"row": 6,
+							"text": "Chooses the key whose double tap opens Jet: Shift, Ctrl, Alt / Option, ⌘, or off.",
+							"box": [
+								0.107,
+								0.5656,
+								0.8449,
+								0.116
+							]
+						}
+					]
 				}
 			]
 		}
@@ -586,6 +1180,12 @@
 	"0.1.0": {
 		"Added/Search engine": {
 			"guide": "find-by-content",
+			"lead": "Find notes by any word in them, with typos forgiven and the best match first.",
+			"points": [
+				"**Typos:** `restik backup` finds the notes about restic.",
+				"**Initials:** the letters of a name in order find it: `jtrip` finds a note named Japan Trip.",
+				"**Headings and tags count more:** a word in a note's name, headings or tags weighs more than in its text."
+			],
 			"media": [
 				{
 					"file": "name-typo.mp4",
@@ -600,6 +1200,13 @@
 		},
 		"Added/Open command": {
 			"guide": "open-with-shift-shift",
+			"lead": "Open Jet with a double tap of Shift, or with a command and any hotkey.",
+			"points": [
+				"**Search notes:** the command Jet Search: Search notes opens Jet, so any hotkey works.",
+				"**Double tap:** Shift, Ctrl, Alt or off, and its timing, are set in Settings → Open & keys.",
+				"**Selected text:** select text in a note, then Shift Shift, and Jet opens searching for it.",
+				"**Esc:** clears the text, then removes the scope, then closes Jet."
+			],
 			"media": [
 				{
 					"file": "open.mp4",

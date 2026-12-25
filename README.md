@@ -154,7 +154,7 @@ Tap **Shift** twice, or run **Jet Search: Search notes** and give it any hotkey 
 
 The first time, Jet builds its index in the background (seconds for a few hundred notes). It is useful before it finishes, because names match straight away.
 
-**Jet Search: What's new** shows each release's changes in a window of their own, the installed release first, one page at a time with Previous and Next (a change with something to show has its own; a release's other changes share one) and a map of every release, with their recordings close up and the reference's annotated screenshots, downloaded when you open it, and each change's section of the guide where it has one. It is also on the Version card in Settings → Advanced. After an update, Jet's list starts with a row naming the new version and its first changes, until you open What's new or hide the row; *Tell me what's new after an update* there turns it off.
+**Jet Search: What's new** shows each release's changes in a window of their own, the installed release first, one page at a time with Previous and Next (a change with something to show has its own; a release's other changes share one) and a map of every release, with their recordings close up and screenshots whose numbered parts say what they are when you point at them, downloaded when you open it, and each change's section of the guide where it has one. It is also on the Version card in Settings → Advanced. After an update, Jet's list starts with a row naming the new version and its first changes, until you open What's new or hide the row; *Tell me what's new after an update* there turns it off.
 
 | Key | Does |
 |---|---|

@@ -87,13 +87,36 @@ describe("What's new's window", () => {
 			expect(rule(`.jet-wn-pill.is-${k}`), k).toMatch(new RegExp(`--color-${c}-rgb`));
 	});
 
-	it("puts a still's numbered list beside it, and under it on a narrow window", () => {
-		expect(rule(".jet-wn-media.has-legend")).toMatch(/display:\s*flex/);
-		// A long list makes the page longer, which scrolls as a whole: the list never scrolls on its own.
-		expect(rule(".jet-wn-media.has-legend")).toMatch(/flex-shrink:\s*0/);
-		expect(rule(".jet-wn-legend")).not.toMatch(/overflow/);
-		// The still beside its list, at the top, as the text above it starts.
-		expect(rule(".jet-wn-stage")).toMatch(/place-items:\s*start/);
-		expect(rule(".jet-wn.is-narrow .jet-wn-media.has-legend")).toMatch(/flex-direction:\s*column/);
+	it("draws every recording and screenshot of a page at the page's full width, at its own shape, one under another", () => {
+		expect(rule(".jet-wn-frame")).toMatch(/width:\s*100%/);
+		expect(rule(".jet-wn-frame")).toMatch(/aspect-ratio:\s*var\(--jet-wn-ratio/);
+		// Never held to the room left under the text, which made them small: the page scrolls instead.
+		expect(rule(".jet-wn-frame")).not.toMatch(/cqh|max-height/);
+		expect(rule(".jet-wn-pane")).toMatch(/overflow:\s*auto/);
+		expect(rule(".jet-wn-stack")).toMatch(/flex-direction:\s*column/);
+	});
+
+	it("places a still's dots, its light and its label from the part's box alone, and dims the rest only while one is shown", () => {
+		expect(rule(".jet-wn button.jet-wn-dot")).toMatch(/left:\s*clamp\([^;]*var\(--x\)/);
+		expect(rule(".jet-wn button.jet-wn-dot")).toMatch(/top:\s*clamp\([^;]*var\(--y\)/);
+		for (const k of ["--l", "--t", "--w", "--h"]) expect(rule(".jet-wn-spot")).toContain(`var(${k})`);
+		expect(rule(".jet-wn-spot")).toMatch(/box-shadow:\s*0 0 0 9999px/);
+		expect(rule(".jet-wn-spot")).toMatch(/opacity:\s*0/);
+		expect(rule(".jet-wn-spot")).toMatch(/pointer-events:\s*none/);
+		expect(rule(".jet-wn-frame.is-spot .jet-wn-spot")).toMatch(/opacity:\s*1/);
+		expect(rule(".jet-wn-plab.is-above")).toMatch(/bottom:\s*calc\(100% - var\(--y\)/);
+		// The numbers' order is the still's own: they never show through the map over the page.
+		expect(rule(".jet-wn-frame")).toMatch(/isolation:\s*isolate/);
+		expect(rule(".jet-wn-bf")).toMatch(/isolation:\s*isolate/);
+	});
+
+	it("draws a release in the map as a bar, apart from its pages", () => {
+		expect(rule(".jet-wn-row.is-group")).toMatch(/background:\s*var\(--background-secondary\)/);
+		expect(rule(".jet-wn-row.is-group")).toMatch(/border:\s*1px solid/);
+		const all = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((m) => (m[1] ?? "").split(",").some((x) => x.trim() === ".jet-wn-row.is-group .jet-wn-rn"))
+			.map((m) => m[2])
+			.join("");
+		expect(all).toMatch(/font-weight:\s*700/);
 	});
 });

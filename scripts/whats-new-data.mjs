@@ -10,9 +10,16 @@
  * docs/media/whats-new/whats-new.json adds to a change what the changelog does not say: the guide section it
  * links to, and its recordings, their posters and its stills (measured by scripts/whats-new-media.mjs, downloaded from the repository). Its keys are a version, then "Heading/Name" (one release can have the same name under two headings).
  *
- * A still with `ref` is one of docs/reference.md's annotated images: its numbered list is the table under that
- * image there, read here, so the text is written once. A still whose image has no such table stops the build, and
- * so does a table whose length is not the `n` measured with the still.
+ * A change with its own page has its text written for the window: `lead`, one sentence, and `points`, each a bold
+ * name and what it does (2 to 4, or 1 or 2 for a fix); the changelog's sentence and detail stay for the list of a
+ * release's other changes. A page with a recording or a screenshot needs them, and the build stops on another shape.
+ *
+ * A still has up to five `parts` the window lets you point at, each a `box` (left, top, width and height, as
+ * fractions of the still) measured by the maintainers' screenshot tool. A still with `ref` is shot from one of
+ * docs/reference.md's annotated images, without its numbers: a part names a `row` of the table under that image,
+ * whose words are read here so they are written once (or carries its own `text`). Another still's part carries
+ * its own `title` and `text`. The build stops on a part in another shape, on an image with no such table, and on a
+ * table whose length is not the `n` measured with the still.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -67,6 +74,70 @@ export function legendOf(reference, file) {
 	return out.length ? out : null;
 }
 
+/** At most this many parts on a still: more and none of them reads. */
+export const MAX_PARTS = 5;
+
+/** A still's parts, each its name, its words and its box; `where` names the still in an error. */
+function partsOf(m, legend, where) {
+	if (m.parts === undefined && !m.ref) return null;
+	const parts = m.parts ?? [];
+	if (!Array.isArray(parts) || !parts.length) throw new Error(`whats-new.json: ${where}: ${m.file} has no parts`);
+	if (parts.length > MAX_PARTS)
+		throw new Error(`whats-new.json: ${where}: ${m.file} has ${parts.length} parts; at most ${MAX_PARTS}`);
+	const rows = new Set();
+	return parts.map((p, i) => {
+		const at = `whats-new.json: ${where}: ${m.file} part ${i + 1}`;
+		if (!p || typeof p !== "object") throw new Error(`${at}: a name and its words, or a row of the reference's table`);
+		if (p.text !== undefined && (typeof p.text !== "string" || !p.text.trim()))
+			throw new Error(`${at}: its text is words`);
+		const b = p.box;
+		const inside =
+			Array.isArray(b) &&
+			b.length === 4 &&
+			b.every((x) => typeof x === "number" && x >= 0 && x <= 1) &&
+			b[2] > 0 &&
+			b[3] > 0 &&
+			b[0] + b[2] <= 1 + 1e-9 &&
+			b[1] + b[3] <= 1 + 1e-9;
+		if (!inside) throw new Error(`${at}: its box is not inside the still`);
+		if (legend && p.row !== undefined) {
+			const row = legend[p.row - 1];
+			if (!Number.isInteger(p.row) || !row)
+				throw new Error(`${at}: row ${p.row}, which the table under ${m.ref} does not have`);
+			if (rows.has(p.row)) throw new Error(`${at}: row ${p.row} is named twice`);
+			rows.add(p.row);
+			return { part: row.part, what: p.text ?? row.what, box: b };
+		}
+		if (legend || typeof p.title !== "string" || typeof p.text !== "string" || !p.title || !p.text)
+			throw new Error(`${at}: a name and its words, or a row of the reference's table`);
+		return { part: p.title, what: p.text, box: b };
+	});
+}
+
+/** The longest lead, and the longest point. */
+const LEAD = 140;
+const POINT = 160;
+
+/** A change's written lead and points, checked; null when it has none. */
+function textOf(x, kind, where) {
+	if (x.lead === undefined && x.points === undefined) return null;
+	const at = `whats-new.json: ${where}`;
+	// One sentence: no full stop, question or exclamation mark followed by a new sentence ("e.g. a" is fine).
+	const one = typeof x.lead === "string" && x.lead.endsWith(".") && !/[.!?]\s+\p{Lu}/u.test(x.lead);
+	if (!one || x.lead.length > LEAD)
+		throw new Error(`${at}: its lead is one sentence, under ${LEAD} characters, ending in a full stop`);
+	const [lo, hi] = kind === "Fixed" ? [1, 2] : [2, 4];
+	const points = x.points;
+	if (!Array.isArray(points) || points.length < lo || points.length > hi)
+		throw new Error(`${at}: 2 to 4 points for a new or changed change, 1 or 2 for a fix`);
+	points.forEach((p, i) => {
+		if (typeof p !== "string" || !/^\*\*[^*`]+\*\* \S/.test(p))
+			throw new Error(`${at}: point ${i + 1}: starts with its bold name, with no code in it, then its words`);
+		if (p.length > POINT) throw new Error(`${at}: point ${i + 1}: is ${p.length} characters; under ${POINT}`);
+	});
+	return { lead: x.lead, points };
+}
+
 /** Every release, newest first: its version, date, changelog anchor, and its changes as New, Changed, Fixed. */
 export function whatsNewData(changelogText, extras, reference = "") {
 	const versions = parseChangelog(changelogText);
@@ -112,6 +183,9 @@ export function whatsNewData(changelogText, extras, reference = "") {
 						throw new Error(
 							`whats-new.json: ${v.version} ${key}: docs/reference.md lists ${legend.length} parts under ${m.ref}, and the still was measured with ${m.n} (shoot the still again, then scripts/whats-new-media.mjs measure ${v.version})`,
 						);
+					if (m.kind !== "shot" && m.parts !== undefined)
+						throw new Error(`whats-new.json: ${v.version} ${key}: ${m.file}: only a still has parts`);
+					const parts = m.kind === "shot" ? partsOf(m, legend, `${v.version} ${key}`) : null;
 					return {
 						file: m.file,
 						kind: m.kind,
@@ -119,14 +193,20 @@ export function whatsNewData(changelogText, extras, reference = "") {
 						h: m.h,
 						bytes: m.bytes,
 						...(m.poster ? { poster: { file: m.poster, bytes: m.posterBytes } } : {}),
-						...(legend ? { legend } : {}),
+						...(parts ? { parts } : {}),
 					};
 				});
+				const text = textOf(x, g.title, `${v.version} ${key}`);
+				if (media.length && !text)
+					throw new Error(
+						`whats-new.json: ${v.version} ${key}: a page with a recording or a screenshot needs its lead and points`,
+					);
 				return {
 					kind: g.title,
 					name: e.name,
 					sentence: capital(e.sentence),
 					detail: e.detail,
+					...(text ?? {}),
 					...(x.guide ? { guide: x.guide } : {}),
 					...(media.length ? { media } : {}),
 				};

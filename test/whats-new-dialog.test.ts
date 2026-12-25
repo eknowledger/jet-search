@@ -5,7 +5,7 @@ import type { Media, Release } from "../src/whats-new/notes";
 
 const REC: Media = { file: "a.mp4", kind: "rec", w: 1280, h: 800, bytes: 10 };
 const SHOT: Media = { file: "a.webp", kind: "shot", w: 1120, h: 700, bytes: 10 };
-/** Long enough (200 characters or more) for a page of its own. */
+/** The changelog's detail; the page shows its own text instead. */
 const PINNED =
 	"A pinned note comes first whenever it matches, above every other result, in every scope, with nothing typed and while you search, until you unpin it from the same quick actions or from the note's own menu.";
 
@@ -21,6 +21,8 @@ const RELEASES: Release[] = [
 				name: "Pins",
 				sentence: "Pin a note first, from the quick actions.",
 				detail: PINNED,
+				lead: "Pin a note so it comes first whenever it matches.",
+				points: ["**Pin:** from the quick actions, as `pin`.", "**Unpin:** from the same actions."],
 				guide: "pin-a-note-or-rank-a-folder-lower",
 			},
 			{
@@ -145,8 +147,15 @@ describe("What's new: the window", () => {
 		expect(pane.querySelector(".jet-wn-kind .jet-wn-pill")?.textContent).toBe("New");
 		expect(pane.querySelector(".jet-wn-kind .jet-wn-pill")?.className).toBe("jet-wn-pill is-new");
 		expect(pane.querySelector(".jet-wn-kind")?.textContent).toBe("New 0.10.0 · 22 December 2026");
-		expect(pane.querySelector(".jet-wn-s")?.textContent).toBe("Pin a note first, from the quick actions.");
-		expect(pane.querySelector(".jet-wn-d")?.textContent).toBe(PINNED);
+		// Its own text, not the changelog's: one sentence, then its points, each a bold name and what it does.
+		expect(pane.querySelector("h3.jet-wn-h")?.textContent).toBe("Pins");
+		expect(pane.querySelector("p.jet-wn-lead")?.textContent).toBe(
+			"Pin a note so it comes first whenever it matches.",
+		);
+		const pts = [...pane.querySelectorAll("ul.jet-wn-pts > li.jet-wn-pt")];
+		expect(pts.map((li) => li.querySelector("strong.jet-wn-b")?.textContent)).toEqual(["Pin:", "Unpin:"]);
+		expect(pts[0]?.querySelector("code")?.textContent).toBe("pin");
+		expect(pane.querySelector(".jet-wn-s, .jet-wn-d")).toBeNull();
 		expect(btn.getAttribute("aria-expanded")).toBe("false");
 		expect(btn.getAttribute("aria-controls")).toBe(side.id);
 	});
@@ -217,7 +226,7 @@ describe("What's new: the window", () => {
 
 	it("keeps the keys in the change when a move redraws what had them", () => {
 		const { pane, shown } = open();
-		pane.querySelector<HTMLElement>(".jet-wn-guide")?.focus();
+		pane.querySelector<HTMLElement>(".jet-wn-gbtn")?.focus();
 		key(document.activeElement as HTMLElement, "ArrowRight");
 		expect(shown()).toBe("Months by name");
 		expect(document.activeElement).toBe(pane);
@@ -285,21 +294,24 @@ describe("What's new: the window", () => {
 		expect(pane.querySelector(".jet-wn-more .jet-wn-mn")?.textContent).toBe("Double Shift");
 	});
 
-	it("writes code in a sentence as code, and has no detail line when the changelog has none", () => {
+	it("shows the changelog's sentence on a page with no text of its own, code as code, and no detail line when it has none", () => {
 		const { pane } = open();
 		key(pane, "ArrowRight");
 		expect(pane.querySelector(".jet-wn-s code")?.textContent).toBe("march");
 		expect(pane.querySelector(".jet-wn-d")).toBeNull();
 	});
 
-	it("links a change to its guide section, and a change without one to nothing", () => {
+	it("links a change to its guide section with a button at the top, beside its kind, and a change without one to nothing", () => {
 		const { h, pane } = open();
-		pane.querySelector<HTMLElement>(".jet-wn-guide")?.click();
+		const b = pane.querySelector<HTMLElement>(".jet-wn-top > button.jet-wn-gbtn");
+		expect(b?.textContent).toBe("Read it in the guide");
+		expect(b?.previousElementSibling?.classList.contains("jet-wn-kind")).toBe(true);
+		b?.click();
 		expect(h.open).toHaveBeenCalledWith(
 			"https://github.com/eknowledger/jet-search/blob/main/docs/guide.md#pin-a-note-or-rank-a-folder-lower",
 		);
 		key(pane, "ArrowRight");
-		expect(pane.querySelector(".jet-wn-guide")).toBeNull();
+		expect(pane.querySelector(".jet-wn-gbtn, .jet-wn-guide")).toBeNull();
 	});
 
 	it("says an earlier change's release and date, after its kind in a coloured label", () => {

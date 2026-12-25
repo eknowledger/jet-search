@@ -66,15 +66,12 @@ describe("what's new: a release's pages", () => {
 		expect(titles(r)).toEqual(["Pins", "Labels"]);
 	});
 
-	it("gives a new or changed change with a detail of 200 characters or more its own page, and a fixed one not", () => {
-		expect(long.length).toBeGreaterThanOrEqual(200);
+	it("gives a change with its own written text a page of its own, and one with only a long detail none", () => {
 		const r = rel([
-			c("New", "Pins", { detail: long }),
+			c("New", "Pins", { lead: "Pin a note.", points: ["**Pin:** first.", "**Unpin:** back."] }),
 			c("Changed", "Keys", { detail: long }),
-			c("Changed", "Months", { detail: long.slice(0, 199) }),
-			c("Fixed", "Labels", { detail: long }),
 		]);
-		expect(titles(r)).toEqual(["Pins", "Keys", "More in 2.1.0"]);
+		expect(titles(r)).toEqual(["Pins", "More in 2.1.0"]);
 	});
 
 	it("puts every other change on one page at the end, as New, Changed and Fixed in the changelog's order", () => {

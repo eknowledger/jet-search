@@ -4253,11 +4253,21 @@ table.jet-set-keys {
 .jet-wn-row[aria-selected="true"] .jet-wn-gl {
 	color: var(--text-accent);
 }
+/* A release is a bar: it reads as the heading of the pages under it, not as one of them. */
 .jet-wn-row.is-group {
+	margin-top: 8px;
+	padding: 8px 10px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
 	color: var(--text-muted);
+}
+.jet-wn-row.is-group:first-child {
+	margin-top: 0;
 }
 .jet-wn-row.is-group .jet-wn-rn {
 	display: inline;
+	font-size: 14.5px;
+	font-weight: 700;
 	color: var(--text-normal);
 }
 .jet-wn-rd {
@@ -4272,8 +4282,11 @@ table.jet-set-keys {
 	transform: rotate(90deg);
 }
 .jet-wn-cnt {
+	padding: 0 7px;
+	border-radius: 99px;
+	background: var(--background-modifier-hover);
 	font-size: 12px;
-	color: var(--text-faint);
+	color: var(--text-muted);
 }
 .jet-wn-row.is-sub {
 	padding-left: 26px;
@@ -4299,15 +4312,40 @@ table.jet-set-keys {
 .jet-wn-pane {
 	flex: 1;
 	min-height: 0;
-	display: flex;
-	flex-direction: column;
 	overflow: auto;
 	padding: 16px 28px 18px;
+}
+/* The kind and release at the left; the guide's section at the right, where it is seen at once. */
+.jet-wn-top {
+	display: flex;
+	gap: 12px;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 30px;
+	margin-bottom: 4px;
+}
+.jet-wn button.jet-wn-gbtn {
+	flex: none;
+	display: inline-flex;
+	gap: 6px;
+	align-items: center;
+	height: 30px;
+	padding: 0 12px;
+	font-size: 13px;
+	cursor: pointer;
+	--icon-size: 14px;
+}
+.jet-wn-gbi,
+.jet-wn-gbx {
+	display: inline-grid;
+}
+.jet-wn-gbx {
+	color: var(--text-faint);
+	--icon-size: 12px;
 }
 .jet-wn-kind {
 	display: flex;
 	align-items: center;
-	margin-bottom: 4px;
 	font-size: 12px;
 	color: var(--text-faint);
 }
@@ -4337,9 +4375,41 @@ table.jet-set-keys {
 	--jet-wn-hue: var(--color-orange-rgb);
 }
 .jet-wn-h {
-	margin: 0 0 4px;
-	font-size: 15px;
+	margin: 2px 0 6px;
+	font-size: 20px;
+	font-weight: 650;
+	line-height: 1.3;
+}
+/* A page's own text: one sentence, then its points, each a bold name and what it does. */
+.jet-wn-lead {
+	max-width: 72ch;
+	margin: 0 0 10px;
+	font-size: 15.5px;
+	line-height: 1.5;
+	color: var(--text-normal);
+}
+.jet-wn-pts {
+	max-width: 80ch;
+	margin: 0 0 16px;
+	padding-left: 20px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	font-size: 14px;
+	line-height: 1.5;
+	color: var(--text-muted);
+}
+.jet-wn-below {
+	margin: -6px 0 12px;
+	font-size: 12.5px;
+	color: var(--text-faint);
+}
+.jet-wn-pt::marker {
+	color: var(--text-faint);
+}
+.jet-wn-pt .jet-wn-b {
 	font-weight: 600;
+	color: var(--text-normal);
 }
 .jet-wn-s {
 	margin: 0 0 6px;
@@ -4499,86 +4569,121 @@ table.jet-set-keys {
 	color: var(--text-muted);
 	text-decoration: underline;
 }
-/* A change's recording or screenshot: its place keeps the file's own shape, so nothing moves when it lands. */
 /*
- * A change's recording or screenshot: under its text, as large as the room left (the window as tall as
- * Obsidian's), at the file's own shape, so nothing moves when it lands; its buttons over it.
+ * A change's recordings and screenshots, one under another under its text, each the page's width at the file's
+ * own shape, so nothing moves when it lands; the page scrolls, and the next one's top shows there is more.
  */
-.jet-wn-media {
-	flex: 1 1 auto;
-	min-height: 220px;
-	margin: 4px 0 10px;
-	container-type: size;
-	display: grid;
-	place-items: center;
+.jet-wn-stack {
+	display: flex;
+	flex-direction: column;
+	gap: 22px;
+	margin: 6px 0 8px;
+}
+.jet-wn-fig {
+	margin: 0;
 }
 .jet-wn-frame {
 	position: relative;
-	width: min(100cqw, calc(100cqh * var(--jet-wn-ar, 1.6)));
+	/* Its own stacking order: a still's numbers and label stay under the map and anything else over the page. */
+	isolation: isolate;
+	width: 100%;
 	aspect-ratio: var(--jet-wn-ratio, 16 / 10);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 8px;
 	overflow: hidden;
 	background: var(--background-secondary-alt, var(--background-secondary));
 }
+.jet-wn-cap {
+	margin-top: 6px;
+	font-size: 12.5px;
+	color: var(--text-faint);
+}
 /*
- * A still from the reference, its numbered list beside it: the still takes the room the list leaves, at the
- * top. A list longer than the room makes the page longer (the page scrolls, not the list).
+ * A still's parts: a numbered dot at the corner of each box. Pointed at (or given the keys), the rest of the
+ * still dims around the box and a label says what it is, on the side of the box with more room (inside it when
+ * the box fills most of the still). Every
+ * place comes from the box, as a share of the still, so any still with parts is drawn the same way.
  */
-.jet-wn-media.has-legend {
-	flex-shrink: 0;
-	display: flex;
-	gap: 18px;
-	align-items: stretch;
-	container-type: normal;
-}
-.jet-wn-stage {
-	flex: 1 1 auto;
-	min-width: 0;
-	container-type: size;
-	display: grid;
-	place-items: start;
-}
-.jet-wn-legend {
-	flex: 0 0 min(300px, 34%);
-	margin: 0;
-	padding: 2px 4px 0 0;
-	list-style: none;
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	font-size: 13px;
-}
-.jet-wn-li {
-	display: flex;
-	gap: 8px;
-}
-/* The still's own numbers: the same orange disc. */
-.jet-wn-ln {
-	flex: none;
-	min-width: 20px;
-	height: 20px;
-	padding: 0 4px;
-	box-sizing: border-box;
-	border-radius: 10px;
+.jet-wn button.jet-wn-dot {
+	position: absolute;
+	left: clamp(2px, calc(var(--x) - 11px), calc(100% - 24px));
+	top: clamp(2px, calc(var(--y) - 11px), calc(100% - 24px));
+	/* Over the label too: a label never hides another part's number. */
+	z-index: 5;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
 	display: grid;
 	place-items: center;
 	background: #ff7a1a;
 	color: #fff;
-	font-size: 11px;
+	font-size: 12px;
 	font-weight: 700;
 	font-variant-numeric: tabular-nums;
+	box-shadow:
+		0 0 0 2px rgba(0, 0, 0, 0.55),
+		0 1px 3px rgba(0, 0, 0, 0.4);
+	cursor: pointer;
 }
-.jet-wn-lt {
-	min-width: 0;
+.jet-wn button.jet-wn-dot.is-on,
+.jet-wn button.jet-wn-dot:focus-visible {
+	outline: 2px solid #fff;
+	outline-offset: 1px;
 }
-.jet-wn-lp {
+.jet-wn-spot {
+	position: absolute;
+	left: var(--l);
+	top: var(--t);
+	width: var(--w);
+	height: var(--h);
+	z-index: 2;
+	border-radius: 6px;
+	outline: 2px solid #ff7a1a;
+	box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.62);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.12s;
+}
+.jet-wn-plab {
+	position: absolute;
+	left: clamp(8px, var(--x), calc(100% - 300px));
+	top: calc(var(--y) + 10px);
+	z-index: 4;
+	max-width: min(290px, calc(100% - 16px));
+	padding: 8px 11px;
+	border-radius: 8px;
+	background: rgba(20, 20, 24, 0.94);
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+	color: rgba(242, 242, 245, 0.82);
+	font-size: 13px;
+	line-height: 1.45;
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.12s;
+}
+.jet-wn-plab.is-above {
+	top: auto;
+	bottom: calc(100% - var(--y) + 10px);
+}
+.jet-wn-frame.is-spot .jet-wn-spot,
+.jet-wn-bf.is-spot .jet-wn-spot,
+.jet-wn-frame.is-spot .jet-wn-plab,
+.jet-wn-bf.is-spot .jet-wn-plab {
+	opacity: 1;
+}
+.jet-wn-pn {
 	display: block;
+	margin-bottom: 2px;
+	color: #f2f2f5;
 	font-weight: 600;
-	color: var(--text-normal);
 }
-.jet-wn-lw {
-	color: var(--text-muted);
+@media (prefers-reduced-motion: reduce) {
+	.jet-wn-spot,
+	.jet-wn-plab {
+		transition: none;
+	}
 }
 .jet-wn-img {
 	position: absolute;
@@ -4686,7 +4791,7 @@ table.jet-set-keys {
 .jet-wn button.jet-wn-retry:hover {
 	text-decoration: underline;
 }
-/* The pager, Pause and Enlarge: over the file's corner, the same in both themes (the file is dark). */
+/* Pause and Enlarge: over the file's corner, the same in both themes (the file is dark). */
 .jet-wn-ctl {
 	position: absolute;
 	right: 10px;
@@ -4694,18 +4799,6 @@ table.jet-set-keys {
 	display: flex;
 	gap: 6px;
 	align-items: center;
-}
-.jet-wn-pager {
-	display: inline-flex;
-	gap: 4px;
-	align-items: center;
-	height: 30px;
-	padding: 0 4px;
-	border-radius: 7px;
-	background: rgba(20, 20, 24, 0.72);
-	color: #f2f2f5;
-	font-size: 12.5px;
-	font-variant-numeric: tabular-nums;
 }
 .jet-wn button.jet-wn-ic {
 	min-width: 30px;
@@ -4723,13 +4816,6 @@ table.jet-set-keys {
 	font-size: 12.5px;
 	cursor: pointer;
 	--icon-size: 15px;
-}
-.jet-wn .jet-wn-pager button.jet-wn-ic {
-	min-width: 24px;
-	height: 24px;
-	padding: 0;
-	box-shadow: none;
-	background: none;
 }
 .jet-wn button.jet-wn-ic:disabled {
 	opacity: 0.4;
@@ -4796,8 +4882,26 @@ table.jet-set-keys {
 	flex: 1;
 	min-height: 0;
 	align-self: stretch;
+	container-type: size;
 	display: grid;
 	place-items: center;
+}
+/* An enlarged still: as large as the view lets it be at its own shape, its parts over it. */
+.jet-wn-bf {
+	position: relative;
+	isolation: isolate;
+	width: min(100cqw, calc(100cqh * var(--jet-wn-ar, 1.6)));
+	aspect-ratio: var(--jet-wn-ratio, 16 / 10);
+	border-radius: 10px;
+	overflow: hidden;
+}
+.jet-wn-bf .jet-wn-bv {
+	display: block;
+	width: 100%;
+	height: 100%;
+	max-width: none;
+	max-height: none;
+	border-radius: 0;
 }
 .jet-wn-bv {
 	max-width: 100%;
@@ -4884,22 +4988,6 @@ table.jet-set-keys {
 }
 .jet-wn.is-narrow .jet-wn-pane {
 	padding: 14px 16px 18px;
-}
-/* Narrow: the still across the window, its list under it. */
-.jet-wn.is-narrow .jet-wn-media.has-legend {
-	flex: none;
-	flex-direction: column;
-	min-height: 0;
-}
-.jet-wn.is-narrow .jet-wn-stage {
-	container-type: normal;
-	display: block;
-}
-.jet-wn.is-narrow .jet-wn-stage .jet-wn-frame {
-	width: 100%;
-}
-.jet-wn.is-narrow .jet-wn-legend {
-	flex: none;
 }
 .jet-wn.is-narrow .jet-wn-more {
 	columns: 1;

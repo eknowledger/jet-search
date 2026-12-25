@@ -17,9 +17,12 @@ export type Media = {
 	bytes: number;
 	/** A recording's still, shown while it downloads and when motion is reduced. */
 	poster?: { file: string; bytes: number };
-	/** A still's numbered parts, from the table under it in the reference. */
-	legend?: Array<{ part: string; what: string }>;
+	/** A still's parts you can point at (at most five): each its name, what it does, and its place on the still. */
+	parts?: Part[];
 };
+
+/** A part of a still: `box` is its left, top, width and height, as fractions of the still. */
+export type Part = { part: string; what: string; box: [number, number, number, number] };
 
 export type Change = {
 	kind: ChangeKind;
@@ -28,6 +31,9 @@ export type Change = {
 	sentence: string;
 	/** The lines under it in the changelog, or "". */
 	detail: string;
+	/** Its page's own text, written for the window: one sentence, then its points (a bold name and what it does). */
+	lead?: string;
+	points?: string[];
 	/** The guide's section for it, an anchor in docs/guide.md. */
 	guide?: string;
 	/** Its recordings and screenshots, in order. */
@@ -57,11 +63,8 @@ export type Page =
 			groups: Array<{ kind: ChangeKind; changes: Change[] }>;
 	  };
 
-/** A detail this long makes a new or changed change worth a page of its own. */
-const LONG = 200;
-
-/** A recording or a screenshot, or a new or changed change with a long detail. */
-const ownPage = (c: Change): boolean => !!c.media?.length || (c.kind !== "Fixed" && c.detail.length >= LONG);
+/** A recording or a screenshot, or text written for the window: something a page of its own can show. */
+const ownPage = (c: Change): boolean => !!c.media?.length || !!c.lead;
 
 /** A release's pages, in order: each change with a page of its own, then one page with the rest. */
 export const pagesOf = (r: Release): Page[] => {

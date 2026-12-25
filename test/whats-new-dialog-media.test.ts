@@ -13,9 +13,9 @@ const RANKED: Media = {
 	w: 1120,
 	h: 794,
 	bytes: 31_850,
-	legend: [
-		{ part: "Pinned", what: "First whenever it matches." },
-		{ part: "Ranked lower", what: "Last, under `ranked lower`." },
+	parts: [
+		{ part: "Pinned", what: "First whenever it matches.", box: [0.1, 0.2, 0.3, 0.1] },
+		{ part: "Ranked lower", what: "Last, under `ranked lower`.", box: [0.5, 0.8, 0.4, 0.15] },
 	],
 };
 const FILES: Media = { file: "files-on.mp4", kind: "rec", w: 560, h: 370, bytes: 56_431 };
@@ -166,8 +166,8 @@ describe("What's new: recordings and screenshots", () => {
 		const frame = pane.querySelector<HTMLElement>(".jet-wn-frame");
 		expect(frame?.style.getPropertyValue("--jet-wn-ratio")).toBe("560 / 362");
 		expect(pane.querySelector(".jet-wn-ph")?.getAttribute("aria-label")).toBe("Recording, 87 KB, loading");
-		// Its buttons are over it, from the first: the pager now, Pause and Enlarge once it lands.
-		expect(pane.querySelector(".jet-wn-frame .jet-wn-ctl")?.textContent).toBe("1 of 2");
+		// Its buttons come with it: Pause and Enlarge once it lands.
+		expect(pane.querySelector(".jet-wn-frame .jet-wn-ctl")).toBeNull();
 		expect(pane.querySelector(".jet-wn-sz")).toBeNull();
 	});
 
@@ -190,16 +190,13 @@ describe("What's new: recordings and screenshots", () => {
 		expect(pane.querySelector("video")).toBe(v);
 	});
 
-	it("keeps the keyboard in the change after Retry, and on the pager's other button at an end", async () => {
+	it("keeps the keyboard in the change after Retry", async () => {
 		answers[mediaUrl("0.10.0", "pins.mp4")] = "fail";
 		const { pane } = open();
 		await land();
 		pane.querySelector<HTMLElement>(".jet-wn-retry")?.focus();
 		pane.querySelector<HTMLElement>(".jet-wn-retry")?.click();
 		expect(document.activeElement).toBe(pane);
-		pane.querySelector<HTMLElement>('[data-k="next"]')?.focus();
-		pane.querySelector<HTMLElement>('[data-k="next"]')?.click();
-		expect(document.activeElement?.getAttribute("data-k")).toBe("prev");
 	});
 
 	it("pauses a recording where it is, and plays it again", async () => {
@@ -230,13 +227,27 @@ describe("What's new: recordings and screenshots", () => {
 		expect(pane.querySelector(".jet-wn-play")).toBeNull();
 	});
 
-	it("shows a change's next file with the pager, a screenshot as a picture", async () => {
+	it("shows every file of a change one under another, in order, a screenshot as a picture", async () => {
 		const { pane } = open();
 		await land();
-		pane.querySelector<HTMLElement>('[data-k="next"]')?.click();
-		expect(pane.querySelector(".jet-wn-frame img")?.getAttribute("alt")).toBe("Screenshot: Pins");
-		expect(pane.querySelector(".jet-wn-ctl")?.textContent).toBe("2 of 2EnlargeF");
-		expect(pane.querySelector<HTMLButtonElement>('[data-k="next"]')?.disabled).toBe(true);
+		const figs = [...pane.querySelectorAll(".jet-wn-stack > figure.jet-wn-fig")];
+		expect(figs.map((f) => f.getAttribute("data-i"))).toEqual(["0", "1"]);
+		expect(figs[0]?.querySelector("video")?.getAttribute("aria-label")).toBe("Recording: Pins");
+		expect(figs[1]?.querySelector(".jet-wn-frame img")?.getAttribute("alt")).toBe("Screenshot: Pins");
+		expect(figs[1]?.querySelector(".jet-wn-ctl")?.textContent).toBe("EnlargeF");
+		// The text says what is below, as the first may fill the page; no pager: the page scrolls to the next one.
+		expect(pane.querySelector("p.jet-wn-below")?.textContent).toBe("Below: a recording and a screenshot.");
+		expect(pane.querySelector('[data-k="next"], [data-k="prev"]')).toBeNull();
+	});
+
+	it("redraws only the file that landed: the recording above keeps playing while the still under it lands", async () => {
+		const { pane } = open();
+		await landOne(0);
+		const v = pane.querySelector("video");
+		expect(pane.querySelector('[data-i="1"] .jet-wn-ph')).not.toBeNull();
+		await landOne(1);
+		expect(pane.querySelector('[data-i="1"] img')).not.toBeNull();
+		expect(pane.querySelector("video")).toBe(v);
 	});
 
 	it("says a file could not be loaded, keeps the text, and tries again on Retry", async () => {
@@ -363,21 +374,135 @@ describe("What's new: recordings and screenshots", () => {
 		expect(ev.defaultPrevented).toBe(false);
 	});
 
-	it("shows a still with its numbered list beside it, the parts read out in order", async () => {
+	it("puts a still's parts over it as numbered dots, each named for a screen reader, and says to point at them", async () => {
 		const { pane } = open();
 		await land();
-		expect(pane.querySelector(".jet-wn-legend")).toBeNull();
-		pane.querySelector<HTMLElement>('[data-k="next"]')?.click();
-		const media = pane.querySelector(".jet-wn-media");
-		expect(media?.classList.contains("has-legend")).toBe(true);
-		expect(media?.querySelector(".jet-wn-stage .jet-wn-frame img")).not.toBeNull();
-		const list = media?.querySelector("ol.jet-wn-legend");
-		expect(list?.getAttribute("aria-label")).toBe("The numbers on the screenshot");
-		const items = [...(list?.querySelectorAll("li") ?? [])];
-		expect(items.map((li) => li.querySelector(".jet-wn-ln")?.textContent)).toEqual(["1", "2"]);
-		expect(items[0]?.querySelector(".jet-wn-ln")?.getAttribute("aria-hidden")).toBe("true");
-		expect(items.map((li) => li.querySelector(".jet-wn-lp")?.textContent)).toEqual(["Pinned", "Ranked lower"]);
-		expect(items[1]?.querySelector(".jet-wn-lw code")?.textContent).toBe("ranked lower");
+		const fig = pane.querySelector<HTMLElement>('[data-i="1"]');
+		const frame = fig?.querySelector<HTMLElement>(".jet-wn-frame");
+		expect(frame?.classList.contains("has-parts")).toBe(true);
+		const dots = [...(frame?.querySelectorAll<HTMLButtonElement>("button.jet-wn-dot") ?? [])];
+		expect(dots.map((d) => d.textContent)).toEqual(["1", "2"]);
+		expect(dots.map((d) => d.getAttribute("aria-label"))).toEqual([
+			"1. Pinned: First whenever it matches.",
+			"2. Ranked lower: Last, under ranked lower.",
+		]);
+		// At the corner of its box, as a share of the still: placed by CSS, nothing measured.
+		expect([dots[0]?.style.getPropertyValue("--x"), dots[0]?.style.getPropertyValue("--y")]).toEqual([
+			"10.00%",
+			"20.00%",
+		]);
+		expect(frame?.querySelector(".jet-wn-plab")?.getAttribute("aria-hidden")).toBe("true");
+		expect(fig?.querySelector("figcaption")?.textContent).toBe("Point at a number to see what it is: 2 parts.");
+	});
+
+	it("lights a part and says what it is while a dot is pointed at or has the keys, and keeps it on a click", async () => {
+		const { pane } = open();
+		await land();
+		const frame = pane.querySelector<HTMLElement>('[data-i="1"] .jet-wn-frame') as HTMLElement;
+		const [one, two] = [...frame.querySelectorAll<HTMLButtonElement>("button.jet-wn-dot")];
+		const spot = frame.querySelector<HTMLElement>(".jet-wn-spot") as HTMLElement;
+		const label = frame.querySelector<HTMLElement>(".jet-wn-plab") as HTMLElement;
+		expect(frame.classList.contains("is-spot")).toBe(false);
+		one?.dispatchEvent(new PointerEvent("pointerenter"));
+		expect(frame.classList.contains("is-spot")).toBe(true);
+		expect(["--l", "--t", "--w", "--h"].map((k) => spot.style.getPropertyValue(k))).toEqual([
+			"10.00%",
+			"20.00%",
+			"30.00%",
+			"10.00%",
+		]);
+		expect(label.querySelector(".jet-wn-pn")?.textContent).toBe("Pinned");
+		expect(label.textContent).toBe("PinnedFirst whenever it matches.");
+		// High on the still, below its box; low on it, above.
+		expect([label.classList.contains("is-above"), label.style.getPropertyValue("--y")]).toEqual([false, "30.00%"]);
+		one?.dispatchEvent(new PointerEvent("pointerleave"));
+		expect(frame.classList.contains("is-spot")).toBe(false);
+		two?.dispatchEvent(new FocusEvent("focus"));
+		expect([label.classList.contains("is-above"), label.style.getPropertyValue("--y")]).toEqual([true, "80.00%"]);
+		expect(label.querySelector("code")?.textContent).toBe("ranked lower");
+		expect(two?.classList.contains("is-on")).toBe(true);
+		two?.dispatchEvent(new FocusEvent("blur"));
+		expect(frame.classList.contains("is-spot")).toBe(false);
+		// A click (a tap) keeps it until the next click, or a click on the still.
+		one?.click();
+		one?.dispatchEvent(new PointerEvent("pointerleave"));
+		expect([frame.classList.contains("is-spot"), label.querySelector(".jet-wn-pn")?.textContent]).toEqual([
+			true,
+			"Pinned",
+		]);
+		frame.querySelector<HTMLElement>("img")?.click();
+		expect(frame.classList.contains("is-spot")).toBe(false);
+	});
+
+	it("puts a label inside its box when the box leaves too little room above and below it", async () => {
+		const BIG: Media = {
+			...RANKED,
+			file: "big.webp",
+			parts: [{ part: "All", what: "Most of it.", box: [0.02, 0.15, 0.96, 0.75] }],
+		};
+		const ONE: Release[] = [
+			{
+				version: "0.10.0",
+				date: "2026-12-22",
+				anchor: "0100---2026-12-22",
+				changes: [{ kind: "New", name: "Big", sentence: "A big part.", detail: "", media: [BIG] }],
+			},
+		];
+		answers[mediaUrl("0.10.0", "big.webp")] = body(BIG);
+		const { pane } = open(ONE);
+		await land();
+		pane.querySelector(".jet-wn-dot")?.dispatchEvent(new PointerEvent("pointerenter"));
+		const label = pane.querySelector<HTMLElement>(".jet-wn-plab");
+		expect([label?.classList.contains("is-above"), label?.style.getPropertyValue("--y")]).toEqual([
+			false,
+			"15.00%",
+		]);
+	});
+
+	it("keeps the enlarged file at the first or last page, where ← or → has nowhere to go", async () => {
+		const { el, pane } = open();
+		await land();
+		pane.querySelector<HTMLElement>('[data-i="1"] [data-k="big"]')?.click();
+		key(el.querySelector(".jet-wn-big") as HTMLElement, "ArrowLeft");
+		expect(el.querySelector(".jet-wn-big img")?.getAttribute("alt")).toBe("Screenshot: Pins");
+	});
+
+	it("keeps a playing recording when its poster lands after it, and gives it the poster", async () => {
+		const CLIP: Media = {
+			file: "answers.mp4",
+			kind: "rec",
+			w: 1280,
+			h: 800,
+			bytes: 451_000,
+			poster: { file: "answers.poster.webp", bytes: 38_000 },
+		};
+		const ONE: Release[] = [
+			{
+				version: "0.10.0",
+				date: "2026-12-22",
+				anchor: "0100---2026-12-22",
+				changes: [{ kind: "New", name: "Answers", sentence: "Ask.", detail: "", media: [CLIP] }],
+			},
+		];
+		answers[mediaUrl("0.10.0", "answers.mp4")] = new Uint8Array(451_000).buffer;
+		answers[mediaUrl("0.10.0", "answers.poster.webp")] = new Uint8Array(38_000).buffer;
+		const { pane } = open(ONE);
+		// The poster is asked for first; the recording lands first.
+		await landOne(1);
+		const v = pane.querySelector("video");
+		expect(v?.getAttribute("poster")).toBeNull();
+		await landOne(0);
+		expect(pane.querySelector("video")).toBe(v);
+		expect(v?.getAttribute("poster")).toMatch(/^blob:/);
+	});
+
+	it("keeps a still's parts when it is enlarged", async () => {
+		const { el, pane } = open();
+		await land();
+		pane.querySelector<HTMLElement>('[data-i="1"] [data-k="big"]')?.click();
+		const big = el.querySelector(".jet-wn-big .jet-wn-bf");
+		expect(big?.querySelector("img")?.getAttribute("alt")).toBe("Screenshot: Pins");
+		expect(big?.querySelectorAll("button.jet-wn-dot")).toHaveLength(2);
 	});
 
 	it("downloads a still alone, with no poster, and says so calmly with Retry when it fails", async () => {
@@ -397,8 +522,8 @@ describe("What's new: recordings and screenshots", () => {
 		expect(pane.querySelector(".jet-wn-ph-t")?.textContent).toBe(
 			"Couldn't load the screenshot. The text above says what changed.",
 		);
-		// Its list is text, and stays.
-		expect(pane.querySelectorAll(".jet-wn-legend li")).toHaveLength(2);
+		// No dots over a still that is not there.
+		expect(pane.querySelector(".jet-wn-dot, figcaption")).toBeNull();
 		answers[mediaUrl("0.10.0", "keys.webp")] = body(SHOT);
 		pane.querySelector<HTMLElement>(".jet-wn-retry")?.click();
 		await land();
@@ -407,11 +532,11 @@ describe("What's new: recordings and screenshots", () => {
 		expect(pane.querySelector('[data-k="big"]')?.getAttribute("aria-label")).toBe("Enlarge the screenshot");
 	});
 
-	it("enlarges a screenshot too", async () => {
+	it("enlarges a screenshot too, with its own Enlarge or with F while it has the keys", async () => {
 		const { el, pane } = open();
 		await land();
-		pane.querySelector<HTMLElement>('[data-k="next"]')?.click();
-		key(pane, "f");
+		pane.querySelector<HTMLElement>('[data-i="1"] .jet-wn-dot')?.focus();
+		key(pane.querySelector('[data-i="1"] .jet-wn-dot') as HTMLElement, "f");
 		expect(el.querySelector(".jet-wn-big img")?.getAttribute("alt")).toBe("Screenshot: Pins");
 		expect(el.querySelector(".jet-wn-big")?.getAttribute("aria-label")).toBe("Screenshot: Pins, enlarged");
 	});

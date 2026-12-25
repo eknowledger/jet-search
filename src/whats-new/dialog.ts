@@ -1,14 +1,16 @@
 /**
  * The What's new window: one page at a time, the whole width, with Previous and Next in the footer across
- * every release. A change with a recording, a screenshot or a long detail has a page of its own; a release's
- * other changes share one page at its end (`pagesOf`). The map of every release (each a group, its pages
+ * every release. A change with a recording, a screenshot or its own written text has a page of its own: its
+ * lead and points, then its recordings and screenshots one under another, each the page's width, and the page
+ * scrolls; a release's other changes share one page at its end (`pagesOf`). The map of every release (each a group, its pages
  * under New, Changed and Fixed) opens over the page and closes once you choose one; it starts closed each
  * time. Everything is drawn when it opens and let go when it closes.
  */
 import { type App, Modal, setIcon } from "obsidian";
-import { appendInline } from "./format";
+import { appendInline, appendRich } from "./format";
 import type { MediaStore } from "./media-store";
 import { type Change, type ChangeKind, counts, dateText, type Media, type Page, pagesOf, type Release } from "./notes";
+import { drawParts } from "./parts";
 
 const BLOB = "https://github.com/eknowledger/jet-search/blob/main";
 
@@ -47,6 +49,17 @@ const posterOf = (m: Media | undefined): Media | null => {
 const mediaOf = (r: Release | undefined): Media[] =>
 	r?.changes.flatMap((c) => c.media ?? []).flatMap((m) => [posterOf(m), m].filter((x): x is Media => !!x)) ?? [];
 
+/** "2 recordings and a screenshot": what a page holds, by kind. */
+const belowText = (media: readonly Media[]): string => {
+	const n = (kind: Media["kind"], one: string, many: string): string | null => {
+		const k = media.filter((m) => m.kind === kind).length;
+		return k === 0 ? null : k === 1 ? `a ${one}` : `${k} ${many}`;
+	};
+	return [n("rec", "recording", "recordings"), n("shot", "screenshot", "screenshots")]
+		.filter((x): x is string => !!x)
+		.join(" and ");
+};
+
 /** New, Changed or Fixed, as a label in the theme's colour for it. */
 const pill = (el: HTMLElement, kind: ChangeKind): HTMLElement =>
 	el.createSpan({ cls: `jet-wn-pill is-${kind.toLowerCase()}`, text: kind });
@@ -80,8 +93,6 @@ export class WhatsNewModal extends Modal {
 	private order: Key[] = [];
 	private readonly opened = new Set<number>();
 	private observer: ResizeObserver | null = null;
-	/** The page of each change's media shown, by change. */
-	private readonly page = new Map<Key, number>();
 	/** Played or paused by hand, by file; otherwise a recording plays unless motion is reduced. */
 	private readonly play = new Map<string, boolean>();
 	/** One object URL per file, let go when the window closes. */
@@ -90,6 +101,8 @@ export class WhatsNewModal extends Modal {
 	private readonly fetched = new Set<number>();
 	/** The file shown at the size of Obsidian's window, while it is. */
 	private big: HTMLElement | null = null;
+	/** The file the enlarged view shows. */
+	private bigMedia: Media | null = null;
 	/** What had the keys when the map opened (All changes, or the page with L): it has them again when it closes. */
 	private mapFrom: Element | null = null;
 	private reduce = false;
@@ -246,24 +259,57 @@ export class WhatsNewModal extends Modal {
 	private readonly onMotion = (e: MediaQueryListEvent): void => {
 		this.reduce = e.matches;
 		this.play.clear();
-		this.drawMedia();
+		this.drawFigures();
 	};
 
 	/** A file changed state: redraw what shows it, and nothing else (a playing recording keeps playing). */
 	private landed(version: string, m: Media): void {
 		const now = this.current();
-		if (now && now.version === version && (now.media === m || posterOf(now.media) === m)) {
-			this.drawMedia();
-			if (this.big) this.drawBig();
+		if (!now || now.version !== version) return;
+		for (const x of now.change.media ?? []) {
+			if (x !== m && posterOf(x) !== m) continue;
+			const fig = this.figureOf(x);
+			// A poster that lands after its recording is only the recording's still: the playing video is kept.
+			if (x !== m && this.media?.state(version, x) === "loaded") {
+				const still = this.urlOf(version, m);
+				if (still)
+					for (const v of [fig, this.big && this.bigMedia === x ? this.big : null])
+						v?.querySelector("video")?.setAttr("poster", still);
+				continue;
+			}
+			if (fig) this.drawFigure(fig, x);
+			if (this.big && this.bigMedia === x) this.drawBig();
 		}
 	}
 
-	/** The change shown and the file of it shown, when there is one. */
-	private current(): { version: string; change: Change; media: Media | undefined; at: number } | null {
+	/** The change shown, when its page is a change's own. */
+	private current(): { version: string; change: Change } | null {
 		const { r, c } = this.at(this.shown);
-		if (!r || !c) return null;
-		const at = Math.min(this.page.get(this.shown) ?? 0, Math.max(0, (c.media?.length ?? 1) - 1));
-		return { version: r.version, change: c, media: c.media?.[at], at };
+		return r && c ? { version: r.version, change: c } : null;
+	}
+
+	/** A file's figure on the page shown. */
+	private figureOf(m: Media): HTMLElement | null {
+		const i = this.current()?.change.media?.indexOf(m) ?? -1;
+		return i < 0 ? null : this.pane.querySelector<HTMLElement>(`.jet-wn-fig[data-i="${i}"]`);
+	}
+
+	/**
+	 * The file Space and F act on: the one that has the keys, else the first whose middle is in sight in the page
+	 * (only recordings, for Space), else the first. Measured only when the key is pressed.
+	 */
+	private active(rec = false): Media | null {
+		const all = (this.current()?.change.media ?? []).filter((m) => !rec || m.kind === "rec");
+		const at = activeDocument.activeElement?.closest?.(".jet-wn-fig");
+		const held = all.find((m) => this.figureOf(m) === at);
+		if (held) return held;
+		const view = this.pane.getBoundingClientRect();
+		const seen = all.find((m) => {
+			const r = this.figureOf(m)?.getBoundingClientRect();
+			const mid = r ? (r.top + r.bottom) / 2 : Number.NaN;
+			return mid >= view.top && mid <= view.bottom;
+		});
+		return seen ?? all[0] ?? null;
 	}
 
 	/** A release's files, once: the installed one's when the window opens, an earlier one's when you come to it. */
@@ -315,11 +361,16 @@ export class WhatsNewModal extends Modal {
 	/** Previous (-1) or Next (1), across releases. */
 	private step(d: number): void {
 		const to = this.order[this.order.indexOf(this.shown) + d];
-		if (to) this.show(to, true);
-		// Enlarged, it stays so on the next page's file, and goes back to the window at a page without one.
+		// At either end nothing moves, and the enlarged view keeps its file.
+		if (!to) return;
+		this.show(to, true);
+		// Enlarged, it stays so on the next page's first file, and goes back to the window at a page without one.
 		if (this.big) {
-			if (this.current()?.media) this.drawBig();
-			else this.closeBig();
+			const first = this.current()?.change.media?.[0];
+			if (first) {
+				this.bigMedia = first;
+				this.drawBig();
+			} else this.closeBig();
 		}
 	}
 
@@ -600,7 +651,9 @@ export class WhatsNewModal extends Modal {
 		p.empty();
 		const { r, c, page } = this.at(this.shown);
 		if (!r || !page) return;
-		const line = p.createDiv({ cls: "jet-wn-kind" });
+		// The page's kind and release at the left, its section of the guide at the right.
+		const top = p.createDiv({ cls: "jet-wn-top" });
+		const line = top.createDiv({ cls: "jet-wn-kind" });
 		// The space keeps the label and the release apart when the line is read out; the label's margin draws it.
 		if (c) pill(line, c.kind).after(" ");
 		line.appendText(`${r.version} · ${dateText(r.date)}`);
@@ -623,17 +676,29 @@ export class WhatsNewModal extends Modal {
 			return;
 		}
 		if (!c) return;
+		if (c.guide) this.guideButton(top, c.guide);
 		p.createEl("h3", { cls: "jet-wn-h", text: c.name });
-		appendInline(p.createEl("p", { cls: "jet-wn-s" }), c.sentence);
-		if (c.detail) appendInline(p.createEl("p", { cls: "jet-wn-d" }), c.detail);
-		if (c.media?.length && this.media) {
-			p.createDiv({ cls: "jet-wn-media" });
-			this.drawMedia();
+		if (c.lead) {
+			appendRich(p.createEl("p", { cls: "jet-wn-lead" }), c.lead);
+			const ul = p.createEl("ul", { cls: "jet-wn-pts" });
+			for (const x of c.points ?? []) appendRich(ul.createEl("li", { cls: "jet-wn-pt" }), x);
+		} else {
+			appendInline(p.createEl("p", { cls: "jet-wn-s" }), c.sentence);
+			if (c.detail) appendInline(p.createEl("p", { cls: "jet-wn-d" }), c.detail);
 		}
-		if (c.guide) this.guideLink(p, c.guide);
+		if (c.media?.length && this.media) {
+			// One under another, each the page's width: the page scrolls. With more than one, the text says so, as the
+			// first may fill the page.
+			if (c.media.length > 1) p.createEl("p", { cls: "jet-wn-below", text: `Below: ${belowText(c.media)}.` });
+			const stack = p.createDiv({ cls: "jet-wn-stack" });
+			c.media.forEach((m, i) => {
+				const fig = stack.createEl("figure", { cls: "jet-wn-fig", attr: { "data-i": String(i) } });
+				this.drawFigure(fig, m);
+			});
+		}
 	}
 
-	/** "Read more in the guide", opening the change's section of the guide. */
+	/** "Read more in the guide" under a change of a release's other changes, opening its section of the guide. */
 	private guideLink(parent: HTMLElement, guide: string): void {
 		const url = `${BLOB}/docs/guide.md#${guide}`;
 		const g = parent.createEl("a", { cls: "jet-wn-guide", text: "Read more in the guide", attr: { href: url } });
@@ -644,38 +709,46 @@ export class WhatsNewModal extends Modal {
 		});
 	}
 
+	/** A change's own page: its section of the guide, as a button at the top, beside its kind and release. */
+	private guideButton(parent: HTMLElement, guide: string): void {
+		const url = `${BLOB}/docs/guide.md#${guide}`;
+		const b = parent.createEl("button", { cls: "jet-wn-gbtn", attr: { "data-k": "guide" } });
+		setIcon(b.createSpan({ cls: "jet-wn-gbi" }), "book-open");
+		b.createSpan({ text: "Read it in the guide" });
+		setIcon(b.createSpan({ cls: "jet-wn-gbx" }), "external-link");
+		b.addEventListener("click", () => this.host.open(url));
+	}
+
+	private drawFigures(): void {
+		for (const m of this.current()?.change.media ?? []) {
+			const fig = this.figureOf(m);
+			if (fig) this.drawFigure(fig, m);
+		}
+	}
+
 	/**
-	 * The chosen change's file: its place at its own size, then the file when it lands. A still from the
-	 * reference has its numbered list beside it (under it on a narrow window), as text that does not wait.
+	 * One file of the change shown: its place at its own size, then the file when it lands, with its buttons over
+	 * it. A still with parts has its numbers over it (`drawParts`), and a line under it says to point at them.
 	 */
-	private drawMedia(): void {
-		const box = this.pane.querySelector<HTMLElement>(".jet-wn-media");
+	private drawFigure(fig: HTMLElement, m: Media): void {
 		const shown = this.current();
-		const m = shown?.media;
-		if (!box || !shown || !m || !this.media) return;
-		const { version, change, at } = shown;
+		if (!shown || !this.media) return;
+		const { version, change } = shown;
 		// Focus stays on the button it was on (a redraw makes it again).
-		const was = box.contains(activeDocument.activeElement)
+		const was = fig.contains(activeDocument.activeElement)
 			? (activeDocument.activeElement as HTMLElement).dataset.k
 			: null;
-		box.empty();
-		const legend = m.kind === "shot" && m.legend?.length ? m.legend : null;
-		box.toggleClass("has-legend", !!legend);
-		const frame = (legend ? box.createDiv({ cls: "jet-wn-stage" }) : box).createDiv({ cls: "jet-wn-frame" });
+		fig.empty();
+		const frame = fig.createDiv({ cls: "jet-wn-frame" });
 		frame.setCssProps({ "--jet-wn-ratio": `${m.w} / ${m.h}`, "--jet-wn-ar": String(m.w / m.h) });
 		const state = this.media.state(version, m);
-		const blob = this.media.blob(version, m);
 		const id = `${version}/${m.file}`;
 		const playing = m.kind === "rec" && (this.play.get(id) ?? !this.reduce);
+		const url = state === "loaded" ? this.urlOf(version, m) : null;
 		// The recording's still, once it is here.
 		const poster = posterOf(m);
 		const still = poster && this.media.state(version, poster) === "loaded" ? this.urlOf(version, poster) : null;
-		if (state === "loaded" && blob) {
-			let url = this.urls.get(id);
-			if (!url) {
-				url = URL.createObjectURL(blob);
-				this.urls.set(id, url);
-			}
+		if (url) {
 			if (m.kind === "rec") {
 				const v = frame.createEl("video", {
 					cls: "jet-wn-img",
@@ -694,7 +767,10 @@ export class WhatsNewModal extends Modal {
 					setIcon(big, "play");
 					big.addEventListener("click", () => this.setPlay(id, true));
 				}
-			} else frame.createEl("img", { cls: "jet-wn-img", attr: { src: url, alt: `${what(m)}: ${change.name}` } });
+			} else {
+				frame.createEl("img", { cls: "jet-wn-img", attr: { src: url, alt: `${what(m)}: ${change.name}` } });
+				if (m.parts?.length) drawParts(frame, m.parts);
+			}
 		} else if (state === "failed") {
 			const ph = frame.createDiv({ cls: "jet-wn-ph is-failed" });
 			setIcon(ph.createSpan({ cls: "jet-wn-ph-i" }), "cloud-off");
@@ -720,32 +796,9 @@ export class WhatsNewModal extends Modal {
 			ph.createSpan({ cls: "jet-wn-bar" });
 			ph.createSpan({ text: "Loading…" });
 		}
-		// Its buttons over it: the pager, Pause, Enlarge.
-		const ctl = frame.createDiv({ cls: "jet-wn-ctl" });
-		const n = change.media?.length ?? 0;
-		if (n > 1) {
-			const pager = ctl.createSpan({ cls: "jet-wn-pager" });
-			const go = (d: number): void => {
-				this.page.set(this.shown, at + d);
-				this.drawMedia();
-			};
-			const prev = pager.createEl("button", {
-				cls: "jet-wn-ic",
-				attr: { "aria-label": "Previous", "data-k": "prev" },
-			});
-			setIcon(prev, "chevron-left");
-			prev.disabled = at === 0;
-			prev.addEventListener("click", () => go(-1));
-			pager.createSpan({ text: `${at + 1} of ${n}` });
-			const next = pager.createEl("button", {
-				cls: "jet-wn-ic",
-				attr: { "aria-label": "Next", "data-k": "next" },
-			});
-			setIcon(next, "chevron-right");
-			next.disabled = at === n - 1;
-			next.addEventListener("click", () => go(1));
-		}
-		if (state === "loaded") {
+		// Its buttons over it: Pause, Enlarge.
+		if (url) {
+			const ctl = frame.createDiv({ cls: "jet-wn-ctl" });
 			if (m.kind === "rec") {
 				const t = ctl.createEl("button", {
 					cls: "jet-wn-ic",
@@ -756,7 +809,7 @@ export class WhatsNewModal extends Modal {
 					},
 				});
 				setIcon(t, playing ? "pause" : "play");
-				t.addEventListener("click", () => this.togglePlay());
+				t.addEventListener("click", () => this.setPlay(id, !(this.play.get(id) ?? !this.reduce)));
 			}
 			const big = ctl.createEl("button", {
 				cls: "jet-wn-ic jet-wn-en",
@@ -769,35 +822,14 @@ export class WhatsNewModal extends Modal {
 			setIcon(big.createSpan({ cls: "jet-wn-eni" }), "maximize");
 			big.createSpan({ cls: "jet-wn-enl", text: "Enlarge" });
 			big.createEl("kbd", { cls: "jet-wn-kbd", text: "F" });
-			big.addEventListener("click", () => this.openBig());
+			big.addEventListener("click", () => this.openBig(m));
 		}
-		if (!ctl.childElementCount) ctl.remove();
-		if (legend) {
-			const ol = box.createEl("ol", {
-				cls: "jet-wn-legend",
-				attr: { role: "list", "aria-label": "The numbers on the screenshot" },
+		if (url && m.kind === "shot" && m.parts?.length)
+			fig.createEl("figcaption", {
+				cls: "jet-wn-cap",
+				text: `Point at a number to see what it is: ${m.parts.length} parts.`,
 			});
-			legend.forEach((x, i) => {
-				const li = ol.createEl("li", { cls: "jet-wn-li" });
-				// The list's own numbering is read out; this one is drawn, as on the still.
-				li.createSpan({ cls: "jet-wn-ln", text: String(i + 1), attr: { "aria-hidden": "true" } });
-				const t = li.createDiv({ cls: "jet-wn-lt" });
-				t.createEl("b", { cls: "jet-wn-lp", text: x.part });
-				appendInline(t.createSpan({ cls: "jet-wn-lw" }), x.what);
-			});
-		}
-		if (was) {
-			// The same button, or the pager's other one at an end, or else the change itself (Retry has gone).
-			const same = box.querySelector<HTMLButtonElement>(`[data-k="${was}"]`);
-			const other = box.querySelector<HTMLButtonElement>(`[data-k="${was === "next" ? "prev" : "next"}"]`);
-			const to =
-				same && !same.disabled
-					? same
-					: (was === "next" || was === "prev") && other && !other.disabled
-						? other
-						: null;
-			(to ?? this.pane).focus();
-		}
+		if (was) (fig.querySelector<HTMLElement>(`[data-k="${was}"]`) ?? this.pane).focus();
 	}
 
 	/** A landed file's object URL, made once and let go when the window closes. */
@@ -812,40 +844,44 @@ export class WhatsNewModal extends Modal {
 		return url ?? null;
 	}
 
-	/** Play or pause the recording shown (and its enlarged copy), where it is: a pause holds its frame. */
+	/** Play or pause a recording on the page (and its enlarged copy), where it is: a pause holds its frame. */
 	private setPlay(id: string, on: boolean): void {
 		this.play.set(id, on);
-		const box = this.pane.querySelector<HTMLElement>(".jet-wn-media");
-		const vs = [box?.querySelector<HTMLVideoElement>("video"), this.big?.querySelector<HTMLVideoElement>("video")];
+		const now = this.current();
+		const m = now?.change.media?.find((x) => `${now.version}/${x.file}` === id);
+		const fig = m ? this.figureOf(m) : null;
+		const vs = [fig?.querySelector<HTMLVideoElement>("video")];
+		if (this.big && this.bigMedia === m) vs.push(this.big.querySelector<HTMLVideoElement>("video"));
 		for (const v of vs) {
 			if (!v) continue;
 			if (on) void v.play?.()?.catch?.(() => {});
 			else v.pause?.();
 		}
-		if (on) box?.querySelector(".jet-wn-play")?.remove();
-		const t = box?.querySelector<HTMLElement>('[data-k="toggle"]');
+		if (on) fig?.querySelector(".jet-wn-play")?.remove();
+		const t = fig?.querySelector<HTMLElement>('[data-k="toggle"]');
 		if (t) {
 			setIcon(t, on ? "pause" : "play");
 			t.setAttr("aria-label", `${on ? "Pause" : "Play"} the recording`);
 			if (!this.big) t.focus();
 		}
 		const bp = this.big?.querySelector<HTMLElement>(".jet-wn-bp");
-		if (bp) bp.setText(on ? "Pause" : "Play");
+		if (bp && this.bigMedia === m) bp.setText(on ? "Pause" : "Play");
 	}
 
-	/** Space, or the button: the recording shown plays or pauses; false when there is none to. */
+	/** Space: the recording enlarged, or the one in sight, plays or pauses; false when there is none to. */
 	private togglePlay(): boolean {
 		const now = this.current();
-		const m = now?.media;
+		const m = this.big ? this.bigMedia : this.active(true);
 		if (!now || m?.kind !== "rec" || this.media?.state(now.version, m) !== "loaded") return false;
 		const id = `${now.version}/${m.file}`;
 		this.setPlay(id, !(this.play.get(id) ?? !this.reduce));
 		return true;
 	}
 
-	/** The file shown, at the size of Obsidian's window (F or Enlarge). */
-	private openBig(): void {
-		if (!this.current()?.media || !this.media) return;
+	/** A file at the size of Obsidian's window (F, or its Enlarge): the one given, or the one in sight. */
+	private openBig(m: Media | null = this.active()): void {
+		if (!m || !this.media) return;
+		this.bigMedia = m;
 		this.big = this.modalEl.createDiv({
 			cls: "jet-wn-big",
 			attr: { role: "dialog", "aria-modal": "true", tabindex: "-1" },
@@ -858,9 +894,13 @@ export class WhatsNewModal extends Modal {
 	private drawBig(): void {
 		const big = this.big;
 		const now = this.current();
-		const m = now?.media;
+		const m = this.bigMedia;
 		if (!big || !now || !m) return;
-		const small = this.pane.querySelector<HTMLVideoElement>(".jet-wn-frame video");
+		const small = (m && this.figureOf(m))?.querySelector<HTMLVideoElement>("video");
+		// A redraw (its file landed) keeps the keys on the button or number that had them.
+		const had = big.contains(activeDocument.activeElement)
+			? (activeDocument.activeElement as HTMLElement).dataset.k
+			: undefined;
 		big.empty();
 		big.setAttr("aria-label", `${what(m)}: ${now.change.name}, enlarged`);
 		const top = big.createDiv({ cls: "jet-wn-bt" });
@@ -906,7 +946,13 @@ export class WhatsNewModal extends Modal {
 					this.setPlay(id, true);
 				});
 			}
-		} else at.createEl("img", { cls: "jet-wn-bv", attr: { src: url, alt: `${what(m)}: ${now.change.name}` } });
+		} else {
+			// A still keeps its parts, enlarged: the same numbers, over a frame of its own ratio.
+			const frame = at.createDiv({ cls: "jet-wn-bf" });
+			frame.setCssProps({ "--jet-wn-ratio": `${m.w} / ${m.h}`, "--jet-wn-ar": String(m.w / m.h) });
+			frame.createEl("img", { cls: "jet-wn-bv", attr: { src: url, alt: `${what(m)}: ${now.change.name}` } });
+			if (m.parts?.length) drawParts(frame, m.parts);
+		}
 		const keys = big.createDiv({ cls: "jet-wn-bk" });
 		const hint = (k: string, what: string, cls = ""): void => {
 			const s = keys.createSpan({ cls: "jet-wn-key" });
@@ -917,17 +963,20 @@ export class WhatsNewModal extends Modal {
 		hint("← →", "Previous / next page");
 		hint("F", "Back to the window");
 		// The view itself takes the keys, so Space is its Pause, not a click of Back.
-		big.focus();
+		(had ? (big.querySelector<HTMLElement>(`[data-k="${had}"]`) ?? big) : big).focus();
 	}
 
 	/** Back to the window, the recording where the enlarged one was. */
 	private closeBig(): void {
+		const m = this.bigMedia;
+		const fig = m ? this.figureOf(m) : null;
 		const bv = this.big?.querySelector<HTMLVideoElement>("video");
-		const small = this.pane.querySelector<HTMLVideoElement>(".jet-wn-frame video");
+		const small = fig?.querySelector<HTMLVideoElement>("video");
 		if (bv && small) small.currentTime = bv.currentTime;
 		this.big?.remove();
 		this.big = null;
+		this.bigMedia = null;
 		this.contentEl.removeAttribute("inert");
-		(this.pane.querySelector<HTMLElement>('[data-k="big"]') ?? this.pane).focus();
+		(fig?.querySelector<HTMLElement>('[data-k="big"]') ?? this.pane).focus();
 	}
 }
