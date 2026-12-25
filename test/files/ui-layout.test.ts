@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Entry } from "../../src/modal/jet-modal";
+import type { Entry, Sort } from "../../src/modal/jet-modal";
 import {
 	composeResults,
 	type FileItem,
@@ -203,25 +203,83 @@ describe("where files appear", () => {
 		expect(out[1]).toMatchObject({ label: "Results", count: 4 });
 	});
 
-	it("one list for filters alone, no word typed: notes and files by their last change, each list keeping its order", () => {
-		const at = (e: FileItem | Extract<Entry, { type: "item" }>, mtime: number) => ({ ...e, mtime });
-		const listedNotes: Entry[] = [
-			{ type: "header", label: "Results", count: 3 },
-			at(note("A"), 900),
-			at(note("B"), 500),
-			at(note("C"), 100),
+	describe("one list for filters alone, no word typed", () => {
+		type It = FileItem | Extract<Entry, { type: "item" }>;
+		const at = (e: It, mtime: number, ctime = 0) => ({ ...e, mtime, ctime });
+		const listedNotes = (total: number, ...rows: It[]): Entry[] => [
+			{ type: "header", label: "Results", count: total },
+			...rows,
 		];
-		const listedFiles = [at(file("x.pdf"), 700), at(file("y.docx"), 50)] as FileItem[];
-		const out = composeResults({
-			notes: listedNotes,
-			files: listedFiles,
-			layout: "list",
-			phase: "ready",
-			filesOnly: false,
-			listed: true,
+		const one = (
+			notes: Entry[],
+			files: It[],
+			o: { total?: number; order?: Sort; group?: (e: It) => number } = {},
+		) =>
+			composeResults({
+				notes,
+				files: files as FileItem[],
+				layout: "list",
+				phase: "ready",
+				filesOnly: false,
+				...(o.total === undefined ? {} : { total: o.total }),
+				listed: { order: o.order ?? "best", ...(o.group ? { group: o.group } : {}) },
+			});
+
+		it("puts notes and files together by their last change, each list keeping its order", () => {
+			const notes = listedNotes(3, at(note("A"), 900), at(note("B"), 500), at(note("C"), 100));
+			const out = one(notes, [at(file("x.pdf"), 700), at(file("y.docx"), 50)]);
+			expect(keys(out)).toEqual(["LINE", "header", "n:A.md", "n:x.pdf", "n:B.md", "n:C.md", "n:y.docx"]);
 		});
-		expect(keys(out)).toEqual(["LINE", "header", "n:A.md", "n:x.pdf", "n:B.md", "n:C.md", "n:y.docx"]);
-		expect(out[1]).toMatchObject({ label: "Results", count: 5 });
+
+		it("stops where a list cut short runs out: no row older than one it left out", () => {
+			// Ten notes kept, three listed: a file older than the third could come after notes not listed.
+			const notes = listedNotes(10, at(note("A"), 900), at(note("B"), 500), at(note("C"), 100));
+			expect(keys(one(notes, [at(file("x.pdf"), 700), at(file("y.docx"), 50)]))).toEqual([
+				"LINE",
+				"header",
+				"n:A.md",
+				"n:x.pdf",
+				"n:B.md",
+				"n:C.md",
+			]);
+			// Five files kept, two listed: the notes older than the second file wait for the files not listed.
+			const all = listedNotes(3, at(note("A"), 900), at(note("B"), 500), at(note("C"), 100));
+			const out = one(all, [at(file("x.pdf"), 700), at(file("y.docx"), 600)], { total: 5 });
+			expect(keys(out)).toEqual(["LINE", "header", "n:A.md", "n:x.pdf", "n:y.docx"]);
+			// The Files line still counts every file kept.
+			expect(out[0]).toMatchObject({ type: "files", line: { n: "5 found" } });
+		});
+
+		it("puts them together in the order chosen, a note first on a tie", () => {
+			const notes = listedNotes(2, at(note("Atlas"), 1, 300), at(note("Kiosk"), 1, 100));
+			const files = [at(file("Docs/Hazel.pdf"), 1, 200), at(file("Docs/Kiosk.pdf"), 1, 100)];
+			expect(keys(one(notes, files, { order: "created-new" }))).toEqual([
+				"LINE",
+				"header",
+				"n:Atlas.md",
+				"n:Docs/Hazel.pdf",
+				"n:Kiosk.md",
+				"n:Docs/Kiosk.pdf",
+			]);
+			expect(keys(one(notes, files, { order: "title" })).slice(2)).toEqual([
+				"n:Atlas.md",
+				"n:Docs/Hazel.pdf",
+				"n:Kiosk.md",
+				"n:Docs/Kiosk.pdf",
+			]);
+		});
+
+		it("keeps the pinned of both first and the lowered last, each group by last change", () => {
+			const notes = listedNotes(2, at(note("Pinned"), 100), at(note("New"), 900));
+			const files = [at(file("Docs/mid.pdf"), 500), at(file("Docs/low.pdf"), 950)];
+			const group = (e: It): number => (e.path === "Pinned.md" ? 0 : e.path === "Docs/low.pdf" ? 2 : 1);
+			expect(keys(one(notes, files, { group })).slice(2)).toEqual([
+				"n:Pinned.md",
+				"n:New.md",
+				"n:Docs/mid.pdf",
+				"n:Docs/low.pdf",
+			]);
+		});
 	});
 
 	it("keeps the notes' corrections on the first notes header, in a list and in blocks, and the line with a row", () => {

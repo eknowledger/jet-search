@@ -7,12 +7,12 @@
 import { parseQuery, slotCount, withEither } from "../../engine/query";
 import { hasWords, narrows } from "../../filters/either";
 import type { Entry, Sort } from "../../modal/jet-modal";
-import { byGroup, rankedIn, type Ranks, type RanksApply } from "../../pins/ranks";
+import { byGroup, NORMAL, rankedIn, type Ranks, type RanksApply } from "../../pins/ranks";
 import { choiceFilters, choiceWords, FILTERED_LIST, type Filter, whenSpan } from "../../filters/filter";
 import { type Where, whereAll } from "../../scopes/where";
 import type { FilesApi } from "./api";
 import type { FileFacts } from "./explain-file";
-import { composeResults, type FileItem, fileItem, type FileUnit, type FilesLayout } from "./layout";
+import { composeResults, type FileItem, fileItem, type FileUnit, type FilesLayout, type Listing } from "./layout";
 import { type FileKeep, keepsFile } from "../keep";
 import { isQuestion } from "../../meaning/question";
 
@@ -45,6 +45,8 @@ export type SessionDeps = {
 	ranks?(): Ranks | null;
 	/** Where they apply: in every order (also when absent), or in Best match only. */
 	ranksApply?(): RanksApply;
+	/** The pins and lower ranks as the notes search last applied them (one list puts both in their groups). */
+	notesRanks?(): Ranks | null;
 };
 
 /** What the filters say about this search: notes, files or both, and what the files must pass. */
@@ -301,6 +303,13 @@ export class FilesSearch {
 		const either = filters.flatMap((f) => (hasWords(f) ? [f.choices.map(choiceWords).filter(Boolean)] : []));
 		// Filters alone, no word typed: the files they keep are listed, not searched.
 		const listing = !text.trim() && !either.length;
+		// Filters alone in one list: the notes and files in the order both are listed in, each row in its group.
+		const listingOf = (): Listing => {
+			const notesView = grouped ? (this.d.notesRanks?.() ?? null) : null;
+			const filesView = grouped ? view : null;
+			if (!notesView && !filesView) return { order };
+			return { order, group: (e) => (e.file ? filesView : notesView)?.group(e.path) ?? NORMAL };
+		};
 		let notesIn: Entry[] | null = w.notes ? null : [];
 		let notesStatus = "";
 		let files: FileItem[] | null = prevRows?.rows ?? null;
@@ -326,7 +335,7 @@ export class FilesSearch {
 				phase: api.state().phase,
 				filesOnly: !w.notes,
 				total,
-				...(listing ? { listed: true } : {}),
+				...(listing ? { listed: listingOf() } : {}),
 			});
 			const st = status();
 			// A refresh that finds what is shown draws nothing: the list does not flicker while a build runs.

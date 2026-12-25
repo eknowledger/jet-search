@@ -76,6 +76,7 @@ const search = (
 		weekStart: () => 0,
 		ranks: () => ranks,
 		ranksApply: () => o.ranksApply ?? "every",
+		notesRanks: () => ranks,
 	});
 	let last: Entry[] = [];
 	let paints = 0;
@@ -160,6 +161,67 @@ describe("a file filter alone", () => {
 			"Cobalt/Budget.csv",
 			"Cobalt/Atlas.pdf",
 			"Cobalt/Old.md",
+		]);
+	});
+
+	it("in one list, stops where the notes cut short run out, so no file older than a note left out is listed", async () => {
+		const note = (name: string, mtime: number): Entry => ({
+			type: "item",
+			path: `Cobalt/${name}.md`,
+			title: name,
+			titleRanges: [],
+			crumb: "",
+			meta: "",
+			icon: "file-text",
+			mtime,
+		});
+		// Seventy notes kept, two listed (the notes search lists its first ones).
+		const notes: Entry[] = [{ type: "header", label: "Results", count: 70 }, note("Plan", 7000), note("Old", 4000)];
+		const { run } = search({ layout: "list", notes });
+		const out = await run("", [{ kind: "path", prefix: "Cobalt" }]);
+		expect(out.flatMap((e) => (e.type === "item" ? [e.path] : []))).toEqual([
+			"Cobalt/Plan.md",
+			"Cobalt/Budget.csv",
+			"Cobalt/Old.md",
+		]);
+		expect(out[0]).toMatchObject({ type: "files", line: { n: "2 found" } });
+	});
+
+	it("in one list, keeps a pinned note first, above files changed since", async () => {
+		const notes: Entry[] = [
+			{ type: "header", label: "Results", count: 2 },
+			{
+				type: "item",
+				path: "Cobalt/Plan.md",
+				title: "Plan",
+				titleRanges: [],
+				crumb: "",
+				meta: "",
+				icon: "",
+				mtime: 10,
+			},
+			{
+				type: "item",
+				path: "Cobalt/Log.md",
+				title: "Log",
+				titleRanges: [],
+				crumb: "",
+				meta: "",
+				icon: "",
+				mtime: 9000,
+			},
+		];
+		const { run } = search({
+			layout: "list",
+			notes,
+			ranks: { pinned: ["Cobalt/Plan.md"], notes: [], folders: [] },
+		});
+		const out = await run("", [{ kind: "path", prefix: "Cobalt" }]);
+		expect(out.flatMap((e) => (e.type === "item" ? [e.path] : []))).toEqual([
+			"Cobalt/Plan.md",
+			"Cobalt/Log.md",
+			"Cobalt/Budget.csv",
+			"Cobalt/Atlas.pdf",
 		]);
 	});
 

@@ -4,7 +4,8 @@
  * or in one list with them. After a search's first paint no file row is ever put above the selected
  * row: a late answer only adds rows below it.
  */
-import type { Entry, Ranges } from "../../modal/jet-modal";
+import type { Entry, Ranges, Sort } from "../../modal/jet-modal";
+import { itemCompare } from "../../modal/both";
 import { age, crumb, shortLabel } from "../../modal/format";
 import { correctedOf, withCorrected } from "../../modal/searched";
 import { badgeOf, fileTitle, KIND_ICON, kindOf, moreLabel, unitLabel } from "./kinds";
@@ -191,18 +192,27 @@ export const fuse = (notes: readonly Item[], files: readonly Item[]): Item[] => 
 };
 
 /**
- * Filters alone, no word typed: notes and files are each listed by last change (pinned ones first in each, when
- * pins rank), which does compare, so one list takes the newer of the two next rows, a note first on a tie; each
- * list keeps its own order.
+ * Filters alone, no word typed: notes and files are each listed in one order (by last change for Best match, else
+ * the order chosen; pinned ones first and lowered ones last, when they rank), which compares across them, so one
+ * list takes the earlier of the two next rows by it, a note first on a tie. Each list is only its first rows of
+ * all it keeps: once one cut short runs out, the list stops, as a row of the other could come after one left
+ * out of it (fifty notes listed of seventy: a file older than the fiftieth note waits for the notes not shown).
  */
-export const byChange = (notes: readonly Item[], files: readonly Item[]): Item[] => {
+export const byOrder = (
+	notes: readonly Item[],
+	files: readonly Item[],
+	compare: (a: Item, b: Item) => number,
+	cut: { notes: boolean; files: boolean },
+): Item[] => {
 	const out: Item[] = [];
 	let i = 0;
 	let j = 0;
-	while (i < notes.length || j < files.length) {
+	for (;;) {
 		const n = notes[i];
 		const f = files[j];
-		if (n && (!f || (n.mtime ?? 0) >= (f.mtime ?? 0))) {
+		if (!n && (cut.notes || !f)) break;
+		if (!f && cut.files) break;
+		if (n && (!f || compare(n, f) <= 0)) {
 			out.push(n);
 			i++;
 		} else if (f) {
@@ -212,6 +222,9 @@ export const byChange = (notes: readonly Item[], files: readonly Item[]): Item[]
 	}
 	return out;
 };
+
+/** How filters alone list: the order chosen, and each row's group (pinned 0, the rest 1, lowered 2) when they rank. */
+export type Listing = { order: Sort; group?: (e: Item) => number };
 
 export type Compose = {
 	/** The notes search's entries as it painted them (empty before it has). */
@@ -224,8 +237,8 @@ export type Compose = {
 	filesOnly: boolean;
 	/** All the files found, when more than the rows (the block's count). */
 	total?: number;
-	/** Filters alone, no word typed: both lists are by last change, so one list takes them by it (`byChange`). */
-	listed?: boolean;
+	/** Filters alone, no word typed: both lists are in one order, so one list takes them by it (`byOrder`). */
+	listed?: Listing;
 };
 
 /** The block's header: "Files" and its count; while the index is read the first time, "still reading". */
@@ -234,6 +247,19 @@ const filesHeader = (c: Compose, n: number): Entry => {
 	return c.phase === "building"
 		? { type: "header", label: "Files · still reading", plain: true, count: total, unit: "so far" }
 		: { type: "header", label: "Files", plain: true, count: total, unit: "file" };
+};
+
+/** One list of the notes and files filters alone keep (`byOrder`), each cut short when it lists fewer than it keeps. */
+const listedTogether = (c: Compose, l: Listing, notes: readonly Item[], files: readonly Item[]): Item[] => {
+	const by = itemCompare(l.order === "best" ? "edited-new" : l.order) as (a: Item, b: Item) => number;
+	const group = l.group;
+	const compare = group ? (a: Item, b: Item): number => group(a) - group(b) || by(a, b) : by;
+	const head = c.notes.find((e) => e.type === "header" && e.count !== undefined);
+	const noted = head?.type === "header" ? (head.count ?? 0) : notes.length;
+	return byOrder(notes, files, compare, {
+		notes: noted > notes.length,
+		files: (c.total ?? files.length) > files.length,
+	});
 };
 
 /** The window's entries for a search with Files on. */
@@ -268,8 +294,9 @@ export const composeResults = (c: Compose): Entry[] => {
 		// "nothing found" says nothing once files are listed.
 		const rest = c.notes.filter((e) => e.type !== "item" && e.type !== "header" && e.type !== "notice");
 		const dim = c.notes.filter((e) => e.type === "item" && e.dim);
-		const all = c.listed ? byChange(notes, files) : fuse(notes, files);
-		const listed = all.filter((e) => e.file).length;
+		const all = c.listed ? listedTogether(c, c.listed, notes, files) : fuse(notes, files);
+		// Filters alone: the line counts every file kept, as the notes' header counts every note.
+		const listed = c.listed ? files.length : all.filter((e) => e.file).length;
 		// A word searched as another: the notes' corrections go on the one header.
 		const corrected = correctedOf(c.notes);
 		const head: Entry = {
