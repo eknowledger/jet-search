@@ -144,6 +144,14 @@ describe("file rows", () => {
 		expect(f.reasons).toEqual(["name only"]);
 		expect(fileMore(f)).toBe("");
 	});
+
+	it("a file with nothing found in it (listed by filters alone) names no page and no reason", () => {
+		const f = file("Archive/Atlas-site-photos.pdf", [], 0);
+		expect(f.reasons).toEqual([]);
+		expect(f.excerpt).toBeNull();
+		expect(f.file.page).toBe(0);
+		expect(fileMore(f)).toBe("");
+	});
 });
 
 describe("where files appear", () => {

@@ -13,7 +13,9 @@ import { type Where, whereAll } from "../../scopes/where";
 import type { FilesApi } from "./api";
 import { kindKeeps } from "./kinds";
 import type { FileFacts } from "./explain-file";
-import { composeResults, type FileItem, fileItem, type FileUnit, type FilesLayout } from "./layout";
+import { composeResults, type FileItem, fileItem, fileTitle, type FileUnit, type FilesLayout } from "./layout";
+import type { DocListReply } from "../worker/protocol";
+import { itemCompare } from "../../modal/both";
 import { isQuestion } from "../../meaning/question";
 
 /** The longest the notes' first paint waits for the files to join it. */
@@ -253,6 +255,28 @@ export class FilesSearch {
 	}
 
 	/**
+	 * Filters alone, no word: of the files the index can find, those the filters and scope keep, the most recently
+	 * changed first for Best match, else in the order chosen, sorted before the first are taken (as the notes
+	 * they keep are); pinned ones first and lowered ones last, when they rank in this order.
+	 */
+	private listed(
+		l: DocListReply,
+		w: Wants,
+		order: Sort,
+		view: Ranks | null,
+	): Array<{ path: string; pages: number; title: string; mtime: number; ctime: number; size: number }> {
+		const found = [];
+		for (let i = 0; i < l.paths.length; i++) {
+			const path = l.paths[i] as string;
+			const st = this.d.stat(path);
+			if (!st || !w.keep(path, st)) continue;
+			found.push({ path, pages: l.pages[i] ?? 0, title: fileTitle(path), ...st });
+		}
+		found.sort(itemCompare(order === "best" ? "edited-new" : order) ?? undefined);
+		return view ? byGroup(found, (h) => view.group(h.path)) : found;
+	}
+
+	/**
 	 * A search: `notes` runs the notes search with the painter it is given; the files are asked first,
 	 * so a warm worker is already at work when the notes' first paint comes. `meaning: false`: the window
 	 * shows this search by words only (⌘J), and the files follow it. `order`: the window's sort; in Best match
@@ -350,10 +374,39 @@ export class FilesSearch {
 			// Before the notes' first paint the files wait for it (nothing may be drawn above them later).
 			if (notesIn !== null) draw();
 		};
+		// Either-or chips with words: the files are searched by their words.
+		const either = filters.flatMap((f) => (hasWords(f) ? [f.choices.map(choiceWords).filter(Boolean)] : []));
 		void (async () => {
+			// Filters alone, no word: the files they keep, as the notes they keep are listed.
+			if (!text.trim() && !either.length) {
+				const l = await api.list();
+				if (!l || seq !== this.seq) return;
+				const listed = this.listed(l, w, order, view && grouped ? view : null);
+				const top = listed.slice(0, FILE_ROWS);
+				this.facts = new Map(
+					top.map((h, i) => [
+						h.path,
+						{
+							path: h.path,
+							rank: i + 1,
+							of: top.length,
+							words: 0,
+							matched: 0,
+							pages: h.pages,
+							score: 0,
+							units: [],
+							top: { score: 1, unit: 1 },
+							listed: true,
+						},
+					]),
+				);
+				show(
+					top.map((h) => fileItem({ ...h, units: [] }, prevLines, [], now)),
+					listed.length,
+				);
+				return;
+			}
 			const limit = filters.length || scope ? 200 : FILE_ROWS * 2;
-			// Either-or chips with words: the files are searched by their words.
-			const either = filters.flatMap((f) => (hasWords(f) ? [f.choices.map(choiceWords).filter(Boolean)] : []));
 			const r = await api.query(text, {
 				limit,
 				...(meaning === false ? { meaning: false } : {}),

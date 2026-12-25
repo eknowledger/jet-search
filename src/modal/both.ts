@@ -17,8 +17,11 @@ export const BOTH_SHOWN = 5;
 
 type Item = Extract<Entry, { type: "item" }>;
 
+/** What a sort reads of a row (a row, or a file before its row is made). */
+type Sorted = Pick<Item, "title" | "mtime" | "ctime">;
+
 /** The order of results for a sort; null for "best" (as they came). */
-export const itemCompare = (sort: Sort): ((a: Item, b: Item) => number) | null => {
+export const itemCompare = (sort: Sort): ((a: Sorted, b: Sorted) => number) | null => {
 	switch (sort) {
 		case "best":
 			return null;

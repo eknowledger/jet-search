@@ -1,9 +1,38 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { fileLines, listedView, missingView } from "../../src/files/ui/explain-file";
+import { fileLines, filteredView, listedView, missingView } from "../../src/files/ui/explain-file";
+import type { Context } from "../../src/explain/view";
 import { ExplainPane } from "../../src/modal/explain-pane";
 import type { Explained } from "../../src/explain/explainer";
 
 describe("Explain, for a file", () => {
+	it("a file listed by filters alone: they keep it, in the scope chosen, and the order it is listed in", () => {
+		const c: Context = {
+			text: "",
+			mode: "words",
+			scoped: true,
+			scopeNames: ["Walnut"],
+			filters: 2,
+			filterItems: [
+				{ text: "kind pdf", hidden: "kind pdf" },
+				{ text: "path Walnut", hidden: "path" },
+			],
+			titleOnly: false,
+			sort: "Created: newest first",
+			byRelevance: false,
+			limit: 50,
+			building: null,
+		};
+		const v = filteredView(c);
+		expect(v).toMatchObject({
+			tone: "ok",
+			head: "Listed: it is in Walnut, and these filters keep it.",
+			detail: "No word typed: listed in the order you chose, Created: newest first.",
+			notes: [],
+			tables: [],
+		});
+		expect(fileLines(v)).toEqual(["file: listed"]);
+	});
+
 	it("a listed file: its rank, its words on its best page, the other pages, its scores", () => {
 		const v = listedView({
 			path: "Finance/2025 Tax Return.pdf",

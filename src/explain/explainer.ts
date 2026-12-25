@@ -66,6 +66,8 @@ export type ExplainRequest = {
 export type Explained = {
 	search: View;
 	note: View | null;
+	/** The search the views were made from, as they say it (a file's own view is made from it too). */
+	context: Context;
 	/** The explanation as lines of a report; names of words and notes only when `names`. */
 	lines(names: boolean): string[];
 };
@@ -114,8 +116,13 @@ const filterWords = (f: Filter): FilterWords => {
 };
 
 /** The views as the window shows them, and as lines for a report (tags in place of the names unless `names`). */
-const explained = (req: ExplainRequest, build: (n: Namer) => { search: View; note: View | null }): Explained => ({
+const explained = (
+	req: ExplainRequest,
+	context: Context,
+	build: (n: Namer) => { search: View; note: View | null },
+): Explained => ({
 	...build(realNames),
+	context,
 	lines: (names) => {
 		const v = build(names ? realNames : tagNames());
 		const head = names ? `search "${req.text.trim()}"` : "the search";
@@ -207,7 +214,7 @@ export class Explainer {
 			search: searchView(ctx, reply, n),
 			note: note ? noteView(ctx, reply, note, n) : null,
 		});
-		return explained(req, build);
+		return explained(req, ctx, build);
 	}
 
 	private titleOnly(req: ExplainRequest, ctx: Context, ranks: Ranks | null): Explained {
@@ -223,7 +230,7 @@ export class Explainer {
 						shown: req.shown,
 						...rankOf(ranks, req.path),
 					};
-		return explained(req, (n) => ({
+		return explained(req, ctx, (n) => ({
 			search: titleOnlyView(ctx, null, n),
 			note: note ? titleOnlyView(ctx, note, n) : null,
 		}));
