@@ -31,6 +31,17 @@ describe("Explain, for a file", () => {
 			tables: [],
 		});
 		expect(fileLines(v)).toEqual(["file: listed"]);
+		// Title only alone is no filter that keeps a file: what Title only says of a note listed with it.
+		const title = filteredView({
+			...c,
+			scoped: false,
+			scopeNames: [],
+			filters: 1,
+			filterItems: [],
+			titleOnly: true,
+		});
+		expect(title.head).toBe("Title only is on: only note names are searched.");
+		expect(title.head).not.toContain("filters keep");
 	});
 
 	it("a listed file: its rank, its words on its best page, the other pages, its scores", () => {
