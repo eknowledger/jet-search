@@ -9,6 +9,7 @@ import { findFix } from "../src/filters/complete";
 import { type Filter, type FilterFacts, findFilters, passes } from "../src/filters/filter";
 import { FilterSets } from "../src/filters/sets";
 import { JetHost } from "../src/host";
+import { FilesSearch } from "../src/files/ui/session";
 import type { Feeder } from "../src/index/feeder";
 import { type Entry, JetModal, type ModalHost, type ScopeView, sortEntries } from "../src/modal/jet-modal";
 import { readSearch } from "../src/query/read";
@@ -203,48 +204,120 @@ describe("QA: typing filters in the box", () => {
 		expect(m.box.from).toBe("alpha #cobalt ".length);
 	});
 
+	/** The real host with Search files on: the files the index takes, and the real rule for what a search keeps. */
+	const withFiles = (app: App, listable: string[], on = true) => {
+		const r = realHost(app);
+		const stat = { mtime: 0, ctime: 0 };
+		// As the plugin wires it: the window's files part always there, Search files on or off.
+		r.host.files = { on: () => on } as unknown as JetHost["files"];
+		r.host.filesApi = {
+			on: () => on,
+			listable: () => (on ? listable.map((path) => ({ path, stat })) : []),
+		} as never;
+		r.host.filesSearch = new FilesSearch({
+			api: { on: () => on },
+			scopeFolders: () => null,
+			now: () => NOW,
+			weekStart: () => 0,
+		} as never);
+		return r;
+	};
+	const FILES = ["x/a.pdf", "x/b.PDF", "x/c.csv", "Pics/d.jpg", "Pics/Trip/e.png", "x/f.averyverylongext"];
+	const rowsOf = (c: ReturnType<NonNullable<JetHost["filters"]>["complete"]>) =>
+		c?.items.map((i) => [i.label, i.count, i.insert]);
+
 	it("kind: lists the kinds of file the vault has, and ext: its files' extensions, with Search files on", () => {
-		const app = vault([
-			{ path: "a.md" },
-			{ path: "x/a.pdf" },
-			{ path: "x/b.PDF" },
-			{ path: "x/c.csv" },
-			{ path: "x/d.jpg" },
-		]);
-		const { host } = realHost(app);
-		expect(host.filters?.complete("kind:", 5)).toBeNull();
-		expect(host.filters?.complete("ext:", 4)).toBeNull();
-		host.files = {
-			exts: () =>
-				new Map([
-					["pdf", 2],
-					["csv", 1],
-					["jpg", 1],
-					["averyverylongext", 1],
-				]),
-			kinds: () => [
-				{ want: "files", label: "Files", count: 4 },
-				{ want: "pdf", label: "PDF", count: 2 },
-				{ want: "word", label: "Word", count: 0 },
-				{ want: "image", label: "Images", count: 1 },
-				{ want: "note", label: "Notes", count: 1 },
-			],
-		} as unknown as JetHost["files"];
-		const kinds = host.filters?.complete("kind:", 5);
-		expect(kinds?.items.map((i) => [i.label, i.count, i.insert])).toEqual([
-			["Files", 4, "kind:files "],
+		const app = vault([{ path: "a.md" }]);
+		expect(realHost(app).host.filters?.complete("kind:", 5)).toBeNull();
+		expect(realHost(app).host.filters?.complete("ext:", 4)).toBeNull();
+		const { host } = withFiles(app, FILES);
+		expect(rowsOf(host.filters?.complete("kind:", 5))).toEqual([
+			["Files", 6, "kind:files "],
 			["PDF", 2, "kind:pdf "],
-			["Images", 1, "kind:image "],
+			["Images", 2, "kind:image "],
+			["Text and code", 2, "kind:text "],
 			["Notes", 1, "kind:note "],
 		]);
 		expect(host.filters?.complete("kind:im", 7)?.items.map((i) => i.insert)).toEqual(["kind:image "]);
-		const exts = host.filters?.complete("ext:", 4);
-		expect(exts?.items.map((i) => [i.label, i.count, i.insert])).toEqual([
+		expect(rowsOf(host.filters?.complete("ext:", 4))).toEqual([
 			["pdf", 2, "ext:pdf "],
 			["csv", 1, "ext:csv "],
 			["jpg", 1, "ext:jpg "],
+			["png", 1, "ext:png "],
 		]);
 		expect(host.filters?.complete("ext:c", 5)?.items.map((i) => i.insert)).toEqual(["ext:csv "]);
+		// The Kind button counts the same rows, inside the filters, a kind chip aside (the one picked replaces it).
+		const image = host.filters?.kinds?.(undefined, [{ kind: "kind", value: "image" }]);
+		expect(image?.map((k) => k.count)).toEqual(host.filters?.kinds?.()?.map((k) => k.count));
+		expect(image?.find((k) => k.want === "image")?.count).toBe(2);
+		const pdf = host.filters?.kinds?.(undefined, [{ kind: "ext", value: "pdf" }]);
+		expect(pdf?.filter((k) => k.count).map((k) => [k.want, k.count])).toEqual([
+			["files", 2],
+			["pdf", 2],
+		]);
+	});
+
+	it("after a file filter, path:, ext: and kind: list what it keeps, as the list shows it", () => {
+		const app = vault([{ path: "Notes/a.md" }, { path: "Pics/b.md" }]);
+		const { host } = withFiles(app, FILES);
+		const image: Filter[] = [{ kind: "kind", value: "image" }];
+		// The pictures' folders, not the notes': kind:image keeps no note.
+		expect(rowsOf(host.filters?.complete("kind:image path:", 16, undefined, image))).toEqual([
+			["Pics", 2, "path:Pics "],
+			["Pics/Trip", 1, "path:Pics/Trip "],
+		]);
+		// With no filter, the notes' folders and the files'.
+		expect(rowsOf(host.filters?.complete("path:", 5))).toEqual([
+			["x", 4, "path:x "],
+			["Pics", 3, "path:Pics "],
+			["Notes", 1, "path:Notes "],
+			["Pics/Trip", 1, "path:Pics/Trip "],
+		]);
+		// The extensions of the pictures only; the kinds of what is under Pics.
+		expect(rowsOf(host.filters?.complete("kind:image ext:", 15, undefined, image))).toEqual([
+			["jpg", 1, "ext:jpg "],
+			["png", 1, "ext:png "],
+		]);
+		const pics: Filter[] = [{ kind: "path", prefix: "Pics" }];
+		expect(rowsOf(host.filters?.complete("path:Pics kind:", 15, undefined, pics))).toEqual([
+			["Files", 2, "kind:files "],
+			["Images", 2, "kind:image "],
+			["Notes", 1, "kind:note "],
+		]);
+		// A second kind keeps either, so kind:'s list counts each kind as a whole, less the one already on; ext: too.
+		expect(host.filters?.complete("kind:image kind:", 16, undefined, image)?.items.map((i) => i.label)).toEqual([
+			"Files",
+			"PDF",
+			"Text and code",
+			"Notes",
+		]);
+		const jpg: Filter[] = [{ kind: "ext", value: "jpg" }];
+		expect(host.filters?.complete("ext:jpg ext:", 12, undefined, jpg)?.items.map((i) => i.label)).toEqual([
+			"pdf",
+			"csv",
+			"png",
+		]);
+		// kind:image kind:note keeps either: the pictures' folders and every note's.
+		const both: Filter[] = [...image, { kind: "kind", value: "note" }];
+		expect(rowsOf(host.filters?.complete("kind:image kind:note path:", 26, undefined, both))).toEqual([
+			["Pics", 3, "path:Pics "],
+			["Notes", 1, "path:Notes "],
+			["Pics/Trip", 1, "path:Pics/Trip "],
+		]);
+		expect(
+			rowsOf(
+				host.filters?.complete("ext:md ext:jpg path:", 20, undefined, [
+					{ kind: "ext", value: "md" },
+					{ kind: "ext", value: "jpg" },
+				]),
+			),
+		).toEqual([
+			["Pics", 2, "path:Pics "],
+			["Notes", 1, "path:Notes "],
+		]);
+		// A note filter keeps no file: no file's folder, no extension.
+		const tag: Filter[] = [{ kind: "tag", tag: "#x" }];
+		expect(host.filters?.complete("#x ext:", 7, undefined, tag)).toBeNull();
 	});
 
 	it("kind: without Search files lists the values of a note property named kind, as before", () => {
@@ -252,10 +325,27 @@ describe("QA: typing filters in the box", () => {
 			{ path: "a.md", fm: { kind: "meeting" } },
 			{ path: "b.md", fm: { kind: "memo" } },
 		]);
-		const { host } = realHost(app);
+		// Built as the plugin builds it: the files part is there, Search files is off.
+		const { host } = withFiles(app, FILES, false);
 		const c = host.filters?.complete("kind:me", 7);
 		expect(c?.title).toBe("kind");
 		expect(c?.items.map((i) => i.insert).sort()).toEqual(["kind:meeting ", "kind:memo "]);
+		expect(host.filters?.complete("ext:", 4)).toBeNull();
+		expect(host.filters?.kinds?.()).toEqual([]);
+		// No file's folder: these notes are in none.
+		expect(host.filters?.complete("path:", 5)).toBeNull();
+	});
+
+	it("kind:files kind: offers notes only (every file is kept already); a date filter keeps files by their times", () => {
+		const app = vault([{ path: "Pics/a.md" }]);
+		const { host } = withFiles(app, FILES);
+		const files: Filter[] = [{ kind: "kind", value: "files" }];
+		expect(host.filters?.complete("kind:files kind:", 16, undefined, files)?.items.map((i) => i.label)).toEqual([
+			"Notes",
+		]);
+		const ext = host.filters?.complete("ext:", 4, undefined, [{ kind: "edited", days: 7 }]);
+		// Every file of the fake is from 1970: edited in the past week keeps none of them.
+		expect(ext).toBeNull();
 	});
 
 	it("path:\"Daily Notes\" (the folder autocomplete's own insert) keeps the folder's notes", () => {

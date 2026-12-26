@@ -361,28 +361,22 @@ export class JetFiles {
 		return this.client.file(path);
 	}
 
+	/** The vault's files the index takes: of the types it reads, outside the left-out folders. Main thread, no I/O. */
+	listable(): TFile[] {
+		const excluded = excluder(this.app, this.excludedFolders());
+		// Notes first, as they are most of a vault and never the index's.
+		return this.app.vault
+			.getFiles()
+			.filter((f) => f.extension !== "md" && this.wants(f.extension) && !excluded(f.path));
+	}
+
 	/**
 	 * The estimate for the confirm screen, before anything is read: the vault's files of the kinds Files
 	 * reads (minus left-out folders), by kind, with a time range per speed and the disk. Main thread, no
 	 * I/O: Obsidian's own file list. Starts no worker.
 	 */
-	/** The extensions of the files the index takes (minus left-out folders), with how many of each. Main thread, no I/O. */
-	extCounts(): Map<string, number> {
-		const excluded = excluder(this.app, this.excludedFolders());
-		const n = new Map<string, number>();
-		for (const f of this.app.vault.getFiles()) {
-			const e = f.extension.toLowerCase();
-			if (this.wants(e) && !excluded(f.path)) n.set(e, (n.get(e) ?? 0) + 1);
-		}
-		return n;
-	}
-
 	estimate(opts: { maxFileBytes?: number } = {}): Estimate {
-		const excluded = excluder(this.app, this.excludedFolders());
-		const items = this.app.vault
-			.getFiles()
-			.filter((f) => this.wants(f.extension) && !excluded(f.path))
-			.map((f) => ({ path: f.path, size: f.stat.size }));
+		const items = this.listable().map((f) => ({ path: f.path, size: f.stat.size }));
 		return estimateWork(items, opts);
 	}
 

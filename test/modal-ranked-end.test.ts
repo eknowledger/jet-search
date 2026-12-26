@@ -103,7 +103,7 @@ const rig = (o: { nth?: Modifier; apply?: "every" | "best" } = {}) => {
 		files: {
 			layout: () => state.layout,
 			setLayout: (l) => (state.layout = l),
-			kinds: () => [],
+			on: () => true,
 		},
 		filters: {
 			values: () => [],

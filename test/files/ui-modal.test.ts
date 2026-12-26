@@ -56,11 +56,7 @@ const fakeHost = () => {
 		files: {
 			layout: () => layout,
 			setLayout: (l) => (layout = l),
-			kinds: () => [
-				{ want: "files", label: "Files", count: 3 },
-				{ want: "pdf", label: "PDF", count: 2 },
-				{ want: "note", label: "Notes", count: 3 },
-			],
+			on: () => true,
 		},
 	};
 	return {
@@ -211,7 +207,16 @@ describe("Files in the window", () => {
 			filters: {
 				values: () => [],
 				tags: () => [],
-				keys: () => [],
+				kinds: () => [
+					{ want: "files", label: "Files", count: 3 },
+					{ want: "pdf", label: "PDF", count: 2 },
+					{ want: "note", label: "Notes", count: 3 },
+				],
+				exts: () => [
+					["pdf", 2],
+					["csv", 1],
+				],
+				keys: () => [["status", 4]],
 				scopes: () => [],
 				complete: () => null,
 				fix: () => null,
@@ -227,5 +232,38 @@ describe("Files in the window", () => {
 		Menu.last?.items[0]?.click?.();
 		expect(document.querySelector(".jet-q .jet-ichip")?.getAttribute("aria-label")).toBe("kind files");
 		expect(lists.at(-1)).toEqual([{ kind: "kind", value: "files" }]);
+		// + Filter: your properties, then a line, then the files' extension filter, which types ext: for its list.
+		const plus = [...document.querySelectorAll<HTMLElement>(".jet-fb")].find((b) => b.textContent === "Filter");
+		plus?.click();
+		expect(Menu.last?.items.map((i) => i.title)).toEqual(["status · 4", "ext · 3"]);
+		expect(Menu.last?.separators).toEqual([1]);
+		Menu.last?.items[1]?.click?.();
+		expect(m.box.text.endsWith("ext:")).toBe(true);
+	});
+
+	it("with Search files off, the bar has no Kind button and + Filter no ext", () => {
+		const h = fakeHost();
+		const host: ModalHost = {
+			...h.host,
+			files: { ...(h.host.files as NonNullable<ModalHost["files"]>), on: () => false },
+			filters: {
+				values: () => [],
+				tags: () => [],
+				kinds: () => [],
+				exts: () => [["pdf", 2]],
+				keys: () => [["status", 4]],
+				scopes: () => [],
+				complete: () => null,
+				fix: () => null,
+				preview: () => [],
+			},
+		};
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		press(m, "f", ["Mod"]);
+		const labels = [...document.querySelectorAll<HTMLElement>(".jet-fb")].map((b) => b.textContent);
+		expect(labels).not.toContain("Kind");
+		[...document.querySelectorAll<HTMLElement>(".jet-fb")].find((b) => b.textContent === "Filter")?.click();
+		expect(Menu.last?.items.map((i) => i.title)).toEqual(["status · 4"]);
 	});
 });

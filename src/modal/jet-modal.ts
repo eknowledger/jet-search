@@ -38,7 +38,7 @@ import {
 	rowKey,
 	subRows,
 } from "../files/ui/layout";
-import type { Kind, KindWant } from "../files/ui/kinds";
+import type { Kind, KindRow } from "../files/ui/kinds";
 import type { OpenTabs } from "../tabs/watch";
 import { nothingTyped } from "../empty-box";
 import type { PinsHost } from "../pins/host-pins";
@@ -434,15 +434,13 @@ export type ModalHost = {
 	openTabs?(): OpenTabs | null;
 	/** Pins, lower ranks and the quick actions on the row under the pointer; absent: none, and no bar. */
 	pins?: PinsHost;
-	/** Files, while on: this window's layout and its switch, and the Kind menu's counts. */
+	/** Files: this window's layout and its switch, and whether Search files is on. */
 	files?: {
 		layout(): FilesLayout;
 		/** For this window and the next until Obsidian restarts; the setting stays the default. */
 		setLayout(l: FilesLayout): void;
-		/** The Kind menu: every file, then each kind, then notes, with counts. */
-		kinds(): Array<{ want: KindWant; label: string; count: number }>;
-		/** The extensions of the files the index takes, with how many files have each (`ext:`'s list). */
-		exts(): ReadonlyMap<string, number>;
+		/** Search files is on: the Kind menu and the files' own filters are offered. */
+		on(): boolean;
 		/**
 		 * A page's text from the index, a page's worth around the words, the search's words marked (the preview):
 		 * `terms`, the search's own, as its row's line was marked.
@@ -459,6 +457,13 @@ export type ModalHost = {
 		/** A property's values with their note counts, inside the scope and filters (most first). */
 		values(key: string, scope?: Where, filters?: readonly Filter[]): Array<[value: string, notes: number]>;
 		tags(scope?: Where, filters?: readonly Filter[]): Array<[tag: string, notes: number]>;
+		/**
+		 * The Kind menu and `kind:`'s list, inside the scope and filters (a kind filter aside: the one picked
+		 * replaces it): every file, then each kind, then notes. Empty while Search files is off.
+		 */
+		kinds?(scope?: Where, filters?: readonly Filter[]): KindRow[];
+		/** The extensions of the files kept inside the scope and filters (an `ext:` aside), most first: `ext:`'s list. */
+		exts?(scope?: Where, filters?: readonly Filter[]): Array<[ext: string, files: number]>;
 		/** Property keys your notes use, with their note counts. */
 		keys(): Array<[key: string, notes: number]>;
 		/** Every scope, for the bar's In menu. */
@@ -1711,10 +1716,14 @@ export class JetModal extends Modal {
 			b.addEventListener("mousedown", (e) => e.preventDefault());
 			b.addEventListener("click", () => click(b));
 		};
-		const menu = (el: HTMLElement, items: Array<[string, () => void]>): void => {
+		// A null item is a line between.
+		const menu = (el: HTMLElement, items: Array<[string, () => void] | null>): void => {
 			const m = new Menu();
-			if (!items.length) m.addItem((i) => i.setTitle("Nothing to pick here"));
-			for (const [title, run] of items) m.addItem((i) => i.setTitle(title).onClick(run));
+			if (!items.some(Boolean)) m.addItem((i) => i.setTitle("Nothing to pick here"));
+			for (const x of items) {
+				if (!x) m.addSeparator();
+				else m.addItem((i) => i.setTitle(x[0]).onClick(x[1]));
+			}
 			const r = el.getBoundingClientRect();
 			m.showAtPosition({ x: r.left, y: r.bottom + 4 });
 		};
@@ -1786,7 +1795,7 @@ export class JetModal extends Modal {
 		);
 		// Kind: every file, one kind, or notes (with Files on).
 		const fx = this.host.files;
-		if (fx)
+		if (fx?.on())
 			button(
 				"Kind",
 				"files",
@@ -1796,7 +1805,7 @@ export class JetModal extends Modal {
 					// Lit while its menu is open.
 					el.addClass("is-on");
 					(m as Menu & { onHide?: (f: () => void) => void }).onHide?.(() => this.drawBar());
-					const all = fx.kinds();
+					const all = f.kinds?.(scope, now) ?? [];
 					const on = now.find((x) => x.kind === "kind");
 					all.forEach((k, i) => {
 						// Files first, then each kind, then notes: a line between.
@@ -1815,20 +1824,21 @@ export class JetModal extends Modal {
 					m.showAtPosition({ x: r.left, y: r.bottom + 4 });
 				},
 			);
-		button("Filter", "plus", false, (el) =>
-			menu(
-				el,
-				f.keys().map(([k, n]) => [
-					`${k} · ${n}`,
-					() => {
-						// The key alone, for its value list: still open.
-						this.box.edit(adding(this.box.text, `${k}:`, true));
-						this.box.focus();
-						this.refresh();
-					},
-				]),
-			),
-		);
+		// The key alone, for its value list: still open.
+		const typeKey = (k: string): void => {
+			this.box.edit(adding(this.box.text, `${k}:`, true));
+			this.box.focus();
+			this.refresh();
+		};
+		button("Filter", "plus", false, (el) => {
+			const keys: Array<[string, () => void] | null> = f
+				.keys()
+				.map(([k, n]) => [`${k} · ${n}`, () => typeKey(k)]);
+			// With Files on, the files' own filter after your properties: an extension (Kind has its button).
+			const files = fx?.on() ? (f.exts?.(scope, now) ?? []).reduce((a, [, n]) => a + n, 0) : 0;
+			if (files) keys.push(...(keys.length ? [null] : []), [`ext · ${files}`, () => typeKey("ext")]);
+			menu(el, keys);
+		});
 		bar.createSpan({ cls: "jet-sp" });
 		if (now.length || on.length)
 			button("Clear", "x", false, () => {

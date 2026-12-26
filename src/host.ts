@@ -61,7 +61,7 @@ import type { FilesSearch } from "./files/ui/session";
 import type { FilesApi } from "./files/ui/api";
 import { undoNotice } from "./files/ui/undo";
 import { openWay } from "./files/ui/open";
-import { parseExt } from "./files/ui/kinds";
+import { extOf, type KindRow, kindRows, parseExt } from "./files/ui/kinds";
 import { fileLines, filteredView, listedView, missingView } from "./files/ui/explain-file";
 import type { View } from "./explain/view";
 import { chooseTab } from "./tabs/choose";
@@ -274,6 +274,8 @@ export class JetHost implements ModalHost {
 		return {
 			values: (key, scope, filters) => this.values(key, scope, filters),
 			tags: (scope, filters) => this.tagCounts(scope, filters),
+			kinds: (scope, filters) => this.kindCounts(scope, filters),
+			exts: (scope, filters) => this.extCounts(scope, filters),
 			keys: () =>
 				[...f.propertyKeys().values()]
 					.sort((x, y) => y.notes - x.notes)
@@ -320,7 +322,7 @@ export class JetHost implements ModalHost {
 		const { from, to, piece } = at;
 		let want = wantOf(piece, (k) => f.known(k));
 		// Without Search files, `kind:` and `ext:` are only a property of your notes, if one has that name.
-		if ((want?.kind === "kinds" || want?.kind === "exts") && !this.files) {
+		if ((want?.kind === "kinds" || want?.kind === "exts") && !this.filesApi?.on()) {
 			const key = piece.slice(0, piece.indexOf(":"));
 			want = f.known(key) ? { kind: "values", key, prefix: want.prefix } : null;
 		}
@@ -416,27 +418,30 @@ export class JetHost implements ModalHost {
 				return items.length ? { ...base, where: undefined, title: "Scopes", items } : null;
 			}
 			case "kinds": {
-				// As the Kind menu lists them, with Search files on: the kinds the vault has files of.
-				const kinds = this.files?.kinds();
-				if (!kinds) return null;
-				const items = kinds
-					.filter((k) => k.count > 0 && (starts(k.want, want.prefix) || starts(k.label, want.prefix)))
+				// As the Kind menu lists them: the kinds of the files (and notes) the scope and filters keep.
+				// A kind typed beside another keeps either: one already on is not offered again, nor a kind of file
+				// beside every file.
+				const on = new Set(filters?.flatMap((x) => (x.kind === "kind" ? [x.value] : [])));
+				const adds = (k: KindRow): boolean => !on.has(k.want) && (k.want === "note" || !on.has("files"));
+				const items = this.kindCounts(scope, filters)
+					.filter(
+						(k) => k.count > 0 && adds(k) && (starts(k.want, want.prefix) || starts(k.label, want.prefix)),
+					)
 					.map((k) => ({ label: k.label, count: k.count, insert: `kind:${k.want} ` }));
 				return items.length ? { ...base, title: "kinds", items } : null;
 			}
 			case "exts": {
-				const exts = this.files?.exts();
-				if (!exts) return null;
-				const items = [...exts]
-					.filter(([e]) => parseExt(e) === e && starts(e, want.prefix))
-					.sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))
+				const on = new Set(filters?.flatMap((x) => (x.kind === "ext" ? [x.value.toLowerCase()] : [])));
+				const items = this.extCounts(scope, filters)
+					.filter(([e]) => !on.has(e) && starts(e, want.prefix))
 					.slice(0, AC_ITEMS)
 					.map(([e, n]) => ({ label: e, count: n, insert: `ext:${e} ` }));
 				return items.length ? { ...base, title: "extensions", items } : null;
 			}
 			case "folders": {
+				// The folders of the notes and the files the scope and filters keep (`kind:image path:` lists the pictures').
 				const counts = new Map<string, number>();
-				for (const x of this.notesWithin(scope, filters)) {
+				for (const x of [...this.notesWithin(scope, filters), ...this.filesWithin(scope, filters)]) {
 					const parts = x.path.split("/").slice(0, -1);
 					for (let i = 1; i <= Math.min(2, parts.length); i++) {
 						const p = parts.slice(0, i).join("/");
@@ -473,6 +478,44 @@ export class JetHost implements ModalHost {
 		const w = this.within(scope, filters);
 		const all = this.app.vault.getMarkdownFiles();
 		return w ? all.filter((f) => w.has(f.path)) : all;
+	}
+
+	/**
+	 * The files the index takes that the scope and filters keep (none: Files is off, or they keep notes only),
+	 * from the vault's list: while a build is still reading, the list shows those it has read so far.
+	 */
+	private filesWithin(
+		scope?: Where,
+		filters: readonly Filter[] = [],
+	): ReadonlyArray<{ path: string; stat: { mtime: number; ctime: number } }> {
+		const keep = this.filesSearch?.keeper(filters, scope);
+		return keep ? (this.filesApi?.listable() ?? []).filter((x) => keep(x.path, x.stat)) : [];
+	}
+
+	/**
+	 * The Kind menu's rows inside the scope and filters (none with Files off). A kind filter is left aside:
+	 * the kind picked replaces it, so each row counts what picking it would list.
+	 */
+	private kindCounts(scope?: Where, filters: readonly Filter[] = []): KindRow[] {
+		if (!this.filesApi?.on()) return [];
+		const rest = filters.filter((x) => x.kind !== "kind");
+		return kindRows(
+			this.filesWithin(scope, rest).map((x) => x.path),
+			this.notesWithin(scope, rest).length,
+		);
+	}
+
+	/** The extensions of the files kept inside the scope and filters, most first (an `ext:` aside, as several keep any). */
+	private extCounts(scope?: Where, filters: readonly Filter[] = []): Array<[string, number]> {
+		const n = new Map<string, number>();
+		for (const x of this.filesWithin(
+			scope,
+			filters.filter((f) => f.kind !== "ext"),
+		)) {
+			const e = extOf(x.path);
+			if (parseExt(e) === e) n.set(e, (n.get(e) ?? 0) + 1);
+		}
+		return [...n].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
 	}
 
 	/** A property's values and their note counts (counted inside the scope and filters). */

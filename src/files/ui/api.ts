@@ -294,6 +294,8 @@ const LABEL: Readonly<Record<FamilyId, string>> = Object.fromEntries(FAMILIES.ma
 export type FilesApi = {
 	/** Files is on (its object exists). */
 	on(): boolean;
+	/** The vault's files the index takes: of the types it reads, outside the left-out folders (none while off). */
+	listable(): ReadonlyArray<{ path: string; stat: { mtime: number; ctime: number } }>;
 	/** The doc worker is running: a files answer can come in a few ms (a cold one never holds the notes). */
 	warm(): boolean;
 	/** Start the worker when the window opens. */
@@ -394,6 +396,10 @@ export class FilesUiApi implements FilesApi {
 
 	on(): boolean {
 		return this.d.files() !== null;
+	}
+
+	listable(): ReadonlyArray<{ path: string; stat: { mtime: number; ctime: number } }> {
+		return this.d.files()?.listable() ?? [];
 	}
 
 	warm(): boolean {

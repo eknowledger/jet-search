@@ -220,10 +220,21 @@ export class FilesSearch {
 	/** What this search lists: notes, and files when Files is on and the filters and scope allow them. */
 	lists(filters: readonly Filter[], scope?: Where): { notes: boolean; files: boolean } {
 		if (!this.d.api.on()) return { notes: true, files: false };
-		const w = wantsOf(filters, this.d.scopeFolders(scope), this.d.now(), whereAll(scope), 0, (ids) =>
+		const w = this.wants(filters, scope);
+		return { notes: w.notes, files: w.files };
+	}
+
+	/** What this search keeps of a file, by its filters and scope; null: it lists no file (or Files is off). */
+	keeper(filters: readonly Filter[], scope?: Where): Wants["keep"] | null {
+		if (!this.d.api.on()) return null;
+		const w = this.wants(filters, scope);
+		return w.files ? w.keep : null;
+	}
+
+	private wants(filters: readonly Filter[], scope?: Where): Wants {
+		return wantsOf(filters, this.d.scopeFolders(scope), this.d.now(), whereAll(scope), this.d.weekStart(), (ids) =>
 			this.foldersOf(ids),
 		);
-		return { notes: w.notes, files: w.files };
 	}
 
 	/** The window closed, or its box was emptied: nothing is drawn for it any more, nothing of it kept. */

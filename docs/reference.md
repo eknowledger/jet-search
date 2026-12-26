@@ -58,14 +58,14 @@ Shift Shift with nothing selected: your scopes, your last searches, and the note
 | # | Part | What it does |
 |---|---|---|
 | 1 | **A filter** | The chip *type* = *book*, in the text; × removes it, as Backspace twice and Ctrl / ⌘ + Backspace do. |
-| 2 | **The bar** | *Title only* (names alone), *In* (a scope, written as `in:Name`), *Type*, *Tags*, *Edited* (today, 7, 30, 90 days), *Filter* (any property), *Clear*. A lit button has a filter on; what it adds or takes away is written in the box. |
+| 2 | **The bar** | *Title only* (names alone), *In* (a scope, written as `in:Name`), *Type*, *Tags*, *Edited* (today, 7, 30, 90 days), *Kind* (with Files on), *Filter* (any property, and `ext` with Files on), *Clear*. A lit button has a filter on; what it adds or takes away is written in the box. |
 | 3 | **Filters on** | How many filters the list passed. |
 | 4 | **Why it is here** | The filter the note matched: *type = book*. |
 | 5 | **Its properties** | In the preview: the property the filter read. |
 
 ### Keys and values as you type
 
-`status:`: Jet lists the values your notes use for the key. With Files on, `kind:` lists the kinds of file, and `ext:` the extensions of the vault's files, each with its count.
+`status:`: Jet lists the values your notes use for the key. With Files on, `kind:` lists the kinds of file, and `ext:` the extensions of the files, each with its count. Every list counts inside the filters already on (`kind:image path:` lists the folders with pictures); `kind:` and `ext:` leave their own key's filters aside, as several keep what any of them keeps.
 
 ![Keys and values as you type](media/ref-autocomplete.webp)
 

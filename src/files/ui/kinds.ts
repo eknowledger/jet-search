@@ -154,6 +154,26 @@ export const KIND_LABEL: Readonly<Record<Kind, string>> = {
 	note: "Notes",
 };
 
+/** A row of the Kind menu (and of `kind:`'s list): what picking it keeps, its name and how many it holds. */
+export type KindRow = { want: KindWant; label: string; count: number };
+
+/** The Kind menu's rows for these files and this many notes: every file, then each kind, then notes. */
+export const kindRows = (paths: Iterable<string>, notes: number): KindRow[] => {
+	const n = new Map<Kind, number>();
+	let files = 0;
+	for (const p of paths) {
+		const k = kindOf(p);
+		if (k === "note") continue;
+		files++;
+		n.set(k, (n.get(k) ?? 0) + 1);
+	}
+	return [
+		{ want: "files", label: "Files", count: files },
+		...FILE_KINDS.map((k) => ({ want: k, label: KIND_LABEL[k], count: n.get(k) ?? 0 })),
+		{ want: "note", label: "Notes", count: notes },
+	];
+};
+
 /** A row's icon by kind (Lucide names, as Obsidian draws them). */
 export const KIND_ICON: Readonly<Record<Kind, string>> = {
 	pdf: "file-text",

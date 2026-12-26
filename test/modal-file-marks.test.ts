@@ -66,6 +66,7 @@ const setup = () => {
 		files: {
 			layout: () => "block",
 			setLayout: () => {},
+			on: () => true,
 			text: async (query: string, _p: string, _n: number, terms?: readonly string[]) => {
 				asked.push({ query, ...(terms ? { terms } : {}) });
 				return null;
