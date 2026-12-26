@@ -78,6 +78,15 @@ describe("What's new's window", () => {
 		expect(right).toMatch(/justify-content:\s*flex-end/);
 	});
 
+	it("lets a release's other changes run on into the second column, each change whole and its label with the first", () => {
+		// A group kept whole put a release with only fixes all in the first column, the second one empty.
+		expect(rule(".jet-wn-mg")).not.toMatch(/break-inside/);
+		expect(rule(".jet-wn-mit")).toMatch(/break-inside:\s*avoid/);
+		expect(rule(".jet-wn-mh")).toMatch(/break-after:\s*avoid/);
+		expect(rule(".jet-wn-more.is-one")).toMatch(/columns:\s*1/);
+		expect(rule(".jet-wn-more.is-one")).toMatch(/max-width:\s*80ch/);
+	});
+
 	it("colours each kind's label from the theme, so it reads in light and dark", () => {
 		for (const [k, c] of [
 			["new", "green"],
