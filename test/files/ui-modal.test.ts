@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
 import { type Entry, JetModal, type ModalHost, type OpenAt } from "../../src/modal/jet-modal";
 import { composeResults, fileItem, type FilesLayout } from "../../src/files/ui/layout";
@@ -118,6 +118,76 @@ describe("Files in the window", () => {
 		expect(selected()).toBe("page 7 of 12");
 		press(m, "Enter");
 		expect(h.opened).toEqual([["x.pdf", { page: 7 }]]);
+	});
+
+	it("with a file selected, the footer's Esc says what Esc does: it clears the search, or closes after a background open", () => {
+		const h = fakeHost();
+		h.state.files = [file("x.pdf")];
+		let said: string | undefined;
+		h.host.hints = (_t, st) => {
+			said = st?.file ? st.esc : said;
+			return [["↵", "Open"]];
+		};
+		h.host.background = () => true;
+		const m = new JetModal(new App() as never, h.host);
+		m.open();
+		typed(m, "tax");
+		press(m, "ArrowDown", ["Mod", "Shift"]);
+		expect(selected()).toBe("x");
+		expect(said).toBe("Clear");
+		press(m, "Enter", ["Mod", "Shift"]);
+		expect(said).toBe("Close");
+	});
+
+	it("the footer's Esc is what Esc then does: Clear empties the box, Close after a background open closes", () => {
+		const h = fakeHost();
+		h.state.files = [file("x.pdf")];
+		let said: string | undefined;
+		h.host.hints = (_t, st) => {
+			said = st?.esc;
+			return [["↵", "Open"]];
+		};
+		h.host.background = () => true;
+		const m = new JetModal(new App() as never, h.host);
+		const close = vi.spyOn(m, "close");
+		m.open();
+		typed(m, "tax");
+		press(m, "ArrowDown", ["Mod", "Shift"]);
+		expect(said).toBe("Clear");
+		press(m, "Escape");
+		expect(m.box.text).toBe("");
+		expect(close).not.toHaveBeenCalled();
+		typed(m, "tax");
+		press(m, "ArrowDown", ["Mod", "Shift"]);
+		press(m, "Enter", ["Mod", "Shift"]);
+		expect(said).toBe("Close");
+		press(m, "Escape");
+		expect(close).toHaveBeenCalled();
+	});
+
+	it("with help open and a file selected, the footer's Esc says Close help, and Esc closes help, the search kept", () => {
+		const h = fakeHost();
+		h.state.files = [file("x.pdf")];
+		let said: string | undefined;
+		h.host.hints = (_t, st) => {
+			said = st?.esc;
+			return [["↵", "Open"]];
+		};
+		const m = new JetModal(new App() as never, {
+			...h.host,
+			help: { property: () => "status", known: () => false, scopes: () => [], tip: () => true, tab: "words" },
+		});
+		m.open();
+		m.tapped("Control");
+		// Typing gives the keys back to the box, help still open.
+		typed(m, "tax");
+		press(m, "ArrowDown", ["Mod", "Shift"]);
+		expect(selected()).toBe("x");
+		expect(said).toBe("Close help");
+		press(m, "Escape");
+		expect(m.box.text).toBe("tax");
+		expect(said).toBe("Clear");
+		m.close();
 	});
 
 	it("keeps a row the list scrolls to clear of the Files line, which stays at the top", () => {

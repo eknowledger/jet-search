@@ -156,6 +156,10 @@ describe("the host's scopes", () => {
 		expect(host.hints("world", { chip: "Cobalt" }).map((h) => h[0])).not.toContain("⌫");
 		expect(host.hints("world", { chip: "Cobalt" })).toContainEqual(["⇧↵", "Create in Cobalt"]);
 		expect(host.hints("", { chip: "Cobalt" })).toContainEqual(["Esc", "Clear"]);
+		// What Esc does, as the window tells it: a result opened in the background makes it close.
+		expect(host.hints("", { chip: "Cobalt", esc: "Close" })).toContainEqual(["Esc", "Close"]);
+		expect(host.hints("", { esc: "Clear" })).toContainEqual(["Esc", "Clear"]);
+		expect(host.hints("", { esc: "Close" })).toContainEqual(["Esc", "Close"]);
 		expect(host.hints("world", { chip: "Cobalt", selected: true })[0]).toEqual([
 			"⌫",
 			"Remove Cobalt (it returns as text)",

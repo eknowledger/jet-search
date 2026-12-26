@@ -28,7 +28,7 @@ describe("typing a scope in the window", () => {
 		expect($(".jet-hscope")?.textContent).toBe("· in Atlas");
 		expect(line()).toContain("Only");
 		expect(line()).toContain("Atlas");
-		expect(hints.at(-1)).toEqual({ chip: "Atlas" });
+		expect(hints.at(-1)).toEqual({ chip: "Atlas", esc: "Clear" });
 		edit(m, "@amber studio grout");
 		expect(chips()).toEqual(["in Amber Studio"]);
 		expect(lastList(lists)).toMatchObject({ text: "grout", where: "amber-studio" });

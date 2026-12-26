@@ -1451,7 +1451,7 @@ export class JetHost implements ModalHost {
 				...(state.files
 					? [[k("filesLayout"), state.files === "list" ? "Own block" : "One list"] as [string, string]]
 					: []),
-				["Esc", "Close"],
+				["Esc", state.esc ?? "Close"],
 			];
 		// A note selected while files are listed: the jump key, second.
 		if (state.files && text.trim())
@@ -1504,7 +1504,7 @@ export class JetHost implements ModalHost {
 				: [
 						[k("open"), open],
 						["↑↓", "Choose"],
-						["Esc", "Clear"],
+						["Esc", state.esc ?? "Clear"],
 					];
 		if (state.suggest)
 			return [
@@ -1526,8 +1526,8 @@ export class JetHost implements ModalHost {
 					[k("open"), open],
 					["↑↓", "Choose"],
 					[k("copyLink"), "Copy link"],
-					// With filters on, the first Esc clears them.
-					["Esc", state.filters ? "Clear" : "Close"],
+					// What Esc does, as the window decides: clears the filters in the box, closes help, or closes.
+					["Esc", state.esc ?? "Close"],
 				];
 	}
 
