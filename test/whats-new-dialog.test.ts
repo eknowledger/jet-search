@@ -578,6 +578,16 @@ describe("What's new: a narrow window", () => {
 		observed.forEach((f) => f(800));
 		expect(el.hasClass("is-narrow")).toBe(false);
 	});
+
+	it("is marked tight under 760 px, where Previous and Next have no room for their names, and narrow is tight too", () => {
+		const { el } = open();
+		observed.forEach((f) => f(700));
+		expect([el.hasClass("is-tight"), el.hasClass("is-narrow")]).toEqual([true, false]);
+		observed.forEach((f) => f(400));
+		expect([el.hasClass("is-tight"), el.hasClass("is-narrow")]).toEqual([true, true]);
+		observed.forEach((f) => f(800));
+		expect([el.hasClass("is-tight"), el.hasClass("is-narrow")]).toEqual([false, false]);
+	});
 });
 
 describe("the window's footer and hover", () => {

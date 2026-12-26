@@ -4416,10 +4416,11 @@ table.jet-set-keys {
 	gap: 6px;
 	align-items: center;
 }
-/* Three parts, the middle one centred in the window whatever the sides hold. */
+/* Three parts, the middle one centred while the window has room for all three. The sides never get less than
+   their buttons need: when room runs short, Previous and Next give it up and cut their names with "…". */
 .jet-wn-foot {
 	display: grid;
-	grid-template-columns: 1fr auto 1fr;
+	grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
 	gap: 8px;
 	align-items: center;
 	padding: 10px 16px;
@@ -4914,9 +4915,7 @@ table.jet-set-keys {
 .jet-wn.is-narrow .jet-wn-keys,
 .jet-wn.is-narrow .jet-wn-full,
 .jet-wn.is-narrow .jet-wn-tile,
-.jet-wn.is-narrow .jet-wn-ml,
-.jet-wn.is-narrow .jet-wn-nn,
-.jet-wn.is-narrow .jet-wn-nv {
+.jet-wn.is-narrow .jet-wn-ml {
 	display: none;
 }
 .jet-wn.is-narrow .jet-wn-title {
@@ -4931,11 +4930,21 @@ table.jet-set-keys {
 .jet-wn.is-narrow .jet-wn-lh {
 	padding-left: 32px;
 }
+/* Under 760 px the footer has no room for Previous's and Next's names: they keep their arrows (their labels still
+   name the page), and the option wraps before the middle is squeezed. A narrow window is tight too. */
+.jet-wn.is-tight .jet-wn-nn,
+.jet-wn.is-tight .jet-wn-nv {
+	display: none;
+}
+.jet-wn.is-tight .jet-wn-foot {
+	grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+}
 .jet-wn.is-narrow .jet-wn-foot {
+	grid-template-columns: 1fr auto 1fr;
 	padding: 10px 12px;
 }
 /* The footer's left part is narrow there: the option wraps rather than running under Previous. */
-.jet-wn.is-narrow button.jet-wn-tell {
+.jet-wn.is-tight button.jet-wn-tell {
 	height: auto;
 	white-space: normal;
 	text-align: left;

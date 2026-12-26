@@ -16,6 +16,8 @@ const BLOB = "https://github.com/eknowledger/jet-search/blob/main";
 
 /** Under this width the buttons keep their icons only and the map takes the whole window. */
 const NARROW = 560;
+/** Under this width the footer has no room for Previous's and Next's names: they keep their arrows. */
+const TIGHT = 760;
 
 export type WhatsNewHost = {
 	/** Open a web page in the browser. */
@@ -247,7 +249,9 @@ export class WhatsNewModal extends Modal {
 		this.pane.focus();
 		this.observer = new ResizeObserver((entries) => {
 			const w = entries[0]?.contentRect.width;
-			if (w !== undefined) el.toggleClass("is-narrow", w < NARROW);
+			if (w === undefined) return;
+			el.toggleClass("is-narrow", w < NARROW);
+			el.toggleClass("is-tight", w < TIGHT);
 		});
 		this.observer.observe(el);
 	}
