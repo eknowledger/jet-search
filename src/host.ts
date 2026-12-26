@@ -39,7 +39,7 @@ import { type ReaderContext, readerContext, readSearch } from "./query/read";
 import { termOf } from "./query/readout";
 import type { ScopeName } from "./query/scopes";
 import type { FilterSets } from "./filters/sets";
-import { hasWords, narrows, wireChips } from "./filters/either";
+import { hasWords, narrows, oneKindEach, wireChips } from "./filters/either";
 import type { Rule, Scope } from "./scopes/model";
 import { clusterStart } from "./excerpt/chars";
 import { createTarget } from "./scopes/create";
@@ -462,7 +462,7 @@ export class JetHost implements ModalHost {
 			sets.push(notesIn(scope, (id) => a.membersOf(id)));
 		}
 		// An either-or chip with a word keeps notes the index finds: it narrows nothing here.
-		for (const x of filters)
+		for (const x of oneKindEach(filters))
 			if (x.kind !== "title" && narrows(x) && this.filterSets) sets.push(this.filterSets.notes(x));
 		if (!sets.length) return null;
 		const [first, ...rest] = sets;

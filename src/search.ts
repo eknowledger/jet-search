@@ -9,7 +9,7 @@ import { Cancelled, type Feeder } from "./index/feeder";
 import { yieldTask } from "./index/slice";
 import { age, crumb, titleOf } from "./modal/format";
 import { choiceFilters, choiceWords, FILTERED_LIST, type Filter, filterLabel, filterText } from "./filters/filter";
-import { chipWords, type EitherChip, hasWords, narrows, wireChips } from "./filters/either";
+import { chipWords, type EitherChip, hasWords, narrows, oneKindEach, wireChips } from "./filters/either";
 import type { Entry, Sort } from "./modal/jet-modal";
 import { type MetaField, type MetaHit, MetaIndex, type MetaNote } from "./tier0/meta";
 import { type NameHit, NameIndex } from "./tier0/names";
@@ -247,7 +247,7 @@ export class Search {
 		// of filters only narrows as they do; one with a word goes to the index beside the text.
 		const chips = filters.filter((f): f is EitherChip => f.kind === "either");
 		const worded = chips.filter(hasWords);
-		const sets = filters.filter((f) => f.kind !== "title" && narrows(f));
+		const sets = oneKindEach(filters).filter((f) => f.kind !== "title" && narrows(f));
 		// Search by meaning reads a chip's words as plain text.
 		const said = worded.length ? `${chipWords(worded)} ${text}`.trim() : text;
 		const titleOnly = filters.some((f) => f.kind === "title");
