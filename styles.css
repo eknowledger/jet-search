@@ -4357,9 +4357,9 @@ table.jet-set-keys {
 	font-size: 13px;
 	color: var(--text-muted);
 }
-/* A release's other changes, on its last page: New, Changed, Fixed in two columns. A group runs on into the second
-   column, so a release with only fixes fills both; a change is never cut in two, and a label stays with its first
-   change. A lone change takes one column, as wide as a page's text. */
+/* A release's other changes, on its last page: each kind's label across the page, its changes under it in two
+   columns, so both columns start level. A change is never cut in two. A lone change takes one column, as wide as a
+   page's text. */
 .jet-wn-more {
 	columns: 2;
 	column-gap: 36px;
@@ -4369,12 +4369,13 @@ table.jet-set-keys {
 	columns: 1;
 	max-width: 80ch;
 }
-.jet-wn-mg {
-	margin: 0 0 18px;
-}
 .jet-wn-mh {
 	margin: 0 0 8px;
-	break-after: avoid;
+	column-span: all;
+}
+/* On the label, not under the group: a column's bottom margin is dropped where the next label begins. */
+.jet-wn-mg + .jet-wn-mg > .jet-wn-mh {
+	margin-top: 20px;
 }
 .jet-wn-mu {
 	margin: 0;

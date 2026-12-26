@@ -78,11 +78,13 @@ describe("What's new's window", () => {
 		expect(right).toMatch(/justify-content:\s*flex-end/);
 	});
 
-	it("lets a release's other changes run on into the second column, each change whole and its label with the first", () => {
+	it("lays a release's other changes out under each kind's label across the page, both columns starting level", () => {
+		// A label inside the columns put the second column's first change level with Fixed, not with the first change.
+		expect(rule(".jet-wn-mh")).toMatch(/column-span:\s*all/);
+		expect(rule(".jet-wn-mg + .jet-wn-mg > .jet-wn-mh")).toMatch(/margin-top:\s*20px/);
 		// A group kept whole put a release with only fixes all in the first column, the second one empty.
 		expect(rule(".jet-wn-mg")).not.toMatch(/break-inside/);
 		expect(rule(".jet-wn-mit")).toMatch(/break-inside:\s*avoid/);
-		expect(rule(".jet-wn-mh")).toMatch(/break-after:\s*avoid/);
 		expect(rule(".jet-wn-more.is-one")).toMatch(/columns:\s*1/);
 		expect(rule(".jet-wn-more.is-one")).toMatch(/max-width:\s*80ch/);
 	});
