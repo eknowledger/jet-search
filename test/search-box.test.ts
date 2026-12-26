@@ -262,6 +262,12 @@ describe("the search box", () => {
 		expect(box.active).toBe("jet-row-0");
 		expect(box.view.contentDOM.getAttribute("aria-activedescendant")).toBe("jet-row-0");
 		expect(heard).toEqual([]);
+		// The editor's own attributes change and its text is written: the row stays named.
+		box.placeholder = "Search in Cobalt…";
+		box.setControls("jet-list jet-wn-offers");
+		box.setText("kitchen tiles");
+		typeIn(box, "s");
+		expect(box.view.contentDOM.getAttribute("aria-activedescendant")).toBe("jet-row-0");
 	});
 
 	it("keeps naming its row when it is made again in a pop-out's document", () => {
