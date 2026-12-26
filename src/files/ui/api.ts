@@ -12,6 +12,7 @@ import type { FileRow } from "../worker/store";
 import type { DocExcerpt, DocListReply, DocQueryReply, DocStats, ListFilesAsk } from "../worker/protocol";
 import { FILE_LIMITS, HARD_MAX_FILE_BYTES, HARD_MAX_FILE_MB, MB, readCost } from "../pool/budget";
 import { memoryTime } from "../pool/estimate";
+import { IMAGE_EXTENSIONS } from "../readers/exts";
 import { extOf, kindOf } from "./kinds";
 import { FAMILIES, type FamilyId, familyOf, wantedExt } from "./families";
 import type { IndexPhase } from "./layout";
@@ -551,13 +552,19 @@ export class FilesUiApi implements FilesApi {
 	async skipped(): Promise<SkippedFile[]> {
 		const f = this.d.files();
 		if (!f) return [];
-		return (await f.skipped()).map((r) => ({
-			path: r.path,
-			size: r.size,
-			mtime: r.mtime,
-			reason: reasonOf(r.reason),
-			code: r.reason,
-		}));
+		// With scan and image search off a picture is found by its name and kind, as meant: not a skipped file.
+		const ocr = this.d.settings().filesOcr;
+		const meant = (r: { path: string; reason: string }): boolean =>
+			!ocr && r.reason === "ocr-needed" && IMAGE_EXTENSIONS.has(extOf(r.path));
+		return (await f.skipped())
+			.filter((r) => !meant(r))
+			.map((r) => ({
+				path: r.path,
+				size: r.size,
+				mtime: r.mtime,
+				reason: reasonOf(r.reason),
+				code: r.reason,
+			}));
 	}
 
 	async fileState(

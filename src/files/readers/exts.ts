@@ -176,8 +176,8 @@ export const LEGACY_EXTENSIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Pictures whose text OCR reads (the formats the OCR worker can decode). Listed only while "Search text in
- * scans and images" is on: they come into the files index as one unit each, read by OCR, not by a reader.
+ * Pictures whose text OCR reads (the formats the OCR worker can decode). Always in the files index, found by
+ * name and kind, as one unit each; their text only once OCR reads it, with "Search text in scans and images" on.
  */
 export const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set([
 	"png",
