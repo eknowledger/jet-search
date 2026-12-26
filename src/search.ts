@@ -10,7 +10,7 @@ import { yieldTask } from "./index/slice";
 import { age, crumb, titleOf } from "./modal/format";
 import { choiceFilters, choiceWords, FILTERED_LIST, type Filter, filterLabel, filterText } from "./filters/filter";
 import { chipWords, type EitherChip, hasWords, narrows, oneKindEach, wireChips } from "./filters/either";
-import type { Entry, Sort } from "./modal/jet-modal";
+import type { Entry, Paint, Sort } from "./modal/jet-modal";
 import { type MetaField, type MetaHit, MetaIndex, type MetaNote } from "./tier0/meta";
 import { type NameHit, NameIndex } from "./tier0/names";
 import type { SearchedNotes } from "./index/searched";
@@ -179,7 +179,7 @@ export class Search {
 	/** The open modal's current text and painter, to re-run when the index changes. */
 	private current: {
 		text: string;
-		paint: (entries: Entry[], status?: string) => void;
+		paint: Paint;
 		scope?: Where;
 		filters?: readonly Filter[];
 		meaning?: { on: boolean; offered: boolean; both?: boolean };
@@ -234,7 +234,7 @@ export class Search {
 	 */
 	list(
 		text: string,
-		paint: (entries: Entry[], status?: string) => void,
+		paint: Paint,
 		scope?: Where,
 		filters: readonly Filter[] = [],
 		meaning?: { on: boolean; offered: boolean; both?: boolean },
@@ -340,8 +340,8 @@ export class Search {
 		if (meaning?.on && !titleOnly && this.data().settings.answers && isQuestion(text)) {
 			const show = paint;
 			let answered = false;
-			paint = (e, st) => {
-				if (!answered) show(e, st);
+			paint = (e, st, more) => {
+				if (!answered) show(e, st, more);
 			};
 			this.answers(text, show, () => (answered = true), scope, narrowed, now);
 		}
@@ -353,12 +353,16 @@ export class Search {
 			let m: Entry[] = [];
 			let ws = "";
 			let ms = "";
-			const draw = (): void => paint([...w, ...m], ws || ms);
+			// Each list is still to come until its search answers.
+			let wMore = true;
+			let mMore = true;
+			const draw = (): void => paint([...w, ...m], ws || ms, wMore || mMore);
 			this.byMeaning(
 				text,
-				(e, st) => {
+				(e, st, more) => {
 					m = e.filter((x) => x.type === "item");
 					ms = st ?? "";
+					mMore = !!more;
 					draw();
 				},
 				scope,
@@ -366,9 +370,10 @@ export class Search {
 				now,
 				said,
 			);
-			out = (e, st) => {
+			out = (e, st, more) => {
 				w = e;
 				ws = st ?? "";
+				wMore = !!more;
 				draw();
 			};
 		} else if (meaning?.on && !titleOnly) {
@@ -378,15 +383,29 @@ export class Search {
 			else this.byMeaning(text, paint, scope, narrowed, now, said);
 			return;
 		}
+		// Whether this search has answered (a paint with nothing more to come): a failure after that leaves the answer.
+		let answered = false;
+		const say = out;
+		out = (e, st, more) => {
+			if (!more) answered = true;
+			say(e, st, more);
+		};
+		/** The search ends here with the names it found, said so, unless it has answered or a newer one runs. */
+		const end = (st: string): void => {
+			if (!answered && this.current === cur) out(this.compose(tier0, null, now, new Map(), meta), st);
+		};
 		const words = this.compose(tier0, null, now, new Map(), meta);
-		// Nothing yet from the names: the full text is on its way, said so.
+		// Nothing yet from the names: the full text is on its way, said so. Title only searches the names alone: they
+		// are its answer, unless a scope that holds no note is said so after them.
+		const nothing = titleOnly && empty && !words.length;
 		out(
 			meaning?.offered ? this.offerMeaning(words) : words,
 			this.status() || (words.length || titleOnly ? "" : "Searching…"),
+			!titleOnly || nothing,
 		);
 		if (titleOnly) {
 			// Names alone, and none in a scope that holds no note: said so, with no count (it counts the words).
-			if (empty && !words.length) this.nothingIn(text, out, { scope, chips, either: wire, count: false });
+			if (nothing) this.nothingIn(text, out, { scope, chips, either: wire, count: false });
 			return;
 		}
 		void (async () => {
@@ -398,10 +417,11 @@ export class Search {
 			try {
 				await this.feeder.ensure();
 			} catch (e) {
-				// Cleared or rebuilt meanwhile: names stay; the next key searches the new index.
-				if (e instanceof Cancelled) return;
-				fail("index.open", "Jet Search: the index could not be opened", e);
-				out(this.compose(tier0, null, now, new Map(), meta), "Full text unavailable (see console)");
+				const cleared = e instanceof Cancelled;
+				if (!cleared) fail("index.open", "Jet Search: the index could not be opened", e);
+				// Cleared or rebuilt meanwhile, the names found are this search's answer (the next key searches the new
+				// index); else they are, said so.
+				end(cleared ? this.status() : "Full text unavailable (see console)");
 				return;
 			}
 			const t1 = performance.now();
@@ -498,7 +518,11 @@ export class Search {
 			if (excerpts.size) out(offer(this.compose(tier0, reply, now, excerpts, meta)), this.status());
 			const t4 = performance.now();
 			recorder.add(flags, chars, words, hits, t4 - t0, t1 - t0, reply.ms, t2 - t1 - reply.ms, t3 - t2, t4 - t3);
-		})().catch((e: unknown) => fail("search.words", "Jet Search: search failed", e));
+		})().catch((e: unknown) => {
+			fail("search.words", "Jet Search: search failed", e);
+			// Said, as when the index cannot open: the names are this search's answer, not one still at work.
+			end("Full text unavailable (see console)");
+		});
 	}
 
 	/**
@@ -590,7 +614,7 @@ export class Search {
 	 */
 	private byMeaning(
 		text: string,
-		paint: (entries: Entry[], status?: string) => void,
+		paint: Paint,
 		scope: Where | undefined,
 		narrowed: Set<string> | null,
 		now: number,
@@ -598,7 +622,19 @@ export class Search {
 		said = text,
 	): void {
 		const head = (n: number): Entry => ({ type: "header", label: "By meaning", count: n, mode: "meaning" });
-		paint([head(0)], this.status() || "Searching by meaning…");
+		const cur = this.current;
+		// Whether this search has answered (a paint with nothing more to come): a failure after that leaves the answer.
+		let answered = false;
+		const say = paint;
+		paint = (e, st, more) => {
+			if (!more) answered = true;
+			say(e, st, more);
+		};
+		/** The search ends here, said so, unless it has answered or a newer one runs. */
+		const end = (st: string): void => {
+			if (!answered && this.current === cur) paint([head(0)], st);
+		};
+		paint([head(0)], this.status() || "Searching by meaning…", true);
 		void (async () => {
 			const t0 = performance.now();
 			const cold = !this.client.running;
@@ -606,7 +642,10 @@ export class Search {
 			try {
 				await this.feeder.ensure();
 			} catch (e) {
-				if (!(e instanceof Cancelled)) fail("index.open", "Jet Search: the index could not be opened", e);
+				const cleared = e instanceof Cancelled;
+				if (!cleared) fail("index.open", "Jet Search: the index could not be opened", e);
+				// Ended, as by words: cleared or rebuilt meanwhile (the next key searches the new index), or said so.
+				end(cleared ? this.status() : "Search by meaning unavailable (see console)");
 				return;
 			}
 			// The first question of the session loads the model; vectors follow in the background.
@@ -685,7 +724,11 @@ export class Search {
 			if (this.current?.text === text) paint(rows(ex), this.status());
 			const t4 = performance.now();
 			recorder.add(flags, chars, nWords, hits, t4 - t0, t1 - t0, r.ms, t2 - t1 - r.ms, t3 - t2, t4 - t3);
-		})().catch((e: unknown) => fail("search.meaning", "Jet Search: search by meaning failed", e));
+		})().catch((e: unknown) => {
+			fail("search.meaning", "Jet Search: search by meaning failed", e);
+			// Said, as when the index cannot open: this search's answer, not one still at work.
+			end("Search by meaning unavailable (see console)");
+		});
 	}
 
 	/**
@@ -695,7 +738,7 @@ export class Search {
 	 */
 	private answers(
 		text: string,
-		paint: (entries: Entry[], status?: string) => void,
+		paint: Paint,
 		done: () => void,
 		scope: Where | undefined,
 		narrowed: Set<string> | null,
@@ -1049,12 +1092,17 @@ export class Search {
 	}
 
 	/** The recovery screen alone, painted when it is ready (nothing was searched first: Title only, by meaning). */
-	private nothingIn(text: string, paint: (entries: Entry[], status?: string) => void, o: Recovery): void {
+	private nothingIn(text: string, paint: Paint, o: Recovery): void {
+		const cur = this.current;
 		void this.recovery(text, { ...o, empty: true }).then(
 			(e) => {
 				if (e.length) paint(e, this.status());
 			},
-			(e: unknown) => fail("search.recovery", "Jet Search: what to try instead could not be found", e),
+			(e: unknown) => {
+				fail("search.recovery", "Jet Search: what to try instead could not be found", e);
+				// The search still ends, with nothing found: it is not one still at work.
+				if (this.current === cur) paint([], this.status());
+			},
 		);
 	}
 

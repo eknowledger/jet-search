@@ -20,6 +20,7 @@ import { age, crumb, titleOf } from "./modal/format";
 import {
 	type Completion,
 	type Entry,
+	type Paint,
 	type NoteAction,
 	type HintState,
 	type ModalHost,
@@ -998,7 +999,7 @@ export class JetHost implements ModalHost {
 
 	list(
 		text: string,
-		paint: (entries: Entry[], status?: string) => void,
+		paint: Paint,
 		scope?: Where,
 		filters: readonly Filter[] = [],
 		meaning?: { on: boolean; offered: boolean; both?: boolean },
@@ -1046,7 +1047,14 @@ export class JetHost implements ModalHost {
 			return;
 		}
 		const hint = this.filesHintEntry();
-		this.search().list(text, hint ? (e, st) => paint([...e, hint], st) : paint, scope, filters, meaning, order);
+		this.search().list(
+			text,
+			hint ? (e, st, more) => paint([...e, hint], st, more) : paint,
+			scope,
+			filters,
+			meaning,
+			order,
+		);
 	}
 
 	/** The window has nothing to search yet (a filter being typed alone): the last search is let go. */
