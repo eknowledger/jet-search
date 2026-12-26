@@ -3451,7 +3451,8 @@ table.jet-set-keys {
 	font-weight: 500;
 }
 .jet-modal .fx-strip.is-busy .fx-n { color: var(--text-muted); font-weight: 400; }
-.jet-modal .fx-strip.is-quiet { background: transparent; }
+/* None found: quiet, in the window's own background, never transparent: the rows scrolled under the line would show. */
+.jet-modal .fx-strip.is-quiet { background: var(--background-primary); }
 /* The layout switch on the line: Jet's own segmented control (Words, Meaning, Both), smaller. */
 .jet-modal .fx-strip .jet-seg { margin: 0 0 0 6px; font-size: 11px; flex: none; }
 .jet-modal .fx-strip .jet-segb { padding: 0 9px; line-height: 19px; }
