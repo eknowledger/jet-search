@@ -20,6 +20,7 @@ import type {
 	DocFileState,
 	DocHitOut,
 	DocItem,
+	DocListReply,
 	DocQueryReply,
 	DocStats,
 	OcrCommit,
@@ -35,6 +36,9 @@ import { MeaningRoute } from "../meaning/route";
 import { chunkOf, chunkStarts, packChunk, type StoredUnit, textChunks, unpackText } from "./textstore";
 import { timers, wait } from "./timers";
 import { Ranks, type RankLists } from "../../pins/ranks";
+import type { Sort } from "../../modal/jet-modal";
+import type { FileKeep } from "../keep";
+import { type Listable, listFiles } from "./list";
 
 /**
  * The doc worker's logic, without the Worker object (tests drive it directly): the files table and
@@ -273,6 +277,8 @@ export class DocRouter {
 	/** Pause: no new file starts. */
 	private paused = false;
 	private updatedAt: number | null = null;
+	/** Moves on when rows are written with no read to follow (`unread`): what a list finds changed (`stats().listed`). */
+	private listed = 0;
 	/** Find files by meaning (nothing while it is off). */
 	readonly meaning: MeaningRoute;
 
@@ -531,6 +537,7 @@ export class DocRouter {
 			path: item.path,
 			size: item.size,
 			mtime: item.mtime,
+			...(item.ctime === undefined ? {} : { ctime: item.ctime }),
 			state: "queued",
 			attempts: 0,
 			signature: "",
@@ -553,9 +560,13 @@ export class DocRouter {
 				put.push(r);
 				continue;
 			}
+			// A new creation time alone (a file copied back, an index from before it was kept) is not a change to read.
+			const born = it.ctime !== undefined && row.ctime !== it.ctime;
+			if (born) row.ctime = it.ctime;
 			if (row.size === it.size && row.mtime === it.mtime) {
 				// Unchanged; one that was waiting for its address can go now.
 				if (row.state === "queued") this.queue = null;
+				if (born) put.push(row);
 				continue;
 			}
 			row.size = it.size;
@@ -569,14 +580,37 @@ export class DocRouter {
 		this.queue = null;
 	}
 
-	/** `upsert` and the rows written, in steps with a turn between them for the queries waiting. */
+	/**
+	 * `upsert` and the rows written, in steps with a turn between them for the queries waiting. Rows written are
+	 * news to the window: a list it asked for may find other files now, or order them otherwise, even when nothing
+	 * is read again (a creation time alone).
+	 */
 	private async record(items: readonly DocItem[]): Promise<void> {
+		let moved = false;
 		for (let i = 0; i < items.length; i += UPSERT_STEP) {
 			if (i) await this.pace();
 			const put: FileRow[] = [];
 			this.upsert(items.slice(i, i + UPSERT_STEP), put);
-			if (put.length) await this.d.store.putFiles(put);
+			if (!put.length) continue;
+			await this.d.store.putFiles(put);
+			moved ||= this.unread(put);
 		}
+		if (moved) this.listedMoved();
+	}
+
+	/**
+	 * Whether rows written change what a list finds with no read to follow: a file queued is news when its read
+	 * commits (or when the build it starts begins), one that is not (a creation time alone, a rename of a file
+	 * found by its name only) is news now.
+	 */
+	private unread(rows: readonly FileRow[]): boolean {
+		return rows.some((r) => r.state !== "queued");
+	}
+
+	/** The files a list finds, or their times, changed: `stats().listed` moves on, and the window hears of it. */
+	private listedMoved(): void {
+		this.listed++;
+		this.d.onProgress?.();
 	}
 
 	/** A slice of the catch-up: the vault's files (enabled kinds) in batches; `done` ends it, and files not seen are gone. */
@@ -630,7 +664,9 @@ export class DocRouter {
 					const put: FileRow[] = [];
 					if (!row) {
 						this.upsert([to], put);
+						if (!put.length) return;
 						await this.d.store.putFiles(put);
+						if (this.unread(put)) this.listedMoved();
 						return;
 					}
 					const other = this.byPath.get(to.path);
@@ -642,12 +678,14 @@ export class DocRouter {
 					if (to.url) this.urls.set(to.path, to.url);
 					row.size = to.size;
 					row.mtime = to.mtime;
+					if (to.ctime !== undefined) row.ctime = to.ctime;
 					if (row.state === "failed" || row.state === "skipped")
 						this.names.set(row.id, docInput(statOf(row), null));
 					else row.state = "queued";
 					row.attempts = 0;
 					this.queue = null;
 					await this.d.store.putFiles([row]);
+					if (this.unread([row])) this.listedMoved();
 				}),
 			)
 			.then(() => {
@@ -1315,6 +1353,30 @@ export class DocRouter {
 		return { ...r, hits };
 	}
 
+	/**
+	 * A search with no word (filters alone): of the files a search could find, its name searchable or its text
+	 * read, the first `limit` the window's filters keep, in its order, the pinned first and the lowered last
+	 * as a query ranks them (`normal`, `plain`), and how many it keeps (`listFiles`).
+	 */
+	list(opts: { keep: FileKeep; order: Sort; limit: number; normal?: readonly string[]; plain?: true }): DocListReply {
+		const t = this.d.now();
+		const ranks = opts.plain ? null : (this.ranks?.without(opts.normal ?? []) ?? null);
+		const { engine, rows } = this;
+		const listable = function* (): Generator<Listable> {
+			for (const id of engine.fileIds()) {
+				const row = rows.get(id);
+				if (row) yield { path: row.path, mtime: row.mtime, ctime: row.ctime, pages: engine.pagesOf(id) };
+			}
+		};
+		const r = listFiles(listable(), {
+			keep: opts.keep,
+			order: opts.order,
+			limit: opts.limit,
+			...(ranks ? { group: (p: string) => ranks.group(p) } : {}),
+		});
+		return { ...r, ms: this.d.now() - t, listed: this.listed };
+	}
+
 	/** When the last query came, and whether a check for rest is due. */
 	private lastQuery = 0;
 	private restDue = false;
@@ -1485,6 +1547,7 @@ export class DocRouter {
 			pool: this.pool.stats(),
 			paused: this.paused,
 			updatedAt: this.updatedAt,
+			listed: this.listed,
 			...(this.meaning.on ? { meaning: this.meaning.stats() } : {}),
 		};
 		const ocr = { pages: 0, images: 0, done: 0 };

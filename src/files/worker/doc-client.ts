@@ -8,9 +8,11 @@ import type {
 	DocConfig,
 	DocExcerpt,
 	DocFileState,
+	DocListReply,
 	DocQueryReply,
 	DocReply,
 	DocRequest,
+	ListFilesAsk,
 	DocStats,
 	SkippedFile,
 } from "./protocol";
@@ -28,6 +30,7 @@ type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
  *   query(text, {limit, kinds})   hits, or null when a newer query was asked meanwhile. A hit has `pages`
  *                                 (M) and its best `units` (n = page, slide, window; 0 = name). A query
  *                                 also pauses the pool: no new file starts while typing.
+ *   list({keep, order, limit})    filters with no word: the first files they keep, in the order, and the total
  *   excerpts(text, items, terms)  one line per {path, n}: label ("page 37"), n, of (M), text, marks.
  *                                 Pass the query reply's `terms` (saves a second query). With a `width`
  *                                 (the preview), a PDF's page gives the lines of it that hold the words.
@@ -108,6 +111,11 @@ export class DocClient {
 			...(opts.plain ? { plain: true as const } : {}),
 		});
 		return r.stale || r.seq !== this.seq ? null : r;
+	}
+
+	/** Filters alone, no word: the first files the window's filters keep, in its order, and how many they keep. */
+	list(ask: ListFilesAsk): Promise<DocListReply> {
+		return this.call({ op: "docs:list", ...ask });
 	}
 
 	excerpts(

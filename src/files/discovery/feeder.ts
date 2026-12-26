@@ -14,7 +14,7 @@ export const SETTLE_MS = 1500;
 const SLICE_MS = 8;
 const BATCH = 2000;
 
-export type FileLike = { path: string; extension: string; stat: { size: number; mtime: number } };
+export type FileLike = { path: string; extension: string; stat: { size: number; mtime: number; ctime?: number } };
 
 export type DiscoveryHost = {
 	/** Every file of the vault (no I/O: Obsidian's own list). */
@@ -114,7 +114,8 @@ export class DocFeeder {
 	}
 
 	private item(f: FileLike): DocItem {
-		return { path: f.path, size: f.stat.size, mtime: f.stat.mtime, url: this.host.url(f.path) };
+		const ctime = f.stat.ctime === undefined ? {} : { ctime: f.stat.ctime };
+		return { path: f.path, size: f.stat.size, mtime: f.stat.mtime, ...ctime, url: this.host.url(f.path) };
 	}
 
 	/** Send the paths that settled; one whose stat moved since the wait began waits again. */

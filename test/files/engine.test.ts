@@ -567,6 +567,20 @@ describe("files engine updates", () => {
 		expect(answers(l)).toEqual(answers(ref));
 	});
 
+	it("lists every live file once, with no word: one added again is there once, a deleted one is not", () => {
+		const e = new DocEngine();
+		e.add(files.slice(0, 15));
+		e.add(files.slice(15));
+		e.add([input(101, ["kiosk walnut replaced"])]);
+		e.delete(102);
+		const live = files.map((f) => f.fileId).filter((id) => id !== 102);
+		expect([...e.fileIds()].sort((a, b) => a - b)).toEqual(live.sort((a, b) => a - b));
+		e.merge(true);
+		const l = new DocEngine();
+		l.load(e.save());
+		expect([...l.fileIds()].sort((a, b) => a - b)).toEqual(live);
+	});
+
 	it("keeps a file read again live after a save and load, wherever the merge put its new copy", () => {
 		const e = new DocEngine();
 		// A small segment, then the big one, then file 101 read again (its first copy, in the big one, dies).

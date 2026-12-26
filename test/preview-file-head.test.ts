@@ -39,4 +39,15 @@ describe("the preview's header for a file with long names", () => {
 		expect(hc.hasAttribute("title")).toBe(false);
 		expect(ti.hasAttribute("title")).toBe(false);
 	});
+
+	it("says the name matched only of a file found by its name, not of one listed by filters alone", () => {
+		const p = new Preview(new App() as never, document.body, () => {});
+		const row = (units: Array<{ n: number; label: string }>) => ({ badge: "CSV", pages: 1, size: 1000, units });
+		p.showFile(new TFile("Cobalt/Budget.csv"), row([{ n: 0, label: "name only" }]), 0);
+		expect(p.el.querySelector(".jet-hc")?.textContent).toBe("name only");
+		expect(p.el.textContent).toContain("Its name matched; no page holds the words.");
+		p.showFile(new TFile("Walnut/Rows.csv"), row([]), 0);
+		expect(p.el.querySelector(".jet-hc")?.textContent).toBe("");
+		expect(p.el.textContent).not.toContain("Its name matched");
+	});
 });

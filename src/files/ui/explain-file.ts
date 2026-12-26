@@ -3,7 +3,8 @@
  * why a file you expected is not (not searchable, and why; left out; not holding the words). Pure: it
  * never shows page text, only counts and the reason in words.
  */
-import type { View } from "../../explain/view";
+import { filteredNote, filtersAlone } from "../../explain/filtered";
+import { type Context, realNames, titleOnlyView, type View } from "../../explain/view";
 import type { DocMeaningInfo, DocMeaningMark } from "../meaning/types";
 import { limitText, type NeverRule, MOST_TEXT, overMost, READ_LIMITS, reasonOf, remedyOf } from "./api";
 import { REASONS } from "./skipped";
@@ -30,6 +31,8 @@ export type FileFacts = {
 	info?: DocMeaningInfo;
 	/** When its text was last read (ms since 1970). */
 	readAt?: number;
+	/** Listed by filters alone, no word typed: kept by them, not ranked by words. */
+	listed?: true;
 };
 
 /** "Mar 3, 10:12": a read time as the Explain table says it. */
@@ -175,6 +178,17 @@ export const listedView = (f: FileFacts): View => {
 		setup: fused ? meaningSetup(false) : fileSetup(false),
 	};
 };
+
+/**
+ * Why a file listed by filters alone (no word typed) is listed: they keep it, in the scope when one is chosen, the
+ * last edited first for Best match, else in the order chosen; as a note they keep is. With Title only alone (no
+ * filter that keeps it), what Title only says of a note listed with it.
+ */
+export const filteredView = (c: Context): View =>
+	filtersAlone(c)
+		? { ...filteredNote(c, { excluded: false }, true, realNames), tables: [], setup: fileSetup(false) }
+		: // Title only alone keeps no file by a filter: what it says of a note listed with it.
+			{ ...titleOnlyView(c, null), setup: fileSetup(false) };
 
 /** Why a file you expected is not listed, and what you can do. */
 export const missingView = (

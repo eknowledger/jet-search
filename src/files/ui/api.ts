@@ -9,7 +9,7 @@ import type { App, TFile } from "obsidian";
 import type { JetSettings } from "../../data";
 import type { JetFiles } from "../files";
 import type { FileRow } from "../worker/store";
-import type { DocExcerpt, DocQueryReply, DocStats } from "../worker/protocol";
+import type { DocExcerpt, DocListReply, DocQueryReply, DocStats, ListFilesAsk } from "../worker/protocol";
 import { FILE_LIMITS, HARD_MAX_FILE_BYTES, HARD_MAX_FILE_MB, MB, readCost } from "../pool/budget";
 import { memoryTime } from "../pool/estimate";
 import { extOf, kindOf } from "./kinds";
@@ -316,6 +316,8 @@ export type FilesApi = {
 			plain?: true;
 		},
 	): Promise<DocQueryReply | null>;
+	/** Filters alone, no word: the first files they keep, in the order asked, and how many (null: Files off). */
+	list(ask: ListFilesAsk): Promise<DocListReply | null>;
 	/** One line around the words in each page asked for, with the page's own label. */
 	/** `width`: about how many characters (a line by default). */
 	/** `terms`: the query reply's, so the lines are marked with the words the search found (chips included). */
@@ -383,6 +385,8 @@ export class FilesUiApi implements FilesApi {
 	private poll: number | null = null;
 	/** The files object whose worker news this listens to. */
 	private heard: JetFiles | null = null;
+	/** The worker's `listed` last heard or listed at (null before either): another one means a list may differ. */
+	private listed: number | null = null;
 	onChange: ((found: boolean) => void) | null = null;
 
 	constructor(private readonly d: ApiDeps) {}
@@ -432,6 +436,8 @@ export class FilesUiApi implements FilesApi {
 	private listen(f: JetFiles): void {
 		if (this.heard === f) return;
 		this.heard = f;
+		// Another files object, another worker: its count starts again.
+		this.listed = null;
 		f.client.onProgress = (s) => {
 			f.watchSync(s.syncing ?? 0);
 			if (this.d.files() === f) this.apply(s);
@@ -462,8 +468,11 @@ export class FilesUiApi implements FilesApi {
 			...(s.ocr ? { ocr: { ...s.ocr, run: null } } : {}),
 		};
 		const changed = JSON.stringify({ ...next, updatedAt: 0 }) !== JSON.stringify({ ...this.last, updatedAt: 0 });
-		// The index committed new text, or a build began or ended: what a search finds may differ.
-		const found = next.updatedAt !== this.last.updatedAt || next.phase !== this.last.phase;
+		// The index committed new text, a build began or ended, or the files a list finds changed: what a search
+		// finds may differ.
+		const listed = this.listed !== null && s.listed !== undefined && s.listed !== this.listed;
+		const found = next.updatedAt !== this.last.updatedAt || next.phase !== this.last.phase || listed;
+		this.listed = s.listed ?? this.listed;
 		this.last = next;
 		if (changed || found) this.onChange?.(found);
 		// The worker's news carries the state; a slow ask now and then covers a worker that went away.
@@ -494,6 +503,19 @@ export class FilesUiApi implements FilesApi {
 			...(opts.normal?.length ? { normal: opts.normal } : {}),
 			...(opts.plain ? { plain: true as const } : {}),
 		});
+		void this.refresh().catch(() => undefined);
+		return r;
+	}
+
+	async list(ask: ListFilesAsk): Promise<DocListReply | null> {
+		const f = this.d.files();
+		if (!f) return null;
+		const r = await f.list(ask);
+		// Its news heard first: hearing a new files object starts the count again, which would forget this one.
+		this.listen(f);
+		// What is drawn now is the index at the count this list was made at: news of another count runs the search
+		// again (a worker started since counts from 0; a count already heard again costs one search that draws nothing).
+		this.listed = r.listed;
 		void this.refresh().catch(() => undefined);
 		return r;
 	}

@@ -1,5 +1,7 @@
 import type { StemLanguage } from "../../engine/stem";
+import type { Sort } from "../../modal/jet-modal";
 import type { RankLists } from "../../pins/ranks";
+import type { FileKeep } from "../keep";
 import type { DocMeaningInfo, DocMeaningMark, DocMeaningStats } from "../meaning/types";
 import type { FoundLang } from "../ocr/detect";
 import type { Estimate } from "../pool/estimate";
@@ -11,7 +13,8 @@ import type { FileState } from "./store";
 /** Messages between the main thread and the doc worker (none are shared with the notes worker). */
 
 /** A file as discovery sees it: path, stat, and where the worker fetches its bytes. */
-export type DocItem = { path: string; size: number; mtime: number; url?: string };
+/** A vault file as the window tells the worker of it; `ctime`, when it was created (the vault's stat says it). */
+export type DocItem = { path: string; size: number; mtime: number; ctime?: number; url?: string };
 
 export type DocHitOut = {
 	path: string;
@@ -48,6 +51,8 @@ export type DocStats = {
 	paused?: boolean;
 	/** When the index last changed (ms since 1970), or null before the first commit of this session. */
 	updatedAt?: number | null;
+	/** Moves on when the files a list finds, or their times, change with no read to follow (a creation time alone). */
+	listed?: number;
 	/** The extraction pool: workers, files being read and their progress, watchdog stops. */
 	pool?: PoolStats;
 	/** Files by meaning, when it is on. */
@@ -155,6 +160,18 @@ export type DocRequest =
 			plain?: true;
 	  }
 	/**
+	 * Filters alone, no word: of the files a search can find (names-only ones too), the first `limit` the window's
+	 * filters and scope keep, in its order, and how many they keep. `normal` and `plain` as for a query.
+	 */
+	| {
+			op: "docs:list";
+			keep: FileKeep;
+			order: Sort;
+			limit: number;
+			normal?: string[];
+			plain?: true;
+	  }
+	/**
 	 * Find files by meaning: the packed meaning model (Jet's file, as the notes worker gets it) turns it
 	 * on, with whether long searches go by meaning too; null turns it off and drops the vectors.
 	 */
@@ -189,29 +206,40 @@ export type DocQueryReply = {
 	meaning?: DocMeaningInfo;
 };
 
+/** A list's ask, as the window sends it. */
+export type ListFilesAsk = Omit<Extract<DocRequest, { op: "docs:list" }>, "op">;
+
+/**
+ * The first files a list keeps, in its order, each with its pages (0: its name only); all it keeps; its time;
+ * and `stats().listed` when it was made, so news of a change after it always runs the search again.
+ */
+export type DocListReply = { files: Array<{ path: string; pages: number }>; total: number; ms: number; listed: number };
+
 export type DocReply<R extends DocRequest> = R extends { op: "docs:query" }
 	? DocQueryReply
-	: R extends { op: "docs:excerpts" }
-		? DocExcerpt[]
-		: R extends { op: "docs:stats" }
-			? DocStats
-			: R extends { op: "docs:open" }
+	: R extends { op: "docs:list" }
+		? DocListReply
+		: R extends { op: "docs:excerpts" }
+			? DocExcerpt[]
+			: R extends { op: "docs:stats" }
 				? DocStats
-				: R extends { op: "docs:skipped" }
-					? SkippedFile[]
-					: R extends { op: "docs:estimate" }
-						? Estimate
-						: R extends { op: "docs:file" }
-							? DocFileState | null
-							: R extends { op: "docs:read-at" }
-								? Array<[string, number]>
-								: R extends { op: "docs:meaning" }
-									? DocMeaningStats
-									: R extends { op: "docs:ocr-todo" }
-										? OcrTodo[]
-										: R extends { op: "docs:langs" }
-											? FoundLang[]
-											: { ok: true };
+				: R extends { op: "docs:open" }
+					? DocStats
+					: R extends { op: "docs:skipped" }
+						? SkippedFile[]
+						: R extends { op: "docs:estimate" }
+							? Estimate
+							: R extends { op: "docs:file" }
+								? DocFileState | null
+								: R extends { op: "docs:read-at" }
+									? Array<[string, number]>
+									: R extends { op: "docs:meaning" }
+										? DocMeaningStats
+										: R extends { op: "docs:ocr-todo" }
+											? OcrTodo[]
+											: R extends { op: "docs:langs" }
+												? FoundLang[]
+												: { ok: true };
 
 /** Main thread to doc worker: a request, or the answer to the worker's own ask. */
 export type DocEnvelope = { id: number; req: DocRequest } | DocAskAnswer;

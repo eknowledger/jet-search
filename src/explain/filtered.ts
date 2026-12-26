@@ -13,7 +13,7 @@ export const filtersAlone = (c: Context): boolean => c.filterItems.length > 0 &&
 /** Why a note the filters keep is listed, and in what order; beside it, what the index or an exclude rule says of it. */
 export const filteredNote = (
 	c: Context,
-	nc: NoteContext,
+	nc: Pick<NoteContext, "excluded">,
 	indexed: boolean,
 	n: Namer,
 ): Pick<View, "tone" | "head" | "detail" | "notes"> => {

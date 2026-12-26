@@ -370,6 +370,11 @@ export class DocEngine {
 		return this.ids.has(fileId);
 	}
 
+	/** The live files' ids, in no order: what a search with no word lists (each once, whichever segment holds it). */
+	fileIds(): IterableIterator<number> {
+		return this.ids.keys();
+	}
+
 	/** Pages (slides, sheets…) of a live file, 0 when it is not in the index. */
 	pagesOf(fileId: number): number {
 		const at = this.ids.get(fileId);

@@ -136,6 +136,19 @@ describe("files discovery", () => {
 		expect(t.listed()).toBe(1);
 	});
 
+	it("sends each file's creation time with its size and last change, so the index can list by it", async () => {
+		const t = setup();
+		t.files.set("Docs/a.txt", { path: "Docs/a.txt", extension: "txt", stat: { size: 3, mtime: 20, ctime: 10 } });
+		await t.feeder.catchUp();
+		t.feeder.touch("Docs/a.txt", "txt", "upsert");
+		t.advance(SETTLE_MS);
+		const item = { path: "Docs/a.txt", size: 3, mtime: 20, ctime: 10, url: "app://x/Docs/a.txt" };
+		expect(t.sent).toEqual([
+			["diff", [[item], true]],
+			["changed", [item]],
+		]);
+	});
+
 	it("gives the window a turn before it lists the vault, so a search waiting for the same open goes first", async () => {
 		const t = setup();
 		t.put("Docs/a.txt", 1, 1);

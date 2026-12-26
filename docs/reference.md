@@ -286,7 +286,7 @@ With *Search files* on, `lava-loiça`: notes first, then the files block; Ctrl /
 
 ### File kinds and filters
 
-What *Search files* reads, by kind. `kind:` and `ext:` keep only those files, as chips, like any filter: `kind:pdf quartz`, `kind:files kyoto`, `ext:csv`. `kind:note` keeps only notes.
+What *Search files* reads, by kind. `kind:` and `ext:` keep only those files, as chips, like any filter: `kind:pdf quartz`, `kind:files kyoto`, `ext:csv`. `kind:note` keeps only notes. With nothing typed, `ext:csv` alone lists every CSV file, the most recently changed first (or in the order chosen), as a note filter alone lists its notes: the first 50, the count of all of them on the header. In one list, notes and files come by that same order, and the header counts them all. A word typed ranks them by it.
 
 | `kind:` | Files | Where a hit is |
 |---|---|---|
@@ -622,7 +622,7 @@ A search with `or` lists each of its choices with the notes it finds on its own:
 
 With a scope and nothing typed, *This note* says the selected note is one of the scope's recent notes: *Listed as a recent note in Health: one you opened.*, or *…, by its last edit.*, then *No word typed: the ones you opened last come first, then the ones edited last.* A pinned or lowered note keeps its place there, and says so. A note made while Jet is open says it is listed, and, until Jet has indexed it, that it has not yet.
 
-With only filters and nothing typed, *This note* says *Listed: this filter keeps it.* (*these filters keep it* for several; *Listed: it is in Health, and this filter keeps it.* with a scope), then the order: *No word typed: with no word to rank by, the ones edited last come first.*, or the order chosen. Title only on beside the filters says the same, as the list is the same.
+With only filters and nothing typed, *This note* says *Listed: this filter keeps it.* (*these filters keep it* for several; *Listed: it is in Health, and this filter keeps it.* with a scope), then the order: *No word typed: with no word to rank by, the ones edited last come first.*, or the order chosen. Title only on beside the filters says the same, as the list is the same. A file listed by filters alone (`kind:pdf`) says the same of itself. *The search* says what is listed: *No word typed: the notes this filter keeps are listed.*, *the files…* for a file filter, and *the notes and files…* when the filter keeps both. With *Search files* on, Title only says *only the names of notes and files are searched* (*only file names* with a file filter).
 
 In a scope that holds no note, *The search* says so in the ok tone, not as a warning, whatever is typed: *No word typed: Woodworking holds no note, so nothing is listed.* with nothing typed, *Woodworking holds no note, so no note is listed.* with words (the files its folders hold may still be listed). Scopes joined by *and* with no note in all of them say what the list says: *No note is in both Home and Cooking, so nothing is listed.*, and *No note is in both Home and a deleted scope, so nothing is listed.* with one of them deleted (*Where* says *in Home and a deleted scope*). A scope that holds notes, none of them with the words, still says *No note holds these words.* The list says the same as the tab: *Woodworking holds no note*.
 

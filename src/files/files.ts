@@ -13,7 +13,9 @@ import type {
 	DocConfig,
 	DocExcerpt,
 	DocFileState,
+	DocListReply,
 	DocQueryReply,
+	ListFilesAsk,
 	DocStats,
 	OcrCommit,
 	OcrTodo,
@@ -253,6 +255,15 @@ export class JetFiles {
 		await this.syncMeaning().catch(() => undefined);
 		const reply = this.client.query(text, { limit, ...opts });
 		// After the query is sent: the catch-up's first slice of the vault and its first list would hold it.
+		void this.catchUp().catch(() => undefined);
+		return reply;
+	}
+
+	/** A search with filters alone: the first files they keep, as `search` asks (the catch-up after it). */
+	async list(ask: ListFilesAsk): Promise<DocListReply> {
+		this.onActivity?.();
+		await this.ready();
+		const reply = this.client.list(ask);
 		void this.catchUp().catch(() => undefined);
 		return reply;
 	}

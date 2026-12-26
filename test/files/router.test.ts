@@ -5,6 +5,11 @@ import { DocRouter, type DocRouterDeps, REST_MS } from "../../src/files/worker/r
 import { type DocStore, idbDocStore, memoryDocStore } from "../../src/files/worker/store";
 import type { DocItem } from "../../src/files/worker/protocol";
 import { lines, textPdf } from "./pdf/make-pdf";
+import { wantsOf } from "../../src/files/ui/session";
+import type { Filter } from "../../src/filters/filter";
+
+/** What these filters keep of a file, as the window sends it. */
+const keepOf = (filters: Filter[]) => wantsOf(filters, null, Date.now()).spec;
 
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 
@@ -383,6 +388,137 @@ describe("doc router", () => {
 		expect(rows["Docs/huge.log"]).toEqual(["skipped", "over-size"]);
 		expect(paths(r, "blob")).toEqual(["Docs/blob.txt"]);
 		expect(paths(r, "huge")).toEqual(["Docs/huge.log"]);
+	});
+
+	it("lists the files the filters keep for a search with no word, names-only ones too, deleted ones not", async () => {
+		const v = sample().put("Docs/huge.log", "x ".repeat(5000));
+		const r = router(v, memoryDocStore(), { maxFileBytes: 5000 });
+		await r.diff(v.items(), true);
+		await r.idle();
+		await r.deleted(["Docs/cobalt.json"]);
+		const all = r.list({ keep: keepOf([{ kind: "kind", value: "files" }]), order: "best", limit: 50 });
+		// The last changed first (the vault's clock moves on with each file put).
+		expect(all.files).toEqual([
+			{ path: "Docs/huge.log", pages: 0 },
+			{ path: "src/client.ts", pages: 1 },
+			{ path: "Data/rows.csv", pages: 1 },
+			{ path: "Boards/plan.canvas", pages: 1 },
+			{ path: "Docs/walnut.txt", pages: 1 },
+		]);
+		expect(all.total).toBe(5);
+		const docs = r.list({ keep: keepOf([{ kind: "path", prefix: "Docs" }]), order: "title", limit: 1 });
+		expect(docs).toMatchObject({ files: [{ path: "Docs/huge.log" }], total: 2 });
+	});
+
+	it("sorts a list by when each file was created, as the vault said, and keeps the first ones only", async () => {
+		const v = sample();
+		const r = router(v);
+		const born: Record<string, number> = { "Data/rows.csv": 1, "Docs/walnut.txt": 2, "src/client.ts": 3 };
+		await r.diff(
+			v.items().map((it) => ({ ...it, ctime: born[it.path] ?? 9 })),
+			true,
+		);
+		await r.idle();
+		const keep = keepOf([{ kind: "kind", value: "files" }]);
+		expect(r.list({ keep, order: "created-old", limit: 3 }).files.map((f) => f.path)).toEqual([
+			"Data/rows.csv",
+			"Docs/walnut.txt",
+			"src/client.ts",
+		]);
+		expect(r.list({ keep: keepOf([{ kind: "created", days: 1 }]), order: "best", limit: 9 }).total).toBe(0);
+	});
+
+	it("puts the pinned files first and the lowered ones last, unless asked plainly; a folder the list is inside ranks normally", async () => {
+		const v = sample();
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		r.setRanks({ pinned: ["Docs/walnut.txt"], notes: ["src/client.ts"], folders: ["Data"] });
+		const keep = keepOf([{ kind: "kind", value: "files" }]);
+		const order = (o: { plain?: true; normal?: string[] } = {}) =>
+			r.list({ keep, order: "best", limit: 9, ...o }).files.map((f) => f.path);
+		expect(order()).toEqual([
+			"Docs/walnut.txt",
+			"Boards/plan.canvas",
+			"Docs/cobalt.json",
+			"src/client.ts",
+			"Data/rows.csv",
+		]);
+		expect(order({ plain: true })[0]).toBe("src/client.ts");
+		expect(order({ normal: ["Data"] })).toEqual([
+			"Docs/walnut.txt",
+			"Data/rows.csv",
+			"Boards/plan.canvas",
+			"Docs/cobalt.json",
+			"src/client.ts",
+		]);
+	});
+
+	it("keeps each file's creation time, and takes a new one without reading the file again", async () => {
+		const v = sample();
+		const store = memoryDocStore();
+		const r = router(v, store);
+		const at = (ctime: number) => v.items().map((it) => ({ ...it, ctime }));
+		await r.diff(at(500), true);
+		await r.idle();
+		const read = r.stats().indexed;
+		const ctimes = () => [...store.files.values()].map((row) => row.ctime);
+		expect(ctimes()).toEqual([500, 500, 500, 500, 500]);
+		await r.diff(at(700), true);
+		await r.idle();
+		expect(ctimes()).toEqual([700, 700, 700, 700, 700]);
+		expect([...store.files.values()].every((row) => row.state === "indexed")).toBe(true);
+		expect(r.stats().indexed).toBe(read);
+	});
+
+	it("tells the window when a catch-up changes what a list finds with no read to follow, a creation time alone", async () => {
+		const v = sample();
+		let news = 0;
+		const r = router(v, memoryDocStore(), { onProgress: () => news++ });
+		await r.diff(v.items(), true);
+		await r.idle();
+		const before = r.stats().listed;
+		// Each catch-up below is awaited the same way, so only what it writes can make its news differ.
+		const catchUp = async (items: DocItem[]): Promise<number> => {
+			news = 0;
+			await r.diff(items, true);
+			await r.idle();
+			return news;
+		};
+		// The same files again: nothing a list finds has changed.
+		const same = await catchUp(v.items());
+		expect(r.stats().listed).toBe(before);
+		// An index from before creation times were kept: the catch-up brings them, and nothing is read again.
+		const born = await catchUp(v.items().map((it) => ({ ...it, ctime: 5 })));
+		expect(r.stats().listed).not.toBe(before);
+		expect(r.stats().queued).toBe(0);
+		expect(born).toBeGreaterThan(same);
+	});
+
+	it("leaves the count alone for a file the catch-up queues: its read's commit is the news", async () => {
+		const v = sample();
+		const r = router(v);
+		await r.diff(v.items(), true);
+		await r.idle();
+		const before = r.stats().listed;
+		v.put("Docs/hazel.txt", "Hazel's kiosk notes.");
+		await r.diff(v.items(), true);
+		expect(r.stats().listed).toBe(before);
+	});
+
+	it("tells the window when a rename moves a file a list finds, one only its name is searched by too", async () => {
+		const v = sample().put("Docs/huge.log", "x ".repeat(5000));
+		const r = router(v, memoryDocStore(), { maxFileBytes: 5000 });
+		await r.diff(v.items(), true);
+		await r.idle();
+		const before = r.stats().listed;
+		const it = v.items().find((x) => x.path === "Docs/huge.log") as DocItem;
+		await r.renamed("Docs/huge.log", { ...it, path: "Docs/huge-old.log" });
+		expect(r.stats().listed).not.toBe(before);
+		expect(r.stats().queued).toBe(0);
+		// The list answers with the count it was made at, so the window knows which news comes after it.
+		const keep = keepOf([{ kind: "kind", value: "files" }]);
+		expect(r.list({ keep, order: "best", limit: 9 }).listed).toBe(r.stats().listed);
 	});
 
 	it("reads a file again later when it changes while it is read", async () => {

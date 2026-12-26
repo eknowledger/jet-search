@@ -61,7 +61,7 @@ import type { FilesSearch } from "./files/ui/session";
 import type { FilesApi } from "./files/ui/api";
 import { undoNotice } from "./files/ui/undo";
 import { openWay } from "./files/ui/open";
-import { fileLines, listedView, missingView } from "./files/ui/explain-file";
+import { fileLines, filteredView, listedView, missingView } from "./files/ui/explain-file";
 import type { View } from "./explain/view";
 import { chooseTab } from "./tabs/choose";
 import { hereOf, tabFacts } from "./tabs/leaves";
@@ -184,6 +184,7 @@ export class JetHost implements ModalHost {
 				inScope: scoped ? this.within(r.scope) : null,
 				narrowed: sets.length ? this.within(r.scope, sets) : null,
 				either: wireChips(r.filters.filter(hasWords), (f) => this.filterSets?.notes(f) ?? new Set<string>()),
+				...(this.filesSearch ? { lists: this.filesSearch.lists(r.filters, r.scope) } : {}),
 			});
 		};
 		const fs = this.filesSearch;
@@ -195,7 +196,8 @@ export class JetHost implements ModalHost {
 				const base = await words({ ...r, path: null, name: "" });
 				const facts = fs.factsOf(r.path);
 				let note: View;
-				if (facts && r.shown) {
+				if (facts?.listed && r.shown) note = filteredView(base.context);
+				else if (facts && r.shown) {
 					const readAt = (await api.fileState(r.path))?.readAt;
 					note = listedView(readAt ? { ...facts, readAt } : facts);
 				} else {
@@ -203,7 +205,12 @@ export class JetHost implements ModalHost {
 					const m = missingView(r.path, await api.fileState(r.path), never, this.data().settings.filesMaxMB);
 					note = { ...m.view, actions: m.actions };
 				}
-				return { search: base.search, note, lines: (names) => [...base.lines(names), ...fileLines(note)] };
+				return {
+					search: base.search,
+					note,
+					context: base.context,
+					lines: (names) => [...base.lines(names), ...fileLines(note)],
+				};
 			},
 			find: (text) => this.findNotes(text),
 			keep: (e) => keepExplained(e),

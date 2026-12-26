@@ -276,6 +276,51 @@ describe("explaining a search with nothing typed", () => {
 		expect(Object.fromEntries(two.setup).Order).toBe("title: a → z, top 50 listed");
 	});
 
+	it("filters alone with files searched: says what is listed, the files, or the notes and files (#139)", () => {
+		const kind = { text: "kind pdf", hidden: "kind pdf" };
+		const files = searchView(
+			ctx({ text: "", filters: 1, filterItems: [kind], lists: { notes: false, files: true } }),
+			words("", null),
+		);
+		expect(files.head).toBe("No word typed: the files this filter keeps are listed.");
+		const both = searchView(
+			ctx({
+				text: "",
+				filters: 1,
+				filterItems: [{ text: "edited past 30 days", hidden: "edited past 30 days" }],
+				lists: { notes: true, files: true },
+			}),
+			words("", null),
+		);
+		expect(both.head).toBe("No word typed: the notes and files this filter keeps are listed.");
+		const scoped = searchView(
+			ctx({ ...health, filters: 1, filterItems: [kind], lists: { notes: false, files: true } }),
+			words("", null),
+		);
+		expect(scoped.head).toBe("No word typed: the files in Health that this filter keeps are listed.");
+		// Files not searched: the notes, as before.
+		const notes = searchView(
+			ctx({ text: "", filters: 1, filterItems: [tag], lists: { notes: true, files: false } }),
+			words("", null),
+		);
+		expect(notes.head).toBe("No word typed: the notes this filter keeps are listed.");
+	});
+
+	it("Title only with files searched: the names of what is searched (#139)", () => {
+		const both = titleOnlyView(ctx({ titleOnly: true, lists: { notes: true, files: true } }), null);
+		expect(both.head).toBe("Title only is on: only the names of notes and files are searched.");
+		expect(both.detail).toBe(
+			"Jet looks at the names of notes and files, not their text, so there is no reading of the text to explain. Turn Title only off to see how the text is read.",
+		);
+		const files = titleOnlyView(ctx({ titleOnly: true, lists: { notes: false, files: true } }), null);
+		expect(files.head).toBe("Title only is on: only file names are searched.");
+		const notes = titleOnlyView(ctx({ titleOnly: true, lists: { notes: true, files: false } }), null);
+		expect(notes.head).toBe("Title only is on: only note names are searched.");
+		expect(notes.detail).toBe(
+			"Jet looks at the names of notes, not their text, so there is no reading of the text to explain. Turn Title only off to see how the text is read.",
+		);
+	});
+
 	it("a scope and filters: the scope's notes the filters keep", () => {
 		const v = searchView(ctx({ ...health, filters: 1, filterItems: [tag] }), words("", null));
 		expect(v.head).toBe("No word typed: the notes in Health that this filter keeps are listed.");

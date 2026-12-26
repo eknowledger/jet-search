@@ -4,10 +4,11 @@
  * or in one list with them. After a search's first paint no file row is ever put above the selected
  * row: a late answer only adds rows below it.
  */
-import type { Entry, Ranges } from "../../modal/jet-modal";
+import type { Entry, Ranges, Sort } from "../../modal/jet-modal";
+import { itemCompare } from "../../modal/both";
 import { age, crumb, shortLabel } from "../../modal/format";
 import { correctedOf, withCorrected } from "../../modal/searched";
-import { badgeOf, extOf, KIND_ICON, kindOf, moreLabel, unitLabel } from "./kinds";
+import { badgeOf, fileTitle, KIND_ICON, kindOf, moreLabel, unitLabel } from "./kinds";
 
 export type FilesLayout = "block" | "list";
 
@@ -65,13 +66,6 @@ export type FileHitIn = {
 	partial?: boolean;
 };
 
-/** The name a file row shows: the file name without its extension. */
-export const fileTitle = (path: string): string => {
-	const name = path.slice(path.lastIndexOf("/") + 1);
-	const ext = extOf(name);
-	return ext ? name.slice(0, -(ext.length + 1)) : name;
-};
-
 /** Where the words are in the title (whole words and prefixes, case and accents folded). */
 export const titleMarks = (title: string, terms: readonly string[]): Array<[number, number]> => {
 	const out: Array<[number, number]> = [];
@@ -100,8 +94,9 @@ export const fileItem = (
 		const label = unitLabel(h.path, u.n, h.pages, l?.label ?? "", u.props);
 		return { n: u.n, label, text: l?.text, marks: l?.marks };
 	});
-	// Its best page; the name only when no page holds the words.
-	const best = units.find((u) => u.n > 0) ?? units[0] ?? { n: 0, label: "name only" };
+	// Its best page; the name only when no page holds the words; nothing when nothing was found in it (listed
+	// by filters alone, no word typed).
+	const best = units.find((u) => u.n > 0) ?? units[0] ?? { n: 0, label: "" };
 	const title = fileTitle(h.path);
 	return {
 		type: "item",
@@ -196,6 +191,41 @@ export const fuse = (notes: readonly Item[], files: readonly Item[]): Item[] => 
 	return out;
 };
 
+/**
+ * Filters alone, no word typed: notes and files are each listed in one order (by last change for Best match, else
+ * the order chosen; pinned ones first and lowered ones last, when they rank), which compares across them, so one
+ * list takes the earlier of the two next rows by it, a note first on a tie. Each list is only its first rows of
+ * all it keeps. When the notes are cut short, the list stops where they run out, as a file after that could come
+ * after notes not shown. A cut files list does not stop it: the notes, often drawn before the files came, all
+ * stay (a late answer never takes rows away), and the files not listed are counted on the Files line.
+ */
+export const byOrder = (
+	notes: readonly Item[],
+	files: readonly Item[],
+	compare: (a: Item, b: Item) => number,
+	notesCut: boolean,
+): Item[] => {
+	const out: Item[] = [];
+	let i = 0;
+	let j = 0;
+	for (;;) {
+		const n = notes[i];
+		const f = files[j];
+		if (!n && (notesCut || !f)) break;
+		if (n && (!f || compare(n, f) <= 0)) {
+			out.push(n);
+			i++;
+		} else if (f) {
+			out.push(f);
+			j++;
+		}
+	}
+	return out;
+};
+
+/** How filters alone list: the order chosen, and each row's group (pinned 0, the rest 1, lowered 2) when they rank. */
+export type Listing = { order: Sort; group?: (e: Item) => number };
+
 export type Compose = {
 	/** The notes search's entries as it painted them (empty before it has). */
 	notes: readonly Entry[];
@@ -207,6 +237,8 @@ export type Compose = {
 	filesOnly: boolean;
 	/** All the files found, when more than the rows (the block's count). */
 	total?: number;
+	/** Filters alone, no word typed: both lists are in one order, so one list takes them by it (`byOrder`). */
+	listed?: Listing;
 };
 
 /** The block's header: "Files" and its count; while the index is read the first time, "still reading". */
@@ -215,6 +247,24 @@ const filesHeader = (c: Compose, n: number): Entry => {
 	return c.phase === "building"
 		? { type: "header", label: "Files · still reading", plain: true, count: total, unit: "so far" }
 		: { type: "header", label: "Files", plain: true, count: total, unit: "file" };
+};
+
+/** How many notes and files filters alone keep: the notes' header's count, and the files' total. */
+const keptBy = (c: Compose, notes: readonly Item[], files: readonly Item[]): { notes: number; files: number } => {
+	const head = c.notes.find((e) => e.type === "header" && e.count !== undefined);
+	return {
+		notes: head?.type === "header" ? (head.count ?? notes.length) : notes.length,
+		files: c.total ?? files.length,
+	};
+};
+
+/** One list of the notes and files filters alone keep (`byOrder`), the notes cut short when they list fewer than they keep. */
+const listedTogether = (c: Compose, l: Listing, notes: readonly Item[], files: readonly Item[]): Item[] => {
+	const by = itemCompare(l.order === "best" ? "edited-new" : l.order) as (a: Item, b: Item) => number;
+	const group = l.group;
+	const compare = group ? (a: Item, b: Item): number => group(a) - group(b) || by(a, b) : by;
+	const kept = keptBy(c, notes, files);
+	return byOrder(notes, files, compare, kept.notes > notes.length);
 };
 
 /** The window's entries for a search with Files on. */
@@ -249,14 +299,17 @@ export const composeResults = (c: Compose): Entry[] => {
 		// "nothing found" says nothing once files are listed.
 		const rest = c.notes.filter((e) => e.type !== "item" && e.type !== "header" && e.type !== "notice");
 		const dim = c.notes.filter((e) => e.type === "item" && e.dim);
-		const all = fuse(notes, files);
-		const listed = all.filter((e) => e.file).length;
+		const all = c.listed ? listedTogether(c, c.listed, notes, files) : fuse(notes, files);
+		// Filters alone: the line counts every file kept, as the notes' header counts every note.
+		const listed = c.listed ? files.length : all.filter((e) => e.file).length;
 		// A word searched as another: the notes' corrections go on the one header.
 		const corrected = correctedOf(c.notes);
+		// Filters alone: every note and file they keep, as the notes' header counted its notes (more than are listed).
+		const kept = c.listed ? keptBy(c, notes, files) : null;
 		const head: Entry = {
 			type: "header",
 			label: "Results",
-			count: all.length,
+			count: kept ? kept.notes + kept.files : all.length,
 			...(corrected ? { corrected } : {}),
 		};
 		return [lineOf(listed), head, ...all, ...rest, ...dim];

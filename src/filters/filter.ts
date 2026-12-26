@@ -12,6 +12,9 @@ import { type KindWant, parseExt, parseKind } from "../files/ui/kinds";
 import { readWhen, type Span, spanOf, whenLabel } from "./dates";
 import { scopeText } from "../query/scope-text";
 
+/** Rows listed for filters with no text, the notes and (Search files on) the files: the first this many each. */
+export const FILTERED_LIST = 50;
+
 export type Filter =
 	| { kind: "prop"; key: string; value: string; target?: string }
 	| { kind: "tag"; tag: string }

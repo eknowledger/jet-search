@@ -7,18 +7,18 @@
 import { parseQuery, slotCount, withEither } from "../../engine/query";
 import { hasWords, narrows } from "../../filters/either";
 import type { Entry, Sort } from "../../modal/jet-modal";
-import { byGroup, rankedIn, type Ranks, type RanksApply } from "../../pins/ranks";
-import { choiceFilters, choiceWords, type Filter, whenSpan } from "../../filters/filter";
+import { byGroup, NORMAL, rankedIn, type Ranks, type RanksApply } from "../../pins/ranks";
+import { choiceFilters, choiceWords, FILTERED_LIST, type Filter, whenSpan } from "../../filters/filter";
 import { type Where, whereAll } from "../../scopes/where";
 import type { FilesApi } from "./api";
-import { kindKeeps } from "./kinds";
 import type { FileFacts } from "./explain-file";
-import { composeResults, type FileItem, fileItem, type FileUnit, type FilesLayout } from "./layout";
+import { composeResults, type FileItem, fileItem, type FileUnit, type FilesLayout, type Listing } from "./layout";
+import { type FileKeep, keepsFile } from "../keep";
 import { isQuestion } from "../../meaning/question";
 
 /** The longest the notes' first paint waits for the files to join it. */
 export const JOIN_MS = 6;
-/** File rows listed (the block shows them all; one list fuses them). */
+/** File rows listed for a search with a word (the block shows them all; one list fuses them); filters alone list `FILTERED_LIST`. */
 export const FILE_ROWS = 20;
 /** Rows that get their lines (the ones in view and a few more). */
 const LINE_ROWS = 12;
@@ -45,6 +45,8 @@ export type SessionDeps = {
 	ranks?(): Ranks | null;
 	/** Where they apply: in every order (also when absent), or in Best match only. */
 	ranksApply?(): RanksApply;
+	/** The pins and lower ranks as the notes search last applied them (one list puts both in their groups). */
+	notesRanks?(): Ranks | null;
 };
 
 /** What the filters say about this search: notes, files or both, and what the files must pass. */
@@ -53,6 +55,8 @@ export type Wants = {
 	files: boolean;
 	/** The files must pass this (kind, extension, folder, date, the scope's folders). */
 	keep: (path: string, stat: { mtime: number; ctime: number } | null) => boolean;
+	/** The same rule as data, for the files worker to apply (`keepsFile`). */
+	spec: FileKeep;
 	/** Title only: a file is kept by its name. */
 	nameOnly: boolean;
 	/**
@@ -117,29 +121,26 @@ export const wantsOf = (
 		if (!c.some((x) => x.files)) files = false;
 		notes &&= c.some((x) => x.notes);
 	}
-	const paths = filters.flatMap((f) => (f.kind === "path" ? [f.prefix.toLowerCase()] : []));
 	// The times each date filter keeps, worked out once for every file.
 	const dated = filters.flatMap((f) => {
 		if (f.kind !== "edited" && f.kind !== "created") return [];
 		const span = "when" in f ? whenSpan(f, now, weekStart) : { lo: now - f.days * DAY, hi: Infinity };
 		return [{ edited: f.kind === "edited", ...span }];
 	});
-	const under = (p: string, pre: string): boolean => p === pre || p.startsWith(`${pre.replace(/\/+$/u, "")}/`);
-	const keep = (path: string, st: { mtime: number; ctime: number } | null): boolean => {
-		const low = path.toLowerCase();
-		if (kinds.length && !kinds.some((k) => k !== "note" && kindKeeps(k, path))) return false;
-		if (exts.length && !exts.some((e) => low.endsWith(`.${e}`))) return false;
-		if (paths.length && !paths.every((p) => under(low, p))) return false;
-		const inScope = (f: readonly string[]): boolean => f.some((x) => under(low, x.toLowerCase()));
-		if (folders && !(all ? folders.every(inScope) : folders.some(inScope))) return false;
-		if (!choiceScopes.every(inScope)) return false;
-		for (const d of dated) {
-			if (!st) return false;
-			const t = d.edited ? st.mtime : st.ctime;
-			if (t < d.lo || t >= d.hi) return false;
-		}
-		return chips.every((c) => c.some((x) => x.files && x.keep(path, st)));
+	const low = (f: readonly string[]): string[] => f.map((x) => x.toLowerCase());
+	const spec: FileKeep = {
+		kinds,
+		exts: exts.map((e) => e.toLowerCase()),
+		paths: filters.flatMap((f) => (f.kind === "path" ? [f.prefix.toLowerCase()] : [])),
+		folders: folders ? folders.map(low) : null,
+		all,
+		scopes: choiceScopes.map(low),
+		dated,
+		// A chip keeps a file any of its choices that holds files keeps.
+		chips: chips.map((c) => c.filter((x) => x.files).map((x) => x.spec)),
 	};
+	const paths = spec.paths;
+	const keep = (path: string, st: { mtime: number; ctime: number } | null): boolean => keepsFile(spec, path, st);
 	const within = (prefix: string): boolean => {
 		const inside = (p: string): boolean =>
 			`${p.toLowerCase().replace(/\/+$/u, "")}/`.startsWith(prefix.toLowerCase());
@@ -148,7 +149,7 @@ export const wantsOf = (
 		const scope = (f: readonly string[]): boolean => f.length > 0 && f.every(inside);
 		return !!folders?.length && (all ? folders.some(scope) : folders.every(scope));
 	};
-	return { notes, files, keep, nameOnly: filters.some((f) => f.kind === "title"), within };
+	return { notes, files, keep, spec, nameOnly: filters.some((f) => f.kind === "title"), within };
 };
 
 type Run = {
@@ -213,11 +214,16 @@ export class FilesSearch {
 
 	/** Whether this search shows files at all (Files on, and the filters and scope allow them). */
 	applies(filters: readonly Filter[], scope?: Where): boolean {
-		return (
-			this.d.api.on() &&
-			wantsOf(filters, this.d.scopeFolders(scope), this.d.now(), whereAll(scope), 0, (ids) => this.foldersOf(ids))
-				.files
+		return this.lists(filters, scope).files;
+	}
+
+	/** What this search lists: notes, and files when Files is on and the filters and scope allow them. */
+	lists(filters: readonly Filter[], scope?: Where): { notes: boolean; files: boolean } {
+		if (!this.d.api.on()) return { notes: true, files: false };
+		const w = wantsOf(filters, this.d.scopeFolders(scope), this.d.now(), whereAll(scope), 0, (ids) =>
+			this.foldersOf(ids),
 		);
+		return { notes: w.notes, files: w.files };
 	}
 
 	/** The window closed, or its box was emptied: nothing is drawn for it any more, nothing of it kept. */
@@ -293,6 +299,17 @@ export class FilesSearch {
 		// In Best match only, another order lists the plain results: the worker ranks as if nothing were pinned.
 		const grouped = !!view && rankedIn(order, this.d.ranksApply?.() ?? "every");
 		this.within = w.within;
+		// Either-or chips with words: the files are searched by their words.
+		const either = filters.flatMap((f) => (hasWords(f) ? [f.choices.map(choiceWords).filter(Boolean)] : []));
+		// Filters alone, no word typed: the files they keep are listed, not searched.
+		const listing = !text.trim() && !either.length;
+		// Filters alone in one list: the notes and files in the order both are listed in, each row in its group.
+		const listingOf = (): Listing => {
+			const notesView = grouped ? (this.d.notesRanks?.() ?? null) : null;
+			const filesView = grouped ? view : null;
+			if (!notesView && !filesView) return { order };
+			return { order, group: (e) => (e.file ? filesView : notesView)?.group(e.path) ?? NORMAL };
+		};
 		let notesIn: Entry[] | null = w.notes ? null : [];
 		let notesStatus = "";
 		let files: FileItem[] | null = prevRows?.rows ?? null;
@@ -318,6 +335,7 @@ export class FilesSearch {
 				phase: api.state().phase,
 				filesOnly: !w.notes,
 				total,
+				...(listing ? { listed: listingOf() } : {}),
 			});
 			const st = status();
 			// A refresh that finds what is shown draws nothing: the list does not flicker while a build runs.
@@ -351,9 +369,47 @@ export class FilesSearch {
 			if (notesIn !== null) draw();
 		};
 		void (async () => {
+			// Filters alone, no word: the files they keep, as the notes they keep are listed. The worker keeps them,
+			// sorts them (pinned first and lowered last, as a query ranks) and sends the first rows only.
+			if (listing) {
+				const l = await api.list({
+					keep: w.spec,
+					order,
+					// As many as the notes listed beside them.
+					limit: FILTERED_LIST,
+					...(normal.length ? { normal } : {}),
+					...(view && !grouped ? { plain: true as const } : {}),
+				});
+				if (!l || seq !== this.seq) return;
+				// The vault says last: a file gone, or changed so the filters no longer keep it, since the index heard.
+				const top = l.files.flatMap((f) => {
+					const st = this.d.stat(f.path);
+					return st && w.keep(f.path, st) ? [{ ...f, ...st }] : [];
+				});
+				this.facts = new Map(
+					top.map((h, i) => [
+						h.path,
+						{
+							path: h.path,
+							rank: i + 1,
+							of: top.length,
+							words: 0,
+							matched: 0,
+							pages: h.pages,
+							score: 0,
+							units: [],
+							top: { score: 1, unit: 1 },
+							listed: true,
+						},
+					]),
+				);
+				show(
+					top.map((h) => fileItem({ ...h, units: [] }, prevLines, [], now)),
+					l.total - (l.files.length - top.length),
+				);
+				return;
+			}
 			const limit = filters.length || scope ? 200 : FILE_ROWS * 2;
-			// Either-or chips with words: the files are searched by their words.
-			const either = filters.flatMap((f) => (hasWords(f) ? [f.choices.map(choiceWords).filter(Boolean)] : []));
 			const r = await api.query(text, {
 				limit,
 				...(meaning === false ? { meaning: false } : {}),

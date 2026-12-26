@@ -1045,6 +1045,7 @@ export default class JetSearchPlugin extends Plugin {
 			weekStart: () => this.filterSets.clock.weekStart(),
 			ranks: () => this.pins.ranks,
 			ranksApply: () => this.data.settings.ranksApply,
+			notesRanks: () => this.search.rankView,
 		});
 		this.host.filesSearch = search;
 		this.host.openFilesSettings = () => this.settingTab.openAt("files");

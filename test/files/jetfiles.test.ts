@@ -2,6 +2,7 @@ import { App } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { diag } from "../../src/diag/diag";
 import { JetFiles } from "../../src/files/files";
+import { wantsOf } from "../../src/files/ui/session";
 import type { DocConfig } from "../../src/files/worker/protocol";
 
 describe("the files handle the window uses", () => {
@@ -61,6 +62,27 @@ describe("the files handle the window uses", () => {
 		await files.search("walnut");
 		await Promise.resolve();
 		expect(sent).toEqual(["query walnut", "catch-up"]);
+	});
+
+	it("lists the index's files for filters alone as a search does: asked first, then the catch-up starts", async () => {
+		const files = new JetFiles(new App() as never, "vault-1", () => []);
+		const client = files.client as unknown as Record<string, unknown>;
+		Object.defineProperty(client, "running", { get: () => true });
+		const sent: string[] = [];
+		let busy = 0;
+		files.onActivity = () => busy++;
+		client.open = () => Promise.resolve({});
+		const reply = { files: [{ path: "Atlas.pdf", pages: 3 }], total: 1, ms: 0, listed: 0 };
+		client.list = (ask: unknown) => (sent.push(`list ${JSON.stringify(ask)}`), Promise.resolve(reply));
+		(files.feeder as unknown as { catchUp: () => Promise<void> }).catchUp = () => (
+			sent.push("catch-up"),
+			Promise.resolve()
+		);
+		const ask = { keep: wantsOf([], null, 0).spec, order: "title" as const, limit: 20 };
+		expect(await files.list(ask)).toEqual(reply);
+		await Promise.resolve();
+		expect(sent).toEqual([`list ${JSON.stringify(ask)}`, "catch-up"]);
+		expect(busy).toBe(1);
 	});
 
 	it("looks again at files waiting for sync after a minute, ten minutes and an hour, and when asked", async () => {
