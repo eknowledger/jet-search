@@ -276,6 +276,10 @@
 			"guide": "only-files-or-one-kind",
 			"media": []
 		},
+		"Fixed/The Files line hides the rows under it": {
+			"guide": "files-in-the-results",
+			"media": []
+		},
 		"Fixed/Report issue lists every setting": {
 			"guide": "report-an-issue",
 			"media": []

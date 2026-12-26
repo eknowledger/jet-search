@@ -44,6 +44,7 @@ Each entry is a bold name, a colon and one short sentence. Detail, if any, goes 
 - **A file filter alone lists its files**: `kind:pdf`, `ext:csv` or a folder filter with nothing typed lists the files it keeps, the most recently changed first.
 - **Find pictures by kind**: `kind:image` finds pictures with Search text in scans and images off.
   `kind:` and `ext:` list their values with counts.
+- **The Files line hides the rows under it**: when it says none found, the rows scrolled under the Files line no longer show through it.
 - **Report issue lists every setting**: Report issue tells every setting, and keeps What happened and its buttons in view in a short window.
 
 ## 0.9.2 - 2026-12-13
