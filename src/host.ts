@@ -61,6 +61,7 @@ import type { FilesSearch } from "./files/ui/session";
 import type { FilesApi } from "./files/ui/api";
 import { undoNotice } from "./files/ui/undo";
 import { openWay } from "./files/ui/open";
+import { parseExt } from "./files/ui/kinds";
 import { fileLines, filteredView, listedView, missingView } from "./files/ui/explain-file";
 import type { View } from "./explain/view";
 import { chooseTab } from "./tabs/choose";
@@ -317,7 +318,12 @@ export class JetHost implements ModalHost {
 		at: Piece = pieceAt(text, caret),
 	): Completion | null {
 		const { from, to, piece } = at;
-		const want = wantOf(piece, (k) => f.known(k));
+		let want = wantOf(piece, (k) => f.known(k));
+		// Without Search files, `kind:` and `ext:` are only a property of your notes, if one has that name.
+		if ((want?.kind === "kinds" || want?.kind === "exts") && !this.files) {
+			const key = piece.slice(0, piece.indexOf(":"));
+			want = f.known(key) ? { kind: "values", key, prefix: want.prefix } : null;
+		}
 		if (!want) return null;
 		const starts = (v: string, prefix: string): boolean => !prefix || fold(v).startsWith(fold(prefix));
 		const quote = (v: string): string => (/\s/.test(v) ? `"${v}"` : v);
@@ -419,14 +425,10 @@ export class JetHost implements ModalHost {
 				return items.length ? { ...base, title: "kinds", items } : null;
 			}
 			case "exts": {
-				if (!this.files) return null;
-				const counts = new Map<string, number>();
-				for (const x of this.app.vault.getFiles()) {
-					const e = x.extension.toLowerCase();
-					if (e && e !== "md") counts.set(e, (counts.get(e) ?? 0) + 1);
-				}
-				const items = [...counts]
-					.filter(([e]) => starts(e, want.prefix))
+				const exts = this.files?.exts();
+				if (!exts) return null;
+				const items = [...exts]
+					.filter(([e]) => parseExt(e) === e && starts(e, want.prefix))
 					.sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))
 					.slice(0, AC_ITEMS)
 					.map(([e, n]) => ({ label: e, count: n, insert: `ext:${e} ` }));

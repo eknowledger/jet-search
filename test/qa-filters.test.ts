@@ -215,6 +215,13 @@ describe("QA: typing filters in the box", () => {
 		expect(host.filters?.complete("kind:", 5)).toBeNull();
 		expect(host.filters?.complete("ext:", 4)).toBeNull();
 		host.files = {
+			exts: () =>
+				new Map([
+					["pdf", 2],
+					["csv", 1],
+					["jpg", 1],
+					["averyverylongext", 1],
+				]),
 			kinds: () => [
 				{ want: "files", label: "Files", count: 4 },
 				{ want: "pdf", label: "PDF", count: 2 },
@@ -238,6 +245,17 @@ describe("QA: typing filters in the box", () => {
 			["jpg", 1, "ext:jpg "],
 		]);
 		expect(host.filters?.complete("ext:c", 5)?.items.map((i) => i.insert)).toEqual(["ext:csv "]);
+	});
+
+	it("kind: without Search files lists the values of a note property named kind, as before", () => {
+		const app = vault([
+			{ path: "a.md", fm: { kind: "meeting" } },
+			{ path: "b.md", fm: { kind: "memo" } },
+		]);
+		const { host } = realHost(app);
+		const c = host.filters?.complete("kind:me", 7);
+		expect(c?.title).toBe("kind");
+		expect(c?.items.map((i) => i.insert).sort()).toEqual(["kind:meeting ", "kind:memo "]);
 	});
 
 	it("path:\"Daily Notes\" (the folder autocomplete's own insert) keeps the folder's notes", () => {

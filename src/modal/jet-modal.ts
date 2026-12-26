@@ -441,6 +441,8 @@ export type ModalHost = {
 		setLayout(l: FilesLayout): void;
 		/** The Kind menu: every file, then each kind, then notes, with counts. */
 		kinds(): Array<{ want: KindWant; label: string; count: number }>;
+		/** The extensions of the files the index takes, with how many files have each (`ext:`'s list). */
+		exts(): ReadonlyMap<string, number>;
 		/**
 		 * A page's text from the index, a page's worth around the words, the search's words marked (the preview):
 		 * `terms`, the search's own, as its row's line was marked.

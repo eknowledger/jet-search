@@ -366,6 +366,17 @@ export class JetFiles {
 	 * reads (minus left-out folders), by kind, with a time range per speed and the disk. Main thread, no
 	 * I/O: Obsidian's own file list. Starts no worker.
 	 */
+	/** The extensions of the files the index takes (minus left-out folders), with how many of each. Main thread, no I/O. */
+	extCounts(): Map<string, number> {
+		const excluded = excluder(this.app, this.excludedFolders());
+		const n = new Map<string, number>();
+		for (const f of this.app.vault.getFiles()) {
+			const e = f.extension.toLowerCase();
+			if (this.wants(e) && !excluded(f.path)) n.set(e, (n.get(e) ?? 0) + 1);
+		}
+		return n;
+	}
+
 	estimate(opts: { maxFileBytes?: number } = {}): Estimate {
 		const excluded = excluder(this.app, this.excludedFolders());
 		const items = this.app.vault

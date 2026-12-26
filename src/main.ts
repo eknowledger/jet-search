@@ -1071,6 +1071,7 @@ export default class JetSearchPlugin extends Plugin {
 					{ want: "note" as const, label: "Notes", count: n.get("note") ?? 0 },
 				];
 			},
+			exts: () => this.files?.extCounts() ?? new Map(),
 		};
 		// A build moving on: the open window's search again (its rows kept), the Files tab drawn again.
 		this.filesApi.onChange = (found) => {
