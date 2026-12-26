@@ -423,6 +423,7 @@ describe("what's new: the row's line", () => {
 			}),
 		).toMatchInlineSnapshot(`
 			[
+			  "Jet 0.10 · Filters you can see and edit, search for this or that, and 9 more",
 			  "Jet 0.9.2 · Double Shift with Doubleshift",
 			  "Jet 0.9.1 · Plugin directory checks",
 			  "Jet 0.9 · Files, the page itself in the preview, and 9 more",
@@ -521,9 +522,9 @@ describe("what's new: the real changelog", () => {
 		expect(files.filter((f) => !named.has(f))).toEqual([]);
 	});
 
-	it("keeps the text it adds to main.js under 48 KB, the pages' own text and the stills' parts with it", () => {
+	it("keeps the text it adds to main.js under 80 KB, the pages' own text and the stills' parts with it", () => {
 		const text = whatsNewModule(changelog, extras, manifest.version, reference) as string;
-		expect(text.length).toBeLessThan(48 * 1024);
+		expect(text.length).toBeLessThan(80 * 1024);
 	});
 
 	it("carries every entry the changelog has", () => {

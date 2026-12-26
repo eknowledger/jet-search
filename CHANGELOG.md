@@ -4,6 +4,48 @@ All notable changes to Jet Search. The format follows [Keep a Changelog](https:/
 
 Each entry is a bold name, a colon and one short sentence. Detail, if any, goes on the lines below it. The notes on each GitHub release are built from the first line of every entry.
 
+## 0.10.0 - 2026-12-26
+
+### Added
+- **Filters you can see and edit**: filters and scopes stay in the search box as chips in their place, and the text is the search.
+  Typed, pasted or chosen again from the recent searches, the same text gives the same chips and the same list. A filter is a chip once it is finished; while it is typed it is tinted and not searched. `in:Name`, `@name` and an Auto scope's name are chips in place too, and Tab on a Suggest scope's name writes `in:Name` where it was.
+- **Search for this or that**: join words, filters and scopes with `and`, `or` and brackets, in any mix.
+  `and` goes before `or`, and a space is `and`. Between words alone `or` is a word until Tab writes brackets round the search: `kitchen invoice or receipt` becomes `(kitchen invoice or receipt)`. Scopes join as filters do: `(in:Health or #home) tiles`.
+- **See how Jet reads your search**: one line under the search box says how Jet reads the whole search.
+  *Only* names what a note must hold and *ranked by* the words that rank; on its right, what Tab or Backspace would do. Settings, Results, Filters, Search box readout shows it as icons (the default) or as text; None keeps only what a key would do.
+- **Pin notes, or rank folders lower**: a pinned note comes first whenever it matches, and a note or folder ranked lower comes last.
+  Both are in Ctrl/Cmd + K and the quick actions, and neither changes what is found. Pinned notes also head the empty box, above the recent searches.
+- **Go to a note already open**: a result already open in a tab is marked Already open, and Enter brings that tab forward instead of opening it again.
+- **Open in the background or a new window**: Cmd + Shift + Enter opens a result in a background tab while Jet stays open.
+  Cmd + Alt + Shift + Enter opens it in a new window. Ctrl instead of Cmd elsewhere. Both are in the note's actions too.
+- **Open a result with one key**: a modifier and a digit open the result in that row: with Ctrl chosen, Ctrl + 3 opens the third.
+  Off until you choose its modifier in Settings, Open & keys, Keys in Jet.
+- **Find words with a wrong first letter**: a word that finds nothing is tried with its first letter wrong, so `bitchen` finds kitchen.
+  The list says what it searched for.
+- **Search dates by month name**: a date reads a month by name, as its chip says it: `created:since Jan 2026`, `edited:before 14 Mar 2026`.
+  After `created:` or `edited:`, the suggestions follow what you type, and a line names a month form once a value begins one.
+- **Search help beside your results**: a tap of Ctrl opens help beside the live results, with a tab each for words, filters, dates and keys.
+  A one-line tip above the key hints says what the piece of syntax at the caret does, once you pause typing.
+- **See what changed after an update**: a window shows what changed in each release, with recordings and screenshots, and Jet offers it once after an update.
+  The recordings and screenshots are downloaded from Jet's repository, at the installed version, only when the window opens. An option on the Version card turns the offer off.
+
+### Changed
+- **Why nothing was found**: every list that finds nothing says why in one calm look, with Why?, and a scope that holds no note says so.
+
+### Fixed
+- **Explain works in a scope**: Explain works with a scope and nothing typed, and says when a scope holds no note.
+  It also says why a scope's recent note or a filter alone lists a note.
+- **Recent notes keep their order**: with a scope on and only an unfinished filter typed, the recent notes keep their own order.
+- **Explain forgets a cleared search**: emptying the box lets go of the last search, so Explain no longer describes it.
+- **The right words marked on PDF pages**: the words the list marks are marked on the drawn page too, no more and no fewer.
+  The text under the page shows each line that holds them.
+- **Whole Chinese and Japanese words marked**: the preview marks a whole Chinese or Japanese word as the list's line does.
+  A word written only in katakana is marked too.
+- **A file filter alone lists its files**: `kind:pdf`, `ext:csv` or a folder filter with nothing typed lists the files it keeps, the most recently changed first.
+- **Find pictures by kind**: `kind:image` finds pictures with Search text in scans and images off.
+  `kind:` and `ext:` list their values with counts.
+- **Report issue lists every setting**: Report issue tells every setting, and keeps What happened and its buttons in view in a short window.
+
 ## 0.9.2 - 2026-12-13
 
 ### Fixed

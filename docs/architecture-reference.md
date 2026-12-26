@@ -2285,7 +2285,7 @@ Nothing of it runs at start: the command is a closure, `DATA` stays a string, an
 
 | What | Files |
 |---|---|
-| The text from the changelog: order, kinds, capitals, detail, guide anchors, a page's lead and points and the build stopped on another shape, a still's parts from the reference's rows (1 to 5, each box inside the still, the build stopped otherwise), the table's length against the `n` measured with its still, the 48 KB cap, the row's words, the guide's anchors | `test/whats-new-data.test.ts`, `test/release-notes.test.ts` |
+| The text from the changelog: order, kinds, capitals, detail, guide anchors, a page's lead and points and the build stopped on another shape, a still's parts from the reference's rows (1 to 5, each box inside the still, the build stopped otherwise), the table's length against the `n` measured with its still, the 80 KB cap, the row's words, the guide's anchors | `test/whats-new-data.test.ts`, `test/release-notes.test.ts` |
 | The text in the plugin, dates and counts; a release's pages, and their totals against the real changelog | `test/whats-new-notes.test.ts` |
 | The window: header, pages, the page of other changes, kind labels, the guide button, a page's lead and points, groups, the keys, clicks, the tree and the dialog, narrow, the footer | `test/whats-new-dialog.test.ts`, `test/whats-new-format.test.ts` |
 | The media in the window: when each release's files start, posters first, the place and its size, playing, pause and Space, reduced motion, files one under another and only the landed one redrawn, a still's dots, light and label (pointed at, focused, kept, let go, enlarged), Retry, Enlarge and its keys, object URLs | `test/whats-new-dialog-media.test.ts`, `test/whats-new-css.test.ts` |
