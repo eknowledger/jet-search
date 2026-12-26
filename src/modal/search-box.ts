@@ -23,15 +23,7 @@ import {
 	undo,
 	undoDepth,
 } from "@codemirror/commands";
-import {
-	type ChangeSpec,
-	Compartment,
-	EditorState,
-	type Extension,
-	StateEffect,
-	StateField,
-	Transaction,
-} from "@codemirror/state";
+import { type ChangeSpec, Compartment, EditorState, type Extension, StateField, Transaction } from "@codemirror/state";
 import { EditorView, type KeyBinding, keymap, placeholder } from "@codemirror/view";
 import { type ReaderContext, readSearch } from "../query/read";
 import type { Read } from "../query/types";
@@ -57,25 +49,21 @@ export type BoxEvents = {
 
 export type BoxOptions = {
 	placeholder: string;
-	/** The screen reader's attributes of the box (its role, how it completes). */
+	/**
+	 * The screen reader's attributes of the box (its role, how it completes). Never `aria-activedescendant`: the box
+	 * writes that one itself (`setActive`), and the editor would overwrite it.
+	 */
 	attrs: Record<string, string>;
 	/** The lists the box controls, by their ids (`aria-controls`); each window names its own. */
 	controls?: string;
 	on: BoxEvents;
 };
 
+/** The attribute that names the list's selected row for screen readers. */
+const ACTIVE = "aria-activedescendant";
+
 /** A place in the box, from the left edge of the box's parent. */
 export type Span = { left: number; width: number };
-
-/** The row the list has selected, which the box names for screen readers (null: none). */
-const setActive = StateEffect.define<string | null>();
-const active = StateField.define<string | null>({
-	create: () => null,
-	update: (v, tr) => {
-		for (const e of tr.effects) if (e.is(setActive)) v = e.value;
-		return v;
-	},
-});
 
 /** The box's `aria-controls`, when a window names lists. */
 const listsOf = (ids: string | undefined): Extension =>
@@ -222,6 +210,8 @@ export class SearchBox {
 	private readonly lists = new Compartment();
 	private readonly madeWith: string | undefined;
 	private shownLists: string | undefined;
+	/** The list's selected row the box names for screen readers (null: none). */
+	private activeId: string | null = null;
 
 	constructor(parent: HTMLElement, o: BoxOptions) {
 		this.on = o.on;
@@ -233,7 +223,6 @@ export class SearchBox {
 			this.undo.of(undoSteps()),
 			keymap.of([...undoKeys, ...motionKeys]),
 			oneLine,
-			active,
 			reading,
 			boxChips,
 			this.hint.of(hintOf(o.placeholder)),
@@ -261,10 +250,6 @@ export class SearchBox {
 				click: () => this.on.clicked(),
 				keydown: (e) => this.on.keydown(e),
 				scroll: () => this.on.scrolled(),
-			}),
-			EditorView.contentAttributes.compute([active], (s): Record<string, string> => {
-				const id = s.field(active);
-				return id === null ? {} : { "aria-activedescendant": id };
 			}),
 		];
 		this.editor = new EditorView({
@@ -317,7 +302,7 @@ export class SearchBox {
 		return (
 			!s.doc.length &&
 			s.selection.main.head === 0 &&
-			s.field(active) === null &&
+			this.activeId === null &&
 			undoDepth(s) === 0 &&
 			redoDepth(s) === 0
 		);
@@ -328,10 +313,11 @@ export class SearchBox {
 		const empty = this.view.state.update({
 			changes: { from: 0, to: this.view.state.doc.length, insert: "" },
 			selection: { anchor: 0 },
-			effects: [this.undo.reconfigure([]), setActive.of(null)],
+			effects: this.undo.reconfigure([]),
 			annotations: written.of(true),
 		});
 		this.view.dispatch([empty, empty.state.update({ effects: this.undo.reconfigure(undoSteps()) })]);
+		this.setActive(null);
 	}
 
 	/** Every update the editor makes; the window hears of yours once it is drawn. */
@@ -535,6 +521,7 @@ export class SearchBox {
 			dispatchTransactions: (trs, view) => this.apply(trs, view),
 		});
 		parent.insertBefore(this.editor.dom, next);
+		this.nameActive();
 	}
 
 	/** The words shown while the box is empty; screen readers name the box by them, as an input's placeholder. */
@@ -550,13 +537,25 @@ export class SearchBox {
 
 	/** The row the box names for screen readers, by its element's id (null: none). */
 	get active(): string | null {
-		return this.view.state.field(active);
+		return this.activeId;
 	}
 
-	/** The list's selected row, by its element's id (null: none). */
+	/**
+	 * The list's selected row, by its element's id (null: none). It is an attribute of the editor's content, not
+	 * the editor's state: naming a row is no edit, so it runs no editor update. The editor sees the attribute
+	 * change and measures once in the next frame, with any measure already booked.
+	 */
 	setActive(id: string | null): void {
-		if (this.view.state.field(active) === id) return;
-		this.view.dispatch({ effects: setActive.of(id) });
+		if (this.activeId === id) return;
+		this.activeId = id;
+		this.nameActive();
+	}
+
+	/** The row named on the editor's content, as `activeId` says (the editor leaves an attribute it did not set). */
+	private nameActive(): void {
+		const content = this.view.contentDOM;
+		if (this.activeId === null) content.removeAttribute(ACTIVE);
+		else content.setAttribute(ACTIVE, this.activeId);
 	}
 
 	/**
