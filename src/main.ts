@@ -849,10 +849,10 @@ export default class JetSearchPlugin extends Plugin {
 			this.app,
 			vaultId(this.app),
 			() => s().exclude,
-			// Pictures only with scan and image search on: OCR is what reads them.
+			// Pictures always, so a kind filter and their names find them; their text once scan and image search reads it.
 			(ext) =>
 				wantedExt(ext, { families: s().filesFamilies, textExts: s().filesTextExts }) ||
-				(s().filesOcr && IMAGE_EXTENSIONS.has(ext)),
+				IMAGE_EXTENSIONS.has(ext),
 		);
 		files.config = () => this.filesConfig();
 		// The pins and lower ranks go with the open, then only when they change.

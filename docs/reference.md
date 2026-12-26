@@ -295,7 +295,7 @@ What *Search files* reads, by kind. `kind:` and `ext:` keep only those files, as
 | `sheet` | xlsx, xlsm, xltx, ods, ots, fods; xls and numbers with *Older Office formats* | sheet and rows |
 | `slides` | pptx, pptm, ppsx, potx, odp, otp, fodp; ppt and key with *Older Office formats* | slide |
 | `ebook` | epub, fb2, html, htm, xhtml; mobi and azw3 with *Older Office formats* | chapter |
-| `image` | png, jpg, jpeg, webp, gif, bmp, tif, tiff, with *Search text in scans and images* on | the picture, or a TIFF's page |
+| `image` | png, jpg, jpeg, webp, gif, bmp, tif, tiff: found by name and kind; their text with *Search text in scans and images* on | the picture, or a TIFF's page |
 | `text` | Plain text, data and code: txt, csv, json, yaml, log, tex, bib, srt, vtt, py, js, ts and over a hundred more | lines or rows |
 | `canvas` | canvas, excalidraw, ipynb | the board or notebook |
 | `mail` | eml, mbox; msg with *Older Office formats* | message |
