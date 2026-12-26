@@ -697,17 +697,26 @@
 	white-space: nowrap;
 }
 
+/*
+ * The caps' 1px edge is a ring drawn outside each cap, over its fill, not a border: a rounded border takes several
+ * times as long to paint, and the caps are all painted again whenever the keys change (most keystrokes). The cap is
+ * 1px smaller on each side and its margin keeps that room, so it is 18px high with 4px corners, as with a border.
+ */
 .jet-ht kbd {
 	font-size: 11px;
 	line-height: 1;
-	min-width: 18px;
-	height: 18px;
+	min-width: 16px;
+	height: 16px;
+	margin: 1px;
 	padding: 0 5px;
-	border-radius: 4px;
+	border-radius: 3px;
 	display: inline-grid;
 	place-items: center;
 	background: var(--background-modifier-hover);
-	border: 1px solid var(--background-modifier-border);
+	border: 0;
+	box-shadow:
+		0 0 0 1px var(--background-modifier-border),
+		0 0 0 1px var(--background-modifier-hover);
 	color: var(--text-muted);
 	font-weight: 500;
 }
