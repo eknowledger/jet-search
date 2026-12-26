@@ -41,7 +41,6 @@ import { FilesUiApi } from "./files/ui/api";
 import { FilesSearch } from "./files/ui/session";
 import { SkippedModal } from "./files/ui/skipped";
 import type { FilesLayout } from "./files/ui/layout";
-import { FILE_KINDS, KIND_LABEL, kindOf } from "./files/ui/kinds";
 import { wantedExt } from "./files/ui/families";
 import type { DocConfig } from "./files/worker/protocol";
 import { STEM_LANGUAGES } from "./engine/stem/languages";
@@ -849,10 +848,10 @@ export default class JetSearchPlugin extends Plugin {
 			this.app,
 			vaultId(this.app),
 			() => s().exclude,
-			// Pictures only with scan and image search on: OCR is what reads them.
+			// Pictures always, so a kind filter and their names find them; their text once scan and image search reads it.
 			(ext) =>
 				wantedExt(ext, { families: s().filesFamilies, textExts: s().filesTextExts }) ||
-				(s().filesOcr && IMAGE_EXTENSIONS.has(ext)),
+				IMAGE_EXTENSIONS.has(ext),
 		);
 		files.config = () => this.filesConfig();
 		// The pins and lower ranks go with the open, then only when they change.
@@ -1058,19 +1057,7 @@ export default class JetSearchPlugin extends Plugin {
 				const [x] = await this.filesApi.excerpts(query, [{ path, n }], PREVIEW_PAGE_CHARS, terms);
 				return x && x.n === n ? { label: x.label, text: x.text, marks: x.marks } : null;
 			},
-			kinds: () => {
-				const n = new Map<string, number>();
-				for (const f of this.app.vault.getFiles()) {
-					const k = kindOf(f.path);
-					n.set(k, (n.get(k) ?? 0) + 1);
-				}
-				const files = [...n].filter(([k]) => k !== "note").reduce((a, [, c]) => a + c, 0);
-				return [
-					{ want: "files" as const, label: "Files", count: files },
-					...FILE_KINDS.map((k) => ({ want: k, label: KIND_LABEL[k], count: n.get(k) ?? 0 })),
-					{ want: "note" as const, label: "Notes", count: n.get("note") ?? 0 },
-				];
-			},
+			on: () => this.filesApi.on(),
 		};
 		// A build moving on: the open window's search again (its rows kept), the Files tab drawn again.
 		this.filesApi.onChange = (found) => {

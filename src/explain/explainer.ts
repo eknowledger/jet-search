@@ -63,6 +63,8 @@ export type ExplainRequest = {
 	either?: EitherWire;
 	/** What the search lists, notes and files, with Search files on (absent: notes only). */
 	lists?: { notes: boolean; files: boolean };
+	/** The window lists nothing. */
+	none?: boolean;
 };
 
 export type Explained = {
@@ -151,6 +153,7 @@ export class Explainer {
 			filterItems: req.filters.filter((f) => f.kind !== "title").map(filterWords),
 			titleOnly: req.filters.some((f) => f.kind === "title"),
 			...(req.lists ? { lists: req.lists } : {}),
+			...(req.none ? { none: true } : {}),
 			sort: req.sort,
 			byRelevance: req.byRelevance,
 			limit: LIMIT,

@@ -255,13 +255,10 @@ export class JetSettingTab extends PluginSettingTab {
 				if ((FILES_MAX_MB as readonly number[]).includes(n)) s.filesMaxMB = n;
 			}
 			if (key === "filesOcr") {
-				// Off: OCR stops and the pictures leave the files index; the text read so far in PDFs stays
+				// Off: OCR stops; the pictures stay found by name and kind, the text read so far stays
 				// searchable, and the downloads stay for the next time it is turned on.
 				s.filesOcr = value === true;
-				if (!s.filesOcr) {
-					this.owner.stopOcr();
-					this.owner.filesSettingsChanged("types");
-				}
+				if (!s.filesOcr) this.owner.stopOcr();
 			}
 			// Find files by meaning: saved, and a running files worker told at once.
 			if (key === "filesMeaning") this.owner.setFilesMeaning(value === true);

@@ -1,7 +1,7 @@
 /**
  * Completing filters as you type, pure. The piece of
  * text at the caret says what to list: `#ca` → tags, `status:` / `status:dr` → that key's values,
- * `sta:` (no such key) → keys that start so, `edited:` → windows. A key that does not exist but is
+ * `sta:` (no such key) → keys that start so, `edited:` → windows, `kind:` → kinds of file, `ext:` → extensions. A key that does not exist but is
  * within two edits of one that does (`stauts:draft`) is offered a fix.
  */
 
@@ -28,7 +28,10 @@ export type Want =
 	| { kind: "windows"; prefix: string }
 	| { kind: "folders"; prefix: string }
 	/** `@ca` or `in:ca`: the scopes whose name or alias starts so. */
-	| { kind: "scopes"; prefix: string };
+	| { kind: "scopes"; prefix: string }
+	/** `kind:` and `ext:`: the kinds of file, the extensions the vault's files have. */
+	| { kind: "kinds"; prefix: string }
+	| { kind: "exts"; prefix: string };
 
 /** What the piece asks to list, or null (a plain word lists nothing). */
 export const wantOf = (piece: string, known: (key: string) => boolean): Want | null => {
@@ -43,6 +46,8 @@ export const wantOf = (piece: string, known: (key: string) => boolean): Want | n
 	if (k === "edited" || k === "created") return { kind: "windows", prefix: rest };
 	if (k === "path") return { kind: "folders", prefix: rest };
 	if (k === "in") return { kind: "scopes", prefix: rest };
+	if (k === "kind") return { kind: "kinds", prefix: rest };
+	if (k === "ext") return { kind: "exts", prefix: rest.replace(/^\./u, "") };
 	if (k === "has" || k === "links" || k === "http" || k === "https") return null;
 	if (known(key)) return { kind: "values", key, prefix: rest };
 	if (!rest) return { kind: "keys", prefix: key };

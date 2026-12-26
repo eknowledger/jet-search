@@ -66,6 +66,8 @@ export type Context = {
 	titleOnly: boolean;
 	/** What the search lists, notes and files, with Search files on (absent: notes only). */
 	lists?: { notes: boolean; files: boolean };
+	/** The window lists nothing. */
+	none?: boolean;
 	/** The order, as the window names it ("Best match"). */
 	sort: string;
 	/** The window lists by relevance (else by the sort above, and a rank is still the relevance rank). */
@@ -282,6 +284,12 @@ const emptyBox = (c: Context, n: Namer): View => {
 		return out;
 	}
 	const what = listedKinds(c);
+	if (c.none) {
+		const one = what === "notes" ? "note" : what === "files" ? "file" : "note or file";
+		const where = c.scoped ? ` ${scope}` : "";
+		out.head = `No word typed: ${filters === 1 ? "this filter keeps" : "these filters keep"} no ${one}${where}, so nothing is listed.`;
+		return out;
+	}
 	out.head = c.scoped
 		? `No word typed: the ${what} ${scope} that ${keep} are listed.`
 		: `No word typed: the ${what} ${keep} are listed.`;

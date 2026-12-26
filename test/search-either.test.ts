@@ -62,20 +62,27 @@ const vault = async (notes: Array<{ path: string; text: string; tags?: string[];
 	data.settings.excerpts = false;
 	const tagged = (tag: string): Set<string> => new Set(notes.filter((n) => n.tags?.includes(tag)).map((n) => n.path));
 	// As FilterSets has them: a chip of filters keeps what any of its filters keeps.
+	const every = new Set(notes.map((n) => n.path));
 	const keeps = (f: Filter): Set<string> =>
 		f.kind === "tag"
 			? tagged(f.tag)
-			: f.kind === "either"
-				? new Set(
-						f.choices.flatMap((c) =>
-							"filter" in c
-								? [...keeps(c.filter)]
-								: "all" in c && !c.words
-									? [...keeps(c.all[0] as Filter)].filter((p) => c.all.every((x) => keeps(x).has(p)))
-									: [],
-						),
-					)
-				: new Set<string>();
+			: f.kind === "kind" || f.kind === "ext"
+				? f.value === "note" || f.value === "md"
+					? every
+					: new Set<string>()
+				: f.kind === "either"
+					? new Set(
+							f.choices.flatMap((c) =>
+								"filter" in c
+									? [...keeps(c.filter)]
+									: "all" in c && !c.words
+										? [...keeps(c.all[0] as Filter)].filter((p) =>
+												c.all.every((x) => keeps(x).has(p)),
+											)
+										: [],
+							),
+						)
+					: new Set<string>();
 	const s = new Search(app, client, feeder, () => data, undefined, { notes: keeps });
 	return { s, asked };
 };
@@ -214,5 +221,32 @@ describe("handing a search with chips to Obsidian's Search", () => {
 		expect(rows[0]).toMatchObject({ type: "core", query: "(line:(a b) OR tag:#home)" });
 		s.list("", (e) => (rows = e), undefined, [either("garden", HOME)]);
 		expect(rows[0]?.type).not.toBe("core");
+	});
+});
+
+describe("several kind: or ext: filters keep what any of them keeps", () => {
+	const notes = [
+		{ path: "a.md", text: "alpha", mtime: 2 },
+		{ path: "b.md", text: "beta", mtime: 1 },
+	];
+
+	it("kind:image kind:note lists the notes (and the files the pictures are), not nothing", async () => {
+		const { s } = await vault(notes);
+		const kinds: Filter[] = [
+			{ kind: "kind", value: "image" },
+			{ kind: "kind", value: "note" },
+		];
+		expect(items(await settled(s, "", kinds)).sort()).toEqual(["a.md", "b.md"]);
+		expect(items(await settled(s, "", [{ kind: "kind", value: "image" }]))).toEqual([]);
+	});
+
+	it("ext:jpg ext:md lists the notes; a tag beside them still narrows", async () => {
+		const { s } = await vault(notes.map((n) => ({ ...n, tags: n.path === "a.md" ? ["#home"] : [] })));
+		const exts: Filter[] = [
+			{ kind: "ext", value: "jpg" },
+			{ kind: "ext", value: "md" },
+		];
+		expect(items(await settled(s, "", exts)).sort()).toEqual(["a.md", "b.md"]);
+		expect(items(await settled(s, "", [...exts, HOME]))).toEqual(["a.md"]);
 	});
 });

@@ -29,6 +29,15 @@ describe("completing filters", () => {
 		expect(wantOf("@ca", known)).toEqual({ kind: "scopes", prefix: "ca" });
 		expect(wantOf("10:30", known)).toBeNull();
 	});
+
+	it("lists the kinds of file after kind:, and the extensions after ext:", () => {
+		expect(wantOf("kind:", known)).toEqual({ kind: "kinds", prefix: "" });
+		expect(wantOf("kind:im", known)).toEqual({ kind: "kinds", prefix: "im" });
+		expect(wantOf("ext:", known)).toEqual({ kind: "exts", prefix: "" });
+		expect(wantOf("ext:.cs", known)).toEqual({ kind: "exts", prefix: "cs" });
+		// A note property named kind is still Jet's word for files here.
+		expect(wantOf("kind:", (k) => k === "kind")).toEqual({ kind: "kinds", prefix: "" });
+	});
 });
 
 describe("fix-it for an unknown key", () => {

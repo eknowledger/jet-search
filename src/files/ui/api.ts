@@ -12,6 +12,7 @@ import type { FileRow } from "../worker/store";
 import type { DocExcerpt, DocListReply, DocQueryReply, DocStats, ListFilesAsk } from "../worker/protocol";
 import { FILE_LIMITS, HARD_MAX_FILE_BYTES, HARD_MAX_FILE_MB, MB, readCost } from "../pool/budget";
 import { memoryTime } from "../pool/estimate";
+import { IMAGE_EXTENSIONS } from "../readers/exts";
 import { extOf, kindOf } from "./kinds";
 import { FAMILIES, type FamilyId, familyOf, wantedExt } from "./families";
 import type { IndexPhase } from "./layout";
@@ -293,6 +294,8 @@ const LABEL: Readonly<Record<FamilyId, string>> = Object.fromEntries(FAMILIES.ma
 export type FilesApi = {
 	/** Files is on (its object exists). */
 	on(): boolean;
+	/** The vault's files the index takes: of the types it reads, outside the left-out folders (none while off). */
+	listable(): ReadonlyArray<{ path: string; stat: { mtime: number; ctime: number } }>;
 	/** The doc worker is running: a files answer can come in a few ms (a cold one never holds the notes). */
 	warm(): boolean;
 	/** Start the worker when the window opens. */
@@ -393,6 +396,10 @@ export class FilesUiApi implements FilesApi {
 
 	on(): boolean {
 		return this.d.files() !== null;
+	}
+
+	listable(): ReadonlyArray<{ path: string; stat: { mtime: number; ctime: number } }> {
+		return this.d.files()?.listable() ?? [];
 	}
 
 	warm(): boolean {
@@ -551,13 +558,19 @@ export class FilesUiApi implements FilesApi {
 	async skipped(): Promise<SkippedFile[]> {
 		const f = this.d.files();
 		if (!f) return [];
-		return (await f.skipped()).map((r) => ({
-			path: r.path,
-			size: r.size,
-			mtime: r.mtime,
-			reason: reasonOf(r.reason),
-			code: r.reason,
-		}));
+		// With scan and image search off a picture is found by its name and kind, as meant: not a skipped file.
+		const ocr = this.d.settings().filesOcr;
+		const meant = (r: { path: string; reason: string }): boolean =>
+			!ocr && r.reason === "ocr-needed" && IMAGE_EXTENSIONS.has(extOf(r.path));
+		return (await f.skipped())
+			.filter((r) => !meant(r))
+			.map((r) => ({
+				path: r.path,
+				size: r.size,
+				mtime: r.mtime,
+				reason: reasonOf(r.reason),
+				code: r.reason,
+			}));
 	}
 
 	async fileState(

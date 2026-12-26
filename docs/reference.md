@@ -58,14 +58,14 @@ Shift Shift with nothing selected: your scopes, your last searches, and the note
 | # | Part | What it does |
 |---|---|---|
 | 1 | **A filter** | The chip *type* = *book*, in the text; × removes it, as Backspace twice and Ctrl / ⌘ + Backspace do. |
-| 2 | **The bar** | *Title only* (names alone), *In* (a scope, written as `in:Name`), *Type*, *Tags*, *Edited* (today, 7, 30, 90 days), *Filter* (any property), *Clear*. A lit button has a filter on; what it adds or takes away is written in the box. |
+| 2 | **The bar** | *Title only* (names alone), *In* (a scope, written as `in:Name`), *Type*, *Tags*, *Edited* (today, 7, 30, 90 days), *Kind* (with Files on), *Filter* (any property, and `ext` with Files on), *Clear*. A lit button has a filter on; what it adds or takes away is written in the box. |
 | 3 | **Filters on** | How many filters the list passed. |
 | 4 | **Why it is here** | The filter the note matched: *type = book*. |
 | 5 | **Its properties** | In the preview: the property the filter read. |
 
 ### Keys and values as you type
 
-`status:`: Jet lists the values your notes use for the key.
+`status:`: Jet lists the values your notes use for the key. With Files on, `kind:` lists the kinds of file, and `ext:` the extensions of the files, each with its count. Every list counts inside the filters already on (`kind:image path:` lists the folders with pictures); `kind:` and `ext:` leave their own key's filters aside, as several keep what any of them keeps.
 
 ![Keys and values as you type](media/ref-autocomplete.webp)
 
@@ -295,7 +295,7 @@ What *Search files* reads, by kind. `kind:` and `ext:` keep only those files, as
 | `sheet` | xlsx, xlsm, xltx, ods, ots, fods; xls and numbers with *Older Office formats* | sheet and rows |
 | `slides` | pptx, pptm, ppsx, potx, odp, otp, fodp; ppt and key with *Older Office formats* | slide |
 | `ebook` | epub, fb2, html, htm, xhtml; mobi and azw3 with *Older Office formats* | chapter |
-| `image` | png, jpg, jpeg, webp, gif, bmp, tif, tiff, with *Search text in scans and images* on | the picture, or a TIFF's page |
+| `image` | png, jpg, jpeg, webp, gif, bmp, tif, tiff: found by name and kind; their text with *Search text in scans and images* on | the picture, or a TIFF's page |
 | `text` | Plain text, data and code: txt, csv, json, yaml, log, tex, bib, srt, vtt, py, js, ts and over a hundred more | lines or rows |
 | `canvas` | canvas, excalidraw, ipynb | the board or notebook |
 | `mail` | eml, mbox; msg with *Older Office formats* | message |

@@ -92,3 +92,21 @@ describe("a files list for filters alone, on its way to the worker", () => {
 		expect(heard).toContain(true);
 	});
 });
+
+describe("the skipped files with scan and image search off", () => {
+	const rows = [
+		{ path: "a/photo.JPG", size: 1, mtime: 1, kind: "image", state: "indexed", reason: "ocr-needed" },
+		{ path: "a/scan.pdf", size: 1, mtime: 1, kind: "pdf", state: "indexed", reason: "ocr-needed" },
+		{ path: "a/big.png", size: 1, mtime: 1, kind: "image", state: "skipped", reason: "over-size" },
+	];
+	const api = (filesOcr: boolean) =>
+		new FilesUiApi({ files: () => ({ skipped: async () => rows }), settings: () => ({ filesOcr }) } as never);
+
+	it("leaves out a picture waiting for OCR while OCR is off, and keeps a scanned PDF and a picture over the size", async () => {
+		expect((await api(false).skipped()).map((r) => r.path)).toEqual(["a/scan.pdf", "a/big.png"]);
+	});
+
+	it("lists the picture again with OCR on, until OCR reads it", async () => {
+		expect((await api(true).skipped()).map((r) => r.path)).toEqual(["a/photo.JPG", "a/scan.pdf", "a/big.png"]);
+	});
+});

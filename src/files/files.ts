@@ -361,17 +361,22 @@ export class JetFiles {
 		return this.client.file(path);
 	}
 
+	/** The vault's files the index takes: of the types it reads, outside the left-out folders. Main thread, no I/O. */
+	listable(): TFile[] {
+		const excluded = excluder(this.app, this.excludedFolders());
+		// Notes first, as they are most of a vault and never the index's.
+		return this.app.vault
+			.getFiles()
+			.filter((f) => f.extension !== "md" && this.wants(f.extension) && !excluded(f.path));
+	}
+
 	/**
 	 * The estimate for the confirm screen, before anything is read: the vault's files of the kinds Files
 	 * reads (minus left-out folders), by kind, with a time range per speed and the disk. Main thread, no
 	 * I/O: Obsidian's own file list. Starts no worker.
 	 */
 	estimate(opts: { maxFileBytes?: number } = {}): Estimate {
-		const excluded = excluder(this.app, this.excludedFolders());
-		const items = this.app.vault
-			.getFiles()
-			.filter((f) => this.wants(f.extension) && !excluded(f.path))
-			.map((f) => ({ path: f.path, size: f.stat.size }));
+		const items = this.listable().map((f) => ({ path: f.path, size: f.stat.size }));
 		return estimateWork(items, opts);
 	}
 

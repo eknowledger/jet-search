@@ -10,6 +10,16 @@ export type EitherChip = Extract<Filter, { kind: "either" }>;
 /** Whether a chip narrows the search as a filter does: any filter, or an either-or chip of filters only. */
 export const narrows = (f: Filter): boolean => f.kind !== "either" || f.choices.every((c) => !choiceWords(c));
 
+/**
+ * The filters as notes are kept by them: several `kind:` (or `ext:`) keep what any of them keeps, as the files
+ * do, so for notes each group is one filter: the one that keeps notes (`note`, `md`) when there is one.
+ */
+export const oneKindEach = (filters: readonly Filter[]): Filter[] => {
+	const kind = filters.find((f) => f.kind === "kind" && f.value === "note") ?? filters.find((f) => f.kind === "kind");
+	const ext = filters.find((f) => f.kind === "ext" && f.value === "md") ?? filters.find((f) => f.kind === "ext");
+	return filters.filter((f) => (f.kind !== "kind" || f === kind) && (f.kind !== "ext" || f === ext));
+};
+
 /** An either-or chip with a word among its choices: the index answers it, so it cannot narrow the search first. */
 export const hasWords = (f: Filter): f is EitherChip => f.kind === "either" && f.choices.some((c) => !!choiceWords(c));
 

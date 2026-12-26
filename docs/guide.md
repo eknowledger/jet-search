@@ -235,6 +235,11 @@ After `created:` or `edited:` it lists today and the past 7, 30 and 90 days, tho
 (`t` today, `3` the past 30 days), so **Tab** never puts one in place of a date you are typing. Once you begin a
 value, a muted line names a month form it begins: in October 2026, `created:s` *since Oct 2025* and `created:ma`
 *Mar 2026*.
+With Files on, `kind:` lists the kinds of file, as the *Kind* button does, and `ext:` the extensions of the files,
+each with how many files. Like the other lists, they count what the filters already on keep: after `kind:image`,
+`ext:` lists the pictures' extensions and `path:` the folders that have pictures. The *Filter* button ends with
+`ext` when Files is on. Several `kind:` (or `ext:`) filters keep what any of them keeps: `kind:image kind:note`
+lists the pictures and the notes.
 
 ![Autocomplete](media/autocomplete.webp)
 
