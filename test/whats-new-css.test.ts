@@ -61,16 +61,42 @@ describe("What's new's window", () => {
 		expect(rule(".jet-wn-row:focus-visible")).toMatch(/outline:\s*2px solid/);
 	});
 
-	it("lets Don't tell me after updates wrap on a narrow window, so it stays clear of Previous", () => {
-		const tell = rule(".jet-wn.is-narrow button.jet-wn-tell");
+	it("lets Don't tell me after updates wrap in a window too tight for the footer, so it stays clear of Previous", () => {
+		const tell = rule(".jet-wn.is-tight button.jet-wn-tell");
 		expect(tell).toMatch(/white-space:\s*normal/);
 		expect(tell).toMatch(/height:\s*auto/);
+	});
+
+	it("keeps only the arrows of Previous and Next in a window too tight for their names, the option wrapping first", () => {
+		// Between 560 and 760 px a name, its release and Turned off… did not fit: Next ran under Full changelog.
+		expect(rule(".jet-wn.is-tight .jet-wn-nn")).toMatch(/display:\s*none/);
+		expect(rule(".jet-wn.is-tight .jet-wn-nv")).toMatch(/display:\s*none/);
+		expect(rule(".jet-wn.is-tight .jet-wn-foot")).toMatch(
+			/grid-template-columns:\s*minmax\(min-content, 1fr\) minmax\(0, auto\) minmax\(max-content, 1fr\)/,
+		);
+		// A narrow window keeps its own columns, the option's text wrapping in a third of the footer.
+		expect(rule(".jet-wn.is-narrow .jet-wn-foot")).toMatch(/grid-template-columns:\s*1fr auto 1fr/);
+	});
+
+	it("gives the footer's sides the width of their buttons, Previous and Next giving up room first", () => {
+		// A long name (Nothing found, said calmly) ran under Full changelog and cut Don't tell me after updates:
+		// the sides could shrink to nothing while the middle kept its whole width.
+		expect(rule(".jet-wn-foot")).toMatch(/grid-template-columns:\s*minmax\(max-content, 1fr\) minmax\(0, auto\)/);
+		expect(rule(".jet-wn-nav")).toMatch(/min-width:\s*0/);
+		const btn = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((m) => (m[1] ?? "").split(",").some((x) => x.trim() === ".jet-wn-next"))
+			.map((m) => m[2] ?? "")
+			.join(";");
+		expect(btn).toMatch(/min-width:\s*0/);
+		expect(rule(".jet-wn-nn")).toMatch(/text-overflow:\s*ellipsis/);
 	});
 
 	it("keeps Previous, where you are and Next in the middle of the footer", () => {
 		const foot = rule(".jet-wn-foot");
 		expect(foot).toMatch(/display:\s*grid/);
-		expect(foot).toMatch(/grid-template-columns:\s*1fr auto 1fr/);
+		expect(foot).toMatch(
+			/grid-template-columns:\s*minmax\(max-content, 1fr\) minmax\(0, auto\) minmax\(max-content, 1fr\)/,
+		);
 		const right = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
 			.filter((m) => (m[1] ?? "").split(",").some((x) => x.trim() === ".jet-wn-fr"))
 			.map((m) => m[2] ?? "")

@@ -2265,7 +2265,7 @@ An index of version 7 (layout 3, the postings inside the buffer) or 6 (layout 2)
 
 ### 6.17 What's new
 
-The changes of every release, in a window of their own: one page at a time across the window, Previous and Next in its footer from release to release, and the map of every release (each a group, the shown page's open, its pages under New, Changed and Fixed) over the page. A change with media, or with its own text written for the window (a lead and its points), has a page of its own; a release's other changes share one page at its end. The text is the changelog's (11.2), so it is in the plugin and shows offline.
+The changes of every release, in a window of their own: one page at a time across the window, Previous and Next in its footer from release to release (the footer's sides keep the width of their buttons, and Previous and Next give up room first, their names cut with …; under 760 px, `is-tight` from the same `ResizeObserver`, they keep only their arrows, their `aria-label` still naming the page, and the option wraps), and the map of every release (each a group, the shown page's open, its pages under New, Changed and Fixed) over the page. A change with media, or with its own text written for the window (a lead and its points), has a page of its own; a release's other changes share one page at its end. The text is the changelog's (11.2), so it is in the plugin and shows offline.
 
 | Part | Where | What it does |
 |---|---|---|

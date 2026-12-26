@@ -790,7 +790,7 @@ Run the command *What's new*, or go to Settings → Advanced → *Version* → *
 
 A change with a recording or a screenshot has a page of its own, and so has one with its own text. A release's other changes share one page at its end, *More in 0.9.0*, under New, Changed and Fixed, each with its sentence, its detail and, when the guide has one, *Read more in the guide*; a release with nothing else is that one page, *What changed in 0.9.2*.
 
-**→** or *Next* in the footer goes to the next page, and **←** or *Previous* to the one before, from release to release; the footer says where you are (*3 of 11 in 0.9.0*) and names the page each button goes to. Esc closes the window, and *Full changelog* opens the whole changelog in your browser.
+**→** or *Next* in the footer goes to the next page, and **←** or *Previous* to the one before, from release to release; the footer says where you are (*3 of 11 in 0.9.0*) and names the page each button goes to, cut short with … when the window has no room for the whole name; in a window under 760 px wide the buttons keep only their arrows. Esc closes the window, and *Full changelog* opens the whole changelog in your browser.
 
 ### All changes
 **L** or *All changes* opens the map of every release over the page, newest first, each with how many pages it has; the release of the page shown is open, the others closed. An open release lists its pages under New, Changed and Fixed, and last its other changes, *More in 0.9.0 · 8*. ↑ ↓ move (over the headings), → or Enter opens a release and ← closes it, and Enter or a click shows a page and closes the map. **L** or Esc closes it without moving. It starts closed each time.
