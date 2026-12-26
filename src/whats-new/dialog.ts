@@ -705,6 +705,7 @@ export class WhatsNewModal extends Modal {
 			p.createEl("h3", { cls: "jet-wn-h", text: page.title });
 			// Under New, Changed and Fixed, as the release's own page: each with its sentence and its detail.
 			const more = p.createDiv({ cls: "jet-wn-more" });
+			more.toggleClass("is-one", page.groups.reduce((n, g) => n + g.changes.length, 0) === 1);
 			for (const g of page.groups) {
 				const sec = more.createEl("section", { cls: "jet-wn-mg" });
 				pill(sec.createEl("h4", { cls: "jet-wn-mh" }), g.kind);

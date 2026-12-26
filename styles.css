@@ -4357,26 +4357,36 @@ table.jet-set-keys {
 	font-size: 13px;
 	color: var(--text-muted);
 }
-/* A release's other changes, on its last page: New, Changed, Fixed in two columns. */
+/* A release's other changes, on its last page: each kind's label across the page, its changes under it in two
+   columns, so both columns start level. A change is never cut in two. A lone change takes one column, as wide as a
+   page's text. */
 .jet-wn-more {
 	columns: 2;
 	column-gap: 36px;
 	margin-top: 8px;
 }
-.jet-wn-mg {
-	break-inside: avoid;
-	margin: 0 0 18px;
+.jet-wn-more.is-one {
+	columns: 1;
+	max-width: 80ch;
 }
 .jet-wn-mh {
 	margin: 0 0 8px;
+	column-span: all;
+}
+/* On the label, not under the group: a column's bottom margin is dropped where the next label begins. */
+.jet-wn-mg + .jet-wn-mg > .jet-wn-mh {
+	margin-top: 20px;
 }
 .jet-wn-mu {
 	margin: 0;
 	padding: 0;
 	list-style: none;
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
+}
+.jet-wn-mit {
+	break-inside: avoid;
+}
+.jet-wn-mit + .jet-wn-mit {
+	margin-top: 10px;
 }
 .jet-wn-mn {
 	display: block;

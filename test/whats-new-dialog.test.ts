@@ -294,6 +294,16 @@ describe("What's new: the window", () => {
 		expect(pane.querySelector(".jet-wn-more .jet-wn-mn")?.textContent).toBe("Double Shift");
 	});
 
+	it("draws a release's other changes in two columns, and a lone change in one at the page's width for text", () => {
+		const { pane } = open();
+		key(pane, "ArrowRight");
+		key(pane, "ArrowRight");
+		// Two changes, under New and under Fixed: the columns share them out.
+		expect(pane.querySelector(".jet-wn-more")?.classList.contains("is-one")).toBe(false);
+		key(pane, "ArrowRight");
+		expect(pane.querySelector(".jet-wn-more")?.classList.contains("is-one")).toBe(true);
+	});
+
 	it("shows the changelog's sentence on a page with no text of its own, code as code, and no detail line when it has none", () => {
 		const { pane } = open();
 		key(pane, "ArrowRight");
