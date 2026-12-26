@@ -9,7 +9,17 @@
 				"**Same text, same list:** typed, pasted or chosen again from the recent searches, `in:Cooking garlic` gives the same chips and notes.",
 				"**Backspace:** right after a chip it selects the chip, and a second Backspace turns it back into its text, to edit."
 			],
-			"media": []
+			"media": [
+				{
+					"file": "chips.mp4",
+					"poster": "chips.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 282619,
+					"posterBytes": 49054
+				}
+			]
 		},
 		"Added/Search for this or that": {
 			"guide": "either-or-both-or-and-and",
@@ -20,7 +30,17 @@
 				"**Order:** `and` goes before `or`, and a space is `and`: `kitchen edited:2025 or created:2024` is kitchen edited in 2025, or made in 2024.",
 				"**Must or rank:** words at the top only rank the notes, and words inside brackets or on one side of `or` must be there."
 			],
-			"media": []
+			"media": [
+				{
+					"file": "either-or.mp4",
+					"poster": "either-or.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 394196,
+					"posterBytes": 51132
+				}
+			]
 		},
 		"Added/See how Jet reads your search": {
 			"guide": "the-line-under-the-box",
@@ -30,7 +50,17 @@
 				"**Keys on the right:** what Tab would do, such as turn `edited:past 2024` into after 2024, or make a scope's name `in:Atlas`.",
 				"**Search box readout:** Settings → Results → Filters shows the line as icons (the default) or as text; None keeps only the key on the right."
 			],
-			"media": []
+			"media": [
+				{
+					"file": "readout.mp4",
+					"poster": "readout.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 347209,
+					"posterBytes": 47400
+				}
+			]
 		},
 		"Added/Pin notes, or rank folders lower": {
 			"guide": "pin-a-note-or-rank-a-folder-lower",
@@ -41,7 +71,17 @@
 				"**Quick actions:** icons at the right of the row under the pointer, Open in background and Pin by default; choose the four in Settings → Results.",
 				"**The lists:** Settings → Results → Pinned and ranked lower, with × on each; they follow a note or folder you rename or move."
 			],
-			"media": []
+			"media": [
+				{
+					"file": "pins.mp4",
+					"poster": "pins.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 393956,
+					"posterBytes": 39238
+				}
+			]
 		},
 		"Added/Go to a note already open": {
 			"guide": "already-open-in-a-tab",
@@ -52,7 +92,17 @@
 				"**Open it again:** Ctrl / ⌘ + Enter still opens a new tab, and Ctrl / ⌘ + Alt / ⌥ + Enter opens the note to the right.",
 				"**Switch to opened tab:** on by default; turn it off in Settings → Open & keys."
 			],
-			"media": []
+			"media": [
+				{
+					"file": "switch-tab.mp4",
+					"poster": "switch-tab.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 349016,
+					"posterBytes": 31660
+				}
+			]
 		},
 		"Added/Open in the background or a new window": {
 			"guide": "open-in-the-background",
@@ -63,7 +113,17 @@
 				"**Open in a new window:** Ctrl / ⌘ + Alt / ⌥ + Shift + Enter opens the result in a new window at the hit, on the desktop.",
 				"**The note's actions:** both are in Ctrl / ⌘ + K too; in the background, a note already open in a tab gets no second one."
 			],
-			"media": []
+			"media": [
+				{
+					"file": "open-background.mp4",
+					"poster": "open-background.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 396207,
+					"posterBytes": 48728
+				}
+			]
 		},
 		"Added/Open a result with one key": {
 			"guide": "open-the-first-nine-results",
@@ -73,7 +133,17 @@
 				"**Numbered rows:** the rows in view are numbered from the top, headers skipped; type `kitchen` and Ctrl + 3 opens the third.",
 				"**After a scroll:** the numbers follow once the list stops, so Ctrl + 1 is always the top row you can see."
 			],
-			"media": []
+			"media": [
+				{
+					"file": "nth-keys.mp4",
+					"poster": "nth-keys.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 321742,
+					"posterBytes": 52816
+				}
+			]
 		},
 		"Added/Find words with a wrong first letter": {
 			"guide": "typos-in-the-text",
@@ -84,7 +154,17 @@
 				"**Only that word:** in `bitchen tiles`, tiles is searched as typed, and the corrected notes rank below anything found as typed.",
 				"**Explain:** says bitchen → kitchen where the note has it, a typo of its first letter."
 			],
-			"media": []
+			"media": [
+				{
+					"file": "first-letter.mp4",
+					"poster": "first-letter.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 392894,
+					"posterBytes": 34982
+				}
+			]
 		},
 		"Added/Search dates by month name": {
 			"guide": "dates",
@@ -94,7 +174,17 @@
 				"**Suggestions that follow you:** after `created:` or `edited:`, typing `p` lists only the Past ones, and `t` gives Today.",
 				"**A month form:** once a value begins one, a line names it: `created:ma` shows By month: Mar 2026, and typing it gives that chip."
 			],
-			"media": []
+			"media": [
+				{
+					"file": "month-names.mp4",
+					"poster": "month-names.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 310658,
+					"posterBytes": 38366
+				}
+			]
 		},
 		"Added/Search help beside your results": {
 			"guide": "help-for-the-search-syntax",
@@ -105,7 +195,17 @@
 				"**The tip:** pause in a piece of syntax and one line above the key hints says what it does: `edited:2025` reads notes edited in 2025.",
 				"**Your key:** a tap of Alt / ⌥ (or of Shift, if it is not your double tap), or a key such as ⌘ + /, in Settings → Open & keys → Keys in Jet."
 			],
-			"media": []
+			"media": [
+				{
+					"file": "syntax-help.mp4",
+					"poster": "syntax-help.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 310075,
+					"posterBytes": 44016
+				}
+			]
 		},
 		"Added/See what changed after an update": {
 			"guide": "whats-new",
@@ -116,7 +216,17 @@
 				"**All changes:** L opens the map of every release, newest first, and Enter shows the page you pick in it.",
 				"**Recordings:** downloaded from Jet's repository only when the window opens; Space pauses one and F enlarges it."
 			],
-			"media": []
+			"media": [
+				{
+					"file": "whats-new-window.mp4",
+					"poster": "whats-new-window.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 365883,
+					"posterBytes": 39014
+				}
+			]
 		},
 		"Changed/Why nothing was found": {
 			"guide": "when-nothing-matches",
@@ -126,7 +236,17 @@
 				"**An empty scope:** words typed in a scope that holds no note say Woodworking holds no note, with Search everywhere and Create below.",
 				"**Several scopes:** joined by and with no note in all of them, the list says No note is in both Woodworking and Pottery."
 			],
-			"media": []
+			"media": [
+				{
+					"file": "nothing-found.mp4",
+					"poster": "nothing-found.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 356727,
+					"posterBytes": 27640
+				}
+			]
 		},
 		"Fixed/Explain works in a scope": {
 			"guide": "the-search",
