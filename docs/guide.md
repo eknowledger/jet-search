@@ -235,6 +235,8 @@ After `created:` or `edited:` it lists today and the past 7, 30 and 90 days, tho
 (`t` today, `3` the past 30 days), so **Tab** never puts one in place of a date you are typing. Once you begin a
 value, a muted line names a month form it begins: in October 2026, `created:s` *since Oct 2025* and `created:ma`
 *Mar 2026*.
+With Files on, `kind:` lists the kinds of file the vault has, as the *Kind* button does, and `ext:` the extensions
+its files have, each with how many files.
 
 ![Autocomplete](media/autocomplete.webp)
 

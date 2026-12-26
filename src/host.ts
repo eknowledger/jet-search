@@ -407,6 +407,29 @@ export class JetHost implements ModalHost {
 					});
 				return items.length ? { ...base, where: undefined, title: "Scopes", items } : null;
 			}
+			case "kinds": {
+				// As the Kind menu lists them, with Search files on: the kinds the vault has files of.
+				const kinds = this.files?.kinds();
+				if (!kinds) return null;
+				const items = kinds
+					.filter((k) => k.count > 0 && (starts(k.want, want.prefix) || starts(k.label, want.prefix)))
+					.map((k) => ({ label: k.label, count: k.count, insert: `kind:${k.want} ` }));
+				return items.length ? { ...base, title: "kinds", items } : null;
+			}
+			case "exts": {
+				if (!this.files) return null;
+				const counts = new Map<string, number>();
+				for (const x of this.app.vault.getFiles()) {
+					const e = x.extension.toLowerCase();
+					if (e && e !== "md") counts.set(e, (counts.get(e) ?? 0) + 1);
+				}
+				const items = [...counts]
+					.filter(([e]) => starts(e, want.prefix))
+					.sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))
+					.slice(0, AC_ITEMS)
+					.map(([e, n]) => ({ label: e, count: n, insert: `ext:${e} ` }));
+				return items.length ? { ...base, title: "extensions", items } : null;
+			}
 			case "folders": {
 				const counts = new Map<string, number>();
 				for (const x of this.notesWithin(scope, filters)) {

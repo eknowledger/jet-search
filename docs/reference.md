@@ -65,7 +65,7 @@ Shift Shift with nothing selected: your scopes, your last searches, and the note
 
 ### Keys and values as you type
 
-`status:`: Jet lists the values your notes use for the key.
+`status:`: Jet lists the values your notes use for the key. With Files on, `kind:` lists the kinds of file, and `ext:` the extensions of the vault's files, each with its count.
 
 ![Keys and values as you type](media/ref-autocomplete.webp)
 

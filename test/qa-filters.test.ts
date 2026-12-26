@@ -203,6 +203,43 @@ describe("QA: typing filters in the box", () => {
 		expect(m.box.from).toBe("alpha #cobalt ".length);
 	});
 
+	it("kind: lists the kinds of file the vault has, and ext: its files' extensions, with Search files on", () => {
+		const app = vault([
+			{ path: "a.md" },
+			{ path: "x/a.pdf" },
+			{ path: "x/b.PDF" },
+			{ path: "x/c.csv" },
+			{ path: "x/d.jpg" },
+		]);
+		const { host } = realHost(app);
+		expect(host.filters?.complete("kind:", 5)).toBeNull();
+		expect(host.filters?.complete("ext:", 4)).toBeNull();
+		host.files = {
+			kinds: () => [
+				{ want: "files", label: "Files", count: 4 },
+				{ want: "pdf", label: "PDF", count: 2 },
+				{ want: "word", label: "Word", count: 0 },
+				{ want: "image", label: "Images", count: 1 },
+				{ want: "note", label: "Notes", count: 1 },
+			],
+		} as unknown as JetHost["files"];
+		const kinds = host.filters?.complete("kind:", 5);
+		expect(kinds?.items.map((i) => [i.label, i.count, i.insert])).toEqual([
+			["Files", 4, "kind:files "],
+			["PDF", 2, "kind:pdf "],
+			["Images", 1, "kind:image "],
+			["Notes", 1, "kind:note "],
+		]);
+		expect(host.filters?.complete("kind:im", 7)?.items.map((i) => i.insert)).toEqual(["kind:image "]);
+		const exts = host.filters?.complete("ext:", 4);
+		expect(exts?.items.map((i) => [i.label, i.count, i.insert])).toEqual([
+			["pdf", 2, "ext:pdf "],
+			["csv", 1, "ext:csv "],
+			["jpg", 1, "ext:jpg "],
+		]);
+		expect(host.filters?.complete("ext:c", 5)?.items.map((i) => i.insert)).toEqual(["ext:csv "]);
+	});
+
 	it("path:\"Daily Notes\" (the folder autocomplete's own insert) keeps the folder's notes", () => {
 		const app = vault([{ path: "Daily Notes/2026-10-01.md" }, { path: "Projects/x.md" }]);
 		const { host, sets } = realHost(app);
