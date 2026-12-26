@@ -276,6 +276,23 @@ describe("explaining a search with nothing typed", () => {
 		expect(Object.fromEntries(two.setup).Order).toBe("title: a → z, top 50 listed");
 	});
 
+	it("filters alone that keep nothing: says so, not that what they keep is listed", () => {
+		const kind = { text: "kind slides", hidden: "kind slides" };
+		const files = searchView(
+			ctx({ text: "", filters: 1, filterItems: [kind], lists: { notes: false, files: true }, none: true }),
+			words("", null),
+		);
+		expect(files.head).toBe("No word typed: this filter keeps no file, so nothing is listed.");
+		expect(files.detail).toBeNull();
+		const two = searchView(
+			ctx({ ...health, filters: 2, filterItems: [kind, tag], lists: { notes: true, files: true }, none: true }),
+			words("", null),
+		);
+		expect(two.head).toBe("No word typed: these filters keep no note or file in Health, so nothing is listed.");
+		const notes = searchView(ctx({ text: "", filters: 1, filterItems: [tag], none: true }), words("", null));
+		expect(notes.head).toBe("No word typed: this filter keeps no note, so nothing is listed.");
+	});
+
 	it("filters alone with files searched: says what is listed, the files, or the notes and files (#139)", () => {
 		const kind = { text: "kind pdf", hidden: "kind pdf" };
 		const files = searchView(

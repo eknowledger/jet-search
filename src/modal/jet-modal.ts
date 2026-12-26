@@ -398,6 +398,8 @@ export type ModalHost = {
 			name: string;
 			/** The heading the window lists the note under, when it does. */
 			shown: string | null;
+			/** The window lists nothing. */
+			none?: boolean;
 		}): Promise<Explained>;
 		find(text: string): Candidate[];
 		keep(e: Explained): void;
@@ -803,6 +805,7 @@ export class JetModal extends Modal {
 						path: note?.path ?? null,
 						name: note?.name ?? "",
 						shown: note ? this.sectionOf(note.path) : null,
+						none: !this.entries.some((e) => e.type === "item"),
 					}),
 				find: (text) => ex.find(text),
 				keep: (e) => ex.keep(e),

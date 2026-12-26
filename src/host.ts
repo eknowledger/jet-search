@@ -164,6 +164,7 @@ export class JetHost implements ModalHost {
 			path: string | null;
 			name: string;
 			shown: string | null;
+			none?: boolean;
 		}) => {
 			const scoped = whereIds(r.scope).length > 0;
 			const sets = r.filters.filter((f) => f.kind !== "title" && narrows(f));
@@ -180,6 +181,7 @@ export class JetHost implements ModalHost {
 				path: r.path,
 				name: r.name,
 				shown: r.shown,
+				...(r.none ? { none: true } : {}),
 				...recentOf(r, this.data().opened),
 				inScope: scoped ? this.within(r.scope) : null,
 				narrowed: sets.length ? this.within(r.scope, sets) : null,
