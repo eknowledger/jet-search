@@ -390,7 +390,7 @@ Settings → Jet Search. The top of every page: its status, a search over all se
 | 3 | **Pages** | Open & keys, Results, Scopes, Meaning, Files, Index, Advanced. |  |
 | 4 | **Open Jet** | The usual way: give *Jet Search: Search notes* a hotkey in Obsidian's Hotkeys (*Set a hotkey* goes there). |  |
 | 5 | **Hotkey** | The hotkey Obsidian has for it. | None |
-| 6 | **Double tap** | Two quick taps of one key, alone, open Jet: Shift, Ctrl, Alt / Option, ⌘, or off. | Shift |
+| 6 | **Double tap** | Two quick taps of one key, alone, open Jet: Shift, Ctrl, Alt / Option, ⌘ or the Windows key, or off. | Shift |
 | 7 | **Double tap window** | How quickly the two taps must come. | 350 ms |
 | 8 | **Open in a new tab** | Enter opens in a new tab, and Ctrl / ⌘ + Enter in the same tab. | Off |
 | 9 | **Switch to opened tab** | If a result is already open in a tab, Enter switches to that tab. Ctrl / ⌘ + Enter still opens a new tab, or in the same tab when *Open in a new tab* is on. Open in background opens no second tab for it. | On |
@@ -514,7 +514,7 @@ The options show once the model is on.
 
 | # | Setting | What it does | Default |
 |---|---|---|---|
-| 1 | **Search by meaning** | Turns it on: a small model (about 8 MB, downloaded once) gives each note a meaning, on your device. | Off |
+| 1 | **Search by meaning** | Turns it on: a small model (a download of about 31 MB, once, kept as an 8 MB file) gives each note a meaning, on your device. | Off |
 | 2 | **A question shows** | What a question (how, what, why… or ending in ?) searches by itself: both, by meaning, or by words. | Both |
 | 3 | **Both, shown as** | Two groups; found both ways first; or one list with a badge on each row (see *Configurations*). | Two groups |
 | 4 | **Long searches go by meaning too** | Searches of six words or more also go by meaning. | Off |
