@@ -247,6 +247,42 @@ describe("the search box", () => {
 		expect(c.hasAttribute("aria-activedescendant")).toBe(false);
 	});
 
+	it("names a row without an editor update: the screen reader's row is no edit of the box", () => {
+		const { box, heard } = make();
+		typeIn(box, "kitchen");
+		heard.length = 0;
+		const state = box.view.state;
+		const update = vi.spyOn(box.view, "update");
+		box.setActive("jet-row-1");
+		box.setActive("jet-row-2");
+		box.setActive(null);
+		box.setActive("jet-row-0");
+		expect(update).not.toHaveBeenCalled();
+		expect(box.view.state).toBe(state);
+		expect(box.active).toBe("jet-row-0");
+		expect(box.view.contentDOM.getAttribute("aria-activedescendant")).toBe("jet-row-0");
+		expect(heard).toEqual([]);
+		// The editor's own attributes change and its text is written: the row stays named.
+		box.placeholder = "Search in Cobalt…";
+		box.setControls("jet-list jet-wn-offers");
+		box.setText("kitchen tiles");
+		typeIn(box, "s");
+		expect(box.view.contentDOM.getAttribute("aria-activedescendant")).toBe("jet-row-0");
+	});
+
+	it("keeps naming its row when it is made again in a pop-out's document", () => {
+		const { box, parent } = make();
+		box.setActive("jet-row-3");
+		const win = new Window() as unknown as typeof window;
+		const other = win.document;
+		other.body.append(other.adoptNode(parent));
+		box.shownIn(other);
+		expect(box.active).toBe("jet-row-3");
+		expect(box.view.contentDOM.getAttribute("aria-activedescendant")).toBe("jet-row-3");
+		box.setActive(null);
+		expect(box.view.contentDOM.hasAttribute("aria-activedescendant")).toBe(false);
+	});
+
 	it("places marks at text positions in its next measure, from its parent's left edge", async () => {
 		const { box, parent } = make();
 		box.setText("budget or kitchen");
