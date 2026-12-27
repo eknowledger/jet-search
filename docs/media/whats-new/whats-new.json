@@ -1,4 +1,294 @@
 {
+	"0.10.0": {
+		"Added/Filters you can see and edit": {
+			"guide": "chips-in-the-box",
+			"lead": "Filters and scopes stay in the search box as chips where you type them, and the text is the search.",
+			"points": [
+				"**Chips in place:** a filter is a chip once a space follows it, and tinted, not searched, while you type it: `#garden compost`.",
+				"**Scopes too:** `in:Health` and `@health` are chips in place, and Tab on a scope's name writes `in:Health` where it was.",
+				"**Same text, same list:** typed, pasted or chosen again from the recent searches, `in:Cooking garlic` gives the same chips and notes.",
+				"**Backspace:** right after a chip it selects the chip, and a second Backspace turns it back into its text, to edit."
+			],
+			"media": [
+				{
+					"file": "chips.mp4",
+					"poster": "chips.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 282619,
+					"posterBytes": 49054
+				}
+			]
+		},
+		"Added/Search for this or that": {
+			"guide": "either-or-both-or-and-and",
+			"lead": "Join words, filters and scopes with `and`, `or` and brackets, in any mix, where you type them.",
+			"points": [
+				"**Filters and scopes:** `(#garden or #home) compost` keeps notes with either tag, and `(in:Health or #home) tiles` works the same way.",
+				"**Words alone:** `or` between words stays a word until Tab writes brackets: `kitchen invoice or receipt` becomes `(kitchen invoice or receipt)`.",
+				"**Order:** `and` goes before `or`, and a space is `and`: `kitchen edited:2025 or created:2024` is kitchen edited in 2025, or made in 2024.",
+				"**Must or rank:** words at the top only rank the notes, and words inside brackets or on one side of `or` must be there."
+			],
+			"media": [
+				{
+					"file": "either-or.mp4",
+					"poster": "either-or.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 394196,
+					"posterBytes": 51132
+				}
+			]
+		},
+		"Added/See how Jet reads your search": {
+			"guide": "the-line-under-the-box",
+			"lead": "One line under the search box says how Jet reads the whole search, and what Tab or Backspace would do.",
+			"points": [
+				"**Only and ranked by:** what a note must hold, then the words that rank: `#garden -weeds compost` reads Only #garden and without weeds · ranked by compost.",
+				"**Keys on the right:** what Tab would do, such as turn `edited:past 2024` into after 2024, or make a scope's name `in:Atlas`.",
+				"**Search box readout:** Settings → Results → Filters shows the line as icons (the default) or as text; None keeps only the key on the right."
+			],
+			"media": [
+				{
+					"file": "readout.mp4",
+					"poster": "readout.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 347209,
+					"posterBytes": 47400
+				}
+			]
+		},
+		"Added/Pin notes, or rank folders lower": {
+			"guide": "pin-a-note-or-rank-a-folder-lower",
+			"lead": "Pin a note to bring it first whenever it matches, or rank a note or folder lower to send its results to the end.",
+			"points": [
+				"**Pin:** Pin in Jet's results, in Ctrl / ⌘ + K, puts a note first in its section whenever it matches, and under Pinned on the empty box.",
+				"**Rank lower:** a note or a whole folder such as Archive goes to one Ranked lower section at the end of the list, still found.",
+				"**Quick actions:** icons at the right of the row under the pointer, Open in background and Pin by default; choose the four in Settings → Results.",
+				"**The lists:** Settings → Results → Pinned and ranked lower, with × on each; they follow a note or folder you rename or move."
+			],
+			"media": [
+				{
+					"file": "pins.mp4",
+					"poster": "pins.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 393956,
+					"posterBytes": 39238
+				}
+			]
+		},
+		"Added/Go to a note already open": {
+			"guide": "already-open-in-a-tab",
+			"lead": "A result already open in a tab says Already open, and Enter brings that tab forward instead of opening it again.",
+			"points": [
+				"**Already open:** shown by a tab icon at the end of the row's second line, with a count when the note is open in two tabs or more.",
+				"**Enter:** brings that tab forward, in a pop-out window too, at the hit; the footer reads Switch to tab.",
+				"**Open it again:** Ctrl / ⌘ + Enter still opens a new tab, and Ctrl / ⌘ + Alt / ⌥ + Enter opens the note to the right.",
+				"**Switch to opened tab:** on by default; turn it off in Settings → Open & keys."
+			],
+			"media": [
+				{
+					"file": "switch-tab.mp4",
+					"poster": "switch-tab.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 349016,
+					"posterBytes": 31660
+				}
+			]
+		},
+		"Added/Open in the background or a new window": {
+			"guide": "open-in-the-background",
+			"lead": "Open a result in a tab behind the one you are in while Jet stays open, or open it in a new Obsidian window.",
+			"points": [
+				"**Open in the background:** Ctrl / ⌘ + Shift + Enter opens the note behind your tab, and Jet keeps its text and list for the next one.",
+				"**✓ Opened:** the row says so until Jet closes, so search `kitchen`, open three notes, then press Esc to read them.",
+				"**Open in a new window:** Ctrl / ⌘ + Alt / ⌥ + Shift + Enter opens the result in a new window at the hit, on the desktop.",
+				"**The note's actions:** both are in Ctrl / ⌘ + K too; in the background, a note already open in a tab gets no second one."
+			],
+			"media": [
+				{
+					"file": "open-background.mp4",
+					"poster": "open-background.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 396207,
+					"posterBytes": 48728
+				}
+			]
+		},
+		"Added/Open a result with one key": {
+			"guide": "open-the-first-nine-results",
+			"lead": "A modifier and a digit open the result in that row: with Ctrl chosen, Ctrl + 3 opens the third.",
+			"points": [
+				"**Turn it on:** in Settings → Open & keys → Keys in Jet, click Open the first nine results and press Ctrl, ⌘ or Alt / ⌥.",
+				"**Numbered rows:** the rows in view are numbered from the top, headers skipped; type `kitchen` and Ctrl + 3 opens the third.",
+				"**After a scroll:** the numbers follow once the list stops, so Ctrl + 1 is always the top row you can see."
+			],
+			"media": [
+				{
+					"file": "nth-keys.mp4",
+					"poster": "nth-keys.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 321742,
+					"posterBytes": 52816
+				}
+			]
+		},
+		"Added/Find words with a wrong first letter": {
+			"guide": "typos-in-the-text",
+			"lead": "A word that finds nothing is tried with its first letter wrong, so `bitchen` finds kitchen.",
+			"points": [
+				"**First letter:** wrong, missing, extra or swapped with the second: `bitchen`, `itchen`, `skitchen` and `iktchen` all find kitchen.",
+				"**Searched for:** the list's header says Searched for kitchen while a row it lists holds the correction.",
+				"**Only that word:** in `bitchen tiles`, tiles is searched as typed, and the corrected notes rank below anything found as typed.",
+				"**Explain:** says bitchen → kitchen where the note has it, a typo of its first letter."
+			],
+			"media": [
+				{
+					"file": "first-letter.mp4",
+					"poster": "first-letter.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 392894,
+					"posterBytes": 34982
+				}
+			]
+		},
+		"Added/Search dates by month name": {
+			"guide": "dates",
+			"lead": "A date reads a month by name with its year, just as its chip says it.",
+			"points": [
+				"**Months by name:** `created:since Jan 2026`, `edited:Jan – Mar 2026` and `edited:before 14 Mar 2026` read as dates, in short or long names.",
+				"**Suggestions that follow you:** after `created:` or `edited:`, typing `p` lists only the Past ones, and `t` gives Today.",
+				"**A month form:** once a value begins one, a line names it: `created:ma` shows By month: Mar 2026, and typing it gives that chip."
+			],
+			"media": [
+				{
+					"file": "month-names.mp4",
+					"poster": "month-names.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 310658,
+					"posterBytes": 38366
+				}
+			]
+		},
+		"Added/Search help beside your results": {
+			"guide": "help-for-the-search-syntax",
+			"lead": "A tap of Ctrl / ⌃ opens help beside the live results: what to type, the chip Jet makes of it and what it keeps.",
+			"points": [
+				"**Tabs:** Words, Filters, Dates and Keys; 1–4 or ← → switch them, and the Keys tab shows your own keys.",
+				"**Try:** Enter on a row puts its example in the box and runs it, so `edited:7d` shows what it finds while help stays open.",
+				"**The tip:** pause in a piece of syntax and one line above the key hints says what it does: `edited:2025` reads notes edited in 2025.",
+				"**Your key:** a tap of Alt / ⌥ (or of Shift, if it is not your double tap), or a key such as ⌘ + /, in Settings → Open & keys → Keys in Jet."
+			],
+			"media": [
+				{
+					"file": "syntax-help.mp4",
+					"poster": "syntax-help.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 310075,
+					"posterBytes": 44016
+				}
+			]
+		},
+		"Added/See what changed after an update": {
+			"guide": "whats-new",
+			"lead": "A window shows what changed in each release, change by change, with their recordings and screenshots.",
+			"points": [
+				"**After an update:** a row with the new version heads Jet's list; ↑ from the first result, then Enter, opens What's new.",
+				"**Pages:** → and ← go from change to change, and Read it in the guide opens that change's section in your browser.",
+				"**All changes:** L opens the map of every release, newest first, and Enter shows the page you pick in it.",
+				"**Recordings:** downloaded from Jet's repository only when the window opens; Space pauses one and F enlarges it."
+			],
+			"media": [
+				{
+					"file": "whats-new-window.mp4",
+					"poster": "whats-new-window.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 366255,
+					"posterBytes": 38838
+				}
+			]
+		},
+		"Changed/Why nothing was found": {
+			"guide": "when-nothing-matches",
+			"lead": "A list that finds nothing says why in one calm look, with an info icon and Why?, never in red.",
+			"points": [
+				"**Why?:** on every notice that finds nothing, such as No files match, it opens the explanation of the search.",
+				"**An empty scope:** words typed in a scope that holds no note say Woodworking holds no note, with Search everywhere and Create below.",
+				"**Several scopes:** joined by and with no note in all of them, the list says No note is in both Woodworking and Pottery."
+			],
+			"media": [
+				{
+					"file": "nothing-found.mp4",
+					"poster": "nothing-found.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 356727,
+					"posterBytes": 27640
+				}
+			]
+		},
+		"Fixed/Explain works in a scope": {
+			"guide": "the-search",
+			"media": []
+		},
+		"Fixed/Recent notes keep their order": {
+			"guide": "sort",
+			"media": []
+		},
+		"Fixed/Explain forgets a cleared search": {
+			"guide": "explain-a-search",
+			"media": []
+		},
+		"Fixed/The right words marked on PDF pages": {
+			"guide": "walk-the-hits",
+			"media": []
+		},
+		"Fixed/Whole Chinese and Japanese words marked": {
+			"guide": "chinese-and-japanese",
+			"media": []
+		},
+		"Fixed/A file filter alone lists its files": {
+			"guide": "only-files-or-one-kind",
+			"media": []
+		},
+		"Fixed/Find pictures by kind": {
+			"guide": "only-files-or-one-kind",
+			"media": []
+		},
+		"Fixed/The Files line hides the rows under it": {
+			"guide": "files-in-the-results",
+			"media": []
+		},
+		"Fixed/The footer says what Esc does": {
+			"guide": "esc-step-by-step",
+			"media": []
+		},
+		"Fixed/Report issue lists every setting": {
+			"guide": "report-an-issue",
+			"media": []
+		}
+	},
 	"0.9.2": {
 		"Fixed/Double Shift with Doubleshift": {
 			"guide": "open-with-shift-shift",
