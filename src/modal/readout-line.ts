@@ -115,28 +115,25 @@ const wordParts = (must: readonly Say[], ranked: readonly Term[], whole: boolean
 	return out;
 };
 
-/** A part's node: a span with its words; a token's holds its icon, its key and its value. */
-const make = (doc: Document, p: Part): HTMLElement => {
-	const el = doc.createElement("span");
+/** A part's node: a span with its words; a token's holds its icon, its key, its value and a shared name's kind. */
+const make = (p: Part): HTMLElement => {
+	const el = createSpan();
 	if (p.icon !== undefined) {
-		const i = el.appendChild(doc.createElement("span"));
-		i.className = "jet-rl-ic";
-		i.setAttribute("aria-hidden", "true");
-		el.appendChild(doc.createElement("span")).className = "jet-rl-k";
-		el.appendChild(doc.createTextNode(""));
-		el.appendChild(doc.createElement("span")).className = "jet-rl-sub";
+		el.createSpan({ cls: "jet-rl-ic", attr: { "aria-hidden": "true" } });
+		el.createSpan({ cls: "jet-rl-k" });
+		el.createSpan({ cls: "jet-rl-v" });
+		el.createSpan({ cls: "jet-rl-sub" });
 	}
 	return el;
 };
 
 /** The parts written into `box` in place: a node is made only for a part of another sort, words only where they changed. */
 const sync = (box: HTMLElement, parts: readonly Part[]): void => {
-	const doc = box.ownerDocument;
 	parts.forEach((p, i) => {
 		let el = box.children[i] as HTMLElement | undefined;
 		const isToken = p.icon !== undefined;
 		if (!el || (el.firstElementChild?.className === "jet-rl-ic") !== isToken) {
-			const fresh = make(doc, p);
+			const fresh = make(p);
 			if (el) box.replaceChild(fresh, el);
 			else box.appendChild(fresh);
 			el = fresh;
@@ -154,10 +151,10 @@ const sync = (box: HTMLElement, parts: readonly Part[]): void => {
 		}
 		const key = p.key ? `${p.key} ` : "";
 		if (k.textContent !== key) k.textContent = key;
-		const v = el.childNodes[2] as Text;
-		if (v.nodeValue !== p.text) v.nodeValue = p.text;
+		const v = el.children[2] as HTMLElement;
+		if (v.textContent !== p.text) v.textContent = p.text;
 		const sub = p.sub ? ` (${p.sub})` : "";
-		const subEl = el.children[2] as HTMLElement;
+		const subEl = el.children[3] as HTMLElement;
 		if (subEl.textContent !== sub) subEl.textContent = sub;
 	});
 	while (box.children.length > parts.length) box.lastElementChild?.remove();
@@ -185,7 +182,7 @@ export class ReadoutLine {
 			this.style = style;
 			const miss = r ? missOf(r) : null;
 			const o = r && !miss && style !== "none" ? readout(r) : null;
-			// Muted words after a small red ✕ for a miss: the wavy line in the box is the red part.
+			// Muted words after a small red ✕ for a miss: the dashed line in the box is the red part.
 			const parts: Part[] = miss
 				? [
 						{ cls: "jet-rl-bad", text: "", icon: "x" },

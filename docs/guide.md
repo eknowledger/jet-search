@@ -496,7 +496,7 @@ Move the pointer over a result: its quick actions show at the right of the row, 
 **⋯**. By default they are *Open in background* and *Pin*. **⋯** offers the suggested actions that are not on the
 bar (*Open in background*, *Open in a new window*, *Pin*, *Rank lower*), then *All actions…*; with all four slots
 filled it opens the note's actions at once. An action that does not apply to a row (*Insert link* on a PDF)
-leaves its icon out and keeps its place. After a copy, the icon's tooltip reads *Copied*. Nothing hovers on a
+leaves its icon out and keeps its place. After a copy, Jet says it was copied, and for a moment the icon's tooltip reads *Copied*. Nothing hovers on a
 phone: the note's actions are the way there.
 
 Choose them in Settings → Results → *Quick actions*. A preview on top shows the row under the pointer with the bar

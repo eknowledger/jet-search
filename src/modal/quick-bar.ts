@@ -32,15 +32,10 @@ const resultAt = (w: BarWindow, i: number): Item | null => {
 const titled = (label: string, key: string | null): string | DocumentFragment => {
 	if (!key) return label;
 	// The name and the key in one row, the key at its right.
-	const f = activeDocument.createDocumentFragment();
-	const row = activeDocument.createElement("span");
-	row.className = "jet-mt";
-	const k = activeDocument.createElement("span");
-	k.className = "jet-mkey";
-	k.textContent = key;
-	row.append(label, k);
-	f.append(row);
-	return f;
+	return createFragment((f) => {
+		const row = f.createSpan({ cls: "jet-mt", text: label });
+		row.createSpan({ cls: "jet-mkey", text: key });
+	});
 };
 
 /**

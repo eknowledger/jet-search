@@ -104,15 +104,17 @@ describe("What's new's window", () => {
 		expect(right).toMatch(/justify-content:\s*flex-end/);
 	});
 
-	it("lays a release's other changes out under each kind's label across the page, both columns starting level", () => {
-		// A label inside the columns put the second column's first change level with Fixed, not with the first change.
-		expect(rule(".jet-wn-mh")).toMatch(/column-span:\s*all/);
+	it("lays a release's other changes out under each kind's label across the page, two to a row starting level", () => {
+		// Each kind's own list holds the two columns, so its label is across the page, above them.
+		expect(rule(".jet-wn-mu")).toMatch(/display:\s*grid/);
+		expect(rule(".jet-wn-mu")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 1fr\)/);
 		expect(rule(".jet-wn-mg + .jet-wn-mg > .jet-wn-mh")).toMatch(/margin-top:\s*20px/);
-		// A group kept whole put a release with only fixes all in the first column, the second one empty.
-		expect(rule(".jet-wn-mg")).not.toMatch(/break-inside/);
-		expect(rule(".jet-wn-mit")).toMatch(/break-inside:\s*avoid/);
-		expect(rule(".jet-wn-more.is-one")).toMatch(/columns:\s*1/);
+		// One change, or a narrow window: one column.
+		expect(rule(".jet-wn-more.is-one .jet-wn-mu")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\);/);
+		expect(rule(".jet-wn.is-narrow .jet-wn-mu")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\);/);
 		expect(rule(".jet-wn-more.is-one")).toMatch(/max-width:\s*80ch/);
+		// Not CSS columns, which the plugin directory's review counts as only partly supported.
+		expect(css).not.toMatch(/[\s;{]columns:|column-(span|count|width|rule|fill)|break-inside/);
 	});
 
 	it("colours each kind's label from the theme, so it reads in light and dark", () => {

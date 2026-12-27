@@ -244,7 +244,7 @@ export class HelpPane {
 
 	/** The chip, as the box draws it. */
 	private chip(parent: HTMLElement, f: Filter): void {
-		const c = parent.appendChild(drawChip(parent.doc, termOf({ t: "filter", filter: f }), "icons"));
+		const c = parent.appendChild(drawChip(termOf({ t: "filter", filter: f }), "icons"));
 		c.setAttribute("aria-hidden", "true");
 	}
 
@@ -255,7 +255,7 @@ export class HelpPane {
 	private scopes(parent: HTMLElement, r: Row): void {
 		const box = parent.createSpan({ cls: "jet-hp-scopes", attr: { "aria-hidden": "true" } });
 		for (const t of readSearch(r.insert, this.scopeReader()).tokens)
-			if (t.t === "piece" && t.read.t === "scope") box.appendChild(drawChip(parent.doc, termOf(t.read), "icons"));
+			if (t.t === "piece" && t.read.t === "scope") box.appendChild(drawChip(termOf(t.read), "icons"));
 			else if (t.t === "join") box.createSpan({ cls: "jet-hp-jn", text: t.op });
 	}
 

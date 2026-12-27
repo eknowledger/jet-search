@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { App, Menu, Platform, type Scope, tooltips } from "obsidian";
+import { App, Menu, Platform, type Scope } from "obsidian";
 import { type Entry, JetModal, type ModalHost } from "../src/modal/jet-modal";
 import { normalizeData } from "../src/data";
 import { PinKeeper } from "../src/pins/keeper";
@@ -257,7 +257,6 @@ describe("the quick actions on the row under the pointer", () => {
 		click(icon("copy-link"));
 		expect(ran).toEqual([["copy-link", MOVING]]);
 		expect(icon("copy-link")?.getAttribute("aria-label")).toBe("Copied");
-		expect(tooltips.at(-1)?.text).toBe("Copied");
 	});
 
 	it("follows the slots: empty ones close up, in slot order", () => {

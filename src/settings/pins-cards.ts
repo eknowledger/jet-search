@@ -121,16 +121,11 @@ const GROUPS: readonly QuickGroup[] = ["Open", "Organise", "Copy and insert", "L
 /** A title with a quiet hint at its right ("notes only"). */
 const hinted = (label: string, hint: string | null): string | DocumentFragment => {
 	if (!hint) return label;
-	const f = activeDocument.createDocumentFragment();
-	const k = activeDocument.createElement("span");
-	k.className = "jet-mkey";
-	k.textContent = hint;
 	// The name and the hint in one row, the hint at its right.
-	const row = activeDocument.createElement("span");
-	row.className = "jet-mt";
-	row.append(label, k);
-	f.append(row);
-	return f;
+	return createFragment((f) => {
+		const row = f.createSpan({ cls: "jet-mt", text: label });
+		row.createSpan({ cls: "jet-mkey", text: hint });
+	});
 };
 
 export const quickCard = (body: HTMLElement, h: PinsCardsHost): void => {

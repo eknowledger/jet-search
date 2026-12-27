@@ -77,6 +77,8 @@ describe("the line under the box", () => {
 		line.draw(read("invoice or receipt"), "icons", []);
 		expect(said(line)).toEqual(["Ranked by", "[invoice]", "[or]", "[receipt]"]);
 		expect(line.el.querySelector(".jet-rl-tk.is-offer")?.textContent).toBe("or");
+		// The line goes under the word only, not its icon.
+		expect(line.el.querySelector(".jet-rl-tk.is-offer .jet-rl-v")?.textContent).toBe("or");
 	});
 
 	it("a date that does not read: a small red ✕ and the words, in every style", () => {
