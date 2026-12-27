@@ -280,6 +280,10 @@
 			"guide": "files-in-the-results",
 			"media": []
 		},
+		"Fixed/The footer says what Esc does": {
+			"guide": "esc-step-by-step",
+			"media": []
+		},
 		"Fixed/Report issue lists every setting": {
 			"guide": "report-an-issue",
 			"media": []
