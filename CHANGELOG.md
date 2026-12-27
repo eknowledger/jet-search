@@ -4,7 +4,7 @@ All notable changes to Jet Search. The format follows [Keep a Changelog](https:/
 
 Each entry is a bold name, a colon and one short sentence. Detail, if any, goes on the lines below it. The notes on each GitHub release are built from the first line of every entry.
 
-## 0.10.0 - 2026-12-26
+## 0.10.0 - 2026-12-27
 
 ### Added
 - **Filters you can see and edit**: filters and scopes stay in the search box as chips in their place, and the text is the search.
