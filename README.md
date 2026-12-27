@@ -150,7 +150,7 @@ Requires Obsidian 1.8.0 or newer, on desktop.
 
 ## Use it
 
-Tap **Shift** twice, or run **Jet Search: Search notes** and give it any hotkey in Obsidian's Hotkeys. **Jet Search: Search in this note** lists every hit in the open note. The double-tap key (Shift, Control, Option, Command, or off) is a setting.
+Tap **Shift** twice, or run **Jet Search: Search notes** and give it any hotkey in Obsidian's Hotkeys. **Jet Search: Search in this note** lists every hit in the open note. The double-tap key (Shift, Control, Option / Alt, Command / Windows key, or off) is a setting.
 
 The first time, Jet builds its index in the background (seconds for a few hundred notes). It is useful before it finishes, because names match straight away.
 
@@ -172,7 +172,7 @@ The first time, Jet builds its index in the background (seconds for a few hundre
 | Ctrl/Cmd + G | next hit in the preview |
 | Tab | write the scope names in the text as scopes, take a fix, or write the brackets for `a or b` |
 | a tap of Ctrl | help for the search syntax, beside the results |
-| Esc | clear the text, its filters and scopes with it, then close |
+| Esc | clear the text, its filters and scopes with it, then close; after a result opened in the background, close |
 
 Every key inside Jet's window can be changed in the settings. The [guide](https://github.com/eknowledger/jet-search/blob/main/docs/guide.md#keys-and-actions) has the full list.
 
@@ -241,7 +241,7 @@ Names match on a separate, smaller index: 0.035 ms at 1,000 notes, 0.26 ms at 10
 - **Network.** Jet works fully offline. It downloads only in three cases:
   - turning on **Search by meaning** downloads its model (about 31 MB, once) from Hugging Face (`minishlab/potion-base-8M`, a pinned revision), after you confirm. To avoid the network, choose **Use files...** in the settings and give Jet the two model files yourself.
   - turning on **Search text in scans and images** downloads the OCR engines, models and the language files you choose (about 24 MB for English, 38 MB where the GPU cannot compute in half precision) from [jet-search-packs](https://github.com/eknowledger/jet-search-packs), after you confirm.
-  - opening **What's new** downloads the installed release's recordings, their stills and screenshots from Jet's own repository on GitHub, as it is at the installed version, in the background, and an earlier release's when you open it in the window's map or come to one of its changes: up to about 3 MB a release (0.9.0's), 12 MB for all of them. Nothing is downloaded when Obsidian starts, while you search, or unless What's new is opened.
+  - opening **What's new** downloads the installed release's recordings, their stills and screenshots from Jet's own repository on GitHub, as it is at the installed version, in the background, and an earlier release's when you open it in the window's map or come to one of its changes: up to about 5 MB a release (0.10.0's), 17 MB for all of them. Nothing is downloaded when Obsidian starts, while you search, or unless What's new is opened.
 
   The model and OCR files are checked against a SHA-256 in Jet's code; What's new's files come from the same repository as the plugin, and are checked by their size. Your notes and files are never sent anywhere.
 - **Reporting.** Jet makes no request when you report a problem. *Open on GitHub* only opens your browser at a new issue page with the form filled in, and you press Submit. The report holds no note names or search text unless you tick them.

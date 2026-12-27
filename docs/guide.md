@@ -24,7 +24,7 @@ Jet's window can be changed (see [Your keys](#your-keys)).
 ### Open with Shift Shift
 Tap **Shift** twice. Jet opens on your recent searches and the scopes you use most; ↑ ↓ pick one, **Enter**
 runs it. The command *Jet Search: Search notes* opens it too, so any hotkey works. The double-tap key
-(Shift, Ctrl, Alt or off) and its timing are settings.
+(Shift, Ctrl, Alt / Option, ⌘ or the Windows key, or off) and its timing are settings.
 
 ![Open with Shift Shift](media/open.webp)
 
@@ -35,6 +35,8 @@ Select text in a note, then Shift Shift: Jet opens searching for it.
 
 ### Esc, step by step
 **Esc** lets a selected chip go, then clears the text (its filters and scopes with it), then closes Jet.
+Once a result was opened in the background, Esc closes Jet and keeps the text. The footer's Esc says what
+it does: *Clear*, *Close* or *Close help*.
 
 ![Esc clears the text with its scopes, then closes](media/esc.webp)
 
@@ -342,7 +344,7 @@ A scope's name alone and **Tab**: `in:Name`, the scope's notes, newest first.
 
 ## Search by meaning
 
-An option: a small model (about 8 MB on disk, downloaded once) gives each note a meaning, on your
+An option: a small model (a download of about 31 MB, once, kept as about 8 MB) gives each note a meaning, on your
 device. Questions then find notes that say the same thing in other words.
 
 ### Turn it on
@@ -659,7 +661,7 @@ are theirs too: `line:(tomatoes compost)` is handed over as typed, and its `( )`
 Jet can say why a search lists what it does, and why a note you expected is missing. It asks nothing until you open it.
 
 ### Open it
-In Jet's window press **Ctrl / ⌘ + Shift + E**: the preview turns into the explanation. **Esc** or **Ctrl / ⌘ + E** goes back. When nothing matches, **Why?** in the notice opens it, in a scope that holds no note too. Outside the window, run the command *Explain why a note is found*, or go to Settings → Advanced → *Why is a note not found?* → *Explain a search*: Jet opens on your last search with the explanation showing.
+In Jet's window press **Ctrl / ⌘ + Shift + E**: the preview turns into the explanation. **Esc**, or **Ctrl / ⌘ + Shift + E** again, goes back. When nothing matches, **Why?** in the notice opens it, in a scope that holds no note too. Outside the window, run the command *Explain why a note is found*, or go to Settings → Advanced → *Why is a note not found?* → *Explain a search*: Jet opens on your last search with the explanation showing.
 
 The explanation has three tabs, and **Tab** moves between them.
 

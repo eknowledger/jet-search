@@ -179,6 +179,11 @@ jet-search/
 │   ├── modal/                      the window
 │   │   ├── jet-modal.ts            the view, the keys, the state
 │   │   ├── both.ts, format.ts      the "both" layouts, row text
+│   │   ├── ranked.ts               the rows in their groups: the pinned first in each section, the ones ranked lower last
+│   │   ├── hover-bar.ts            the quick actions on the row under the pointer, one element for the list
+│   │   ├── quick-bar.ts            the bar's actions and menus, run through the window
+│   │   ├── searched.ts             the "Searched for" line when words were searched as others
+│   │   ├── empty-scope.ts          a search in scopes that hold no note: said so, with Why?
 │   │   ├── explain-pane.ts         the explanation, drawn in the preview's place
 │   │   ├── help-control.ts         help for the search syntax and the tip: who has the keys, made when first needed
 │   │   ├── help-pane.ts            help's tabs and rows, drawn in the preview's place
@@ -201,6 +206,9 @@ jet-search/
 │   ├── filters/                    typed pieces, chips, completion, dates in plain words (dates.ts)
 │   ├── query/                      the reader: the box's whole text to tokens, a tree, its line and its search (pure)
 │   ├── scopes/                     rules, the generator, the keeper, the watcher
+│   ├── pins/                       pins and lower ranks: the lists (pure), the keeper, the window's side, ⌘K's actions
+│   ├── quick/pool.ts               the quick actions: the four slots and what each can hold (pure)
+│   ├── tabs/                       Already open: the tab ↵ goes to (choose.ts, pure), the tabs read (leaves.ts) and watched (watch.ts)
 │   ├── meaning/                    the model, its install, vectors, the question rule, explain.ts
 │   ├── answers/                    the best line for a question
 │   ├── diag/                       the report, the recorder and the trace (6.15)
@@ -1167,7 +1175,7 @@ The modal never touches the vault, the metadata cache or the worker. The host do
 
 #### A map of jet-modal.ts, by area
 
-The file is about 3,600 lines. It is one class, plus the entry types and the row renderer. The areas, in file order:
+The file is about 3,800 lines. It is one class, plus the entry types and the row renderer. The areas, in file order:
 
 | Area | What it holds | Main members |
 |---|---|---|
@@ -1225,6 +1233,10 @@ A result row has up to three lines: the title (ranges drawn with `highlight`, cl
 `Plugin.open()` (called by the command and the double tap) does one of three things: if the window is open with a scope on, it widens the search (`widen()`); if it is open with typed text, it leaves it alone; otherwise it closes any old modal and makes a new `JetModal`, prefilled with a short single-line selection from the editor. The double tap is 6.9. On open, `onOpen` sets the theme mark colours, gives the box what its reader knows (your property keys) and the chips' face (the readout setting), restores the last scope and filters if Persist filters is on (the filters written into the box as text, their chips pinned), calls `refresh(true)`, focuses the box and starts a `ResizeObserver` on the modal's own window (a pop-out window counts). Below `NARROW_PX` (760) the modal gets `is-narrow` and the preview hides; when it is wide again the preview follows the selection. `onClose` is in the lifecycle fragment.
 
 Escape is replaced, not added to: the modal removes Obsidian's own Escape handler from its scope and registers one that peels one layer per press: the Command-K panel, the Explain view, help (after the autocomplete list while the box has the keys), the autocomplete list, a selected chip (a filter's or a scope's), then the text (its filters and scopes with it), then the window. Once a result was opened in the background, the press after the chip closes the window and keeps the text. The footer names the step Esc takes next (`escDoes`). A press during input method composition is left to the input method (`e.isComposing`).
+
+#### Already open in a tab
+
+With *Switch to opened tab* on (`settings.switchTab`, the default), Enter on a result shown in a tab brings that tab forward instead of opening it again. `chooseTab` (`src/tabs/choose.ts`, pure) picks the tab: the one you are in when it shows the note, else one in the current window before one in a pop-out, the most recently used first; sidebars never count, and ⌘↵, ⌘⌥↵ and a new window never switch, since they ask for another view. `JetHost.openTab` reads the tabs (`tabFacts`, `src/tabs/leaves.ts`) at the moment of opening, then reveals the tab and makes it the active one. For the rows, `TabWatch` (`src/tabs/watch.ts`) reads the tabs once as the window opens and again only on a layout change, a rename of a path a tab shows, or a move to another tab, so a row asks a map, never the workspace: a row shown in a tab reads *Already open*; for a tab other than the one you are in, the footer's Enter says *Switch to tab*.
 
 #### The search box
 
@@ -1740,6 +1752,7 @@ The shapes the engine took before, timed with `--today` against the engine befor
 | `settings.shiftInterval` | number 150 to 1000 | 350 | Most ms between two taps |
 | `settings.keys` | map action id to `{mods, key}` | `{}` | Keys you changed, and `openNth`, the number keys' modifier with `1`. Unknown actions and bad mods are dropped |
 | `settings.newTab` | boolean | false | Open in a new tab by default |
+| `settings.switchTab` | boolean | true | Enter on a result already open in a tab, in the main area or a pop-out, brings that tab forward |
 | `settings.preview` | boolean | true | Show the preview pane |
 | `settings.excerpts` | boolean | true | Excerpt under text hits |
 | `settings.exclude` | string[] | `[]` | Folders left out, as path prefixes |
@@ -1747,6 +1760,7 @@ The shapes the engine took before, timed with `--today` against the engine befor
 | `settings.scopesWhenNew` | `tell`, `add`, `nothing` | `tell` | What the watcher does |
 | `settings.scopeMode` | `suggest`, `auto`, `in-only` | `suggest` | Mode every scope follows by default |
 | `settings.scopeAnother` | `add`, `switch` | `add` | A second scope joins or replaces |
+| `settings.scopeJoin` | `any`, `all` | `any` | Several scopes in one search: the notes in any of them, or only those in all of them |
 | `settings.meaning` | boolean | false | Search by meaning on |
 | `settings.questionShows` | `both`, `meaning`, `words` | `both` | What a question shows. Migrates `meaningQuestions` (false is `words`) |
 | `settings.bothLayout` | `groups`, `first`, `ranked` | `groups` | How both lists show |
@@ -1770,6 +1784,10 @@ The shapes the engine took before, timed with `--today` against the engine befor
 | `settings.filesOcrPackBase` | URL or null | null | Not in the settings: where the OCR packs are downloaded from instead, for testing; the pins still apply |
 | `settings.filesNever` | `{path, at}[]` | `[]` | Never index: their text is not read, their names stay searchable; follows a rename |
 | `settings.filesHintOff` | boolean | false | The hint that files are not searched, dismissed for good |
+| `settings.whatsNew` | boolean | true | Tell me what's new after an update: the row at the top of Jet's list |
+| `settings.ranks` | `{pinned, notes, folders}`, each string[] | all empty | Notes and files pinned first, and notes and folders ranked lower, by path |
+| `settings.ranksApply` | `every`, `best` | `every` | Pins and lower ranks in every order, or in Best match only |
+| `settings.quick` | 4 slots, each an action id, `none` or null | `[null, null, null, null]` | The quick actions on the row under the pointer; null is Jet's default for the slot |
 | `opened` | path to `[score, at]` | `{}` | Frecency: score decays with a 30-day half-life; at most `MAX_OPENED` (2000) paths kept |
 | `searches` | string[] | `[]` | Recent searches, newest first, `MAX_SEARCHES` (10), each as written in the box, its scopes and filters in it |
 | `searchesWritten` | `true` | `true` | The recent searches are as written; absent, an older version wrote them (see Migrations) |
@@ -1779,6 +1797,7 @@ The shapes the engine took before, timed with `--today` against the engine befor
 | `last` | `{filters}` or null | null | Kept when `persistFilters` is on. `filters` is text as written in the box, scopes included, the ranking words left out; reopened as the box's text |
 | `imported` | string[] | `[]` | Ids of setting imports already done, once each |
 | `meaningModel` | `{id, bytes}` or null | null | The installed model's record |
+| `whatsNewSeen` | `x.y.z` or null | null | The last version whose What's new was opened, or whose row was hidden |
 
 #### Migrations
 
@@ -3433,7 +3452,7 @@ What Jet does not do, and what is not yet verified. Where a number is known, it 
 - **Excerpts are for 24 rows.** Rows below that have none. The scan stops at 256 KB, and the preview renders 8000 characters, marks 50 hits per text node and 300 in all.
 - **Search in this note** has no phrase check, no fuzzy matching and shows 100 lines.
 - **Accessibility is partial.** The roles and `aria-activedescendant` are in place, but there is no live region to announce results, `aria-expanded` is always `true`, and the code has no reduced-motion handling for the sliding scopes row. Not tested with a screen reader.
-- **The modal is one 3,600-line class** with its state in separate booleans. Filters and scopes hold no state of their own (they are the box's text, read), but a change to meaning, Files or the keys touches several handlers.
+- **The modal is one 3,800-line class** with its state in separate booleans. Filters and scopes hold no state of their own (they are the box's text, read), but a change to meaning, Files or the keys touches several handlers.
 - **Scopes edited while Jet is open** are read as before until the next opening: the box's reader is made from the scopes when the window opens. The settings' *Edit scope* closes Jet first. There is no state machine and no test of the combinations beyond the named scenarios.
 - **Fixed size.** The window is 800 by 572 px (CSS), with a narrow mode below 760 px that hides the preview. On phones and tablets a separate block at the end of `styles.css` (every selector under `body.is-mobile` or `body.is-phone`, enforced by `test/mobile-css.test.ts`) hides the footer of key hints on a phone and gives the small controls a 44 px touch area. The layout has been checked on an emulated phone.
 - **Marks follow the theme only after a `css-change`.** A snippet that changes the highlight without that event is measured at the next theme change.
@@ -3620,7 +3639,7 @@ Defaults in `KEY_ACTIONS` (`Mod` is Command on macOS, Ctrl elsewhere). The setti
 | `jumpFiles` | Jump to the files (the next file in one list) | Cmd+Shift+Down | Ctrl+Shift+Down |
 | `filesLayout` | Files in their own block or in one list | Cmd+L | Ctrl+L |
 
-The number keys (`openNth`, *Open the first nine results*) come after `split` in the settings and have no default: a modifier with 1 to 9, Ctrl, Cmd or Alt on macOS and Ctrl or Alt elsewhere.
+The number keys (`openNth`, *Open the first nine results*) come after `background` (*Open in background*) in the settings and have no default: a modifier with 1 to 9, Ctrl, Cmd or Alt on macOS and Ctrl or Alt elsewhere.
 
 `help` alone may be a tap of one modifier (Control, Alt or Shift), or any key with modifiers that the rules allow. While help has the keys, 1 to 4 and Left and Right switch its tabs and Up and Down move its rows.
 
@@ -3662,17 +3681,31 @@ What `normalizeData` accepts, and the value used when it does not.
 | `settings.tapKey` | `Shift`, `Control`, `Alt`, `Meta`, `off`; else from `doubleShift` | `Shift` |
 | `settings.shiftInterval` | number from 150 to 1000 | 350 |
 | `settings.keys` | action ids Jet knows and `openNth`, each `{mods: Mod, Ctrl, Meta, Shift, Alt; key: non-empty string}` | `{}` |
-| `settings.newTab`, `preview`, `excerpts`, `persistFilters` | boolean | false, true, true, false |
+| `settings.newTab`, `switchTab`, `preview`, `excerpts`, `persistFilters` | boolean | false, true, true, true, false |
 | `settings.exclude`, `stemming` | array of strings | `[]`, `["en"]` |
 | `settings.scopesWhenNew` | `add`, `nothing`, else `tell` | `tell` |
 | `settings.scopeMode` | `auto`, `in-only`, else `suggest` | `suggest` |
 | `settings.scopeAnother` | `switch`, else `add` | `add` |
+| `settings.scopeJoin` | `all`, else `any` | `any` |
 | `settings.meaning`, `meaningLong` | `=== true` | false |
 | `settings.questionShows` | `both`, `meaning`, `words`; else from `meaningQuestions` | `both` |
 | `settings.bothLayout` | `first`, `ranked`, else `groups` | `groups` |
-| `settings.answers`, `fixKeys`, `syntaxTip` | `!== false` | true |
+| `settings.answers`, `fixKeys`, `syntaxTip`, `whatsNew` | `!== false` | true |
+| `settings.readout` | `text`, `none`, else `icons` | `icons` |
 | `settings.traceMinutes` | a number in `TRACE_MINUTES` (5, 10, 15, 30, 60) | 15 |
 | `settings.traceNextStart` | `=== true` | false |
+| `settings.files`, `filesMeaning`, `filesOcr`, `filesHintOff` | `=== true` | false |
+| `settings.filesLayout` | `list`, else `block` | `block` |
+| `settings.filesMaxMB` | 50, 200, 1024 or 2000; a saved 5120 or 0 becomes 2000 | 200 |
+| `settings.filesFamilies` | family id to boolean | `{}` |
+| `settings.filesTextExts` | array of strings, read as extensions | null |
+| `settings.filesSpeed` | `balanced`, `fast`, else `gently` | `gently` |
+| `settings.filesOcrLangs` | `en` first, then the other 2- or 3-letter codes once each | `["en"]` |
+| `settings.filesOcrPackBase` | an `http(s)` URL ending in `/` | null |
+| `settings.filesNever` | `{path: non-empty string, at: number}` | `[]` |
+| `settings.ranks` | `{pinned, notes, folders}`: strings, repeats dropped, folders without a slash at either end | all empty |
+| `settings.ranksApply` | `best`, else `every` | `every` |
+| `settings.quick` | 4 slots: an action id Jet knows or `none`, else null | `[null, null, null, null]` |
 | `opened` | path to `[score >= 0, finite time]` | `{}` |
 | `searches` | array of strings, first 10 (put in brackets once, see Migrations, while `searchesWritten` is absent) | `[]` |
 | `indexedAt` | number | null |
@@ -3681,6 +3714,7 @@ What `normalizeData` accepts, and the value used when it does not.
 | `last` | `{filters: string}`; an old value's scopes (`scope`, `also` only with a `scope`, `join`) and old list of filters are written as text (each filter passing `validFilter`, written with `filterText`) | null |
 | `imported` | array of strings | `[]` |
 | `meaningModel` | `{id: string, bytes: number}` | null |
+| `whatsNewSeen` | a version, `x.y.z` | null |
 
 Nested shapes: `Scope {id, name, aliases, kind, rules, combine, mode, source, origins?, generated?, offered?}`; `Rule` is `folder {path}`, `property {key, target}`, `property {key, value}` or `tag {tag}`; `Origin {signal, at, key, v}`; `Filter` kinds are `prop`, `tag`, `path`, `edited`, `created`, `date`, `links`, `haslink`, `title`.
 
