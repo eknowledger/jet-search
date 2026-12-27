@@ -29,7 +29,7 @@ describe("⇥ on a Suggest scope's name", () => {
 		expect($(".jet-q-name")?.textContent).toBe("atlas");
 		expect(lineKeys()).toBe("⇥in Atlas");
 		expect(lastList(lists)).toMatchObject({ text: "atlas tiles", where: "everywhere" });
-		expect(hints.at(-1)).toEqual({ suggest: "Atlas" });
+		expect(hints.at(-1)).toEqual({ suggest: "Atlas", esc: "Clear" });
 		// No banner above the rows: they stay where they are.
 		expect($(".jet-ban")).toBeNull();
 	});
@@ -344,7 +344,7 @@ describe("⌫ on a scope's chip", () => {
 		expect(lastList(lists)?.where).toBe("cobalt");
 		press(m, "Backspace");
 		expect(lineKeys()).toBe("⌫Keep as a word | ⌘⌫Remove");
-		expect(hints.at(-1)).toEqual({ chip: "Cobalt", selected: true, auto: true });
+		expect(hints.at(-1)).toEqual({ chip: "Cobalt", selected: true, auto: true, esc: "Clear" });
 		press(m, "Backspace");
 		expect(m.box.text).toBe('"cobalt" ');
 		expect(chips()).toEqual([]);

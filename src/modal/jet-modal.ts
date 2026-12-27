@@ -208,6 +208,9 @@ export type ScopeCard = {
 	aliases: string[];
 };
 
+/** What Esc does, as the footer says it. */
+export type Esc = "Close help" | "Clear" | "Close";
+
 /** What the footer hints depend on, besides the text. */
 export type HintState = {
 	/** A Suggest scope's name in the text: ⇥ makes it the scope. */
@@ -221,8 +224,6 @@ export type HintState = {
 	more?: true;
 	/** The search was widened from this scope: ⇧⇧ goes back. */
 	widened?: string;
-	/** Filters are on (with no text, Esc clears them first). */
-	filters?: true;
 	/** Several scopes are on: ⇧↵ creates the note in this one, the first. */
 	create?: string;
 	/** The selected row is a file: its keys (open at page, more pages, the layout switch). */
@@ -233,6 +234,9 @@ export type HintState = {
 	morePages?: true;
 	/** The selected result is open in another tab: ↵ switches to it. */
 	switchTab?: true;
+	/** What Esc does: closes help, clears the search, or closes the window (nothing typed, or results opened in the
+	 * background). */
+	esc?: Esc;
 };
 
 /** Result order. */
@@ -2140,6 +2144,7 @@ export class JetModal extends Modal {
 
 	private hintState(): HintState {
 		const st = this.scopeHints();
+		st.esc = this.escDoes();
 		const e = this.entries[this.selected];
 		if (e?.type === "item" && this.tabs?.switches(e.path)) st.switchTab = true;
 		if (e?.type === "item" && e.file) {
@@ -2150,6 +2155,15 @@ export class JetModal extends Modal {
 		if (this.entries.some((x) => x.type === "files") && this.entries.some((x) => x.type === "item" && !!x.file))
 			st.files = this.host.files?.layout() ?? "block";
 		return st;
+	}
+
+	/**
+	 * What Esc does, as its handler decides, for the footers that say it: help first, then the search, then the window.
+	 * The panels and lists that take Esc before help show their own footers.
+	 */
+	private escDoes(): Esc {
+		if (this.help?.shown) return "Close help";
+		return !this.behind.size && this.box.text ? "Clear" : "Close";
 	}
 
 	/** The footer's scope hints, from the reading: the chip chosen, a shared name, the scopes on, a name offered. */
@@ -2174,7 +2188,7 @@ export class JetModal extends Modal {
 		if (w && r?.text === w.after) return { widened: w.name };
 		const offered = r?.suggest[0]?.scopes[0];
 		if (offered) return { suggest: offered.name };
-		return this.filtersNow().length ? { filters: true } : {};
+		return {};
 	}
 
 	/** The scope a finished chip that starts at `from` names (its first, when several share its name). */
@@ -2274,7 +2288,7 @@ export class JetModal extends Modal {
 		}
 		if (this.wnSelected && !this.choosing && !this.actPanel) {
 			// What Esc does now, as its handler decides: help first, then the search, then the window.
-			const esc = this.help?.shown ? "Close help" : !this.behind.size && this.box.text ? "Clear" : "Close";
+			const esc = this.escDoes();
 			const hints: Array<[string, string]> = [
 				[this.lab("open"), "What's new"],
 				["↑↓", "Choose"],
@@ -2302,7 +2316,7 @@ export class JetModal extends Modal {
 				? [
 						[this.lab("accept"), `Fix to ${this.fix.key}:`],
 						[this.lab("open"), this.hintState().switchTab ? "Switch to tab" : "Open"],
-						["Esc", "Clear"],
+						["Esc", this.escDoes()],
 					]
 				: this.host.hints(this.noteName(text), this.hintState());
 		// No note in all the scopes: ⌫ at the start makes it notes in any of them, as the list says.
@@ -2659,6 +2673,8 @@ export class JetModal extends Modal {
 			const el = this.pool[i];
 			if (el && x.type === "item" && x.path === e.path) this.markRow(el, x);
 		});
+		// From the first result opened so, Esc closes the window, the search kept: the footer says so.
+		if (this.behind.size === 1) this.footer(this.box.text);
 	}
 
 	/** A row's mark at the end of its second line: ✓ Opened (from this window), else Already open. */

@@ -223,6 +223,12 @@ describe("the ↵ hint for a result open in another tab", () => {
 		expect(host.hints("oven", { file: true, switchTab: true })[0]).toEqual(["↵", "Switch to tab"]);
 		expect(host.hints("oven", { file: true })[0]).toEqual(["↵", "Open at page"]);
 	});
+
+	it("says what Esc does with a file selected, as the window tells it", () => {
+		const { host } = setup([], null);
+		expect(host.hints("oven", { file: true, esc: "Clear" })).toContainEqual(["Esc", "Clear"]);
+		expect(host.hints("oven", { file: true, esc: "Close" })).toContainEqual(["Esc", "Close"]);
+	});
 });
 
 describe("the open tabs the window is told about", () => {
