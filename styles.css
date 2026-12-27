@@ -117,15 +117,14 @@
 }
 
 /* How the text joins: and/or that join and brackets in the accent, an and/or that may join dotted, a piece being
-   typed tinted, a date that does not read with a red wavy line. */
+   typed tinted, a date that does not read with a red dashed line. */
 .jet-in .jet-q .jet-q-join,
 .jet-in .jet-q .jet-q-br {
 	color: var(--text-accent);
 }
 
 .jet-in .jet-q .jet-q-offer {
-	text-decoration: underline dotted var(--text-muted);
-	text-underline-offset: 3px;
+	border-bottom: 1px dotted var(--text-muted);
 }
 
 .jet-in .jet-q .jet-q-typing {
@@ -133,8 +132,7 @@
 }
 
 .jet-in .jet-q .jet-q-miss {
-	text-decoration: underline wavy var(--text-error);
-	text-underline-offset: 3px;
+	border-bottom: 1px dashed var(--text-error);
 }
 
 /* A Suggest scope's name in the text: a dashed mark, ⇥ makes it the scope. */
@@ -1445,9 +1443,9 @@
 	margin-right: 0;
 }
 
-.jet-rl-tk.is-offer {
-	text-decoration: underline dashed;
-	text-underline-offset: 3px;
+/* Under the word only, not its icon. */
+.jet-rl-tk.is-offer .jet-rl-v {
+	border-bottom: 1px dashed;
 }
 
 .jet-rl-jn,
@@ -1467,7 +1465,7 @@
 	margin: 0 3px 0 -2px;
 }
 
-/* A date that does not read: muted words after a small red ✕ (the wavy line in the box is the red part). */
+/* A date that does not read: muted words after a small red ✕ (the dashed line in the box is the red part). */
 .jet-rl-bad {
 	color: var(--text-error);
 	--icon-size: 12px;
@@ -3110,8 +3108,7 @@ table.jet-set-keys {
 .jet-hp-r {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
-	column-gap: 12px;
-	row-gap: 3px;
+	gap: 3px 12px;
 	align-items: center;
 	padding: 7px 10px 8px;
 	border-radius: 6px;
@@ -3285,7 +3282,7 @@ table.jet-set-keys {
 .jet-hp-keys {
 	display: grid;
 	grid-template-columns: 1fr 1fr;
-	column-gap: 18px;
+	gap: 0 18px;
 	padding: 0 4px;
 }
 
@@ -3331,7 +3328,8 @@ table.jet-set-keys {
 	width: 1px;
 	height: 1px;
 	overflow: hidden;
-	clip-path: inset(50%);
+	opacity: 0;
+	pointer-events: none;
 	white-space: nowrap;
 }
 
@@ -4001,7 +3999,8 @@ table.jet-set-keys {
 	width: 1px;
 	height: 1px;
 	overflow: hidden;
-	clip-path: inset(50%);
+	opacity: 0;
+	pointer-events: none;
 	white-space: nowrap;
 }
 
@@ -4367,36 +4366,35 @@ table.jet-set-keys {
 	font-size: 13px;
 	color: var(--text-muted);
 }
-/* A release's other changes, on its last page: each kind's label across the page, its changes under it in two
-   columns, so both columns start level. A change is never cut in two. A lone change takes one column, as wide as a
-   page's text. */
+/* A release's other changes, on its last page: each kind's label across the page, its changes under it two to a
+   row, read left to right, so the two of a row start level. A lone change takes one column, as wide as a page's
+   text. */
 .jet-wn-more {
-	columns: 2;
-	column-gap: 36px;
 	margin-top: 8px;
 }
 .jet-wn-more.is-one {
-	columns: 1;
 	max-width: 80ch;
 }
 .jet-wn-mh {
 	margin: 0 0 8px;
-	column-span: all;
 }
-/* On the label, not under the group: a column's bottom margin is dropped where the next label begins. */
 .jet-wn-mg + .jet-wn-mg > .jet-wn-mh {
 	margin-top: 20px;
 }
 .jet-wn-mu {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 10px 36px;
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
-.jet-wn-mit {
-	break-inside: avoid;
+.jet-wn-more.is-one .jet-wn-mu {
+	grid-template-columns: minmax(0, 1fr);
 }
-.jet-wn-mit + .jet-wn-mit {
-	margin-top: 10px;
+/* A long word or path wraps within its column. */
+.jet-wn-mit {
+	overflow-wrap: anywhere;
 }
 .jet-wn-mn {
 	display: block;
@@ -4510,7 +4508,8 @@ table.jet-set-keys {
 	width: 1px;
 	height: 1px;
 	overflow: hidden;
-	clip-path: inset(50%);
+	opacity: 0;
+	pointer-events: none;
 	white-space: nowrap;
 }
 .jet-wn button.jet-wn-tell {
@@ -4944,8 +4943,8 @@ table.jet-set-keys {
 .jet-wn.is-narrow .jet-wn-pane {
 	padding: 14px 16px 18px;
 }
-.jet-wn.is-narrow .jet-wn-more {
-	columns: 1;
+.jet-wn.is-narrow .jet-wn-mu {
+	grid-template-columns: minmax(0, 1fr);
 }
 .jet-wn.is-narrow .jet-wn-lh {
 	padding-left: 32px;

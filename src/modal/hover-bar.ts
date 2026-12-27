@@ -1,4 +1,4 @@
-import { displayTooltip, setIcon } from "obsidian";
+import { setIcon } from "obsidian";
 import type { QuickAction, QuickId } from "../quick/pool";
 
 /** What the bar shows for the row under the pointer. */
@@ -141,9 +141,8 @@ export class HoverBar {
 			window.clearTimeout(this.copied.timer);
 			this.copied.el.setAttr("aria-label", this.copied.label);
 		}
+		// Obsidian's tooltip reads the label: the pointer back on the icon within the moment finds Copied.
 		el.setAttr("aria-label", "Copied");
-		// Obsidian's own tooltip, shown again with its new text (from 1.8.7; before, the next hover shows it).
-		if (typeof displayTooltip === "function") displayTooltip(el, "Copied", { placement: "bottom" });
 		const timer = window.setTimeout(() => {
 			el.setAttr("aria-label", label);
 			this.copied = null;

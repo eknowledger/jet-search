@@ -78,6 +78,18 @@ proto.setCssStyles = function (this: HTMLElement, styles: Partial<CSSStyleDeclar
 (globalThis as unknown as Record<string, unknown>).createSpan = (o: DomInfo | string = {}): HTMLElement =>
 	(globalThis as unknown as { createEl: (t: string, o: DomInfo | string) => HTMLElement }).createEl("span", o);
 
+// Obsidian's createFragment, its fragment taking createEl and createSpan as an element does.
+const frag = DocumentFragment.prototype as unknown as Record<string, unknown>;
+frag.createEl = make;
+frag.createSpan = proto.createSpan;
+(globalThis as unknown as Record<string, unknown>).createFragment = (
+	fn?: (f: DocumentFragment) => void,
+): DocumentFragment => {
+	const f = document.createDocumentFragment();
+	fn?.(f);
+	return f;
+};
+
 (globalThis as unknown as Record<string, unknown>).createDiv = (o: DomInfo | string = {}): HTMLElement =>
 	(globalThis as unknown as { createEl: (t: string, o: DomInfo | string) => HTMLElement }).createEl("div", o);
 
@@ -707,12 +719,6 @@ export class Menu {
 		this.hidden?.();
 	}
 }
-
-/** The tooltips shown by hand: the element and what it said. */
-export const tooltips: Array<{ el: HTMLElement; text: string }> = [];
-export const displayTooltip = (el: HTMLElement, text: string): void => {
-	tooltips.push({ el, text });
-};
 
 export class TFile extends TAbstractFile {
 	stat = { mtime: 0, ctime: 0, size: 0 };

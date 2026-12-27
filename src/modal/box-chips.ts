@@ -66,25 +66,19 @@ export const chipSelection = StateField.define<number | null>({
  * A chip as the box draws it: the kind's icon and the key where the icon cannot tell, or the key in words; the value;
  * its ×. Read out as its phrase. Help draws its examples with it too, so they look as the box does.
  */
-export const drawChip = (doc: Document, term: Term, face: ChipFace, selected = false, pinned = false): HTMLElement => {
-	const el = doc.createElement("span");
-	el.className = `jet-fchip jet-ichip${selected ? " is-selected" : ""}${pinned ? " is-pinned" : ""}`;
-	el.setAttribute("role", "img");
+export const drawChip = (term: Term, face: ChipFace, selected = false, pinned = false): HTMLElement => {
 	// Read out in the line's own words.
-	el.setAttribute("aria-label", termWords(term));
+	const el = createSpan({
+		cls: `jet-fchip jet-ichip${selected ? " is-selected" : ""}${pinned ? " is-pinned" : ""}`,
+		attr: { role: "img", "aria-label": termWords(term) },
+	});
 	// A scope's chip has its card (on hover, a click, or selected).
 	if (term.kind === "scope") el.dataset.kind = "scope";
 	const part = (cls: string, text: string): void => {
-		const s = el.appendChild(doc.createElement("span"));
-		s.className = cls;
-		s.setAttribute("aria-hidden", "true");
-		s.textContent = text;
+		el.createSpan({ cls, text, attr: { "aria-hidden": "true" } });
 	};
 	if (face === "icons") {
-		const i = el.appendChild(doc.createElement("span"));
-		i.className = "jet-fi";
-		i.setAttribute("aria-hidden", "true");
-		setIcon(i, KIND_ICON[term.kind]);
+		setIcon(el.createSpan({ cls: "jet-fi", attr: { "aria-hidden": "true" } }), KIND_ICON[term.kind]);
 		if (term.keyOnIcon) part("jet-fh", term.key);
 	} else if (term.key) part("jet-fh", term.key);
 	// Beside the tag's icon, the tag without its `#` (as the line under the box writes it).
@@ -92,10 +86,7 @@ export const drawChip = (doc: Document, term: Term, face: ChipFace, selected = f
 	// One scope of a name another scope has too: its kind, muted, tells it apart; beside the icon, as a pill says it.
 	if (term.sub) part("jet-fk", face === "icons" ? `· ${term.sub}` : `(${term.sub})`);
 	// × takes the piece out with its joiner (the box hears the press).
-	const x = el.appendChild(doc.createElement("span"));
-	x.className = "jet-chx";
-	x.setAttribute("aria-hidden", "true");
-	setIcon(x, "x");
+	setIcon(el.createSpan({ cls: "jet-chx", attr: { "aria-hidden": "true" } }), "x");
 	return el;
 };
 
@@ -122,8 +113,8 @@ class ChipWidget extends WidgetType {
 		);
 	}
 
-	toDOM(view: EditorView): HTMLElement {
-		return drawChip(view.dom.ownerDocument, this.term, this.face, this.selected, this.pinned);
+	toDOM(): HTMLElement {
+		return drawChip(this.term, this.face, this.selected, this.pinned);
 	}
 
 	ignoreEvent(): boolean {

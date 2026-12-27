@@ -97,7 +97,8 @@ To see what a review would say before a release, push the release branch and cho
 |---|---|
 | Release assets | The workflow attests `main.js` and `styles.css`, so the release is built by the workflow and never uploaded by hand. Nothing else is on a release: What's new's recordings and screenshots are files in the repository. |
 | Build verification | The review rebuilds `main.js` from the tagged commit and compares it byte for byte. Keep the build reproducible: no timestamps or random values in the bundle. `npm run check` has a test that builds twice and compares. |
-| Source code | Obsidian's own lint rules run on every `.ts` file in the repository, ignoring the repository's lint settings, and they reject `eslint-disable` comments. The benchmark scripts are named `*.spec.ts`, which the review skips, and Vitest runs only `test/**/*.test.ts`. |
+| Source code | Obsidian's own lint rules run on every `.ts` file in the repository, ignoring the repository's lint settings, and they reject `eslint-disable` comments. The benchmark scripts are named `*.spec.ts`, which the review skips, and Vitest runs only `test/**/*.test.ts`. The review also flags an API newer than `minAppVersion`, even behind a check that it exists, and every `createElement`: `npm run check` bans the second. |
+| CSS | `styles.css` is linted against the browser of an older Obsidian, and a feature it supports only in part is a warning. `npm run check` runs the same lint. |
 | Network, dependencies, obfuscation | No suspicious requests, no vulnerable dependencies, no obfuscation. |
 
 Two notes in the source-code section stay on purpose, because the settings page is drawn by hand. Vault enumeration and clipboard access are reported as recommendations: Jet lists your notes to search them and has a Copy link action.

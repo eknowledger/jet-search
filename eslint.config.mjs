@@ -23,6 +23,20 @@ export default [
 		},
 	},
 	{
+		// The directory review asks for Obsidian's helpers (createEl, createSpan, createFragment, el.createSpan) for
+		// every element; `obsidianmd/prefer-create-el` only sees `document.createElement`.
+		files: ["src/**/*.ts"],
+		rules: {
+			"no-restricted-syntax": [
+				"error",
+				{
+					selector: "CallExpression[callee.property.name='createElement']",
+					message: "Make elements with Obsidian's createEl helpers, as the plugin directory review asks.",
+				},
+			],
+		},
+	},
+	{
 		// Jet draws its own settings page (tabs, per-page layout) rather than the declarative list, which
 		// fixes the look of every row. The cost is that the settings are not found by Obsidian's settings search.
 		files: ["src/settings-tab.ts"],
