@@ -235,7 +235,7 @@ describe("What's new", () => {
 		plugin.onunload();
 	});
 
-	describe("the row after an update", () => {
+	describe("the row after an update or a new install", () => {
 		const SEEN = "jet-search-whats-new-seen-test vault";
 		const updated = async (data: Record<string, unknown> = { settings: {} }) => {
 			const { app, plugin } = make();
@@ -251,12 +251,25 @@ describe("What's new", () => {
 			plugin.onunload();
 		});
 
-		it("is not offered on a new install, which records this version as seen", async () => {
+		it("is offered on a new install too, until What's new is seen", async () => {
 			const { plugin } = make();
 			await plugin.onload();
-			expect(plugin.host.whatsNewRow?.()).toBeNull();
+			expect(plugin.host.whatsNewRow?.()).toEqual(notes.HEAD);
+			expect(plugin.data.whatsNewSeen).toBeNull();
+			plugin.host.whatsNew?.("hide");
 			expect(plugin.data.whatsNewSeen).toBe("0.0.1");
+			expect(plugin.host.whatsNewRow?.()).toBeNull();
 			plugin.onunload();
+		});
+
+		it("is not offered on a new install where this device has seen this version or a later one", async () => {
+			for (const seen of ["0.0.1", "0.0.2"]) {
+				localStorage.setItem(SEEN, seen);
+				const { plugin } = make();
+				await plugin.onload();
+				expect(plugin.host.whatsNewRow?.()).toBeNull();
+				plugin.onunload();
+			}
 		});
 
 		it("goes once What's new is opened, by any way, in the synced data and on this device", async () => {

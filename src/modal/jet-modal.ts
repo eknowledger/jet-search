@@ -311,7 +311,7 @@ const openAt = (e: Extract<Entry, { type: "item" }>): OpenAt | undefined => {
 
 /** What the modal needs from the plugin. */
 export type ModalHost = {
-	/** After an update: the row's words (the version and its first changes), or null. Asked once per window. */
+	/** After an update or a new install: the row's words (the version and its first changes), or null. Asked once per window. */
 	whatsNewRow?(): { version: string; line: string } | null;
 	/** The row was chosen ("open": What's new opens) or hidden with × ("hide"). */
 	whatsNew?(what: "open" | "hide"): void;
@@ -689,7 +689,7 @@ export class JetModal extends Modal {
 		const top = this.contentEl.createDiv({ cls: "jet-in" });
 		this.inEl = top;
 		setIcon(top.createSpan({ cls: "jet-sic" }), "search");
-		// After an update, the row offering What's new (asked once per window).
+		// After an update or a new install, the row offering What's new (asked once per window).
 		const wn = host.whatsNewRow?.() ?? null;
 		this.boxOn = {
 			edited: () => {

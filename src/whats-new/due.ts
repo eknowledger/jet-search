@@ -1,4 +1,4 @@
-/** When the row offering What's new is shown: after an update, until this version's What's new is seen. */
+/** When the row offering What's new is shown: after an update or a new install, until this version's What's new is seen. */
 
 const VERSION = /^\d+\.\d+\.\d+$/;
 
