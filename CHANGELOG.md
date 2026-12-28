@@ -4,6 +4,18 @@ All notable changes to Jet Search. The format follows [Keep a Changelog](https:/
 
 Each entry is a bold name, a colon and one short sentence. Detail, if any, goes on the lines below it. The notes on each GitHub release are built from the first line of every entry.
 
+## 0.10.1 - 2026-12-27
+
+### Fixed
+- **Folders left out stay out**: a note in a folder left out no longer shows by its name, in a scope, in a filter or in a menu's count.
+  A rule written with `\`, as Windows writes a path, works too.
+- **The selection starts on the first result**: the selection stays on the first result as notes and files come in, until you move it.
+  A row you chose stays selected and in view, and a pointer resting over the list no longer moves the selection.
+- **Chinese and Japanese words counted once**: a row's "+N more" counts a Chinese or Japanese word once, as the preview marks it.
+- **What's new on a new install**: a new install offers the What's new row too, until What's new has been opened.
+- **What's new loads when GitHub is busy**: its recordings and screenshots load even when GitHub is too busy to send them.
+  Jet asks GitHub again, a few files at a time, then takes the file from jsDelivr's copy of the same release. Every file is checked against its SHA-256.
+
 ## 0.10.0 - 2026-12-27
 
 ### Added

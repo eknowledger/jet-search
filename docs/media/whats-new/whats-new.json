@@ -1,4 +1,26 @@
 {
+	"0.10.1": {
+		"Fixed/Folders left out stay out": {
+			"guide": "folders-and-files-to-leave-out",
+			"media": []
+		},
+		"Fixed/The selection starts on the first result": {
+			"guide": "results",
+			"media": []
+		},
+		"Fixed/Chinese and Japanese words counted once": {
+			"guide": "chinese-and-japanese",
+			"media": []
+		},
+		"Fixed/What's new on a new install": {
+			"guide": "whats-new",
+			"media": []
+		},
+		"Fixed/What's new loads when GitHub is busy": {
+			"guide": "whats-new",
+			"media": []
+		}
+	},
 	"0.10.0": {
 		"Added/Filters you can see and edit": {
 			"guide": "chips-in-the-box",
