@@ -1118,8 +1118,6 @@ export class JetModal extends Modal {
 		// Answers (experiment): one list, in the order of the lines that answer the question.
 		const answers = entries.some((e) => e.type === "header" && e.answers);
 		if (answers !== this.answersShown) {
-			// The answers replace the lists: their first row is selected, unless you moved the selection.
-			if (answers && !this.moved) this.selectedKey = null;
 			this.answersShown = answers;
 			this.drawBanner();
 		}
@@ -1189,14 +1187,16 @@ export class JetModal extends Modal {
 		this.statusEl.setText(status);
 		// The row above the list stays chosen while the same search paints again; a new search lets it go.
 		if (this.wnSelected && !later) this.selectWhatsNew(false);
-		// The selected note stays selected if it is still listed; else the first row.
-		let sel = this.selectedKey ? entries.findIndex((e) => keyOf(e) === this.selectedKey) : -1;
-		if (sel < 0) sel = entries.findIndex(selectable);
+		// Until you move the selection it is on the first result, whichever answer came in first. Once you move
+		// it, the row you chose stays selected while it is listed; else the first result.
+		let sel = this.moved && this.selectedKey ? entries.findIndex((e) => keyOf(e) === this.selectedKey) : -1;
+		if (sel < 0) sel = firstResult(entries);
+		const at = this.selected;
 		this.render();
 		if (this.wnSelected) return;
-		// Only under the Ranked lower line can a late file land above the selected row (it stays above the
-		// line): the row, moved down, is kept in view.
-		this.select(sel, later && underLowerLine(entries, sel));
+		// The row you chose, moved by rows that came in above it (or gone, the first result instead), is kept in
+		// view. The first result needs no scroll: a new search starts at the top.
+		this.select(sel, later && this.moved && sel !== at);
 		// ↵ waits for a row of the search that holds the piece it finished; another search lets it go.
 		const open = this.openOnPaint;
 		if (open && ((open.seq >= 0 && open.seq !== this.listSeq) || Date.now() > open.until)) this.openOnPaint = null;
@@ -2028,8 +2028,9 @@ export class JetModal extends Modal {
 		if (this.morePages.has(path)) this.morePages.delete(path);
 		else if (subRows(e as FileItem).length) this.morePages.add(path);
 		else return false;
-		// The file's own row stays selected; its pages come into view under it.
+		// The file's own row stays selected, as one you chose; its pages come into view under it.
 		this.selectedKey = rowKey({ ...e, file: { ...e.file, sub: false } });
+		this.moved = true;
 		this.paint(this.lastEntries, this.statusEl.textContent ?? "");
 		const last = this.entries.findLastIndex((x) => x.type === "item" && x.path === path);
 		this.pool[last]?.scrollIntoView({ block: "nearest" });
@@ -2503,7 +2504,7 @@ export class JetModal extends Modal {
 	private releaseWhatsNew(): void {
 		if (!this.wnSelected) return;
 		this.selectWhatsNew(false);
-		this.select(this.entries.findIndex(selectable));
+		this.select(firstResult(this.entries));
 	}
 
 	/** × : the row goes, until the next update; the selection goes back to the first result. */
@@ -2514,7 +2515,7 @@ export class JetModal extends Modal {
 		this.wnRow = null;
 		this.box.setControls("jet-list");
 		this.host.whatsNew?.("hide");
-		if (was) this.select(this.entries.findIndex(selectable));
+		if (was) this.select(firstResult(this.entries));
 	}
 
 	private select(i: number, scroll = true): void {
@@ -3458,13 +3459,17 @@ export const keyOf = (e: Entry): string | null =>
 							? `m:${e.group}`
 							: null;
 
-/** The row at `i` is under the Ranked lower line. */
-const underLowerLine = (entries: readonly Entry[], i: number): boolean => {
-	for (let k = i - 1; k >= 0; k--) {
-		const e = entries[k];
-		if (e?.type === "header" && e.lower) return true;
-	}
-	return false;
+/** What Try instead offers when the notes hold none of the words: a new note, the search everywhere, a spelling. */
+const offered = (e: Entry): boolean =>
+	e.type === "create" || e.type === "widen" || (e.type === "search" && e.spelling === true);
+
+/** The first result: the first row that can be selected, a note or file found before anything Try instead offers. */
+export const firstResult = (entries: readonly Entry[]): number => {
+	const i = entries.findIndex(selectable);
+	const e = entries[i];
+	if (!e || !offered(e)) return i;
+	const found = entries.findIndex((x) => x.type === "item");
+	return found >= 0 ? found : i;
 };
 
 /** A header's count as drawn: "3", "3 files", "2 so far". */
