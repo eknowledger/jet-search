@@ -14,6 +14,7 @@ import { type Entry, JetModal } from "../src/modal/jet-modal";
 import type { Scope } from "../src/scopes/model";
 import { Search } from "../src/search";
 import { edit } from "./box";
+import { notesSearched } from "./searched-notes";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -55,16 +56,24 @@ const setup = () => {
 		ambiguity: () => null,
 		measure: () => {},
 	};
-	const search = new Search(app as never, client as never, feeder as never, () => data, access);
+	const search = new Search(
+		app as never,
+		notesSearched(app as never),
+		client as never,
+		feeder as never,
+		() => data,
+		access,
+	);
 	const host = new JetHost(
 		app as never,
+		notesSearched(app as never),
 		() => data,
 		() => {},
 		() => false,
 		() => search,
 		undefined,
 		access,
-		new FilterSets(app as never),
+		new FilterSets(app as never, notesSearched(app as never)),
 	);
 	/** What a painter was given, by name. */
 	const painted = new Map<string, Entry[][]>();

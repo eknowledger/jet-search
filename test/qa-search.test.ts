@@ -17,6 +17,7 @@ import { filterPhrases } from "../src/rank";
 import { Search } from "../src/search";
 import { JetClient } from "../src/worker/jet-client";
 import { budget } from "./budget";
+import { notesSearched } from "./searched-notes";
 
 type Item = Extract<Entry, { type: "item" }>;
 
@@ -156,7 +157,7 @@ describe("QA: Tier 0 titles respect -exclusions", () => {
 		const feeder = { progress: null, ensure: () => new Promise<void>(() => {}) } as unknown as Feeder;
 		const data = normalizeData(null);
 		data.indexedAt = 1;
-		const s = new Search(app, {} as JetClient, feeder, () => data);
+		const s = new Search(app, notesSearched(app), {} as JetClient, feeder, () => data);
 		let shown: Entry[] = [];
 		s.list("meeting -draft", (e) => {
 			if (!shown.length) shown = e;
@@ -205,7 +206,7 @@ describe("QA: recovery inside a scope does not cancel a newer query (latest wins
 			membersOf: () => new Set(["Garden/Beds.md"]),
 			describe: () => ({ name: "Garden", create: "Garden/" }),
 		};
-		const s = new Search(app, client, feeder, () => data, keeper);
+		const s = new Search(app, notesSearched(app), client, feeder, () => data, keeper);
 		// The modal drops paints of an older list() (jet-modal listSeq): keep the newest list's only.
 		const latest: Entry[][] = [];
 		s.list("zq", () => {}, "garden");

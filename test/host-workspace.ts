@@ -3,6 +3,7 @@ import { App, FileView, MarkdownView, TFile } from "obsidian";
 import { type JetData, normalizeData } from "../src/data";
 import { JetHost } from "../src/host";
 import type { Search } from "../src/search";
+import { notesSearched } from "./searched-notes";
 
 export const KITCHEN = "Projects/Kitchen Renovation.md";
 export const TILES = "Projects/Floor tiles.md";
@@ -94,6 +95,7 @@ export const setup = (leaves: Leaf[], here: Leaf | null, settings: Partial<JetDa
 	const data = normalizeData({ settings });
 	const host = new JetHost(
 		app as never,
+		notesSearched(app as never),
 		() => data,
 		() => {},
 		() => data.settings.newTab,

@@ -15,6 +15,7 @@ import { drawScopeEditor } from "../src/settings/scope-editor";
 import type { ScopesHost } from "../src/settings/scopes-page";
 import { goTo, rowNamed, tabOf } from "./settings-ui";
 import { edit } from "./box";
+import { notesSearched } from "./searched-notes";
 
 afterEach(() => {
 	setMac(true);
@@ -149,11 +150,18 @@ describe("several scopes handed to Obsidian Search", () => {
 		const app = new App();
 		const describe = (id: string) =>
 			id === "b" ? { name: "B", create: "" } : { name: id.toUpperCase(), create: "", query: `path:"${id}"` };
-		const s = new Search(app as never, {} as never, {} as never, () => normalizeData(null), {
-			ensure: () => {},
-			membersOf: () => new Set(),
-			describe,
-		});
+		const s = new Search(
+			app as never,
+			notesSearched(app as never),
+			{} as never,
+			{} as never,
+			() => normalizeData(null),
+			{
+				ensure: () => {},
+				membersOf: () => new Set(),
+				describe,
+			},
+		);
 		const row = (scope: string[]) =>
 			(
 				s as unknown as { coreRow(c: { text: string; scope: string[] }): { query: string; detail: string } }
@@ -350,7 +358,7 @@ describe("by words and by meaning at once: the search and the settings", () => {
 		const data = normalizeData(null);
 		data.indexedAt = 1;
 		data.settings.excerpts = false;
-		const s = new Search(app as never, client as never, feeder as never, () => data);
+		const s = new Search(app as never, notesSearched(app as never), client as never, feeder as never, () => data);
 		const paints: Array<Array<{ type: string; path?: string; meaning?: boolean }>> = [];
 		s.list("how do we ship", (e) => paints.push(e as never), undefined, [], {
 			on: true,

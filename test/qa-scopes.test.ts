@@ -17,6 +17,7 @@ import { readerContext, readSearch } from "../src/query/read";
 import type { Search } from "../src/search";
 import { addScope, type ScopesHost } from "../src/settings/scopes-page";
 import { edit } from "./box";
+import { notesSearched } from "./searched-notes";
 
 const sc = (id: string, name: string, extra: Partial<Scope> = {}): Scope => ({
 	id,
@@ -53,13 +54,14 @@ const real = (scopes: Scope[], counts: Record<string, number> = {}) => {
 	} as unknown as Search;
 	const host = new JetHost(
 		app as never,
+		notesSearched(app as never),
 		() => data,
 		() => {},
 		() => false,
 		() => search,
 		undefined,
 		access,
-		new FilterSets(app as never),
+		new FilterSets(app as never, notesSearched(app as never)),
 	);
 	const open = () => {
 		const m = new JetModal(app as never, host);

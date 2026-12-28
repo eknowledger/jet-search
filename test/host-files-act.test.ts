@@ -4,12 +4,15 @@ import { normalizeData } from "../src/data";
 import { JetHost } from "../src/host";
 import type { FilesApi } from "../src/files/ui/api";
 import type { Search } from "../src/search";
+import { notesSearched } from "./searched-notes";
 
 /** The host with a files API that records what each of a file's buttons asks of it. */
 const setup = () => {
 	const calls: string[] = [];
+	const app = new App() as never;
 	const host = new JetHost(
-		new App() as never,
+		app,
+		notesSearched(app),
 		() => normalizeData(null),
 		() => {},
 		() => false,

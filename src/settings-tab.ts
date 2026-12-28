@@ -52,7 +52,7 @@ import { type GpuProbe, keptIfFound, probeHere } from "./files/ocr/gpu-probe";
 import { ocrOffer } from "./files/ocr/offer";
 import { offerSet, runSet } from "./files/ocr/pack-set";
 import { IMAGE_EXTENSIONS } from "./files/readers/exts";
-import { excluder } from "./index/gather";
+import { excluder, folderRule } from "./index/gather";
 import { FilePick } from "./files/ui/file-pick";
 import { pinsCard, QUICK, quickCard } from "./settings/pins-cards";
 import { moveSlot, pickSlot, type QuickId, resolveSlots } from "./quick/pool";
@@ -405,10 +405,8 @@ export class JetSettingTab extends PluginSettingTab {
 				this.redraw();
 				return;
 			case "exclude":
-				s.exclude = String(value)
-					.split("\n")
-					.map((x) => x.trim().replace(/\/$/, ""))
-					.filter(Boolean);
+				// Written as Obsidian writes paths, so a rule typed with Windows slashes leaves its folder out.
+				s.exclude = String(value).split("\n").map(folderRule).filter(Boolean);
 				break;
 			default:
 				return;

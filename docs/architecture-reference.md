@@ -172,6 +172,7 @@ jet-search/
 │   ├── index/                      getting notes in
 │   │   ├── gather.ts               a note's data from Obsidian's cache
 │   │   ├── feeder.ts               batches, events, catch-up, renames
+│   │   ├── searched.ts             the notes searched: the folders left out are not
 │   │   └── slice.ts                work in slices of 8 ms
 │   ├── tier0/                      the names tier
 │   │   ├── names.ts, fold.ts       NameIndex and the one-time folding
@@ -847,7 +848,9 @@ Notes and files come in by two lanes that hear the same vault events and share n
 | `links` | the cache's links and embeds, each resolved with `getFirstLinkpathDest` to its target's base name, else the last part of the typed link |
 | `inLinks` | given: from `inboundCounts`, the inverted `resolvedLinks` |
 
-It parses no Markdown. Headings, tags, aliases and links are Obsidian's; the body is the raw text after the frontmatter, and the worker tokenizes it. That keeps the main-thread cost to reading text and a few cache lookups, and it keeps Jet in step with Obsidian's own idea of a heading or a link. `excluder` builds the "left out" test from Jet's excluded folders (a path prefix) and Obsidian's `userIgnoreFilters` (a `/regex/flags` entry is a regular expression, anything else a prefix; an invalid pattern is ignored, as Obsidian does).
+It parses no Markdown. Headings, tags, aliases and links are Obsidian's; the body is the raw text after the frontmatter, and the worker tokenizes it. That keeps the main-thread cost to reading text and a few cache lookups, and it keeps Jet in step with Obsidian's own idea of a heading or a link. `excluder` builds the "left out" test from Jet's excluded folders (a path prefix) and Obsidian's `userIgnoreFilters` (a `/regex/flags` entry is a regular expression, anything else a prefix; an invalid pattern is ignored, as Obsidian does). A folder rule is read as Obsidian writes paths (`folderRule`): a `\` typed on Windows is a `/`, with none at either end, so `Inbox\Drafts\` leaves out `Inbox/Drafts/`, and a rule that names no folder leaves out nothing. The settings keep rules written that way.
+
+The same rules hold everywhere a list of notes is made on the main thread, not only in the index: `SearchedNotes` (`src/index/searched.ts`) is the vault's notes less those left out, one instance the plugin gives to every part that lists notes, a required argument of each: `Search` (the names, and the headings while the first build runs), `ScopeKeeper` (a scope's members, so its counts, its rules' counts, a scope with nothing typed and the suggested scope hold none, and a scope whose notes are all left out is said to hold no note), `FilterSets` (a filter's notes) and `JetHost` (the menus' counts and a filter's preview). The lists of a scope or filters alone are made from those sets, so they need no check of their own. It reads the rules at each ask, a few strings, and makes its test again only when they change (`test()` gives it once for many paths); `rules` names them, so the names, the headings, the scopes' members and the filter sets made under other rules are made again when next asked, with no rebuild of the index. A note made in, or moved into, a folder left out leaves the names and every scope at once (`Search.nameChanged`, `ScopeKeeper.changed`). Explain still finds such a note by name and says it is left out. The pinned notes and the recently opened ones in the empty box are your own picks and history, not a search, and still show such a note.
 
 #### feeder.ts: keeping the index in step
 
@@ -892,7 +895,7 @@ Tier 0 answers on the main thread, inside the keystroke, before the worker has b
 | `src/tier0/fold.ts` | `fold`, `foldWord`, `bitOf`: the one-time folding that makes a keystroke cheap |
 | `src/tier0/meta.ts` | `MetaIndex`: headings, tags and properties, only while the first build runs |
 
-`src/search.ts` owns both instances (`Search.nameIndex()`, `Search.metaIndex()`). The index is built lazily, from `vault.getMarkdownFiles()`, the first time a search runs, or one tick after the modal paints its recents (`Search.warm()`). Building it inside the first keystroke cost that keystroke about 29.5 ms in a first-build vault, and building it one tick after the recents paint brought the keystroke to 3.3 ms (the figures are from the commit that added `warm`, 6961405).
+`src/search.ts` owns both instances (`Search.nameIndex()`, `Search.metaIndex()`). The index is built lazily, from the notes searched (`SearchedNotes.notes()`: the vault's notes less the folders left out), the first time a search runs, or one tick after the modal paints its recents (`Search.warm()`). Building it inside the first keystroke cost that keystroke about 29.5 ms in a first-build vault, and building it one tick after the recents paint brought the keystroke to 3.3 ms (the figures are from the commit that added `warm`, 6961405).
 
 #### What is indexed
 
@@ -1628,7 +1631,7 @@ Proposals carry `origins` as `{signal, at, key, v}` with signals `johnny-decimal
 
 `ScopeKeeper` holds each scope's member paths on the main thread.
 
-- **First pass.** `ensure()` runs once, when the modal opens (one tick after paint) or the scopes page draws counts. It calls `members()` over `getMarkdownFiles()` and the metadata cache. No note is read.
+- **First pass.** `ensure()` runs once, when the modal opens (one tick after paint) or the scopes page draws counts. It calls `members()` over the notes searched (`SearchedNotes.notes()`: a note in a folder left out is in no scope) and the metadata cache. No note is read.
 - **One-note recheck.** `changed(file)` recomputes `inScope` for that note in every scope, updates the set, and sends `scope:delta {add, remove}` to the worker only when something changed. `renamed` moves the path and rechecks (a folder rule may stop matching). `deleted` drops it.
 - **Worker copy.** The worker keeps its own `Map<scopeId, Set<path>>` (`scope:set`, `scope:delta`), used as the `allow` set for queries and answers. It also follows `rename` and `delete` itself. A scope id the worker does not know matches nothing, never everything. The sets are not saved: when the worker (re)opens, `Feeder.onReady` calls `scopes.resend()`, which sends `scope:clear` and every set again.
 - **Nothing while asleep.** `send` does nothing if the worker is not running. `ruleCount` counts every rule of every scope in one pass and caches it.
@@ -1700,7 +1703,7 @@ A typed string is read in two passes.
 
 **`query.ts` against `filters/`.** `parseQuery` is the engine's, simple, and runs in the worker. It still reads `#tag` and `key:value` as their value word, which is what the search sees if a piece was not read as a filter. `filters/` is the filters' model: `filterOf` (which the reader's pieces use, through `keyFilter` and `bracketFilter`) and `findFilters` (help's rows and the tip at the caret), completion, labels, round-trip back to text (`filterText`), and the test `passes` for each kind. The two are kept apart so the index format does not need a field per property.
 
-**How filters reach the worker.** They do not. The main thread works them out. `FilterSets.notes(filter)` makes one pass over `getMarkdownFiles()` with `passes` and caches the set by the filter's JSON (time windows by the hour too; a date in words by the span it keeps, worked out again when the day or the first day of the week changes). `Search.list` intersects every filter's set with the scope's members into `narrowed`, and sends it as the query's `allow` paths (without `scope`). Tier 0 gets the same set. The worker applies `allow` as a predicate while collecting hits. Filters with no text list the 50 newest matches (`FILTERED_LIST`), sorted before the cut so "oldest first" shows the oldest. A saved filter from a newer version, or one missing fields, is dropped by `validFilter` at load.
+**How filters reach the worker.** They do not. The main thread works them out. `FilterSets.notes(filter)` makes one pass over the notes searched (`SearchedNotes.notes()`, the folders left out are not) with `passes` and caches the set by the filter's JSON (time windows by the hour too; a date in words by the span it keeps, worked out again when the day or the first day of the week changes). `Search.list` intersects every filter's set with the scope's members into `narrowed`, and sends it as the query's `allow` paths (without `scope`). Tier 0 gets the same set. The worker applies `allow` as a predicate while collecting hits. Filters with no text list the 50 newest matches (`FILTERED_LIST`), sorted before the cut so "oldest first" shows the oldest. A saved filter from a newer version, or one missing fields, is dropped by `validFilter` at load.
 
 **The reader** (`src/query/`, pure; the box reads its text with it on every edit, the recent searches' rows are drawn with it, and the tip reads a date at the caret with it). It reads the whole text in one pass into tokens in text order and the tree they join into, from a context made once when the keys, scopes or settings change, so a keystroke never builds a table.
 
@@ -1759,7 +1762,7 @@ The shapes the engine took before, timed with `--today` against the engine befor
 | `settings.switchTab` | boolean | true | Enter on a result already open in a tab, in the main area or a pop-out, brings that tab forward |
 | `settings.preview` | boolean | true | Show the preview pane |
 | `settings.excerpts` | boolean | true | Excerpt under text hits |
-| `settings.exclude` | string[] | `[]` | Folders left out, as path prefixes |
+| `settings.exclude` | string[] | `[]` | Folders left out, as path prefixes written with `/` |
 | `settings.stemming` | string[] | `["en"]` | Word-form languages |
 | `settings.scopesWhenNew` | `tell`, `add`, `nothing` | `tell` | What the watcher does |
 | `settings.scopeMode` | `suggest`, `auto`, `in-only` | `suggest` | Mode every scope follows by default |
@@ -2846,6 +2849,7 @@ A rule is only a rule if something fails when it is broken. Each row names the c
 | Everything that depends only on a note is folded when the note is added | Re-folding all names per keystroke would cost more than the match | `NameIndex.text()` and `build()`; performance tests in `test/names.test.ts` (1 ms p95 for 2,000 items, 8 ms for 20,000) |
 | Highlight ranges are always into the text as written | A highlight in folded text would mark the wrong characters for accented, ligature or composed text | `Folded.start`/`end`, `toRanges`; `test/names.test.ts` ("is case and accent insensitive, with ranges on the text as written") |
 | A note appears once in a list | Two rows for one note break selection by key and look like a bug | `shown` set in `composeHits`; `layoutBoth` dedupes by path; `test/search.test.ts` ("shows a note once, under its name when the name matches") |
+| A note in a folder left out is never listed, by its name, a heading, a scope or a filter, nor counted in a menu | The setting says such folders are never searched, and the index alone leaving them out let their names through | `SearchedNotes` shared by `Search`, `ScopeKeeper`, `FilterSets` and `JetHost`; `test/left-out.test.ts` |
 | A name equal to the typed text is never pushed below text hits | An exact title is what the user typed | `NameHit.exact`, tested in the rare-word branch of `composeHits`; `test/search.test.ts` rare-word tests |
 | Only the newest query's reply is painted | An older, slower answer must not replace a newer one | Worker `pump`, `JetClient.query` (`seq`), `Search` text checks, `JetModal.listSeq`, `JetModal.shown` |
 | A side count never cancels a query, and a question never cancels the words | A shared counter made them cancel each other | `seq: 0` in `JetClient.count`, separate `nearSeq`; `test/qa-search.test.ts` |

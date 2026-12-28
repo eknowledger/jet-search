@@ -21,6 +21,7 @@ import type { Scope } from "../src/scopes/model";
 import type { Search } from "../src/search";
 import { keptMust, SCOPES } from "./query-fixture";
 import { rng, search } from "./query-grammar";
+import { notesSearched } from "./searched-notes";
 
 const asScope = (s: (typeof SCOPES)[number]): Scope => ({
 	id: s.id,
@@ -51,13 +52,14 @@ const setup = () => {
 	const app = new App();
 	const host = new JetHost(
 		app as never,
+		notesSearched(app as never),
 		() => data,
 		() => {},
 		() => false,
 		() => search,
 		undefined,
 		access,
-		new FilterSets(app as never),
+		new FilterSets(app as never, notesSearched(app as never)),
 	);
 	const ctx = host.filters?.reader?.();
 	if (!ctx) throw new Error("no reader");

@@ -5,6 +5,7 @@ import type { Feeder } from "../src/index/feeder";
 import type { Entry } from "../src/modal/jet-modal";
 import { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
+import { notesSearched } from "./searched-notes";
 
 type Item = Extract<Entry, { type: "item" }>;
 
@@ -25,7 +26,7 @@ const setup = (building: boolean): Search => {
 	} as unknown as Feeder;
 	const data = normalizeData(null);
 	data.indexedAt = building ? null : 1;
-	return new Search(app, {} as JetClient, feeder, () => data);
+	return new Search(app, notesSearched(app), {} as JetClient, feeder, () => data);
 };
 
 const vaultOf = (s: Search): { calls: string[] } => (s as unknown as { app: { vault: { calls: string[] } } }).app.vault;
@@ -97,7 +98,7 @@ describe("opening the index when the modal opens", () => {
 			} as unknown as Feeder;
 			const data = normalizeData(null);
 			data.indexedAt = 1;
-			const s = new Search(app, {} as JetClient, feeder, () => data);
+			const s = new Search(app, notesSearched(app), {} as JetClient, feeder, () => data);
 			s.warm();
 			expect(ensured).toBe(1);
 			expect(vaultOf(s).calls).toEqual([]);
@@ -110,7 +111,7 @@ describe("opening the index when the modal opens", () => {
 		const app = new App();
 		const feeder = { progress: null, ensure: () => Promise.reject(new Error("no worker")) } as unknown as Feeder;
 		const data = normalizeData(null);
-		const s = new Search(app, {} as JetClient, feeder, () => data);
+		const s = new Search(app, notesSearched(app), {} as JetClient, feeder, () => data);
 		expect(() => s.warm()).not.toThrow();
 		await Promise.resolve();
 	});
@@ -136,7 +137,7 @@ describe("Tier 0 on a phone with a large vault", () => {
 			ensure: () => new Promise<void>(() => {}),
 		} as unknown as Feeder;
 		const data = normalizeData(null);
-		const s = new Search(app, {} as JetClient, feeder, () => data);
+		const s = new Search(app, notesSearched(app), {} as JetClient, feeder, () => data);
 		const paints: Item[][] = [];
 		const paint = (entries: Entry[]): void => {
 			paints.push(entries.filter((e): e is Item => e.type === "item"));
@@ -203,7 +204,7 @@ describe("searching inside a scope", () => {
 			membersOf: (id: string) =>
 				id === "garden" ? members : id === "trips" ? new Set(["Trips/Beaufort.md"]) : new Set<string>(),
 		};
-		const s = new Search(app, client, feeder, () => data, keeper);
+		const s = new Search(app, notesSearched(app), client, feeder, () => data, keeper);
 		return { s, queries, ensured: () => ensured };
 	};
 	const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -273,7 +274,7 @@ describe("searching with filters", () => {
 		data.indexedAt = 1;
 		data.settings.excerpts = false;
 		const drafts = new Set(["a/Draft one.md", "a/Draft two.md"]);
-		const s = new Search(app, client, feeder, () => data, undefined, { notes: () => drafts });
+		const s = new Search(app, notesSearched(app), client, feeder, () => data, undefined, { notes: () => drafts });
 		return { s, queries };
 	};
 	const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -323,7 +324,7 @@ describe("match reasons", () => {
 		const feeder = { progress: null, ensure: () => Promise.resolve() } as unknown as Feeder;
 		const data = normalizeData(null);
 		data.indexedAt = 1;
-		const s = new Search(app, client, feeder, () => data, undefined, {
+		const s = new Search(app, notesSearched(app), client, feeder, () => data, undefined, {
 			notes: () => new Set(["a/Note.md"]),
 			reason: () => "status = draft",
 		});
@@ -384,7 +385,7 @@ describe("titles and a rare exact word in the text", () => {
 		const data = normalizeData(null);
 		data.indexedAt = 1;
 		data.settings.excerpts = false;
-		const s = new Search(app, client as unknown as JetClient, feeder, () => data);
+		const s = new Search(app, notesSearched(app), client as unknown as JetClient, feeder, () => data);
 		let last: Entry[] = [];
 		s.list("trips", (e) => (last = e));
 		for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
@@ -421,7 +422,7 @@ describe("excluded words and titles", () => {
 		const data = normalizeData(null);
 		data.indexedAt = 1;
 		data.settings.excerpts = false;
-		const s = new Search(app, client as unknown as JetClient, feeder, () => data);
+		const s = new Search(app, notesSearched(app), client as unknown as JetClient, feeder, () => data);
 		let last: Entry[] = [];
 		s.list("tarte -pommes", (e) => (last = e));
 		for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
@@ -454,7 +455,7 @@ describe("rows found only by a near spelling", () => {
 		const data = normalizeData(null);
 		data.indexedAt = 1;
 		data.settings.excerpts = false;
-		const s = new Search(app, client as unknown as JetClient, feeder, () => data);
+		const s = new Search(app, notesSearched(app), client as unknown as JetClient, feeder, () => data);
 		let last: Entry[] = [];
 		s.list("cast ", (e) => (last = e));
 		for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
@@ -510,7 +511,7 @@ describe("titles that only hold another form of a rare word", () => {
 		const data = normalizeData(null);
 		data.indexedAt = 1;
 		data.settings.excerpts = false;
-		const s = new Search(app, client as unknown as JetClient, feeder, () => data);
+		const s = new Search(app, notesSearched(app), client as unknown as JetClient, feeder, () => data);
 		let last: Entry[] = [];
 		s.list("trips", (e) => (last = e));
 		for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));

@@ -7,6 +7,7 @@ import { Explainer, type ExplainRequest } from "../src/explain/explainer";
 import { SUGGESTIONS } from "../src/modal/explain-pane";
 import type { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
+import { notesSearched } from "./searched-notes";
 
 afterEach(() => document.body.replaceChildren());
 
@@ -16,13 +17,14 @@ describe("the note finder of the Explain pane", () => {
 		for (let i = 0; i < 12; i++) app.vault.files.set(`Race ${i}.md`, new TFile(`Race ${i}.md`));
 		const host = new JetHost(
 			app as never,
+			notesSearched(app as never),
 			() => normalizeData(null),
 			() => {},
 			() => false,
 			() => ({}) as Search,
 			undefined,
 			undefined,
-			new FilterSets(app as never),
+			new FilterSets(app as never, notesSearched(app as never)),
 			{} as Explainer,
 		);
 		expect(host.explain?.find("race")).toHaveLength(SUGGESTIONS);

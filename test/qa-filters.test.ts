@@ -16,6 +16,7 @@ import { readSearch } from "../src/query/read";
 import { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
 import { edit } from "./box";
+import { notesSearched } from "./searched-notes";
 
 type Item = Extract<Entry, { type: "item" }>;
 type Note = { path: string; fm?: Record<string, unknown>; tags?: string[]; mtime?: number; ctime?: number };
@@ -43,9 +44,10 @@ const vault = (notes: Note[]): App => {
 const realHost = (app: App) => {
 	const data = normalizeData(null);
 	const search = { list: () => {}, warm: () => {}, idle: () => {} } as unknown as Search;
-	const sets = new FilterSets(app as never);
+	const sets = new FilterSets(app as never, notesSearched(app as never));
 	const host = new JetHost(
 		app as never,
+		notesSearched(app as never),
 		() => data,
 		() => {},
 		() => false,
@@ -149,6 +151,7 @@ const searchOver = (app: App, building: boolean, keep?: Set<string>): Search => 
 	data.indexedAt = building ? null : 1;
 	return new Search(
 		app as never,
+		notesSearched(app as never),
 		{} as JetClient,
 		feeder,
 		() => data,
@@ -582,13 +585,14 @@ describe("QA: the filters bar", () => {
 		const search = searchOver(app, false);
 		const host = new JetHost(
 			app as never,
+			notesSearched(app as never),
 			() => data,
 			() => {},
 			() => false,
 			() => search,
 			undefined,
 			undefined,
-			new FilterSets(app as never),
+			new FilterSets(app as never, notesSearched(app as never)),
 		);
 		let shown: Entry[] = [];
 		host.list("", (e) => (shown = e), undefined, [{ kind: "title" }]);
@@ -617,7 +621,7 @@ describe("QA: the filters bar", () => {
 describe("QA: match reasons", () => {
 	it("a list property's badge names the value that matched (accents folded), not the first", () => {
 		const app = vault([{ path: "a.md", fm: { authors: ["Bob", "Zoë"] } }]);
-		const sets = new FilterSets(app as never);
+		const sets = new FilterSets(app as never, notesSearched(app as never));
 		const f = { kind: "prop" as const, key: "authors", value: "zoe" };
 		expect(sets.notes(f).has("a.md")).toBe(true);
 		expect(sets.reason(f, "a.md")).toBe("authors = Zoë");
@@ -625,7 +629,7 @@ describe("QA: match reasons", () => {
 
 	it("edited:1d asked again two days later (no vault change) no longer keeps a note edited before that", () => {
 		const app = vault([{ path: "a.md", mtime: NOW - 3_600_000 }]);
-		const sets = new FilterSets(app as never);
+		const sets = new FilterSets(app as never, notesSearched(app as never));
 		const f = { kind: "edited" as const, days: 1 };
 		expect(sets.notes(f, NOW).has("a.md")).toBe(true);
 		expect(sets.notes(f, NOW + 2 * 86_400_000).has("a.md")).toBe(false);
@@ -634,7 +638,7 @@ describe("QA: match reasons", () => {
 	it("created:30d kept a note by its date property: the badge does not name the file's creation day", () => {
 		const ctime = new Date(2025, 0, 3).getTime();
 		const app = vault([{ path: "a.md", fm: { date: "2026-10-01" }, ctime }]);
-		const sets = new FilterSets(app as never);
+		const sets = new FilterSets(app as never, notesSearched(app as never));
 		const f = { kind: "created" as const, days: 30 };
 		expect(sets.notes(f, NOW).has("a.md")).toBe(true);
 		const fileDay = new Date(ctime).toLocaleDateString(undefined, { month: "short", day: "numeric" });

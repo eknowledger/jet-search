@@ -15,6 +15,7 @@ import type { Search } from "../src/search";
 import type { ExplainReply } from "../src/worker/protocol";
 import type { ListFilesAsk } from "../src/files/worker/protocol";
 import { indexOf, workerList } from "./files/list-fake";
+import { notesSearched } from "./searched-notes";
 
 const READY: IndexState = { phase: "ready", files: 3, done: 3, waiting: 0, bytes: 0, skipped: 0, updatedAt: 0 };
 
@@ -44,6 +45,7 @@ const setup = () => {
 	});
 	const host = new JetHost(
 		app as never,
+		notesSearched(app as never),
 		() => normalizeData(null),
 		() => {},
 		() => false,

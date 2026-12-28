@@ -12,6 +12,7 @@ import type { Scope } from "../src/scopes/model";
 import type { Where } from "../src/scopes/where";
 import type { Search } from "../src/search";
 import { edit } from "./box";
+import { notesSearched } from "./searched-notes";
 
 afterEach(() => document.body.replaceChildren());
 
@@ -240,13 +241,14 @@ describe("Open in background with several scopes, in any or all of them", () => 
 		} as unknown as Search;
 		const host = new JetHost(
 			app as never,
+			notesSearched(app as never),
 			() => data,
 			() => {},
 			() => false,
 			() => search,
 			undefined,
 			access,
-			new FilterSets(app as never),
+			new FilterSets(app as never, notesSearched(app as never)),
 			// Only whether there is one counts here: it puts Explain in the ⌘K list.
 			{} as never,
 		);

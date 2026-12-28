@@ -7,6 +7,7 @@ import type { Entry } from "../src/modal/jet-modal";
 import { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
 import type { QueryReply } from "../src/worker/protocol";
+import { notesSearched } from "./searched-notes";
 
 const settle = async (n = 8): Promise<void> => {
 	for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
@@ -61,7 +62,7 @@ const rig = (
 	const data = normalizeData(null);
 	data.indexedAt = opts.progress ? null : 1;
 	data.settings.excerpts = opts.excerpts ?? false;
-	return new Search(app, client as unknown as JetClient, feeder, () => data);
+	return new Search(app, notesSearched(app), client as unknown as JetClient, feeder, () => data);
 };
 
 const run = async (s: Search, text: string, meaning?: { on: boolean; offered: boolean; both?: boolean }) => {

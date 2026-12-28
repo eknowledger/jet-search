@@ -4,6 +4,7 @@
  * to the worker. The worker forgets its sets when it stops; `resend` gives them back.
  */
 import type { App, TFile } from "obsidian";
+import type { SearchedNotes } from "../index/searched";
 import type { JetClient } from "../worker/jet-client";
 import { noteFacts } from "./facts";
 import { inScope, matches, members } from "./members";
@@ -11,17 +12,22 @@ import type { Rule, Scope } from "./model";
 
 export class ScopeKeeper {
 	private sets: Map<string, Set<string>> | null = null;
+	/** The rules of the notes searched the members and counts were worked out under. */
+	private rules = "";
 
 	constructor(
 		private readonly app: App,
+		/** The notes a scope can hold: a note in a folder left out is in none, so none counts or lists it. */
+		private readonly searched: SearchedNotes,
 		private readonly client: Pick<JetClient, "running" | "call">,
 		private readonly scopes: () => readonly Scope[],
 	) {}
 
 	/** The first pass, if not done yet (the modal opens, or the scopes page draws its counts). */
 	ensure(): void {
+		this.fresh();
 		if (this.sets) return;
-		const files = this.app.vault.getMarkdownFiles();
+		const files = this.searched.notes();
 		this.sets = members(
 			this.scopes(),
 			files.map((f) => noteFacts(this.app, f)),
@@ -29,18 +35,29 @@ export class ScopeKeeper {
 		this.resend();
 	}
 
+	/** A folder left out or searched again since the members were worked out: they are worked out again. */
+	private fresh(): void {
+		const rules = this.searched.rules;
+		if (rules === this.rules) return;
+		this.rules = rules;
+		this.reset();
+	}
+
 	/** How many notes are in a scope (0 before the first pass). */
 	count(id: string): number {
+		this.fresh();
 		return this.sets?.get(id)?.size ?? 0;
 	}
 
 	/** A scope's members (empty before the first pass). */
 	membersOf(id: string): ReadonlySet<string> {
+		this.fresh();
 		return this.sets?.get(id) ?? new Set();
 	}
 
 	/** Whether the first pass ran (counts are known). */
 	get ready(): boolean {
+		this.fresh();
 		return this.sets !== null;
 	}
 
@@ -49,6 +66,7 @@ export class ScopeKeeper {
 
 	/** How many notes one rule takes (the scope page shows it per rule). */
 	ruleCount(r: Rule): number {
+		this.fresh();
 		const key = JSON.stringify(r);
 		if (!this.counts) {
 			const rules = new Map<string, Rule>();
@@ -56,7 +74,7 @@ export class ScopeKeeper {
 			rules.set(key, r);
 			const counts = new Map<string, number>([...rules.keys()].map((k) => [k, 0]));
 			const list = [...rules];
-			for (const f of this.app.vault.getMarkdownFiles()) {
+			for (const f of this.searched.notes()) {
 				const facts = noteFacts(this.app, f);
 				for (const [k, x] of list) if (matches(x, facts)) counts.set(k, (counts.get(k) ?? 0) + 1);
 			}
@@ -65,7 +83,7 @@ export class ScopeKeeper {
 		const known = this.counts.get(key);
 		if (known !== undefined) return known;
 		let n = 0;
-		for (const f of this.app.vault.getMarkdownFiles()) if (matches(r, noteFacts(this.app, f))) n++;
+		for (const f of this.searched.notes()) if (matches(r, noteFacts(this.app, f))) n++;
 		this.counts.set(key, n);
 		return n;
 	}
@@ -85,13 +103,16 @@ export class ScopeKeeper {
 
 	/** A note's metadata changed (or it was created): recheck it in every scope. */
 	changed(file: TFile): void {
+		this.fresh();
 		if (file.extension === "md") this.counts = null;
 		if (!this.sets || file.extension !== "md") return;
+		// Made in a folder left out, or moved into one: in no scope, as it is not searched.
+		const out = this.searched.leftOut(file.path);
 		const facts = noteFacts(this.app, file);
 		for (const s of this.scopes()) {
 			const set = this.sets.get(s.id);
 			if (!set) continue;
-			const now = inScope(s, facts);
+			const now = !out && inScope(s, facts);
 			if (now === set.has(file.path)) continue;
 			if (now) set.add(file.path);
 			else set.delete(file.path);

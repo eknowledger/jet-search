@@ -3,6 +3,7 @@ import { App, TFile } from "obsidian";
 import type { Scope } from "../src/scopes/model";
 import { ScopeKeeper } from "../src/scopes/keeper";
 import type { Request } from "../src/worker/protocol";
+import { notesSearched } from "./searched-notes";
 
 const scope = (id: string, rules: Scope["rules"]): Scope => ({
 	id,
@@ -32,7 +33,7 @@ const setup = () => {
 		scope("folder", [{ kind: "folder", path: "Projects/Garden" }]),
 		scope("tag", [{ kind: "tag", tag: "#garden" }]),
 	];
-	const keeper = new ScopeKeeper(app as never, client as never, () => scopes);
+	const keeper = new ScopeKeeper(app as never, notesSearched(app as never), client as never, () => scopes);
 	return { app, files, caches, add, sent, keeper, scopes };
 };
 

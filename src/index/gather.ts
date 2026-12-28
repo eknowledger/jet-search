@@ -36,13 +36,31 @@ export const inboundCounts = (app: App): Map<string, number> => {
 	return m;
 };
 
+/**
+ * A folder to leave out as Obsidian writes paths: `/` between folders (a `\` typed on Windows is read as one),
+ * none at either end. A rule that names no folder is "".
+ */
+export const folderRule = (raw: string): string =>
+	raw
+		.trim()
+		.replace(/\\/g, "/")
+		.replace(/\/{2,}/g, "/")
+		.replace(/^\/|\/$/g, "");
+
+/** Obsidian's excluded files (Files and links → Excluded files): paths and /patterns/. */
+export const ignoreFilters = (app: App): string[] => {
+	const raw = (app.vault as unknown as { getConfig?: (k: string) => unknown }).getConfig?.("userIgnoreFilters");
+	return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+};
+
 /** Whether a note is left out of the index: Jet's excluded folders and Obsidian's excluded files. */
 export const excluder = (app: App, folders: readonly string[]): ((path: string) => boolean) => {
-	const prefixes = folders.map((f) => f.replace(/\/?$/, "/"));
-	const raw = (app.vault as unknown as { getConfig?: (k: string) => unknown }).getConfig?.("userIgnoreFilters");
-	const filters = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+	const prefixes = folders
+		.map(folderRule)
+		.filter(Boolean)
+		.map((f) => `${f}/`);
 	const res: RegExp[] = [];
-	for (const f of filters) {
+	for (const f of ignoreFilters(app)) {
 		const m = /^\/(.*)\/([a-z]*)$/.exec(f);
 		if (m) {
 			try {
