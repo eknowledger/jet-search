@@ -1,13 +1,20 @@
 import "fake-indexeddb/auto";
+import { createHash } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
 import { HttpError, TRIES } from "../src/retry";
-import { AT_ONCE, MediaStore, mediaUrl, purgeMedia, type MediaHost } from "../src/whats-new/media-store";
+import { GITHUB_TRIES } from "../src/whats-new/media-store";
+import { AT_ONCE, MediaStore, mediaUrl, mirrorUrl, purgeMedia, type MediaHost } from "../src/whats-new/media-store";
 import type { Media } from "../src/whats-new/notes";
 
-const PINS: Media = { file: "pins.mp4", kind: "rec", w: 560, h: 362, bytes: 6 };
-const SHOT: Media = { file: "ranked.webp", kind: "shot", w: 1120, h: 794, bytes: 4 };
 const body = (n: number): ArrayBuffer => new Uint8Array(n).fill(7).buffer;
+/** The SHA-256 the manifest records for a body of `n` bytes from `body`. */
+const sha = (n: number): string =>
+	createHash("sha256")
+		.update(new Uint8Array(body(n)))
+		.digest("hex");
+const PINS: Media = { file: "pins.mp4", kind: "rec", w: 560, h: 362, bytes: 6, sha256: sha(6) };
+const SHOT: Media = { file: "ranked.webp", kind: "shot", w: 1120, h: 794, bytes: 4, sha256: sha(4) };
 
 /** A host whose GETs answer from `files` (by address), or fail. */
 const host = (files: Record<string, ArrayBuffer | Error> = {}, idb: IDBFactory | null = new IDBFactory()) => {
@@ -175,11 +182,11 @@ describe("What's new: a release's media", () => {
 		const b = new MediaStore(again);
 		b.fetch("1.0.0", [PINS]);
 		expect(await done(b, "1.0.0", PINS)).toBe("failed");
-		expect(again.get).toHaveBeenCalledOnce();
+		expect(again.get).toHaveBeenCalledWith(mediaUrl("1.0.0", "pins.mp4"));
 	});
 
 	describe("when the server is busy", () => {
-		const n = (i: number): Media => ({ file: `f${i}.webp`, kind: "shot", w: 10, h: 10, bytes: 4 });
+		const n = (i: number): Media => ({ file: `f${i}.webp`, kind: "shot", w: 10, h: 10, bytes: 4, sha256: sha(4) });
 		/** A host whose GETs wait until `answer(url)` lets them go, so what is asked at once can be counted. */
 		const held = () => {
 			const open = new Map<string, () => void>();
@@ -217,31 +224,72 @@ describe("What's new: a release's media", () => {
 			expect(h.kept).toHaveBeenCalled();
 		});
 
-		it(`shows it failed only after ${TRIES} tries, and Retry asks again`, async () => {
-			const url = mediaUrl("1.0.0", "pins.mp4");
+		it(`asks GitHub ${GITHUB_TRIES} times, then the mirror at the same tag ${TRIES} times, before it shows it failed; Retry asks again`, async () => {
 			const h = host();
-			h.get.mockRejectedValue(new HttpError(url, 503));
+			h.get.mockImplementation(async (url: string) => {
+				throw new HttpError(url, 503);
+			});
 			const s = new MediaStore(h);
 			const seen: string[] = [];
 			s.onChange((v, m) => seen.push(s.state(v, m)));
 			s.fetch("1.0.0", [PINS]);
 			expect(await done(s, "1.0.0", PINS)).toBe("failed");
-			expect(h.get).toHaveBeenCalledTimes(TRIES);
+			expect(h.get.mock.calls.map(([u]) => u)).toEqual([
+				...Array<string>(GITHUB_TRIES).fill(mediaUrl("1.0.0", "pins.mp4")),
+				...Array<string>(TRIES).fill(mirrorUrl("1.0.0", "pins.mp4")),
+			]);
 			expect(seen).toEqual(["loading", "failed"]);
 			h.get.mockResolvedValueOnce(body(6));
 			s.retry("1.0.0", PINS);
 			expect(await done(s, "1.0.0", PINS)).toBe("loaded");
 		});
 
-		it("does not ask again for a file that is not there", async () => {
-			const url = mediaUrl("1.0.0", "pins.mp4");
+		it("does not ask again for a file that is not there: once on GitHub, once on the mirror", async () => {
 			const h = host();
-			h.get.mockRejectedValue(new HttpError(url, 404));
+			h.get.mockImplementation(async (url: string) => {
+				throw new HttpError(url, 404);
+			});
 			const s = new MediaStore(h);
 			s.fetch("1.0.0", [PINS]);
 			expect(await done(s, "1.0.0", PINS)).toBe("failed");
-			expect(h.get).toHaveBeenCalledOnce();
+			expect(h.get.mock.calls.map(([u]) => u)).toEqual([
+				mediaUrl("1.0.0", "pins.mp4"),
+				mirrorUrl("1.0.0", "pins.mp4"),
+			]);
 			expect(h.wait).not.toHaveBeenCalled();
+		});
+
+		it("takes the file from the mirror when GitHub stays busy, checked the same way, and keeps it", async () => {
+			const h = host({ [mirrorUrl("1.0.0", "pins.mp4")]: body(6) });
+			const github = h.get.getMockImplementation();
+			h.get.mockImplementation(async (url: string) => {
+				if (url === mediaUrl("1.0.0", "pins.mp4")) throw new HttpError(url, 503);
+				return (github as (u: string) => Promise<ArrayBuffer>)(url);
+			});
+			const s = new MediaStore(h);
+			s.fetch("1.0.0", [PINS]);
+			expect(await done(s, "1.0.0", PINS)).toBe("loaded");
+			expect(h.get).toHaveBeenCalledTimes(GITHUB_TRIES + 1);
+			expect(h.kept).toHaveBeenCalled();
+		});
+
+		it("takes the mirror's copy when GitHub's is not the file the manifest names, and fails one wrong on both", async () => {
+			const wrong = new Uint8Array(6).fill(9).buffer;
+			const h = host({ [mediaUrl("1.0.0", "pins.mp4")]: wrong, [mirrorUrl("1.0.0", "pins.mp4")]: body(6) });
+			const s = new MediaStore(h);
+			s.fetch("1.0.0", [PINS]);
+			expect(await done(s, "1.0.0", PINS)).toBe("loaded");
+			// A wrong body is not asked for again from the same place.
+			expect(h.get.mock.calls.map(([u]) => u)).toEqual([
+				mediaUrl("1.0.0", "pins.mp4"),
+				mirrorUrl("1.0.0", "pins.mp4"),
+			]);
+			const both = host({ [mediaUrl("1.0.0", "pins.mp4")]: wrong, [mirrorUrl("1.0.0", "pins.mp4")]: wrong });
+			const t = new MediaStore(both);
+			t.fetch("1.0.0", [PINS]);
+			expect(await done(t, "1.0.0", PINS)).toBe("failed");
+			expect(t.blob("1.0.0", PINS)).toBeNull();
+			expect(both.kept).not.toHaveBeenCalled();
 		});
 
 		it(`asks for ${AT_ONCE} files at a time, the next one when one has come, in the order asked`, async () => {

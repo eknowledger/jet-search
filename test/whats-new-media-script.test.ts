@@ -4,21 +4,23 @@ import { describe, expect, it } from "vitest";
 import { MEDIA_DIR, sizeOf } from "../scripts/whats-new-media.mjs";
 
 describe("What's new: its media files", () => {
-	it("reads a file's kind and size from the file itself: a recording's 1280 × 800, a still's", () => {
+	it("reads a file's kind, size and SHA-256 from the file itself: a recording's 1280 × 800, a still's", () => {
 		expect(
 			sizeOf(
 				"reset.mp4",
 				() => "1280,800\n",
 				() => 123,
+				() => "ab12",
 			),
-		).toEqual({ kind: "rec", w: 1280, h: 800, bytes: 123 });
+		).toEqual({ kind: "rec", w: 1280, h: 800, bytes: 123, sha256: "ab12" });
 		expect(
 			sizeOf(
 				"panel.webp",
 				() => "1280,800",
 				() => 45,
+				(f: string) => `of ${f}`,
 			),
-		).toEqual({ kind: "shot", w: 1280, h: 800, bytes: 45 });
+		).toEqual({ kind: "shot", w: 1280, h: 800, bytes: 45, sha256: "of panel.webp" });
 	});
 
 	it("are files in the repository, never on a release: the workflow publishes only the three files Obsidian installs", () => {

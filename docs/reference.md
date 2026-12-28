@@ -798,7 +798,7 @@ Shift Shift after an update or a new install, with nothing typed.
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **Couldn't load** | Offline, or when the download still fails after a few tries: the text still says what changed. A screenshot says the same. |
+| 1 | **Couldn't load** | Offline, or when neither GitHub nor its copy on jsDelivr sent the file after a few tries: the text still says what changed. A screenshot says the same. |
 | 2 | **Retry** | Downloads it again. |
 
 ---

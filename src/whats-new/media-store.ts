@@ -2,21 +2,33 @@
  * What's new's recordings and screenshots: files in Jet's own repository, downloaded as the repository is at the
  * installed version's tag (which holds every release's files, so the releases carry only the plugin), only when the
  * window (or an earlier release in it) is opened, a few at a time, the page on screen's first, and kept in
- * IndexedDB, outside the vault, so the next window shows them at once. A file the server was too busy for is
- * asked for again a little later (`withRetries`); one of another size than the manifest says is a failed
- * download. What is kept is removed at the next update (`purgeMedia`).
+ * IndexedDB, outside the vault, so the next window shows them at once. A file GitHub is too busy to send is asked
+ * for again a little later (`withRetries`), then from a mirror of the repository at the same tag (jsDelivr). A
+ * download is the file only when its size and SHA-256 are those the manifest records; anything else is a failed
+ * download from that place. What is kept is removed at the next update (`purgeMedia`).
  *
  * A file is kept as its bytes and its type, not as a Blob: WebKit refuses a Blob in IndexedDB when its
  * storage is private.
  */
-import { withRetries } from "../retry";
+import { TRIES, withRetries } from "../retry";
 import type { Media } from "./notes";
 import { Queue } from "./queue";
 
 const REPO = "https://raw.githubusercontent.com/eknowledger/jet-search";
+const MIRROR = "https://cdn.jsdelivr.net/gh/eknowledger/jet-search";
 
 /** A file's address: the repository at a tag, the folder every release's files are in, its name. No query, no id. */
 export const mediaUrl = (tag: string, file: string): string => `${REPO}/${tag}/docs/media/whats-new/${file}`;
+/** The same file from jsDelivr's copy of the repository at that tag, asked for only when GitHub did not send it. */
+export const mirrorUrl = (tag: string, file: string): string => `${MIRROR}@${tag}/docs/media/whats-new/${file}`;
+
+/** GitHub's tries before the mirror: enough for a moment's refusal, short of a wait when GitHub stays busy. */
+export const GITHUB_TRIES = 3;
+/** Where a file is asked for, in this order, and how many times each. */
+const SOURCES = [
+	{ url: mediaUrl, tries: GITHUB_TRIES },
+	{ url: mirrorUrl, tries: TRIES },
+] as const;
 
 export type MediaState = "none" | "loading" | "loaded" | "failed";
 
@@ -41,6 +53,14 @@ export type MediaHost = {
 const STORE = "files";
 const typeOf = (m: Media): string => (m.kind === "rec" ? "video/mp4" : "image/webp");
 const keyOf = (version: string, m: Media): string => `${version}/${m.file}`;
+
+const hex = (b: ArrayBuffer): string => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
+
+/** Throws unless `bytes` is the file the manifest names: its size, then its SHA-256. */
+const check = async (url: string, bytes: ArrayBuffer, m: Media): Promise<void> => {
+	if (bytes.byteLength !== m.bytes) throw new Error(`${url}: ${bytes.byteLength} bytes, not ${m.bytes}`);
+	if (hex(await crypto.subtle.digest("SHA-256", bytes)) !== m.sha256) throw new Error(`${url}: not the file named`);
+};
 
 const req = <T>(r: IDBRequest<T>): Promise<T> =>
 	new Promise((resolve, reject) => {
@@ -113,7 +133,6 @@ export class MediaStore {
 					this.states.delete(key);
 					return;
 				}
-				if (bytes.byteLength !== m.bytes) throw new Error(`${key}: ${bytes.byteLength} bytes, not ${m.bytes}`);
 				if (await this.write(key, { type: typeOf(m), bytes })) this.host.kept();
 			}
 			this.blobs.set(key, new Blob([bytes], { type: typeOf(m) }));
@@ -123,15 +142,31 @@ export class MediaStore {
 		}
 	}
 
-	/** The file from the repository, in its turn; null when its window closed before that. */
+	/**
+	 * The file, in its turn: from GitHub, else from the mirror, each asked again while busy; null when its window
+	 * closed before its turn. Throws the last place's failure when neither sent the file the manifest names.
+	 */
 	private async download(key: string, m: Media): Promise<ArrayBuffer | null> {
 		if (!(await this.queue.take(key))) return null;
 		try {
-			const url = mediaUrl(this.host.ref, m.file);
-			return await withRetries(() => this.host.get(url), {
-				wait: (ms) => this.host.wait(ms),
-				stopped: () => this.closed,
-			});
+			let failed = new Error(`${key}: not downloaded`);
+			for (const source of SOURCES) {
+				if (this.closed) break;
+				const url = source.url(this.host.ref, m.file);
+				try {
+					const bytes = await withRetries(() => this.host.get(url), {
+						wait: (ms) => this.host.wait(ms),
+						stopped: () => this.closed,
+						tries: source.tries,
+					});
+					// Another file than the manifest names is not asked for again from the same place.
+					await check(url, bytes, m);
+					return bytes;
+				} catch (e) {
+					failed = e instanceof Error ? e : new Error(String(e));
+				}
+			}
+			throw failed;
 		} finally {
 			this.queue.give();
 		}

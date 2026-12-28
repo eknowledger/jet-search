@@ -12,18 +12,23 @@ describe("a download asked for again", () => {
 		expect(high.map((ms) => Math.round(ms ?? 0))).toEqual([1499, 2998, 5996, 11992]);
 	});
 
-	it("is asked for again on 503, 429, 502 and 504, and when no answer came", () => {
-		for (const s of [503, 429, 502, 504, null]) expect(retryDelay(1, busy(s), () => 0.5)).toBe(1000);
+	it("is asked for again on a busy or timed-out server, a limit, a CDN's brief refusal, and when no answer came", () => {
+		for (const s of [503, 502, 504, 500, 408, 429, 403, null]) expect(retryDelay(1, busy(s), () => 0.5)).toBe(1000);
 	});
 
-	it("is not asked for again when the file is not there or the answer is wrong", () => {
-		for (const s of [404, 403, 401, 400, 500]) expect(retryDelay(1, busy(s), () => 0.5)).toBeNull();
+	it("is not asked for again when the file is not there or the request is wrong", () => {
+		for (const s of [404, 410, 401, 400, 501]) expect(retryDelay(1, busy(s), () => 0.5)).toBeNull();
 		expect(retryDelay(1, new Error("pins.mp4: 9 bytes, not 6"), () => 0.5)).toBeNull();
 	});
 
 	it(`gives up after ${TRIES} tries`, () => {
 		expect(retryDelay(TRIES - 1, busy(503), () => 0.5)).not.toBeNull();
 		expect(retryDelay(TRIES, busy(503), () => 0.5)).toBeNull();
+	});
+
+	it("gives up after as many tries as the caller asks for", () => {
+		expect(retryDelay(2, busy(503), () => 0.5, 3)).toBe(2000);
+		expect(retryDelay(3, busy(503), () => 0.5, 3)).toBeNull();
 	});
 
 	it("waits as long as the server asks when that is longer, at most half a minute", () => {
@@ -63,6 +68,12 @@ describe("withRetries", () => {
 		const get = vi.fn().mockRejectedValue(busy(503));
 		await expect(withRetries(get, { wait, random: () => 0.5 })).rejects.toMatchObject({ status: 503 });
 		expect(get).toHaveBeenCalledTimes(TRIES);
+	});
+
+	it("tries only as often as asked", async () => {
+		const get = vi.fn().mockRejectedValue(busy(503));
+		await expect(withRetries(get, { wait, tries: 3 })).rejects.toMatchObject({ status: 503 });
+		expect(get).toHaveBeenCalledTimes(3);
 	});
 
 	it("fails at once on an answer not worth asking again", async () => {

@@ -160,11 +160,11 @@ export function whatsNewData(changelogText, extras, reference = "") {
 				const key = `${g.heading}/${e.name}`;
 				const x = extras[v.version]?.[key] ?? {};
 				const media = (x.media ?? []).map((m) => {
-					if (m.poster && !m.posterBytes)
+					if (m.poster && (!m.posterBytes || !m.posterSha256))
 						throw new Error(
 							`whats-new.json: ${v.version} ${key}: ${m.poster} is not measured yet (scripts/whats-new-media.mjs measure ${v.version})`,
 						);
-					if (!m.file || !m.bytes)
+					if (!m.file || !m.bytes || !m.sha256)
 						throw new Error(
 							`whats-new.json: ${v.version} ${key}: ${m.file ?? "a file"} is not measured yet (scripts/whats-new-media.mjs measure ${v.version})`,
 						);
@@ -192,7 +192,8 @@ export function whatsNewData(changelogText, extras, reference = "") {
 						w: m.w,
 						h: m.h,
 						bytes: m.bytes,
-						...(m.poster ? { poster: { file: m.poster, bytes: m.posterBytes } } : {}),
+						sha256: m.sha256,
+						...(m.poster ? { poster: { file: m.poster, bytes: m.posterBytes, sha256: m.posterSha256 } } : {}),
 						...(parts ? { parts } : {}),
 					};
 				});

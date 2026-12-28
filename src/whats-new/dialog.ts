@@ -42,7 +42,7 @@ const posterOf = (m: Media | undefined): Media | null => {
 	if (!m?.poster) return null;
 	let p = posters.get(m);
 	if (!p) {
-		p = { file: m.poster.file, kind: "shot", w: m.w, h: m.h, bytes: m.poster.bytes };
+		p = { file: m.poster.file, kind: "shot", w: m.w, h: m.h, bytes: m.poster.bytes, sha256: m.poster.sha256 };
 		posters.set(m, p);
 	}
 	return p;
