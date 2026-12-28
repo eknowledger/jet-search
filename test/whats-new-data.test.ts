@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error The script is plain JavaScript, run by the build too.
@@ -11,6 +12,7 @@ type Media = {
 	w: number;
 	h: number;
 	bytes: number;
+	sha256: string;
 	ref?: string;
 	parts?: Array<{ part: string; what: string; box: number[] }>;
 };
@@ -84,9 +86,13 @@ describe("what's new: the changelog's text for the plugin", () => {
 	});
 
 	it("adds a change's recordings and screenshots, without where they were made from", () => {
-		const media = [{ from: "share.webp", file: "share.mp4", kind: "rec", w: 560, h: 362, bytes: 4321 }];
+		const media = [
+			{ from: "share.webp", file: "share.mp4", kind: "rec", w: 560, h: 362, bytes: 4321, sha256: "h4321" },
+		];
 		const data = whatsNewData(SAMPLE, { "2.1.0": { "Added/Share a link": { ...T, media } } }) as Release[];
-		expect(data[0]?.changes[1]?.media).toEqual([{ file: "share.mp4", kind: "rec", w: 560, h: 362, bytes: 4321 }]);
+		expect(data[0]?.changes[1]?.media).toEqual([
+			{ file: "share.mp4", kind: "rec", w: 560, h: 362, bytes: 4321, sha256: "h4321" },
+		]);
 		expect(data[0]?.changes[0]?.media).toBeUndefined();
 	});
 
@@ -99,8 +105,10 @@ describe("what's new: the changelog's text for the plugin", () => {
 				w: 1280,
 				h: 800,
 				bytes: 4321,
+				sha256: "h4321",
 				poster: "share.poster.webp",
 				posterBytes: 321,
+				posterSha256: "h321",
 			},
 		];
 		const data = whatsNewData(SAMPLE, { "2.1.0": { "Added/Share a link": { ...T, media } } }) as Release[];
@@ -111,7 +119,8 @@ describe("what's new: the changelog's text for the plugin", () => {
 				w: 1280,
 				h: 800,
 				bytes: 4321,
-				poster: { file: "share.poster.webp", bytes: 321 },
+				sha256: "h4321",
+				poster: { file: "share.poster.webp", bytes: 321, sha256: "h321" },
 			},
 		]);
 	});
@@ -122,8 +131,29 @@ describe("what's new: the changelog's text for the plugin", () => {
 		).toThrow(/2\.1\.0 Added\/Share a link: share\.mp4 is not measured yet/);
 	});
 
+	it("refuses media measured before the manifest recorded each file's SHA-256", () => {
+		const media = [{ file: "share.mp4", kind: "rec", w: 1280, h: 800, bytes: 4321 }];
+		expect(() => whatsNewData(SAMPLE, { "2.1.0": { "Added/Share a link": { ...T, media } } })).toThrow(
+			/share\.mp4 is not measured yet/,
+		);
+		const poster = [{ ...media[0], sha256: "h4321", poster: "share.poster.webp", posterBytes: 321 }];
+		expect(() => whatsNewData(SAMPLE, { "2.1.0": { "Added/Share a link": { ...T, media: poster } } })).toThrow(
+			/share\.poster\.webp is not measured yet/,
+		);
+	});
+
 	it("refuses a poster the script has not measured yet", () => {
-		const media = [{ file: "share.mp4", kind: "rec", w: 1280, h: 800, bytes: 4321, poster: "share.poster.webp" }];
+		const media = [
+			{
+				file: "share.mp4",
+				kind: "rec",
+				w: 1280,
+				h: 800,
+				bytes: 4321,
+				sha256: "h4321",
+				poster: "share.poster.webp",
+			},
+		];
 		expect(() => whatsNewData(SAMPLE, { "2.1.0": { "Added/Share a link": { ...T, media } } })).toThrow(
 			/share\.poster\.webp is not measured yet/,
 		);
@@ -160,6 +190,7 @@ describe("what's new: the changelog's text for the plugin", () => {
 				w: 1120,
 				h: 700,
 				bytes: 99,
+				sha256: "h99",
 				n: 2,
 				parts: [
 					{ row: 2, box: [0.5, 0.1, 0.25, 0.2] },
@@ -175,6 +206,7 @@ describe("what's new: the changelog's text for the plugin", () => {
 				w: 1120,
 				h: 700,
 				bytes: 9,
+				sha256: "h9",
 				n: 1,
 				parts: [{ row: 1, box: [0.2, 0.2, 0.6, 0.6] }],
 			},
@@ -192,6 +224,7 @@ describe("what's new: the changelog's text for the plugin", () => {
 				w: 1120,
 				h: 700,
 				bytes: 99,
+				sha256: "h99",
 				parts: [
 					{ part: "Draft", what: "Kept as `draft`, see Drafts and the list.", box: [0.5, 0.1, 0.25, 0.2] },
 					{ part: "Reset", what: "Puts the inputs back.", box: [0, 0, 0.1, 0.1] },
@@ -219,6 +252,7 @@ describe("what's new: the changelog's text for the plugin", () => {
 				w: 1120,
 				h: 700,
 				bytes: 9,
+				sha256: "h9",
 				n: 1,
 				parts: [{ row: 1, box: [0, 0, 1, 1] }],
 			},
@@ -243,6 +277,7 @@ describe("what's new: the changelog's text for the plugin", () => {
 			w: 1120,
 			h: 700,
 			bytes: 9,
+			sha256: "h9",
 			n: 2,
 		};
 		const run = (parts: unknown) =>
@@ -271,7 +306,7 @@ describe("what's new: the changelog's text for the plugin", () => {
 	});
 
 	it("takes a part of its own on a still that is not from the reference: a name and its words", () => {
-		const still = { file: "own.webp", kind: "shot", w: 1120, h: 700, bytes: 9 };
+		const still = { file: "own.webp", kind: "shot", w: 1120, h: 700, bytes: 9, sha256: "h9" };
 		const run = (parts: unknown) =>
 			whatsNewData(SAMPLE, {
 				"2.1.0": { "Added/Reset button": { ...T, media: [{ ...still, parts }] } },
@@ -290,8 +325,10 @@ describe("what's new: the changelog's text for the plugin", () => {
 			w: 1280,
 			h: 800,
 			bytes: 9,
+			sha256: "h9",
 			poster: "own.poster.webp",
 			posterBytes: 2,
+			posterSha256: "h2",
 		};
 		expect(() =>
 			whatsNewData(SAMPLE, { "2.1.0": { "Added/Reset button": { ...T, media: [{ ...rec, parts: [] }] } } }),
@@ -343,7 +380,17 @@ describe("what's new: the changelog's text for the plugin", () => {
 
 	it("refuses a recording or a screenshot on a change with no written lead", () => {
 		const media = [
-			{ file: "reset.mp4", kind: "rec", w: 1280, h: 800, bytes: 9, poster: "reset.poster.webp", posterBytes: 2 },
+			{
+				file: "reset.mp4",
+				kind: "rec",
+				w: 1280,
+				h: 800,
+				bytes: 9,
+				sha256: "h9",
+				poster: "reset.poster.webp",
+				posterBytes: 2,
+				posterSha256: "h2",
+			},
 		];
 		expect(() => whatsNewData(SAMPLE, { "2.1.0": { "Added/Reset button": { media } } })).toThrow(
 			/2\.1\.0 Added\/Reset button: a page with a recording or a screenshot needs its lead and points/,
@@ -360,6 +407,7 @@ describe("what's new: the changelog's text for the plugin", () => {
 			w: 1120,
 			h: 700,
 			bytes: 99,
+			sha256: "h99",
 			parts: [{ row: 1, box: [0, 0, 0.5, 0.5] }],
 		};
 		const extras = (n: number) => ({ "2.1.0": { "Added/Reset button": { ...T, media: [{ ...still, n }] } } });
@@ -371,7 +419,9 @@ describe("what's new: the changelog's text for the plugin", () => {
 
 	it("refuses a still from the reference whose numbered list was not counted when it was measured", () => {
 		const ref = "![Reset](media/ref-reset.webp)\n\n| # | Part | What it does |\n|---|---|---|\n| 1 | A | a |\n";
-		const media = [{ file: "ref-reset.webp", ref: "ref-reset.webp", kind: "shot", w: 1120, h: 700, bytes: 99 }];
+		const media = [
+			{ file: "ref-reset.webp", ref: "ref-reset.webp", kind: "shot", w: 1120, h: 700, bytes: 99, sha256: "h99" },
+		];
 		expect(() => whatsNewData(SAMPLE, { "2.1.0": { "Added/Reset button": { ...T, media } } }, ref)).toThrow(
 			/ref-reset\.webp is not measured yet/,
 		);
@@ -379,7 +429,16 @@ describe("what's new: the changelog's text for the plugin", () => {
 
 	it("refuses a still whose image has no numbered list in the reference", () => {
 		const media = [
-			{ file: "ref-reset.webp", ref: "ref-reset.webp", kind: "shot", w: 1120, h: 700, bytes: 99, n: 1 },
+			{
+				file: "ref-reset.webp",
+				ref: "ref-reset.webp",
+				kind: "shot",
+				w: 1120,
+				h: 700,
+				bytes: 99,
+				sha256: "h99",
+				n: 1,
+			},
 		];
 		const extras = { "2.1.0": { "Added/Reset button": { ...T, media } } };
 		expect(() => whatsNewData(SAMPLE, extras, "![x](media/ref-other.webp)\n")).toThrow(
@@ -482,7 +541,11 @@ describe("what's new: the real changelog", () => {
 					expect([!!c.lead, (c.points?.length ?? 0) > 0], `${r.version} ${c.name}`).toEqual([true, true]);
 	});
 
-	it("has every recording, poster and still it names, at the size it says, each in one release only, and no other file", () => {
+	it("has every recording, poster and still it names, at the size and SHA-256 it says, each in one release only, and no other file", () => {
+		const sha = (file: string) =>
+			createHash("sha256")
+				.update(readFileSync(`docs/media/whats-new/${file}`))
+				.digest("hex");
 		const named = new Set<string>();
 		// One folder holds every release's files, so a name in two releases would be one file for both.
 		const releaseOf = new Map<string, string>();
@@ -494,12 +557,15 @@ describe("what's new: the real changelog", () => {
 		};
 		for (const [version, changes] of Object.entries(extras))
 			for (const [key, x] of Object.entries(changes))
-				for (const m of (x.media ?? []) as Array<Media & { poster?: string; posterBytes?: number }>) {
+				for (const m of (x.media ?? []) as Array<
+					Media & { poster?: string; posterBytes?: number; posterSha256?: string }
+				>) {
 					named.add(m.file);
 					once(m.file, version);
 					const where = `${version} ${key}: ${m.file}`;
 					expect(existsSync(`docs/media/whats-new/${m.file}`), `${where} is missing`).toBe(true);
 					expect(statSync(`docs/media/whats-new/${m.file}`).size, where).toBe(m.bytes);
+					expect(sha(m.file), where).toBe(m.sha256);
 					expect(m.file.endsWith(m.kind === "rec" ? ".mp4" : ".webp"), where).toBe(true);
 					if (m.kind !== "rec") {
 						// A reference image's scene shot again without its numbers, named for it, 1280 px wide.
@@ -516,6 +582,7 @@ describe("what's new: the real changelog", () => {
 						true,
 					);
 					expect(statSync(`docs/media/whats-new/${m.poster}`).size, where).toBe(m.posterBytes);
+					expect(sha(m.poster as string), where).toBe(m.posterSha256);
 				}
 		expect(named.size).toBeGreaterThan(30);
 		const files = readdirSync("docs/media/whats-new").filter((f) => f !== "whats-new.json");

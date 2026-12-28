@@ -1,5 +1,5 @@
 import { cacheKey, type OcrCache } from "./cache";
-import { sha256 } from "./packs";
+import { sha256 } from "../../sha256";
 import { OcrTimeout } from "./ppocr";
 import type { OcrImage, OcrJob, OcrOutcome } from "./protocol";
 import type { Script } from "./langs";

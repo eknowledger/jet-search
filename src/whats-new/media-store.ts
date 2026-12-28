@@ -1,25 +1,48 @@
 /**
  * What's new's recordings and screenshots: files in Jet's own repository, downloaded as the repository is at the
  * installed version's tag (which holds every release's files, so the releases carry only the plugin), only when the
- * window (or an earlier release in it) is opened, all of them at once, and kept in IndexedDB, outside the
- * vault, so the next window shows them at once. A file of another size than the manifest says is a failed
- * download. What is kept is removed at the next update (`purgeMedia`).
+ * window (or an earlier release in it) is opened, a few at a time, the page on screen's first, and kept in
+ * IndexedDB, outside the vault, so the next window shows them at once. A file GitHub is too busy to send is asked
+ * for again a little later (`withRetries`), then from a mirror of the repository at the same tag (jsDelivr). A
+ * download is the file only when its size and SHA-256 are those the manifest records; anything else is a failed
+ * download from that place. What is kept is removed at the next update (`purgeMedia`).
  *
  * A file is kept as its bytes and its type, not as a Blob: WebKit refuses a Blob in IndexedDB when its
  * storage is private.
  */
+import { HttpError, TRIES, withRetries } from "../retry";
+import { sha256 } from "../sha256";
 import type { Media } from "./notes";
+import { Queue } from "./queue";
 
 const REPO = "https://raw.githubusercontent.com/eknowledger/jet-search";
+const MIRROR = "https://cdn.jsdelivr.net/gh/eknowledger/jet-search";
 
 /** A file's address: the repository at a tag, the folder every release's files are in, its name. No query, no id. */
 export const mediaUrl = (tag: string, file: string): string => `${REPO}/${tag}/docs/media/whats-new/${file}`;
+/** The same file from jsDelivr's copy of the repository at that tag, asked for only when GitHub did not send it. */
+export const mirrorUrl = (tag: string, file: string): string => `${MIRROR}@${tag}/docs/media/whats-new/${file}`;
+
+/** GitHub's tries before the mirror: enough for a moment's refusal, short of a wait when GitHub stays busy. */
+export const GITHUB_TRIES = 3;
+/** A request with no answer by then counts as none, so a stalled connection does not hold a turn. */
+export const ANSWER_MS = 30_000;
+/** Where a file is asked for, in this order, and how many times each. */
+const SOURCES = [
+	{ url: mediaUrl, tries: GITHUB_TRIES },
+	{ url: mirrorUrl, tries: TRIES },
+] as const;
 
 export type MediaState = "none" | "loading" | "loaded" | "failed";
 
+/** Downloads at once: enough to fill the page on screen, few enough not to crowd a busy server. */
+export const AT_ONCE = 3;
+
 export type MediaHost = {
-	/** The body of a GET; throws when it does not come. */
+	/** The body of a GET; throws when it does not come (an `HttpError` says why, and whether to ask again). */
 	get(url: string): Promise<ArrayBuffer>;
+	/** Resolves after `ms`: the wait before a file is asked for again. */
+	wait(ms: number): Promise<void>;
 	/** Where files are kept; null keeps nothing. */
 	idb: IDBFactory | null;
 	/** The tag files are downloaded at: the installed version. */
@@ -33,6 +56,12 @@ export type MediaHost = {
 const STORE = "files";
 const typeOf = (m: Media): string => (m.kind === "rec" ? "video/mp4" : "image/webp");
 const keyOf = (version: string, m: Media): string => `${version}/${m.file}`;
+
+/** Throws unless `bytes` is the file the manifest names: its size, then its SHA-256. */
+const check = async (url: string, bytes: ArrayBuffer, m: Media): Promise<void> => {
+	if (bytes.byteLength !== m.bytes) throw new Error(`${url}: ${bytes.byteLength} bytes, not ${m.bytes}`);
+	if ((await sha256(bytes)) !== m.sha256) throw new Error(`${url}: not the file named`);
+};
 
 const req = <T>(r: IDBRequest<T>): Promise<T> =>
 	new Promise((resolve, reject) => {
@@ -51,6 +80,8 @@ export class MediaStore {
 	private readonly states = new Map<string, MediaState>();
 	private readonly blobs = new Map<string, Blob>();
 	private readonly listeners = new Set<(version: string, m: Media) => void>();
+	private readonly queue = new Queue(AT_ONCE);
+	private closed = false;
 	private db: Promise<IDBDatabase | null> | null = null;
 
 	constructor(private readonly host: MediaHost) {}
@@ -64,12 +95,17 @@ export class MediaStore {
 		return this.blobs.get(keyOf(version, m)) ?? null;
 	}
 
-	/** Start every file that is not loading or here yet, all at once. */
+	/** Every file that is not loading or here yet: those kept are read at once, the others wait their turn. */
 	fetch(version: string, media: readonly Media[]): void {
 		for (const m of media) {
 			const s = this.state(version, m);
 			if (s === "none") void this.load(version, m);
 		}
+	}
+
+	/** The page on screen: its files go ahead of every other one still waiting, in this order. */
+	first(version: string, media: readonly Media[]): void {
+		this.queue.first(media.map((m) => keyOf(version, m)));
 	}
 
 	retry(version: string, m: Media): void {
@@ -92,8 +128,12 @@ export class MediaStore {
 		try {
 			let bytes = await this.read(key);
 			if (bytes?.byteLength !== m.bytes) {
-				bytes = await this.host.get(mediaUrl(this.host.ref, m.file));
-				if (bytes.byteLength !== m.bytes) throw new Error(`${key}: ${bytes.byteLength} bytes, not ${m.bytes}`);
+				bytes = await this.download(key, m);
+				// Its window closed before its turn: nothing was asked for, and the next window asks for it.
+				if (bytes === null) {
+					this.states.delete(key);
+					return;
+				}
 				if (await this.write(key, { type: typeOf(m), bytes })) this.host.kept();
 			}
 			this.blobs.set(key, new Blob([bytes], { type: typeOf(m) }));
@@ -101,6 +141,44 @@ export class MediaStore {
 		} catch {
 			this.set(version, m, "failed");
 		}
+	}
+
+	/**
+	 * The file, in its turn: from GitHub, else from the mirror, each asked again while busy; null when its window
+	 * closed before its turn. Throws the last place's failure when neither sent the file the manifest names.
+	 */
+	private async download(key: string, m: Media): Promise<ArrayBuffer | null> {
+		if (!(await this.queue.take(key))) return null;
+		try {
+			let failed = new Error(`${key}: not downloaded`);
+			for (const source of SOURCES) {
+				if (this.closed) break;
+				const url = source.url(this.host.ref, m.file);
+				try {
+					const bytes = await withRetries(() => this.answered(url), {
+						wait: (ms) => this.host.wait(ms),
+						stopped: () => this.closed,
+						tries: source.tries,
+					});
+					// Another file than the manifest names is not asked for again from the same place.
+					await check(url, bytes, m);
+					return bytes;
+				} catch (e) {
+					failed = e instanceof Error ? e : new Error(String(e));
+				}
+			}
+			throw failed;
+		} finally {
+			this.queue.give();
+		}
+	}
+
+	/** A GET that has not answered within `ANSWER_MS` is no answer; what it brings later is left. */
+	private answered(url: string): Promise<ArrayBuffer> {
+		const late = this.host.wait(ANSWER_MS).then(() => Promise.reject(new HttpError(url, null)));
+		// The race's loser must not be an unhandled rejection.
+		late.catch(() => {});
+		return Promise.race([this.host.get(url), late]);
 	}
 
 	private open(): Promise<IDBDatabase | null> {
@@ -153,10 +231,12 @@ export class MediaStore {
 	}
 
 	/**
-	 * The window closed: its listeners go. The connection stays, so a download still on its way is kept;
-	 * it closes itself when the files are to be removed.
+	 * The window closed: its listeners go, and no file is asked for again or for the first time. The connection
+	 * stays, so a download still on its way is kept; it closes itself when the files are to be removed.
 	 */
 	close(): void {
+		this.closed = true;
 		this.listeners.clear();
+		this.queue.stop();
 	}
 }

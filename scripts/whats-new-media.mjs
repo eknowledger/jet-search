@@ -5,14 +5,17 @@
  * kept in docs/media/whats-new/ and named per change in docs/media/whats-new/whats-new.json. The window
  * downloads them from the repository at the installed version's tag; the releases carry only the plugin.
  *
- *   node scripts/whats-new-media.mjs measure <version>...    fill in each named file's kind, w, h and bytes, and its
- *                                                            poster's bytes, from the files themselves; a still's `n`,
- *                                                            the length of its numbered list in docs/reference.md
+ *   node scripts/whats-new-media.mjs measure <version>...    fill in each named file's kind, w, h, bytes and SHA-256,
+ *                                                            and its poster's bytes and SHA-256, from the files
+ *                                                            themselves; a still's `n`, the length of its numbered
+ *                                                            list in docs/reference.md
  *
  * `measure` needs ffprobe. The encodes are not the same bytes on every machine, so the files are committed and the
- * manifest records their size (a test checks each file against it); nothing is encoded in CI.
+ * manifest records their size and SHA-256 (a test checks each file against them, and the window each download);
+ * nothing is encoded in CI.
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,10 +28,10 @@ const run = (cmd, args) => execFileSync(cmd, args, { encoding: "utf8", stdio: ["
 const readManifest = () => JSON.parse(readFileSync(join(ROOT, MANIFEST), "utf8"));
 const writeManifest = (m) => writeFileSync(join(ROOT, MANIFEST), `${JSON.stringify(m, null, "\t")}\n`);
 
-/** A file's kind (an MP4 is a recording), its size in pixels and in bytes. `probe` and `bytesOf` read it. */
-export function sizeOf(file, probe, bytesOf) {
+/** A file's kind (an MP4 is a recording), its size in pixels and in bytes, and its SHA-256. `probe`, `bytesOf` and `hashOf` read it. */
+export function sizeOf(file, probe, bytesOf, hashOf) {
 	const [w, h] = probe(file).trim().split(",").map(Number);
-	return { kind: file.endsWith(".mp4") ? "rec" : "shot", w, h, bytes: bytesOf(file) };
+	return { kind: file.endsWith(".mp4") ? "rec" : "shot", w, h, bytes: bytesOf(file), sha256: hashOf(file) };
 }
 
 const probe = (file) =>
@@ -44,6 +47,7 @@ const probe = (file) =>
 		join(ROOT, MEDIA_DIR, file),
 	]);
 const bytesOf = (file) => statSync(join(ROOT, MEDIA_DIR, file)).size;
+const hashOf = (file) => createHash("sha256").update(readFileSync(join(ROOT, MEDIA_DIR, file))).digest("hex");
 
 function measure(versions) {
 	const m = readManifest();
@@ -53,8 +57,11 @@ function measure(versions) {
 			change.media = (change.media ?? []).map((x) => {
 				if (!x.file || !existsSync(join(ROOT, MEDIA_DIR, x.file)))
 					throw new Error(`${v} ${key}: ${MEDIA_DIR}/${x.file} is missing`);
-				const made = { ...x, ...sizeOf(x.file, probe, bytesOf) };
-				if (x.poster) made.posterBytes = bytesOf(x.poster);
+				const made = { ...x, ...sizeOf(x.file, probe, bytesOf, hashOf) };
+				if (x.poster) {
+					made.posterBytes = bytesOf(x.poster);
+					made.posterSha256 = hashOf(x.poster);
+				}
 				if (x.ref) {
 					const legend = legendOf(reference, x.ref);
 					if (!legend) throw new Error(`${v} ${key}: docs/reference.md has no numbered table under ${x.ref}`);

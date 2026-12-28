@@ -1,24 +1,28 @@
 import "fake-indexeddb/auto";
+import { createHash } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
 import { WhatsNewModal } from "../src/whats-new/dialog";
-import { MediaStore, mediaUrl } from "../src/whats-new/media-store";
+import { ANSWER_MS, MediaStore, mediaUrl, mirrorUrl } from "../src/whats-new/media-store";
 import type { Media, Release } from "../src/whats-new/notes";
 
-const PINS: Media = { file: "pins.mp4", kind: "rec", w: 560, h: 362, bytes: 89_009 };
+/** The SHA-256 of `n` zero bytes: what `body` sends for a file of that size. */
+const zeros = (n: number): string => createHash("sha256").update(new Uint8Array(n)).digest("hex");
+const PINS: Media = { file: "pins.mp4", kind: "rec", w: 560, h: 362, bytes: 89_009, sha256: zeros(89_009) };
 const RANKED: Media = {
 	file: "ranked.webp",
 	kind: "shot",
 	w: 1120,
 	h: 794,
 	bytes: 31_850,
+	sha256: zeros(31_850),
 	parts: [
 		{ part: "Pinned", what: "First whenever it matches.", box: [0.1, 0.2, 0.3, 0.1] },
 		{ part: "Ranked lower", what: "Last, under `ranked lower`.", box: [0.5, 0.8, 0.4, 0.15] },
 	],
 };
-const FILES: Media = { file: "files-on.mp4", kind: "rec", w: 560, h: 370, bytes: 56_431 };
+const FILES: Media = { file: "files-on.mp4", kind: "rec", w: 560, h: 370, bytes: 56_431, sha256: zeros(56_431) };
 
 const RELEASES: Release[] = [
 	{
@@ -65,6 +69,8 @@ const store = (): MediaStore => {
 		ref: "0.10.0",
 		dbName: "jet-search-whats-new-dialog-test",
 		kept: () => {},
+		// The waits between tries end at once; the wait for an answer never does.
+		wait: (ms) => (ms === ANSWER_MS ? new Promise<void>(() => {}) : Promise.resolve()),
 	});
 	s.onChange((v, m) => {
 		if (mine !== run) return;
@@ -171,6 +177,33 @@ describe("What's new: recordings and screenshots", () => {
 		key(pane, "ArrowRight");
 		expect(pane.querySelector("h3")?.textContent).toBe("Files");
 		await vi.waitFor(() => expect(gets).toContain(mediaUrl("0.10.0", "files-on.mp4")));
+	});
+
+	it("downloads the files of the page on screen ahead of the release's others still waiting", async () => {
+		const shot = (file: string): Media => ({ file, kind: "shot", w: 10, h: 10, bytes: 4, sha256: zeros(4) });
+		const [a, b, c, d, e] = ["a.webp", "b.webp", "c.webp", "d.webp", "e.webp"].map(shot) as Media[];
+		const many: Release[] = [
+			{
+				version: "0.10.0",
+				date: "2026-12-22",
+				anchor: "0100---2026-12-22",
+				changes: [
+					{ kind: "New", name: "One", sentence: "One.", detail: "", media: [a as Media, b as Media] },
+					{ kind: "New", name: "Two", sentence: "Two.", detail: "", media: [c as Media, d as Media] },
+					{ kind: "New", name: "Three", sentence: "Three.", detail: "", media: [e as Media] },
+				],
+			},
+		];
+		for (const m of [a, b, c, d, e]) answers[mediaUrl("0.10.0", (m as Media).file)] = body(m as Media);
+		const { pane } = open(many);
+		// Three at a time, in the release's order: the page on screen's are among them.
+		await askedFor(["a.webp", "b.webp", "c.webp"].map((f) => mediaUrl("0.10.0", f)));
+		key(pane, "ArrowRight");
+		key(pane, "ArrowRight");
+		expect(pane.querySelector("h3")?.textContent).toBe("Three");
+		await landOne(0);
+		// The third page's file goes before the second page's last one.
+		await askedFor(["a.webp", "b.webp", "c.webp", "e.webp"].map((f) => mediaUrl("0.10.0", f)));
 	});
 
 	it("marks a change in the map that has a recording or screenshots", () => {
@@ -498,7 +531,8 @@ describe("What's new: recordings and screenshots", () => {
 			w: 1280,
 			h: 800,
 			bytes: 451_000,
-			poster: { file: "answers.poster.webp", bytes: 38_000 },
+			sha256: zeros(451_000),
+			poster: { file: "answers.poster.webp", bytes: 38_000, sha256: zeros(38_000) },
 		};
 		const ONE: Release[] = [
 			{
@@ -607,7 +641,8 @@ describe("What's new: recordings and screenshots", () => {
 		answers[mediaUrl("0.10.0", "keys.webp")] = "fail";
 		const { pane } = open(ONE);
 		await land();
-		expect(gets).toEqual([mediaUrl("0.10.0", "keys.webp")]);
+		// GitHub, then the mirror at the same tag; no answer from either.
+		expect(gets).toEqual([mediaUrl("0.10.0", "keys.webp"), mirrorUrl("0.10.0", "keys.webp")]);
 		expect(pane.querySelector(".jet-wn-ph-t")?.textContent).toBe(
 			"Couldn't load the screenshot. The text above says what changed.",
 		);
@@ -637,7 +672,8 @@ describe("What's new: recordings and screenshots", () => {
 			w: 1280,
 			h: 800,
 			bytes: 451_000,
-			poster: { file: "answers.poster.webp", bytes: 38_000 },
+			sha256: zeros(451_000),
+			poster: { file: "answers.poster.webp", bytes: 38_000, sha256: zeros(38_000) },
 		};
 		const WITH: Release[] = [
 			{

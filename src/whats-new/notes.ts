@@ -15,8 +15,10 @@ export type Media = {
 	w: number;
 	h: number;
 	bytes: number;
+	/** The file's SHA-256, in hex: a download is this file, from whichever place it came. */
+	sha256: string;
 	/** A recording's still, shown while it downloads and when motion is reduced. */
-	poster?: { file: string; bytes: number };
+	poster?: { file: string; bytes: number; sha256: string };
 	/** A still's parts you can point at (at most five): each its name, what it does, and its place on the still. */
 	parts?: Part[];
 };

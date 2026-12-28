@@ -447,6 +447,7 @@ export default class JetSearchPlugin extends Plugin {
 		const version = this.manifest.version;
 		const media = new MediaStore({
 			get: download,
+			wait: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
 			idb: typeof indexedDB === "undefined" ? null : indexedDB,
 			ref: version,
 			dbName: this.mediaDb,
