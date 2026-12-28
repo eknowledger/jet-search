@@ -1308,12 +1308,12 @@ Steps in `cutExcerpt`:
 
 1. If the note holds decomposed Hangul, half-width kana, ligatures, or Arabic and Hebrew presentation forms (`NEEDS_COMPOSE`), it is composed to NFKC with a way back to raw offsets (`composed`, cached per note text, so the check runs once per note for every keystroke). Most notes cost one `test`.
 2. The scan is limited to `SCAN_LIMIT` (256 KB) and starts after the frontmatter (`frontmatterEnd`).
-3. Hits are collected up to `MORE_CAP` (99, plus one). The first `GROUPED` (64) hits are told apart by word: a word as typed counts fully, a form of it (`cat` for `category`) counts half unless it is the word still being typed.
+3. Hits are collected until `MORE_CAP` (99, plus one) places are found, or `HIT_LIMIT` (1000) hits. A place is what `markedRanges` marks: hits that overlap are one place, so a Chinese or Japanese word, found as overlapping pairs (インスタント: イン, ンス…), counts once, as the preview counts it. The hit limit stops a run that keeps spelling the word (哈 written thousands of times, for 哈哈), one place that grows by a pair at every character. The first `GROUPED` (64) hits are told apart by word: a word as typed counts fully, a form of it (`cat` for `category`) counts half unless it is the word still being typed.
 4. The best anchor is chosen among the first `ANCHORS` (30) hits: the one whose line, within half a width of it, holds the most distinct words. Ties go to the first. (Comparing every pair of up to 100 hits was replaced by this, d0561df.)
 5. A long line is only looked at `REACH` (4) widths either side of the hit, because a whole note can be one line.
 6. `simplify` removes Markdown noise for display (list markers, `[[a|b]]` to `b`, emphasis marks) unless the hit sits inside the removed part. `cutWindow` picks the window without cutting a character cluster (`clusterStart`, `clusterEnd`). Marks are shifted to match.
 
-The result is `{ text, marks, line, more, offset }`: `more` feeds the `+N more` label, and `offset` is where the hit is in the note, which the preview and the open action use.
+The result is `{ text, marks, line, more, offset }`: `more`, the other places, feeds the `+N more` label, and `offset` is where the hit is in the note, which the preview and the open action use.
 
 `Search.excerpts()` calls this for at most `EXCERPT_ROWS` (24) rows that can show one, in parallel, from `vault.cachedRead`. It blanks a first heading that only repeats the note's name (`withoutTitleLine`), so the excerpt says something. It passes the engine's expanded terms as `terms` and the words as typed as `exact`; the last word counts as being typed unless the text ends with a space. If a note has no hit in its body, the note's property values are tried and the property's key becomes a reason on the row. The excerpts arrive as a second paint of the same rows.
 

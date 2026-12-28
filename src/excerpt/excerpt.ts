@@ -16,6 +16,7 @@ const WIDTH = 160;
 const SCAN_LIMIT = 256 * 1024;
 /** Further hits are counted up to this many ("+99 more"). */
 const MORE_CAP = 99;
+/** Hits an excerpt keeps, and places `markedRanges` marks, at most. */
 const HIT_LIMIT = 1000;
 /** Hits tried as the excerpt's centre (the best line is nearly always among the first ones). */
 const ANCHORS = 30;
@@ -295,7 +296,7 @@ const lineOf = (text: string, at: number): number => {
  * word forms, half), the first among equals. About `width` characters,
  * `marks` = [start, end) of highlighted words within `text` of the excerpt, `line` = 0-based line
  * of the hit in the note, `offset` = character offset of the hit in the note, `more` = number of
- * other hits in the note (counted up to a cap, e.g. 99). Null when no term occurs.
+ * other places the words are in the note, as the preview counts them (up to a cap, e.g. 99). Null when no term occurs.
  *
  * Terms are normalized index terms; each matches at a word start as a prefix (`spee` highlights
  * `speech`). The frontmatter is skipped and at most `scanLimit` characters (256 KB) are read.
@@ -403,11 +404,23 @@ const excerptIn = (
 	// words as typed, "world" is still told from its form "worlds".
 	const single = c.terms.length <= 1 && !exact.length;
 	const whole: Whole = opts.whole ? { typing } : null;
+	// The places the words are, as `markedRanges` joins them: a word written without spaces is found as
+	// overlapping pairs (インスタント: イン, ンス…), one place however many pairs it is. The hits kept are
+	// bounded too: a run that keeps spelling the word (哈 written thousands of times, for 哈哈) is one place
+	// that grows by a pair at every character, and would be read to the scan limit.
+	let places = 0;
+	let placeEnd = -1;
+	const going = (): boolean => places <= MORE_CAP && found.length < HIT_LIMIT;
 	eachHit(re, text, scan, c.joined, whole, (m, at, end) => {
+		if (at < placeEnd) placeEnd = Math.max(placeEnd, end);
+		else {
+			places++;
+			placeEnd = end;
+		}
 		// Only the hits the choice can look at are told apart by word (the rest are counted).
 		if (single || found.length >= GROUPED) {
 			found.push({ at, end, group: "", weight: 0 });
-			return found.length <= MORE_CAP;
+			return going();
 		}
 		const word = normalize(text.slice(m.index, end));
 		// The word as typed counts fully; "category" for `cat` or "worlds" for `world` is a form of it and
@@ -416,7 +429,7 @@ const excerptIn = (
 		const full = own !== undefined && (word === own || (typing === own && word.startsWith(own)));
 		const term = own ?? c.terms.find((t) => word.startsWith(t)) ?? word;
 		found.push({ at, end, group: own ? `w:${own}` : `t:${term}`, weight: full ? 1 : 0.5 });
-		return found.length <= MORE_CAP;
+		return going();
 	});
 	const first = found[0];
 	if (!first) return null;
@@ -466,7 +479,7 @@ const excerptIn = (
 	const from = Math.max(lineStart, clusterStart(text, Math.max(lineStart, at - REACH * width)));
 	const to = Math.min(lineEnd, clusterEnd(text, Math.min(lineEnd, hitEnd + REACH * width)));
 	const hits: Array<[number, number]> = found.filter((h) => h.at >= from && h.at < to).map((h) => [h.at, h.end]);
-	const more = Math.min(MORE_CAP, found.length - 1);
+	const more = Math.min(MORE_CAP, places - 1);
 	const piece = text.slice(from, to);
 	const shown = simplify(piece, from === lineStart, [at - from, hitEnd - from]);
 	const [start, end] = cutWindow(shown.text, shown.at(at - from), shown.at(hitEnd - from), width);
