@@ -10,14 +10,15 @@ on:
     tags:
       - "[0-9]+.[0-9]+.[0-9]+"
 
-permissions:
-  contents: write
-  id-token: write
-  attestations: write
+permissions: {}
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -60,7 +61,21 @@ jobs:
             --title "${GITHUB_REF_NAME}" \
             --notes-file "${RUNNER_TEMP}/notes.md"
 
-      # jsDelivr fetches a file from GitHub the first time it is asked for, then keeps it for good: asked now, its
-      # copy is there before anyone needs it.
+  # jsDelivr fetches a file from GitHub the first time it is asked for, then keeps it for good: asked now, its copy is
+  # there before anyone needs it. A job of its own, so when a file still does not come, "Re-run failed jobs" asks
+  # again without publishing the release again.
+  mirror:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
       - name: Put What's new's files on jsDelivr
         run: node scripts/whats-new-mirror.mjs "${GITHUB_REF_NAME}"
