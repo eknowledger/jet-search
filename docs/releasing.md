@@ -43,7 +43,7 @@ The project is on 0.x, so the middle number is the one that means "something to 
    git push origin 0.8.0
    ```
 
-8. **The workflow does the rest.** It checks the tag against the manifest, runs `npm run check` (which checks What's new's files too), builds, attests the build and publishes the release with the three files and the release notes.
+8. **The workflow does the rest.** It checks the tag against the manifest, runs `npm run check` (which checks What's new's files too), builds, attests the build and publishes the release with the three files and the release notes. Then it asks jsDelivr for every What's new file at the tag (`node scripts/whats-new-mirror.mjs <tag>`), each checked against its SHA-256, so the copy What's new falls back to is kept there before anyone needs it; the step fails when a file does not come, and can be re-run on its own.
 9. **Check the result.** The release page lists exactly `main.js`, `manifest.json` and `styles.css`. Install the three plugin files in a fresh vault, open the search window once, and open What's new once: its recordings and screenshots load, from the repository at the new tag.
 10. **Run the directory review.** On the listing page, choose **Check for new releases** and read the result (see [the plugin directory](#the-obsidian-plugin-directory)).
 

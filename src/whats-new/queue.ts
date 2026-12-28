@@ -31,7 +31,7 @@ export class Queue {
 	give(): void {
 		const next = this.waiting.shift();
 		if (next) next.start(true);
-		else this.running = Math.max(0, this.running - 1);
+		else this.running--;
 	}
 
 	/**

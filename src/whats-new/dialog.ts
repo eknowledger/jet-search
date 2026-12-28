@@ -246,7 +246,7 @@ export class WhatsNewModal extends Modal {
 			typeof IntersectionObserver === "undefined"
 				? null
 				: new IntersectionObserver(this.onSight, { root: this.pane, rootMargin: "120px 0px" });
-		// The installed release's files, all at once, in the background; the text does not wait for them.
+		// The installed release's files, a few at a time in the background, this page's first; the text does not wait.
 		this.show(this.shown, false);
 		this.pane.focus();
 		this.observer = new ResizeObserver((entries) => {

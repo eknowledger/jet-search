@@ -12,6 +12,12 @@ describe("a download asked for again", () => {
 		expect(high.map((ms) => Math.round(ms ?? 0))).toEqual([1499, 2998, 5996, 11992]);
 	});
 
+	it("is asked for again once only when no answer came, as offline every try fails the same way", () => {
+		expect(retryDelay(1, busy(null), () => 0.5)).toBe(1000);
+		expect(retryDelay(2, busy(null), () => 0.5)).toBeNull();
+		expect(retryDelay(2, busy(503), () => 0.5)).toBe(2000);
+	});
+
 	it("is asked for again on a busy or timed-out server, a limit, a CDN's brief refusal, and when no answer came", () => {
 		for (const s of [503, 502, 504, 500, 408, 429, 403, null]) expect(retryDelay(1, busy(s), () => 0.5)).toBe(1000);
 	});
@@ -31,10 +37,12 @@ describe("a download asked for again", () => {
 		expect(retryDelay(3, busy(503), () => 0.5, 3)).toBeNull();
 	});
 
-	it("waits as long as the server asks when that is longer, at most half a minute", () => {
+	it("waits as long as the server asks when that is longer, up to half a minute", () => {
 		expect(retryDelay(1, busy(429, 5), () => 0.5)).toBe(5000);
 		expect(retryDelay(1, busy(429, 0), () => 0.5)).toBe(1000);
-		expect(retryDelay(1, busy(429, 3600), () => 0.5)).toBe(30_000);
+		expect(retryDelay(1, busy(429, 30), () => 0.5)).toBe(30_000);
+		// Longer than that: not asked again, so the next place is tried at once.
+		expect(retryDelay(1, busy(429, 3600), () => 0.5)).toBeNull();
 	});
 
 	it("reads the server's Retry-After as seconds or as a date, in any case of its name", () => {
@@ -55,8 +63,8 @@ describe("withRetries", () => {
 		waits.length = 0;
 		const get = vi
 			.fn()
-			.mockRejectedValueOnce(busy(503))
 			.mockRejectedValueOnce(busy(null))
+			.mockRejectedValueOnce(busy(503))
 			.mockResolvedValue("body");
 		await expect(withRetries(get, { wait, random: () => 0.5 })).resolves.toBe("body");
 		expect(get).toHaveBeenCalledTimes(3);

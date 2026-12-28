@@ -10,7 +10,8 @@
  * A file is kept as its bytes and its type, not as a Blob: WebKit refuses a Blob in IndexedDB when its
  * storage is private.
  */
-import { TRIES, withRetries } from "../retry";
+import { HttpError, TRIES, withRetries } from "../retry";
+import { sha256 } from "../sha256";
 import type { Media } from "./notes";
 import { Queue } from "./queue";
 
@@ -24,6 +25,8 @@ export const mirrorUrl = (tag: string, file: string): string => `${MIRROR}@${tag
 
 /** GitHub's tries before the mirror: enough for a moment's refusal, short of a wait when GitHub stays busy. */
 export const GITHUB_TRIES = 3;
+/** A request with no answer by then counts as none, so a stalled connection does not hold a turn. */
+export const ANSWER_MS = 30_000;
 /** Where a file is asked for, in this order, and how many times each. */
 const SOURCES = [
 	{ url: mediaUrl, tries: GITHUB_TRIES },
@@ -54,12 +57,10 @@ const STORE = "files";
 const typeOf = (m: Media): string => (m.kind === "rec" ? "video/mp4" : "image/webp");
 const keyOf = (version: string, m: Media): string => `${version}/${m.file}`;
 
-const hex = (b: ArrayBuffer): string => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
-
 /** Throws unless `bytes` is the file the manifest names: its size, then its SHA-256. */
 const check = async (url: string, bytes: ArrayBuffer, m: Media): Promise<void> => {
 	if (bytes.byteLength !== m.bytes) throw new Error(`${url}: ${bytes.byteLength} bytes, not ${m.bytes}`);
-	if (hex(await crypto.subtle.digest("SHA-256", bytes)) !== m.sha256) throw new Error(`${url}: not the file named`);
+	if ((await sha256(bytes)) !== m.sha256) throw new Error(`${url}: not the file named`);
 };
 
 const req = <T>(r: IDBRequest<T>): Promise<T> =>
@@ -154,7 +155,7 @@ export class MediaStore {
 				if (this.closed) break;
 				const url = source.url(this.host.ref, m.file);
 				try {
-					const bytes = await withRetries(() => this.host.get(url), {
+					const bytes = await withRetries(() => this.answered(url), {
 						wait: (ms) => this.host.wait(ms),
 						stopped: () => this.closed,
 						tries: source.tries,
@@ -170,6 +171,14 @@ export class MediaStore {
 		} finally {
 			this.queue.give();
 		}
+	}
+
+	/** A GET that has not answered within `ANSWER_MS` is no answer; what it brings later is left. */
+	private answered(url: string): Promise<ArrayBuffer> {
+		const late = this.host.wait(ANSWER_MS).then(() => Promise.reject(new HttpError(url, null)));
+		// The race's loser must not be an unhandled rejection.
+		late.catch(() => {});
+		return Promise.race([this.host.get(url), late]);
 	}
 
 	private open(): Promise<IDBDatabase | null> {

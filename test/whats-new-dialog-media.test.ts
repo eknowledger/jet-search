@@ -4,7 +4,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
 import { WhatsNewModal } from "../src/whats-new/dialog";
-import { MediaStore, mediaUrl, mirrorUrl } from "../src/whats-new/media-store";
+import { ANSWER_MS, MediaStore, mediaUrl, mirrorUrl } from "../src/whats-new/media-store";
 import type { Media, Release } from "../src/whats-new/notes";
 
 /** The SHA-256 of `n` zero bytes: what `body` sends for a file of that size. */
@@ -69,7 +69,8 @@ const store = (): MediaStore => {
 		ref: "0.10.0",
 		dbName: "jet-search-whats-new-dialog-test",
 		kept: () => {},
-		wait: async () => {},
+		// The waits between tries end at once; the wait for an answer never does.
+		wait: (ms) => (ms === ANSWER_MS ? new Promise<void>(() => {}) : Promise.resolve()),
 	});
 	s.onChange((v, m) => {
 		if (mine !== run) return;

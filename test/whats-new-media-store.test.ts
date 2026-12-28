@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
 import { HttpError, TRIES } from "../src/retry";
-import { GITHUB_TRIES } from "../src/whats-new/media-store";
+import { ANSWER_MS, GITHUB_TRIES } from "../src/whats-new/media-store";
 import { AT_ONCE, MediaStore, mediaUrl, mirrorUrl, purgeMedia, type MediaHost } from "../src/whats-new/media-store";
 import type { Media } from "../src/whats-new/notes";
 
@@ -29,8 +29,8 @@ const host = (files: Record<string, ArrayBuffer | Error> = {}, idb: IDBFactory |
 		ref: "1.0.0",
 		dbName: "jet-search-whats-new-test",
 		kept: vi.fn(),
-		// Asking again comes at once here; the waits asked for are in `waited`.
-		wait: vi.fn(async (ms: number) => void ms),
+		// The waits between tries end at once here; the wait for an answer never does, unless a test says so.
+		wait: vi.fn((ms: number) => (ms === ANSWER_MS ? new Promise<void>(() => {}) : Promise.resolve())),
 	};
 	return h satisfies MediaHost;
 };
@@ -209,14 +209,14 @@ describe("What's new: a release's media", () => {
 			const url = mediaUrl("1.0.0", "pins.mp4");
 			const h = host();
 			h.get
-				.mockRejectedValueOnce(new HttpError(url, 503, 0))
 				.mockRejectedValueOnce(new HttpError(url, null))
+				.mockRejectedValueOnce(new HttpError(url, 503, 0))
 				.mockResolvedValueOnce(body(6));
 			const s = new MediaStore(h);
 			s.fetch("1.0.0", [PINS]);
 			expect(await done(s, "1.0.0", PINS)).toBe("loaded");
 			expect(h.get).toHaveBeenCalledTimes(3);
-			const [first, second] = h.wait.mock.calls.map(([ms]) => ms);
+			const [first, second] = h.wait.mock.calls.map(([ms]) => ms).filter((ms) => ms !== ANSWER_MS);
 			expect(first).toBeGreaterThanOrEqual(500);
 			expect(first).toBeLessThan(1500);
 			expect(second).toBeGreaterThanOrEqual(1000);
@@ -256,7 +256,58 @@ describe("What's new: a release's media", () => {
 				mediaUrl("1.0.0", "pins.mp4"),
 				mirrorUrl("1.0.0", "pins.mp4"),
 			]);
-			expect(h.wait).not.toHaveBeenCalled();
+			expect(h.wait.mock.calls.filter(([ms]) => ms !== ANSWER_MS)).toEqual([]);
+		});
+
+		it("gives up soon with no answer at all, as offline: twice on GitHub, twice on the mirror, one short wait each", async () => {
+			const h = host();
+			h.get.mockImplementation(async (url: string) => {
+				throw new HttpError(url, null);
+			});
+			const s = new MediaStore(h);
+			s.fetch("1.0.0", [PINS]);
+			expect(await done(s, "1.0.0", PINS)).toBe("failed");
+			expect(h.get).toHaveBeenCalledTimes(4);
+			const waits = h.wait.mock.calls.map(([ms]) => ms).filter((ms) => ms !== ANSWER_MS);
+			expect(waits).toHaveLength(2);
+			for (const ms of waits) expect(ms).toBeLessThan(1500);
+		});
+
+		it("counts a request that has not answered in time as no answer, and lets its turn go", async () => {
+			const late: Array<() => void> = [];
+			const h = host({ [mirrorUrl("1.0.0", "pins.mp4")]: body(6) });
+			const answers = h.get.getMockImplementation() as (u: string) => Promise<ArrayBuffer>;
+			// GitHub never answers.
+			h.get.mockImplementation((url: string) =>
+				url.startsWith("https://raw.") ? new Promise<ArrayBuffer>(() => {}) : answers(url),
+			);
+			h.wait.mockImplementation((ms: number) =>
+				ms === ANSWER_MS ? new Promise<void>((r) => late.push(r)) : Promise.resolve(),
+			);
+			const s = new MediaStore(h);
+			s.fetch("1.0.0", [PINS]);
+			await vi.waitFor(() => expect(late).toHaveLength(1));
+			expect(s.state("1.0.0", PINS)).toBe("loading");
+			// Time runs out on GitHub's first try, then on its second; the mirror answers.
+			late[0]?.();
+			await vi.waitFor(() => expect(late).toHaveLength(2));
+			late[1]?.();
+			expect(await done(s, "1.0.0", PINS)).toBe("loaded");
+			expect(h.get.mock.calls.map(([u]) => u)).toEqual([
+				mediaUrl("1.0.0", "pins.mp4"),
+				mediaUrl("1.0.0", "pins.mp4"),
+				mirrorUrl("1.0.0", "pins.mp4"),
+			]);
+		});
+
+		it("fails again on Retry when the file still does not come, with Retry offered again", async () => {
+			const h = host();
+			const s = new MediaStore(h);
+			s.fetch("1.0.0", [PINS]);
+			expect(await done(s, "1.0.0", PINS)).toBe("failed");
+			s.retry("1.0.0", PINS);
+			expect(s.state("1.0.0", PINS)).toBe("loading");
+			expect(await done(s, "1.0.0", PINS)).toBe("failed");
 		});
 
 		it("takes the file from the mirror when GitHub stays busy, checked the same way, and keeps it", async () => {

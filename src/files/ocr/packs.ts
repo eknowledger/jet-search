@@ -1,3 +1,4 @@
+import { sha256 } from "../../sha256";
 import { PACK_PINS } from "./pins";
 
 /**
@@ -103,13 +104,6 @@ export const downloadBytes = (
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const SAFE_PATH = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-
-export const hex = (buf: ArrayBuffer): string =>
-	[...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-
-/** SHA-256 of some bytes, as lower-case hex. */
-export const sha256 = async (bytes: ArrayBuffer | Uint8Array): Promise<string> =>
-	hex(await crypto.subtle.digest("SHA-256", bytes as BufferSource));
 
 /** The pack's manifest, if these bytes are the pinned ones; else a PackError. */
 export const checkManifest = async (

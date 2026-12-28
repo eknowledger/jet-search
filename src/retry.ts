@@ -31,7 +31,9 @@ const AGAIN = new Set([403, 408, 429, 500, 502, 503, 504]);
 
 /**
  * How long to wait after the `tries`-th try failed with `e`, or null when it is not worth asking again. The wait
- * is a half to one and a half times its share, so files that failed together do not all come back together.
+ * is a half to one and a half times its share, so files that failed together do not all come back together. No
+ * answer is asked again once only: a dropped connection comes back, while offline every try would fail the
+ * same way. A server that asks for a longer wait than the longest is not asked again.
  */
 export const retryDelay = (
 	tries: number,
@@ -40,9 +42,11 @@ export const retryDelay = (
 	most: number = TRIES,
 ): number | null => {
 	if (tries >= most || !(e instanceof HttpError)) return null;
-	if (e.status !== null && !AGAIN.has(e.status)) return null;
+	if (e.status === null ? tries > 1 : !AGAIN.has(e.status)) return null;
+	const asked = (e.retryAfter ?? 0) * 1000;
+	if (asked > LONGEST_WAIT_MS) return null;
 	const own = FIRST_WAIT_MS * 2 ** (tries - 1) * (0.5 + random());
-	return Math.min(Math.max(own, (e.retryAfter ?? 0) * 1000), LONGEST_WAIT_MS);
+	return Math.min(Math.max(own, asked), LONGEST_WAIT_MS);
 };
 
 /** The server's Retry-After, in seconds from `now`: a number of seconds or a date. Null when absent or unreadable. */

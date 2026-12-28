@@ -5,15 +5,14 @@
  * Nothing else goes over the network.
  */
 import { type App, normalizePath, requestUrl } from "obsidian";
+import { sha256 } from "../sha256";
 import { MODEL, packModel } from "./model";
 
 export const MODEL_FILE = `meaning-${MODEL.id}.bin`;
 
-const hex = (buf: ArrayBuffer): string => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-
 /** Whether a file is the pinned one. */
 export const checks = async (name: keyof typeof MODEL.files, buf: ArrayBuffer): Promise<boolean> =>
-	hex(await crypto.subtle.digest("SHA-256", buf)) === MODEL.files[name];
+	(await sha256(buf)) === MODEL.files[name];
 
 export const fileUrl = (name: string): string =>
 	`https://huggingface.co/${MODEL.repo}/resolve/${MODEL.revision}/${name}`;
