@@ -1,8 +1,9 @@
+// @vitest-environment node
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error The script is plain JavaScript, run by the release workflow.
-import { filesOf, warm } from "../scripts/whats-new-mirror.mjs";
+import { ANSWER_MS, filesOf, get, WAITS_MS, warm } from "../scripts/whats-new-mirror.mjs";
 
 type File = { file: string; bytes: number; sha256: string };
 const bytes = (n: number, fill = 7): Uint8Array => new Uint8Array(n).fill(fill);
@@ -60,15 +61,85 @@ describe("What's new's files on jsDelivr, asked for once a release is out", () =
 			if (url === at("gone.mp4")) throw new Error("HTTP 404");
 			return bytes(4, 9);
 		});
-		expect((await warm("1.2.0", files, get, async () => {})).sort()).toEqual(["gone.mp4", "wrong.webp"]);
+		expect(await warm("1.2.0", files, get, async () => {})).toEqual(["gone.mp4", "wrong.webp"]);
 		expect(get).toHaveBeenCalledTimes(10);
 	});
 
-	it("runs in the release workflow after the release is published, for the tag pushed", () => {
+	it("asks again past the minute jsDelivr keeps a refusal, and gives up within four minutes however many are refused", async () => {
+		const files: File[] = Array.from({ length: 20 }, (_, i) => ({
+			file: `f${i}.mp4`,
+			bytes: 6,
+			sha256: sha(bytes(6)),
+		}));
+		const waits: number[] = [];
+		// A later file is refused sooner, so the files fail in another order than the manifest's.
+		const get = vi.fn(async (url: string) => {
+			for (let k = 20 - Number(/f(\d+)\.mp4$/.exec(url)?.[1]); k > 0; k--) await Promise.resolve();
+			throw new Error("HTTP 403");
+		});
+		const failed = await warm("1.2.0", files, get, async (ms: number) => {
+			waits.push(ms);
+		});
+		expect(failed).toEqual(files.map((f) => f.file));
+		expect(get).toHaveBeenCalledTimes(20 * (WAITS_MS.length + 1));
+		// One wait between rounds, not one per file: the waits do not add up file by file.
+		expect(waits).toEqual(WAITS_MS);
+		expect(waits.filter((ms) => ms > 60_000)).toHaveLength(3);
+		expect(waits.reduce((a, b) => a + b, 0)).toBeLessThan(4 * 60_000);
+	});
+
+	it("asks again in a round only for the files that did not come", async () => {
+		const files: File[] = [
+			{ file: "a.mp4", bytes: 6, sha256: sha(bytes(6)) },
+			{ file: "b.webp", bytes: 4, sha256: sha(bytes(4)) },
+		];
+		const get = vi.fn(async (url: string) => {
+			if (url === at("a.mp4")) throw new Error("HTTP 403");
+			return bytes(4);
+		});
+		expect(await warm("1.2.0", files, get, async () => {})).toEqual(["a.mp4"]);
+		expect(get.mock.calls.filter(([u]) => u === at("b.webp"))).toHaveLength(1);
+	});
+
+	it("gives up on a request that has not answered in ANSWER_MS", async () => {
+		const timeout = vi.spyOn(AbortSignal, "timeout");
+		const real = globalThis.fetch;
+		const seen: (AbortSignal | undefined)[] = [];
+		globalThis.fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+			seen.push(init?.signal ?? undefined);
+			return new Response(bytes(2));
+		}) as typeof fetch;
+		try {
+			expect(await get(at("a.mp4"))).toEqual(bytes(2));
+			expect(ANSWER_MS).toBe(30_000);
+			expect(timeout).toHaveBeenCalledWith(ANSWER_MS);
+			expect(seen[0]).toBe(timeout.mock.results[0]?.value);
+		} finally {
+			globalThis.fetch = real;
+			timeout.mockRestore();
+		}
+	});
+
+	it("runs in a job of its own after the release job, so it runs again without publishing again", () => {
 		const wf = readFileSync(".github/workflows/release.yml", "utf8");
-		const publish = wf.indexOf("gh release create");
-		const mirror = wf.indexOf('node scripts/whats-new-mirror.mjs "${GITHUB_REF_NAME}"');
-		expect(publish).toBeGreaterThan(0);
-		expect(mirror).toBeGreaterThan(publish);
+		const job = (name: string): string => {
+			const start = wf.indexOf(`\n  ${name}:\n`);
+			expect(start).toBeGreaterThan(0);
+			const next = wf.slice(start + 1).search(/\n {2}[a-z][a-z-]*:\n/);
+			return next < 0 ? wf.slice(start) : wf.slice(start, start + 1 + next);
+		};
+		const release = job("release");
+		const mirror = job("mirror");
+		// No job gets a permission it was not given by name.
+		expect(wf.slice(0, wf.indexOf("\njobs:\n"))).toMatch(/\npermissions: \{\}\n/);
+		expect(release).toContain("gh release create");
+		for (const grant of ["contents: write", "id-token: write", "attestations: write"])
+			expect(release).toContain(grant);
+		expect(release).not.toContain("whats-new-mirror");
+		expect(mirror).toMatch(/\n {4}needs: release\n/);
+		expect(mirror).toContain('node scripts/whats-new-mirror.mjs "${GITHUB_REF_NAME}"');
+		expect(mirror).not.toContain("gh release");
+		expect(mirror).toMatch(/\n {6}contents: read\n/);
+		expect(mirror).not.toMatch(/^ +[a-z-]+: write$/m);
 	});
 });

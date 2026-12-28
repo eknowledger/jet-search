@@ -15,7 +15,15 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(fileURLToPath(import.meta.url), "../..");
 const MIRROR = "https://cdn.jsdelivr.net/gh/eknowledger/jet-search";
 const AT_ONCE = 4;
-const TRIES = 5;
+/**
+ * The waits between rounds. jsDelivr sometimes answers 403 for a while ("Package size exceeded the configured limit
+ * of 50 MB") and keeps that answer for a minute: the first wait is short, for answers that never came, and the others
+ * outlast that minute. One wait per round, whatever the number of files, so files refused are given up on in under
+ * four minutes.
+ */
+export const WAITS_MS = [5_000, 65_000, 65_000, 65_000];
+/** A request with no answer by then counts as no answer, so a stalled one does not hold the run. */
+export const ANSWER_MS = 30_000;
 
 /** Every file the manifest names, posters with their recordings: `{ file, bytes, sha256 }`. */
 export function filesOf(manifest) {
@@ -29,34 +37,40 @@ export function filesOf(manifest) {
 	);
 }
 
-/** Asks for each file at `tag`, a few at a time, each up to `TRIES` times; the names of those that never came right. */
+/**
+ * Asks for each file at `tag`, a few at a time, then, after each of `WAITS_MS`, again for those that did not come
+ * right; the names of those that never did.
+ */
 export async function warm(tag, files, get, wait = (ms) => new Promise((r) => setTimeout(r, ms))) {
-	const failed = [];
-	const queue = [...files];
-	const one = async (f) => {
-		const url = `${MIRROR}@${tag}/docs/media/whats-new/${f.file}`;
-		for (let tries = 1; tries <= TRIES; tries++) {
-			try {
-				const body = await get(url);
-				const digest = createHash("sha256").update(body).digest("hex");
-				if (body.byteLength === f.bytes && digest === f.sha256) return;
-			} catch {
-				// No answer, or another status: asked again below.
-			}
-			if (tries < TRIES) await wait(1000 * 2 ** (tries - 1));
-		}
-		failed.push(f.file);
-	};
-	await Promise.all(
-		Array.from({ length: AT_ONCE }, async () => {
-			for (let f = queue.shift(); f; f = queue.shift()) await one(f);
-		}),
-	);
-	return failed;
+	let left = files;
+	for (const pause of [0, ...WAITS_MS]) {
+		if (!left.length) break;
+		if (pause) await wait(pause);
+		const queue = [...left];
+		const failed = new Set();
+		await Promise.all(
+			Array.from({ length: AT_ONCE }, async () => {
+				for (let f = queue.shift(); f; f = queue.shift()) if (!(await came(tag, f, get))) failed.add(f);
+			}),
+		);
+		// In the manifest's order, not the order they failed in, so a run's list reads the same each time.
+		left = left.filter((f) => failed.has(f));
+	}
+	return left.map((f) => f.file);
 }
 
-const get = async (url) => {
-	const r = await fetch(url);
+/** Whether the file came, at its size and SHA-256; no answer or another status counts as not. */
+async function came(tag, f, get) {
+	try {
+		const body = await get(`${MIRROR}@${tag}/docs/media/whats-new/${f.file}`);
+		return body.byteLength === f.bytes && createHash("sha256").update(body).digest("hex") === f.sha256;
+	} catch {
+		return false;
+	}
+}
+
+export const get = async (url) => {
+	const r = await fetch(url, { signal: AbortSignal.timeout(ANSWER_MS) });
 	if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
 	return new Uint8Array(await r.arrayBuffer());
 };

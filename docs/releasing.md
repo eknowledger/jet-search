@@ -43,7 +43,7 @@ The project is on 0.x, so the middle number is the one that means "something to 
    git push origin 0.8.0
    ```
 
-8. **The workflow does the rest.** It checks the tag against the manifest, runs `npm run check` (which checks What's new's files too), builds, attests the build and publishes the release with the three files and the release notes. Then it asks jsDelivr for every What's new file at the tag (`node scripts/whats-new-mirror.mjs <tag>`), each checked against its SHA-256, so the copy What's new falls back to is kept there before anyone needs it; the step fails when a file does not come, and can be re-run on its own.
+8. **The workflow does the rest.** It checks the tag against the manifest, runs `npm run check` (which checks What's new's files too), builds, attests the build and publishes the release with the three files and the release notes. Then a second job asks jsDelivr for every What's new file at the tag (`node scripts/whats-new-mirror.mjs <tag>`), each checked against its SHA-256, so the copy What's new falls back to is kept there before anyone needs it. jsDelivr sometimes refuses a file for a while (403, `Package size exceeded the configured limit of 50 MB`) and keeps that answer for a minute, so the files that did not come are asked for again after 5 s, then three times more than a minute apart; each request has 30 s to answer, and the job gives up in under four minutes however many files are refused. The job fails when a file still does not come; the release is out by then, and *Re-run failed jobs* asks again without publishing it again.
 9. **Check the result.** The release page lists exactly `main.js`, `manifest.json` and `styles.css`. Install the three plugin files in a fresh vault, open the search window once, and open What's new once: its recordings and screenshots load, from the repository at the new tag.
 10. **Run the directory review.** On the listing page, choose **Check for new releases** and read the result (see [the plugin directory](#the-obsidian-plugin-directory)).
 
@@ -78,7 +78,7 @@ What's new shows each change's recording or screenshots. They are not in `main.j
 
 - **Tags are never moved or deleted** once they are pushed. A published version is a promise to the people who installed it.
 - A bad release is fixed by a new patch release. Mark the bad release as a pre-release on GitHub only if it stops Obsidian from loading the plugin.
-- A failed workflow run is re-run from the Actions tab. It publishes nothing until every step passes.
+- A failed release job is re-run from the Actions tab. It publishes nothing until every step before publishing passes. When only the jsDelivr job failed, the release is out: choose *Re-run failed jobs* to run that job alone.
 
 ## The Obsidian plugin directory
 
