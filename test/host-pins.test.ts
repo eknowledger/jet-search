@@ -6,6 +6,7 @@ import { PinKeeper } from "../src/pins/keeper";
 import { pinsHost } from "../src/pins/host-pins";
 import type { Entry } from "../src/modal/jet-modal";
 import type { Search } from "../src/search";
+import { notesSearched } from "./searched-notes";
 
 const FIX = "Areas/Home/Things to fix.md";
 const RACE = "Projects/Half Marathon/Race — Lisbon Half Marathon 2027.md";
@@ -30,6 +31,7 @@ const setup = (explainer: unknown = {}) => {
 	});
 	const host = new JetHost(
 		app as never,
+		notesSearched(app as never),
 		() => data,
 		() => {},
 		() => false,

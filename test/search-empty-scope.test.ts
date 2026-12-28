@@ -13,6 +13,7 @@ import type { Where } from "../src/scopes/where";
 import { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
 import { edit } from "./box";
+import { notesSearched } from "./searched-notes";
 
 /**
  * Words typed in a scope that holds no note: the list says the scope is empty, calmly, and keeps its ways out
@@ -84,7 +85,7 @@ const setup = () => {
 	// A tag filter keeps the notes tagged #glaze: one in Cobalt, one outside every scope.
 	const filterNotes = { notes: () => new Set(["Cobalt/Glaze.md", "Glaze log.md"]) };
 	files.set("Glaze log.md", new TFile("Glaze log.md"));
-	return { s: new Search(app, client, feeder, () => data, keeper, filterNotes), asked };
+	return { s: new Search(app, notesSearched(app), client, feeder, () => data, keeper, filterNotes), asked };
 };
 const settle = async () => {
 	for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
@@ -383,15 +384,17 @@ describe("the window, typed, pasted and recalled", () => {
 		const explainer = {
 			run: (r: typeof request) => ((request = r), asked++, new Promise(() => {})),
 		} as unknown as Explainer;
+		const empty = new App() as never;
 		const host = new JetHost(
-			new App() as never,
+			empty,
+			notesSearched(empty),
 			() => data,
 			() => {},
 			() => false,
 			() => s,
 			undefined,
 			access,
-			new FilterSets(new App() as never),
+			new FilterSets(empty, notesSearched(empty)),
 			explainer,
 		);
 		// As the window closes it: the box's text, its scopes and filters written in it.

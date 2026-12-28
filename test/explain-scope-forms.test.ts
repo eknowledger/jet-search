@@ -13,6 +13,7 @@ import { notesIn } from "../src/scopes/where";
 import type { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
 import { edit } from "./box";
+import { notesSearched } from "./searched-notes";
 
 /**
  * Explain from the window, over the real host and explainer: the scopes joined as the list takes them, and a scope
@@ -121,13 +122,14 @@ const setup = (join: "any" | "all" = "any", initial = "", recent?: (host: JetHos
 	} as unknown as Search;
 	const host = new JetHost(
 		app as never,
+		notesSearched(app as never),
 		() => data,
 		() => {},
 		() => false,
 		() => search,
 		undefined,
 		access,
-		new FilterSets(app as never),
+		new FilterSets(app as never, notesSearched(app as never)),
 		watched,
 	);
 	recent?.(host);

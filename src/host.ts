@@ -39,6 +39,7 @@ import { type ReaderContext, readerContext, readSearch } from "./query/read";
 import { termOf } from "./query/readout";
 import type { ScopeName } from "./query/scopes";
 import type { FilterSets } from "./filters/sets";
+import type { SearchedNotes } from "./index/searched";
 import { hasWords, narrows, oneKindEach, wireChips } from "./filters/either";
 import type { Rule, Scope } from "./scopes/model";
 import { clusterStart } from "./excerpt/chars";
@@ -142,6 +143,8 @@ export class JetHost implements ModalHost {
 
 	constructor(
 		private readonly app: App,
+		/** The notes searched: the menus count and preview none of a folder left out. */
+		private readonly searched: SearchedNotes,
 		private readonly data: () => JetData,
 		private readonly save: () => void,
 		private readonly newTab: () => boolean,
@@ -301,8 +304,8 @@ export class JetHost implements ModalHost {
 				const keep = f.notes(f.resolve(filter));
 				const w = this.within(scope, filters);
 				const now = Date.now();
-				const files = this.app.vault
-					.getMarkdownFiles()
+				const files = this.searched
+					.notes()
 					.filter((x) => keep.has(x.path) && (!w || w.has(x.path)))
 					.sort((x, y) => y.stat.mtime - x.stat.mtime);
 				return files.slice(0, PREVIEW_ROWS).map((x) => ({ ...this.item(x, now), dim: true }));
@@ -476,7 +479,7 @@ export class JetHost implements ModalHost {
 
 	private notesWithin(scope?: Where, filters?: readonly Filter[]): TFile[] {
 		const w = this.within(scope, filters);
-		const all = this.app.vault.getMarkdownFiles();
+		const all = this.searched.notes();
 		return w ? all.filter((f) => w.has(f.path)) : all;
 	}
 
@@ -1174,7 +1177,9 @@ export class JetHost implements ModalHost {
 		const out: Entry[] = [];
 		const row = this.scopeRow();
 		if (row) out.push(row);
-		// The pinned notes and files, in the order they were pinned; not listed again below.
+		// The pinned notes and files, in the order they were pinned; not listed again below. Like the recently
+		// opened notes after them, they are your own picks and history, not a search: a note in a folder left out
+		// that you pinned or opened still shows here; it is only never searched.
 		const pinned = (this.pins?.list() ?? []).flatMap((p) => {
 			const f = vault.getFileByPath(p);
 			return f ? [{ ...this.item(f, now), pinned: true }] : [];

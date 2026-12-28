@@ -24,6 +24,7 @@ import type { Scope } from "../src/scopes/model";
 import { Search } from "../src/search";
 import { edit, moveCaret, shownBox } from "./box";
 import { EditorView } from "@codemirror/view";
+import { notesSearched } from "./searched-notes";
 
 type Item = Extract<Entry, { type: "item" }>;
 type Mods = Parameters<KeyScope["register"]>[0];
@@ -428,9 +429,17 @@ describe("QA2 search: entries for the modal", () => {
 			paths.push(f.path);
 		}
 		const keep = new Set(paths);
-		const search = new Search(app as never, {} as never, stubFeeder(), () => normalizeData(null), undefined, {
-			notes: () => keep,
-		});
+		const search = new Search(
+			app as never,
+			notesSearched(app as never),
+			{} as never,
+			stubFeeder(),
+			() => normalizeData(null),
+			undefined,
+			{
+				notes: () => keep,
+			},
+		);
 		const painted: Entry[][] = [];
 		const tag: Filter = { kind: "tag", tag: "#work" };
 		search.list("", (e) => painted.push(e), undefined, [tag], undefined, "edited-old");
@@ -445,7 +454,9 @@ describe("QA2 search: entries for the modal", () => {
 		const body = "Intro paragraph about other things.\n\n## Process\n\nWe ship a release every Friday.\n";
 		const app = appWith({ "Ship.md": body });
 		const client = { nearest: async () => ({ near: [{ path: "Ship.md", score: 0.9 }], seq: 1 }) };
-		const search = new Search(app as never, client as never, stubFeeder(), () => normalizeData(null));
+		const search = new Search(app as never, notesSearched(app as never), client as never, stubFeeder(), () =>
+			normalizeData(null),
+		);
 		const painted: Entry[][] = [];
 		search.list("how do we ship a release", (e) => painted.push(e), undefined, [], { on: true, offered: false });
 		await wait(20);
@@ -462,7 +473,9 @@ describe("QA2 search: entries for the modal", () => {
 	it("while the answer is loading, the list says so (not blank, not “By meaning 0”)", async () => {
 		const app = new App();
 		const never = () => new Promise<void>(() => {});
-		const search = new Search(app as never, {} as never, stubFeeder(never), () => normalizeData(null));
+		const search = new Search(app as never, notesSearched(app as never), {} as never, stubFeeder(never), () =>
+			normalizeData(null),
+		);
 		const words: Array<[Entry[], string | undefined]> = [];
 		search.list("zebra crossing", (e, s) => words.push([e, s]));
 		const meaning: Array<[Entry[], string | undefined]> = [];
@@ -550,6 +563,7 @@ describe("QA2 modal: the clear × button, Esc and the footer", () => {
 		const data = normalizeData(null);
 		const jet = new JetHost(
 			app as never,
+			notesSearched(app as never),
 			() => data,
 			() => {},
 			() => false,
@@ -609,13 +623,14 @@ const jetHostWithScopes = (scopes: Scope[]) => {
 	const search = { list: () => {}, warm: () => {}, idle: () => {} } as unknown as Search;
 	const host = new JetHost(
 		app as never,
+		notesSearched(app as never),
 		() => data,
 		() => {},
 		() => false,
 		() => search,
 		undefined,
 		access,
-		new FilterSets(app as never),
+		new FilterSets(app as never, notesSearched(app as never)),
 	);
 	return { app, host };
 };
@@ -705,6 +720,7 @@ describe("QA2 host: actions", () => {
 		const data = normalizeData(null);
 		const jet = new JetHost(
 			app as never,
+			notesSearched(app as never),
 			() => data,
 			() => {},
 			() => false,

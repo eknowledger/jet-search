@@ -12,6 +12,7 @@ import type { JetClient } from "../src/worker/jet-client";
 import type { QueryReply, Request } from "../src/worker/protocol";
 import { Router } from "../src/worker/router";
 import { memoryStore } from "../src/worker/store";
+import { notesSearched } from "./searched-notes";
 
 const timers = {
 	set: (fn: () => void, ms: number) => setTimeout(fn, ms),
@@ -71,6 +72,7 @@ const vault = async (lists: RankLists) => {
 	const archive = new Set(NOTES.filter((n) => n.path.startsWith("Archive/")).map((n) => n.path));
 	const s = new Search(
 		app as never,
+		notesSearched(app as never),
 		client,
 		feeder,
 		() => data,

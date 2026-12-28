@@ -10,6 +10,7 @@ import { readModel } from "./meaning/install";
 import { MODEL } from "./meaning/model";
 import { importJadeSearch } from "./migrate";
 import { Cancelled, Feeder } from "./index/feeder";
+import { SearchedNotes } from "./index/searched";
 import { indexStatus, rebuild } from "./index-status";
 import { tapOwnedElsewhere, vaultId } from "./internals";
 import { InNoteHost } from "./innote";
@@ -89,8 +90,10 @@ export default class JetSearchPlugin extends Plugin {
 	scopes!: ScopeKeeper;
 	/** The pinned notes and the notes and folders ranked lower. */
 	pins!: PinKeeper;
+	/** The notes searched: the folders left out in the settings and Obsidian's excluded files are not. */
+	readonly searched = new SearchedNotes(this.app, () => this.data.settings.exclude);
 	/** The notes each filter keeps, from the metadata cache. */
-	readonly filterSets = new FilterSets(this.app, obsidianClock, {
+	readonly filterSets = new FilterSets(this.app, this.searched, obsidianClock, {
 		ensure: () => this.scopes.ensure(),
 		membersOf: (id) => this.scopes.membersOf(id),
 	});
@@ -170,7 +173,7 @@ export default class JetSearchPlugin extends Plugin {
 			() => this.data.settings.exclude,
 			() => this.data.settings.stemming,
 		);
-		this.scopes = new ScopeKeeper(this.app, this.client, () => this.data.scopes);
+		this.scopes = new ScopeKeeper(this.app, this.searched, this.client, () => this.data.scopes);
 		this.pins = new PinKeeper({
 			lists: () => this.data.settings.ranks,
 			save: (l) => {
@@ -191,6 +194,7 @@ export default class JetSearchPlugin extends Plugin {
 		});
 		this.search = new Search(
 			this.app,
+			this.searched,
 			this.client,
 			this.feeder,
 			() => this.data,
@@ -248,6 +252,7 @@ export default class JetSearchPlugin extends Plugin {
 		this.feeder.onChanged = () => this.search.refresh();
 		this.host = new JetHost(
 			this.app,
+			this.searched,
 			() => this.data,
 			() => this.save(),
 			() => this.data.settings.newTab,

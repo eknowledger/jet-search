@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Filter, filterLabel, filterText, validFilter } from "../src/filters/filter";
+import { notesSearched } from "./searched-notes";
 
 describe("either-or chips as filters", () => {
 	const chip: Filter = {
@@ -38,7 +39,7 @@ describe("the notes an either-or chip of filters keeps", () => {
 			files.set(path, new TFile(path));
 			caches.set(path, { tags: tags.map((tag) => ({ tag })) });
 		}
-		const sets = new FilterSets(app as never);
+		const sets = new FilterSets(app as never, notesSearched(app as never));
 		const chip: Filter = {
 			kind: "either",
 			choices: [{ filter: { kind: "tag", tag: "#garden" } }, { filter: { kind: "tag", tag: "#home" } }],
@@ -83,7 +84,7 @@ describe("a scope as one choice of an either-or chip", () => {
 		}
 		const members: Record<string, string[]> = { health: ["a.md"], photo1: ["c.md"], photo2: ["a.md"] };
 		let ensured = 0;
-		const sets = new FilterSets(app as never, undefined, {
+		const sets = new FilterSets(app as never, notesSearched(app as never), undefined, {
 			ensure: () => ensured++,
 			membersOf: (id) => new Set(members[id] ?? []),
 		});
@@ -98,7 +99,7 @@ describe("a scope as one choice of an either-or chip", () => {
 		members.health = ["c.md"];
 		expect([...sets.notes(health)]).toEqual(["c.md"]);
 		// No keeper given: no notes.
-		expect([...new FilterSets(app as never).notes(health)]).toEqual([]);
+		expect([...new FilterSets(app as never, notesSearched(app as never)).notes(health)]).toEqual([]);
 	});
 
 	it("keeps the files under its scopes' folders", async () => {

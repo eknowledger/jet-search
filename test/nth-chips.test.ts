@@ -16,6 +16,7 @@ import type { Scope } from "../src/scopes/model";
 import type { Where } from "../src/scopes/where";
 import type { Search } from "../src/search";
 import { edit } from "./box";
+import { notesSearched } from "./searched-notes";
 
 type Item = Extract<Entry, { type: "item" }>;
 const item = (path: string): Item => ({
@@ -206,13 +207,14 @@ const scopesHost = (nth: Modifier | null) => {
 	} as unknown as Search;
 	const host = new JetHost(
 		app as never,
+		notesSearched(app as never),
 		() => data,
 		() => {},
 		() => false,
 		() => search,
 		undefined,
 		access,
-		new FilterSets(app as never),
+		new FilterSets(app as never, notesSearched(app as never)),
 	);
 	const opened: Opened[] = [];
 	host.open = (path, how) => void opened.push([path, how]);

@@ -15,6 +15,7 @@ import type { Scope } from "../src/scopes/model";
 import { Search } from "../src/search";
 import JetSearchPlugin from "../src/main";
 import { edit, shownBox } from "./box";
+import { notesSearched } from "./searched-notes";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -91,13 +92,14 @@ const plainHost = (app: App, opts: { newTab?: boolean; scopes?: Scope[] } = {}) 
 	};
 	const host = new JetHost(
 		app as never,
+		notesSearched(app as never),
 		() => data,
 		() => {},
 		() => opts.newTab ?? false,
 		() => search,
 		undefined,
 		access,
-		new FilterSets(app as never),
+		new FilterSets(app as never, notesSearched(app as never)),
 	);
 	return { host, data };
 };
@@ -294,10 +296,19 @@ describe("QA2 hand-off: Search with Obsidian Search", () => {
 			progress: null,
 			meaningProgress: null,
 		};
-		const sets = new FilterSets(app as never);
-		const search = new Search(app as never, {} as never, feeder as never, () => data, undefined, sets);
+		const sets = new FilterSets(app as never, notesSearched(app as never));
+		const search = new Search(
+			app as never,
+			notesSearched(app as never),
+			{} as never,
+			feeder as never,
+			() => data,
+			undefined,
+			sets,
+		);
 		const host = new JetHost(
 			app as never,
+			notesSearched(app as never),
 			() => data,
 			() => {},
 			() => false,

@@ -12,6 +12,7 @@ import type { JetClient } from "../src/worker/jet-client";
 import type { QueryReply, Request } from "../src/worker/protocol";
 import { Router } from "../src/worker/router";
 import { memoryStore } from "../src/worker/store";
+import { notesSearched } from "./searched-notes";
 
 type Item = Extract<Entry, { type: "item" }>;
 
@@ -78,6 +79,7 @@ const vault = async (
 	const ranks = lists ? Ranks.of(lists) : null;
 	const s = new Search(
 		app,
+		notesSearched(app),
 		client,
 		feeder,
 		() => data,

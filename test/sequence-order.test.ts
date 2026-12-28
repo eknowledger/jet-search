@@ -5,6 +5,7 @@ import type { Feeder } from "../src/index/feeder";
 import type { Entry } from "../src/modal/jet-modal";
 import { Search } from "../src/search";
 import { JetClient } from "../src/worker/jet-client";
+import { notesSearched } from "./searched-notes";
 
 type Item = Extract<Entry, { type: "item" }>;
 const items = (e: Entry[] | undefined): string[] =>
@@ -47,7 +48,7 @@ const search = async (
 	const data = normalizeData(null);
 	data.indexedAt = 1;
 	data.settings.excerpts = false;
-	const s = new Search(app, new JetClient(), feeder, () => data);
+	const s = new Search(app, notesSearched(app), new JetClient(), feeder, () => data);
 	let last: Entry[] = [];
 	s.list(typed, (e) => (last = e));
 	await settle();

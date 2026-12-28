@@ -19,6 +19,7 @@ import {
 import { type Clock, dayOf, type Span } from "./dates";
 import { fold } from "../scopes/names";
 import { unionOf } from "../scopes/where";
+import type { SearchedNotes } from "../index/searched";
 
 /** Now, and the first day of the week in Obsidian's language setting. */
 export const obsidianClock: Clock = {
@@ -39,10 +40,15 @@ export class FilterSets {
 
 	constructor(
 		private readonly app: App,
+		/** The notes filters keep from: the folders left out and Obsidian's excluded files are not. */
+		private readonly searched: SearchedNotes,
 		readonly clock: Clock = obsidianClock,
 		/** A scope's members (the scopes keeper's), for a scope that is one choice of an either-or chip. */
 		private readonly scopes?: { ensure(): void; membersOf(id: string): ReadonlySet<string> },
 	) {}
+
+	/** The rules of the notes searched the sets and keys were worked out under. */
+	private rules = "";
 
 	/** The vault changed: sets and keys are worked out again when next asked. */
 	invalidate(): void {
@@ -50,12 +56,21 @@ export class FilterSets {
 		this.keys = null;
 	}
 
+	/** A folder left out or searched again since the sets were worked out: they are worked out again. */
+	private fresh(): void {
+		const rules = this.searched.rules;
+		if (rules === this.rules) return;
+		this.rules = rules;
+		this.invalidate();
+	}
+
 	/** Property keys your notes use (lower case → the most used spelling and its note count). */
 	propertyKeys(): Map<string, PropertyKey> {
+		this.fresh();
 		if (this.keys) return this.keys;
 		const keys = new Map<string, PropertyKey>();
 		const spellings = new Map<string, Map<string, number>>();
-		for (const f of this.app.vault.getMarkdownFiles()) {
+		for (const f of this.searched.notes()) {
 			const fm = this.app.metadataCache.getFileCache(f)?.frontmatter;
 			if (!fm) continue;
 			for (const k of Object.keys(fm)) {
@@ -102,6 +117,7 @@ export class FilterSets {
 	 * (whether a note has one of its words is the index's to say).
 	 */
 	notes(f: Filter, now = this.clock.now()): ReadonlySet<string> {
+		this.fresh();
 		if (f.kind === "either") {
 			const out = new Set<string>();
 			for (const c of f.choices) {
@@ -126,8 +142,7 @@ export class FilterSets {
 		const hit = this.sets.get(key);
 		if (hit) return hit;
 		const set = new Set<string>();
-		for (const file of this.app.vault.getMarkdownFiles())
-			if (passes(f, this.facts(file, f), now)) set.add(file.path);
+		for (const file of this.searched.notes()) if (passes(f, this.facts(file, f), now)) set.add(file.path);
 		this.sets.set(key, set);
 		return set;
 	}
@@ -149,7 +164,7 @@ export class FilterSets {
 		const { lo, hi } = s.span;
 		const set = new Set<string>();
 		const edited = f.kind === "edited";
-		for (const file of this.app.vault.getMarkdownFiles()) {
+		for (const file of this.searched.notes()) {
 			const t = edited
 				? file.stat.mtime
 				: createdAt(this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}, file.stat.ctime);

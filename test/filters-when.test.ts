@@ -5,8 +5,10 @@
 import { describe, expect, it } from "vitest";
 import { App, TFile } from "obsidian";
 import { type Filter, filterLabel, filterText, findFilters, passes, validFilter } from "../src/filters/filter";
+import type { Clock } from "../src/filters/dates";
 import { FilterSets } from "../src/filters/sets";
 import { wantsOf } from "../src/files/ui/session";
+import { notesSearched } from "./searched-notes";
 
 const at = (y: number, m: number, d: number, h = 12): number => new Date(y, m - 1, d, h).getTime();
 const NOW = at(2026, 12, 13, 15);
@@ -36,10 +38,19 @@ const vault = (): App => {
 	return app;
 };
 
+/** Filter sets on a new vault, with the clock given. */
+const setsOf = (clock: Clock): FilterSets => {
+	const app = vault() as never;
+	return new FilterSets(app, notesSearched(app), clock);
+};
+
 const kept = (
 	f: Filter,
 	now = { t: NOW },
-	sets = new FilterSets(vault() as never, { now: () => now.t, weekStart: () => MONDAY }),
+	sets = setsOf({
+		now: () => now.t,
+		weekStart: () => MONDAY,
+	}),
 ) => [...sets.notes(f)].map((p) => p.replace(/\.md$/, "")).sort();
 
 describe("a date filter read in plain words", () => {
@@ -56,7 +67,10 @@ describe("a date filter read in plain words", () => {
 
 	it("is worked out again from now: today moves at midnight", () => {
 		const now = { t: NOW };
-		const sets = new FilterSets(vault() as never, { now: () => now.t, weekStart: () => MONDAY });
+		const sets = setsOf({
+			now: () => now.t,
+			weekStart: () => MONDAY,
+		});
 		const today: Filter = { kind: "edited", when: "today" };
 		expect(kept(today, now, sets)).toEqual(["Recent"]);
 		now.t = at(2026, 12, 14, 0);
@@ -65,7 +79,10 @@ describe("a date filter read in plain words", () => {
 
 	it("is worked out again when the first day of the week changes", () => {
 		const week = { start: MONDAY };
-		const sets = new FilterSets(vault() as never, { now: () => NOW, weekStart: () => week.start });
+		const sets = setsOf({
+			now: () => NOW,
+			weekStart: () => week.start,
+		});
 		const f: Filter = { kind: "edited", when: "last-week" };
 		expect([...sets.notes(f)]).toEqual(["Shopping list kitchen.md"]);
 		// Weeks from Sunday: last week is 6–12 Dec.

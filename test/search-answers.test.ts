@@ -6,6 +6,7 @@ import type { Entry } from "../src/modal/jet-modal";
 import { Search } from "../src/search";
 import type { JetClient } from "../src/worker/jet-client";
 import type { AnswersReply } from "../src/worker/protocol";
+import { notesSearched } from "./searched-notes";
 
 type Item = Extract<Entry, { type: "item" }>;
 /** Past the pause before answers are looked for, and the promises after it. */
@@ -74,7 +75,7 @@ const setup = (answersOn = true) => {
 	const data = normalizeData(null);
 	data.indexedAt = 1;
 	data.settings.answers = answersOn;
-	return { s: new Search(app, client, feeder, () => data), sent };
+	return { s: new Search(app, notesSearched(app), client, feeder, () => data), sent };
 };
 
 describe("answers in the search (experiment)", () => {

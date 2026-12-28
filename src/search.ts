@@ -13,6 +13,7 @@ import { chipWords, type EitherChip, hasWords, narrows, oneKindEach, wireChips }
 import type { Entry, Sort } from "./modal/jet-modal";
 import { type MetaField, type MetaHit, MetaIndex, type MetaNote } from "./tier0/meta";
 import { type NameHit, NameIndex } from "./tier0/names";
+import type { SearchedNotes } from "./index/searched";
 import { foldWord } from "./tier0/fold";
 import { rankedIn, type Ranks } from "./pins/ranks";
 import { correctedChip, correctedWays } from "./corrected";
@@ -161,12 +162,15 @@ const wholeWords = (text: string, ranges: ReadonlyArray<readonly [number, number
  */
 export class Search {
 	private names: NameIndex | null = null;
+	/** The rules of the notes searched the names were built under. */
+	private namesRules = "";
 	/** Tier 0 is being built in slices (a phone): changes meanwhile are applied when it is done. */
 	private namesBuilding = false;
 	private readonly namesTouched = new Map<string, TFile>();
 	private readonly namesGone = new Set<string>();
 	/** Headings, tags and properties, only while the content index is not ready. */
 	private meta: MetaIndex | null = null;
+	private metaRules = "";
 	private readonly idOf = new Map<string, number>();
 	/** The scope and filters of the list being composed (for the rows' reasons). */
 	private why: { scope?: Where; filters: readonly Filter[] } = { filters: [] };
@@ -198,6 +202,8 @@ export class Search {
 
 	constructor(
 		private readonly app: App,
+		/** The notes searched: the folders left out and Obsidian's excluded files are not. */
+		private readonly searched: SearchedNotes,
 		private readonly client: JetClient,
 		private readonly feeder: Feeder,
 		private readonly data: () => JetData,
@@ -293,9 +299,7 @@ export class Search {
 			const every = titleOnly && !sets.length && !inScope;
 			paint(
 				this.listed(
-					every
-						? new Set(this.app.vault.getMarkdownFiles().map((f) => f.path))
-						: (allowed ?? new Set<string>()),
+					every ? new Set(this.searched.notes().map((f) => f.path)) : (allowed ?? new Set<string>()),
 					order,
 					rank,
 				),
@@ -787,6 +791,8 @@ export class Search {
 		};
 		// Pins and lower ranks first, before the first 50 are taken.
 		const cmp = by[order];
+		// Every set allowed is of the notes searched (the scopes' members and the filters' notes are), so a folder
+		// left out lists nothing here.
 		const found = [...allowed].map((p) => this.app.vault.getFileByPath(p)).filter((f): f is TFile => !!f);
 		const group = rank ? new Map(found.map((f) => [f, rank(f.path)] as const)) : null;
 		const files = found.sort(
@@ -1177,7 +1183,11 @@ export class Search {
 	}
 
 	private metaIndex(): MetaIndex {
-		this.meta ??= new MetaIndex(this.app.vault.getMarkdownFiles().map((f) => this.metaNote(f)));
+		const rules = this.searched.rules;
+		if (!this.meta || this.metaRules !== rules) {
+			this.meta = new MetaIndex(this.searched.notes().map((f) => this.metaNote(f)));
+			this.metaRules = rules;
+		}
 		return this.meta;
 	}
 
@@ -1195,9 +1205,13 @@ export class Search {
 	// ── Tier 0 names: built on first open, kept by events ────────────────
 
 	private nameIndex(): NameIndex | null {
-		if (this.names) return this.names;
+		const rules = this.searched.rules;
+		if (this.names && this.namesRules === rules) return this.names;
 		if (this.namesBuilding) return null;
-		const files = this.app.vault.getMarkdownFiles();
+		// The first time, or a folder left out or searched again since: built from the notes searched.
+		this.names = null;
+		this.namesRules = rules;
+		const files = this.searched.notes();
 		if (!Platform.isMobile) {
 			this.names = new NameIndex(files.map((f) => this.nameItem(f)));
 			return this.names;
@@ -1264,6 +1278,11 @@ export class Search {
 	/** A note appeared or its aliases changed: its name is findable in the same frame. */
 	nameChanged(file: TFile): void {
 		if (file.extension !== "md") return;
+		// Made in a folder left out, or moved into one: its name goes, as its text does.
+		if (this.searched.leftOut(file.path)) {
+			this.nameDeleted(file.path);
+			return;
+		}
 		if (!this.names) {
 			if (this.namesBuilding) this.namesTouched.set(file.path, file);
 			return;

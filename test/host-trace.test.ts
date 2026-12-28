@@ -5,6 +5,7 @@ import { FilterSets } from "../src/filters/sets";
 import { JetHost } from "../src/host";
 import { trace } from "../src/diag/trace";
 import type { Search } from "../src/search";
+import { notesSearched } from "./searched-notes";
 
 const setup = () => {
 	const app = new App();
@@ -13,6 +14,7 @@ const setup = () => {
 	const search = { list: () => {}, warm: () => {}, idle: () => {} } as unknown as Search;
 	const host = new JetHost(
 		app as never,
+		notesSearched(app as never),
 		() => data,
 		() => {
 			saved++;
@@ -21,7 +23,7 @@ const setup = () => {
 		() => search,
 		undefined,
 		undefined,
-		new FilterSets(app as never),
+		new FilterSets(app as never, notesSearched(app as never)),
 	);
 	const popover = (): HTMLElement => {
 		const el = document.createElement("div");

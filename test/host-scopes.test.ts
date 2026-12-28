@@ -10,6 +10,7 @@ import type { Search } from "../src/search";
 import type { Explainer, ExplainRequest } from "../src/explain/explainer";
 import { planOf } from "../src/query/plan";
 import { type ReaderContext, readSearch } from "../src/query/read";
+import { notesSearched } from "./searched-notes";
 
 /** The tokens the box reads, short: a scope piece as `in Name`, a word as typed. */
 const tokensOf = (text: string, ctx: ReaderContext): string[] =>
@@ -68,13 +69,14 @@ const setup = (scopes: Scope[] = [COBALT, STUDIO], explainer?: Explainer) => {
 	} as unknown as Search;
 	const host = new JetHost(
 		app as never,
+		notesSearched(app as never),
 		() => data,
 		() => {},
 		() => false,
 		() => search,
 		undefined,
 		access,
-		new FilterSets(app as never),
+		new FilterSets(app as never, notesSearched(app as never)),
 		explainer,
 	);
 	return { host, app, data, searched, edited, measured, amb, ensured: () => ensured };
@@ -234,6 +236,7 @@ describe("the host's filters", () => {
 		const search = { list: () => {}, warm: () => {}, idle: () => {} } as unknown as Search;
 		const host = new JetHost(
 			app as never,
+			notesSearched(app as never),
 			() => data,
 			() => {},
 			() => false,
