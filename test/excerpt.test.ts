@@ -8,7 +8,7 @@ import {
 	hasPhrase,
 } from "../src/excerpt/excerpt";
 import type { Excerpt } from "../src/excerpt/excerpt";
-import { normalize } from "../src/engine/analyzer";
+import { normalize, tokenize } from "../src/engine/analyzer";
 import { budget } from "./budget";
 
 /** A seeded random generator (mulberry32), so failures repeat. */
@@ -302,6 +302,49 @@ describe("frontmatter, counts and the scan cap", () => {
 	it("counts further hits up to 99", () => {
 		expect(cut("lantern ".repeat(5), ["lantern"]).more).toBe(4);
 		expect(cut("lantern ".repeat(150), ["lantern"]).more).toBe(99);
+	});
+
+	it("counts a Chinese or Japanese word once wherever it appears, however many pairs it is", () => {
+		// A search reads the word as overlapping pairs; the row counts the places, as the preview does.
+		const row = (text: string, word: string): Excerpt | null => {
+			const terms = tokenize(word);
+			return cutExcerpt(text, terms, { exact: terms, whole: true });
+		};
+		for (const word of ["インスタント", "電磁調理器", "全然違う"]) {
+			const once = `朝はいつも${word}で始まる。\nThe second line.`;
+			expect(row(once, word)?.more).toBe(0);
+			const twice = `${word}の話。\nThe second line.\nまた${word}だ。`;
+			expect(row(twice, word)?.more).toBe(1);
+		}
+		// The cap counts places too, not pairs.
+		expect(row("インスタント ".repeat(150), "インスタント")?.more).toBe(99);
+	});
+
+	it("stops reading a run that keeps spelling the word after a thousand hits", () => {
+		// 哈 written 200,000 times is one place for 哈哈, made of a pair at every character: the scan stops
+		// after the first thousand, so a word after the run is not reached.
+		const terms = ["哈哈", "lantern"];
+		const after = (n: number): number | undefined =>
+			cutExcerpt(`${"哈".repeat(n)} lantern`, terms, { exact: terms, whole: true })?.more;
+		expect(after(500)).toBe(1);
+		expect(after(200_000)).toBe(0);
+	});
+
+	it("counts the other places the preview marks", () => {
+		const cases: Array<[string, string]> = [
+			["The lantern and the lanterns, then a lantern again.", "lantern"],
+			["Moonbridge notes: the bridge, the moon, the moonbridge.", "moon bridge"],
+			["东京和大阪。东京的夜晚。大阪的早晨。", "东京 大阪"],
+			["東京大阪の旅。", "東京 大阪"],
+			["データの話。データベース。デー", "データ"],
+		];
+		for (const [text, q] of cases) {
+			const terms = q.split(" ").flatMap(tokenize);
+			const x = cutExcerpt(text, terms, { exact: terms, whole: true });
+			expect(x?.more, `${q} in ${text}`).toBe(findHits(text, terms, { whole: true }).length - 1);
+		}
+		// The row skips the frontmatter: a word there and once in the body is no other place.
+		expect(cutExcerpt("---\ntags: [lantern]\n---\nA lantern here.", ["lantern"], { whole: true })?.more).toBe(0);
 	});
 
 	it("never reads past the scan limit", () => {
