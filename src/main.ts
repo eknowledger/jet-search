@@ -144,8 +144,6 @@ export default class JetSearchPlugin extends Plugin {
 		// Turned off while its data was read: nothing is made.
 		if (this.unloaded) return;
 		this.data = normalizeData(raw);
-		// A new install has nothing to tell: this version counts as seen (written with the next save).
-		if (raw === null || raw === undefined) this.data.whatsNewSeen = this.manifest.version;
 		// A trace starts or ends: the status line, the notice and the settings follow.
 		this.register(trace.onChange(() => this.traceChanged()));
 		// Asked for at the last session: record this start, once.

@@ -156,7 +156,7 @@
 	display: flex;
 }
 
-/* The list's column: the row offering What's new (after an update), then the list that scrolls. */
+/* The list's column: the row offering What's new (after an update or a new install), then the list that scrolls. */
 .jet-lcol {
 	flex: 1;
 	min-width: 0;

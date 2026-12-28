@@ -580,7 +580,7 @@ What Jet reads besides notes. The options show once *Search files* is on.
 | 6 | **Also record the next start** | For a problem that happens while Obsidian starts. It records once, then turns itself off. | Off |
 | 7 | **Why is a note not found?** | *Explain a search* opens Jet on your last search with the explanation showing. |  |
 | 8 | **Version** | Jet's version and build. *What's new* opens [What's new](#whats-new). |  |
-| 9 | **Tell me what's new after an update** | A row at the top of Jet's list after an update, until you open What's new or hide it. Nothing happens at start. | On |
+| 9 | **Tell me what's new after an update** | A row at the top of Jet's list after an update or a new install, until you open What's new or hide it. Nothing happens at start. | On |
 
 ---
 
@@ -733,13 +733,13 @@ The last page of 0.9.0: the changes without a recording, a screenshot or text of
 
 ### After an update
 
-Shift Shift after an update, with nothing typed.
+Shift Shift after an update or a new install, with nothing typed.
 
 ![After an update](media/ref-whats-new-row.webp)
 
 | # | Part | What it does |
 |---|---|---|
-| 1 | **What's new** | The new version and its first changes, above every other row, with nothing typed and while you search. Click it, or ↑ from the first result and Enter, to open What's new. |
+| 1 | **What's new** | The version and its first changes, above every other row, with nothing typed and while you search. Click it, or ↑ from the first result and Enter, to open What's new. |
 | 2 | **Hide** | Hides it until the next update. It also goes once What's new has been opened, from here, the command or the Version card. |
 | 3 | **Still the first result** | The selection starts on the first result, so Enter opens it as always. |
 

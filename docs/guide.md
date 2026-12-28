@@ -802,7 +802,7 @@ The text of every change is part of Jet, read from its changelog when it is buil
 ![What's new: a change across the window, and the map of every release over it](media/whats-new.webp)
 
 ### After an update
-After an update, Jet's list starts with one row above every other row, with nothing typed and while you search: the new version and its first changes. The selection still starts on the first result, so Enter opens it as always; ↑ from the first result reaches the row, and Enter on it opens What's new. A click opens it too, and × hides the row until the next update. The row goes once What's new has been opened, from the row, the command or the Version card. Nothing happens when Obsidian starts.
+After an update or a new install, Jet's list starts with one row above every other row, with nothing typed and while you search: the version and its first changes. The selection still starts on the first result, so Enter opens it as always; ↑ from the first result reaches the row, and Enter on it opens What's new. A click opens it too, and × hides the row until the next update. The row goes once What's new has been opened, from the row, the command or the Version card. Nothing happens when Obsidian starts.
 
 To be left alone after updates, turn off *Tell me what's new after an update* on the Version card, or press *Don't tell me after updates* at the bottom of What's new.
 
