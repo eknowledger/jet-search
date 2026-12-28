@@ -4,9 +4,17 @@
  * every platform, whatever headers the host sends.
  */
 import { requestUrl } from "obsidian";
+import { HttpError, retryAfter } from "../retry";
 
+/** The file's body; an `HttpError` when another status, or no answer, came back. */
 export const download = async (url: string): Promise<ArrayBuffer> => {
-	const r = await requestUrl({ url, method: "GET", throw: false });
-	if (r.status !== 200) throw new Error(`${url}: HTTP ${r.status}`);
+	let r: Awaited<ReturnType<typeof requestUrl>>;
+	try {
+		r = await requestUrl({ url, method: "GET", throw: false });
+	} catch {
+		// Offline, or the connection dropped: no answer.
+		throw new HttpError(url, null);
+	}
+	if (r.status !== 200) throw new HttpError(url, r.status, retryAfter(r.headers ?? {}));
 	return r.arrayBuffer;
 };

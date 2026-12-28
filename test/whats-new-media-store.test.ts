@@ -1,7 +1,8 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
-import { MediaStore, mediaUrl, purgeMedia, type MediaHost } from "../src/whats-new/media-store";
+import { HttpError, TRIES } from "../src/retry";
+import { AT_ONCE, MediaStore, mediaUrl, purgeMedia, type MediaHost } from "../src/whats-new/media-store";
 import type { Media } from "../src/whats-new/notes";
 
 const PINS: Media = { file: "pins.mp4", kind: "rec", w: 560, h: 362, bytes: 6 };
@@ -21,6 +22,8 @@ const host = (files: Record<string, ArrayBuffer | Error> = {}, idb: IDBFactory |
 		ref: "1.0.0",
 		dbName: "jet-search-whats-new-test",
 		kept: vi.fn(),
+		// Asking again comes at once here; the waits asked for are in `waited`.
+		wait: vi.fn(async (ms: number) => void ms),
 	};
 	return h satisfies MediaHost;
 };
@@ -44,7 +47,7 @@ describe("What's new: a release's media", () => {
 		expect(h.get).toHaveBeenCalledWith(mediaUrl("2.0.0", "pins.mp4"));
 	});
 
-	it("downloads every file asked for at once, and has each as a Blob of its kind once it lands", async () => {
+	it("downloads the files asked for, and has each as a Blob of its kind once it lands", async () => {
 		const h = host({ [mediaUrl("1.0.0", "pins.mp4")]: body(6), [mediaUrl("1.0.0", "ranked.webp")]: body(4) });
 		const s = new MediaStore(h);
 		expect(s.state("1.0.0", PINS)).toBe("none");
@@ -173,5 +176,136 @@ describe("What's new: a release's media", () => {
 		b.fetch("1.0.0", [PINS]);
 		expect(await done(b, "1.0.0", PINS)).toBe("failed");
 		expect(again.get).toHaveBeenCalledOnce();
+	});
+
+	describe("when the server is busy", () => {
+		const n = (i: number): Media => ({ file: `f${i}.webp`, kind: "shot", w: 10, h: 10, bytes: 4 });
+		/** A host whose GETs wait until `answer(url)` lets them go, so what is asked at once can be counted. */
+		const held = () => {
+			const open = new Map<string, () => void>();
+			const h = {
+				...host(),
+				get: vi.fn(
+					(url: string) =>
+						new Promise<ArrayBuffer>((r) => open.set(url, () => (open.delete(url), r(body(4))))),
+				),
+			};
+			const asked = () => h.get.mock.calls.map(([u]) => u.split("/").pop());
+			const answer = async (file: string) => {
+				await vi.waitFor(() => expect(open.has(mediaUrl("1.0.0", file))).toBe(true));
+				open.get(mediaUrl("1.0.0", file))?.();
+			};
+			return { h, asked, answer };
+		};
+
+		it("asks again for a file the server was too busy for, a little later each time, and keeps it once it comes", async () => {
+			const url = mediaUrl("1.0.0", "pins.mp4");
+			const h = host();
+			h.get
+				.mockRejectedValueOnce(new HttpError(url, 503, 0))
+				.mockRejectedValueOnce(new HttpError(url, null))
+				.mockResolvedValueOnce(body(6));
+			const s = new MediaStore(h);
+			s.fetch("1.0.0", [PINS]);
+			expect(await done(s, "1.0.0", PINS)).toBe("loaded");
+			expect(h.get).toHaveBeenCalledTimes(3);
+			const [first, second] = h.wait.mock.calls.map(([ms]) => ms);
+			expect(first).toBeGreaterThanOrEqual(500);
+			expect(first).toBeLessThan(1500);
+			expect(second).toBeGreaterThanOrEqual(1000);
+			expect(second).toBeLessThan(3000);
+			expect(h.kept).toHaveBeenCalled();
+		});
+
+		it(`shows it failed only after ${TRIES} tries, and Retry asks again`, async () => {
+			const url = mediaUrl("1.0.0", "pins.mp4");
+			const h = host();
+			h.get.mockRejectedValue(new HttpError(url, 503));
+			const s = new MediaStore(h);
+			const seen: string[] = [];
+			s.onChange((v, m) => seen.push(s.state(v, m)));
+			s.fetch("1.0.0", [PINS]);
+			expect(await done(s, "1.0.0", PINS)).toBe("failed");
+			expect(h.get).toHaveBeenCalledTimes(TRIES);
+			expect(seen).toEqual(["loading", "failed"]);
+			h.get.mockResolvedValueOnce(body(6));
+			s.retry("1.0.0", PINS);
+			expect(await done(s, "1.0.0", PINS)).toBe("loaded");
+		});
+
+		it("does not ask again for a file that is not there", async () => {
+			const url = mediaUrl("1.0.0", "pins.mp4");
+			const h = host();
+			h.get.mockRejectedValue(new HttpError(url, 404));
+			const s = new MediaStore(h);
+			s.fetch("1.0.0", [PINS]);
+			expect(await done(s, "1.0.0", PINS)).toBe("failed");
+			expect(h.get).toHaveBeenCalledOnce();
+			expect(h.wait).not.toHaveBeenCalled();
+		});
+
+		it(`asks for ${AT_ONCE} files at a time, the next one when one has come, in the order asked`, async () => {
+			const { h, asked, answer } = held();
+			const s = new MediaStore(h);
+			const six = [1, 2, 3, 4, 5, 6].map(n);
+			s.fetch("1.0.0", six);
+			await vi.waitFor(() => expect(asked()).toEqual(["f1.webp", "f2.webp", "f3.webp"]));
+			await new Promise((r) => setTimeout(r, 20));
+			expect(asked()).toHaveLength(AT_ONCE);
+			expect(six.map((m) => s.state("1.0.0", m))).toEqual(Array(6).fill("loading"));
+			await answer("f2.webp");
+			await vi.waitFor(() => expect(asked()).toEqual(["f1.webp", "f2.webp", "f3.webp", "f4.webp"]));
+			expect(await done(s, "1.0.0", six[1] as Media)).toBe("loaded");
+		});
+
+		it("lets the files of the page on screen go ahead of those still waiting", async () => {
+			const { h, asked, answer } = held();
+			const s = new MediaStore(h);
+			const six = [1, 2, 3, 4, 5, 6].map(n);
+			s.fetch("1.0.0", six);
+			s.first("1.0.0", [n(6), n(5)]);
+			await answer("f1.webp");
+			await answer("f2.webp");
+			await vi.waitFor(() => expect(asked()).toEqual(["f1.webp", "f2.webp", "f3.webp", "f6.webp", "f5.webp"]));
+		});
+
+		it("shows a file it kept without waiting for a turn", async () => {
+			const idb = new IDBFactory();
+			const first = new MediaStore(host({ [mediaUrl("1.0.0", "pins.mp4")]: body(6) }, idb));
+			first.fetch("1.0.0", [PINS]);
+			await done(first, "1.0.0", PINS);
+			const { h, asked } = held();
+			const s = new MediaStore({ ...h, idb });
+			s.fetch("1.0.0", [1, 2, 3, 4].map(n));
+			await vi.waitFor(() => expect(asked()).toHaveLength(AT_ONCE));
+			s.fetch("1.0.0", [PINS]);
+			expect(await done(s, "1.0.0", PINS)).toBe("loaded");
+		});
+
+		it("starts no file still waiting once its window closes, and asks no more for one waiting to be asked again", async () => {
+			const { h, asked, answer } = held();
+			const s = new MediaStore(h);
+			s.fetch("1.0.0", [1, 2, 3, 4, 5].map(n));
+			await vi.waitFor(() => expect(asked()).toHaveLength(AT_ONCE));
+			s.close();
+			await answer("f1.webp");
+			await new Promise((r) => setTimeout(r, 20));
+			expect(asked()).toHaveLength(AT_ONCE);
+			// One that was on its way when the window closed is still kept.
+			expect(await done(s, "1.0.0", n(1))).toBe("loaded");
+			// One still waiting for its turn was never asked for: the next window asks for it.
+			expect(s.state("1.0.0", n(4))).toBe("none");
+
+			const url = mediaUrl("1.0.0", "pins.mp4");
+			const busy = host();
+			let closeNow = () => {};
+			busy.get.mockRejectedValue(new HttpError(url, 503));
+			busy.wait.mockImplementation(async () => closeNow());
+			const t = new MediaStore(busy);
+			closeNow = () => t.close();
+			t.fetch("1.0.0", [PINS]);
+			expect(await done(t, "1.0.0", PINS)).toBe("failed");
+			expect(busy.get).toHaveBeenCalledOnce();
+		});
 	});
 });

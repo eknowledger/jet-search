@@ -65,6 +65,7 @@ const store = (): MediaStore => {
 		ref: "0.10.0",
 		dbName: "jet-search-whats-new-dialog-test",
 		kept: () => {},
+		wait: async () => {},
 	});
 	s.onChange((v, m) => {
 		if (mine !== run) return;
@@ -171,6 +172,32 @@ describe("What's new: recordings and screenshots", () => {
 		key(pane, "ArrowRight");
 		expect(pane.querySelector("h3")?.textContent).toBe("Files");
 		await vi.waitFor(() => expect(gets).toContain(mediaUrl("0.10.0", "files-on.mp4")));
+	});
+
+	it("downloads the files of the page on screen ahead of the release's others still waiting", async () => {
+		const shot = (file: string): Media => ({ file, kind: "shot", w: 10, h: 10, bytes: 4 });
+		const [a, b, c, d, e] = ["a.webp", "b.webp", "c.webp", "d.webp", "e.webp"].map(shot) as Media[];
+		const many: Release[] = [
+			{
+				version: "0.10.0",
+				date: "2026-12-22",
+				anchor: "0100---2026-12-22",
+				changes: [
+					{ kind: "New", name: "One", sentence: "One.", detail: "", media: [a as Media, b as Media] },
+					{ kind: "New", name: "Two", sentence: "Two.", detail: "", media: [c as Media, d as Media] },
+					{ kind: "New", name: "Three", sentence: "Three.", detail: "", media: [e as Media] },
+				],
+			},
+		];
+		const { pane } = open(many);
+		// Three at a time, in the release's order: the page on screen's are among them.
+		await askedFor(["a.webp", "b.webp", "c.webp"].map((f) => mediaUrl("0.10.0", f)));
+		key(pane, "ArrowRight");
+		key(pane, "ArrowRight");
+		expect(pane.querySelector("h3")?.textContent).toBe("Three");
+		await landOne(0);
+		// The third page's file goes before the second page's last one.
+		await askedFor(["a.webp", "b.webp", "c.webp", "e.webp"].map((f) => mediaUrl("0.10.0", f)));
 	});
 
 	it("marks a change in the map that has a recording or screenshots", () => {

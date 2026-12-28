@@ -47,9 +47,11 @@ const posterOf = (m: Media | undefined): Media | null => {
 	}
 	return p;
 };
-/** A release's files: each recording's poster first, so the still lands before the recording. */
-const mediaOf = (r: Release | undefined): Media[] =>
-	r?.changes.flatMap((c) => c.media ?? []).flatMap((m) => [posterOf(m), m].filter((x): x is Media => !!x)) ?? [];
+/** Files to download: each recording's poster first, so the still lands before the recording. */
+const filesOf = (media: readonly Media[]): Media[] =>
+	media.flatMap((m) => [posterOf(m), m].filter((x): x is Media => !!x));
+/** A release's files, in the order of its changes. */
+const mediaOf = (r: Release | undefined): Media[] => filesOf(r?.changes.flatMap((c) => c.media ?? []) ?? []);
 
 /** "2 recordings and a screenshot": what a page holds, by kind. */
 const belowText = (media: readonly Media[]): string => {
@@ -390,7 +392,10 @@ export class WhatsNewModal extends Modal {
 	/** Show a page; `said` reads the move aloud once. */
 	private show(key: Key, said: boolean): void {
 		this.shown = key;
-		this.fetch(this.at(key).ri);
+		const { ri, r, c } = this.at(key);
+		this.fetch(ri);
+		// The page on screen: its files go ahead of the release's others still waiting.
+		if (r && c?.media) this.media?.first(r.version, filesOf(c.media));
 		// A move redraws the change: what had the keys inside it goes, so the change itself takes them.
 		const had = this.pane.contains(activeDocument.activeElement);
 		this.drawPane();
