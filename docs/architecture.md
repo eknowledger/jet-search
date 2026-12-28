@@ -293,8 +293,9 @@ The order of the list:
 
 * Rows already on screen are the same rows in the same order in the next paint; new rows go below. Excerpts arrive as a second paint of the same rows.
 * The selection is a key (the note's path, or a file's path and page), not a row number, so the row you chose is selected again after a paint.
-* Until you move the selection (keys, the pointer, ⇥ on a file, a pin), every paint puts it on the first result, whichever answer came in first: notes that come in above the files take it. A note or file found comes before what *Try instead* offers (*Create*, *Search everywhere*, a spelling).
-* Once you move it, a later paint keeps the row you chose while it is listed (else the first result), and scrolls it back into view when rows came in above it.
+* Until you move the selection (keys, the pointer, ⇥ on a file, a pin), every paint puts it on the first result, whichever answer came in first: notes that come in above the files take it. A note or file found comes before what *Try instead* offers (*Create*, *Search everywhere*, a spelling); a fix's dimmed rows are not found. *Search with Obsidian Search*, put first for a search only it answers, stays first.
+* Once you move it, a later paint keeps the row you chose while it is listed (else the first result), and keeps it in view as rows and lines come in above it.
+* A move the browser makes up where the pointer already was, as rows slide under it, does not move the selection.
 * After a search's first paint, a file row may sit above the selected row only if it was there already (`keepBelowSelection`), and a row never crosses the *Ranked lower* line at the end. So with a lowered row selected, a late file that is not lowered lands above the line, above the row; the row is then kept in view.
 
 **Stale answers are dropped at several layers.** Each worker skips a query when a newer one is queued. Each client returns `null` unless the reply is for its latest sequence number. `Search` checks that the box still holds the same text after any slow side path (phrase reads, meaning, answers), and the files search drops an answer for an older run. The modal ignores a paint from an older `list()` call, or after it closed. Each guards a different timing; none is the only one.

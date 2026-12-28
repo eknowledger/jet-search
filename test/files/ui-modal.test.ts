@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
-import { type Entry, JetModal, type ModalHost, type OpenAt } from "../../src/modal/jet-modal";
+import { type Entry, firstResult, JetModal, type ModalHost, type OpenAt } from "../../src/modal/jet-modal";
 import { composeResults, fileItem, type FilesLayout } from "../../src/files/ui/layout";
 import { edit } from "../box";
 
@@ -207,6 +207,94 @@ describe("the selection while the notes and the files come in", () => {
 			m.close();
 			document.body.replaceChildren();
 		}
+	});
+
+	/** A pointer move over a row, at a place in the window. */
+	const pointer = (row: string, x: number, y: number): void => {
+		const el = [...document.querySelectorAll(".jet-row")].find(
+			(r) => r.querySelector(".jet-rt")?.textContent === row,
+		);
+		el?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: x, clientY: y }));
+	};
+	/** Files first, the notes later: the window, with the selection where it starts. */
+	const filesFirst = (files = [file("x.pdf"), file("y.pdf")]) => {
+		const h = fakeHost();
+		h.state.notes = [];
+		h.state.files = files;
+		const m = new JetModal(new App() as never, h.host);
+		m.open();
+		edit(m, "invoice");
+		return { h, m };
+	};
+
+	it("a pointer at rest takes nothing when the notes slide rows under it; a real move does", () => {
+		const { h } = filesFirst();
+		pointer("x", 40, 40);
+		expect(selected()).toBe("x");
+		h.state.notes = [note("A"), note("B")];
+		h.draw();
+		// The browser's made-up move where the pointer already was, over the row now under it.
+		pointer("B", 40, 40);
+		expect(selected()).toBe("A");
+		pointer("B", 40, 60);
+		expect(selected()).toBe("B");
+	});
+
+	it("a row you pointed at counts as moved to: it stays selected while the notes come in above it", () => {
+		const { h } = filesFirst();
+		pointer("y", 40, 80);
+		expect(selected()).toBe("y");
+		h.state.notes = [note("A")];
+		h.draw();
+		expect(selected()).toBe("y");
+	});
+
+	it("Page Down counts as moving the selection", () => {
+		const { h, m } = filesFirst([file("x.pdf"), file("y.pdf"), file("z.pdf")]);
+		press(m, "PageDown");
+		const chosen = selected();
+		expect(chosen).not.toBe("x");
+		h.state.notes = [note("A")];
+		h.draw();
+		expect(selected()).toBe(chosen);
+	});
+
+	it("the row you chose is kept in view at every later paint, its place the same or not", () => {
+		const { h, m } = filesFirst();
+		press(m, "ArrowDown");
+		const scrolled: string[] = [];
+		vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+			scrolled.push(this.querySelector(".jet-rt")?.textContent ?? "");
+		});
+		// The same rows again (lines that came in above it change no index).
+		h.draw();
+		expect(selected()).toBe("y");
+		expect(scrolled).toEqual(["y"]);
+	});
+
+	it("the first row is never scrolled to while the selection is not moved", () => {
+		const { h } = filesFirst();
+		const scrolled: string[] = [];
+		vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+			scrolled.push(this.querySelector(".jet-rt")?.textContent ?? "");
+		});
+		h.state.notes = [note("A")];
+		h.draw();
+		h.draw();
+		expect(selected()).toBe("A");
+		expect(scrolled).toEqual([]);
+	});
+
+	it("a fix's dimmed rows are not found: Create stays the first result above them", () => {
+		const dim = { ...note("Meeting"), dim: true };
+		const entries: Entry[] = [
+			...noNotes("meeting"),
+			{ type: "header", label: "With the fix — status: done", count: 1 },
+			dim,
+		];
+		expect(entries[firstResult(entries)]?.type).toBe("create");
+		// The search with Obsidian's Search, put first for a search only it answers, stays first: ↵ hands it over.
+		expect(firstResult([{ type: "core", query: "task:review" }, note("A")])).toBe(0);
 	});
 
 	it("with nothing found anywhere, Create note is selected", () => {

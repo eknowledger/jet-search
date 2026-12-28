@@ -145,6 +145,51 @@ describe("sort", () => {
 	});
 });
 
+describe("sort, with the selection not moved", () => {
+	afterEach(() => document.body.replaceChildren());
+
+	const rig = (again: boolean) => {
+		const host: ModalHost = {
+			placeholder: "",
+			list: (_t, paint) => paint(LIST),
+			open: () => {},
+			hints: () => [],
+			closed: () => {},
+			previewOn: () => false,
+			setPreviewOn: () => {},
+			...(again
+				? {
+						pins: {
+							view: () => null,
+							rankedIn: () => true,
+							asksAgain: () => true,
+							quick: () => [],
+						} as unknown as PinsHost,
+					}
+				: {}),
+		};
+		const m = new JetModal(new App() as never, host);
+		m.open();
+		edit(m, "x");
+		return m;
+	};
+	const selected = (): string | null | undefined =>
+		document.querySelector(".jet-row.is-selected .jet-rt")?.textContent;
+	const pick = (title: string): void => {
+		document.querySelector<HTMLElement>(".jet-sort")?.click();
+		const menu = (Menu as unknown as { last: { items: Array<{ title: string; click: () => void }> } }).last;
+		menu.items.find((i) => i.title === title)?.click();
+	};
+
+	for (const again of [false, true])
+		it(`selects the first result of the new order (${again ? "asked again" : "sorted where it is"})`, () => {
+			rig(again);
+			expect(selected()).toBe("Beta");
+			pick("Title: A → Z");
+			expect(selected()).toBe("Alpha");
+		});
+});
+
 describe("sort, with only an unfinished filter in the box", () => {
 	afterEach(() => document.body.replaceChildren());
 

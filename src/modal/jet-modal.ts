@@ -567,9 +567,8 @@ export class JetModal extends Modal {
 	private readonly explainPane: ExplainPane | null = null;
 	/** The quick actions on the row under the pointer: made at the first move over a row; null: none here. */
 	private bar: QuickBar | null | undefined;
-	/** Where the pointer last moved over the list, and where it was when a pin reordered the list. */
+	/** Where the pointer last moved over the list. */
 	private pointerAt: { x: number; y: number } | null = null;
-	private pointerHeld: { x: number; y: number } | null = null;
 	/** Help for the search syntax in the same place, and the tip at the caret; null when the host has none. */
 	private readonly help: HelpControl | null = null;
 	/** The text, scope and filters the last list was asked for: what an explanation explains. */
@@ -905,11 +904,10 @@ export class JetModal extends Modal {
 			this.choose(e.metaKey || e.ctrlKey ? "other" : "default");
 		});
 		this.listEl.addEventListener("mousemove", (e) => {
-			// After a pin reorders the list, a move the browser makes up where the pointer already was (the
-			// rows moved under it) keeps the selection on the pinned note.
-			const held = this.pointerHeld;
-			if (held && e.clientX === held.x && e.clientY === held.y) return;
-			this.pointerHeld = null;
+			// A move the browser makes up where the pointer already was, as rows slide under it (an answer that
+			// came in above them, a pin that reordered the list), is not you moving the selection.
+			const at = this.pointerAt;
+			if (at && e.clientX === at.x && e.clientY === at.y) return;
 			this.pointerAt = { x: e.clientX, y: e.clientY };
 			const row = (e.target as HTMLElement).closest<HTMLElement>(".jet-row");
 			if (row && Number(row.dataset.index) !== this.selected) {
@@ -1191,12 +1189,11 @@ export class JetModal extends Modal {
 		// it, the row you chose stays selected while it is listed; else the first result.
 		let sel = this.moved && this.selectedKey ? entries.findIndex((e) => keyOf(e) === this.selectedKey) : -1;
 		if (sel < 0) sel = firstResult(entries);
-		const at = this.selected;
 		this.render();
 		if (this.wnSelected) return;
-		// The row you chose, moved by rows that came in above it (or gone, the first result instead), is kept in
-		// view. The first result needs no scroll: a new search starts at the top.
-		this.select(sel, later && this.moved && sel !== at);
+		// The row you chose (or, gone, the first result) is kept in view as rows and lines come in above it. The
+		// first result needs no scroll: a new search starts at the top.
+		this.select(sel, later && this.moved);
 		// ↵ waits for a row of the search that holds the piece it finished; another search lets it go.
 		const open = this.openOnPaint;
 		if (open && ((open.seq >= 0 && open.seq !== this.listSeq) || Date.now() > open.until)) this.openOnPaint = null;
@@ -1233,7 +1230,8 @@ export class JetModal extends Modal {
 			this.refresh();
 			return;
 		}
-		// Pins in Best match only keep other results in another order: ask again, the same row selected.
+		// Pins in Best match only keep other results in another order: ask again, the row you chose kept selected
+		// (with the selection not moved, the first result of the new order).
 		if (!nothingTyped(this.ranText, this.ranFilters) && this.host.pins?.asksAgain(was, k)) {
 			this.refresh(true);
 			return;
@@ -3299,7 +3297,6 @@ export class JetModal extends Modal {
 		const e = this.entries.find((x) => x.type === "item" && x.path === path);
 		if (e) this.selectedKey = keyOf(e);
 		this.moved = true;
-		this.pointerHeld = this.pointerAt;
 		// The order changed on purpose: no file is held below the selection.
 		this.paintedSeq = -1;
 		// A search's rows are grouped again; the recents (nothing to search for) are listed again (their Pinned section).
@@ -3459,16 +3456,22 @@ export const keyOf = (e: Entry): string | null =>
 							? `m:${e.group}`
 							: null;
 
-/** What Try instead offers when the notes hold none of the words: a new note, the search everywhere, a spelling. */
+/**
+ * What Try instead offers when the notes hold none of the words: a new note, the search everywhere, a spelling.
+ * (The search with Obsidian's Search is not one: put first for a search only it answers, ↵ hands it over.)
+ */
 const offered = (e: Entry): boolean =>
 	e.type === "create" || e.type === "widen" || (e.type === "search" && e.spelling === true);
 
-/** The first result: the first row that can be selected, a note or file found before anything Try instead offers. */
+/**
+ * The first result: the first row that can be selected, a note or file found before anything Try instead offers
+ * (a fix's dimmed rows, which the fix would find, are not found).
+ */
 export const firstResult = (entries: readonly Entry[]): number => {
 	const i = entries.findIndex(selectable);
 	const e = entries[i];
 	if (!e || !offered(e)) return i;
-	const found = entries.findIndex((x) => x.type === "item");
+	const found = entries.findIndex((x) => x.type === "item" && !x.dim);
 	return found >= 0 ? found : i;
 };
 
