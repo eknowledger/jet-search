@@ -460,7 +460,8 @@ with the command *Review skipped files* while Files is on.
 
 ### Titles first
 For a name-like search, notes named so come first (*Titles*), then the notes that mention it (*In text*).
-The list stays put as more results arrive: the selected row does not jump.
+While more results arrive, the selection stays on the first result until you move it, a note or file found
+before *Create*. Once you move it, the row you chose stays selected and in view.
 
 ![Titles first](media/grouping.webp)
 

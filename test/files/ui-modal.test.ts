@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, Menu, type Scope } from "obsidian";
-import { type Entry, JetModal, type ModalHost, type OpenAt } from "../../src/modal/jet-modal";
+import { type Entry, firstResult, JetModal, type ModalHost, type OpenAt } from "../../src/modal/jet-modal";
 import { composeResults, fileItem, type FilesLayout } from "../../src/files/ui/layout";
 import { edit } from "../box";
 
@@ -37,6 +37,8 @@ const fakeHost = () => {
 	const state = {
 		notes: [note("A"), note("B"), note("C")] as Entry[],
 		files: null as ReturnType<typeof file>[] | null,
+		/** What nothing typed lists (the recent searches). */
+		recents: [] as Entry[],
 	};
 	const draw = () =>
 		painter?.(composeResults({ notes: state.notes, files: state.files, layout, phase: "ready", filesOnly: false }));
@@ -45,7 +47,7 @@ const fakeHost = () => {
 		list: (t, paint) => {
 			painter = paint;
 			if (t) draw();
-			else paint([]);
+			else paint(state.recents);
 		},
 		open: (p, _how, at) => opened.push([p, at]),
 		hints: (_t, st) =>
@@ -73,6 +75,238 @@ const fakeHost = () => {
 const typed = (m: JetModal, text: string) => {
 	edit(m, text);
 };
+
+/** The notes' answer when they hold none of the words: what Try instead offers. */
+const noNotes = (t: string): Entry[] => [
+	{ type: "notice", title: `No results for “${t}”` },
+	{ type: "header", label: "Try instead", plain: true },
+	{ type: "create", text: t, detail: "A new note with this name" },
+];
+
+describe("the selection while the notes and the files come in", () => {
+	afterEach(() => {
+		document.body.replaceChildren();
+		vi.restoreAllMocks();
+	});
+
+	/** The search reached as typed key by key, pasted at once, or recalled from the recent searches. */
+	const ways: Array<[string, (m: JetModal, h: ReturnType<typeof fakeHost>, t: string) => void]> = [
+		["typed", (m, _h, t) => [...t].forEach((_, i) => edit(m, t.slice(0, i + 1)))],
+		["pasted", (m, _h, t) => edit(m, t)],
+		[
+			"recalled",
+			(m, h, t) => {
+				h.state.recents = [{ type: "search", query: t }];
+				// Typed and cleared: nothing typed lists the recent searches.
+				edit(m, "x");
+				edit(m, "");
+				press(m, "ArrowDown");
+				press(m, "Enter");
+				expect(m.box.text).toBe(t);
+			},
+		],
+	];
+
+	for (const [how, search] of ways)
+		it(`is on the first row until you move it: notes that come in above the files take it (${how})`, () => {
+			const h = fakeHost();
+			h.state.notes = [];
+			h.state.files = [file("x.pdf"), file("y.pdf")];
+			const m = new JetModal(new App() as never, h.host);
+			m.open();
+			search(m, h, "invoice");
+			expect(selected()).toBe("x");
+			h.state.notes = [note("A"), note("B")];
+			h.draw();
+			expect(rows()).toEqual(["LINE", "A", "B", "jet-h", "x", "y"]);
+			expect(selected()).toBe("A");
+			// ↵ opens the row shown selected.
+			press(m, "Enter");
+			expect(h.opened).toEqual([["A.md", undefined]]);
+		});
+
+	it("is on the first row in one list too, whichever answer came first", () => {
+		const h = fakeHost();
+		h.state.notes = [];
+		h.state.files = [file("x.pdf"), file("y.pdf")];
+		h.host.files?.setLayout("list");
+		const m = new JetModal(new App() as never, h.host);
+		m.open();
+		edit(m, "invoice");
+		expect(selected()).toBe("x");
+		h.state.notes = [note("A"), note("B")];
+		h.draw();
+		const first = rows().find((r) => r !== "LINE" && !r.startsWith("jet-h"));
+		expect(selected()).toBe(first);
+	});
+
+	it("once moved, stays on the row you chose while the notes come in above it, kept in view", () => {
+		const h = fakeHost();
+		h.state.notes = [];
+		h.state.files = [file("x.pdf"), file("y.pdf")];
+		const m = new JetModal(new App() as never, h.host);
+		m.open();
+		edit(m, "invoice");
+		press(m, "ArrowDown");
+		expect(selected()).toBe("y");
+		const scrolled: string[] = [];
+		vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+			scrolled.push(this.querySelector(".jet-rt")?.textContent ?? "");
+		});
+		h.state.notes = [note("A"), note("B")];
+		h.draw();
+		expect(selected()).toBe("y");
+		expect(scrolled).toEqual(["y"]);
+		press(m, "Enter");
+		expect(h.opened).toEqual([["y.pdf", { page: 3 }]]);
+	});
+
+	it("once moved, goes back to the first row when the row chosen is no longer listed", () => {
+		const h = fakeHost();
+		h.state.notes = [];
+		h.state.files = [file("x.pdf"), file("y.pdf")];
+		const m = new JetModal(new App() as never, h.host);
+		m.open();
+		edit(m, "invoice");
+		press(m, "ArrowDown");
+		expect(selected()).toBe("y");
+		h.state.notes = [note("A")];
+		h.state.files = [file("x.pdf")];
+		h.draw();
+		expect(selected()).toBe("A");
+	});
+
+	it("stays on a file whose pages ⇥ showed while the notes come in above it", () => {
+		const h = fakeHost();
+		h.state.notes = [];
+		h.state.files = [file("x.pdf")];
+		const m = new JetModal(new App() as never, h.host);
+		m.open();
+		edit(m, "invoice");
+		expect(selected()).toBe("x");
+		press(m, "Tab");
+		h.state.notes = [note("A")];
+		h.draw();
+		expect(selected()).toBe("x");
+	});
+
+	it("a word only files hold selects the first file, not Create note, whichever answer came first", () => {
+		for (const filesFirst of [true, false]) {
+			const h = fakeHost();
+			h.state.notes = filesFirst ? [] : noNotes("invoice");
+			h.state.files = filesFirst ? [file("x.pdf"), file("y.pdf")] : null;
+			const m = new JetModal(new App() as never, h.host);
+			m.open();
+			edit(m, "invoice");
+			if (filesFirst) h.state.notes = noNotes("invoice");
+			else h.state.files = [file("x.pdf"), file("y.pdf")];
+			h.draw();
+			expect(selected()).toBe("x");
+			press(m, "Enter");
+			expect(h.opened).toEqual([["x.pdf", { page: 3 }]]);
+			m.close();
+			document.body.replaceChildren();
+		}
+	});
+
+	/** A pointer move over a row, at a place in the window. */
+	const pointer = (row: string, x: number, y: number): void => {
+		const el = [...document.querySelectorAll(".jet-row")].find(
+			(r) => r.querySelector(".jet-rt")?.textContent === row,
+		);
+		el?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: x, clientY: y }));
+	};
+	/** Files first, the notes later: the window, with the selection where it starts. */
+	const filesFirst = (files = [file("x.pdf"), file("y.pdf")]) => {
+		const h = fakeHost();
+		h.state.notes = [];
+		h.state.files = files;
+		const m = new JetModal(new App() as never, h.host);
+		m.open();
+		edit(m, "invoice");
+		return { h, m };
+	};
+
+	it("a pointer at rest takes nothing when the notes slide rows under it; a real move does", () => {
+		const { h } = filesFirst();
+		pointer("x", 40, 40);
+		expect(selected()).toBe("x");
+		h.state.notes = [note("A"), note("B")];
+		h.draw();
+		// The browser's made-up move where the pointer already was, over the row now under it.
+		pointer("B", 40, 40);
+		expect(selected()).toBe("A");
+		pointer("B", 40, 60);
+		expect(selected()).toBe("B");
+	});
+
+	it("a row you pointed at counts as moved to: it stays selected while the notes come in above it", () => {
+		const { h } = filesFirst();
+		pointer("y", 40, 80);
+		expect(selected()).toBe("y");
+		h.state.notes = [note("A")];
+		h.draw();
+		expect(selected()).toBe("y");
+	});
+
+	it("Page Down counts as moving the selection", () => {
+		const { h, m } = filesFirst([file("x.pdf"), file("y.pdf"), file("z.pdf")]);
+		press(m, "PageDown");
+		const chosen = selected();
+		expect(chosen).not.toBe("x");
+		h.state.notes = [note("A")];
+		h.draw();
+		expect(selected()).toBe(chosen);
+	});
+
+	it("the row you chose is kept in view at every later paint, its place the same or not", () => {
+		const { h, m } = filesFirst();
+		press(m, "ArrowDown");
+		const scrolled: string[] = [];
+		vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+			scrolled.push(this.querySelector(".jet-rt")?.textContent ?? "");
+		});
+		// The same rows again (lines that came in above it change no index).
+		h.draw();
+		expect(selected()).toBe("y");
+		expect(scrolled).toEqual(["y"]);
+	});
+
+	it("the first row is never scrolled to while the selection is not moved", () => {
+		const { h } = filesFirst();
+		const scrolled: string[] = [];
+		vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+			scrolled.push(this.querySelector(".jet-rt")?.textContent ?? "");
+		});
+		h.state.notes = [note("A")];
+		h.draw();
+		h.draw();
+		expect(selected()).toBe("A");
+		expect(scrolled).toEqual([]);
+	});
+
+	it("a fix's dimmed rows are not found: Create stays the first result above them", () => {
+		const dim = { ...note("Meeting"), dim: true };
+		const entries: Entry[] = [
+			...noNotes("meeting"),
+			{ type: "header", label: "With the fix — status: done", count: 1 },
+			dim,
+		];
+		expect(entries[firstResult(entries)]?.type).toBe("create");
+		// The search with Obsidian's Search, put first for a search only it answers, stays first: ↵ hands it over.
+		expect(firstResult([{ type: "core", query: "task:review" }, note("A")])).toBe(0);
+	});
+
+	it("with nothing found anywhere, Create note is selected", () => {
+		const h = fakeHost();
+		h.state.notes = noNotes("invoice");
+		h.state.files = [];
+		const m = new JetModal(new App() as never, h.host);
+		m.open();
+		edit(m, "invoice");
+		expect(document.querySelector(".jet-row.is-selected")?.textContent).toContain("invoice");
+	});
+});
 
 describe("Files in the window", () => {
 	afterEach(() => document.body.replaceChildren());
