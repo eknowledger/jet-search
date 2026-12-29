@@ -171,6 +171,30 @@ describe("words typed in a scope that holds no note", () => {
 	});
 });
 
+describe("a search's last paint in a scope that holds no note", () => {
+	const paints = async (filters: Filter[], meaning?: { on: boolean; offered: boolean }) => {
+		const { s } = setup();
+		const got: { entries: Entry[]; more?: boolean }[] = [];
+		s.list("pace", (entries, _st, more) => got.push({ entries, more }), "wood", filters, meaning);
+		await settle();
+		return got;
+	};
+
+	it("Title only: the names finding nothing say more is coming, and the notice that the scope is empty ends it", async () => {
+		const got = await paints([{ kind: "title" }]);
+		expect(got.length).toBeGreaterThan(1);
+		expect(got.slice(0, -1).every((p) => p.more)).toBe(true);
+		expect(got.at(-1)?.more).toBeFalsy();
+		expect(noticeOf(got.at(-1)?.entries ?? [])).toBeDefined();
+	});
+
+	it("by meaning: the notice that the scope is empty is its answer", async () => {
+		const got = await paints([], { on: true, offered: false });
+		expect(got.at(-1)?.more).toBeFalsy();
+		expect(noticeOf(got.at(-1)?.entries ?? [])).toBeDefined();
+	});
+});
+
 describe("other ways of searching in a scope that holds no note", () => {
 	const calm = {
 		type: "notice",

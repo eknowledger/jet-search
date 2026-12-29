@@ -111,6 +111,161 @@ describe("the notes' first paint and the files", () => {
 		expect(paints.every((p) => hasFilesCue(p.e))).toBe(true);
 	});
 
+	it("the names finding nothing yet is not the notes' answer: the files wait for their rows, and come below them", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		const s = session(fakeApi({ warm: true, answer: () => later(c, 3, reply(["x.pdf"])) }), c);
+		s.run(
+			"tax",
+			[],
+			undefined,
+			(e) => paints.push(e),
+			(p) => {
+				// The names find nothing (the full text is on its way), then the full text finds a note.
+				p([], "Searching…", true);
+				c.set(() => p(NOTES), 20);
+			},
+		);
+		// Not drawn at once: the first paint waits for the notes' rows as it waits for the files.
+		expect(paints).toEqual([]);
+		await c.to(10);
+		// Drawn after the wait, the line searching: no file is drawn where the notes will come.
+		expect(paints.length).toBeGreaterThan(0);
+		expect(paints.every((e) => !e.some((x) => x.type === "item"))).toBe(true);
+		expect(paints.at(-1)?.[0]).toMatchObject({ type: "files", line: { text: "searching…" } });
+		await c.to(20);
+		const last = paints.at(-1) ?? [];
+		const first = last.find((x) => x.type === "item");
+		expect(first).toMatchObject({ path: "A.md" });
+		expect(last.some((x) => x.type === "item" && x.path === "x.pdf")).toBe(true);
+		expect(last[0]).toMatchObject({ line: { n: "1 found", text: "below the notes" } });
+	});
+
+	it("the names finding nothing, the full text in within 6 ms: one paint, its rows first, never an empty list", async () => {
+		const c = clock();
+		const paints: Array<{ at: number; e: Entry[] }> = [];
+		const s = session(fakeApi({ warm: true, answer: () => later(c, 20, reply(["x.pdf"])) }), c);
+		s.run(
+			"tax",
+			[],
+			undefined,
+			(e) => paints.push({ at: c.now(), e }),
+			(p) => {
+				p([], "Searching…", true);
+				c.set(() => p(NOTES), 4);
+			},
+		);
+		await c.to(4);
+		expect(paints).toEqual([]);
+		await c.to(JOIN_MS);
+		expect(paints.map((p) => p.at)).toEqual([JOIN_MS]);
+		expect(paints[0]?.e.find((x) => x.type === "item")).toMatchObject({ path: "A.md" });
+		expect(paints[0]?.e.some((x) => x.type === "item" && x.path === "x.pdf")).toBe(false);
+		await c.to(20);
+		expect(paints.length).toBe(2);
+		expect(paints[1]?.e.find((x) => x.type === "item")).toMatchObject({ path: "A.md" });
+		expect(paints[1]?.e.some((x) => x.type === "item" && x.path === "x.pdf")).toBe(true);
+	});
+
+	it("the files in within the wait, the notes' rows after them: one paint as the rows come, the notes first", async () => {
+		const c = clock();
+		const paints: Array<{ at: number; e: Entry[] }> = [];
+		const s = session(fakeApi({ warm: true, answer: () => later(c, 3, reply(["x.pdf"])) }), c);
+		s.run(
+			"tax",
+			[],
+			undefined,
+			(e) => paints.push({ at: c.now(), e }),
+			(p) => {
+				p([], "Searching…", true);
+				c.set(() => p(NOTES), 4);
+			},
+		);
+		await c.to(3);
+		expect(paints).toEqual([]);
+		await c.to(JOIN_MS);
+		expect(paints.map((p) => p.at)).toEqual([4]);
+		const items = (paints[0]?.e ?? []).filter((x) => x.type === "item").map((x) => x.path);
+		expect(items).toEqual(["A.md", "x.pdf"]);
+	});
+
+	it("searching by meaning: its empty header is not the notes' answer either", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		const s = session(fakeApi({ warm: false, answer: () => later(c, 3, reply(["x.pdf"])) }), c);
+		s.run(
+			"tax",
+			[],
+			undefined,
+			(e) => paints.push(e),
+			(p) => {
+				p([{ type: "header", label: "By meaning", count: 0, mode: "meaning" }], "Searching by meaning…", true);
+				c.set(() => p(NOTES), 20);
+			},
+		);
+		await c.to(10);
+		expect(paints.every((e) => !e.some((x) => x.type === "item"))).toBe(true);
+		await c.to(20);
+		expect((paints.at(-1) ?? []).find((x) => x.type === "item")).toMatchObject({ path: "A.md" });
+	});
+
+	it("Title only: no name found is the notes' whole answer, and the files come at once", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		// The file's name holds the word (page 0).
+		const named = reply(["x.pdf"]);
+		const hit = named.hits[0];
+		if (hit) hit.units = [{ n: 0, score: 1 }];
+		const s = session(fakeApi({ warm: false, answer: () => later(c, 3, named) }), c);
+		s.run(
+			"tax",
+			[{ kind: "title" }],
+			undefined,
+			(e) => paints.push(e),
+			(p) => p([]),
+		);
+		await c.to(3);
+		expect(paints.at(-1)?.some((x) => x.type === "item" && x.path === "x.pdf")).toBe(true);
+	});
+
+	it("a notes search that says nothing matches lets the files in", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		const s = session(fakeApi({ warm: false, answer: () => later(c, 3, reply(["x.pdf"])) }), c);
+		s.run(
+			"tax",
+			[],
+			undefined,
+			(e) => paints.push(e),
+			(p) => {
+				p([], "Searching…", true);
+				c.set(() => p([{ type: "notice", title: "No notes match" }]), 5);
+			},
+		);
+		await c.to(5);
+		expect(paints.at(-1)?.some((x) => x.type === "item" && x.path === "x.pdf")).toBe(true);
+	});
+
+	it("a notes search that could not run, its status saying so, lets the files in: it is its answer", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		const s = session(fakeApi({ warm: false, answer: () => later(c, 3, reply(["x.pdf"])) }), c);
+		s.run(
+			"tax",
+			[],
+			undefined,
+			(e) => paints.push(e),
+			(p) => {
+				p([], "Searching…", true);
+				c.set(() => p([], "Full text unavailable (see console)"), 5);
+			},
+		);
+		await c.to(4);
+		expect(paints.every((e) => !e.some((x) => x.type === "item"))).toBe(true);
+		await c.to(5);
+		expect(paints.at(-1)?.some((x) => x.type === "item" && x.path === "x.pdf")).toBe(true);
+	});
+
 	it("a cold worker never holds the notes", async () => {
 		const c = clock();
 		const paints: Entry[][] = [];
@@ -329,6 +484,96 @@ describe("either-or chips and the files", () => {
 		);
 		expect(mixed.files).toBe(true);
 		expect(mixed.keep("a.pdf", null)).toBe(true);
+	});
+});
+
+describe("a refresh of the files while the notes are still searching", () => {
+	/** The names find nothing and say more is coming; the full text finds A.md `ms` later. */
+	const slowNotes =
+		(c: ReturnType<typeof clock>, ms: number, calls: number[]) =>
+		(p: (e: Entry[], st?: string, more?: boolean) => void) => {
+			calls.push(c.now());
+			p([], "Searching…", true);
+			c.set(() => p(NOTES), ms);
+		};
+	const fileFirst = (paints: Entry[][]) =>
+		paints.findIndex((e) => e.some((x) => x.type === "item" && x.path === "x.pdf"));
+	const notesFirst = (paints: Entry[][]) =>
+		paints.findIndex((e) => e.some((x) => x.type === "item" && x.path === "A.md"));
+
+	it("keeps the files waiting for the notes: a refresh soon after does not count them as answered", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		const calls: number[] = [];
+		const s = session(fakeApi({ warm: false, answer: () => later(c, 3, reply(["x.pdf"])) }), c);
+		s.run("tax", [], undefined, (e) => paints.push(e), slowNotes(c, 20, calls));
+		await c.to(10);
+		s.refresh();
+		await c.to(60);
+		expect(calls).toEqual([0, 10]);
+		expect(notesFirst(paints)).toBeGreaterThanOrEqual(0);
+		expect(fileFirst(paints)).toBeGreaterThanOrEqual(notesFirst(paints));
+		const last = paints.at(-1) ?? [];
+		expect(last.find((x) => x.type === "item")).toMatchObject({ path: "A.md" });
+	});
+
+	it("a refresh after a second, the notes still searching, searches them again, and their answer is drawn", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		const calls: number[] = [];
+		const s = session(fakeApi({ warm: false, answer: () => later(c, 3, reply(["x.pdf"])) }), c);
+		s.run("tax", [], undefined, (e) => paints.push(e), slowNotes(c, 1500, calls));
+		await c.to(1100);
+		s.refresh();
+		// The first search's answer (at 1500) paints an old run; the one searched again answers at 2600.
+		await c.to(3000);
+		expect(calls).toEqual([0, 1100]);
+		expect(notesFirst(paints)).toBeGreaterThanOrEqual(0);
+		expect(fileFirst(paints)).toBeGreaterThanOrEqual(notesFirst(paints));
+		expect((paints.at(-1) ?? []).find((x) => x.type === "item")).toMatchObject({ path: "A.md" });
+	});
+
+	it("a refresh soon after the notes answered keeps them drawn while they are searched again", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		const calls: number[] = [];
+		// The first search answers at 20 ms; searched again by the refresh, the notes take 2 s.
+		const notes = (p: (e: Entry[], st?: string, more?: boolean) => void) => {
+			calls.push(c.now());
+			p([], "Searching…", true);
+			c.set(() => p(NOTES), calls.length === 1 ? 20 : 2000);
+		};
+		const s = session(fakeApi({ warm: false, answer: () => later(c, 3, reply(["x.pdf"])) }), c);
+		s.run("tax", [], undefined, (e) => paints.push(e), notes);
+		await c.to(100);
+		const answered = paints.length;
+		expect((paints.at(-1) ?? []).find((x) => x.type === "item")).toMatchObject({ path: "A.md" });
+		s.refresh();
+		await c.to(200);
+		// A second refresh (held back to 1.5 s after the first) lands while the notes are searched again.
+		s.refresh();
+		await c.to(1700);
+		expect(calls).toEqual([0, 100]);
+		await c.to(3000);
+		// From the notes' answer on, A.md is first in every paint: the files never come above it.
+		for (const e of paints.slice(answered - 1))
+			expect(e.find((x) => x.type === "item")).toMatchObject({ path: "A.md" });
+		expect((paints.at(-1) ?? []).some((x) => x.type === "item" && x.path === "x.pdf")).toBe(true);
+	});
+
+	it("a refresh after the notes answered draws them again, the files under them, without searching them", async () => {
+		const c = clock();
+		const paints: Entry[][] = [];
+		const calls: number[] = [];
+		const s = session(fakeApi({ warm: false, answer: () => later(c, 3, reply(["x.pdf"])) }), c);
+		s.run("tax", [], undefined, (e) => paints.push(e), slowNotes(c, 20, calls));
+		await c.to(1100);
+		s.refresh();
+		await c.to(1200);
+		expect(calls).toEqual([0]);
+		const last = paints.at(-1) ?? [];
+		expect(last.find((x) => x.type === "item")).toMatchObject({ path: "A.md" });
+		expect(last.some((x) => x.type === "item" && x.path === "x.pdf")).toBe(true);
 	});
 });
 

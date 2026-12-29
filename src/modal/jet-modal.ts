@@ -180,6 +180,12 @@ export type Entry =
 	 * many of them were deleted meanwhile (said after the names). */
 	| { type: "join-empty"; names: string[]; gone?: number };
 
+/**
+ * Draws a search's list. `status` says what is still at work, or what went wrong; `more` is true when this paint is
+ * not the search's answer yet: the rest of it follows (the names drawn while the full text is searched).
+ */
+export type Paint = (entries: Entry[], status?: string, more?: boolean) => void;
+
 /** A file row's own facts (pure data the layout and the preview draw from). */
 export type FileInfo = {
 	kind: Kind;
@@ -321,7 +327,7 @@ export type ModalHost = {
 	 */
 	list(
 		text: string,
-		paint: (entries: Entry[], status?: string) => void,
+		paint: Paint,
 		scope?: Where,
 		filters?: readonly Filter[],
 		meaning?: { on: boolean; offered: boolean; both?: boolean },

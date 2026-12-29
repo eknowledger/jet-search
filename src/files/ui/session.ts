@@ -1,12 +1,13 @@
 /**
  * One search with Files on: the files index is asked at the same time as the notes, and the two are
- * drawn together. The notes' first paint may wait up to 6 ms for the files answer so it can join, never
- * longer and never for a cold worker; after that, files only ever join below what is drawn (the window
- * keeps them below the selection). Answers for an older search are dropped.
+ * drawn together. The notes' first paint may wait up to 6 ms for the files answer so it can join (and, with no
+ * row yet, for the notes' first rows), never longer and never for a cold worker; after that, files only ever join below what is drawn (the window
+ * keeps them below the selection). The files never come before the notes' answer: a paint with no row
+ * while the notes are still searching is not one. Answers for an older search are dropped.
  */
 import { parseQuery, slotCount, withEither } from "../../engine/query";
 import { hasWords, narrows } from "../../filters/either";
-import type { Entry, Sort } from "../../modal/jet-modal";
+import type { Entry, Paint, Sort } from "../../modal/jet-modal";
 import { byGroup, NORMAL, rankedIn, type Ranks, type RanksApply } from "../../pins/ranks";
 import { choiceFilters, choiceWords, FILTERED_LIST, type Filter, whenSpan } from "../../filters/filter";
 import { type Where, whereAll } from "../../scopes/where";
@@ -26,8 +27,6 @@ const LINE_ROWS = 12;
 export const REFRESH_MS = 1500;
 /** The notes drawn are reused by a refresh once they have been still this long (their search is over). */
 const NOTES_SETTLED_MS = 1000;
-
-export type Paint = (entries: Entry[], status?: string) => void;
 
 export type SessionDeps = {
 	api: FilesApi;
@@ -170,8 +169,18 @@ export class FilesSearch {
 	private rows: { seq: number; rows: FileItem[]; total: number } | null = null;
 	/** The last run's lines (excerpts): a refresh shows them until its own come, so no line blinks out. */
 	private lines = new Map<string, FileUnit>();
-	/** The notes last drawn, and when: a refresh draws them again instead of searching the notes again. */
-	private notesLast: { seq: number; entries: Entry[]; status: string; at: number } | null = null;
+	/**
+	 * The notes last drawn, and when: a refresh draws them again instead of searching the notes again, once their
+	 * search is over (`more` false). `answered`: whether the files were let in by then.
+	 */
+	private notesLast: {
+		seq: number;
+		entries: Entry[];
+		status: string;
+		more: boolean;
+		answered: boolean;
+		at: number;
+	} | null = null;
 	/** What was drawn last: a refresh that would draw the same draws nothing. */
 	private drawnLast: { entries: Entry[]; status: string } | null = null;
 	private refreshAt = -Infinity;
@@ -293,7 +302,8 @@ export class FilesSearch {
 			this.lines = new Map();
 			this.drawnLast = null;
 		}
-		const prevNotes = live ? this.notesLast : null;
+		// The notes of the run this refreshes, not of an earlier search.
+		const prevNotes = live && this.notesLast?.seq === this.last?.seq ? this.notesLast : null;
 		this.last = { seq, text, filters, scope, paint, notes, order, ...(meaning === false ? { meaning } : {}) };
 		const now = this.d.now();
 		const w = wantsOf(filters, this.d.scopeFolders(scope), now, whereAll(scope), this.d.weekStart(), (ids) =>
@@ -321,8 +331,17 @@ export class FilesSearch {
 			if (!notesView && !filesView) return { order };
 			return { order, group: (e) => (e.file ? filesView : notesView)?.group(e.path) ?? NORMAL };
 		};
-		let notesIn: Entry[] | null = w.notes ? null : [];
-		let notesStatus = "";
+		// A refresh whose notes had answered keeps them drawn while they are searched again: the names alone (more to
+		// come) would take the full text's rows away, and the files would come above the notes once they are back.
+		const keep = w.notes && prevNotes && !prevNotes.more ? prevNotes : null;
+		if (keep) this.notesLast = { ...keep, seq };
+		let notesIn: Entry[] | null = w.notes ? (keep?.entries ?? null) : [];
+		let notesStatus = keep?.status ?? "";
+		// Whether the notes have answered: a paint with a row, or their search's last word. One with no row while more
+		// is to come (the names found nothing and the full text is on its way, by meaning's empty header) is not:
+		// files drawn under it would be the first rows, and the notes would then come in above them. A refresh starts
+		// answered only if the run it refreshes had let the files in.
+		let notesAnswered = !w.notes || !!prevNotes?.answered;
 		let files: FileItem[] | null = prevRows?.rows ?? null;
 		let total = prevRows?.total ?? 0;
 		let drawn = live;
@@ -341,7 +360,7 @@ export class FilesSearch {
 			drawn = true;
 			const entries = composeResults({
 				notes: notesIn ?? [],
-				files,
+				files: notesAnswered ? files : null,
 				layout: this.d.layout(),
 				phase: api.state().phase,
 				filesOnly: !w.notes,
@@ -356,12 +375,21 @@ export class FilesSearch {
 				return;
 			paint(entries, st);
 		};
-		const notesPaint: Paint = (e, st) => {
-			if (seq !== this.seq) return;
+		const notesPaint: Paint = (e, st, more) => {
+			if (seq !== this.seq || (keep && more)) return;
 			notesIn = e;
 			notesStatus = st ?? "";
-			this.notesLast = { seq, entries: e, status: notesStatus, at: this.d.now() };
-			// The first paint waits a little for a warm worker's answer, so the files join it.
+			notesAnswered ||= !more || e.some((x) => x.type !== "header");
+			this.notesLast = {
+				seq,
+				entries: e,
+				status: notesStatus,
+				more: !!more,
+				answered: notesAnswered,
+				at: this.d.now(),
+			};
+			// The first paint waits a little for a warm worker's answer, so the files join it; one with no row yet (more
+			// to come) waits the same for the notes' rows, so no empty list is drawn just before them.
 			if (!drawn && files === null && api.warm()) {
 				hold ??= this.d.timers.set(() => {
 					hold = null;
@@ -376,8 +404,8 @@ export class FilesSearch {
 			files = rows;
 			total = n;
 			this.rows = { seq, rows, total: n };
-			// Before the notes' first paint the files wait for it (nothing may be drawn above them later).
-			if (notesIn !== null) draw();
+			// Before the notes answer the files wait for them (nothing may be drawn above them later).
+			if (notesAnswered) draw();
 		};
 		void (async () => {
 			// Filters alone, no word: the files they keep, as the notes they keep are listed. The worker keeps them,
@@ -510,7 +538,8 @@ export class FilesSearch {
 			show([], 0);
 		});
 		// A refresh: the files index changed, not the notes; the notes shown are drawn again once their search is over.
-		if (w.notes && prevNotes && this.d.now() - prevNotes.at >= NOTES_SETTLED_MS)
+		// Still searching (more to come), they are searched again: the search drawing them paints the old run.
+		if (w.notes && prevNotes && !prevNotes.more && this.d.now() - prevNotes.at >= NOTES_SETTLED_MS)
 			notesPaint(prevNotes.entries, prevNotes.status);
 		else if (w.notes) notes(notesPaint);
 		else notesPaint([], "");
