@@ -38,7 +38,7 @@ Jet Search does five things:
 4. **Narrows a search** to a scope (a named set of notes defined by rules) or by filters (a tag, a property, a date, a kind of file).
 5. **Optionally understands a question.** A small on-device model finds notes, and files, that say the same thing in other words, and an answer step shows the line that answers.
 
-Everything else is out of scope on purpose. Jet does not edit notes or files, sync anything, or call a server (apart from two opt-in downloads: the meaning model and the OCR packs). It runs on desktop and mobile. Section 15 lists what mobile was checked on.
+Everything else is out of scope on purpose. Jet does not edit notes or files, sync anything, or call a server (apart from two opt-in downloads: the meaning model and the OCR packs). It runs on desktop and mobile. Section 15 lists the supported minimums and remaining limits.
 
 ## 2. Terminology
 
@@ -3471,7 +3471,7 @@ What Jet does not do, and what is not yet verified. Where a number is known, it 
 
 ### 15.3 Features, platforms and the build
 
-- **Mobile.** `manifest.json` has `isDesktopOnly: false`. The code is written to run on mobile (the 8 ms slices, the pause while hidden) and was checked on a real phone, on an emulated phone with a slowed processor, and in WebKit. Files were not tried on a phone.
+- **Mobile.** `manifest.json` has `isDesktopOnly: false`. The code is written to run on mobile (the 8 ms slices and the pause while hidden) and was checked on a real iPhone and Android phone, an emulated phone with a slowed processor and in WebKit. Files have not been tried on a phone. The supported minimums are iOS 15.4 and Android WebView 98.
 - **A floor for old engines.** `src/compat.ts` checks for `Array.prototype.at` and `structuredClone` when the plugin loads (iOS 15.4 or Android WebView 98). A device without one gets a notice and Jet stays off. The source uses no regular expression lookbehind, which before iOS 16.4 is a syntax error that stops the whole file from loading; `test/compat.test.ts` fails if one is added.
 - **macOS and Windows measured.** The in-Obsidian comparison ran on one Apple machine; the engines also ran on a Windows 11 PC, where `npm run check` passes too. Linux runs the same code and is untested. Key labels follow `Platform.isMacOS`.
 - **The question rule and the answers are English.** `isQuestion` uses English question words (a question in another language needs a `?`), `answerKind` and `answerShapes` read English words, and the answers' stemmer is English only (`englishStem`). Search by meaning itself works on the model's word pieces; how well potion-base-8M embeds non-English text was not checked for this document.

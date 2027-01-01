@@ -834,7 +834,7 @@ Jet's window follows your theme, dark or light.
 
 ## Mobile
 
-Jet works on Obsidian mobile, on phones and tablets, with the same search. Reports from phones and tablets are welcome.
+Jet works on Obsidian mobile, on phones and tablets, with the same search, on iOS 15.4 and newer and on Android with WebView 98 or newer. It has been checked on a real iPhone and Android phone, an emulated phone and WebKit. Files on mobile have not been tried yet. Reports from phones and tablets are welcome.
 
 What is different there:
 
@@ -842,5 +842,5 @@ What is different there:
 - **A warning before the download.** On a phone or tablet, the confirmation for Search by meaning adds "Use Wi-Fi: it counts against mobile data".
 - **A floor.** Jet needs iOS 15.4 or Android WebView 98. On anything older it shows a notice and stays off instead of failing halfway.
 - **No work in the background.** The first build reads notes in slices of at most 8 ms, and Jet pauses while the app is hidden.
-- **Checked on:** a real phone, an emulated phone with a slowed processor, and the search engine in WebKit (the engine iOS uses), where 435 searches in several languages gave the same results as on desktop.
-- **Likeliest to be slow:** very large vaults (tens of thousands of notes) on a phone.
+- **Checked so far:** a real iPhone and Android phone, an emulated phone with a slowed processor, and the search engine in WebKit (the engine iOS uses), where 435 searches in several languages gave the same results as on desktop.
+- **Not checked yet:** Files on real phones. Very large vaults (tens of thousands of notes) are the likeliest to be slow on a phone.
