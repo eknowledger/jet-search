@@ -38,7 +38,7 @@ Jet Search does five things:
 4. **Narrows a search** to a scope (a named set of notes defined by rules) or by filters (a tag, a property, a date, a kind of file).
 5. **Optionally understands a question.** A small on-device model finds notes, and files, that say the same thing in other words, and an answer step shows the line that answers.
 
-Everything else is out of scope on purpose. Jet does not edit notes or files, sync anything, or call a server (apart from two opt-in downloads: the meaning model and the OCR packs). It runs on mobile, but mobile is not officially supported yet. Section 15 lists what that costs.
+Everything else is out of scope on purpose. Jet does not edit notes or files, sync anything, or call a server (apart from two opt-in downloads: the meaning model and the OCR packs). It runs on desktop and mobile. Section 15 lists what mobile was checked on.
 
 ## 2. Terminology
 
@@ -3464,14 +3464,14 @@ What Jet does not do, and what is not yet verified. Where a number is known, it 
 - **Accessibility is partial.** The roles and `aria-activedescendant` are in place, but there is no live region to announce results, `aria-expanded` is always `true`, and the code has no reduced-motion handling for the sliding scopes row. Not tested with a screen reader.
 - **The modal is one 3,800-line class** with its state in separate booleans. Filters and scopes hold no state of their own (they are the box's text, read), but a change to meaning, Files or the keys touches several handlers.
 - **Scopes edited while Jet is open** are read as before until the next opening: the box's reader is made from the scopes when the window opens. The settings' *Edit scope* closes Jet first. There is no state machine and no test of the combinations beyond the named scenarios.
-- **Fixed size.** The window is 800 by 572 px (CSS), with a narrow mode below 760 px that hides the preview. On phones and tablets a separate block at the end of `styles.css` (every selector under `body.is-mobile` or `body.is-phone`, enforced by `test/mobile-css.test.ts`) hides the footer of key hints on a phone and gives the small controls a 44 px touch area. The layout has been checked on an emulated phone.
+- **Fixed size.** The window is 800 by 572 px (CSS), with a narrow mode below 760 px that hides the preview. On phones and tablets a separate block at the end of `styles.css` (every selector under `body.is-mobile` or `body.is-phone`, enforced by `test/mobile-css.test.ts`) hides the footer of key hints on a phone and gives the small controls a 44 px touch area. The layout has been checked on a real phone and an emulated one.
 - **Marks follow the theme only after a `css-change`.** A snippet that changes the highlight without that event is measured at the next theme change.
 - **Explain does not say the grouping.** It lists each `or`'s choices (*Either word: invoice · receipt*), not the brackets the line under the box says.
 - **Touch keyboards and input methods are not tried on a device.** The tests cover the keys an input method uses while it composes: Esc, ↓, Enter, Tab, ⌫ and ← are left to it. That the chips are drawn again only once composing ends, the two-step ⌫ with an on-screen keyboard and the selection handles around a chip are by reading the code only.
 
 ### 15.3 Features, platforms and the build
 
-- **Mobile is not officially supported yet.** `manifest.json` has `isDesktopOnly: false`. The code is written to run on mobile (the 8 ms slices, the pause while hidden) and was checked on an emulated phone with a slowed processor and in WebKit, not on a real phone. The README says so.
+- **Mobile.** `manifest.json` has `isDesktopOnly: false`. The code is written to run on mobile (the 8 ms slices, the pause while hidden) and was checked on a real phone, on an emulated phone with a slowed processor, and in WebKit. Files were not tried on a phone.
 - **A floor for old engines.** `src/compat.ts` checks for `Array.prototype.at` and `structuredClone` when the plugin loads (iOS 15.4 or Android WebView 98). A device without one gets a notice and Jet stays off. The source uses no regular expression lookbehind, which before iOS 16.4 is a syntax error that stops the whole file from loading; `test/compat.test.ts` fails if one is added.
 - **macOS and Windows measured.** The in-Obsidian comparison ran on one Apple machine; the engines also ran on a Windows 11 PC, where `npm run check` passes too. Linux runs the same code and is untested. Key labels follow `Platform.isMacOS`.
 - **The question rule and the answers are English.** `isQuestion` uses English question words (a question in another language needs a `?`), `answerKind` and `answerShapes` read English words, and the answers' stemmer is English only (`englishStem`). Search by meaning itself works on the model's word pieces; how well potion-base-8M embeds non-English text was not checked for this document.

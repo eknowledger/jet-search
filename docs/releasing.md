@@ -108,6 +108,6 @@ Two notes in the source-code section stay on purpose, because the settings page 
 The text, the gallery, the icon and the categories are edited on the listing page (**Edit listing**).
 
 - The short description is 200 characters or fewer and the long one 1,000 or fewer.
-- Screenshots are up to five, 1200 by 800, in English. The mobile screenshots stay empty while mobile is not officially supported.
+- Screenshots are up to five, 1200 by 800, in English. The mobile screenshots are empty for now.
 - The icon is the name of an icon from the Lucide set (`radar`).
 - The Overview tab shows `README.md` from `main`, so a README change goes live when its pull request merges, with no release. Images and links in the README are full addresses for that reason, and a test checks it.

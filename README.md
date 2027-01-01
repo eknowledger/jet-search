@@ -18,7 +18,7 @@
 [![Last commit](https://img.shields.io/github/last-commit/eknowledger/jet-search)](https://github.com/eknowledger/jet-search/commits/main)
 
 ![Obsidian 1.8.0+](https://img.shields.io/badge/Obsidian-1.8.0%2B-7c3aed)
-![Desktop](https://img.shields.io/badge/platform-desktop-lightgrey)
+![Desktop and mobile](https://img.shields.io/badge/platform-desktop%20%7C%20mobile-lightgrey)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
 ![Telemetry](https://img.shields.io/badge/telemetry-none-brightgreen)
 ![Offline](https://img.shields.io/badge/works-offline-brightgreen)
@@ -146,7 +146,7 @@ Or install it another way:
 
 **From source**: `npm ci && npm run build`, then copy the three files as above.
 
-Requires Obsidian 1.8.0 or newer, on desktop.
+Requires Obsidian 1.8.0 or newer, on desktop or mobile.
 
 ## Use it
 
@@ -251,7 +251,7 @@ Names match on a separate, smaller index: 0.035 ms at 1,000 notes, 0.26 ms at 10
 ## Platforms
 
 - **Desktop:** developed on macOS and tested on macOS and Windows 11. Linux runs the same code; reports are welcome.
-- **Mobile:** works on iOS 15.4 and newer and on Android with WebView 98 or newer, but is not officially supported yet: it has been tested on an emulated phone, not yet on real devices. [Details](https://github.com/eknowledger/jet-search/blob/main/docs/guide.md#mobile).
+- **Mobile:** works on phones and tablets, on iOS 15.4 and newer and on Android with WebView 98 or newer. [Details](https://github.com/eknowledger/jet-search/blob/main/docs/guide.md#mobile).
 
 ## FAQ
 
