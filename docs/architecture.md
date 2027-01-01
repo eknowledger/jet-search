@@ -37,7 +37,7 @@ Jet Search finds what you are looking for in a vault: its notes, and, when Files
 4. **Narrows a search** to a scope (a named set of notes defined by rules) or by filters (a tag, a property, a date, a kind of file).
 5. **Optionally understands a question.** A small on-device model finds notes, and files, that say the same thing in other words, and an answer step shows the line that answers.
 
-It does not edit notes or files, sync anything, or call a server (apart from two opt-in downloads: the meaning model and the OCR packs). When something looks wrong it can explain a search and make a report that you send yourself (section 12). It runs on desktop and mobile.
+It does not edit notes or files, sync anything, or call a server (apart from two opt-in downloads: the meaning model and the OCR packs). When something looks wrong it can explain a search and make a report that you send yourself (section 12). It runs on desktop and mobile, with iOS 15.4 and Android WebView 98 as the supported minimums.
 
 Six words you will see everywhere:
 
@@ -502,7 +502,7 @@ The honest short list. The reference has [the full one](architecture-reference.m
 * **Files take time.** Reading a large vault's files takes minutes, and OCR much longer. A file's text is capped at 5 MB and 6,000 pages, and handwriting reads poorly. A file shared between two vaults is read twice (one database per vault). The online-only check is for macOS; OneDrive placeholders on Windows were not tested. A read-only second window answers from the index the writing window had when it opened.
 * **Files and notes do not share a score.** In one list they take turns by rank, so a weak note can sit beside a strong file. The Files block keeps them apart by default for that reason.
 * **Meaning is English-biased.** The question rule and the answers read English words; the model itself works on word pieces and how well it embeds other languages was not checked.
-* **Mobile.** `isDesktopOnly` is off. The code is written for mobile (8 ms slices, pause while hidden, a phone layout under `body.is-mobile` and `body.is-phone`, a start-up check in `src/compat.ts` for iOS 15.4 or Android WebView 98) and was checked on a real phone, on an emulated phone and in WebKit. Files were not tried on a phone.
+* **Mobile.** `isDesktopOnly` is off. The code is written for mobile (8 ms slices, pause while hidden, a phone layout under `body.is-mobile` and `body.is-phone`, and a start-up check in `src/compat.ts` for iOS 15.4 or Android WebView 98). It was checked on a real iPhone and Android phone, an emulated phone and WebKit. Files were not tried on a phone.
 * **The modal is one large class** with state in separate booleans. A change to scopes, filters, meaning or Files touches several handlers.
 * **Accessibility is partial.** Roles and `aria-activedescendant` are in place, but there is no live region to announce results, and it was not tried with a screen reader.
 * **The support tools are young.** The trace keeps the last 500 events, so a long recording keeps the end of it and not the start, and it has no Files events. The GitHub link has a budget of 6,000 characters, so a long report is pasted by hand, and the form reads the report's field only from the default branch. Explain re-runs the real query each time it asks.

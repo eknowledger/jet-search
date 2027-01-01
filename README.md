@@ -251,7 +251,7 @@ Names match on a separate, smaller index: 0.035 ms at 1,000 notes, 0.26 ms at 10
 ## Platforms
 
 - **Desktop:** developed on macOS and tested on macOS and Windows 11. Linux runs the same code; reports are welcome.
-- **Mobile:** works on phones and tablets, on iOS 15.4 and newer and on Android with WebView 98 or newer. [Details](https://github.com/eknowledger/jet-search/blob/main/docs/guide.md#mobile).
+- **Mobile:** works on phones and tablets, on iOS 15.4 and newer and on Android with WebView 98 or newer. It has been checked on a real iPhone and Android phone, as well as an emulated phone and WebKit. Files on mobile have not been tried yet. [Details](https://github.com/eknowledger/jet-search/blob/main/docs/guide.md#mobile).
 
 ## FAQ
 
