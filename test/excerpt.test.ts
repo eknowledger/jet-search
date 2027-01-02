@@ -578,6 +578,29 @@ describe("pattern cache", () => {
 		expect(excerptCacheStats().size).toBeLessThanOrEqual(16);
 	});
 
+	it("shares one pattern between the rows of a search whose notes hold different accents", () => {
+		// A prefix's completions without the prefix itself (as a search sends them), and rows that each hold
+		// another mix of accents: one pattern per row held a keystroke for 55–74 ms at 15,000 notes.
+		const stems = ["pres", "prim", "prob", "proj", "prov", "pric", "prep", "prat", "prin", "prot", "prou", "prax"];
+		const completions = stems.flatMap((s) => [`${s}ent`, `${s}ate`, `${s}ing`, `${s}ise`, `${s}a`]);
+		const terms = ["baking", "being", ...completions, `p${Math.random()}`];
+		const accents = "àáâãäåçèéêëìíîïñòóôõöùúûüýÿÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝ";
+		const r = rng(15000);
+		const rows = Array.from({ length: 24 }, (_, i) => {
+			const mix = Array.from({ length: 2 + (i % 6) }, () => accents[Math.floor(r() * accents.length)]).join(" ");
+			return `Cobalt ${i}: ${mix} being present at the primate provinces of Moonbridge, baking ${i}`;
+		});
+		const opts = { exact: ["being", "pr"], typing: "pr", whole: true };
+		const before = excerptCacheStats().builds;
+		for (const row of rows) cutExcerpt(row, terms, opts);
+		expect(excerptCacheStats().builds - before).toBeLessThanOrEqual(3);
+		expect(marked(cutExcerpt(rows[5] ?? "", terms, opts))).toEqual(["being", "present", "primate", "baking"]);
+		// A letter of another block (ō) adds that block once, not one pattern per note.
+		const more = excerptCacheStats().builds;
+		for (const row of rows) cutExcerpt(`${row} Tōkyō ō`, terms, opts);
+		expect(excerptCacheStats().builds - more).toBeLessThanOrEqual(2);
+	});
+
 	it("compiles one more pattern for a note with accents, then reuses it", () => {
 		const terms = ["resume", `r${Math.random()}`];
 		cutExcerpt("plain resume", terms);

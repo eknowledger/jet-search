@@ -38,7 +38,7 @@ For each typed search, a page-side recorder watches the tool's **result list** (
 
 - **First results:** the time from the last key to the first change of the result list, on the next painted frame.
 - **Settled:** the time from the last key to the last change of the result list, on the next painted frame. A search is settled when nothing has changed for 700 ms. This is the number to read as "how long until I can trust what is on screen".
-- **Worst freeze:** the longest main-thread task (the browser's Long Tasks report, over 50 ms) while typing. Jet showed none. Omnisearch's longest was 406 ms at 10,000 notes, and Obsidian Search's was 193 ms.
+- **Worst freeze:** the longest main-thread task (the browser's Long Tasks report, over 50 ms) while typing. Jet showed none. Omnisearch's longest was 406 ms at 10,000 notes, and Obsidian Search's was 193 ms. Jet's "none" was measured in Obsidian up to 15,000 notes: versions 0.9.0 to 0.10.1 froze for 55 to 74 ms on one search in most launches at 15,000 notes (`baing promised`, the first counted search), while cutting the excerpts of its rows. From 0.10.2 the rows of a search share one pattern with accents, and no search froze in three launches at 15,000 notes (main: two of three launches froze, 60 ms each). At 50,000 notes the excerpt cutting was timed outside Obsidian only: its slowest search took 17 ms, against 30 ms before.
 - **First search after launch:** the first typed search of a fresh run, on its own.
 - **Index build:** from the moment the plugin is enabled until the index covers every note.
 
