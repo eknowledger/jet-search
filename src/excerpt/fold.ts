@@ -198,8 +198,32 @@ export const variantsFor = (terms: readonly string[]): Set<string> => {
 /** A class of the given variant characters and the marks: what to look for in a text before choosing a pattern. */
 export const variantClass = (chars: ReadonlySet<string>): string => `[${MARKS}${classBody(chars)}]`;
 
-/** What a text holds beyond case for a set of terms: the variant characters seen, and whether marks are. */
-export type Present = { chars: ReadonlySet<string>; marks: boolean };
+/**
+ * What a pattern admits beyond case for a set of terms: variant characters, and whether marks may follow letters.
+ * `chars` may hold more than a text does: a class with a character the text lacks finds the same there. `pairs`
+ * are the ones the text holds that stand for two letters (ß for ss), which turn a letter pair into one unit and so
+ * change the pattern's shape; `chars` when left out.
+ */
+export type Present = { chars: ReadonlySet<string>; marks: boolean; pairs?: ReadonlySet<string> };
+
+/**
+ * The raw characters that stand for two neighbouring letters of a term (ß for the ss of `press`, ü for the ue of
+ * `presque`), each with those letter pairs: a text holding one gets a pattern in which the pair is one unit.
+ */
+export const pairsOf = (terms: readonly string[]): Map<string, string[]> => {
+	const out = new Map<string, string[]>();
+	const seen = new Set<string>();
+	for (const t of terms) {
+		const cps = Array.from(t);
+		for (let i = 0; i + 1 < cps.length; i++) {
+			const pair = (cps[i] ?? "") + (cps[i + 1] ?? "");
+			if (seen.has(pair)) continue;
+			seen.add(pair);
+			for (const x of variantsOf(pair)) push(out, x, pair);
+		}
+	}
+	return out;
+};
 
 /** The variants of the terms (`relevant`) and the marks among characters seen in a text. */
 export const present = (seen: readonly string[], relevant: ReadonlySet<string>): Present => {
@@ -216,10 +240,11 @@ export const present = (seen: readonly string[], relevant: ReadonlySet<string>):
 const units = (term: string, seen: Present | null): string[] => {
 	const cps = Array.from(term);
 	const out: string[] = [];
+	const held = seen?.pairs ?? seen?.chars;
 	for (let i = 0; i < cps.length; i++) {
 		const a = cps[i] ?? "";
 		const b = cps[i + 1];
-		if (seen && b !== undefined && variantsOf(a + b).some((x) => seen.chars.has(x))) {
+		if (held && b !== undefined && variantsOf(a + b).some((x) => held.has(x))) {
 			out.push(a + b);
 			i++;
 		} else out.push(a);
@@ -269,9 +294,16 @@ const trieSource = (terms: readonly string[], seen: Present | null): string => {
 			node = kid.kids;
 		});
 	}
+	// A letter's class is the same at every node: with every accent admitted, building it was most of the source's cost.
+	const heads = new Map<string, string>();
 	const emit = (node: Trie): string => {
 		const alts = [...node].map(([u, kid]) => {
-			const head = unitSource(u, kid.end, seen);
+			const k = kid.end ? `${u}\u0000` : u;
+			let head = heads.get(k);
+			if (head === undefined) {
+				head = unitSource(u, kid.end, seen);
+				heads.set(k, head);
+			}
 			if (kid.kids.size === 0) return head;
 			const rest = emit(kid.kids);
 			return kid.end ? `${head}(?:${rest})?` : head + rest;

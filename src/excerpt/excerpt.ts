@@ -1,7 +1,7 @@
 import { normalize, tokenize } from "../engine/analyzer";
 import { clusterEnd, clusterStart, endsWord, foldAt, inWord, isFree, prefixStart, startsWord, wordEnd } from "./chars";
 import { cutWindow, simplify } from "./display";
-import { isLatin, LATIN_FOLDS, MAY_FOLD, present, termsSource, variantClass, variantsFor } from "./fold";
+import { isLatin, LATIN_FOLDS, MAY_FOLD, pairsOf, present, termsSource, variantClass, variantsFor } from "./fold";
 
 /**
  * Excerpts, hit lists and the phrase check. One
@@ -37,13 +37,22 @@ type Compiled = {
 	variants: Set<string> | null;
 	/** For terms in other scripts: a pattern for those characters and the marks, built on first need. */
 	detect: RegExp | null;
-	/** Patterns by the variants a text holds (most recent last). */
+	/**
+	 * The variants the patterns with variants admit, shared by every text: for each 128-character block a text
+	 * has needed, all of the terms' variants in it. Null until a text holds one.
+	 */
+	admitted: Set<string> | null;
+	/** The characters that stand for two letters of a term, with those pairs (see `pairsOf`), gathered on first need. */
+	pairing: Map<string, string[]> | null;
+	/** Patterns with the `admitted` variants, by the marks and letter pairs a text holds (most recent last). */
 	withVariants: Map<string, RegExp>;
 };
 
 /** Compiled term sets (one query excerpts ~20 rows), least recently used dropped first. */
 const CACHE_SIZE = 16;
 const VARIANT_PATTERNS = 8;
+/** The end of Latin Extended-B: the accented letters of most Latin-script languages, admitted from the start. */
+const LATIN_END = 0x250;
 const cache = new Map<string, Compiled>();
 let builds = 0;
 
@@ -113,6 +122,8 @@ const compiled = (terms: readonly string[]): Compiled => {
 		latin: isLatin(list),
 		variants: null,
 		detect: null,
+		admitted: null,
+		pairing: null,
 		withVariants: new Map(),
 	};
 	return remember(cache, key, c, CACHE_SIZE);
@@ -121,6 +132,11 @@ const compiled = (terms: readonly string[]): Compiled => {
 /**
  * The pattern for this text: case only, unless the text holds variants of the terms' letters (accented
  * forms, marks), found with one static scan for Latin terms (most notes have none: 0.2 ns/char).
+ *
+ * A pattern with variants is shared by the texts: its classes admit every variant of the terms in each block of
+ * 128 characters a text has needed (a class with a letter a text lacks finds the same there), so only the marks
+ * and the letters that stand for a pair (ß for ss) tell patterns apart. One pattern per text's own mix of accents
+ * compiled dozens of completions again for nearly every row: 23 patterns for 24 rows, 55–74 ms in one keystroke.
  */
 const patternFor = (c: Compiled, scan: string): RegExp | null => {
 	if (!c.base) return null;
@@ -133,10 +149,27 @@ const patternFor = (c: Compiled, scan: string): RegExp | null => {
 		seen = scan.match(c.detect);
 	}
 	if (!seen) return c.base;
-	c.variants ??= variantsFor(c.terms);
-	const p = present(seen, c.variants);
+	const all = (c.variants ??= variantsFor(c.terms));
+	const p = present(seen, all);
 	if (p.chars.size === 0 && !p.marks) return c.base;
-	const key = (p.marks ? "m" : "") + [...p.chars].sort().join("");
+	const admitted = (c.admitted ??= new Set([...all].filter((v) => (v.codePointAt(0) ?? 0) < LATIN_END)));
+	for (const ch of p.chars)
+		if (!admitted.has(ch)) {
+			const block = (ch.codePointAt(0) ?? 0) >> 7;
+			for (const v of all) if ((v.codePointAt(0) ?? 0) >> 7 === block) admitted.add(v);
+			c.withVariants.clear();
+		}
+	// The pairs the text's letters make one unit: all that tells two texts' patterns apart, with the marks.
+	const pairing = (c.pairing ??= pairsOf(c.terms));
+	const pairs = new Set<string>();
+	const units = new Set<string>();
+	for (const ch of p.chars) {
+		const of = pairing.get(ch);
+		if (!of) continue;
+		pairs.add(ch);
+		for (const u of of) units.add(u);
+	}
+	const key = `${p.marks ? "m" : ""}${[...units].sort().join(",")}`;
 	const hit = c.withVariants.get(key);
 	if (hit) {
 		c.withVariants.delete(key);
@@ -144,7 +177,8 @@ const patternFor = (c: Compiled, scan: string): RegExp | null => {
 		return hit;
 	}
 	builds++;
-	return remember(c.withVariants, key, new RegExp(termsSource(c.terms, p), "gu"), VARIANT_PATTERNS);
+	const source = termsSource(c.terms, { chars: admitted, marks: p.marks, pairs });
+	return remember(c.withVariants, key, new RegExp(source, "gu"), VARIANT_PATTERNS);
 };
 
 /**
