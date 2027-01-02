@@ -31,6 +31,8 @@ const BATCH = 100;
 const TYPING_PAUSE_MS = 300;
 /** Other changes are sent at once, coalesced over this window. */
 const COALESCE_MS = 100;
+/** The longest the first build waits for Obsidian to finish reading the vault's metadata. */
+const METADATA_WAIT_MS = 60_000;
 
 export type Progress = { done: number; total: number } | null;
 
@@ -289,6 +291,10 @@ export class Feeder {
 
 	private async building_(gen: number): Promise<void> {
 		this.building = true;
+		this.progress = { done: 0, total: this.notes().length };
+		this.onProgress?.();
+		await this.metadataRead();
+		this.alive(gen);
 		const files = this.notes().sort((a, b) => b.stat.mtime - a.stat.mtime);
 		const inbound = inboundCounts(this.app);
 		this.progress = { done: 0, total: files.length };
@@ -297,6 +303,7 @@ export class Feeder {
 		this.onProgress?.();
 		for (let i = 0; i < files.length || i === 0; i += BATCH) {
 			const slice = files.slice(i, i + BATCH);
+			this.current(slice);
 			const notes = await this.read(slice, inbound);
 			// Cleared or rebuilt meanwhile: a new worker must not be started by this old run.
 			this.alive(gen);
@@ -312,6 +319,32 @@ export class Feeder {
 		this.onProgress?.();
 	}
 
+	/**
+	 * Obsidian still reading the vault's metadata (a vault it opens for the first time, or after it rebuilt its
+	 * cache): the first build waits for it, so each note goes in once, with its headings, tags, properties and
+	 * links, and the notes linking to it counted. Obsidian's own "indexing complete" hook; without it, no wait.
+	 */
+	private metadataRead(): Promise<void> {
+		const cache = this.app.metadataCache as { onCleanCache?: (done: () => void) => void };
+		if (typeof cache.onCleanCache !== "function") return Promise.resolve();
+		return new Promise((resolve) => {
+			const timer = window.setTimeout(resolve, METADATA_WAIT_MS);
+			cache.onCleanCache?.(() => {
+				window.clearTimeout(timer);
+				resolve();
+			});
+		});
+	}
+
+	/**
+	 * These notes are about to be read: a change reported for them so far is in what is read (Obsidian's
+	 * metadata cache reports every note it parses). A change reported from now on is sent after the read.
+	 */
+	private current(files: readonly TFile[]): void {
+		if (!this.dirty.size) return;
+		for (const f of files) if (this.dirty.get(f.path) === "upsert") this.dirty.delete(f.path);
+	}
+
 	/** After loading a saved index: what changed while Jet was not looking, by modified time. */
 	private async catchUp(gen: number): Promise<void> {
 		const known = new Map(await this.client.call({ op: "mtimes" }));
@@ -324,7 +357,9 @@ export class Feeder {
 		const inbound = inboundCounts(this.app);
 		const began = Date.now();
 		for (let i = 0; i < stale.length; i += BATCH) {
-			const notes = await this.read(stale.slice(i, i + BATCH), inbound);
+			const slice = stale.slice(i, i + BATCH);
+			this.current(slice);
+			const notes = await this.read(slice, inbound);
 			this.alive(gen);
 			await this.client.call({ op: "upsert", notes });
 		}
@@ -445,7 +480,7 @@ export class Feeder {
 
 	private async flush(): Promise<void> {
 		// Before the index is opened, changes are found by the catch-up; during a build or a catch-up,
-		// sent after it (they happen after its listing of the vault).
+		// sent after it (a change reported before the note was read is in the read, and no longer waits).
 		if (!this.live || this.building) {
 			if (this.busy) this.schedule(500);
 			else this.dirty.clear();

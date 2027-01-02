@@ -832,7 +832,7 @@ Notes and files come in by two lanes that hear the same vault events and share n
 | Waits | 100 ms after the first change (`COALESCE_MS`) | 1.5 s of stillness per path (`SETTLE_MS`) |
 | Reads on the main thread | the note's text (`cachedRead`) and Obsidian's cache | nothing: the path, size, mtime and resource URL |
 | Catch-up | modified times from the saved index, after a load | the vault's file list in batches of 2,000, once per doc worker |
-| First build | 3 s after the layout is ready, the first time Jet is enabled | when Files is turned on, after its confirm |
+| First build | 3 s after the layout is ready, the first time Jet is enabled, once Obsidian has read the vault's metadata | when Files is turned on, after its confirm |
 
 #### gather.ts: what it reads, what it does not parse
 
@@ -859,17 +859,19 @@ The `Feeder` is the main thread's side of indexing. Reading text and gathering r
 | Event | What the feeder does |
 |---|---|
 | First `ensure()` | `open` the worker. If a saved index loaded, `catchUp`; else `build`. Then `live = true` and `onReady`. |
-| `build` | list markdown files minus the excluded, **newest first** by mtime, compute `inboundCounts` once, then for each `BATCH` = 100: read the texts in parallel (`Promise.allSettled`, so a note deleted meanwhile is left out), gather in slices, send `batch`. The last batch carries `last: true`. Progress is reported after each. |
-| `catchUp` | ask `mtimes`; delete what is in the index and no longer in the vault; upsert every file whose mtime differs (not "is newer": a restored older file counts). |
+| `build` | wait until Obsidian's metadata cache is clean (`metadataRead`, below), then list markdown files minus the excluded, **newest first** by mtime, compute `inboundCounts` once, then for each `BATCH` = 100: drop the batch's waiting upserts from `dirty` (`current`), read the texts in parallel (`Promise.allSettled`, so a note deleted meanwhile is left out), gather in slices, send `batch`. The last batch carries `last: true`. Progress is reported after each. |
+| `catchUp` | ask `mtimes`; delete what is in the index and no longer in the vault; upsert every file whose mtime differs (not "is newer": a restored older file counts), dropping each batch's waiting upserts from `dirty` as the build does. |
 | Start delay | only the first time Jet is enabled (`data.indexedAt` is null): `FIRST_BUILD_DELAY_MS` = 3 s after the layout is ready, in `main.ts`, and cancelled if the plugin is turned off first. Every other start builds nothing; the index opens on the first search. |
 | `touch(file, kind)` | records `upsert` or `delete` for a path in the `dirty` map (the last kind wins) and, if no flush is scheduled, schedules one in `COALESCE_MS` = 100. The window opens at the first change; it is not reset by later ones. |
-| `flush` | before the index is live, or during a build: reschedule at 500 ms if busy, else drop (the catch-up will find the change). Otherwise: paths now excluded become deletes; send `delete` first, then `upsert` in batches of 100. After a read, a note that has since been marked `delete`, or whose file is gone, is not sent. Then `onChanged` re-runs an open search. |
+| `flush` | before the index is live, or during a build: reschedule at 500 ms if busy, else drop (the catch-up will find the change). What waits is only what was reported after its note was read. Otherwise: paths now excluded become deletes; send `delete` first, then `upsert` in batches of 100. After a read, a note that has since been marked `delete`, or whose file is gone, is not sent. Then `onChanged` re-runs an open search. |
 | `typing()` | each editor change resets a `TYPING_PAUSE_MS` = 300 timer and does nothing else. When it fires, `sendOpenNote` gathers the open note from the **editor's** text (unsaved edits included), sets its mtime to now, and sends `upsert` directly. |
 | `rename(file, from)` | see 7.4. |
 | `reset()` | bumps the generation `gen`; a build or catch-up of an older run throws `Cancelled` at its next step. Called on sleep, crash, Rebuild and Clear. |
 | `recover()` | after a `broken` reply: reset, then `ensure()` builds again. |
 
 Why newest first: recent work is searchable after the first batch, and an interrupted build leaves the notes people use most. Why batches of 100: a search typed during a build is answered between batches, and a segment per batch is searchable at once. Why events are not sent directly: both the `modify` event and the metadata cache's `changed` event call `touch`, and a map keyed by path turns them into one upsert.
+
+Why the build waits for the metadata cache, and drops what its reads hold. On a vault Obsidian opens for the first time, or after it rebuilt its cache, Obsidian parses every note and fires `changed` for each. A build that ran meanwhile read many notes before Obsidian had parsed them (6,485 of 15,000 in one launch on a fresh profile), so they went in without headings, tags, aliases, links or the notes linking to them, and the 15,000 `changed` reports then sent every note a second time once the build ended: about 9 s of work for the worker, with searches waiting behind it. `metadataRead` waits on Obsidian's `metadataCache.onCleanCache` (the hook behind its own "Indexing complete" notice; not in the public API, so without it there is no wait) for at most `METADATA_WAIT_MS` = 60 s, and the build then reads each note once, whole. A report that arrives before a note's batch is read is held by that read, so `current` drops it: the test of "unchanged since the report" is the order of the two, which costs nothing and keeps no record per note. A report that arrives after the read (an edit, a rename, a delete, or the metadata of a note Obsidian parsed only later, past the 60 s) waits in `dirty` and is sent after the build as before. A `changed` report after the build, for a note whose text and metadata did not change, is still sent: Jet keeps no fingerprint of what it indexed.
 
 #### store.ts: where the index is kept
 
