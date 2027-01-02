@@ -842,5 +842,6 @@ What is different there:
 - **A warning before the download.** On a phone or tablet, the confirmation for Search by meaning adds "Use Wi-Fi: it counts against mobile data".
 - **A floor.** Jet needs iOS 15.4 or Android WebView 98. On anything older it shows a notice and stays off instead of failing halfway.
 - **No work in the background.** The first build reads notes in slices of at most 8 ms, and Jet pauses while the app is hidden.
+- **Jet in place of the built-in search.** Every Jet command has an icon, so it can sit in the navigation bar at the bottom of a phone's screen: open **Settings → Interface → Navigation**, select **Add a command...** and pick *Jet Search: Search notes*, then remove the Quick switcher's button if you like. The navigation bar can be changed on phones with **Native interface** on (Settings → Interface). The toolbar above the keyboard takes commands the same way, in **Settings → Interface → Editor toolbar**.
 - **Checked on:** a real phone, an emulated phone with a slowed processor, and the search engine in WebKit (the engine iOS uses), where 435 searches in several languages gave the same results as on desktop.
 - **Likeliest to be slow:** very large vaults (tens of thousands of notes) on a phone.

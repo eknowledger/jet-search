@@ -53,6 +53,24 @@ describe("plugin start", () => {
 		expect(plugin.commands[0]?.name).toBe("Search notes");
 	});
 
+	// A command with no icon shows Obsidian's question mark on a phone's navigation bar and toolbar. Each
+	// icon is one the phone apps draw with a system symbol, so it follows the theme like the built-in ones.
+	it("gives every command an icon of its own, a search icon for the two searches", async () => {
+		const { plugin } = make();
+		await plugin.onload();
+		const icons = Object.fromEntries(plugin.commands.map((c) => [c.id, (c as { icon?: string }).icon]));
+		expect(icons).toEqual({
+			open: "search",
+			"open-in-note": "file-search",
+			"support-info": "bug",
+			explain: "info",
+			"whats-new": "newspaper",
+			"skipped-files": "eye-off",
+			"trace-start": "play-circle",
+			"trace-stop": "stop-circle",
+		});
+	});
+
 	it("offers Review skipped files while Files is on, and it opens the Skipped files window", async () => {
 		const { plugin } = make();
 		await plugin.onload();
