@@ -482,6 +482,7 @@ describe("what's new: the row's line", () => {
 			}),
 		).toMatchInlineSnapshot(`
 			[
+			  "Jet 0.10.2 · A full-screen window on phones, a search icon in the navigation bar, and 4 more",
 			  "Jet 0.10.1 · Folders left out stay out, the selection starts on the first result, and 3 more",
 			  "Jet 0.10 · Filters you can see and edit, search for this or that, and 9 more",
 			  "Jet 0.9.2 · Double Shift with Doubleshift",

@@ -4,6 +4,20 @@ All notable changes to Jet Search. The format follows [Keep a Changelog](https:/
 
 Each entry is a bold name, a colon and one short sentence. Detail, if any, goes on the lines below it. The notes on each GitHub release are built from the first line of every entry.
 
+## 0.10.2 - 2027-01-02
+
+### Fixed
+- **A full-screen window on phones**: on a phone, Jet opens as a sheet that fills the screen below the header, like the Quick Switcher.
+  Its text is the size of Obsidian's own search and follows your font size, and every row is at least 44 px high. A tablet keeps the floating window.
+- **A search icon in the navigation bar**: every command has an icon, so Jet in a phone's navigation bar shows a search icon, not a question mark.
+  Add it in Settings, Interface, Navigation, or to the toolbar above the keyboard in Settings, Interface, Editor toolbar.
+- **Files stay below the notes**: with Files on, a file is no longer drawn first and then pushed down when the notes come in.
+- **Names spelled a little differently**: a name like "Recipie ideas" is listed for `Recipe ideas`, after the notes that hold every word as typed.
+- **No pause on accented notes**: excerpts of notes with accented letters no longer hold a keystroke for 60 ms at 15,000 notes.
+- **A fast first search on a new index**: at 10,000 notes, the first search after the first build takes 21 ms, not 51 ms.
+  The first build now waits for Obsidian to finish reading the vault, so no note is sent to the index a second time.
+  The index is complete sooner, 16.5 s instead of 18.7 s at 15,000 notes, though it says ready later (16.1 s instead of 9.7 s).
+
 ## 0.10.1 - 2026-12-27
 
 ### Fixed
@@ -24,7 +38,7 @@ Each entry is a bold name, a colon and one short sentence. Detail, if any, goes 
 - **Search for this or that**: join words, filters and scopes with `and`, `or` and brackets, in any mix.
   `and` goes before `or`, and a space is `and`. Between words alone `or` is a word until Tab writes brackets round the search: `kitchen invoice or receipt` becomes `(kitchen invoice or receipt)`. Scopes join as filters do: `(in:Health or #home) tiles`.
 - **See how Jet reads your search**: one line under the search box says how Jet reads the whole search.
-  *Only* names what a note must hold and *ranked by* the words that rank; on its right, what Tab or Backspace would do. Settings, Results, Filters, Search box readout shows it as icons (the default) or as text; None keeps only what a key would do.
+  "Only" names what a note must hold and "ranked by" the words that rank; on its right, what Tab or Backspace would do. Settings, Results, Filters, Search box readout shows it as icons (the default) or as text; None keeps only what a key would do.
 - **Pin notes, or rank folders lower**: a pinned note comes first whenever it matches, and a note or folder ranked lower comes last.
   Both are in Ctrl/Cmd + K and the quick actions, and neither changes what is found. Pinned notes also head the empty box, above the recent searches.
 - **Go to a note already open**: a result already open in a tab is marked Already open, and Enter brings that tab forward instead of opening it again.
