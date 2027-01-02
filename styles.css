@@ -5092,3 +5092,71 @@ body.is-phone .modal.jet-wn {
 	max-height: none;
 	border-radius: 0;
 }
+
+/* On a phone the window is a sheet, as the Quick Switcher is there: the screen's width, from under the header
+   down to the bottom (above the keyboard while it is up), inside the safe areas, rounded at the top only. */
+body.is-phone .modal-container .modal.jet-modal {
+	--jet-top: calc(var(--safe-area-inset-top) + var(--header-height) + var(--size-4-4));
+	align-self: flex-start;
+	margin-top: var(--jet-top);
+	width: 100vw;
+	height: calc(100% - var(--jet-top));
+	max-width: none;
+	max-height: calc(100vh - var(--keyboard-height, 0px) - var(--jet-top));
+	padding: 0 var(--safe-area-inset-right) var(--safe-area-inset-bottom) var(--safe-area-inset-left);
+	border-radius: var(--touch-radius-xs, var(--radius-l)) var(--touch-radius-xs, var(--radius-l)) 0 0;
+}
+
+/* A tablet keeps the floating window, inside the safe areas and above the keyboard. */
+body.is-tablet .modal-container .modal.jet-modal {
+	max-width: calc(100vw - 32px - var(--safe-area-inset-left) - var(--safe-area-inset-right));
+	max-height: calc(100vh - 64px - var(--keyboard-height, 0px));
+	margin-bottom: var(--keyboard-height, 0px);
+}
+
+/* A phone has no Esc and no footer: Obsidian's own close button shows at the end of the search row. */
+body.is-phone .modal-container .modal.jet-modal > .modal-close-button,
+body.is-phone .modal-container .modal.jet-modal > .modal-header-button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	top: 6px;
+	inset-inline-end: calc(4px + var(--safe-area-inset-right));
+	width: 44px;
+	height: 44px;
+	padding: 0;
+}
+
+body.is-phone .modal.jet-modal .jet-in {
+	padding-inline-end: 52px;
+}
+
+/* The text sizes of Obsidian's own search on a phone, which follow the font size setting. */
+body.is-phone .modal.jet-modal .jet-in .jet-q {
+	font-size: var(--font-ui-medium);
+}
+
+body.is-phone .modal.jet-modal .jet-l1 {
+	font-size: var(--font-ui-medium);
+	line-height: 1.35;
+}
+
+body.is-phone .modal.jet-modal .jet-l2 {
+	font-size: var(--font-ui-smaller);
+	line-height: 1.5;
+}
+
+body.is-phone .modal.jet-modal .jet-rm,
+body.is-phone .modal.jet-modal .jet-h {
+	font-size: var(--font-ui-smaller);
+}
+
+/* A finger needs 44 px: every row is at least that high. */
+body.is-phone .modal.jet-modal .jet-row {
+	min-height: 44px;
+}
+
+body.is-phone .modal.jet-modal .jet-row-search {
+	height: auto;
+	font-size: var(--font-ui-medium);
+}
