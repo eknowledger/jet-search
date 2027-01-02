@@ -40,6 +40,11 @@ export type NameHit = {
 	 * names; the corrections it was matched with.
 	 */
 	fixed?: readonly string[];
+	/**
+	 * A guess only by near spellings of whole words (Recipie for recipe), not by scattered letters or part of
+	 * a word: it stays in the list, after the notes that hold every word as typed.
+	 */
+	spelled?: true;
 };
 
 /** Match kinds, best first; each word scores its tier plus 0–99 within it. */
@@ -340,6 +345,22 @@ const guessed = (t: Text, w: Word, rec: number[]): boolean => {
 	if (rec.length - at !== 2) return true;
 	const span = t.sq.slice(rec[at], rec[at + 1]);
 	return !(span.length >= 4 && (w.text.startsWith(span) || span.startsWith(w.text)));
+};
+
+/**
+ * Whether a word a name holds only as a guess is a near spelling of one of its whole words (recipe in Recipie
+ * ideas), not scattered letters, part of a word or a near spelling of its start (pads in Pasta).
+ */
+const nearSpelling = (t: Text, w: Word): boolean => {
+	const { marks } = w;
+	const s = marks ? score(t, w, null) : -1;
+	if (!marks || s < 0 || s >= SUBSTRING) return false;
+	const { data } = t;
+	for (let i = 0, b = 3 * t.sq.length; i < t.terms; i++, b += 4) {
+		const mark = marks[(data[b] as number) + 65536 * (data[b + 1] as number)];
+		if (mark && ((mark - 1) & 1) === 0) return true;
+	}
+	return false;
 };
 
 /** Every word's score in a name or alias summed with its bias, or -Infinity; word scores go to `out`. */
@@ -785,6 +806,7 @@ export class NameIndex {
 			const raw: Array<[number, number]> = [];
 			let text = e.path;
 			let near = false;
+			let scattered = false;
 			if (field === PATH) {
 				const base = e.base;
 				near = words.some((w) => {
@@ -800,7 +822,12 @@ export class NameIndex {
 				const t = (field === 0 ? e.name : e.aliases[field - 1]) as Text;
 				const rec: number[] = [];
 				if (exact) score(t, whole, rec);
-				else for (const w of words) near = guessed(t, w, rec) || near;
+				else
+					for (const w of words) {
+						if (!guessed(t, w, rec)) continue;
+						near = true;
+						if (!nearSpelling(t, w)) scattered = true;
+					}
 				toRanges(t, rec, 0, raw);
 				text = t.text;
 			}
@@ -812,6 +839,7 @@ export class NameIndex {
 				ranges: merged(raw),
 				exact,
 				near,
+				...(near && field !== PATH && !scattered ? { spelled: true as const } : {}),
 			};
 		});
 	}

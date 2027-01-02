@@ -51,7 +51,8 @@ words, in one undo step; Shift Shift again, before you type on, writes them back
 
 ### Names as you type, typos forgiven
 Names match in the same keystroke, before the full text arrives. Typos are forgiven: one in a word of 4–8
-letters, two in longer words.
+letters, two in longer words. A name spelled a little differently from the search stays in the list, after
+the notes that hold every word as typed: `Recipe ideas` still lists *Recipie ideas*.
 
 ![Names as you type, with typos](media/name-typo.webp)
 

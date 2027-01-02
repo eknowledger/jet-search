@@ -486,6 +486,91 @@ describe("rows found only by a near spelling", () => {
 	});
 });
 
+describe("a title that is a near spelling of the search", () => {
+	const run = async (titles: readonly string[]): Promise<string[]> => {
+		const app = new App();
+		const files = (app.vault as unknown as { files: Map<string, TFile> }).files;
+		for (const p of [...titles, "Cobalt kitchen.md", "Amber Studio menu.md", "Moonbridge.md"])
+			files.set(p, new TFile(p));
+		const client = {
+			query: () =>
+				Promise.resolve({
+					seq: 1,
+					terms: ["recipe", "ideas"],
+					hits: [
+						{ path: "Cobalt kitchen.md", score: 2, matched: 2, edits: 0, exact: 2 },
+						{ path: "Amber Studio menu.md", score: 1, matched: 2, edits: 0, exact: 2 },
+						{ path: "Moonbridge.md", score: 3, matched: 1, edits: 0, exact: 1 },
+					],
+				}),
+		};
+		const feeder = { progress: null, ensure: () => Promise.resolve() } as unknown as Feeder;
+		const data = normalizeData(null);
+		data.indexedAt = 1;
+		data.settings.excerpts = false;
+		const s = new Search(app, notesSearched(app), client as unknown as JetClient, feeder, () => data);
+		let last: Entry[] = [];
+		s.list("Recipe ideas", (e) => (last = e));
+		for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+		return last.filter((e): e is Item => e.type === "item").map((e) => e.path);
+	};
+
+	it("stays after the notes that hold every word as typed", async () => {
+		expect(await run(["Recipie ideas.md"])).toEqual([
+			"Cobalt kitchen.md",
+			"Amber Studio menu.md",
+			"Recipie ideas.md",
+			"Moonbridge.md",
+		]);
+	});
+
+	it("is left out when it only comes close another way", async () => {
+		const rows = await run(["Recipie ideas.md", "Receipt pile ideas.md", "Recipient ideas.md"]);
+		expect(rows).toContain("Recipie ideas.md");
+		expect(rows).not.toContain("Receipt pile ideas.md");
+		expect(rows).not.toContain("Recipient ideas.md");
+	});
+
+	it("with a word searched with another first letter, comes after the notes that hold every word", async () => {
+		const app = new App();
+		const files = (app.vault as unknown as { files: Map<string, TFile> }).files;
+		for (const p of ["Kitchin ideas.md", "Cobalt.md", "Moonbridge.md"]) files.set(p, new TFile(p));
+		const client = {
+			query: () =>
+				Promise.resolve({
+					seq: 1,
+					terms: ["kitchen", "ideas"],
+					hits: [
+						{ path: "Cobalt.md", score: 2, matched: 2, edits: 0, exact: 2 },
+						{ path: "Moonbridge.md", score: 3, matched: 1, edits: 0, exact: 1 },
+					],
+					fixes: [{ word: "bitchen", to: ["kitchen"] }],
+				}),
+		};
+		const feeder = { progress: null, ensure: () => Promise.resolve() } as unknown as Feeder;
+		const data = normalizeData(null);
+		data.indexedAt = 1;
+		data.settings.excerpts = false;
+		const s = new Search(app, notesSearched(app), client as unknown as JetClient, feeder, () => data);
+		let last: Entry[] = [];
+		s.list("bitchen ideas", (e) => (last = e));
+		for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+		const items = last.filter((e): e is Item => e.type === "item");
+		// Kitchin is a near spelling of kitchen, the word bitchen was searched as: a guess the list still names.
+		expect(items.map((i) => i.path)).toEqual(["Cobalt.md", "Kitchin ideas.md", "Moonbridge.md"]);
+		expect(items[1]).toMatchObject({ near: true, fixes: ["kitchen"] });
+	});
+
+	it("leaves a title that matches as typed first", async () => {
+		expect(await run(["Recipe ideas.md"])).toEqual([
+			"Recipe ideas.md",
+			"Cobalt kitchen.md",
+			"Amber Studio menu.md",
+			"Moonbridge.md",
+		]);
+	});
+});
+
 describe("titles that only hold another form of a rare word", () => {
 	const run = async (rare: boolean): Promise<string[]> => {
 		const app = new App();

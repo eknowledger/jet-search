@@ -950,7 +950,12 @@ export class Search {
 		for (const h of reply?.hits ?? []) if (h.edits === 0 && h.matched > sure) sure = h.matched;
 		const most = Math.max(0, ...(reply?.hits ?? []).map((h) => h.matched));
 		const guess = (matched: number): boolean => sure >= matched && sure > 0;
-		tier0 = tier0.filter((h) => !h.near || !(sureTitle || (most > 0 && guess(most))));
+		// A title that is a guess goes when a title holds the words as typed (Cast list, not Cats), and when
+		// notes do, unless it is a near spelling: then it comes right after those notes (Recipie ideas after the
+		// notes with recipe ideas; not Cabinets for cae).
+		if (sureTitle) tier0 = tier0.filter((h) => !h.near);
+		const behind: NameHit[] = [];
+		const notesHoldAll = most > 0 && guess(most);
 		// A word that is rare here puts the notes that hold it before names and folders that only come close
 		// (another form of the word, a near spelling, a folder called that); a name equal to it stays first.
 		const later: NameHit[] = [];
@@ -961,6 +966,10 @@ export class Search {
 			return f?.length ? { fixes: f } : {};
 		};
 		for (const h of tier0) {
+			if (h.near && notesHoldAll) {
+				if (h.spelled) behind.push(h);
+				continue;
+			}
 			// A title that is a guess (scattered letters, a near spelling) goes after the text rows.
 			if ((reply?.rare && !h.exact) || (h.near && !h.fixed && (reply?.hits.length ?? 0) > 0)) {
 				later.push(h);
@@ -991,7 +1000,23 @@ export class Search {
 					(question ? 0 : b.matched - a.matched) || (b.choices ?? 0) - (a.choices ?? 0) || b.score - a.score,
 			);
 		const text: Item[] = [];
+		const late = (h: NameHit): void => {
+			const path = this.pathOf.get(h.id);
+			const file = path ? this.app.vault.getFileByPath(path) : null;
+			if (!file || shown.has(file.path)) return;
+			shown.add(file.path);
+			text.push(
+				this.item(file, now, {
+					titleRanges: h.field === "name" ? h.ranges : [],
+					badge: h.field === "alias" ? h.text : h.field === "path" ? "path" : undefined,
+					hit: { terms: reply?.terms ?? [] },
+					...(h.near ? { near: true } : {}),
+					...(held ? fixesOf(file.path, h) : {}),
+				}),
+			);
+		};
 		for (const h of hits) {
+			if (!question && h.matched < most) behind.splice(0).forEach(late);
 			if (shown.has(h.path)) continue;
 			const file = this.app.vault.getFileByPath(h.path);
 			if (!file) continue;
@@ -1009,21 +1034,7 @@ export class Search {
 			);
 			shown.add(h.path);
 		}
-		for (const h of later) {
-			const path = this.pathOf.get(h.id);
-			const file = path ? this.app.vault.getFileByPath(path) : null;
-			if (!file || shown.has(file.path)) continue;
-			shown.add(file.path);
-			text.push(
-				this.item(file, now, {
-					titleRanges: h.field === "name" ? h.ranges : [],
-					badge: h.field === "alias" ? h.text : h.field === "path" ? "path" : undefined,
-					hit: { terms: reply?.terms ?? [] },
-					...(h.near ? { near: true } : {}),
-					...(held ? fixesOf(file.path, h) : {}),
-				}),
-			);
-		}
+		for (const h of [...behind, ...later]) late(h);
 		// While the index builds: notes it has not reached yet, found by a heading, tag or property.
 		for (const m of meta) {
 			if (shown.has(m.path)) continue;
