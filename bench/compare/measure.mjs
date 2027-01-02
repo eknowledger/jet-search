@@ -1,8 +1,10 @@
 // Measures one search tool in a running Obsidian (see launch.mjs), through its real window.
-//   node measure.mjs <adapter> <vault> speed|quality|mem [--count N] [--gap MS]
+//   node measure.mjs <adapter> <vault> speed|quality|quality-auto|mem|start [--count N] [--gap MS] [--reloads N]
 // speed:   each typed query, one key every GAP ms; time from the last key to the last change of the result list (painted),
 //          the longest main-thread freeze while typing, and the first search after launch, on its own.
 // quality: each case typed the same way; the top results are read and compared with the right answer.
+// start:   the window reloaded with the index saved, several times: when the layout is ready, when the tool's plugin
+//          has loaded, and when its index answers (searchable) and covers every note (full), from the page's start.
 import { execFileSync } from "node:child_process";
 import { pids } from "./launch.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -10,7 +12,7 @@ import { join } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import { ADAPTERS } from "./adapters.mjs";
 import { connect } from "./cdp.mjs";
-import { REPO, WORK, sleep, typeChar } from "./lib.mjs";
+import { REPO, WORK, press, sleep, typeChar } from "./lib.mjs";
 import { QUALITY, autoQuality, speedQueries } from "./queries.mjs";
 
 const [name, vault, mode, ...rest] = process.argv.slice(2);
@@ -19,9 +21,10 @@ const COUNT = opt("--count", 30);
 const GAP = opt("--gap", 110);
 const QUIET = opt("--quiet", 700);
 const SEED = opt("--seed", 7);
+const RELOADS = opt("--reloads", 6);
 const A = ADAPTERS[name];
-if (!A || !["speed", "quality", "quality-auto", "mem"].includes(mode))
-	throw new Error("usage: measure.mjs <adapter> <vault> speed|quality|quality-auto|mem");
+if (!A || !["speed", "quality", "quality-auto", "mem", "start"].includes(mode))
+	throw new Error("usage: measure.mjs <adapter> <vault> speed|quality|quality-auto|mem|start");
 
 const cdp = await connect();
 const ev = (s) => cdp.evaluate(s);
@@ -50,6 +53,22 @@ const open = async () => {
 };
 const clear = async () => {
 	if (A.api) return;
+	if (A.editor) {
+		// An editor box (Jet's is CodeMirror) keeps its text in its own state, not in a value: it is cleared as a
+		// person does, select all and delete.
+		await cdp.send("Input.dispatchKeyEvent", {
+			type: "rawKeyDown",
+			key: "a",
+			code: "KeyA",
+			windowsVirtualKeyCode: 65,
+			modifiers: process.platform === "darwin" ? 4 : 2,
+			commands: ["selectAll"],
+		});
+		await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65 });
+		await press(cdp, "Backspace");
+		await sleep(QUIET + 300);
+		return;
+	}
 	await ev(
 		`const el = document.querySelector(${JSON.stringify(A.input)}); el.focus(); el.value = ""; el.dispatchEvent(new Event("input", { bubbles: true })); return 1;`,
 	);
@@ -98,13 +117,14 @@ const rssMB = () => {
 		.split("\n");
 	return out.reduce((a, x) => a + Number(x), 0) / 1024;
 };
-const footprintMB = () => {
+// The physical footprint (macOS) of the renderer processes, or with `all` of every process of this Obsidian.
+const footprintMB = (all = false) => {
 	if (process.platform !== "darwin") return null;
 	const ids = pids();
 	let total = 0;
 	for (const pid of ids) {
 		const cmd = execFileSync("ps", ["-o", "command=", "-p", pid]).toString();
-		if (!cmd.includes("(Renderer)")) continue;
+		if (!all && !cmd.includes("(Renderer)")) continue;
 		const m = execFileSync("footprint", ["-p", pid])
 			.toString()
 			.match(/phys_footprint:\s+([\d.]+)\s+(KB|MB|GB)/);
@@ -157,9 +177,12 @@ if (mode === "speed") {
 	result.rssMB = rssMB();
 } else if (mode === "mem") {
 	// A relaunch with the index already saved: open the tool, one search, collect garbage, read the memory of every Obsidian process.
-	await open();
-	await typeQuery("kitchen");
-	await clear();
+	// MEM_NO_SEARCH=1 opens nothing: Obsidian alone, the baseline a plugin's memory is read against.
+	if (!process.env.MEM_NO_SEARCH) {
+		await open();
+		await typeQuery("kitchen");
+		await clear();
+	}
 	await cdp.send("HeapProfiler.enable");
 	await cdp.send("HeapProfiler.collectGarbage");
 	await sleep(4000);
@@ -169,6 +192,77 @@ if (mode === "speed") {
 	result.mainHeapMB = (await cdp.send("Runtime.getHeapUsage")).usedSize / 1048576;
 	// The renderer process holds the page and Jet's worker: its physical footprint (macOS) is steadier than RSS.
 	result.footprintMB = footprintMB();
+	// Every process: the main one, the renderer (with the tools' workers, which are threads in it), GPU and helpers.
+	result.footprintAllMB = footprintMB(true);
+	// Each process on its own (main, renderer, gpu-process, utility), to see which one holds the memory.
+	if (process.platform === "darwin")
+		result.procs = pids().map((pid) => {
+			const cmd = execFileSync("ps", ["-o", "command=", "-p", pid]).toString();
+			const type = cmd.match(/--type=([a-z-]+)/)?.[1] ?? "main";
+			const m = execFileSync("footprint", ["-p", pid])
+				.toString()
+				.match(/phys_footprint:\s+([\d.]+)\s+(KB|MB|GB)/);
+			return { type, mb: m ? Number(m[1]) * { KB: 1 / 1024, MB: 1, GB: 1024 }[m[2]] : null };
+		});
+} else if (mode === "start") {
+	// Each reload runs Obsidian's start again in the same window, with the tool's index saved by the first launch.
+	// A recorder set before the page's own scripts polls every 5 ms; times are from the page's start. A tool that
+	// opens its index only on the first search (A.start.kick) is asked at once when the layout is ready, as if a
+	// search came then. The longest main-thread task is taken up to the full index (or the layout, without one).
+	const st = A.start ?? {};
+	const recorder = `(() => {
+	  const S = (window.__start = { layout: null, loaded: null, searchable: null, full: null, long: [], end: false });
+	  try { new PerformanceObserver((l) => l.getEntries().forEach((e) => S.long.push([e.startTime, e.duration]))).observe({ type: "longtask", buffered: true }); } catch {}
+	  const t0 = performance.now();
+	  const tick = () => {
+	    try {
+	      const now = performance.now();
+	      if (S.layout === null && window.app?.workspace?.layoutReady) S.layout = now;
+	      const p = ${JSON.stringify(st.id ?? null)} && window.app?.plugins?.plugins?.[${JSON.stringify(st.id ?? "")}];
+	      if (S.loaded === null && p?._loaded) S.loaded = now;
+	      if (!S.kicked && S.layout !== null && S.loaded !== null) { S.kicked = true; ${st.kick ?? ""} }
+	      if (S.searchable === null && p && (${st.searchable ?? "false"})) S.searchable = now;
+	      if (S.full === null && p && (${st.full ?? "false"})) S.full = now;
+	      if (S.layout !== null && (${st.full ? "S.full !== null" : "now - S.layout > 3000"})) S.end = true;
+	      if (now - t0 > 120000) S.end = true;
+	    } catch {}
+	    if (!S.end) setTimeout(tick, 5);
+	  };
+	  tick();
+	})();`;
+	await cdp.send("Page.enable");
+	const { identifier } = await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: recorder });
+	const runs = [];
+	for (let i = 0; i < RELOADS; i++) {
+		await cdp.send("Page.reload", { ignoreCache: false });
+		let r = null;
+		for (let k = 0; k < 1300 && !r; k++) {
+			await sleep(100);
+			r = await ev(`const S = window.__start; if (!S?.end) return null; const until = S.full ?? S.layout;
+			  return { layoutMs: S.layout, loadedMs: S.loaded, searchableMs: S.searchable ?? S.full, fullMs: S.full, longestTaskMs: Math.max(0, ...S.long.filter(([t]) => t <= until).map(([, d]) => d)) };`).catch(
+				() => null,
+			);
+		}
+		runs.push(r);
+		await sleep(3000);
+	}
+	await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+	result.reloads = runs;
+	// The first reload is a warm-up (files the first launch left to write); the summary is the median of the rest.
+	const rest = runs.slice(1).filter(Boolean);
+	const med = (k) =>
+		pct(
+			rest.map((x) => x[k]),
+			50,
+		);
+	result.summary = {
+		layoutMs: med("layoutMs"),
+		loadedMs: med("loadedMs"),
+		searchableMs: med("searchableMs"),
+		fullMs: med("fullMs"),
+		longestTaskMs: med("longestTaskMs"),
+		runs: rest.length,
+	};
 } else {
 	if (!A.api) await open();
 	const out = [];

@@ -1,14 +1,15 @@
 // Gives a vault in .work/vaults exactly one search tool: a clean .obsidian with that tool's files and nothing else.
-// usage: node prep.mjs <vault> <tool>
-//   tool = core | jet | jet-files | jet-files-text | omnisearch | omnisearch-files | qs-plus | aqs | smart-connections
+// usage: node prep.mjs <vault> <tool> [--off]
+//   tool = core | jet | jet-files | jet-files-text | omnisearch | omnisearch-files | qs-plus | aqs | smart-connections | fast-find
 // jet-files copies the OCR packs from JET_OCR_PACKS (a folder of packs, as Jet keeps them) when it is set, so scans
 // and images are read without a download. omnisearch-files also installs Text Extractor and turns on
 // Omnisearch's PDF, image and Office indexing (everything else stays at its defaults).
+// --off installs the tool's files but leaves it off, so Obsidian opens the vault with no plugin (build-time.mjs read).
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO, WORK } from "./lib.mjs";
 
-const [vault, tool] = process.argv.slice(2);
+const [vault, tool, flag] = process.argv.slice(2);
 const jet = { id: "jet-search", from: process.env.JET_REPO ?? REPO };
 const omnisearch = { id: "omnisearch", from: join(WORK, "plugins/omnisearch") };
 export const TOOLS = {
@@ -26,6 +27,7 @@ export const TOOLS = {
 	"qs-plus": [{ id: "darlal-switcher-plus", from: join(WORK, "plugins/darlal-switcher-plus") }],
 	aqs: [{ id: "obsidian-another-quick-switcher", from: join(WORK, "plugins/obsidian-another-quick-switcher") }],
 	"smart-connections": [{ id: "smart-connections", from: join(WORK, "plugins/smart-connections") }],
+	"fast-find": [{ id: "fast-find", from: join(WORK, "plugins/fast-find") }],
 };
 if (!(tool in TOOLS)) throw new Error(`unknown tool ${tool}`);
 const plugins = TOOLS[tool];
@@ -43,7 +45,10 @@ writeFileSync(
 	join(dir, "core-plugins.json"),
 	JSON.stringify(["file-explorer", "global-search", "switcher", "command-palette"]),
 );
-writeFileSync(join(dir, "community-plugins.json"), JSON.stringify(plugins.filter((t) => !t.later).map((t) => t.id)));
+writeFileSync(
+	join(dir, "community-plugins.json"),
+	JSON.stringify(flag === "--off" ? [] : plugins.filter((t) => !t.later).map((t) => t.id)),
+);
 for (const t of plugins) {
 	const to = join(dir, "plugins", t.id);
 	mkdirSync(to, { recursive: true });

@@ -54,10 +54,35 @@ export const ADAPTERS = {
 		open: "jet-search:open",
 		input: ".jet-modal .jet-q",
 		root: ".jet-modal .jet-list",
+		editor: true, // a CodeMirror box: cleared with select all and delete (measure.mjs)
 		rows: `[...document.querySelectorAll('.jet-modal .jet-row')].map((r) => { const t = r.querySelector('.jet-rt')?.textContent.trim() ?? ''; const f = (r.querySelector('.jet-cr')?.textContent ?? '').replace(/ \\/ /g, '/').trim(); return (f ? f + '/' : '') + t + '.md'; })`,
 		indexed: true,
 		kind: "content",
 	},
+	// Fast Find 10K: the list is .ff10k-results (its preview and similar-notes panel sit beside it). A row shows a
+	// shortened folder, so its full path is read from the row's tooltip, whose first line is the path.
+	"fast-find": {
+		label: "Fast Find 10K",
+		open: "fast-find:search",
+		input: ".ff10k-modal .ff10k-input",
+		root: ".ff10k-modal .ff10k-results",
+		rows: `[...document.querySelectorAll('.ff10k-modal .ff10k-results .ff10k-row')].map((r) => (r.getAttribute('title') ?? '').split('\\n')[0])`,
+		indexed: true,
+		kind: "content",
+		// Start mode: it reads its notes back from its own cache at every start, so it is searchable from the first batch
+		// and full once its indexer says done with every note in.
+		start: {
+			id: "fast-find",
+			searchable: "(p.indexer?.status.indexed ?? 0) > 0",
+			full: "p.indexer?.status.done && p.indexer.status.indexed >= window.app.vault.getMarkdownFiles().length",
+		},
+	},
+};
+// Jet opens its saved index on the first search of a session; the start mode asks for it as soon as Jet has loaded.
+ADAPTERS.jet.start = {
+	id: "jet-search",
+	kick: "p.feeder.ensure().catch(() => {});",
+	full: "p.feeder.live && !p.feeder.progress",
 };
 // The plugin each tool needs enabled (prep.mjs), by adapter name.
 // Smart Connections has no typed-search window in this version: its lookup is read through the plugin's own API,
@@ -99,5 +124,6 @@ export const PLUGIN_FOR = {
 	"jet-files": "jet-files",
 	"jet-files-text": "jet-files-text",
 	"omnisearch-files": "omnisearch-files",
+	"fast-find": "fast-find",
 };
 export { mdKey };
