@@ -13,7 +13,8 @@ There are four kinds of measurement:
 
 | Tool | Version | Why it is here |
 |---|---|---|
-| Jet | 0.9.0 | The subject |
+| Jet | 0.10.2 (January 2027), 0.9.0 (November 2026) | The subject |
+| Fast Find 10K | 0.3.3 | A newer full-text search plugin for large vaults, with its engine in Rust built to WebAssembly (2.8 K downloads on 2 January 2027) |
 | Obsidian Search | built in (1.15.1) | Everyone has it |
 | Obsidian Quick Switcher | built in (1.15.1) | The name matching Jet replaces |
 | Omnisearch | 1.32.0 | The most-installed full-text search plugin (2.1 M downloads) |
@@ -22,14 +23,25 @@ There are four kinds of measurement:
 | Another Quick Switcher | 14.9.0 | A popular switcher with fuzzy name matching (263 K) |
 | Smart Connections | 4.7.2 | The most-installed search by meaning (1.3 M) |
 
-Jet was measured again on 30 November 2026, on the code of version 0.9.0, with the same harness, vaults and searches; the other tools' figures are from 15 to 18 November. Download counts are from Obsidian's community plugin statistics on 15 November 2026. Each tool was used in its default settings, except Another Quick Switcher, where the "File name fuzzy search" command was used because the plain "File name search" command does not forgive typos. Jet was tested with search by meaning off for the speed tests, and both off and on for the quality tests. Copilot (3.6 M downloads) is left out because it is a chat assistant, not a search tool.
+The measurements come from two rounds, with the same harness, vaults and searches:
+
+- **November 2026, Obsidian 1.15.1:** the other tools from 15 to 18 November, and Jet on the code of version 0.9.0 on 30 November. These tools were not measured again.
+- **1–2 January 2027, Obsidian 1.16.2:** Jet on the code of version 0.10.2, Jet 0.10.1 beside it, and Fast Find 10K 0.3.3. Speed at 1,000, 10,000 and 15,000 notes, the 175 generated searches (both seeds), a check of word forms and other scripts, memory, the index build and a restart.
+
+Each table and chart says which round it is from. Numbers from the two rounds are not put side by side without saying so, because Obsidian changed between them as well as Jet: on 1.16.2, Jet's first results take 5 to 7 ms for both 0.10.1 and 0.10.2, where 0.9.0 took 3.4 to 4.2 ms on 1.15.1.
+
+Download counts are from Obsidian's community plugin statistics on 15 November 2026. Each tool was used in its default settings, except Another Quick Switcher, where the "File name fuzzy search" command was used because the plain "File name search" command does not forgive typos. Fast Find 10K was used in its default settings, without Smart Connections, so it had no search by meaning (it takes its vectors from Smart Connections). Jet was tested with search by meaning off for the speed tests, and both off and on for the quality tests. Copilot (3.6 M downloads) is left out because it is a chat assistant, not a search tool.
+
+### How Fast Find 10K differs
+
+Fast Find 10K 0.3.3, read from its source at that tag. Its engine is written in Rust, built to WebAssembly, and runs in a worker. It saves the raw text of every note in its own database and builds its index again from that text at every start; it does not save the index. It starts that work when the plugin loads. It forgives typos in titles, aliases and headings only, never in a note's text, and a single word of three letters or fewer matches only as typed. It has no word forms (no stemming), only optional lists: groups of abbreviations, a note of word pairs, and a built-in list of English and German pairs. It does not split Chinese or Japanese text into words: a run of letters with no spaces is one word. Its titles always rank above its text matches. It also does things Jet does not: property values are searchable words, canvases and Bases are indexed by default, and it shows similar notes and links to notes that do not exist yet. Its search by meaning uses the vectors of Smart Connections, which was not installed here.
 
 ## The setup
 
-- **Machine:** Apple M3 Pro, 12 cores, 36 GB, macOS 26.6.
-- **Obsidian:** 1.15.1 (Electron 43, Chromium 150), in a separate, empty profile with one vault open and one search tool enabled. The window is never shown on screen. Background throttling is off, so timers and animation frames run as they would in front.
-- **Vaults:** the demo vault (239 notes), and vaults of 1,000 and 10,000 notes made only from the demo vault's own text, recombined with a fixed seed (`gen-vault`). The 10,000-note vault holds 41 MB of text.
-- **One tool per launch.** For each tool and vault, Obsidian is started fresh, the tool is enabled, its index is built (if it has one), and the measurements run. Nothing else runs in the lab at the same time.
+- **Machine:** Apple M3 Pro, 12 cores, 36 GB, macOS 26.6 (26.6.2 in January).
+- **Obsidian:** 1.15.1 (Electron 43, Chromium 150) in November, 1.16.2 in January with its updates off. Each run is in a separate, empty profile with one vault open and one search tool enabled. The window is never shown on screen. Background throttling is off, so timers and animation frames run as they would in front.
+- **Vaults:** the demo vault (239 notes), and vaults of 1,000, 10,000 and 15,000 notes made only from the demo vault's own text, recombined with a fixed seed (`gen-vault`). The 10,000-note vault holds 41 MB of text.
+- **One tool per launch.** For each tool and vault, Obsidian is started fresh, the tool is enabled, its index is built (if it has one), and the measurements run. Nothing else runs in the lab at the same time, except where a table says so. In January every launch had a fresh profile and a fresh copy of the vault, kept out of the Mac's Spotlight index, started once the machine was idle (a 1-minute load under 7), and the copy's content was checked against the published vault afterwards.
 - **Real input.** Keys are sent as real key events (Chrome DevTools Protocol `Input.dispatchKeyEvent`), one every 110 ms, about what a fast typist does.
 
 ## How the time is measured
@@ -38,63 +50,85 @@ For each typed search, a page-side recorder watches the tool's **result list** (
 
 - **First results:** the time from the last key to the first change of the result list, on the next painted frame.
 - **Settled:** the time from the last key to the last change of the result list, on the next painted frame. A search is settled when nothing has changed for 700 ms. This is the number to read as "how long until I can trust what is on screen".
-- **Worst freeze:** the longest main-thread task (the browser's Long Tasks report, over 50 ms) while typing. Jet showed none. Omnisearch's longest was 406 ms at 10,000 notes, and Obsidian Search's was 193 ms. Jet's "none" was measured in Obsidian up to 15,000 notes: versions 0.9.0 to 0.10.1 froze for 55 to 74 ms on one search in most launches at 15,000 notes (`baing promised`, the first counted search), while cutting the excerpts of its rows. From 0.10.2 the rows of a search share one pattern with accents, and no search froze in three launches at 15,000 notes (main: two of three launches froze, 60 ms each). At 50,000 notes the excerpt cutting was timed outside Obsidian only: its slowest search took 17 ms, against 30 ms before.
+- **Worst freeze:** the longest main-thread task (the browser's Long Tasks report, over 50 ms) while typing. Jet showed none, and neither did Fast Find 10K (January, up to 15,000 notes). Omnisearch's longest was 406 ms at 10,000 notes, and Obsidian Search's was 193 ms. Jet's "none" was measured in Obsidian up to 15,000 notes: versions 0.9.0 to 0.10.1 froze for 55 to 74 ms on one search in most launches at 15,000 notes (`baing promised`, the first counted search), while cutting the excerpts of its rows. From 0.10.2 the rows of a search share one pattern with accents, and no search froze in three launches at 15,000 notes (main: two of three launches froze, 60 ms each). In the January round, 0.10.2 had no freeze in six launches (one at 1,000 notes, four at 10,000, one at 15,000), and 0.10.1 froze once, for 56 ms, at 15,000 notes. At 50,000 notes the excerpt cutting was timed outside Obsidian only: its slowest search took 17 ms, against 30 ms before.
 - **First search after launch:** the first typed search of a fresh run, on its own.
-- **Index build:** from the moment the plugin is enabled until the index covers every note.
+- **Index build:** from the moment the plugin is enabled until the index covers every note. See [Index build](#index-build) for what that includes.
 
-Thirty searches are typed per tool and vault (one or two words, a quarter with a dropped letter, taken from the vault's own vocabulary), after three warm-up searches that are not counted. The 10,000-note runs were done twice and agree to within about 25 % on every median (Omnisearch's settled median was 212 ms both times); the tables show the average of the two. Jet's row is version 0.9.0, also run twice (see 0.9.0 against 0.8.0 below).
+Thirty searches are typed per tool and vault (one or two words, a quarter with a dropped letter, taken from the vault's own vocabulary), after three warm-up searches that are not counted. In November the 10,000-note runs were done twice and agree to within about 25 % on every median (Omnisearch's settled median was 212 ms both times); the tables show the average of the two, and Jet's row there is version 0.9.0, also run twice (see 0.9.0 against 0.8.0 below). In January, at 10,000 notes, Jet 0.10.2 and 0.10.1 had four launches each and Fast Find two, in turn; at 1,000 and 15,000 notes each had one. The tables give the mean of the launches' medians and percentiles, and the slowest search of the worst launch.
 
-Jet's "first results" are the names it finds in the same keystroke. Its "settled" time adds the full-text results and the excerpts on each row. The switchers have no second stage, so for them the two are the same.
+Jet's "first results" are the names it finds in the same keystroke. Its "settled" time adds the full-text results and the excerpts on each row. The switchers have no second stage, so for them the two are the same, and Fast Find 10K draws its list once too.
 
 ## Speed
 
+### Jet and Fast Find 10K (January 2027, Obsidian 1.16.2)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/bench-fastfind-speed-dark.png">
+  <img alt="Bar chart of Jet 0.10.2 and Fast Find 10K 0.3.3 at 10,000 notes on Obsidian 1.16.2. First results, median: Jet 5.8 ms, Fast Find 18.7 ms. Settled, median: Jet 17.3 ms, Fast Find 18.7 ms. Settled, 95th percentile: Jet 26.3 ms, Fast Find 25.6 ms. No freeze in either. First search after launch: Jet 21.0 ms, Fast Find 12.1 ms." src="assets/bench-fastfind-speed-light.png">
+</picture>
+
+| Notes | Tool | Launches | First results | Settled, median | Settled, 95th percentile | Settled, slowest | Worst freeze | First search after launch |
+|---:|---|---:|---:|---:|---:|---:|---|---:|
+| 1,000 | **Jet 0.10.2** | 1 | 5.0 ms | 16.7 ms | 25.1 ms | 25.4 ms | none | 19.7 ms |
+| 1,000 | Fast Find 10K 0.3.3 | 1 | 16.7 ms | 16.7 ms | 23.3 ms | 24.1 ms | none | 14.0 ms |
+| 10,000 | **Jet 0.10.2** | 4 | 5.8 ms | 17.3 ms | 26.3 ms | 30.6 ms | none | 21.0 ms (22.6 ms at worst) |
+| 10,000 | Fast Find 10K 0.3.3 | 2 | 18.7 ms | 18.7 ms | 25.6 ms | 33.0 ms | none | 12.1 ms (12.2 ms at worst) |
+| 15,000 | **Jet 0.10.2** | 1 | 6.3 ms | 19.2 ms | 27.2 ms | 28.0 ms | none | 22.3 ms |
+| 15,000 | Fast Find 10K 0.3.3 | 1 | 22.9 ms | 22.9 ms | 29.4 ms | 31.3 ms | none | 11.1 ms |
+
+Rows with one launch are one run of 30 searches: read their slowest and 95th percentile figures with care.
+
+- **Jet shows its first results 3 to 4 times sooner** (5.0 to 6.3 ms against 16.7 to 22.9 ms): the names it finds in the same keystroke. Fast Find draws its list once.
+- **The settled times are close.** The medians are the same at 1,000 notes (16.7 ms), 1.4 ms apart at 10,000 and 3.7 ms apart at 15,000, in Jet's favour. Fast Find's 95th percentile is lower at 1,000 and 10,000 notes (23.3 and 25.6 ms against 25.1 and 26.3 ms), Jet's at 15,000 (27.2 against 29.4 ms).
+- **Fast Find answers the first search after a launch sooner:** 11.1 to 14.0 ms against 19.7 to 22.3 ms for Jet.
+- **Neither froze the window** while typing, at any size.
+- **Jet 0.10.2 against 0.10.1**, in the same session at 10,000 notes, four launches each: settled 17.3 against 16.5 ms, first results 5.8 against 5.1 ms. Paired by position, the four differences in the settled median were +1.9, +0.7, +1.2 and −0.5 ms: a lean that four pairs cannot establish. The first of Jet 0.10.2's launches ran while a check that times nothing ([Word forms and other scripts](#word-forms-and-other-scripts)) ran in a second Obsidian; without that launch its settled median is 17.5 ms. The first search after launch is where they differ: 21.0 ms against 51.1 ms for 0.10.1 (76.0 ms at worst), because 0.10.2 sends no note to its index again after the first build (see [Index build](#index-build)).
+
+### With the other tools (November 2026, Obsidian 1.15.1)
+
+These tools were measured once, in November, with Jet 0.9.0 on the same Obsidian. Jet's row here is that version, so the table compares like with like; its current figures are in the table above.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/compare-speed-dark.png">
-  <img alt="Bar chart of the median time until the results settle at 10,000 notes. Jet 16 ms, Another Quick Switcher 21 ms, Obsidian Quick Switcher 27 ms, Quick Switcher++ 28 ms, Obsidian Search 96 ms, Omnisearch 212 ms." src="assets/compare-speed-light.png">
+  <img alt="Bar chart of the median time until the results settle at 10,000 notes, Obsidian 1.15.1, November 2026. Jet 0.9.0 16 ms, Another Quick Switcher 21 ms, Obsidian Quick Switcher 27 ms, Quick Switcher++ 28 ms, Obsidian Search 96 ms, Omnisearch 212 ms." src="assets/compare-speed-light.png">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/bench-scale-dark.png">
-  <img alt="Bar chart of the median time until the results settle at 1,000 and 10,000 notes. Jet stays at 14 and 16 ms; Omnisearch is 203 and 212 ms; Obsidian Search grows from 34 to 96 ms." src="assets/bench-scale-light.png">
+  <img alt="Bar chart of the median time until the results settle at 1,000 and 10,000 notes, Obsidian 1.15.1, November 2026. Jet 0.9.0 stays at 14 and 16 ms; Omnisearch is 203 and 212 ms; Obsidian Search grows from 34 to 96 ms." src="assets/bench-scale-light.png">
 </picture>
 
 The tables below have every figure behind these charts.
 
-### 10,000 notes (average of two runs)
+#### 10,000 notes (average of two runs)
 
-| Tool | First results | Settled, median | Settled, 95th percentile | Settled, slowest | Index build | First search after launch |
-|---|---:|---:|---:|---:|---:|---:|
-| Jet | 4.2 ms | 16 ms | 25 ms | 26 ms | 6.6 s | 31 ms |
-| Another Quick Switcher | 21 ms | 21 ms | 26 ms | 28 ms | no index | 9.7 ms |
-| Obsidian Quick Switcher | 27 ms | 27 ms | 30 ms | 37 ms | no index | 13 ms |
-| Quick Switcher++ | 28 ms | 28 ms | 32 ms | 33 ms | no index | 14 ms |
-| Obsidian Search | 14 ms | 96 ms | 1.6 s | 2.2 s | no index | 4.1 s |
-| Omnisearch | 208 ms | 212 ms | 326 ms | 334 ms | 19.9 s | 328 ms |
+| Tool | First results | Settled, median | Settled, 95th percentile | Settled, slowest | First search after launch |
+|---|---:|---:|---:|---:|---:|
+| Jet 0.9.0 | 4.2 ms | 16 ms | 25 ms | 26 ms | 31 ms |
+| Another Quick Switcher | 21 ms | 21 ms | 26 ms | 28 ms | 9.7 ms |
+| Obsidian Quick Switcher | 27 ms | 27 ms | 30 ms | 37 ms | 13 ms |
+| Quick Switcher++ | 28 ms | 28 ms | 32 ms | 33 ms | 14 ms |
+| Obsidian Search | 14 ms | 96 ms | 1.6 s | 2.2 s | 4.1 s |
+| Omnisearch | 208 ms | 212 ms | 326 ms | 334 ms | 328 ms |
 
-### 1,000 notes (one run)
+#### 1,000 notes (one run)
 
-| Tool | First results | Settled, median | Settled, 95th percentile | Settled, slowest | Index build | First search after launch |
-|---|---:|---:|---:|---:|---:|---:|
-| Jet | 3.4 ms | 14 ms | 22 ms | 24 ms | 816 ms | 24 ms |
-| Another Quick Switcher | 11 ms | 11 ms | 13 ms | 13 ms | no index | 9.0 ms |
-| Obsidian Quick Switcher | 7.5 ms | 7.5 ms | 11 ms | 12 ms | no index | 9.7 ms |
-| Quick Switcher++ | 8.5 ms | 8.5 ms | 13 ms | 13 ms | no index | 9.5 ms |
-| Obsidian Search | 15 ms | 34 ms | 137 ms | 149 ms | no index | 53 ms |
-| Omnisearch | 203 ms | 203 ms | 328 ms | 330 ms | 2.1 s | 326 ms |
+| Tool | First results | Settled, median | Settled, 95th percentile | Settled, slowest | First search after launch |
+|---|---:|---:|---:|---:|---:|
+| Jet 0.9.0 | 3.4 ms | 14 ms | 22 ms | 24 ms | 24 ms |
+| Another Quick Switcher | 11 ms | 11 ms | 13 ms | 13 ms | 9.0 ms |
+| Obsidian Quick Switcher | 7.5 ms | 7.5 ms | 11 ms | 12 ms | 9.7 ms |
+| Quick Switcher++ | 8.5 ms | 8.5 ms | 13 ms | 13 ms | 9.5 ms |
+| Obsidian Search | 15 ms | 34 ms | 137 ms | 149 ms | 53 ms |
+| Omnisearch | 203 ms | 203 ms | 328 ms | 330 ms | 326 ms |
 
 **Reading the table**
 
 - The three quick switchers match names only, so they do less work than Jet or Omnisearch. They are the right comparison for Jet's name matching, and a rough floor for what a list can cost to draw.
 - At 1,000 notes the switchers settle slightly faster than Jet (7.5 to 11 ms against 14 ms), because Jet's settled time includes the full-text stage they lack. At 10,000 notes Jet settles first.
 - Obsidian Search has no index: it reads the vault's text when you search. That is fast on a small vault and slow on a large one: a 4.1 s first search at 10,000 notes, and a 95th percentile of 1.6 s.
-- Omnisearch's first results appear about 200 ms after the last key, and the list does not change after that. Its index took about 19 s to build for 10,000 notes, against about 6.6 s for Jet (6.2 and 6.9 s in two runs).
-- Jet's index build is end to end inside Obsidian, including reading every note. Run alone in Node (below) it takes 5.0 s.
+- Omnisearch's first results appear about 200 ms after the last key, and the list does not change after that. Its index took 2.1 s to build for 1,000 notes and 19.9 s for 10,000.
 - **0.9.0 against 0.8.0**, paired in the same lab on the same night, alternated, two runs each: settled 15.8 against 14.4 ms (median of 60 searches), first results 4.1 against 3.9 ms, the index 6.2 and 6.9 s against 5.0 and 5.2 s. No search in either had a main-thread task over 50 ms. A first run of the 0.9.0 code had them on 5 to 7 searches in 30 (50 to 114 ms), from the marks under each row; that was fixed before the figures above were taken.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/bench-index-dark.png">
-  <img alt="Bar chart of the index build time inside Obsidian. Jet 0.8 s at 1,000 notes and 6.6 s at 10,000; Omnisearch 2.1 s and 19.9 s." src="assets/bench-index-light.png">
-</picture>
 
 ### The search box as an editor
 
@@ -193,6 +227,55 @@ Scopes became pieces of the search's text, read by the box's reader with the fil
 - **An Auto scope's name is measured in a fresh window each time.** In the build before, a scope that was already on stayed after the box was cleared, and the next name was then read as a word, not as a scope. The Auto chip now draws the scope's recent notes in the key's own task, with no search to wait for.
 - The box's reader with 100 scopes reads a 200-character search in 6 to 19 µs (`npm run bench:reader`). The table of names is made once, in about 0.35 ms, when the scopes change. The heap kept after a full collection grew by 0.28 MB.
 
+## Index build
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/bench-index-dark.png">
+  <img alt="Bar chart of the index build time inside Obsidian, done once when the plugin is first turned on, Obsidian 1.16.2, January 2027. 15,000 notes Obsidian has already read: Jet 0.10.2 7.46 s, Fast Find 10K 0.3.3 2.80 s. 15,000 notes new to Obsidian: Jet 16.1 s, Fast Find 4.90 s. 10,000 notes new to Obsidian: Jet 11.1 s, Fast Find 3.48 s." src="assets/bench-index-light.png">
+</picture>
+
+Jet builds its index once, when it is first turned on, and keeps it: at every start after that it loads the saved index (see [After a restart](#after-a-restart)). The times here are that first build, from the moment the plugin is enabled until every note is searchable, in Obsidian 1.16.2 (January 2027).
+
+A vault **Obsidian has already read** was opened with no plugin on, and the plugin was turned on 3 s after Obsidian had read it all, as when Jet is installed in a vault you already use. A vault **new to Obsidian** is one this profile has never opened, so Obsidian reads every note's metadata at the same time, as on the first start after copying a vault. Obsidian took 8.3 to 8.5 s to read the 15,000 notes.
+
+| | Jet 0.10.2 | Jet 0.10.1 | Fast Find 10K 0.3.3 |
+|---|---:|---:|---:|
+| 15,000 notes, already read by Obsidian (one launch) | 7.46 s | 7.60 s | 2.80 s |
+| 15,000 notes, already read: longest main-thread task of the build | none over 50 ms | none over 50 ms | none over 50 ms |
+| 15,000 notes, new to Obsidian: searchable (one launch) | 16.05 s | 9.69 s | 4.90 s |
+| 15,000 notes, new to Obsidian: fully done | 16.49 s | 18.74 s | 4.90 s |
+| 15,000 notes, new to Obsidian: notes sent to the index again once it was searchable | none | 14,998 | – |
+| 15,000 notes, new to Obsidian: longest main-thread task of the build | 100 ms | 90 ms | 98 ms |
+| 10,000 notes, new to Obsidian (mean of 4, 4 and 2 launches) | 11.08 s | 6.81 s | 3.48 s |
+| 1,000 notes, new to Obsidian (one launch) | 1.17 s | 813 ms | 358 ms |
+
+- **Fast Find builds its index faster:** 2.7 times on a vault Obsidian has already read (2.80 against 7.46 s at 15,000 notes), and 3.2 to 3.3 times on a vault new to Obsidian (3.48 against 11.08 s at 10,000 notes, 4.90 against 16.05 s at 15,000).
+- **Jet pays that time once; Fast Find pays most of it at every start.** Fast Find does not save its index: it saves the text of every note in its own database and builds the index again from that text each time Obsidian starts. After a restart at 15,000 notes its index was full after 3.19 s, Jet's after 1.97 s, and by Fast Find's own published figures, a warm start at about 100,000 notes takes 38 s until its index is full.
+- **Jet's build does more with each note.** Beside the words as written, it stores the parts of hyphenated and camelCase words, the spellings of umlauts and the forms of Arabic and Hebrew words, splits Chinese, Japanese and Korean text into words, and detects each note's language, so word forms can be matched in the note's own language. It then merges the index and writes it to disk before the build counts as done. Word forms and the typo table are worked out when you search, not in the build.
+- **From 0.10.2, Jet's first build waits until Obsidian has finished reading the vault.** While Obsidian reads a vault new to it, it reports every note as changed. Jet 0.10.1 built its index meanwhile, was searchable sooner (9.69 s at 15,000 notes), and then sent 14,998 notes to its index again, until 18.74 s; searches typed during that wait queued behind it. Jet 0.10.2 is searchable later (16.05 s) and done sooner (16.49 s), and sends nothing again.
+- **The build itself did not slow:** on a vault Obsidian has already read, 7.46 s against 7.60 s for 0.10.1.
+- Jet's build is end to end inside Obsidian, including reading every note. Run alone in Node (below, 0.9.0, 30 November) it takes 5.0 s for 10,000 notes.
+- For comparison from November (Obsidian 1.15.1): Omnisearch took 2.1 s for 1,000 notes and 19.9 s for 10,000.
+
+## After a restart
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/bench-restart-dark.png">
+  <img alt="Bar chart of the time after Obsidian is started again with the index saved, 15,000 notes, median of three restarts, Obsidian 1.16.2, January 2027, from the page's start. A search answers: Obsidian alone 889 ms, Jet 0.10.2 1.12 s, Fast Find 10K 1.35 s. Index fully ready: Jet 1.97 s, Fast Find 3.19 s." src="assets/bench-restart-light.png">
+</picture>
+
+Obsidian was quit and started again on the same profile and vault of 15,000 notes, with the index saved, three times (the table gives the median). The search is opened as soon as the plugin has loaded and `kitchen` is put in the box in one go; Obsidian alone is its Quick Switcher. Times are from the page's start, except the first column, which is from the start command and so includes Electron's own start.
+
+| | Search answers, from the start command | Layout ready | Search answers | Search settled | Index fully ready | From the query to its answer | Rows |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Obsidian alone | 1.32 s | 841 ms | 889 ms | 889 ms | – | 26 ms | 20 |
+| **Jet 0.10.2** | 1.58 s | 981 ms | 1.12 s | 1.27 s | 1.97 s | 33 ms | 53 |
+| Jet 0.10.1 | 1.42 s | 859 ms | 981 ms | 1.13 s | 1.84 s | 20 ms | 53 |
+| Fast Find 10K 0.3.3 | 1.77 s | 884 ms | 1.35 s | 1.35 s | 3.19 s | 434 ms | 30 |
+
+- **Jet answers sooner than Fast Find after a restart** (1.12 s from the page's start, against 1.35 s) and its index is full sooner (1.97 s against 3.19 s): it loads the index it saved. Fast Find reads its notes' text back from its own cache and builds its index again at every start; it is searchable from the first notes read, and answered 434 ms after the query was put in.
+- **Jet does not slow Obsidian's start.** In this round the layout was ready later with Jet 0.10.2 (981 ms, against 859 ms with 0.10.1 and 841 ms with no plugin), one session each. A second test, at 10,000 notes, ran 6 sessions per build in turn (0.10.2, 0.10.1, no plugin), each with 4 restarts and 4 reloads: the layout was ready at the same time with either Jet (689 against 688 ms on a restart, 535 against 544 ms on a reload, medians), within the spread between sessions of Obsidian alone. Before the layout is ready, Jet runs about 2.5 ms of its own code, almost all of it loading its file.
+
 ## Quality: is the right note on top?
 
 Speed is only useful if the right note is there. Two sets of searches were run on the demo vault (239 notes). A search is **found** when the right note is in the top 3.
@@ -213,10 +296,13 @@ The searches are generated from the vault itself, with a fixed seed, so every ru
 
 Titles are at least 8 characters, words are whole words in the Latin script. File names and queries are compared in the same Unicode form, because macOS stores accented file names in a different form than the one typed (this made every accented note a false miss in a first version of this test, which was thrown away and rerun). Jet was run with search by meaning off. The three quick switchers match names only, so they are scored on the first three groups.
 
+Jet 0.10.2 and Fast Find 10K were run in January 2027, on Obsidian 1.16.2; the other tools in November 2026, on 1.15.1. Jet 0.9.0, run then with them, gave the same 171 with the same four misses.
+
 | Found in the top 3 | Exact name | Name with a typo | Start of a name | One word | Word with a typo | Two words | A phrase | All 175 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Jet** | 25 | 25 | 25 | 25 | 21 | 25 | 25 | **171 (97.7%)** |
+| **Jet 0.10.2** | 25 | 25 | 25 | 25 | 21 | 25 | 25 | **171 (97.7%)** |
 | Omnisearch | 25 | 14 | 25 | 25 | 23 | 25 | 25 | 162 (92.6%) |
+| Fast Find 10K 0.3.3 | 25 | 25 | 25 | 24 | 1 | 25 | 25 | 150 (85.7%) |
 | Smart Connections | 24 | 20 | 25 | 10 | 7 | 14 | 9 | 109 (62.3%) |
 | Obsidian Search | 9 | 0 | 10 | 24 | 0 | 25 | 25 | 93 (53.1%) |
 | Obsidian Quick Switcher | 25 | 25 | 25 | n/a | n/a | n/a | n/a | 75 of 75 names |
@@ -225,23 +311,71 @@ Titles are at least 8 characters, words are whole words in the Latin script. Fil
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/bench-accuracy-dark.png">
-  <img alt="Bar chart of searches that found the right note in the top 3, out of 175. Jet 171, Omnisearch 162, Smart Connections 109, Obsidian Search 93." src="assets/bench-accuracy-light.png">
+  <img alt="Bar chart of searches that found the right note in the top 3, out of 175, held-out set. Jet 0.10.2 171, Omnisearch 162, Fast Find 10K 150, Smart Connections 109, Obsidian Search 93. Jet and Fast Find on Obsidian 1.16.2 in January 2027, the others on 1.15.1 in November 2026." src="assets/bench-accuracy-light.png">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/bench-groups-dark.png">
-  <img alt="Grid of how many of 25 searches each tool found in the top 3, for each of seven groups. Jet finds 25 in six groups and 21 for a word with a typo. Omnisearch finds 14 misspelled names." src="assets/bench-groups-light.png">
+  <img alt="Grid of how many of 25 searches each tool found in the top 3, for each of seven groups. Jet 0.10.2 finds 25 in six groups and 21 for a word with a typo. Omnisearch finds 14 misspelled names. Fast Find 10K finds 25 in five groups, 24 single words and 1 word with a typo. Jet and Fast Find on Obsidian 1.16.2, the others on 1.15.1." src="assets/bench-groups-light.png">
 </picture>
 
-**Two sets, and why the table shows the second.** The generator takes a seed. The first set (seed 7) was used while Jet's ranking was being fixed: it exposed four misses, which led to three ranking fixes (listed in the changelog), and Jet then scored 175 of 175 on it. Because the fixes were made by looking at that set, it proves little. The table above is a second set (seed 11), run after the fixes, 159 of whose 175 searches are different from the first. Every tool was run on it, none of them tuned to it. On the first set, before the fixes, Jet scored 171 and Omnisearch 167.
+**Two sets, and why the table shows the second.** The generator takes a seed. The first set (seed 7) was used while Jet's ranking was being fixed: it exposed four misses, which led to three ranking fixes (listed in the changelog), and Jet then scored 175 of 175 on it. Because the fixes were made by looking at that set, it proves little. The table above is a second set (seed 11), run after the fixes, 159 of whose 175 searches are different from the first. Every tool was run on it, none of them tuned to it. On the first set, before the fixes, Jet scored 171 and Omnisearch 167. In January, on the first set, Jet 0.10.2 scored 175, Jet 0.10.1 174 (it missed `Recipe ideas` typed as a name with a typo) and Fast Find 10K 151.
 
 - **Jet missed four searches**, all a word with a typo: `seeting`, `gramar`, `planly` and `hanful`. For `seeting` (meant `setting`) and `gramar` (meant `grammar`) other notes hold words just as close (`meeting`, and names about languages), and Omnisearch misses both as well. `planly` (meant `plainly`) is a real miss: Jet reads the "-ly" as an ending of `plan` and lists the plan notes, while Omnisearch goes straight to the one note that has the word. A fix that handled it broke two other searches, so it is not in. `hanful` (meant `handful`) is new in 0.9.0: its English stem `han` is a word in a Spanish note, and a row found by a form of the word puts the near spellings (`handful`) out of the list.
 - **Omnisearch missed eleven misspelled titles** (for example `Biler service` and `Doker Compose stack`), and two words with a typo. It is level with Jet on words in the text (98 of 100 against 96).
+- **Fast Find 10K missed 24 of the 25 words with a typo** (23 of 25 on the first set), and one single word in each set (`writer` was seventh, `trips` fifth). It forgives typos in titles, aliases and headings, not in a note's text (see [How Fast Find 10K differs](#how-fast-find-10k-differs)), and these words are in no title. It found every misspelled name.
 - **Smart Connections** ranks pieces of notes by meaning, so it is weak on exact words, typos and phrases. It was read through its own lookup function, because it has no typed-search window in this version.
 - **Obsidian Search** matches the exact text you type, so a typo finds nothing, by design.
 - **The set favours typo handling** (50 of 175 searches have a typo), it is generated rather than picked, and it runs on a small, invented vault. It is a demonstration of how each tool behaves, not a ranking for your vault.
 
 Run it yourself with `--modes quality-auto`, and `--seed 11` for the second set (see below).
+
+### Word forms and other scripts
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/bench-languages-dark.png">
+  <img alt="Bar chart of the right note ranked first, out of 30 searches for 15 invented notes in 8 languages among 15,000 notes, Obsidian 1.16.2, January 2027. Jet 0.10.2 28 of 30, Fast Find 10K 13 of 30." src="assets/bench-languages-light.png">
+</picture>
+
+The generated searches are all in the Latin script and never ask for another form of a word. This check does: 15 short invented notes, in English, German, French, Spanish, Chinese, Japanese, Arabic and Russian, were added to the 15,000-note vault, and each was searched for twice, with a form of one of its words (a plural, a tense, a case, a word without its article or accents) and with the word as the note has it. Chinese and Japanese are searched for a word inside a sentence written without spaces. A search counts when the note is ranked first. Jet 0.10.2 and Fast Find 10K 0.3.3, January 2027, Obsidian 1.16.2; the other tools were not run on it.
+
+| Language | Typed | What is tested | Jet 0.10.2 | Fast Find 10K |
+|---|---|---|---|---|
+| English | `hibernating` | `-ing` for `-es` | first | nothing found |
+| English | `hibernates` | as written | first | first |
+| English | `quarry` | singular for the `-ies` plural | first | nothing found |
+| English | `quarries` | as written | first | first |
+| English | `glazing` | `-ing` for `-ed` | first | nothing found |
+| English | `glazed` | as written | first | first |
+| German | `Wanderungen` | plural for the singular | first | nothing found |
+| German | `Wanderung` | as written | first | first |
+| German | `Fahrräder` | plural with an umlaut | first | nothing found |
+| German | `Fahrrad` | as written | first | first |
+| French | `manger` | infinitive for the imperfect | not in 50 rows | not in 30 rows |
+| French | `mangeaient` | as written | first | not in 30 rows |
+| French | `chevaux` | `-aux` plural | not in 2 rows | nothing found |
+| French | `cheval` | as written | first | first |
+| Spanish | `canción` | singular, with an accent | first | first |
+| Spanish | `canciones` | as written | first | first |
+| Spanish | `caminar` | infinitive for the imperfect | first | nothing found |
+| Spanish | `caminábamos` | as written | first | first |
+| Accents | `acai` | typed without the accents | first | first |
+| Accents | `açaí` | as written | first | first |
+| Accents | `piñata` | typed with an accent the note lacks | first | not in 30 rows |
+| Accents | `pinata` | as written | first | not in 30 rows |
+| Chinese | `图书馆` | a word inside a sentence | first | nothing found |
+| Chinese | `散步` | a 2-character word inside a sentence | first | nothing found |
+| Japanese | `温泉` | a kanji word inside a sentence | first | nothing found |
+| Japanese | `ハンモック` | a katakana word inside a sentence | first | nothing found |
+| Arabic | `مكتبة` | without the article | first | nothing found |
+| Arabic | `المكتبة` | as written | first | first |
+| Russian | `набережная` | nominative for a case form | first | nothing found |
+| Russian | `набережной` | as written | first | first |
+| **Ranked first** | | | **28 of 30** | **13 of 30** |
+
+- **Jet missed two French forms:** `manger` for a note that has `mangeaient`, and `chevaux` for `cheval`. Jet 0.10.1 gave the same 28 in an earlier run.
+- **Fast Find 10K found 1 of the 11 word forms** (`canción`) and none of the four Chinese and Japanese words. It has no word forms and splits no Chinese or Japanese text into words (see below). It also did not rank `mangeaient` or `pinata` in its first 30 rows when typed as written.
+- The 15 notes are short and invented, and each case is one search: this shows what each tool does with a form or a script, not a score for a real vault.
 
 ### Words typed in order
 
@@ -298,9 +432,34 @@ A number is the position of the right note when it was not in the top 3. "no" me
 
 ## Memory
 
-Memory was measured in two ways, and neither gives a clean comparison, so the README makes no memory claim about other tools.
+### Jet and Fast Find 10K (January 2027, Obsidian 1.16.2)
 
-- **Jet's engine** in a fresh Node process, loading a saved index: 10 MB for 1,000 notes, 23 MB for 10,000, and about 89 MB for 50,000. This is an upper bound: it includes the file buffer.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/bench-memory-dark.png">
+  <img alt="Bar chart of the memory of every Obsidian process, after a restart with the index saved and one search, mean of 2 launches, Obsidian 1.16.2, January 2027. 10,000 notes: Obsidian alone 647 MB, with Jet 0.10.2 699 MB (+52 MB), with Fast Find 10K 0.3.3 1,050 MB (+403 MB). 15,000 notes: Obsidian alone 753 MB, with Jet 780 MB (+27 MB), with Fast Find 1,300 MB (+547 MB)." src="assets/bench-memory-light.png">
+</picture>
+
+Obsidian was started again with the index saved, one search was typed (Obsidian alone: nothing was opened), and the garbage was collected. Each process was then measured: the macOS physical footprint, which counts the tools' workers and WebAssembly memory. The workers run inside the window process. Two launches per row, each with a fresh profile and a fresh copy of the vault; the two launches of each row agreed within 12 MB.
+
+| Notes | | Every process | Added | Window process | Graphics process | Main process | JS heap of the page |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 10,000 | Obsidian alone | 647 MB | – | 362 MB | 201 MB | 78 MB | 120 MB |
+| 10,000 | **Obsidian + Jet 0.10.2** | 699 MB | **+52 MB** | 362 MB | 266 MB | 64 MB | 156 MB |
+| 10,000 | Obsidian + Fast Find 10K 0.3.3 | 1,050 MB | +403 MB | 663 MB | 295 MB | 85 MB | 127 MB |
+| 15,000 | Obsidian alone | 753 MB | – | 461 MB | 201 MB | 85 MB | 159 MB |
+| 15,000 | **Obsidian + Jet 0.10.2** | 780 MB | **+27 MB** | 445 MB | 268 MB | 61 MB | 223 MB |
+| 15,000 | Obsidian + Fast Find 10K 0.3.3 | 1,300 MB | +547 MB | 895 MB | 295 MB | 104 MB | 169 MB |
+
+- **Jet adds about 50 MB to Obsidian; Fast Find 10K adds 400 to 550 MB.** Jet uses 350 to 520 MB less.
+- **Fast Find's memory is in the window process** (+300 MB at 10,000 notes, +434 MB at 15,000), where its engine keeps its index and the text of every note.
+- **Jet's is mostly drawing its window** (the graphics process, about +66 MB). Its window process stays level with Obsidian alone's, though the JS heap of the page grows with the vault (+36 MB at 10,000 notes, +64 MB at 15,000). Read Jet's lower figure at 15,000 notes as about the same, not as less: it is within the way Obsidian's own processes move between launches.
+- The same test with Obsidian's Quick Switcher doing the search gave the same totals as Obsidian with nothing opened (652 and 754 MB).
+
+### With the other tools (November 2026, Obsidian 1.15.1)
+
+Memory was measured in two more ways in November, neither a clean comparison.
+
+- **Jet's engine** (0.9.0) in a fresh Node process, loading a saved index: 10 MB for 1,000 notes, 23 MB for 10,000, and about 89 MB for 50,000. This is an upper bound: it includes the file buffer.
 - **In Obsidian**, relaunched with every index already saved, after one search and a garbage collection. Memory of the whole app moves by about 40 MB from one launch to the next (Obsidian's own caches), which is more than most differences between tools. The JavaScript heap of the page is steadier:
 
 | JS heap of the page | 1,000 notes | 10,000 notes |
@@ -309,10 +468,10 @@ Memory was measured in two ways, and neither gives a clean comparison, so the RE
 | Quick Switcher++ | 27 MB | 115 MB |
 | Another Quick Switcher | 27 MB | 117 MB |
 | Obsidian Search | 35 MB | 144 MB |
-| Jet (page only) | 29 MB | 157 MB |
+| Jet 0.9.0 (page only) | 29 MB | 157 MB |
 | Omnisearch | 46 MB | 281 MB |
 
-Jet's index lives in a worker, whose heap could not be read from outside, so Jet's row shows the page only. Omnisearch's index is in the page: 168 MB over the baseline at 10,000 notes.
+Jet's index lives in a worker, whose heap cannot be read from outside, so Jet's row shows the page only (the January footprint above counts it). Omnisearch's index is in the page: 168 MB over the baseline at 10,000 notes.
 
 ## What's new: what it costs
 
@@ -596,7 +755,9 @@ Inside Obsidian, reading the files takes far longer than indexing them: a PDF is
 - **A synthetic vault.** Recombined demo text is shorter and more repetitive than a real vault, with no very long notes. The files engine runs on invented words.
 - **Defaults.** Other settings may change a tool's speed or results. The notes comparison ran with Files off and with Omnisearch reading notes only; the files comparison turned on what each tool needs to read files, and nothing else.
 - **One files set.** 1,174 files on one Mac. Omnisearch's crash may depend on how much text the files hold (263 MB here); a smaller vault may not crash it. The found test scores only PDFs with text, Word and Excel, with words picked by rules that favour neither tool; the scans and images had no transcription at hand and are not scored, so this page has no measure of how well either tool reads text in pictures.
-- **Thirty searches per run.** The medians repeat well, but the slowest and 95th percentile figures depend on a handful of searches.
+- **Two rounds, two Obsidian versions.** The other tools were measured in November on Obsidian 1.15.1 and not again; Jet 0.10.2 and Fast Find 10K in January on 1.16.2. Each table says which.
+- **Fast Find 10K up to 15,000 notes.** It was not measured at 100,000 notes, the size it is built for, nor on vaults of its own choosing, nor with its search by meaning (which needs Smart Connections).
+- **Thirty searches per run.** The medians repeat well, but the slowest and 95th percentile figures depend on a handful of searches. Rows marked as one launch are one run.
 - **Smart Connections' time** is not compared, because it was read through its API.
 - **The quality sets are small.** The 175 searches are generated from a 239-note vault, and the 16 hand-written ones were chosen by Jet's author.
 
@@ -604,7 +765,7 @@ If a number is wrong, or a tool is mis-set, please open an issue with the correc
 
 ## Run it yourself
 
-The in-Obsidian comparison is in [`bench/compare/`](../bench/compare/README.md) and needs Node 22 or newer and Obsidian. It starts its own Obsidian on a profile of its own, with a debugging port, and never touches yours. The engine measurement is `bench/run.spec.ts` (and `bench/mem.spec.ts` for memory).
+The in-Obsidian comparison is in [`bench/compare/`](../bench/compare/README.md) and needs Node 22 or newer and Obsidian. It starts its own Obsidian on a profile of its own, with a debugging port, and never touches yours. The engine measurement is `bench/run.spec.ts` (and `bench/mem.spec.ts` for memory). The check of word forms and other scripts is not in the harness: its 30 searches are listed under [Word forms and other scripts](#word-forms-and-other-scripts).
 
 ```
 # download the other plugins at the versions tested
@@ -615,6 +776,13 @@ node bench/compare/run.mjs --tools jet,omnisearch --vaults n239 --modes speed,qu
 
 # speed on a vault of 10,000 notes made from the demo vault
 node bench/compare/run.mjs --tools jet,omnisearch --vaults n10000 --modes speed
+
+# Jet and Fast Find 10K: speed, then memory after a relaunch
+node bench/compare/run.mjs --tools jet,fast-find --vaults n1000,n10000,n15000 --modes speed,mem
+
+# the index build and a restart (see bench/compare/README.md for the steps around them)
+node bench/compare/build-time.mjs fast-find fresh
+node bench/compare/restart.mjs fast-find n15000 <vault id> 3
 
 # the engine on its own
 npm run bench:engine -- demo-vault 1000,10000,50000 --fts5

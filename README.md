@@ -40,7 +40,7 @@ Search is the thing you do a hundred times a day, so a hundred small waits add u
 |---|---|
 | **16 ms** | median time until the results settle in a 10,000-note vault, with the first results on screen in **4 ms**. Omnisearch: 212 ms. Obsidian's own search: 96 ms, and up to 2.2 s. |
 | **98%** | of 175 test searches had the right note in the top 3: exact and misspelled names, name starts, single words, words with a typo, two words and phrases. Omnisearch: 93%. Smart Connections: 62%. Obsidian's search: 53%. |
-| **3×** | quicker to index than Omnisearch: about 6.6 s for 10,000 notes against about 19.9 s. A saved 50,000-note index loads in **11 ms**. |
+| **50 MB** | about all Jet adds to Obsidian's memory at 10,000 and 15,000 notes, its index and worker included. Fast Find 10K adds 400 to 550 MB. Jet builds its index once, in the background, and keeps it. |
 | **0.18 ms** | the engine's typical keystroke at 10,000 notes, **0.8 ms** at 50,000. The slowest of 1,122 keystrokes at 50,000 notes took 21 ms. |
 | **0 bytes** | sent anywhere. No telemetry, no accounts, works offline. The plugin is a single small file. |
 
@@ -182,19 +182,21 @@ Jet was timed against Obsidian's own search and quick switcher, and the most-ins
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/assets/compare-speed-dark.png">
-  <img alt="Time until results settle at 10,000 notes: Jet 16 ms, Another Quick Switcher 21 ms, Obsidian Quick Switcher 27 ms, Quick Switcher++ 28 ms, Obsidian Search 96 ms, Omnisearch 212 ms" src="https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/assets/compare-speed-light.png">
+  <img alt="Time until results settle at 10,000 notes, Obsidian 1.15.1, November 2026: Jet 0.9.0 16 ms, Another Quick Switcher 21 ms, Obsidian Quick Switcher 27 ms, Quick Switcher++ 28 ms, Obsidian Search 96 ms, Omnisearch 212 ms" src="https://raw.githubusercontent.com/eknowledger/jet-search/main/docs/assets/compare-speed-light.png">
 </picture>
 
-| 10,000 notes | First results | Settled, median | Settled, slowest | Index build | First search after launch |
-|---|---:|---:|---:|---:|---:|
-| **Jet** | **4 ms** | **16 ms** | **26 ms** | 6.6 s | 31 ms |
-| Another Quick Switcher | 21 ms | 21 ms | 28 ms | none | 10 ms |
-| Obsidian Quick Switcher | 27 ms | 27 ms | 37 ms | none | 13 ms |
-| Quick Switcher++ | 28 ms | 28 ms | 33 ms | none | 14 ms |
-| Obsidian Search | 14 ms | 96 ms | 2.2 s | none | 4.1 s |
-| Omnisearch | 208 ms | 212 ms | 334 ms | 19 s | 328 ms |
+| 10,000 notes | First results | Settled, median | Settled, slowest | First search after launch |
+|---|---:|---:|---:|---:|
+| **Jet** | **4 ms** | **16 ms** | **26 ms** | 31 ms |
+| Another Quick Switcher | 21 ms | 21 ms | 28 ms | 10 ms |
+| Obsidian Quick Switcher | 27 ms | 27 ms | 37 ms | 13 ms |
+| Quick Switcher++ | 28 ms | 28 ms | 33 ms | 14 ms |
+| Obsidian Search | 14 ms | 96 ms | 2.2 s | 4.1 s |
+| Omnisearch | 208 ms | 212 ms | 334 ms | 328 ms |
 
 Two things to keep in mind. The three quick switchers match note names only, so they do less work than Jet, which searches every word. And in a small vault everything is fast: at 1,000 notes the switchers settle in 8 to 11 ms, Jet in 14 ms, and Omnisearch still takes 203 ms. Both runs, 1,000 notes and the method are in [docs/benchmarks.md](https://github.com/eknowledger/jet-search/blob/main/docs/benchmarks.md).
+
+These are Jet 0.9.0 and the other tools measured together in November 2026, on Obsidian 1.15.1. Jet 0.10.2 was measured in January 2027 on Obsidian 1.16.2, beside Fast Find 10K: at 10,000 notes it settles in a median 17 ms, with the first results in 6 ms and no freeze. That comparison, the index build, a restart and memory are in [docs/benchmarks.md](https://github.com/eknowledger/jet-search/blob/main/docs/benchmarks.md).
 
 Speed means little if the right note is not there, so the same tools were also given 175 searches on the demo vault, generated from its notes with a fixed seed. A search counts as found when the right note is in the top 3.
 

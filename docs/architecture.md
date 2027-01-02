@@ -136,7 +136,7 @@ This is the path that matters most. With Files off, two answers are produced for
 8. **Lines.** Search reads the first 24 note rows' text with Obsidian's `cachedRead` and cuts one line each around the match. The files search asks the doc worker for one line from the best page of the first 12 file rows, from the text the index keeps, so no file is read again. The same rows are painted with a second line.
 9. **The preview.** After the selection rests for 80 ms, the preview pane renders the note around the hit, off the page, in one layout. For a file it shows the page's text from the index (for a PDF, the lines of the page that hold the words, up to 10), and, for a PDF, draws the page itself with Obsidian's own PDF viewer once the selection has rested a little longer.
 
-With Files off the whole thing settles in a median 16 ms at 10,000 notes, with no main-thread task over 50 ms while typing. The files engine alone answers in 0.21 to 3.8 ms at the 95th percentile on 10 million words. With Files on and 1,174 real files indexed, a file search settled in a median 14 ms (19 ms at the 95th percentile), and the longest main-thread task while the files were read was 85 and 94 ms in two runs. The figures are from [benchmarks](benchmarks.md) (one Apple machine).
+With Files off the whole thing settles in a median 17 ms at 10,000 notes, with no main-thread task over 50 ms while typing (up to 15,000 notes). The files engine alone answers in 0.21 to 3.8 ms at the 95th percentile on 10 million words. With Files on and 1,174 real files indexed, a file search settled in a median 14 ms (19 ms at the 95th percentile), and the longest main-thread task while the files were read was 85 and 94 ms in two runs. The figures are from [benchmarks](benchmarks.md) (one Apple machine).
 
 Deeper: [a keystroke, step by step](architecture-reference.md#72-a-keystroke), [a text query in the worker](architecture-reference.md#73-a-text-query-in-the-worker), [a files query](architecture-reference.md#711-a-files-query), [merging the answers](architecture-reference.md#66-merging-the-answers).
 
@@ -432,16 +432,16 @@ Deeper: [the report, Explain and the trace in full](architecture-reference.md#61
 
 Tests that assert a time bound run serially, because a bound measured while 60 other files share the CPU fails at random. A ranking change is judged on a set of searches it was not tuned on: seed 7 of the generated set was used to tune, seed 11 to judge.
 
-**Speed.** On one Apple machine, with real key events in a real Obsidian (Files off):
+**Speed.** On one Apple machine, with real key events in a real Obsidian (Files off), Jet 0.10.2 on Obsidian 1.16.2; the engine alone in Node (0.9.0):
 
 | Measure | 1,000 notes | 10,000 notes |
 |---|---:|---:|
-| Names, first change on screen (median) | 3.4 ms | 4.2 ms |
-| Settled, names + text + excerpts (median) | 14 ms | 16 ms |
+| Names, first change on screen (median) | 5.0 ms | 5.8 ms |
+| Settled, names + text + excerpts (median) | 17 ms | 17 ms |
 | Engine per keystroke (typical) | 0.051 ms | 0.18 ms |
 | Longest main-thread task while typing | none over 50 ms | none over 50 ms |
-| Index build | 0.8 s | 6.6 s |
-| First search after launch | 24 ms | 31 ms |
+| Index build, on a vault new to Obsidian (it waits until Obsidian has read the vault) | 1.2 s | 11 s |
+| First search after launch | 20 ms | 21 ms |
 
 The files engine on its own, in Node, on 10 million words (986 files of 23,812 pages):
 

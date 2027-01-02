@@ -128,7 +128,7 @@ These hold everywhere in the code. A change that breaks one needs a very good re
 |---|---|---|
 | Names matched, first paint | main thread | about 0.3 ms matching; first change on screen about 4 ms after the key |
 | Query to the worker and back | worker | about 0.18 ms in the engine; the round trip adds a few ms |
-| Text hits and excerpts painted | main thread | the list has settled by a median 16 ms |
+| Text hits and excerpts painted | main thread | the list has settled by a median 17 ms |
 | Files, when on | doc worker | the files engine alone: 0.21 to 3.8 ms at the 95th percentile on 10 million words; the first paint waits at most 6 ms for a warm doc worker, never for a cold one |
 
 These come from `docs/benchmarks.md`, measured on one machine, with Files off for the in-Obsidian figures. Section 13 has the full table.
@@ -2440,13 +2440,13 @@ The sequence shows one keystroke with no stale cases and Files off: a synchronou
 2. **The host.** `JetHost.list` wakes the worker (resetting the ten-minute sleep timer) and calls `Search.list`, or, with Files on, `FilesSearch.run`, which sends `docs:query` first and then calls `Search.list` with its own painter (6.6).
 3. **Names, in the same call.** `Search.list` works out the allowed set (scope and filters), strips the operators for names (`namesQuery`), and calls `NameIndex.match` with `limit: 40`. If the index is still building, `MetaIndex.match` runs too. Typical cost of the names index alone is 0.26 ms at 10,000 notes (1.8 ms at 50,000), measured in Node.
 4. **First paint, synchronous.** `compose(tier0, null, ...)` builds the Titles block. `paint` runs inside the same event handler: the pooled rows are refilled and the previously selected note stays selected. In the in-Obsidian comparison (real key events, a result list watched until it settles), the first change of the list lands a median 4.0 ms after the last key at 10,000 notes (3.4 ms at 1,000), including the wait for the next painted frame. If Tier 0 has nothing yet, the status reads "Searching...".
-5. **The worker.** The same call awaits `feeder.ensure()` (instant once the index is open; the first search after launch also opens it from IndexedDB, 31 ms at 10,000 notes) and sends the query with a new `seq`. If another query is already queued behind it, the worker answers it as stale without running it. The engine alone takes a typical 0.18 ms per keystroke at 10,000 notes (1.6 ms at the 95th percentile).
+5. **The worker.** The same call awaits `feeder.ensure()` (instant once the index is open; the first search after launch also opens it from IndexedDB, 21 ms at 10,000 notes) and sends the query with a new `seq`. If another query is already queued behind it, the worker answers it as stale without running it. The engine alone takes a typical 0.18 ms per keystroke at 10,000 notes (1.6 ms at the 95th percentile).
 6. **The reply.** `JetClient.query` returns `null` unless this is the latest `seq`. `rare` and `terms` come with the hits. With quoted phrases, `filterPhrases` runs first; with two or more words and no quotes, `boostSequences` does (6.6). `compose(tier0, reply, ...)` runs again: the Titles block is rebuilt from the same Tier 0 hits (except non-exact names deferred by `rare`), and the text rows are added. If both lists are empty, the recovery screen is built instead (a spelling suggestion, widening the scope, creating the note; in a scope that holds no note, it says so and offers no spelling).
 7. **Second paint.** `out(...)` paints through the modal's guard. The new rows come in below the old ones; the selected note stays selected unless the user never moved, in which case the first row is selected.
 8. **Excerpts.** `Search.excerpts` reads the first 24 rows' text with `cachedRead` in parallel and cuts one line each (`cutExcerpt`, a budget of 1 ms for 20 rows of 5 to 20 KB notes in `test/excerpt.test.ts`). `compose` runs a last time with the excerpt map, and the same rows are painted with their second line.
 9. **The preview.** `select` has restarted the 80 ms rest timer on each paint that changed the selection. When it fires and the key (path, terms, offset) differs, `Preview.show` renders off the page.
 
-The overall figure is the "settled" time of the same comparison: a median 16 ms at 10,000 notes (14 ms at 1,000), 25 ms at the 95th percentile and 26 ms at worst, with no main-thread task over 50 ms during typing. That figure includes the worker, the excerpts and the paints, but not the 80 ms preview rest, because the recorder watches the result list only.
+The overall figure is the "settled" time of the same comparison: a median 17.3 ms at 10,000 notes (16.7 ms at 1,000), 26.3 ms at the 95th percentile and 30.6 ms at worst, with no main-thread task over 50 ms during typing (Jet 0.10.2 on Obsidian 1.16.2). That figure includes the worker, the excerpts and the paints, but not the 80 ms preview rest, because the recorder watches the result list only.
 
 ### 7.3 A text query in the worker
 
@@ -3302,20 +3302,20 @@ Counts from one run of `npm test` while writing this document: 190 test files an
 
 ## 13. Performance budget
 
-Numbers marked "bench" come from `docs/benchmarks.md` (Apple M3 Pro, Obsidian 1.15.1, a synthetic vault; the engines also on a Windows 11 PC; Linux was not measured). The in-Obsidian figures were taken with Files off; Files has its own rows at the end. "test" rows are bounds a test asserts, so a regression fails `npm run check`.
+Numbers marked "bench" come from `docs/benchmarks.md` (Apple M3 Pro, a synthetic vault; the in-Obsidian figures are Jet 0.10.2 on Obsidian 1.16.2, the other tools' on 1.15.1; the engines also on a Windows 11 PC; Linux was not measured). The in-Obsidian figures were taken with Files off; Files has its own rows at the end. "test" rows are bounds a test asserts, so a regression fails `npm run check`.
 
 | Measure | Budget or bound | Measured | Source |
 |---|---|---|---|
 | Names per keystroke (Tier 0) | p95 at most 1 ms at about 2,000 items; at most 8 ms at about 20,000 | 0.035 ms typical at 1,000 notes, 0.26 ms at 10,000, 1.6 ms at 50,000 | test: `names.test.ts`; bench |
 | Engine per keystroke | none asserted | 0.051 / 0.18 / 0.81 ms typical at 1,000 / 10,000 / 50,000 notes; slowest of 1,122 keystrokes at 50,000: 21 ms | bench: `npm run bench:engine` |
-| First results (names in the same keystroke) | none asserted | 3.4 ms at 1,000 notes, 4.2 ms at 10,000, in Obsidian | bench: in-Obsidian run |
-| Settled (names, text, excerpts on rows) | none asserted | median 14 ms at 1,000 and 16 ms at 10,000; slowest 24 and 26 ms | bench |
-| Worst freeze while typing | no task over 50 ms | Jet showed none (Omnisearch 406 ms, Obsidian Search 193 ms at 10,000) | bench: Long Tasks report |
+| First results (names in the same keystroke) | none asserted | 5.0 ms at 1,000 notes, 5.8 ms at 10,000, 6.3 ms at 15,000, in Obsidian | bench: in-Obsidian run |
+| Settled (names, text, excerpts on rows) | none asserted | median 16.7 ms at 1,000, 17.3 ms at 10,000 and 19.2 ms at 15,000; slowest 25.4, 30.6 and 28.0 ms | bench |
+| Worst freeze while typing | no task over 50 ms | Jet showed none up to 15,000 notes (Omnisearch 406 ms, Obsidian Search 193 ms at 10,000) | bench: Long Tasks report |
 | Main-thread slice while indexing | 8 ms per slice | `sliced` default `budget = 8` | test: `slice.test.ts` |
 | Excerpts for 20 rows | p25 at most 1 ms; a 750 KB note gives up in at most 2 ms | the test group is titled "performance (20 rows ≤ 2 ms in Obsidian)" | test: `excerpt.test.ts` |
-| Index build | none asserted | 0.8 s at 1,000 notes, 6.6 s at 10,000 in Obsidian; engine alone 0.51 / 5.0 / 28 s | bench |
+| Index build | none asserted | in Obsidian, on a vault new to it (the first build waits until Obsidian has read the vault): 1.2 s at 1,000 notes, 11 s at 10,000, 16 s at 15,000; on a vault Obsidian has already read, 7.5 s at 15,000; engine alone 0.51 / 5.0 / 28 s | bench |
 | Load a saved index | none asserted | 0.3 ms / 2.2 ms / 11 ms at 1,000 / 10,000 / 50,000 notes | bench |
-| First search after launch | none asserted | 24 ms at 1,000 notes, 31 ms at 10,000 | bench |
+| First search after launch | none asserted | 20 ms at 1,000 notes, 21 ms at 10,000, 22 ms at 15,000 | bench |
 | Edit to searchable | one 3,000-note upsert under 5 s | 1.9 / 0.7 / 2.5 ms per edit at 1,000 / 10,000 / 50,000 notes | test: `qa-search.test.ts`; bench |
 | Changes merged and saved | after `IDLE_MS` (2 s) of quiet | | `router.ts` constant |
 | Scope generation | under 1 s for a 15,000-note vault with many nested tags (it runs on the main thread) | was 5.4 s before the rule index | test: `qa2-generate.test.ts` |
