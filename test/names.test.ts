@@ -218,6 +218,19 @@ describe("near matches", () => {
 			Podcasts: true,
 		});
 	});
+
+	it("says which guesses are only near spellings of whole words", () => {
+		const index = new NameIndex(items("Recipie ideas", "Lantern", "Cabinet order", "Podcasts", "Pasta night"));
+		const spelled = (q: string) => Object.fromEntries(index.match(q).map((h) => [h.text, h.spelled === true]));
+		expect(spelled("Recipe ideas")).toEqual({ "Recipie ideas": true });
+		expect(spelled("lanern ")).toEqual({ Lantern: true });
+		// Scattered letters, a word inside another, a near spelling of a word's start: guesses of another kind.
+		expect(spelled("cae ")).toMatchObject({ "Cabinet order": false });
+		expect(spelled("cast ")).toMatchObject({ Podcasts: false });
+		expect(spelled("pads ")).toMatchObject({ "Pasta night": false });
+		// What is not a guess is not marked.
+		expect(index.match("lantern").every((h) => h.spelled === undefined)).toBe(true);
+	});
 });
 
 describe("aliases and paths", () => {
