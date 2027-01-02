@@ -101,11 +101,11 @@ describe("what's new: a release's pages", () => {
 		expect(titles(rel([c("New", "Pins", { media: [rec] })]))).toEqual(["Pins"]);
 	});
 
-	it("comes to 11 pages for 0.9.0 and 61 for every release", () => {
+	it("comes to 11 pages for 0.9.0 and 64 for every release", () => {
 		const all = releases();
 		const p = all.find((r) => r.version === "0.9.0") as Release;
 		expect(pagesOf(p).length).toBe(11);
-		expect(all.reduce((n, r) => n + pagesOf(r).length, 0)).toBe(61);
+		expect(all.reduce((n, r) => n + pagesOf(r).length, 0)).toBe(64);
 		const more = pagesOf(p).at(-1);
 		expect(more?.type === "more" && [more.title, more.count]).toEqual(["More in 0.9.0", 8]);
 		const only = all.find((r) => r.version === "0.9.2") as Release;

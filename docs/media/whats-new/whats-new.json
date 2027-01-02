@@ -1,4 +1,52 @@
 {
+	"0.10.2": {
+		"Fixed/A full-screen window on phones": {
+			"guide": "mobile",
+			"lead": "On a phone, Jet opens as a sheet that fills the screen below the header, as the Quick Switcher does.",
+			"points": [
+				"**Sized for a finger:** the text is the size of Obsidian's own search and follows your font size, and every row is at least 44 px high.",
+				"**Closing it:** the × at the end of the search row closes it, and so does a tap above it; a tablet keeps the floating window."
+			],
+			"media": [
+				{
+					"file": "phone-sheet.mp4",
+					"poster": "phone-sheet.poster.webp",
+					"kind": "rec",
+					"w": 1280,
+					"h": 800,
+					"bytes": 250461,
+					"sha256": "5b2069995db5200ae7aaf5c41df30f4dae014347305f017ef6a30bd2f36bb8dc",
+					"posterBytes": 24738,
+					"posterSha256": "1f5c2e9f0e4c05f7046a36ff40a698f22932f11e3a05d119d936c54e6d112829"
+				}
+			]
+		},
+		"Fixed/A search icon in the navigation bar": {
+			"guide": "mobile",
+			"lead": "Every Jet command has an icon, so Jet can take the built-in search's place in a phone's navigation bar.",
+			"points": [
+				"**Navigation bar:** in Settings → Interface → Navigation, Add a command... and pick \"Jet Search: Search notes\"; it shows a search icon.",
+				"**Editor toolbar:** the toolbar above the keyboard takes Jet's commands the same way, in Settings → Interface → Editor toolbar."
+			],
+			"media": []
+		},
+		"Fixed/Files stay below the notes": {
+			"guide": "files-in-the-results",
+			"media": []
+		},
+		"Fixed/Names spelled a little differently": {
+			"guide": "names-as-you-type-typos-forgiven",
+			"media": []
+		},
+		"Fixed/No pause on accented notes": {
+			"guide": "languages-written-with-spaces",
+			"media": []
+		},
+		"Fixed/A fast first search on a new index": {
+			"guide": "the-index",
+			"media": []
+		}
+	},
 	"0.10.1": {
 		"Fixed/Folders left out stay out": {
 			"guide": "folders-and-files-to-leave-out",
