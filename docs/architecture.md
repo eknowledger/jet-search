@@ -249,8 +249,8 @@ What the feeder does for each event:
 | Event | What happens |
 |---|---|
 | First search after a start | Open the worker. If a saved index loaded, run the **catch-up**: ask the engine for every note's modified time, delete what is gone, upsert every note whose time differs. Otherwise run a first build. |
-| First build | List the notes newest first, read 100 at a time in parallel, gather in slices, send a batch. The first time Jet is enabled the build starts 3 seconds after the layout is ready; later starts build nothing. |
-| A note changes | Obsidian's `modify` and the metadata cache's `changed` both call `touch`, which records the path in a map. One flush, 100 ms after the first change, sends deletes first, then upserts in batches. Two events for one note become one update. |
+| First build | Wait until Obsidian has read the vault's metadata, then list the notes newest first, read 100 at a time in parallel, gather in slices, send a batch. The first time Jet is enabled the build starts 3 seconds after the layout is ready; later starts build nothing. |
+| A note changes | Obsidian's `modify` and the metadata cache's `changed` both call `touch`, which records the path in a map. One flush, 100 ms after the first change, sends deletes first, then upserts in batches. Two events for one note become one update. During a build or a catch-up, a change to a note not read yet is dropped when its read starts, since the read holds it. |
 | You are typing in a note | After 300 ms without keys, the open note is gathered from the editor's text (unsaved edits included) and sent directly. |
 | A rename | The engine moves the path, then the full note is sent again, because its name terms changed. |
 | A sleep, crash or Rebuild | `reset()` bumps a generation number; any older build or catch-up stops at its next step. |
