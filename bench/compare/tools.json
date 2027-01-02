@@ -23,5 +23,10 @@
 		"repo": "scambier/obsidian-text-extractor",
 		"id": "text-extractor",
 		"version": "0.7.0"
+	},
+	"fast-find": {
+		"repo": "ssp-data/obsidian-fast-find-10k",
+		"id": "fast-find",
+		"version": "0.3.3"
 	}
 }
