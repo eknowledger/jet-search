@@ -324,14 +324,25 @@ export default class JetSearchPlugin extends Plugin {
 			this.modal?.close();
 			this.settingTab.openAt("scopes");
 		};
-		this.addCommand({ id: "open", name: "Search notes", callback: () => this.open() });
-		this.addCommand({ id: "open-in-note", name: "Search in this note", callback: () => this.openInNote() });
-		this.addCommand({ id: "support-info", name: "Report issue", callback: () => this.supportInfo() });
-		this.addCommand({ id: "explain", name: "Explain why a note is found", callback: () => this.explainSearch() });
-		this.addCommand({ id: "whats-new", name: "What's new", callback: () => this.whatsNew() });
+		this.addCommand({ id: "open", name: "Search notes", icon: "search", callback: () => this.open() });
+		this.addCommand({
+			id: "open-in-note",
+			name: "Search in this note",
+			icon: "file-search",
+			callback: () => this.openInNote(),
+		});
+		this.addCommand({ id: "support-info", name: "Report issue", icon: "bug", callback: () => this.supportInfo() });
+		this.addCommand({
+			id: "explain",
+			name: "Explain why a note is found",
+			icon: "info",
+			callback: () => this.explainSearch(),
+		});
+		this.addCommand({ id: "whats-new", name: "What's new", icon: "newspaper", callback: () => this.whatsNew() });
 		this.addCommand({
 			id: "skipped-files",
 			name: "Review skipped files",
+			icon: "eye-off",
 			checkCallback: (checking) => {
 				if (!this.data.settings.files) return false;
 				if (!checking) this.openSkipped();
@@ -341,6 +352,7 @@ export default class JetSearchPlugin extends Plugin {
 		this.addCommand({
 			id: "trace-start",
 			name: "Start recording a trace",
+			icon: "play-circle",
 			checkCallback: (checking) => {
 				if (trace.on) return false;
 				if (!checking) trace.start(this.data.settings.traceMinutes);
@@ -350,6 +362,7 @@ export default class JetSearchPlugin extends Plugin {
 		this.addCommand({
 			id: "trace-stop",
 			name: "Stop recording a trace",
+			icon: "stop-circle",
 			checkCallback: (checking) => {
 				if (!trace.on) return false;
 				if (!checking) trace.stop("user");

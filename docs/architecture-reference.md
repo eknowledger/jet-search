@@ -2377,7 +2377,7 @@ The sequence shows start-up from `onload` to "ready" in both cases. What the use
 
 | Step | What is visible |
 |---|---|
-| `onload` finished | Seven commands in the palette (Search notes, Search in this note, Report issue, Explain why a note is found, Review skipped files, offered only while Files is on, and the two trace commands, which are offered only when they can be used) and Jet's settings tab. Nothing else, unless "Also record the next start" is on: then a trace has begun (6.15). `test/main.test.ts` asserts zero note reads, zero vault listeners, zero workers |
+| `onload` finished | Eight commands in the palette (Search notes, Search in this note, Report issue, Explain why a note is found, What's new, Review skipped files, offered only while Files is on, and the two trace commands, which are offered only when they can be used), each with an icon for the phone's navigation bar and toolbar, and Jet's settings tab. Nothing else, unless "Also record the next start" is on: then a trace has begun (6.15). `test/main.test.ts` asserts zero note reads, zero vault listeners, zero workers |
 | Layout ready | Shift-Shift works. Opening Jet shows recents and names at once (Tier 0 is built one tick after the modal paints, from Obsidian's file list) |
 | First run, during the 3 s wait | Names, aliases and paths already match |
 | Build running | The modal's status line says "Indexing 300 of 1500...". Names match as you type; headings, tags and properties match too (`MetaIndex`, while `indexNotReady`); the worker answers over the batches it already holds, so recent notes are searchable first. The settings Index card says "Building: x of y notes" |
